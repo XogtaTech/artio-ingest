@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xogtatech/pushparq/internal/catalogprofile"
-	deltaadapter "github.com/xogtatech/pushparq/internal/delta"
-	"github.com/xogtatech/pushparq/internal/ice"
-	"github.com/xogtatech/pushparq/internal/ingest"
-	"github.com/xogtatech/pushparq/internal/inmanifest"
+	"github.com/XogtaTech/pushparq/internal/catalogprofile"
+	deltaadapter "github.com/XogtaTech/pushparq/internal/delta"
+	"github.com/XogtaTech/pushparq/internal/ice"
+	"github.com/XogtaTech/pushparq/internal/ingest"
+	"github.com/XogtaTech/pushparq/internal/inmanifest"
 )
 
 func usage() {

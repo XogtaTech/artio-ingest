@@ -13,7 +13,7 @@
 // Licensed under the Apache License, Version 2.0
 //
 // Part of the xogtatech open source ecosystem.
-// Source: https://github.com/xogtatech/cloudcopy
+// Source: https://github.com/XogtaTech/cloudcopy
 package main
 
 import (
@@ -27,20 +27,20 @@ import (
 	"github.com/spf13/cobra"
 
 	// Register all providers and backends via init()
-	_ "github.com/xogtatech/cloudcopy/internal/backend/azcopy"
-	_ "github.com/xogtatech/cloudcopy/internal/backend/native"
-	_ "github.com/xogtatech/cloudcopy/internal/backend/rclone"
-	_ "github.com/xogtatech/cloudcopy/internal/provider/aws"
-	_ "github.com/xogtatech/cloudcopy/internal/provider/azure"
-	_ "github.com/xogtatech/cloudcopy/internal/provider/gcs"
-	_ "github.com/xogtatech/cloudcopy/internal/provider/s3compat"
+	_ "github.com/XogtaTech/cloudcopy/internal/backend/azcopy"
+	_ "github.com/XogtaTech/cloudcopy/internal/backend/native"
+	_ "github.com/XogtaTech/cloudcopy/internal/backend/rclone"
+	_ "github.com/XogtaTech/cloudcopy/internal/provider/aws"
+	_ "github.com/XogtaTech/cloudcopy/internal/provider/azure"
+	_ "github.com/XogtaTech/cloudcopy/internal/provider/gcs"
+	_ "github.com/XogtaTech/cloudcopy/internal/provider/s3compat"
 
-	"github.com/xogtatech/cloudcopy/internal/backend"
-	"github.com/xogtatech/cloudcopy/internal/config"
-	"github.com/xogtatech/cloudcopy/internal/logging"
-	"github.com/xogtatech/cloudcopy/internal/provider"
-	"github.com/xogtatech/cloudcopy/internal/transfer"
-	"github.com/xogtatech/cloudcopy/internal/vault"
+	"github.com/XogtaTech/cloudcopy/internal/backend"
+	"github.com/XogtaTech/cloudcopy/internal/config"
+	"github.com/XogtaTech/cloudcopy/internal/logging"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/transfer"
+	"github.com/XogtaTech/cloudcopy/internal/vault"
 )
 
 // version is set at build time via -ldflags="-X main.version=x.y.z"

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/xogtatech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
 )
 
 // GCSProvider implements provider.Provider for Google Cloud Storage.

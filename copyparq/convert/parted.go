@@ -10,8 +10,8 @@ import (
 	"github.com/XogtaTech/gomainframe/encoding"
 	"github.com/XogtaTech/gomainframe/reader"
 
-	"github.com/xogtatech/copyparq/config"
-	"github.com/xogtatech/copyparq/parquetw"
+	"github.com/XogtaTech/copyparq/config"
+	"github.com/XogtaTech/copyparq/parquetw"
 )
 
 // codePageFor resolves the decoder code page from config (EBCDIC by default, or

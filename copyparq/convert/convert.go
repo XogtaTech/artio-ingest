@@ -17,8 +17,8 @@ import (
 	"github.com/XogtaTech/gomainframe/reader"
 	"github.com/apache/arrow-go/v18/parquet/compress"
 
-	"github.com/xogtatech/copyparq/config"
-	"github.com/xogtatech/copyparq/parquetw"
+	"github.com/XogtaTech/copyparq/config"
+	"github.com/XogtaTech/copyparq/parquetw"
 )
 
 // createOutput creates (or truncates) an output file with 0640 permissions:

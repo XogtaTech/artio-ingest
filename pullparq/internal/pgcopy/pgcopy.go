@@ -33,7 +33,7 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/compress"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 
-	"github.com/xogtatech/pullparq/internal/manifest"
+	"github.com/XogtaTech/pullparq/internal/manifest"
 )
 
 // Column describes one result column: its name and PG type name (from the

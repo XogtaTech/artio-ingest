@@ -1,8 +1,9 @@
-module github.com/xogtatech/pullparq
+module github.com/XogtaTech/pullparq
 
 go 1.25.0
 
 require (
+	github.com/XogtaTech/copyparq v0.0.0
 	github.com/XogtaTech/gomainframe v0.1.1
 	github.com/alexbrainman/odbc v0.0.0-20250601004241-49e6b2bc0cf0
 	github.com/apache/arrow-go/v18 v18.6.0
@@ -12,7 +13,6 @@ require (
 	github.com/microsoft/go-mssqldb v1.7.2
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
-	github.com/xogtatech/copyparq v0.0.0
 )
 
 require (
@@ -51,7 +51,7 @@ require (
 )
 
 // Until copyparq is tagged, point at your local checkout (adjust path):
-replace github.com/xogtatech/copyparq => ../copyparq
+replace github.com/XogtaTech/copyparq => ../copyparq
 
 // alexbrainman/odbc is only needed for -tags odbcsql builds; add it when
 // building that variant:

@@ -10,8 +10,8 @@ import (
 	"github.com/XogtaTech/gomainframe/copybook"
 	"github.com/XogtaTech/gomainframe/reader"
 
-	"github.com/xogtatech/copyparq/config"
-	"github.com/xogtatech/copyparq/index"
+	"github.com/XogtaTech/copyparq/config"
+	"github.com/XogtaTech/copyparq/index"
 )
 
 // RunFilesSharded converts a data file into a directory of Parquet part-files,

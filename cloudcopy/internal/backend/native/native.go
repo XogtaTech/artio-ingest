@@ -40,8 +40,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/xogtatech/cloudcopy/internal/backend"
-	"github.com/xogtatech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/backend"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
 )
 
 func init() {

@@ -8,7 +8,7 @@ Parquet directly — no Spark, no JVM, runs anywhere.
 
 Part of the xogtatech open-core tooling. Apache-2.0 licensed.
 
-> Rename note: the module path `github.com/xogtatech/copyparq` and the binary
+> Rename note: the module path `github.com/XogtaTech/copyparq` and the binary
 > name are placeholders. Change them with a single find-and-replace if you want
 > a different namespace or product name (e.g. under the Artio Ingest suite).
 
@@ -84,7 +84,7 @@ Two option styles: a small typed `Options` for common cases, or a full
 `config.Config` (built from a `-O`-style map) for everything.
 
 ```go
-import "github.com/xogtatech/copyparq/convert"
+import "github.com/XogtaTech/copyparq/convert"
 
 // Simple: typed options.
 opt := convert.Default()
@@ -100,7 +100,7 @@ For the full option surface, build a `config.Config` and use the `*WithConfig`
 entry points:
 
 ```go
-import "github.com/xogtatech/copyparq/config"
+import "github.com/XogtaTech/copyparq/config"
 
 cfg, err := config.FromOptions(map[string]string{
     "ebcdic_code_page":         "cp500",

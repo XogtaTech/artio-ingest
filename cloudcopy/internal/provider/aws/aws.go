@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/xogtatech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
 )
 
 // AWSProvider implements provider.Provider for Amazon S3.

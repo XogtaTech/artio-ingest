@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/xogtatech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
 )
 
 // S3CompatProvider implements provider.Provider for S3-compatible stores.

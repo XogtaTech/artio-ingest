@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/xogtatech/parq/internal/contract"
-	"github.com/xogtatech/parq/internal/governance"
-	"github.com/xogtatech/parq/internal/runner"
-	"github.com/xogtatech/parq/internal/scaffold"
+	"github.com/XogtaTech/parq/internal/contract"
+	"github.com/XogtaTech/parq/internal/governance"
+	"github.com/XogtaTech/parq/internal/runner"
+	"github.com/XogtaTech/parq/internal/scaffold"
 )
 
 func usage() {

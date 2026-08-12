@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/xogtatech/parq/internal/contract"
+	"github.com/XogtaTech/parq/internal/contract"
 )
 
 type pullparqManifest struct {

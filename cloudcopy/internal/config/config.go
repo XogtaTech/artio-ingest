@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/xogtatech/cloudcopy/internal/backend"
-	"github.com/xogtatech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/backend"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
 )
 
 // VaultAuthMethod selects how cloudcopy authenticates to Vault.

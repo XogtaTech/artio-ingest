@@ -20,8 +20,8 @@ import (
 	"strings"
 
 	"github.com/XogtaTech/gomainframe/canon"
-	"github.com/xogtatech/copyparq/config"
-	"github.com/xogtatech/copyparq/convert"
+	"github.com/XogtaTech/copyparq/config"
+	"github.com/XogtaTech/copyparq/convert"
 )
 
 type optionFlags map[string]string

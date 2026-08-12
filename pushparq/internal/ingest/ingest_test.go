@@ -4,8 +4,8 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/xogtatech/pushparq/internal/ice"
-	"github.com/xogtatech/pushparq/internal/inmanifest"
+	"github.com/XogtaTech/pushparq/internal/ice"
+	"github.com/XogtaTech/pushparq/internal/inmanifest"
 )
 
 func le64(v int64) []byte {

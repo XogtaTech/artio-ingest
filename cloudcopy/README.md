@@ -28,7 +28,7 @@ No JVM. No Python. No runtime dependencies. Just run the binary.
 
 ```bash
 # Download the right binary for your platform
-curl -LO https://github.com/xogtatech/cloudcopy/releases/latest/download/cloudcopy-linux-amd64
+curl -LO https://github.com/XogtaTech/cloudcopy/releases/latest/download/cloudcopy-linux-amd64
 chmod +x cloudcopy-linux-amd64
 
 # Azure ADLS Gen2

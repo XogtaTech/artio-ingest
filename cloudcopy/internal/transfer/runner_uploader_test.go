@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xogtatech/cloudcopy/internal/config"
-	"github.com/xogtatech/cloudcopy/internal/logging"
-	"github.com/xogtatech/cloudcopy/internal/transfer"
+	"github.com/XogtaTech/cloudcopy/internal/config"
+	"github.com/XogtaTech/cloudcopy/internal/logging"
+	"github.com/XogtaTech/cloudcopy/internal/transfer"
 )
 
 // ── Mock exec helpers ─────────────────────────────────────────────────────────

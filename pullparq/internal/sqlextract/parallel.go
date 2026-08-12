@@ -18,7 +18,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/xogtatech/pullparq/internal/manifest"
+	"github.com/XogtaTech/pullparq/internal/manifest"
 )
 
 // PartResult is one worker's output, recorded per part in the manifest.

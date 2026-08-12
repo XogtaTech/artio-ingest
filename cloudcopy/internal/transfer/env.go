@@ -3,7 +3,7 @@ package transfer
 import (
 	"os"
 
-	"github.com/xogtatech/cloudcopy/internal/vault"
+	"github.com/XogtaTech/cloudcopy/internal/vault"
 )
 
 // minimalEnv builds the minimum environment passed to azcopy subprocesses.

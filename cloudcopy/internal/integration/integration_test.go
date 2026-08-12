@@ -32,11 +32,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xogtatech/cloudcopy/internal/config"
-	"github.com/xogtatech/cloudcopy/internal/provider"
-	"github.com/xogtatech/cloudcopy/internal/logging"
-	"github.com/xogtatech/cloudcopy/internal/transfer"
-	"github.com/xogtatech/cloudcopy/internal/vault"
+	"github.com/XogtaTech/cloudcopy/internal/config"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/logging"
+	"github.com/XogtaTech/cloudcopy/internal/transfer"
+	"github.com/XogtaTech/cloudcopy/internal/vault"
 )
 
 func skipIfNotIntegration(t *testing.T) {

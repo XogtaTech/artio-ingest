@@ -2,7 +2,7 @@ package logging_test
 
 import (
 	"testing"
-	"github.com/xogtatech/cloudcopy/internal/logging"
+	"github.com/XogtaTech/cloudcopy/internal/logging"
 )
 
 func TestRedact_SASToken(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xogtatech/cloudcopy/internal/provider"
-	gorclone "github.com/xogtatech/cloudcopy/internal/backend/rclone"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
+	gorclone "github.com/XogtaTech/cloudcopy/internal/backend/rclone"
 )
 
 func TestHelperProcess(t *testing.T) {

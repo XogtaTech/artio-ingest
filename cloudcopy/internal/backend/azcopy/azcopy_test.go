@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xogtatech/cloudcopy/internal/backend"
-	goazcopy "github.com/xogtatech/cloudcopy/internal/backend/azcopy"
-	"github.com/xogtatech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/backend"
+	goazcopy "github.com/XogtaTech/cloudcopy/internal/backend/azcopy"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
 )
 
 // TestHelperProcess is the subprocess used by mock command factory.

@@ -2,7 +2,7 @@
 
 Raw database extraction to Parquet with chain-of-custody manifests.
 Part of the xogtatech data tooling family, alongside
-[copyparq](https://github.com/xogtatech/copyparq).
+[copyparq](https://github.com/XogtaTech/copyparq).
 
 Mainframe parsing and decoding use
 [`github.com/XogtaTech/gomainframe`](https://github.com/XogtaTech/gomainframe)

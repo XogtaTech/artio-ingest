@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xogtatech/cloudcopy/internal/backend"
-	"github.com/xogtatech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/backend"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
 )
 
 func init() {

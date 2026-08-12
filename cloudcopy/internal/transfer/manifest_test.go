@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xogtatech/cloudcopy/internal/config"
-	"github.com/xogtatech/cloudcopy/internal/transfer"
+	"github.com/XogtaTech/cloudcopy/internal/config"
+	"github.com/XogtaTech/cloudcopy/internal/transfer"
 )
 
 func newManifestConfig(t *testing.T) *config.Config {

@@ -13,8 +13,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/xogtatech/pullparq/internal/manifest"
-	"github.com/xogtatech/pullparq/internal/sqlextract"
+	"github.com/XogtaTech/pullparq/internal/manifest"
+	"github.com/XogtaTech/pullparq/internal/sqlextract"
 )
 
 // friendly name -> database/sql driver name.

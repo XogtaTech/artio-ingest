@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xogtatech/cloudcopy/internal/config"
-	"github.com/xogtatech/cloudcopy/internal/logging"
-	"github.com/xogtatech/cloudcopy/internal/vault"
+	"github.com/XogtaTech/cloudcopy/internal/config"
+	"github.com/XogtaTech/cloudcopy/internal/logging"
+	"github.com/XogtaTech/cloudcopy/internal/vault"
 )
 
 // CopyResult holds the outcome of a single azcopy invocation.

@@ -22,8 +22,8 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 
-	"github.com/xogtatech/pushparq/internal/ice"
-	"github.com/xogtatech/pushparq/internal/inmanifest"
+	"github.com/XogtaTech/pushparq/internal/ice"
+	"github.com/XogtaTech/pushparq/internal/inmanifest"
 )
 
 // ── Schema check ──────────────────────────────────────────────────────

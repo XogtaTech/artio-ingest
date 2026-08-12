@@ -1,4 +1,4 @@
-module github.com/xogtatech/cloudcopy
+module github.com/XogtaTech/cloudcopy
 
 go 1.25.0
 

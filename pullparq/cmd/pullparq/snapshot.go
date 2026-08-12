@@ -25,8 +25,8 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/xogtatech/pullparq/internal/manifest"
-	"github.com/xogtatech/pullparq/internal/pgcopy"
+	"github.com/XogtaTech/pullparq/internal/manifest"
+	"github.com/XogtaTech/pullparq/internal/pgcopy"
 )
 
 func runSnapshot(args []string) int {

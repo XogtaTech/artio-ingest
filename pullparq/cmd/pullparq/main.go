@@ -8,10 +8,10 @@ import (
 	"os"
 
 	"github.com/XogtaTech/gomainframe/db2"
-	"github.com/xogtatech/copyparq/config"
-	"github.com/xogtatech/copyparq/convert"
+	"github.com/XogtaTech/copyparq/config"
+	"github.com/XogtaTech/copyparq/convert"
 
-	"github.com/xogtatech/pullparq/internal/manifest"
+	"github.com/XogtaTech/pullparq/internal/manifest"
 )
 
 func usage() {

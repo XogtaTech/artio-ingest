@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/xogtatech/parq/internal/contract"
+	"github.com/XogtaTech/parq/internal/contract"
 )
 
 // The all-engine scaffolding campaign: the same healthcare PATIENT schema

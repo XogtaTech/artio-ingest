@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xogtatech/parq/internal/contract"
-	"github.com/xogtatech/parq/internal/governance"
+	"github.com/XogtaTech/parq/internal/contract"
+	"github.com/XogtaTech/parq/internal/governance"
 )
 
 // Options for one run.

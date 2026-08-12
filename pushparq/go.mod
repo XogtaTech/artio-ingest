@@ -1,4 +1,4 @@
-module github.com/xogtatech/pushparq
+module github.com/XogtaTech/pushparq
 
 go 1.25.5
 

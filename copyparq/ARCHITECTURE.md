@@ -2,7 +2,7 @@
 
 **Component:** copyparq — EBCDIC mainframe files → Apache Parquet
 **Umbrella:** Artio Ingest (xogtatech)
-**Module:** `github.com/xogtatech/copyparq`
+**Module:** `github.com/XogtaTech/copyparq`
 **License:** Apache-2.0
 **Status:** Full option-surface coverage in the decode path; Parquet writer covers all options.
 

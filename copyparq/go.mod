@@ -1,4 +1,4 @@
-module github.com/xogtatech/copyparq
+module github.com/XogtaTech/copyparq
 
 go 1.25.0
 

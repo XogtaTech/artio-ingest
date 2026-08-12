@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xogtatech/cloudcopy/internal/provider"
-	"github.com/xogtatech/cloudcopy/internal/provider/aws"
-	"github.com/xogtatech/cloudcopy/internal/provider/azure"
-	"github.com/xogtatech/cloudcopy/internal/provider/gcs"
-	"github.com/xogtatech/cloudcopy/internal/provider/s3compat"
+	"github.com/XogtaTech/cloudcopy/internal/provider"
+	"github.com/XogtaTech/cloudcopy/internal/provider/aws"
+	"github.com/XogtaTech/cloudcopy/internal/provider/azure"
+	"github.com/XogtaTech/cloudcopy/internal/provider/gcs"
+	"github.com/XogtaTech/cloudcopy/internal/provider/s3compat"
 )
 
 // ── Factory ───────────────────────────────────────────────────────────────────

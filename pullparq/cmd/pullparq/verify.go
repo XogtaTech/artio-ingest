@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/xogtatech/pullparq/internal/manifest"
+	"github.com/XogtaTech/pullparq/internal/manifest"
 )
 
 func runVerify(args []string) int {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xogtatech/cloudcopy/internal/transfer"
+	"github.com/XogtaTech/cloudcopy/internal/transfer"
 )
 
 // ── ABFSS ─────────────────────────────────────────────────────────────────────

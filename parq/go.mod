@@ -1,4 +1,4 @@
-module github.com/xogtatech/parq
+module github.com/XogtaTech/parq
 
 go 1.23
 

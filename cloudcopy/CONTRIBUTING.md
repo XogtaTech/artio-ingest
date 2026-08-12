@@ -5,7 +5,7 @@ Thank you for contributing to the xogtatech open source ecosystem.
 ## Development setup
 
 ```bash
-git clone https://github.com/xogtatech/cloudcopy
+git clone https://github.com/XogtaTech/cloudcopy
 cd cloudcopy
 ./scripts/bootstrap.sh   # downloads deps, runs tests, builds native binary
 ```
