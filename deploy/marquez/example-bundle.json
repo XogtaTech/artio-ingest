@@ -12,7 +12,24 @@
       "eventType": "START",
       "run": {
         "runId": "019535d9-3df7-4a3d-8d2e-95c62f3cbe1a",
-        "facets": {}
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/1.0.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-12T10:04:00Z",
+            "nominalStartTime": "2026-08-12T10:00:00Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/1.0.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "columnLineageDigest": "9ac6198c8ed89f5d37f45f5a2cdf37dec246bd3d2de4ba5014202e72a675c613",
+            "maskedColumns": [
+              "card_number",
+              "sin"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
       },
       "job": {
         "namespace": "urn:xogta:job:acme:cards",
@@ -142,7 +159,24 @@
       "eventType": "COMPLETE",
       "run": {
         "runId": "019535d9-3df7-4a3d-8d2e-95c62f3cbe1a",
-        "facets": {}
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/1.0.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-12T10:04:00Z",
+            "nominalStartTime": "2026-08-12T10:00:00Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/1.0.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "columnLineageDigest": "9ac6198c8ed89f5d37f45f5a2cdf37dec246bd3d2de4ba5014202e72a675c613",
+            "maskedColumns": [
+              "card_number",
+              "sin"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
       },
       "job": {
         "namespace": "urn:xogta:job:acme:cards",

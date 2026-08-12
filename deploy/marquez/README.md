@@ -40,6 +40,64 @@ matters to an assessor even though the flag is the same.
 
 A stock Marquez renders this without knowing anything about tokenization.
 
+## Lineage is contract-derived, not measured per run
+
+Worth being clear about, because it changes how to read the facet.
+
+Column lineage here comes from the **contract**, not from the data. Which columns
+are tokenized and in which mode is a property of the job definition, so between
+contract changes the facet is byte-identical run after run. Source schema drift
+does not quietly alter it either: drift on a tokenized column aborts the run for
+contract review rather than re-deriving anything.
+
+So it is not rediscovered every run. It is computed from the contract and pinned
+by that contract's fingerprint. What every run carries is a **binding** — the
+`snookLineage` run facet:
+
+```json
+{
+  "contractFingerprint": "…",
+  "columnLineageDigest": "9ac6198c…",
+  "maskedColumns": ["card_number", "sin"],
+  "derivedFrom": "contract"
+}
+```
+
+That is a stronger claim than repetition. Emitting the same facet a thousand times
+records a thousand times that the *configuration* said to tokenize; a digest says
+**this run used exactly this lineage, and here is the number that proves it**. Two
+runs of an unmodified contract share a digest. A run that produced different
+lineage cannot hide it, and a digest that disagrees with its contract is a finding
+— which repeating the facet verbatim would never have surfaced.
+
+Two tests hold the ends down: the digest must not move on a producer version bump
+(or every release would look like a contract change), and it must move when a
+column's mode changes (or a silent downgrade from `vault-token` to `fpe` would
+pass unnoticed).
+
+The full facet is still emitted on the dataset each run, because that is what
+Marquez renders from and it costs almost nothing. The digest is what makes it
+*checkable*.
+
+## Pipeline status, in the same UI
+
+The events always carried `eventType`, so Marquez could show that a run finished
+or failed. It could not show anything useful about it — a failed run was a red
+badge with no reason, sending the reader to the logs, which is precisely what a
+status view exists to avoid. Run and job facets were empty.
+
+They are now populated with stock OpenLineage facets, so no second UI is needed:
+
+| Facet | What it gives the status view |
+|---|---|
+| `nominalTime` | The run's window, shown in the run list |
+| `errorMessage` | Which step failed and with what exit code — on `FAIL` only |
+| `parent` | The Airflow or Raaga run that triggered this one, so a failure links back to its schedule |
+| `documentation` | A one-line description beside the job |
+| `snookLineage` | Masked columns and the lineage binding, readable off the run without walking the dataset graph |
+
+Set `Run.Parent` and `Run.JobDescription` to populate the last two.
+
 ## What this is not
 
 **Not the system of record.** Raaga holds that, with project-scoped OpenLineage

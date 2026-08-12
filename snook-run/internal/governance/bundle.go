@@ -92,6 +92,14 @@ type Run struct {
 	Steps             []Step
 	Inputs            []LineageDataset
 	Outputs           []LineageDataset
+
+	// Parent links this run to the orchestrator run that triggered it — an
+	// Airflow DAG run, or Raaga. Optional; without it a run floats unattached
+	// in the lineage UI.
+	Parent *ParentRun
+
+	// JobDescription is a one-line summary shown beside the job in the UI.
+	JobDescription string
 }
 
 type LineageDataset struct {
@@ -284,13 +292,52 @@ func openLineageEvents(context *Context, run Run) []OpenLineageRunEvent {
 	inputs := openLineageDatasets(run.Inputs, producer)
 	outputs := openLineageDatasets(run.Outputs, producer)
 	attachColumnLineage(outputs, run, producer)
+	// The column lineage is contract-derived and identical between contract
+	// changes, so every run carries a binding to it — fingerprint plus digest —
+	// rather than relying on the repetition to mean anything. See runfacets.go.
+	var lineageFacet *OpenLineageColumnLineageFacet
+	for i := range outputs {
+		if outputs[i].Facets.ColumnLineage != nil {
+			lineageFacet = outputs[i].Facets.ColumnLineage
+			break
+		}
+	}
+
+	jobFacets := map[string]json.RawMessage{}
+	if doc := buildDocumentationJobFacet(producer, run.JobDescription); doc != nil {
+		jobFacets["documentation"] = doc
+	}
+
 	newEvent := func(eventType, eventTime string) OpenLineageRunEvent {
+		runFacets := map[string]json.RawMessage{}
+		if f := buildNominalTimeFacet(producer, run.StartedAt, run.CompletedAt); f != nil {
+			runFacets["nominalTime"] = f
+		}
+		if f := buildParentRunFacet(producer, run.Parent); f != nil {
+			runFacets["parent"] = f
+		}
+		if lineageFacet != nil {
+			runFacets["snookLineage"] = buildSnookLineageFacet(producer, run.SchemaFingerprint, lineageFacet)
+		}
+		// Only a terminal event can carry a failure reason; a START event that
+		// claimed one would be describing something that has not happened.
+		if eventType == "FAIL" {
+			if f := buildErrorMessageFacet(producer, run.Steps); f != nil {
+				runFacets["errorMessage"] = f
+			}
+		}
+
+		jf := make(map[string]json.RawMessage, len(jobFacets))
+		for k, v := range jobFacets {
+			jf[k] = v
+		}
+
 		return OpenLineageRunEvent{
 			EventTime: eventTime, EventType: eventType,
-			Run: OpenLineageRun{RunID: run.OpenLineageRunID, Facets: map[string]json.RawMessage{}},
+			Run: OpenLineageRun{RunID: run.OpenLineageRunID, Facets: runFacets},
 			Job: OpenLineageJob{
 				Namespace: "urn:xogta:job:" + context.TenantID + ":" + context.ProjectID,
-				Name:      run.JobName, Facets: map[string]json.RawMessage{},
+				Name:      run.JobName, Facets: jf,
 			},
 			Inputs: inputs, Outputs: outputs, Producer: producer, SchemaURL: OpenLineageSchemaURL,
 		}
