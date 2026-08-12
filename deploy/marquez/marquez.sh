@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+#
+# Bring Marquez up with plain docker — no Compose required.
+#
+#   ./deploy/marquez/marquez.sh up
+#   ./deploy/marquez/replay.sh deploy/marquez/example-bundle.json
+#   ./deploy/marquez/marquez.sh status
+#   ./deploy/marquez/marquez.sh down
+#
+# The compose file next door is kept for environments that have the plugin, but
+# this is the path that was actually exercised: the Compose plugin is not
+# installed on the development machine, and the vault repository already builds
+# its Postgres and DR topologies with plain docker for the same reason.
+#
+# The Marquez images are linux/amd64 only. On an arm64 Mac they run under
+# emulation, which works and is slow — the API takes a couple of minutes to
+# answer its first healthcheck. That is the emulator, not a fault.
+
+set -euo pipefail
+
+NET=snook-marquez
+DB=snook-marquez-db
+API=snook-marquez-api
+WEB=snook-marquez-web
+VERSION="${MARQUEZ_VERSION:-0.51.1}"
+API_PORT="${MARQUEZ_API_PORT:-5051}"   # 5000 collides with AirPlay Receiver on macOS
+ADMIN_PORT="${MARQUEZ_ADMIN_PORT:-5052}"
+WEB_PORT="${MARQUEZ_WEB_PORT:-3000}"
+
+up() {
+  down >/dev/null 2>&1 || true
+  docker network create "$NET" >/dev/null
+
+  docker run -d --name "$DB" --network "$NET" \
+    -e POSTGRES_USER=marquez -e POSTGRES_PASSWORD=marquez -e POSTGRES_DB=marquez \
+    postgres:16-alpine >/dev/null
+  printf 'waiting for postgres'
+  until docker exec "$DB" pg_isready -U marquez -q 2>/dev/null; do printf .; sleep 1; done
+  echo ' ready'
+
+  docker run -d --name "$API" --network "$NET" \
+    -e MARQUEZ_PORT=5000 -e MARQUEZ_ADMIN_PORT=5001 \
+    -e POSTGRES_HOST="$DB" -e POSTGRES_PORT=5432 \
+    -e POSTGRES_DB=marquez -e POSTGRES_USER=marquez -e POSTGRES_PASSWORD=marquez \
+    -p "${API_PORT}:5000" -p "${ADMIN_PORT}:5001" \
+    "marquezproject/marquez:${VERSION}" >/dev/null
+  printf 'waiting for marquez api (slow under emulation on arm64)'
+  until curl -sf "http://localhost:${ADMIN_PORT}/healthcheck" >/dev/null 2>&1; do printf .; sleep 3; done
+  echo ' ready'
+
+  docker run -d --name "$WEB" --network "$NET" \
+    -e MARQUEZ_HOST="$API" -e MARQUEZ_PORT=5000 -e WEB_PORT=3000 \
+    -p "${WEB_PORT}:3000" "marquezproject/marquez-web:${VERSION}" >/dev/null
+  printf 'waiting for web'
+  until curl -sf -o /dev/null "http://localhost:${WEB_PORT}"; do printf .; sleep 2; done
+  echo ' ready'
+
+  echo
+  echo "api  http://localhost:${API_PORT}"
+  echo "ui   http://localhost:${WEB_PORT}"
+}
+
+status() {
+  docker ps --filter "name=snook-marquez" --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
+}
+
+down() {
+  docker rm -f "$WEB" "$API" "$DB" >/dev/null 2>&1 || true
+  docker network rm "$NET" >/dev/null 2>&1 || true
+  echo "marquez torn down"
+}
+
+case "${1:-up}" in
+  up)     up ;;
+  down)   down ;;
+  status) status ;;
+  *)      echo "usage: $0 [up|down|status]" >&2; exit 2 ;;
+esac
