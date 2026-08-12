@@ -1,0 +1,14 @@
+{
+  "_why_this_must_be_rejected": "A pci column running as fpe with no downgrade block. This is the exact shape someone produces by hand-editing the YAML to dodge the UI warning, and the exact shape that would hand an operator a false PCI-descoping belief. If the schema ever accepts this file, the loud downgrade has become optional and ui-integration-design.md §4.4 point 4 is not enforced.",
+
+  "vault": "vault-none",
+  "fail_policy": "closed",
+  "columns": [
+    {
+      "name": "card_number",
+      "class": "pci",
+      "mode": "fpe",
+      "tweak_scope": "column"
+    }
+  ]
+}

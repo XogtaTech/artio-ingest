@@ -131,6 +131,9 @@ type Contract struct {
 	Transfer    *Transfer         `yaml:"transfer"`
 	Destination Destination       `yaml:"destination"`
 	Policy      Policy            `yaml:"policy"`
+	// Tokenization is optional: a contract may protect nothing. When present
+	// it names the columns snook-custody handles and how. See tokenization.go.
+	Tokenization *Tokenization    `yaml:"tokenization"`
 	DQ          DQ                `yaml:"dq"`
 	Run         RunSpec           `yaml:"run"`
 }
@@ -153,6 +156,7 @@ func Load(path string) (*Contract, error) {
 }
 
 func (c *Contract) applyDefaults() {
+	c.Tokenization.applyDefaults()
 	if c.Policy.SchemaCheck == "" {
 		c.Policy.SchemaCheck = "fingerprint"
 	}
@@ -206,6 +210,9 @@ var AggregateChecks = map[string]bool{
 func (c *Contract) Validate() error {
 	if c.Version != 1 {
 		return fmt.Errorf("contract: %d unsupported (want 1)", c.Version)
+	}
+	if err := c.Tokenization.Validate(); err != nil {
+		return err
 	}
 	if c.Name == "" {
 		return fmt.Errorf("name is required")

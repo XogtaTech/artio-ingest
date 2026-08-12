@@ -1,0 +1,21 @@
+{
+  "vault": "vault-none",
+  "fail_policy": "closed",
+  "columns": [
+    {
+      "name": "card_number",
+      "class": "pci",
+      "mode": "fpe",
+      "tweak_scope": "column",
+      "classified_by": "both",
+      "downgraded_from": "vault-token",
+      "downgrade_reason": "no_licensed_vault",
+      "descoping": "none",
+      "acknowledged_by": "rajesh@xogtatech.com",
+      "acknowledged_at": "2026-08-12T14:22:00Z"
+    }
+  ],
+  "dlp": {
+    "luhn_scan": "fail"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "_why_this_must_be_rejected": "The downgrade is declared but nobody acknowledged it — acknowledged_by and acknowledged_at are missing. A downgrade with no identity against it is not a transferred risk, it is an unattributed one, and §6.3's evidence story rests on humans declaring their columns.",
+
+  "vault": "vault-none",
+  "fail_policy": "closed",
+  "columns": [
+    {
+      "name": "card_number",
+      "class": "pci",
+      "mode": "fpe",
+      "downgraded_from": "vault-token",
+      "downgrade_reason": "no_licensed_vault",
+      "descoping": "none"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "vault": "vault-prod",
+  "fail_policy": "closed",
+  "requires_seed": true,
+  "columns": [
+    {
+      "name": "card_number",
+      "class": "pci",
+      "mode": "vault-token",
+      "classified_by": "both"
+    },
+    {
+      "name": "sin",
+      "class": "pii",
+      "mode": "fpe",
+      "tweak_scope": "column",
+      "classified_by": "names"
+    },
+    {
+      "name": "phone",
+      "class": "pii",
+      "mode": "fpe",
+      "tweak_scope": "dataset",
+      "classified_by": "sample"
+    }
+  ],
+  "dlp": {
+    "luhn_scan": "fail"
+  }
+}
