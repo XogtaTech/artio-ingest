@@ -34,7 +34,7 @@ CLAIM_FIELDS = [
 
 # ── Exact emulations of the Go algorithms ─────────────────────────────
 def fingerprint(fields):
-    """pullparq manifest.Fingerprint == parq contract.Fingerprint."""
+    """snook-extract manifest.Fingerprint == parq contract.Fingerprint."""
     canon = sorted(
         [[f["name"].upper(), f["type"], "true" if f["nullable"] else "false"]
          for f in fields], key=lambda t: (t[0], t[1]))
@@ -89,7 +89,7 @@ def sanitize_dsn(dsn):
     return DSN_URL.sub(lambda m: "://" + m.group(1) + ":***@", out)
 
 def prune(files, lo, hi):
-    """pushparq ingest.Prune, int path: files=[(flo,fhi)|None-bounds]."""
+    """snook-load ingest.Prune, int path: files=[(flo,fhi)|None-bounds]."""
     affected, pruned = [], 0
     for f in files:
         if f["lo"] is None or f["hi"] is None:
@@ -100,7 +100,7 @@ def prune(files, lo, hi):
 
 EOT = "9999-12-31T00:00:00"
 def scd2_apply(current, batch, keys, track, eff_from_col):
-    """Executable spec for pushparq's future scd2 mode (the oracle)."""
+    """Executable spec for snook-load's future scd2 mode (the oracle)."""
     cur = {tuple(r[k] for k in keys): dict(r) for r in current if r["IS_CURRENT"]}
     hist = [dict(r) for r in current if not r["IS_CURRENT"]]
     out_hist, out_cur = hist, {}
@@ -196,7 +196,7 @@ class T1_FingerprintParity(unittest.TestCase):
 
 class T2_ManifestChain(unittest.TestCase):
     def mk(self, rows, prev_digest=""):
-        m = {"tool": "pullparq", "table": "CLAIM", "output_rows": rows,
+        m = {"tool": "snook-extract", "table": "CLAIM", "output_rows": rows,
              "fingerprint": fingerprint(CLAIM_FIELDS),
              "prev_manifest_sha256": prev_digest, "self_sha256": ""}
         m["self_sha256"] = self_hash(m)
@@ -393,12 +393,12 @@ class T10_DSNSanitizer(unittest.TestCase):
 
 # ── Scaffolding across all supported engines ──────────────────────────
 # Each engine renders the SAME logical healthcare PATIENT schema in its
-# own type vocabulary (exactly as pullparq's sql/snapshot/unload modes
+# own type vocabulary (exactly as snook-extract's sql/snapshot/unload modes
 # would emit it). The scaffold must produce a valid contract for every
 # engine, and MUST preserve the fingerprint: contract schema fingerprint
 # == source manifest fingerprint (the invariant drift detection rests on).
 ENGINE_PATIENT_TYPES = {
-    # engine: (mode, [types in pullparq's per-driver rendering])
+    # engine: (mode, [types in snook-extract's per-driver rendering])
     "db2":       ("sql", ["integer", "varchar(20)", "varchar(50)", "varchar(50)",
                           "date", "char(1)", "varchar(10)", "timestamp"]),
     "postgres":  ("sql", ["int4", "varchar(20)", "varchar(50)", "varchar(50)",
@@ -426,7 +426,7 @@ def engine_manifest(engine):
     mode, types = ENGINE_PATIENT_TYPES[engine]
     fields = [{"name": n, "type": t, "nullable": nl}
               for n, t, nl in zip(PATIENT_NAMES, types, PATIENT_NULLS)]
-    m = {"tool": "pullparq", "mode": mode, "table": "HC.PATIENT",
+    m = {"tool": "snook-extract", "mode": mode, "table": "HC.PATIENT",
          "source": {"driver": engine.split("-")[0], "query": ""},
          "schema": {"fields": fields, "fingerprint": fingerprint(fields)}}
     if mode == "sql":

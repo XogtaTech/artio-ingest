@@ -14,12 +14,12 @@ specifications. No third-party source code is used or copied by gomainframe.
 The gomainframe source, license, and notice are published at:
 https://github.com/XogtaTech/gomainframe
 
-The Apache License 2.0 text is also present in `copyparq/LICENSE`, because the
-copyparq module and gomainframe are both distributed under that license.
+The Apache License 2.0 text is also present in `snook-decode/LICENSE`, because the
+snook-decode module and gomainframe are both distributed under that license.
 
 ## delta-go
 
-`pushparq` uses `github.com/rivian/delta-go` at immutable revision
+`snook-load` uses `github.com/rivian/delta-go` at immutable revision
 `v0.0.0-20250505155909-2bc9f0a2fdda` for append-only Delta transaction-log
 commits. delta-go is distributed under the Apache License 2.0.
 
