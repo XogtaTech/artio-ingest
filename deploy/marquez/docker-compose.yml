@@ -1,0 +1,76 @@
+# Marquez, for looking at the column lineage a run emitted.
+#
+# This is a *development and demonstration* facility. It is not the governance
+# system of record — Raaga holds that, with project-scoped OpenLineage storage
+# and the hash chain. Marquez here answers a narrower question quickly: did this
+# run emit the column lineage it should have, and does the graph look right?
+#
+# It is also the fastest way to show someone the claim rather than assert it.
+# "Card_number is masked before it leaves the premises" is a sentence; a lineage
+# graph with a masked edge on that column is evidence, and Marquez renders it
+# without knowing anything about tokenization — the masking flag is stock
+# OpenLineage.
+#
+#   docker compose -f deploy/marquez/docker-compose.yml up -d
+#   ./deploy/marquez/replay.sh path/to/governance-bundle.json
+#   open http://localhost:3000
+#
+# Nothing here belongs in a CDE. The facets carry column names and modes, never
+# values — see internal/governance/columnlineage.go — but this stack is
+# unauthenticated and is meant for a laptop or a dev network, not a production
+# segment.
+
+name: snook-marquez
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: snook-marquez-db
+    environment:
+      POSTGRES_USER: marquez
+      POSTGRES_PASSWORD: marquez
+      POSTGRES_DB: marquez
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marquez"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # No published port. Nothing outside the compose network needs the database,
+    # and 5432 is almost always already taken on a working machine.
+    volumes:
+      - marquez-db:/var/lib/postgresql/data
+
+  api:
+    image: marquezproject/marquez:0.51.1
+    container_name: snook-marquez-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MARQUEZ_PORT: 5000
+      MARQUEZ_ADMIN_PORT: 5001
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: marquez
+      POSTGRES_USER: marquez
+      POSTGRES_PASSWORD: marquez
+    ports:
+      # 5000 collides with AirPlay Receiver on macOS. Override with
+      # MARQUEZ_API_PORT if 5051 is taken too.
+      - "${MARQUEZ_API_PORT:-5051}:5000"
+      - "${MARQUEZ_ADMIN_PORT:-5052}:5001"
+
+  web:
+    image: marquezproject/marquez-web:0.51.1
+    container_name: snook-marquez-web
+    depends_on:
+      - api
+    environment:
+      MARQUEZ_HOST: api
+      MARQUEZ_PORT: 5000
+      WEB_PORT: 3000
+    ports:
+      - "${MARQUEZ_WEB_PORT:-3000}:3000"
+
+volumes:
+  marquez-db:

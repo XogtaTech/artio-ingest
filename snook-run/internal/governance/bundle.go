@@ -98,6 +98,11 @@ type LineageDataset struct {
 	Namespace string
 	Name      string
 	Fields    []LineageField
+
+	// ColumnDerivations records, per output column, which input column it came
+	// from and how it was carried. Set on output datasets only. See
+	// columnlineage.go for why this is evidence rather than decoration.
+	ColumnDerivations []ColumnDerivation
 }
 
 type LineageField struct {
@@ -184,6 +189,12 @@ type OpenLineageDataset struct {
 
 type OpenLineageDatasetFacets struct {
 	Schema OpenLineageSchemaDatasetFacet `json:"schema"`
+
+	// ColumnLineage is present on output datasets whose columns were derived
+	// from a named input. Omitted rather than emitted empty: an empty facet
+	// asserts "no column lineage", which is a different claim from "not
+	// computed for this run".
+	ColumnLineage *OpenLineageColumnLineageFacet `json:"columnLineage,omitempty"`
 }
 
 type OpenLineageSchemaDatasetFacet struct {
@@ -272,6 +283,7 @@ func openLineageEvents(context *Context, run Run) []OpenLineageRunEvent {
 	producer := openLineageProducerNamespace + context.ComponentVersion
 	inputs := openLineageDatasets(run.Inputs, producer)
 	outputs := openLineageDatasets(run.Outputs, producer)
+	attachColumnLineage(outputs, run, producer)
 	newEvent := func(eventType, eventTime string) OpenLineageRunEvent {
 		return OpenLineageRunEvent{
 			EventTime: eventTime, EventType: eventType,
@@ -290,6 +302,23 @@ func openLineageEvents(context *Context, run Run) []OpenLineageRunEvent {
 	return []OpenLineageRunEvent{
 		newEvent("START", run.StartedAt),
 		newEvent(terminalType, run.CompletedAt),
+	}
+}
+
+// attachColumnLineage adds the columnLineage facet to each output dataset that
+// declared derivations. The default input is the run's sole input where there is
+// exactly one, which is the shape of every ingestion run this tool drives; with
+// several, each derivation must name its own dataset or it is dropped.
+func attachColumnLineage(outputs []OpenLineageDataset, run Run, producer string) {
+	var defaultInput LineageDataset
+	if len(run.Inputs) == 1 {
+		defaultInput = run.Inputs[0]
+	}
+	for i := range run.Outputs {
+		facet := BuildColumnLineage(producer, run.Outputs[i].ColumnDerivations, defaultInput)
+		if facet != nil && i < len(outputs) {
+			outputs[i].Facets.ColumnLineage = facet
+		}
 	}
 }
 
