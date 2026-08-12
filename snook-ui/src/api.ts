@@ -64,6 +64,15 @@ export type Draft = {
 export type DQProblem = { index: number; check: string; problem: string };
 export type DQSuggestion = { rule: Record<string, unknown>; why: string };
 
+export type DiscoveredContract = {
+  path: string;
+  name: string;
+  flow: string | null;
+  source_kind: string | null;
+  table: string | null;
+  tokenized_columns: number;
+};
+
 export type ContractResult = {
   name: string;
   yaml: string;
@@ -167,6 +176,16 @@ export const api = {
   dqValidate: (rules: unknown[], fields: Field[]) =>
     post("/v1/dq/validate", { rules, fields })
       .then(json<{ ok: boolean; problems: DQProblem[] }>),
+
+  discoverContracts: () =>
+    fetch("/v1/contracts/discover").then(json<DiscoveredContract[]>),
+
+  importContract: (path: string, name?: string) =>
+    post("/v1/drafts/import", { path, name })
+      .then(json<{ draft: Draft; notes: string[] }>),
+
+  deleteDraft: (name: string) =>
+    fetch(`/v1/drafts/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
   renderContract: (name: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/contract`).then(json<ContractResult>),

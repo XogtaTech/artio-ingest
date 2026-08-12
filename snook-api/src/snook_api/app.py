@@ -11,6 +11,7 @@ path stays pure Go with no Python anywhere near it.
 from __future__ import annotations
 
 import functools
+import pathlib
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
@@ -20,7 +21,8 @@ from pydantic import BaseModel, Field
 from .classifier import Classifier
 from .regions import ENTITY_CLASS, catalogue
 from .sources import Connection, SampleError, fetch_sample
-from .contracts import FLOWS, Draft, DraftStore, flows_for, render, source_kind, to_yaml, validate
+from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
+                        import_contract, render, source_kind, to_yaml, validate)
 from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_rules
 from .store import ConnectionStore, credential_state, state_file
 
@@ -305,6 +307,43 @@ def dq_suggest(payload: DQSuggestIn) -> dict:
 @app.get("/v1/flows", tags=["contract"])
 def list_flows() -> list[str]:
     return list(FLOWS)
+
+
+class ImportIn(BaseModel):
+    path: str
+    name: str | None = None
+
+
+@app.post("/v1/drafts/import", tags=["contract"])
+def import_existing(payload: ImportIn) -> dict:
+    """Load a contract YAML from disk into an editable draft.
+
+    Contracts outlive the tool that wrote them — committed to git, hand-edited,
+    written by an older version. Without a way back in, the UI can only author
+    and never inspect, which makes it a generator rather than an editor.
+    """
+    try:
+        draft, notes = import_contract(payload.path, payload.name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    draft.updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    DRAFTS.put(draft)
+    return {"draft": draft.to_dict(), "notes": notes}
+
+
+@app.get("/v1/contracts/discover", tags=["contract"])
+def discover(roots: str = "") -> list[dict]:
+    """Contract files found on disk, so a path does not have to be typed.
+
+    Defaults to the places this platform actually writes them: the run state
+    directory and the test bed.
+    """
+    if roots:
+        paths = [r for r in roots.split(",") if r.strip()]
+    else:
+        paths = [str(state_file().parent), str(pathlib.Path.cwd()),
+                 str(pathlib.Path.home() / "Desktop" / "xogtatech-platform" / "deploy")]
+    return discover_contracts(paths)
 
 
 @app.get("/v1/drafts", tags=["contract"])

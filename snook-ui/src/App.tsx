@@ -7,8 +7,9 @@ import {
 import { SourcesPage } from "./pages/Sources";
 import { ClassifyPage, type Decision } from "./pages/Classify";
 import { ContractPage } from "./pages/Contract";
+import { PipelinesPage } from "./pages/Pipelines";
 
-/** Three pages behind a rail, not a wizard.
+/** Four pages behind a rail, not a wizard.
  *
  * The work is not sequential. A schema gets read, a column is queried with the
  * business days later, a destination is agreed after that — and people come back
@@ -18,18 +19,19 @@ import { ContractPage } from "./pages/Contract";
  * Explanation lives in <details class="disclosure">, which is what the design
  * system provides for exactly this: there when someone wants to know why, folded
  * away when they already do. */
-type Page = "sources" | "classify" | "contract";
+type Page = "pipelines" | "sources" | "classify" | "contract";
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
+  { id: "pipelines", label: "Pipelines", icon: "⎘" },
   { id: "sources", label: "Sources", icon: "⛁" },
   { id: "classify", label: "Classify", icon: "◈" },
-  { id: "contract", label: "Contract", icon: "⎘" },
+  { id: "contract", label: "Contract", icon: "◫" },
 ];
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function App() {
-  const [page, setPage] = useState<Page>("sources");
+  const [page, setPage] = useState<Page>("pipelines");
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   const [regions, setRegions] = useState<Region[]>([]);
@@ -45,10 +47,23 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean | null>(null);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
+
+  const loadDrafts = () => api.drafts().then(setDrafts).catch(() => {});
+
+  function openDraft(d: Draft) {
+    setDraft(d);
+    setConnection(d.connection ?? "");
+    setDiscovery(null);
+    setResult(null);
+    setRendered(null);
+    setDecisions({});
+    setPage("contract");
+  }
 
   const loadConnections = () =>
     api.connections().then(setConnections).catch((e) => setError(msg(e)));
@@ -57,12 +72,7 @@ export default function App() {
     api.regions().then(setRegions).catch((e) => setError(msg(e)));
     api.health().then(() => setHealthy(true)).catch(() => setHealthy(false));
     loadConnections();
-    api.drafts().then((d) => {
-      if (d.length) {
-        setDraft(d[0]);
-        if (d[0].connection) setConnection(d[0].connection);
-      }
-    }).catch(() => {});
+    loadDrafts();
   }, []);
 
   const patchDraft = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -123,6 +133,7 @@ export default function App() {
           : {}),
       });
       setDraft(saved);
+      loadDrafts();
       return saved;
     } catch (e) { setError(msg(e)); return null; } finally { setSaving(false); }
   }
@@ -190,6 +201,20 @@ export default function App() {
 
         <div className="content">
           {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
+
+          {page === "pipelines" && (
+            <PipelinesPage
+              drafts={drafts}
+              current={draft.name}
+              onOpen={openDraft}
+              onDelete={async (name) => {
+                await api.deleteDraft(name);
+                loadDrafts();
+              }}
+              onImported={(d) => openDraft(d)}
+              onRefresh={loadDrafts}
+            />
+          )}
 
           {page === "sources" && (
             <SourcesPage

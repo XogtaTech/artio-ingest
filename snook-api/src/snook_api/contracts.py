@@ -348,3 +348,123 @@ class DraftStore:
 
     def all(self) -> list[Draft]:
         return list(self._drafts.values())
+
+
+def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str]]:
+    """Load a contract YAML from disk back into an editable draft.
+
+    Contracts outlive the tool that wrote them. They are committed to git, edited
+    by hand, produced by an older version, or written by somebody else — and
+    without a way back in, the UI can only ever author, never inspect. That makes
+    it a generator rather than an editor, and generators get used once.
+
+    The mapping is lossy in one direction and the notes say where. A contract
+    records `source.path` but not which registered connection produced it, so the
+    connection is matched by path or table; if nothing matches, the draft loads
+    with no connection and the contract cannot be re-rendered until one is
+    chosen. That is reported rather than papered over — silently attaching the
+    wrong connection would rewrite the source on the next save.
+    """
+    doc_path = pathlib.Path(path).expanduser()
+    if not doc_path.is_file():
+        raise ValueError(f"no contract at {doc_path}")
+    try:
+        doc = yaml.safe_load(doc_path.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{doc_path}: not valid YAML: {exc}") from exc
+    if not isinstance(doc, dict) or "name" not in doc:
+        raise ValueError(f"{doc_path}: does not look like a contract (no name)")
+
+    notes: list[str] = []
+    source = doc.get("source") or {}
+    dest = doc.get("destination") or {}
+    load = dest.get("load") or {}
+    catalog = dest.get("catalog") or {}
+    tok = doc.get("tokenization") or {}
+
+    # Match a registered connection to the source the contract names.
+    from .store import ConnectionStore
+    connection = None
+    wanted = source.get("data") or source.get("path") or source.get("table")
+    if wanted:
+        for conn in ConnectionStore().all():
+            if wanted in (conn.path, conn.table):
+                connection = conn.name
+                break
+    if connection is None:
+        notes.append(
+            f"No registered connection matches source {wanted!r}. The draft has "
+            f"loaded, but a connection must be selected before the contract can "
+            f"be re-rendered — attaching the wrong one would silently rewrite the "
+            f"source.")
+
+    draft = Draft(
+        name=name or doc["name"],
+        connection=connection,
+        flow=(doc.get("run") or {}).get("flow", "extract-ingest"),
+        fields=(doc.get("schema") or {}).get("fields", []),
+        tokenization_columns=tok.get("columns", []),
+        vault=tok.get("vault", "vault-prod"),
+        requires_seed=bool(tok.get("requires_seed", False)),
+        luhn_scan=(tok.get("dlp") or {}).get("luhn_scan"),
+        dest_format=dest.get("format", "iceberg"),
+        dest_table=dest.get("table"),
+        catalog_provider=catalog.get("provider", "rest"),
+        catalog_uri=catalog.get("uri"),
+        catalog_props_ref=catalog.get("props_ref"),
+        load_mode=load.get("mode", "append"),
+        load_keys=load.get("keys", []) or [],
+        watermark_column=(doc.get("extract") or {}).get("watermark_column"),
+        partition_column=(doc.get("extract") or {}).get("partition_column"),
+        parallel=(doc.get("extract") or {}).get("parallel", 0) or 0,
+        transfer_provider=(doc.get("transfer") or {}).get("provider"),
+        transfer_bucket=(doc.get("transfer") or {}).get("bucket"),
+        transfer_dest_path=(doc.get("transfer") or {}).get("dest_path"),
+        transfer_auth_ref=(doc.get("transfer") or {}).get("auth_ref"),
+        policy_schema_check=(doc.get("policy") or {}).get("schema_check", "fingerprint"),
+        policy_on_drift=(doc.get("policy") or {}).get("on_drift", "fail"),
+        dq_rules=(doc.get("dq") or {}).get("rules", []) or [],
+    )
+
+    if tok.get("columns"):
+        notes.append(
+            "Imported tokenization columns carry no acceptance record — the "
+            "contract does not store who reviewed them. Whoever adopts this "
+            "draft is accepting them; set 'accepted by' before rendering.")
+
+    return draft, notes
+
+
+def discover_contracts(roots: list[str]) -> list[dict]:
+    """Find contract-looking YAML files under the given directories.
+
+    Best effort and deliberately shallow: this is a convenience for finding a
+    file, not an index. A file is offered only if it parses as YAML and has a
+    name and a source.
+    """
+    found: list[dict] = []
+    seen: set[str] = set()
+    for root in roots:
+        base = pathlib.Path(root).expanduser()
+        if not base.is_dir():
+            continue
+        for candidate in sorted(base.rglob("*.y*ml"))[:200]:
+            resolved = str(candidate.resolve())
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            try:
+                doc = yaml.safe_load(candidate.read_text()) or {}
+            except (yaml.YAMLError, OSError, UnicodeDecodeError):
+                continue
+            if not isinstance(doc, dict) or "name" not in doc or "source" not in doc:
+                continue
+            found.append({
+                "path": resolved,
+                "name": doc.get("name"),
+                "flow": (doc.get("run") or {}).get("flow"),
+                "source_kind": (doc.get("source") or {}).get("kind"),
+                "table": (doc.get("destination") or {}).get("table"),
+                "tokenized_columns": len((doc.get("tokenization") or {}).get("columns", [])),
+            })
+    return found

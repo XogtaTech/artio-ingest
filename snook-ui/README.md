@@ -44,13 +44,33 @@ equivalent for: verdict badges, the region picker, the review table.
 That means **light by default**, with dark available from the rail. Raaga defines
 dark as an opt-in `[data-theme="dark"]` override and this follows it.
 
-Three pages behind a 224px rail, not a wizard:
+Four pages behind a 224px rail, not a wizard:
 
 | page | what it holds |
 |---|---|
+| **Pipelines** | saved drafts, and contract files found on disk — open, import, delete |
 | **Sources** | connections, credential state, and the discovered schema with types |
 | **Classify** | jurisdictions, the review table, accept/override per column |
 | **Contract** | destination and load, DQ rules, the rendered YAML and its verdict |
+
+### Loading an existing pipeline
+
+Contracts outlive the session that wrote them: committed to git, hand-edited,
+produced by an older version, written by somebody else. A generator you cannot
+read back into gets used once and then abandoned for a text editor.
+
+The Pipelines page lists saved drafts and scans for contract YAML on disk, so a
+path rarely has to be typed. Loading one parses it back into an editable draft —
+verified lossless: re-rendering an imported contract produces the same schema
+fingerprint as the original.
+
+Two things it reports rather than papering over. A contract records
+`source.path` but not which registered connection produced it, so the connection
+is matched by path or table; when nothing matches, the draft loads without one
+and says so, because silently attaching the wrong connection would rewrite the
+source on the next save. And an imported contract carries no acceptance record —
+the format does not store who reviewed the tokenization columns — so whoever
+adopts the draft is accepting them, and is told.
 
 The work is not sequential. A schema gets read, a column is queried with the
 business days later, a destination is agreed after that — and people come back to
