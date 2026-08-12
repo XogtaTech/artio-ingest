@@ -1,4 +1,22 @@
+//go:build delta
+
 // Package delta provides snook-load's append-only Delta table adapter.
+//
+// Behind a build tag, and the reason is not preference. rivian/delta-go depends
+// on github.com/apache/arrow/go/v14 while the Iceberg path uses
+// github.com/apache/arrow-go/v18, and both register "Flight.proto" with the
+// protobuf global registry. Linking both panics at init:
+//
+//	panic: proto: file "Flight.proto" is already registered
+//
+// That is a process-wide failure, not a Delta one — an Iceberg-only run of
+// snook-load could not start. Since the design is Iceberg-first with Delta as
+// append-only, the default build excludes Delta and stays working.
+//
+//	go build -tags delta ./cmd/snook-load    # Delta support, no Iceberg
+//
+// The real fix is upstream: delta-go moving to arrow-go/v18. It has no tagged
+// releases yet, so this holds until it does.
 package delta
 
 import (

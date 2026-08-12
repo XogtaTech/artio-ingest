@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/XogtaTech/gomainframe/copybook"
-	"github.com/XogtaTech/gomainframe/encoding"
+	"github.com/xogtatech/gomainframe/copybook"
+	"github.com/xogtatech/gomainframe/encoding"
 	"github.com/apache/arrow-go/v18/arrow/array"
 )
 

@@ -3,8 +3,8 @@ module github.com/XogtaTech/snook-decode
 go 1.25.0
 
 require (
-	github.com/XogtaTech/gomainframe v0.1.1
 	github.com/apache/arrow-go/v18 v18.6.0
+	github.com/xogtatech/gomainframe v1.0.2
 )
 
 require (

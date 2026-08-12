@@ -346,7 +346,40 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
     rows = [{k: ("" if v is None else str(v)) for k, v in rec.items()}
             for rec in decoded[:limit]]
     cols = list(rows[0].keys()) if rows else []
-    return Sample(cols, rows, len(rows), decoder="snook-decode")
+
+    # The schema comes from snook-extract, not from the decoded rows.
+    #
+    # snook-decode's JSON emit normalises COBOL names to snake_case and types to
+    # "string"; the run manifest keeps CUSTOMER-ID and display:cat0:x10. A
+    # contract authored from the first and executed against the second fails
+    # drift on its very first run, reporting every column as both new and
+    # missing. The manifest is what the engine compares against, so it is the
+    # authority — asked for directly rather than reconstructed.
+    fields = _unload_schema(conn)
+    return Sample(cols, rows, len(rows), decoder="snook-decode", fields=fields)
+
+
+def _unload_schema(conn: Connection) -> list[Field]:
+    """Schema for a copybook/fixed source, in the shape the run manifest uses."""
+    binary = shutil.which("snook-extract") or str(
+        pathlib.Path.home() / ".snook" / "bin" / "snook-extract")
+    if not pathlib.Path(binary).is_file():
+        raise SampleError(
+            "snook-extract is not on PATH. It owns the schema representation the "
+            "engine compares against; deriving one here instead would fail drift "
+            "detection on the first run. Build it: cd snook-extract && go build "
+            "-o ~/.snook/bin/snook-extract ./cmd/snook-extract")
+    cmd = [binary, "unload", "-schema-only", "-copybook", conn.copybook]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=True)
+        payload = json.loads(out.stdout or "{}")
+    except subprocess.CalledProcessError as exc:
+        raise SampleError(f"snook-extract schema failed: {exc.stderr.strip()[:300]}") from exc
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"snook-extract returned unparseable schema: {exc}") from exc
+    return [Field(name=f["name"], type=f.get("type", "string"),
+                  nullable=bool(f.get("nullable", False)))
+            for f in payload.get("fields", [])]
 
 
 def fetch_sample(conn: Connection, limit: int = 200) -> Sample:

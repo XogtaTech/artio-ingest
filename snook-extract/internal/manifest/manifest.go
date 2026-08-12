@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/gomainframe/copybook"
+	"github.com/xogtatech/gomainframe/copybook"
 )
 
 // Field is one leaf column as seen at the source.
@@ -127,6 +127,17 @@ var Version = "dev"
 
 // FieldsFromNode flattens the leaf fields of a parsed schema tree (from
 // db2.Parse or a copybook parse) into manifest Fields, in layout order.
+//
+// Names are sanitized the way the Parquet writer sanitizes them, and for one
+// reason: the manifest must describe the file that was actually written.
+//
+// It did not. The writer emits customer_id while the manifest said CUSTOMER-ID,
+// so a single run produced two contradictory descriptions of one dataset. Drift
+// detection compared against the manifest while the load step read the Parquet,
+// and an upsert key named in the contract could not be found in the batch:
+// `key column "CUSTOMER-ID" not in batch`. A manifest that disagrees with its
+// own output is worse than no manifest, because it is evidence of the wrong
+// thing.
 func FieldsFromNode(root *copybook.Node) []Field {
 	var out []Field
 	var walk func(n *copybook.Node)
@@ -136,7 +147,7 @@ func FieldsFromNode(root *copybook.Node) []Field {
 				return
 			}
 			out = append(out, Field{
-				Name:     n.Name,
+				Name:     sanitizeName(n.Name),
 				Type:     typeDesc(n),
 				Nullable: n.HasNullInd,
 			})
@@ -254,4 +265,11 @@ func (m *Manifest) Finalize(path, prevManifestPath string) error {
 		return err
 	}
 	return os.WriteFile(path, append(final, '\n'), 0o644)
+}
+
+// sanitizeName mirrors the Parquet writer's COBOL-to-snake_case conversion.
+// Kept identical deliberately: downstream SQL engines handle snake_case without
+// quoting, and the manifest has to name the columns the file actually has.
+func sanitizeName(name string) string {
+	return strings.ToLower(strings.ReplaceAll(name, "-", "_"))
 }

@@ -175,7 +175,10 @@ def render(draft: Draft) -> dict[str, Any]:
         if conn.query:
             source["query"] = conn.query
     elif kind == "unload":
-        source = {"kind": "unload", "loadcard": conn.copybook,
+        # A COBOL copybook is not a DB2 LOAD control card. Emitting one as the
+        # other produced "parse loadcard: no INTO TABLE ( ... ) field list
+        # found" at run time — a schema source the parser could not read.
+        source = {"kind": "unload", "copybook": conn.copybook,
                   "data": conn.path, "code_page": conn.code_page}
     else:
         source = {"kind": "files", "path": conn.path}

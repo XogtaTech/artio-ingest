@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/gomainframe/canon"
+	"github.com/xogtatech/gomainframe/canon"
 )
 
 type framing struct {

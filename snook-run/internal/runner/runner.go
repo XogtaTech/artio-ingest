@@ -257,8 +257,13 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 			argv = append(argv, "-from-table", c.Source.Table)
 		}
 	case "unload":
-		argv = []string{"unload", "-loadcard", c.Source.Loadcard, "-data", c.Source.Data,
-			"-out", out, "-code-page", c.Source.CodePage}
+		argv = []string{"unload", "-data", c.Source.Data, "-out", out,
+			"-code-page", c.Source.CodePage}
+		if c.Source.Copybook != "" {
+			argv = append(argv, "-copybook", c.Source.Copybook)
+		} else {
+			argv = append(argv, "-loadcard", c.Source.Loadcard)
+		}
 	default:
 		return nil, nil, fmt.Errorf("flow requires extract but source.kind is %s", c.Source.Kind)
 	}

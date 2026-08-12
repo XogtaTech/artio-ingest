@@ -33,7 +33,8 @@ type Source struct {
 	DSNRef   string     `yaml:"dsn_ref"`
 	Table    string     `yaml:"table"`
 	Query    string     `yaml:"query"`
-	Loadcard string     `yaml:"loadcard"`  // unload kind
+	Loadcard string     `yaml:"loadcard"`  // unload kind: DB2 LOAD control card
+	Copybook string     `yaml:"copybook"`  // unload kind: COBOL copybook (alternative)
 	Data     string     `yaml:"data"`      // unload kind
 	CodePage string     `yaml:"code_page"` // unload kind
 	Path     string     `yaml:"path"`      // files kind
@@ -232,7 +233,10 @@ func (c *Contract) Validate() error {
 			return fmt.Errorf("source requires exactly one of table or query")
 		}
 	case "unload":
-		if c.Source.Loadcard == "" || c.Source.Data == "" {
+		if (c.Source.Loadcard == "") == (c.Source.Copybook == "") {
+			return fmt.Errorf("source kind unload requires exactly one of loadcard or copybook")
+		}
+		if c.Source.Data == "" {
 			return fmt.Errorf("source kind unload requires loadcard and data")
 		}
 	case "files":

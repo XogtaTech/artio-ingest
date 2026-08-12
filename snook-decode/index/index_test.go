@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/XogtaTech/gomainframe/reader"
+	"github.com/xogtatech/gomainframe/reader"
 )
 
 func TestBuildFixed(t *testing.T) {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/gomainframe/canon"
-	"github.com/XogtaTech/gomainframe/db2"
-	"github.com/XogtaTech/gomainframe/encoding"
+	"github.com/xogtatech/gomainframe/canon"
+	"github.com/xogtatech/gomainframe/db2"
+	"github.com/xogtatech/gomainframe/encoding"
 )
 
 // TestDB2Unload decodes the synthetic DB2 UNLOAD fixture through the LOAD-card

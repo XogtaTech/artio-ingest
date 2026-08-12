@@ -3,7 +3,7 @@ package parquetw
 import (
 	"strings"
 
-	"github.com/XogtaTech/gomainframe/copybook"
+	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/apache/arrow-go/v18/arrow"
 )
 

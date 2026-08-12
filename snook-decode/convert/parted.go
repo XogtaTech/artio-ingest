@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/XogtaTech/gomainframe/copybook"
-	"github.com/XogtaTech/gomainframe/encoding"
-	"github.com/XogtaTech/gomainframe/reader"
+	"github.com/xogtatech/gomainframe/copybook"
+	"github.com/xogtatech/gomainframe/encoding"
+	"github.com/xogtatech/gomainframe/reader"
 
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/parquetw"

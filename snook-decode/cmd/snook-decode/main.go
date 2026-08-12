@@ -20,7 +20,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/XogtaTech/gomainframe/canon"
+	"github.com/xogtatech/gomainframe/canon"
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/convert"
 )

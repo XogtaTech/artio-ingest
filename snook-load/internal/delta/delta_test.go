@@ -1,3 +1,5 @@
+//go:build delta
+
 package delta
 
 import (

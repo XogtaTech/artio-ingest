@@ -23,6 +23,21 @@ import (
 
 	"github.com/apache/iceberg-go"
 	"github.com/apache/iceberg-go/catalog"
+
+	// iceberg-go's catalog implementations register themselves in init(), so a
+	// catalog type is only usable if its package is linked. Importing only the
+	// parent package compiles fine and then fails at run time with
+	// "catalog type not registered: rest" — which reads like a configuration
+	// error and is not one.
+	//
+	// catalogprofile advertises rest, glue, sql and hive, so all four are
+	// registered here. Advertising a provider that cannot be constructed is the
+	// same bug with a different message.
+	_ "github.com/apache/iceberg-go/catalog/glue"
+	_ "github.com/apache/iceberg-go/catalog/hive"
+	_ "github.com/apache/iceberg-go/catalog/rest"
+	_ "github.com/apache/iceberg-go/catalog/sql"
+	iceio "github.com/apache/iceberg-go/io"
 	"github.com/apache/iceberg-go/table"
 )
 
@@ -197,16 +212,16 @@ func (h *Handle) WriteFile(ctx context.Context, path string, data []byte) error 
 	if err != nil {
 		return fmt.Errorf("table io: %w", err)
 	}
-	// SEAM: write side of FileIO — iceio.WriteFileIO with
-	// Create(path) (FileWriter, error), FileWriter being io.WriteCloser.
-	wfs, ok := fs.(interface {
-		Create(string) (interface {
-			Write([]byte) (int, error)
-			Close() error
-		}, error)
-	})
+	// This asserted a structural interface whose Create returned an anonymous
+	// interface{Write;Close}. iceberg-go's Create returns a *named* FileWriter,
+	// and Go requires exact signature identity for a method-set assertion — so
+	// the assertion could never succeed against any FileIO, and every write
+	// failed with "table io does not support writes" regardless of how the
+	// catalog was configured. Asserting the real interface is the fix; the %T
+	// is there so the next failure of this kind says what it actually got.
+	wfs, ok := fs.(iceio.WriteFileIO)
 	if !ok {
-		return fmt.Errorf("table io does not support writes")
+		return fmt.Errorf("table io does not support writes (%T)", fs)
 	}
 	w, err := wfs.Create(path)
 	if err != nil {
