@@ -1,0 +1,122 @@
+package governance
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"time"
+)
+
+// Emitting lineage, decoupled from Raaga.
+//
+// # The gap this closes
+//
+// OpenLineage events were only produced inside the Raaga evidence bundle, and
+// that bundle was only written when -raaga-context was supplied. So an ordinary
+// run emitted a run id into run.json and nothing else: no events, no datasets,
+// no column lineage. The facet code was exercised only by unit tests holding
+// hand-built fixtures, which proved the encoder worked and said nothing about
+// whether anything ever called it.
+//
+// Lineage should not depend on Raaga being deployed. Raaga adds tenant and
+// project identity to an event; it is not the reason the event exists. A run
+// that emits no lineage cannot be looked at, and "the pipeline succeeded" is
+// exactly the claim the lineage was supposed to evidence.
+//
+// So events are built on every run, written beside the manifest, and POSTed if
+// a collector is configured.
+
+// DefaultContext is used when no Raaga context is supplied.
+//
+// The identifiers say plainly that they are unset rather than inventing a tenant
+// that looks real. A lineage graph labelled "local" is honest; one labelled with
+// a plausible tenant id is a trap for whoever reads it later.
+func DefaultContext(componentVersion string) *Context {
+	if componentVersion == "" {
+		componentVersion = "0.0.0-dev"
+	}
+	return &Context{
+		TenantID: "local", ProjectID: "local", DatasetID: "local",
+		CorrelationID: "local", EnvironmentID: "local",
+		IdentityAuditHandle: "local", ComponentVersion: componentVersion,
+		DefinitionVersion: "1", RetentionClass: "audit-7y", Classification: "INTERNAL",
+	}
+}
+
+// BuildEvents returns the OpenLineage events for a run.
+func BuildEvents(context *Context, run Run) []OpenLineageRunEvent {
+	if context == nil {
+		context = DefaultContext("")
+	}
+	return openLineageEvents(context, run)
+}
+
+// WriteEvents writes the events beside the run manifest.
+//
+// Always, whether or not a collector is reachable. A run whose lineage exists
+// only in a POST that may have failed has no evidence trail — the file is the
+// record, the collector is a view of it.
+func WriteEvents(path string, events []OpenLineageRunEvent) error {
+	data, err := json.MarshalIndent(map[string]any{
+		"openlineage_events": events,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+// EmitError reports a collector that could not be reached, without implying the
+// run failed. Lineage transmission is not part of the data path: a pipeline that
+// moved its rows correctly did so whether or not Marquez was listening.
+type EmitError struct {
+	URL   string
+	Sent  int
+	Total int
+	Err   error
+}
+
+func (e *EmitError) Error() string {
+	return fmt.Sprintf("lineage: sent %d of %d events to %s: %v",
+		e.Sent, e.Total, e.URL, e.Err)
+}
+
+// Emit POSTs events to an OpenLineage collector — Marquez, or anything else
+// speaking /api/v1/lineage.
+//
+// Events go in order: a COMPLETE arriving before its START would leave a run
+// that never began.
+func Emit(url string, events []OpenLineageRunEvent) error {
+	if url == "" || len(events) == 0 {
+		return nil
+	}
+	endpoint := url
+	if len(endpoint) < 4 || endpoint[len(endpoint)-len("/api/v1/lineage"):] != "/api/v1/lineage" {
+		endpoint = url + "/api/v1/lineage"
+	}
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	for i, event := range events {
+		body, err := json.Marshal(event)
+		if err != nil {
+			return &EmitError{URL: url, Sent: i, Total: len(events), Err: err}
+		}
+		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return &EmitError{URL: url, Sent: i, Total: len(events), Err: err}
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			return &EmitError{URL: url, Sent: i, Total: len(events), Err: err}
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return &EmitError{URL: url, Sent: i, Total: len(events),
+				Err: fmt.Errorf("collector returned %s", resp.Status)}
+		}
+	}
+	return nil
+}

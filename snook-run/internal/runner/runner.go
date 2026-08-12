@@ -27,6 +27,10 @@ type Options struct {
 	Incremental bool   // watermark continuation via latest run
 	Raaga       *governance.Context
 	EvidenceOut string
+
+	// LineageURL is an OpenLineage collector (Marquez). Empty means events are
+	// written beside the run manifest but not transmitted.
+	LineageURL string
 }
 
 // stepRecord is one executed step in the run manifest.
@@ -115,6 +119,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		if writeErr := writeRunManifest(rm, runDir); writeErr != nil {
 			return fmt.Errorf("%w; write run manifest: %v", err, writeErr)
 		}
+		if lineageErr := emitLineage(c, rm, opts, runDir); lineageErr != nil {
+			fmt.Fprintln(os.Stderr, lineageErr)
+		}
 		if evidenceErr := writeGovernanceBundle(c, rm, opts, runDir); evidenceErr != nil {
 			return fmt.Errorf("%w; write Raaga evidence: %v", err, evidenceErr)
 		}
@@ -200,6 +207,10 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 	rm.Outcome = "succeeded"
 	if err := writeRunManifest(rm, runDir); err != nil {
 		return err
+	}
+	if err := emitLineage(c, rm, opts, runDir); err != nil {
+		// Not fatal: the rows moved. Say so loudly and carry on.
+		fmt.Fprintln(os.Stderr, err)
 	}
 	if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
 		return err
@@ -536,6 +547,33 @@ func writeRunManifest(rm *runManifest, runDir string) error {
 	return os.WriteFile(filepath.Join(runDir, "run.json"), append(final, '\n'), 0o644)
 }
 
+// emitLineage builds, records and transmits the run's OpenLineage events.
+//
+// Unconditional, unlike the Raaga bundle. Raaga adds tenant and project identity
+// to an event; it is not the reason the event exists, and gating lineage behind
+// it meant an ordinary run emitted a run id and nothing else.
+//
+// A collector that cannot be reached is reported, not fatal: lineage
+// transmission is not part of the data path, and a pipeline that moved its rows
+// correctly did so whether or not Marquez was listening. The events are on disk
+// either way.
+func emitLineage(c *contract.Contract, rm *runManifest, opts Options, runDir string) error {
+	events := governance.BuildEvents(opts.Raaga, governance.Run{
+		NativeRunID: rm.NativeRunID, OpenLineageRunID: rm.OpenLineageRunID,
+		JobName: c.Name, Outcome: rm.Outcome,
+		StartedAt: rm.StartedAt, CompletedAt: rm.CompletedAt,
+		SchemaFingerprint: rm.Fingerprint,
+		RunManifestPath:   filepath.Join(runDir, "run.json"),
+		JobDescription:    "snook ingestion: " + c.Flow(),
+		Inputs:            []governance.LineageDataset{lineageDataset(sourceLineageRef(c), c.Schema.Fields)},
+		Outputs:           []governance.LineageDataset{outputDataset(c, destinationLineageRef(c))},
+	})
+	if err := governance.WriteEvents(filepath.Join(runDir, "openlineage.json"), events); err != nil {
+		return err
+	}
+	return governance.Emit(opts.LineageURL, events)
+}
+
 func writeGovernanceBundle(c *contract.Contract, rm *runManifest, opts Options, runDir string) error {
 	if opts.Raaga == nil {
 		return nil
@@ -558,7 +596,7 @@ func writeGovernanceBundle(c *contract.Contract, rm *runManifest, opts Options, 
 		SchemaFingerprint: rm.Fingerprint,
 		RunManifestPath:   filepath.Join(runDir, "run.json"), Steps: steps,
 		Inputs:  []governance.LineageDataset{lineageDataset(sourceLineageRef(c), c.Schema.Fields)},
-		Outputs: []governance.LineageDataset{lineageDataset(destinationLineageRef(c), c.Schema.Fields)},
+		Outputs: []governance.LineageDataset{outputDataset(c, destinationLineageRef(c))},
 	})
 }
 
@@ -609,6 +647,41 @@ func lineageDataset(ref contract.LineageRef, fields []contract.Field) governance
 		lineageFields = append(lineageFields, governance.LineageField{Name: field.Name, Type: field.Type})
 	}
 	return governance.LineageDataset{Namespace: ref.Namespace, Name: ref.Name, Fields: lineageFields}
+}
+
+// outputDataset is the destination, with per-column provenance attached.
+//
+// Ingestion is 1-1: every output column comes from the source column of the
+// same name, either carried through or tokenized. That mapping was never
+// populated, so BuildColumnLineage always saw an empty derivation list and
+// returned nil — the columnLineage facet existed in code and never in an event.
+func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.LineageDataset {
+	ds := lineageDataset(ref, c.Schema.Fields)
+
+	mode := map[string]governance.ColumnMode{}
+	if c.Tokenization != nil {
+		for _, col := range c.Tokenization.Columns {
+			switch col.Mode {
+			case contract.ModeVaultToken:
+				mode[col.Name] = governance.ColumnVaultToken
+			case contract.ModeFPE:
+				mode[col.Name] = governance.ColumnFPE
+			}
+		}
+	}
+
+	derivations := make([]governance.ColumnDerivation, 0, len(c.Schema.Fields))
+	for _, field := range c.Schema.Fields {
+		m, ok := mode[field.Name]
+		if !ok {
+			m = governance.ColumnPassthrough
+		}
+		derivations = append(derivations, governance.ColumnDerivation{
+			Output: field.Name, InputField: field.Name, Mode: m,
+		})
+	}
+	ds.ColumnDerivations = derivations
+	return ds
 }
 
 func newUUID() (string, error) {

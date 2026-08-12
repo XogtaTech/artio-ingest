@@ -114,6 +114,8 @@ func runRun(args []string) int {
 	stateDir := fs.String("state", "state", "state directory")
 	binDir := fs.String("bin-dir", "", "directory holding snook-extract/snook-ship/snook-load (default: PATH)")
 	raagaContextPath := fs.String("raaga-context", "", "Raaga execution context JSON")
+	lineageURL := fs.String("openlineage-url", os.Getenv("OPENLINEAGE_URL"),
+		"OpenLineage collector, e.g. http://localhost:5051 (default $OPENLINEAGE_URL)")
 	evidenceOut := fs.String("evidence-out", "", "Raaga evidence bundle path (default: run directory)")
 	_ = fs.Parse(args)
 	rest := fs.Args()
@@ -140,6 +142,7 @@ func runRun(args []string) int {
 	if err := runner.Run(c, rest[0], runner.Options{
 		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr,
 		Raaga: raagaContext, EvidenceOut: *evidenceOut,
+		LineageURL: *lineageURL,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "run failed:", err)
 		return 1
