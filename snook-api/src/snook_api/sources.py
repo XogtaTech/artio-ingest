@@ -77,12 +77,55 @@ class SampleError(RuntimeError):
 
 
 @dataclass
+class Field:
+    """One column of the source schema.
+
+    Type and nullability are not decoration. contract.Schema feeds
+    Contract.Fingerprint(), which drift detection compares a run against — so a
+    contract authored with guessed types would either fail every run or, worse,
+    pass while the real schema moved underneath it.
+    """
+    name: str
+    type: str = "string"
+    nullable: bool = True
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "type": self.type, "nullable": self.nullable}
+
+
+@dataclass
 class Sample:
     columns: list[str]
     rows: list[dict[str, Any]]
     row_count: int
     decoder: str                   # what actually read the bytes
+    fields: list[Field] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+
+    def __post_init__(self):
+        if not self.fields:
+            # File sources have no declared schema. Everything is a string, and
+            # saying so is more honest than inferring a type from 200 rows and
+            # pinning a fingerprint to the guess.
+            self.fields = [Field(name=c) for c in self.columns]
+
+
+def _pg_type(dtype: str, charlen, prec, scale) -> str:
+    """Render a Postgres catalogue type the way a contract writes it."""
+    d = (dtype or "").lower()
+    if d in ("character varying", "varchar"):
+        return f"varchar({charlen})" if charlen else "varchar"
+    if d in ("character", "char"):
+        return f"char({charlen})" if charlen else "char"
+    if d == "numeric":
+        return f"decimal({prec},{scale})" if prec is not None else "decimal"
+    return {
+        "integer": "integer", "bigint": "bigint", "smallint": "smallint",
+        "text": "text", "boolean": "boolean", "date": "date",
+        "double precision": "double", "real": "float",
+        "timestamp without time zone": "timestamp",
+        "timestamp with time zone": "timestamptz",
+    }.get(d, d or "string")
 
 
 def _rows_from_csv(text: str, limit: int) -> tuple[list[str], list[dict]]:
@@ -122,9 +165,15 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
             fetched = cur.fetchall()
             cols = [d[0] for d in cur.description]
             rows = [{c: ("" if r[c] is None else str(r[c])) for c in cols} for r in fetched]
+            fields = []
+            if conn.table:
+                for _, name, dtype, notnull, _, _ in db.execute(
+                        f"PRAGMA table_info({conn.table})").fetchall():
+                    fields.append(Field(name=name, type=(dtype or "text").lower(),
+                                        nullable=not notnull))
         finally:
             db.close()
-        return Sample(cols, rows, len(rows), decoder="sqlite3")
+        return Sample(cols, rows, len(rows), decoder="sqlite3", fields=fields)
 
     if conn.kind == "postgres":
         try:
@@ -141,7 +190,24 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
             cols = [d.name for d in cur.description]
             rows = [{c: ("" if v is None else str(v)) for c, v in zip(cols, rec)}
                     for rec in cur.fetchall()]
-        return Sample(cols, rows, len(rows), decoder="psycopg")
+
+            # Types come from the catalogue, not from the values. A column of
+            # digits is not an integer just because this sample happened to hold
+            # integers, and the fingerprint has to match what the engine reads.
+            fields: list[Field] = []
+            if conn.table:
+                cur.execute("""
+                    SELECT column_name, data_type, character_maximum_length,
+                           numeric_precision, numeric_scale, is_nullable
+                      FROM information_schema.columns
+                     WHERE table_name = %s
+                     ORDER BY ordinal_position
+                """, (conn.table.split(".")[-1],))
+                for name, dtype, charlen, prec, scale, nullable in cur.fetchall():
+                    fields.append(Field(name=name,
+                                        type=_pg_type(dtype, charlen, prec, scale),
+                                        nullable=(nullable == "YES")))
+        return Sample(cols, rows, len(rows), decoder="psycopg", fields=fields)
 
     if conn.kind == "mysql":
         raise SampleError("mysql sampling is not wired yet; use a query export for now")

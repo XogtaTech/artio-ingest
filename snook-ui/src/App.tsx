@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type ClassifyResult, type Connection, type Discovery, type Proposal, type Region } from "./api";
+import { api, emptyDraft, type ClassifyResult, type Connection, type ContractResult, type Discovery, type Draft, type Proposal, type Region } from "./api";
 import { Sources } from "./Sources";
+import { ContractPanel } from "./Contract";
 
 /** What the reviewer decided about one column. Starts unset — deliberately.
  *
@@ -33,9 +34,46 @@ export default function App() {
   const [discovery, setDiscovery] = useState<Discovery | null>(null);
   const [result, setResult] = useState<ClassifyResult | null>(null);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [contract, setContract] = useState<unknown>(null);
+  const [draft, setDraft] = useState<Draft>(emptyDraft("new-contract"));
+  const [rendered, setRendered] = useState<ContractResult | null>(null);
+  const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const patchDraft = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  async function saveDraft(extra: Partial<Draft> = {}) {
+    setSaving(true);
+    setError(null);
+    try {
+      const next = { ...draft, ...extra, connection, fields: discovery?.fields ?? draft.fields };
+      const saved = await api.saveDraft(next);
+      setDraft(saved);
+      return saved;
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function renderContract() {
+    const accepted = Object.entries(decisions)
+      .filter(([, d]) => d.accepted)
+      .map(([name, d]) => ({
+        name, class: d.dataClass, mode: d.mode,
+        ...(d.mode === "fpe" ? { tweak_scope: d.tweakScope } : {}),
+        classified_by: result?.columns.find((c) => c.column === name)?.basis ?? undefined,
+      }));
+    const saved = await saveDraft({ tokenization_columns: accepted });
+    if (!saved) return;
+    try {
+      setRendered(await api.renderContract(saved.name));
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    }
+  }
 
   const loadConnections = () =>
     api.connections().then(setConnections).catch((e) => setError(String(e)));
@@ -50,9 +88,11 @@ export default function App() {
     setBusy(true);
     setError(null);
     try {
-      setDiscovery(await api.discover(connection));
+      const d = await api.discover(connection);
+      setDiscovery(d);
+      patchDraft({ fields: d.fields });
       setResult(null);
-      setContract(null);
+      setRendered(null);
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
       setDiscovery(null);
@@ -65,13 +105,13 @@ export default function App() {
     if (code === "GLOBAL") return; // always on; nothing to toggle
     setSelected((s) => (s.includes(code) ? s.filter((c) => c !== code) : [...s, code]));
     setResult(null);
-    setContract(null);
+    setRendered(null);
   };
 
   async function runClassification() {
     setBusy(true);
     setError(null);
-    setContract(null);
+    setRendered(null);
     try {
       const r = await api.classify(selected, connection);
       setResult(r);
@@ -97,24 +137,6 @@ export default function App() {
     () => Object.values(decisions).filter((d) => d.accepted).length,
     [decisions],
   );
-
-  async function buildContract() {
-    setError(null);
-    const columns = Object.entries(decisions)
-      .filter(([, d]) => d.accepted)
-      .map(([name, d]) => ({
-        name,
-        class: d.dataClass,
-        mode: d.mode,
-        tweak_scope: d.mode === "fpe" ? d.tweakScope : null,
-        classified_by: result?.columns.find((c) => c.column === name)?.basis ?? null,
-      }));
-    try {
-      setContract(await api.contract(columns, "vault-prod"));
-    } catch (e) {
-      setError(String(e));
-    }
-  }
 
   const update = (col: string, patch: Partial<Decision>) =>
     setDecisions((d) => ({ ...d, [col]: { ...d[col], ...patch } }));
@@ -142,7 +164,26 @@ export default function App() {
       {error && <div className="err">{error}</div>}
 
       <section className="panel">
-        <h2>1 · Jurisdictions</h2>
+        <h2>1 · Contract</h2>
+        <p className="hint">
+          Name it, and the draft — including every accepted classification decision —
+          is saved to disk. Authoring is not one sitting: a schema is read on Monday, a
+          column is queried with the business on Wednesday, the destination is agreed on
+          Friday.
+        </p>
+        <div className="row" style={{ marginTop: 0 }}>
+          <input
+            className="text"
+            placeholder="contract name, e.g. customers-daily"
+            value={draft.name}
+            onChange={(e) => patchDraft({ name: e.target.value })}
+          />
+          {draft.updated_at && <span className="muted">saved {draft.updated_at}</span>}
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>2 · Jurisdictions</h2>
         <p className="hint">
           The highest-impact choice here, and it has no safe default. Presidio ships
           US-only, so leaving this alone means no <code>CA_SIN</code> — and a missing
@@ -174,7 +215,7 @@ export default function App() {
       <Sources
         connections={connections}
         selected={connection}
-        onSelect={(n) => { setConnection(n); setDiscovery(null); setResult(null); setContract(null); }}
+        onSelect={(n) => { setConnection(n); setDiscovery(null); setResult(null); setRendered(null); }}
         onCreated={loadConnections}
         discovery={discovery}
         onDiscover={readSchema}
@@ -182,7 +223,7 @@ export default function App() {
       />
 
       <section className="panel">
-        <h2>3 · Classify</h2>
+        <h2>4 · Classify</h2>
         <p className="hint">
           Samples the selected connection and runs both bases over it.
         </p>
@@ -202,7 +243,7 @@ export default function App() {
 
       {result && (
         <section className="panel">
-          <h2>4 · Review — {acceptedCount} of {Object.keys(decisions).length} accepted</h2>
+          <h2>5 · Review — {acceptedCount} of {Object.keys(decisions).length} accepted</h2>
           <p className="hint">
             Nothing is pre-accepted. Disagreements between the two bases are the signal
             worth your attention, not noise to average away.
@@ -283,25 +324,22 @@ export default function App() {
             </tbody>
           </table>
           <div className="row">
-            <button className="primary" onClick={buildContract} disabled={acceptedCount === 0}>
-              Build tokenization block
-            </button>
-            <span className="muted">Only accepted columns are included.</span>
+            <span className="muted">
+              Accepted columns become the contract's tokenization block below.
+            </span>
           </div>
         </section>
       )}
 
-      {contract != null && (
-        <section className="panel">
-          <h2>5 · Contract block</h2>
-          <p className="hint">
-            Paste into the job contract. <code>snook-run</code> validates it again on the
-            way in — a <code>pci</code> column running as <code>fpe</code> is refused
-            without an acknowledged downgrade, whatever this screen produced.
-          </p>
-          <pre>{JSON.stringify(contract, null, 2)}</pre>
-        </section>
-      )}
+      <ContractPanel
+        draft={draft}
+        fields={discovery?.fields ?? draft.fields}
+        onChange={patchDraft}
+        onSave={() => saveDraft()}
+        onRender={renderContract}
+        rendered={rendered}
+        saving={saving}
+      />
     </div>
   );
 }

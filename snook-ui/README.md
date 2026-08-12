@@ -1,7 +1,12 @@
 # snook-ui + snook-api — contract authoring
 
-The dev-phase authoring UI: classify columns, review every proposal, emit the
-contract's tokenization block.
+The dev-phase authoring UI. It authors a **whole job contract** — source, schema,
+extract, transfer, destination, policy, dq, run and tokenization — and validates
+it with `snook-run` itself.
+
+Classification is one step of seven, not the product. An earlier version of this
+tool emitted only the `tokenization` block, which left the actual contract to be
+written by hand: the work it exists to remove.
 
 **Dev-phase only.** `ui-integration-design.md` §0.1 is explicit — this never runs
 in the execution phase. It authors a contract, writes it to git, and stops.
@@ -72,6 +77,22 @@ posture, and a team choosing otherwise assumes that risk on the record. DSNs are
 never returned by the API; a UI that displayed one would put a password on a
 screen and in a screenshot.
 
+### Drafts persist, decisions included
+
+Contract drafts are stored at `~/.snook/drafts.json`, accepted classification
+decisions among them. Authoring is not one sitting: a schema is read on Monday, a
+column is queried with the business on Wednesday, the destination is agreed on
+Friday.
+
+Those decisions are the expensive part — each is meant to represent a
+conversation with someone who knows the data. Losing them to a browser reload
+asks for that conversation to happen twice or, more likely, to be skipped the
+second time.
+
+The draft also carries the schema **as discovered**, rather than re-reading it on
+open. A silent re-read would hide exactly the drift the fingerprint exists to
+catch.
+
 ### Connections persist; credentials do not
 
 Connections are stored at `~/.snook/connections.json` (override with
@@ -123,10 +144,19 @@ Verdicts:
 | `values only` | name gives no hint; a card in a column called `notes`. |
 | `DLP, not tokenization` | occasional sensitive values in free text. Tokenizing would destroy the text on every row to cover a few, and treats a process failure as a schema property. |
 
-**5 · Contract block.** Only accepted columns. `snook-run` validates it again on
-the way in, so a `pci` column running as `fpe` is refused without an acknowledged
-downgrade whatever this screen produced — the same rule in three places (JSON
-Schema, this API, the Go engine).
+**6 · Destination and load.** Where it lands and how it merges. `upsert` and
+`scd2` require merge keys and the screen says so when they are missing; the flow
+decides whether a transfer block is needed at all.
+
+**7 · Contract.** The whole document, rendered as YAML and **validated by
+`snook-run validate`** — the engine's own reader, shelled out to rather than
+reimplemented. A second implementation of those rules here would drift, and the
+failure mode is a UI that blesses contracts the engine refuses. The validator
+returns the computed schema fingerprint, which is what drift detection compares
+every run against.
+
+If tokenization columns are present but nobody is recorded as having accepted
+them, the render warns: §4.3's claim is that a *person* declared these columns.
 
 ## The banner is not decoration
 
@@ -157,8 +187,20 @@ was exercised through the running stack, via the UI's own proxy:
   through the restored Postgres connection. The state file was inspected and
   contains no credential. 13 store tests pass, including one asserting the
   password never reaches the file.
+- **Schema types**: read from `information_schema`, not inferred from values —
+  `varchar(19)`, `timestamp`, `nullable=false`. A column of digits is not an
+  integer because this sample happened to hold integers, and the fingerprint has
+  to match what the engine reads.
+- **Full contract**: a draft rendered to nine blocks and accepted by
+  `snook-run validate` — `valid: customers-daily, flow: extract-ingest,
+  load: upsert, fields: 10, fingerprint: sha256:e1b682dd…`.
+- **Draft persistence**: API killed and restarted, draft returned with its two
+  accepted tokenization columns and ten schema fields intact, and the contract
+  re-rendered and re-validated without anything being re-entered.
+- **Unvetted warning**: a draft with tokenization columns and no `accepted_by`
+  renders with the §4.3 warning attached.
 - **Region selection** changes classifier output as tabled above.
 
-Not yet built: Spark discovery for the JDBC breadth beyond Postgres/SQLite (U2)
-and MySQL sampling. Accepted classification decisions are not persisted either —
-only connections are, so a review has to be completed in one sitting.
+Not yet built: Spark discovery for the JDBC breadth beyond Postgres/SQLite (U2),
+MySQL sampling, and a DQ rule editor — `dq_rules` is carried on the draft and
+rendered, but has no screen yet.

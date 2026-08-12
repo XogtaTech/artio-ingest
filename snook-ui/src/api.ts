@@ -20,13 +20,66 @@ export type Connection = {
   credential?: "resolved" | "env-missing" | "runtime" | "missing" | "not-required";
 };
 
+export type Field = { name: string; type: string; nullable: boolean };
+
 export type Discovery = {
   connection: string;
   decoder: string;
   columns: string[];
+  fields: Field[];
   row_count: number;
   warnings: string[];
 };
+
+export type Draft = {
+  name: string;
+  connection: string | null;
+  flow: string;
+  fields: Field[];
+  tokenization_columns: Record<string, unknown>[];
+  vault: string;
+  requires_seed: boolean;
+  luhn_scan: string | null;
+  dest_format: string;
+  dest_table: string | null;
+  catalog_provider: string;
+  catalog_uri: string | null;
+  catalog_props_ref: string | null;
+  load_mode: string;
+  load_keys: string[];
+  watermark_column: string | null;
+  partition_column: string | null;
+  parallel: number;
+  transfer_provider: string | null;
+  transfer_bucket: string | null;
+  transfer_dest_path: string | null;
+  transfer_auth_ref: string | null;
+  policy_schema_check: string;
+  policy_on_drift: string;
+  dq_rules: Record<string, unknown>[];
+  accepted_by: string | null;
+  updated_at?: string | null;
+};
+
+export type ContractResult = {
+  name: string;
+  yaml: string;
+  contract: unknown;
+  validation: { validator: string; ok: boolean | null; detail: string };
+  warnings: string[];
+};
+
+export const emptyDraft = (name: string): Draft => ({
+  name, connection: null, flow: "extract-ingest", fields: [],
+  tokenization_columns: [], vault: "vault-prod", requires_seed: false,
+  luhn_scan: "fail", dest_format: "iceberg", dest_table: null,
+  catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,
+  load_mode: "append", load_keys: [], watermark_column: null,
+  partition_column: null, parallel: 0, transfer_provider: null,
+  transfer_bucket: null, transfer_dest_path: null, transfer_auth_ref: null,
+  policy_schema_check: "fingerprint", policy_on_drift: "fail", dq_rules: [],
+  accepted_by: null,
+});
 
 export type Agreement = "agree" | "disagree" | "values-only" | "names-only" | "none";
 
@@ -93,7 +146,15 @@ export const api = {
     post("/v1/classifications", { regions, connection, max_rows: maxRows })
       .then(json<ClassifyResult>),
 
-  contract: (columns: unknown[], vault: string) =>
-    post("/v1/contracts/tokenization", { vault, columns, luhn_scan: "fail" })
-      .then(json<{ review_required: string; tokenization: unknown }>),
+  drafts: () => fetch("/v1/drafts").then(json<Draft[]>),
+
+  saveDraft: (d: Draft) =>
+    fetch(`/v1/drafts/${encodeURIComponent(d.name)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(d),
+    }).then(json<Draft>),
+
+  renderContract: (name: string) =>
+    fetch(`/v1/drafts/${encodeURIComponent(name)}/contract`).then(json<ContractResult>),
 };

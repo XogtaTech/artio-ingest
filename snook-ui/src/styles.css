@@ -178,3 +178,5 @@ input.text {
   padding-left: 10px;
   font-size: 12px;
 }
+
+.lbl { color: var(--muted); font-size: 12px; }

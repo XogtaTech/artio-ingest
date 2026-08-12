@@ -62,7 +62,7 @@ export function Sources({
 
   return (
     <section className="panel">
-      <h2>2 · Source</h2>
+      <h2>3 · Source</h2>
       <p className="hint">
         The sample is <strong>fetched from the source and decoded the way the pipeline
         will decode it</strong> — relational sources through their own driver with the

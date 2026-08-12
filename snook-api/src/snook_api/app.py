@@ -11,6 +11,7 @@ path stays pure Go with no Python anywhere near it.
 from __future__ import annotations
 
 import functools
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field
 from .classifier import Classifier
 from .regions import ENTITY_CLASS, catalogue
 from .sources import Connection, SampleError, fetch_sample
+from .contracts import FLOWS, Draft, DraftStore, render, to_yaml, validate
 from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
@@ -156,7 +158,9 @@ def discover(connection: str, limit: int = 200) -> dict:
         raise HTTPException(400, str(exc)) from exc
     return {
         "connection": conn.name, "decoder": sample.decoder,
-        "columns": sample.columns, "row_count": sample.row_count,
+        "columns": sample.columns,
+        "fields": [f.to_dict() for f in sample.fields],
+        "row_count": sample.row_count,
         "warnings": sample.warnings,
     }
 
@@ -210,63 +214,106 @@ def classify(payload: ClassifyIn) -> ClassifyOut:
     )
 
 
-class AcceptedColumn(BaseModel):
+DRAFTS = DraftStore()
+
+
+class DraftIn(BaseModel):
+    """A contract being authored. Everything optional but the name — authoring is
+    not one sitting, and a draft is saved long before it is complete."""
     name: str
-    data_class: str = Field(alias="class")
-    mode: str
-    tweak_scope: str | None = None
-    classified_by: str | None = None
-
-    model_config = {"populate_by_name": True}
-
-
-class ContractIn(BaseModel):
+    connection: str | None = None
+    flow: str = "extract-ingest"
+    fields: list[dict] = Field(default_factory=list)
+    tokenization_columns: list[dict] = Field(default_factory=list)
     vault: str = "vault-prod"
     requires_seed: bool = False
     luhn_scan: str | None = "fail"
-    columns: list[AcceptedColumn]
+    dest_format: str = "iceberg"
+    dest_table: str | None = None
+    catalog_provider: str = "rest"
+    catalog_uri: str | None = None
+    catalog_props_ref: str | None = None
+    load_mode: str = "append"
+    load_keys: list[str] = Field(default_factory=list)
+    watermark_column: str | None = None
+    partition_column: str | None = None
+    parallel: int = 0
+    transfer_provider: str | None = None
+    transfer_bucket: str | None = None
+    transfer_dest_path: str | None = None
+    transfer_auth_ref: str | None = None
+    policy_schema_check: str = "fingerprint"
+    policy_on_drift: str = "fail"
+    dq_rules: list[dict] = Field(default_factory=list)
+    accepted_by: str | None = None
 
 
-@app.post("/v1/contracts/tokenization", tags=["contract"])
-def render_tokenization_block(payload: ContractIn) -> dict:
-    """Render the accepted proposals as the contract's tokenization block.
+@app.get("/v1/flows", tags=["contract"])
+def list_flows() -> list[str]:
+    return list(FLOWS)
 
-    Only accepted columns arrive here. The API does not decide what is accepted:
-    that is the review step, and skipping it is the failure this whole design is
-    arranged against.
+
+@app.get("/v1/drafts", tags=["contract"])
+def list_drafts() -> list[dict]:
+    return [d.to_dict() for d in DRAFTS.all()]
+
+
+@app.get("/v1/drafts/{name}", tags=["contract"])
+def get_draft(name: str) -> dict:
+    d = DRAFTS.get(name)
+    if d is None:
+        raise HTTPException(404, f"no draft {name!r}")
+    return d.to_dict()
+
+
+@app.put("/v1/drafts/{name}", tags=["contract"])
+def save_draft(name: str, payload: DraftIn) -> dict:
+    """Save a draft, accepted classification decisions included.
+
+    Those decisions are the expensive part: each one is meant to represent a
+    conversation with someone who knows the data. Losing them to a reload asks
+    for that conversation to happen twice, or — more likely — to be skipped.
     """
-    block: dict = {"vault": payload.vault, "fail_policy": "closed", "columns": []}
-    if payload.requires_seed:
-        block["requires_seed"] = True
+    data = payload.model_dump()
+    data["name"] = name
+    data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    DRAFTS.put(Draft(**data))
+    return DRAFTS.get(name).to_dict()
 
-    for col in payload.columns:
-        if col.data_class not in ("pci", "pii"):
-            raise HTTPException(400, f"{col.name}: class must be pci or pii")
-        if col.mode not in ("vault-token", "fpe"):
-            raise HTTPException(400, f"{col.name}: mode must be vault-token or fpe")
 
-        entry: dict = {"name": col.name, "class": col.data_class, "mode": col.mode}
-        if col.classified_by:
-            entry["classified_by"] = col.classified_by
-        if col.mode == "fpe":
-            if not col.tweak_scope:
-                raise HTTPException(
-                    400,
-                    f"{col.name}: fpe needs a tweak_scope. It has no default on "
-                    f"purpose — omitting it leaves cross-dataset linkage undecided, "
-                    f"which turns an opt-in into an opt-out.")
-            entry["tweak_scope"] = col.tweak_scope
-        if col.data_class == "pci" and col.mode == "fpe":
-            raise HTTPException(
-                400,
-                f"{col.name}: a pci column running as fpe is NOT PCI-descoped. "
-                f"That requires an acknowledged downgrade block, which the UI must "
-                f"capture explicitly — it is not something this endpoint will infer.")
-        block["columns"].append(entry)
+@app.delete("/v1/drafts/{name}", tags=["contract"], status_code=204)
+def delete_draft(name: str) -> None:
+    if not DRAFTS.delete(name):
+        raise HTTPException(404, f"no draft {name!r}")
 
-    if payload.luhn_scan:
-        block["dlp"] = {"luhn_scan": payload.luhn_scan}
-    return {"review_required": REVIEW_NOTICE, "tokenization": block}
+
+@app.get("/v1/drafts/{name}/contract", tags=["contract"])
+def render_contract(name: str) -> dict:
+    """Render the full contract and run the engine's own validator over it.
+
+    All nine blocks, not just tokenization: source, extract, schema, transfer,
+    destination, policy, dq, run. A tool that emitted only the tokenization block
+    would leave the actual contract to be written by hand, which is the work it
+    exists to remove.
+    """
+    draft = DRAFTS.get(name)
+    if draft is None:
+        raise HTTPException(404, f"no draft {name!r}")
+    try:
+        doc = render(draft)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    result = validate(doc)
+    warnings = []
+    if draft.tokenization_columns and not draft.accepted_by:
+        warnings.append(
+            "Tokenization columns are present but nobody is recorded as having "
+            "accepted them. §4.3: the evidence pack's claim is that a person "
+            "declared these columns; a classifier output nobody vetted is not a "
+            "declaration.")
+    return {"name": name, "yaml": to_yaml(doc), "contract": doc,
+            "validation": result, "warnings": warnings}
 
 
 @app.get("/v1/health", tags=["ops"])
