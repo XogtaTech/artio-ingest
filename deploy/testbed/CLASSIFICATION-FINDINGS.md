@@ -1,5 +1,14 @@
 # Classification findings from the test bed
 
+## Part 1 — untuned baseline
+
+> **Read this first.** Everything a classifier produces is a *proposal*. True
+> classification requires vetting by a subject-matter or business expert who
+> knows what the column holds and what depends on it. The numbers below say how
+> good the *helper* is; they say nothing about whether a given proposal is
+> right. See `classify.py`'s header and `ui-integration-design.md` §4.3.
+
+
 Measured 2026-08-12 against `deploy/testbed/data/customers.csv`, 200 rows,
 `presidio-analyzer` **2.2.364** with `en_core_web_sm`, column name passed as
 `context`. These change the U3 estimate in `ui-integration-design.md`, so they
@@ -111,3 +120,66 @@ The two-basis design in §4.5 is not belt-and-braces. On this data:
 Neither basis is sufficient. Running both, and surfacing the disagreements, is
 what covers the data — which is what §4.5 argued from first principles and what
 this measures.
+
+
+---
+
+## Part 2 — tuned results
+
+`classify.py`, `en_core_web_lg`, 6 regional recognisers registered, entities
+filtered to those that map to a mode, multi-shape value analysis, name basis
+harvested from Presidio's own context lists.
+
+| column | by value | by name | reading |
+|---|---|---|---|
+| `customer_id` | – | – | |
+| `first_name` | – | – | |
+| `last_name` | – | – | |
+| `card_number` | `CREDIT_CARD` 1.00 @100% | `CREDIT_CARD` | agree |
+| `sin` | `AU_TFN` 1.00 @10% | `CA_SIN` | **DISAGREE — review** |
+| `phone` | `PHONE_NUMBER` 0.75 @100% | `PHONE_NUMBER` | agree |
+| `email` | `EMAIL_ADDRESS` 1.00 @100% | `EMAIL_ADDRESS` | agree |
+| `branch_code` | – | – | |
+| `notes` | `CREDIT_CARD` 1.00 @6% | – | **FREE TEXT — DLP rule, not tokenization** |
+| `updated_ts` | – | – | |
+
+Against the untuned baseline: **every false positive is gone.** `customer_id`,
+`first_name`, `last_name`, `branch_code` and `updated_ts` produced confident
+noise before (`DATE_TIME`, `ORGANIZATION`) and are now silent — because entities
+that map to no tokenization mode are discarded before a human sees them.
+
+## What made the difference
+
+1. **Register regional recognisers.** Default is US-only. Six added.
+2. **Drop unmapped entities.** `DATE_TIME` on an integer key is not actionable;
+   putting it on a review screen only trains people to dismiss things.
+3. **Analyse more than one shape.** Bare 9-digit runs are re-offered spaced,
+   recovering the 0.85-vs-0.40 gap on sources that store digits unpunctuated.
+4. **Harvest the name vocabulary from Presidio**, not a hand-written list, so
+   both bases look for the same things and upstream maintains them.
+5. **Drop non-discriminating terms.** Two filters: words shared by several
+   recognisers, and *structural* words that name an identifier's shape rather
+   than its meaning — `number`, `code`, `id`, `ref`. Without the second,
+   `card_number` matched `PHONE_NUMBER` as readily as `CREDIT_CARD`, because
+   among mapped entities only the phone recogniser lists "number".
+
+## Two findings that came out of tuning
+
+**Registering more regions buys coverage and cross-jurisdiction collisions.**
+`AU_TFN` now fires on 10% of the reserved-range Canadian SINs — both are
+nine-digit checksummed identifiers, so they are genuinely hard to tell apart from
+the value alone. Register the jurisdictions actually served rather than
+everything available, and expect the name basis to arbitrate. Here it does
+exactly that: the column reads **DISAGREE — review**, which is the correct
+outcome and the one a human should see.
+
+**A low hit rate means free text, not a sensitive column.** `notes` carries a PAN
+in 6% of rows. The naive reading is "tokenize it". That is wrong — it destroys
+the text on every row to cover a few, and it treats a *process* failure as a
+schema property. The tool now separates these: below 50% hit rate with no
+supporting name signal, it proposes a **DLP rule** and says to confirm with the
+field owner.
+
+That distinction is the clearest illustration of why expert review is required.
+Both readings are defensible from the data; only one is right; and the data does
+not say which.
