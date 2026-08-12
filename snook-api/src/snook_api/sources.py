@@ -45,7 +45,10 @@ class Connection:
     name: str
     kind: str                      # postgres | mysql | sqlite | csv | jsonl | copybook
     environment: str = "dev"       # dev | prod — recorded, see §5.2
-    dsn: str | None = None         # relational
+    dsn: str | None = None         # relational, literal — memory only, never persisted
+    dsn_env: str | None = None     # name of an env var holding the DSN — this is
+                                   # what gets persisted, mirroring dsn_ref in the
+                                   # job contract
     table: str | None = None
     query: str | None = None
     path: str | None = None        # file kinds
@@ -60,9 +63,12 @@ class Connection:
                 d[k] = v
         # The DSN carries credentials and is never returned. It is resolved
         # server-side; a UI that displayed it would put a password on a screen
-        # and, worse, in a screenshot.
+        # and, worse, in a screenshot. The *name* of an env var is not a secret,
+        # so that is shown — an operator needs to know which variable to set.
         if self.dsn:
             d["dsn"] = "<redacted>"
+        if self.dsn_env:
+            d["dsn_env"] = self.dsn_env
         return d
 
 
@@ -91,15 +97,25 @@ def _rows_from_csv(text: str, limit: int) -> tuple[list[str], list[dict]]:
 
 
 def _sample_relational(conn: Connection, limit: int) -> Sample:
-    if not conn.dsn:
-        raise SampleError(f"{conn.name}: no dsn")
+    from .store import resolve_dsn
+
+    dsn = resolve_dsn(conn)
+    if not dsn:
+        if conn.dsn_env:
+            raise SampleError(
+                f"{conn.name}: ${conn.dsn_env} is not set in this process. The DSN is "
+                f"read from the environment and never stored, so it has to be present "
+                f"when the API starts.")
+        raise SampleError(
+            f"{conn.name}: no credential. Set dsn_env to the name of an environment "
+            f"variable holding the DSN — credentials are never written to disk.")
     target = conn.query or (f"SELECT * FROM {conn.table}" if conn.table else None)
     if not target:
         raise SampleError(f"{conn.name}: needs a table or a query")
 
     if conn.kind == "sqlite":
         import sqlite3
-        db = sqlite3.connect(conn.dsn)
+        db = sqlite3.connect(dsn)
         db.row_factory = sqlite3.Row
         try:
             cur = db.execute(f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}")
@@ -120,7 +136,7 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
         # Python would drag the whole corpus across the wire — the opposite of a
         # bounded read, and with cardholder data in it.
         sql = f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}"
-        with psycopg.connect(conn.dsn) as db, db.cursor() as cur:
+        with psycopg.connect(dsn) as db, db.cursor() as cur:
             cur.execute(sql)
             cols = [d.name for d in cur.description]
             rows = [{c: ("" if v is None else str(v)) for c, v in zip(cols, rec)}

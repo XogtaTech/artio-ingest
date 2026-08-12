@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .classifier import Classifier
 from .regions import ENTITY_CLASS, catalogue
 from .sources import Connection, SampleError, fetch_sample
+from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
     title="snook-api",
@@ -78,16 +79,24 @@ def list_regions() -> list[RegionOut]:
     return out
 
 
-# Connections live in memory: this is a dev-phase tool and nothing here is a
-# system of record. A real deployment persists them beside the contracts in git.
-CONNECTIONS: dict[str, Connection] = {}
+# Connections persist to a local file so they survive a restart. Credentials do
+# not: the file carries dsn_env, the *name* of an environment variable, in the
+# same spirit as dsn_ref in the job contract. See store.py.
+CONNECTIONS = ConnectionStore()
 
 
 class ConnectionIn(BaseModel):
     name: str
     kind: str = Field(description="postgres | mysql | sqlite | csv | jsonl | copybook")
     environment: str = Field(default="dev", description="dev | prod")
-    dsn: str | None = None
+    dsn: str | None = Field(
+        default=None,
+        description="Literal DSN. Held in memory for this process only and never "
+                    "written to disk — prefer dsn_env.")
+    dsn_env: str | None = Field(
+        default=None,
+        description="Name of an environment variable holding the DSN. This is what "
+                    "persists; the value never touches disk.")
     table: str | None = None
     query: str | None = None
     path: str | None = None
@@ -95,16 +104,39 @@ class ConnectionIn(BaseModel):
     code_page: str = "cp037"
 
 
+def _with_state(conn: Connection) -> dict:
+    d = conn.to_dict()
+    d["credential"] = credential_state(conn)
+    return d
+
+
 @app.get("/v1/connections", tags=["sources"])
 def list_connections() -> list[dict]:
-    return [c.to_dict() for c in CONNECTIONS.values()]
+    return [_with_state(c) for c in CONNECTIONS.all()]
 
 
 @app.post("/v1/connections", tags=["sources"], status_code=201)
 def create_connection(payload: ConnectionIn) -> dict:
     conn = Connection(**payload.model_dump())
-    CONNECTIONS[conn.name] = conn
-    return conn.to_dict()
+    CONNECTIONS.put(conn)
+    return _with_state(conn)
+
+
+@app.delete("/v1/connections/{name}", tags=["sources"], status_code=204)
+def delete_connection(name: str) -> None:
+    if not CONNECTIONS.delete(name):
+        raise HTTPException(404, f"no connection {name!r}")
+
+
+@app.get("/v1/state", tags=["ops"])
+def state() -> dict:
+    """Where connections are stored, so an operator can find and inspect it."""
+    return {
+        "connections_file": str(state_file()),
+        "exists": state_file().is_file(),
+        "connection_count": len(CONNECTIONS.all()),
+        "credentials_stored": False,
+    }
 
 
 @app.post("/v1/discoveries", tags=["sources"])

@@ -72,6 +72,40 @@ posture, and a team choosing otherwise assumes that risk on the record. DSNs are
 never returned by the API; a UI that displayed one would put a password on a
 screen and in a screenshot.
 
+### Connections persist; credentials do not
+
+Connections are stored at `~/.snook/connections.json` (override with
+`SNOOK_STATE_DIR`), so they survive an API restart. **The file never contains a
+credential.**
+
+The obvious implementation writes the connection dict to disk and leaves
+`postgresql://user:password@host/db` in a home directory, surviving backups and
+readable by anything running as that user. For a tool whose subject is protecting
+sensitive data that is a poor first impression and a real exposure. The platform
+already has the answer: job contracts carry `dsn_ref`, `auth_ref`, `props_ref` —
+references resolved at run time, never literals, and `contract.go` refuses a SQL
+source without a `dsn_ref`.
+
+So a connection carries **`dsn_env`**, the *name* of an environment variable. The
+name is not a secret; the value never touches disk.
+
+    export SNOOK_DSN_CRM='postgresql://snook:snook@localhost:55540/snook'
+    PYTHONPATH=src uvicorn snook_api.app:app --port 8081
+
+A literal `dsn` is still accepted — typing one is how anyone tries a tool the
+first time. It lives in memory for the life of the process and is deliberately
+not written. After a restart the connection is still there, with its table and
+environment, reporting `credential: missing`. That is a better failure than a
+working connection whose password sits in a forgotten file.
+
+Each connection reports a credential state: `resolved`, `env-missing`,
+`runtime` (literal, this process only), `missing`, or `not-required` for file
+sources. `GET /v1/state` says where the file is and confirms
+`credentials_stored: false`.
+
+The file is `0600` inside a `0700` directory, and written by write-and-rename so
+a crash mid-write leaves the previous version intact rather than a truncated one.
+
 **3 · Classify.** Samples the connection and runs both bases over it.
 
 **4 · Review.** Two bases reported separately, with their disagreement preserved
@@ -118,8 +152,13 @@ was exercised through the running stack, via the UI's own proxy:
 - **DSN redaction**: connections list returns `<redacted>`, never the credential.
 - **Contract guards**: a silent `pci`/`fpe` downgrade and an `fpe` column with no
   `tweak_scope` are both refused.
+- **Persistence**: two connections written, the API killed and restarted, both
+  present with nothing re-registered, and classification run over 120 rows
+  through the restored Postgres connection. The state file was inspected and
+  contains no credential. 13 store tests pass, including one asserting the
+  password never reaches the file.
 - **Region selection** changes classifier output as tabled above.
 
-Not yet built: Spark discovery for the JDBC breadth beyond Postgres/SQLite (U2),
-MySQL sampling, and persistence — connections live in memory and do not survive
-an API restart.
+Not yet built: Spark discovery for the JDBC breadth beyond Postgres/SQLite (U2)
+and MySQL sampling. Accepted classification decisions are not persisted either —
+only connections are, so a review has to be completed in one sitting.

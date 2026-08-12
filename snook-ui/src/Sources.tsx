@@ -80,6 +80,8 @@ export function Sources({
             <option key={c.name} value={c.name}>
               {c.name} — {c.kind}
               {c.environment !== "dev" ? ` (${c.environment})` : ""}
+              {c.credential === "env-missing" ? "  ⚠ env var not set" : ""}
+              {c.credential === "missing" ? "  ⚠ credential needed" : ""}
             </option>
           ))}
         </select>
@@ -112,11 +114,20 @@ export function Sources({
             </select>
           </div>
           <div className="row">
-            {relational && field("dsn", "postgresql://user:pass@host:port/db")}
+            {relational && field("dsn_env", "env var holding the DSN, e.g. SNOOK_DSN_CRM")}
+            {relational && field("dsn", "or a literal DSN (this session only)")}
             {relational && field("table", "table (or leave blank and use a query)")}
             {fileish && field("path", "path to the data file")}
             {draft.kind === "copybook" && field("copybook", "path to the copybook")}
           </div>
+          {relational && (
+            <p className="warnline">
+              Prefer <code>dsn_env</code>. Credentials are never written to disk — the
+              store keeps the variable <em>name</em>, mirroring <code>dsn_ref</code> in
+              the job contract. A literal DSN is held in memory for this process only,
+              so the connection survives a restart but its credential does not.
+            </p>
+          )}
           {draft.environment === "prod" && (
             <p className="warnline">
               Production source. §5.2: development with mocked data is the preferred

@@ -16,6 +16,8 @@ export type Connection = {
   copybook?: string;
   code_page?: string;
   dsn?: string;
+  dsn_env?: string;
+  credential?: "resolved" | "env-missing" | "runtime" | "missing" | "not-required";
 };
 
 export type Discovery = {
@@ -79,6 +81,9 @@ export const api = {
 
   createConnection: (c: Partial<Connection>) =>
     post("/v1/connections", c).then(json<Connection>),
+
+  deleteConnection: (name: string) =>
+    fetch(`/v1/connections/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
   discover: (connection: string, limit = 200) =>
     post(`/v1/discoveries?connection=${encodeURIComponent(connection)}&limit=${limit}`, {})
