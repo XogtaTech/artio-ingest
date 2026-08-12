@@ -131,6 +131,8 @@ const post = (url: string, body: unknown) =>
   });
 
 export const api = {
+  health: () => fetch("/v1/health").then(json<{ status: string }>),
+
   regions: () => fetch("/v1/regions").then(json<Region[]>),
 
   connections: () => fetch("/v1/connections").then(json<Connection[]>),

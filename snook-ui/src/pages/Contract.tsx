@@ -1,0 +1,403 @@
+import { useEffect, useState } from "react";
+import {
+  api, type ContractResult, type DQProblem, type DQSuggestion,
+  type Draft, type Field, type Proposal,
+} from "./../api";
+
+type Rule = {
+  check: string; column?: string; columns?: string[]; values?: string[];
+  pattern?: string; min?: number | null; max?: number | null;
+  value?: number | null; on_fail: string;
+};
+
+const COLUMN_CHECKS = ["not_null", "accepted_values", "accepted_range", "matches_pattern", "max_length"];
+const AGGREGATE_CHECKS = ["unique", "row_count_min", "row_count_delta_pct_max"];
+
+const needs = (c: string) => ({
+  column: ["accepted_values", "accepted_range", "matches_pattern", "max_length"].includes(c),
+  columns: ["not_null", "unique"].includes(c),
+  values: c === "accepted_values",
+  pattern: c === "matches_pattern",
+  value: ["max_length", "row_count_min", "row_count_delta_pct_max"].includes(c),
+  bounds: c === "accepted_range",
+});
+
+export function ContractPage({
+  draft, fields, proposals, acceptedCount, onChange, onRender, rendered, saving,
+}: {
+  draft: Draft;
+  fields: Field[];
+  proposals: Proposal[];
+  acceptedCount: number;
+  onChange: (patch: Partial<Draft>) => void;
+  onRender: () => void;
+  rendered: ContractResult | null;
+  saving: boolean;
+}) {
+  const [suggestions, setSuggestions] = useState<DQSuggestion[]>([]);
+  const [problems, setProblems] = useState<DQProblem[]>([]);
+  const rules = (draft.dq_rules ?? []) as Rule[];
+
+  useEffect(() => {
+    if (!fields.length) return;
+    api.dqSuggest(fields, proposals).then((r) => setSuggestions(r.suggestions)).catch(() => {});
+  }, [fields, proposals]);
+
+  useEffect(() => {
+    if (!rules.length) { setProblems([]); return; }
+    api.dqValidate(rules, fields).then((r) => setProblems(r.problems)).catch(() => {});
+  }, [draft.dq_rules, fields]);
+
+  const setRules = (r: Rule[]) => onChange({ dq_rules: r as never[] });
+  const patchRule = (i: number, p: Partial<Rule>) =>
+    setRules(rules.map((r, j) => (j === i ? { ...r, ...p } : r)));
+
+  const keyed = draft.load_mode === "upsert" || draft.load_mode === "scd2";
+  const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
+
+  return (
+    <div className="page-stack">
+      <div className="intro-row">
+        <div>
+          <h2>Contract</h2>
+          <p>
+            {acceptedCount} tokenized column{acceptedCount === 1 ? "" : "s"} ·{" "}
+            {fields.length} field{fields.length === 1 ? "" : "s"} · validated by snook-run
+          </p>
+        </div>
+        <button className="primary-button" onClick={onRender} disabled={saving}>
+          Generate and validate
+        </button>
+      </div>
+
+      <div className="authoring-panel">
+        <header>
+          <div>
+            <span className="eyebrow">Destination</span>
+            <h3>Where it lands, and how it merges</h3>
+          </div>
+        </header>
+        <div className="form-grid">
+          <label>
+            Flow
+            <select value={draft.flow} onChange={(e) => onChange({ flow: e.target.value })}>
+              <option value="extract-ingest">extract-ingest</option>
+              <option value="extract-transfer-ingest">extract-transfer-ingest</option>
+              <option value="transfer-ingest">transfer-ingest</option>
+              <option value="ingest-only">ingest-only</option>
+            </select>
+          </label>
+          <label>
+            Format
+            <select value={draft.dest_format} onChange={(e) => onChange({ dest_format: e.target.value })}>
+              <option value="iceberg">iceberg</option>
+              <option value="delta">delta</option>
+            </select>
+          </label>
+          <label>
+            Load mode
+            <select value={draft.load_mode} onChange={(e) => onChange({ load_mode: e.target.value })}>
+              <option value="append">append</option>
+              <option value="upsert">upsert</option>
+              <option value="scd2">scd2</option>
+            </select>
+          </label>
+          <label>
+            Target table
+            <input
+              value={draft.dest_table ?? ""}
+              placeholder="raw.customers"
+              onChange={(e) => onChange({ dest_table: e.target.value })}
+            />
+          </label>
+          <label>
+            Catalog URI
+            <input
+              value={draft.catalog_uri ?? ""}
+              placeholder="https://catalog.local"
+              onChange={(e) => onChange({ catalog_uri: e.target.value })}
+            />
+          </label>
+          <label>
+            Catalog props ref
+            <input
+              value={draft.catalog_props_ref ?? ""}
+              placeholder="env:CATALOG_PROPS"
+              onChange={(e) => onChange({ catalog_props_ref: e.target.value })}
+            />
+          </label>
+          <label>
+            Watermark column
+            <select
+              value={draft.watermark_column ?? ""}
+              onChange={(e) => onChange({ watermark_column: e.target.value || null })}
+            >
+              <option value="">none — full extract each run</option>
+              {fields.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+            </select>
+          </label>
+          <label>
+            Accepted by
+            <input
+              value={draft.accepted_by ?? ""}
+              placeholder="who reviewed the classification"
+              onChange={(e) => onChange({ accepted_by: e.target.value || null })}
+            />
+          </label>
+        </div>
+
+        {keyed && (
+          <div className="repeat-list">
+            <header>
+              <div>
+                <span className="eyebrow">Merge keys</span>
+                <p>Which columns identify a row for {draft.load_mode}.</p>
+              </div>
+            </header>
+            <div className="pills">
+              {fields.map((f) => (
+                <button
+                  key={f.name}
+                  className="pill"
+                  aria-pressed={draft.load_keys.includes(f.name)}
+                  onClick={() => onChange({
+                    load_keys: draft.load_keys.includes(f.name)
+                      ? draft.load_keys.filter((k) => k !== f.name)
+                      : [...draft.load_keys, f.name],
+                  })}
+                >
+                  {f.name}
+                </button>
+              ))}
+            </div>
+            {draft.load_keys.length === 0 && (
+              <p className="inline-notice" style={{ margin: 0 }}>
+                {draft.load_mode} with no keys cannot identify a row to merge onto.
+              </p>
+            )}
+          </div>
+        )}
+
+        {transfers && (
+          <div className="repeat-list">
+            <header>
+              <div>
+                <span className="eyebrow">Transfer</span>
+                <p>This flow crosses to object storage, so the block is required.</p>
+              </div>
+            </header>
+            <div className="form-grid">
+              <label>
+                Provider
+                <select
+                  value={draft.transfer_provider ?? "azure"}
+                  onChange={(e) => onChange({ transfer_provider: e.target.value })}
+                >
+                  <option value="azure">azure</option><option value="aws">aws</option>
+                  <option value="gcs">gcs</option><option value="s3compat">s3compat</option>
+                </select>
+              </label>
+              <label>
+                Bucket
+                <input
+                  value={draft.transfer_bucket ?? ""}
+                  onChange={(e) => onChange({ transfer_bucket: e.target.value })}
+                />
+              </label>
+              <label>
+                Auth ref
+                <input
+                  value={draft.transfer_auth_ref ?? ""}
+                  placeholder="env:AZURE_AUTH"
+                  onChange={(e) => onChange({ transfer_auth_ref: e.target.value })}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="authoring-panel">
+        <header>
+          <div>
+            <span className="eyebrow">Data quality</span>
+            <h3>{rules.length} rule{rules.length === 1 ? "" : "s"}</h3>
+          </div>
+          <div className="button-group">
+            <select value="" onChange={(e) => {
+              if (!e.target.value) return;
+              const base: Rule = { check: e.target.value, on_fail: "fail" };
+              if (needs(e.target.value).columns) base.columns = [];
+              setRules([...rules, base]);
+            }}>
+              <option value="">Add column check…</option>
+              {COLUMN_CHECKS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select value="" onChange={(e) => {
+              if (!e.target.value) return;
+              const base: Rule = { check: e.target.value, on_fail: "fail" };
+              if (needs(e.target.value).columns) base.columns = [];
+              setRules([...rules, base]);
+            }}>
+              <option value="">Add aggregate check…</option>
+              {AGGREGATE_CHECKS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+        </header>
+
+        {suggestions.length > 0 && (
+          <div className="repeat-list" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
+            {suggestions.map((s, i) => {
+              const r = s.rule as unknown as Rule;
+              const already = rules.some((x) => x.check === r.check && (x.column ?? "") === (r.column ?? ""));
+              return (
+                <div className="suggestion-row" key={i}>
+                  <div>
+                    <strong className="mono">{r.check}{r.column ? ` · ${r.column}` : ""}</strong>
+                    <p>{s.why}</p>
+                  </div>
+                  <button className="secondary-button" disabled={already}
+                          onClick={() => setRules([...rules, r])}>
+                    {already ? "Added" : "Add"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {rules.length === 0 ? (
+          <p className="empty-inline">
+            No rules. Valid without them — but an extract that silently returns nothing,
+            or a column that quietly starts arriving null, will load without complaint.
+          </p>
+        ) : (
+          <div className="repeat-list">
+            {rules.map((rule, i) => {
+              const n = needs(rule.check);
+              const probs = problems.filter((p) => p.index === i);
+              return (
+                <div key={i}>
+                  <div className={`repeat-row rule-row${probs.length ? " invalid" : ""}`}>
+                    <label>Check<input value={rule.check} disabled /></label>
+                    {n.column && (
+                      <label>Column
+                        <select value={rule.column ?? ""}
+                                onChange={(e) => patchRule(i, { column: e.target.value })}>
+                          <option value="">…</option>
+                          {fields.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    {n.values && (
+                      <label>Values
+                        <input value={(rule.values ?? []).join(",")}
+                               placeholder="M,F,U"
+                               onChange={(e) => patchRule(i, {
+                                 values: e.target.value.split(",").map((v) => v.trim()).filter(Boolean),
+                               })} />
+                      </label>
+                    )}
+                    {n.pattern && (
+                      <label>Pattern
+                        <input value={rule.pattern ?? ""}
+                               onChange={(e) => patchRule(i, { pattern: e.target.value })} />
+                      </label>
+                    )}
+                    {n.value && (
+                      <label>Value
+                        <input type="number" value={rule.value ?? ""}
+                               onChange={(e) => patchRule(i, {
+                                 value: e.target.value === "" ? null : Number(e.target.value),
+                               })} />
+                      </label>
+                    )}
+                    {n.bounds && (
+                      <>
+                        <label>Min
+                          <input type="number" value={rule.min ?? ""}
+                                 onChange={(e) => patchRule(i, {
+                                   min: e.target.value === "" ? null : Number(e.target.value),
+                                 })} />
+                        </label>
+                        <label>Max
+                          <input type="number" value={rule.max ?? ""}
+                                 onChange={(e) => patchRule(i, {
+                                   max: e.target.value === "" ? null : Number(e.target.value),
+                                 })} />
+                        </label>
+                      </>
+                    )}
+                    <label>On fail
+                      <select value={rule.on_fail}
+                              onChange={(e) => patchRule(i, { on_fail: e.target.value })}>
+                        <option value="fail">fail</option><option value="warn">warn</option>
+                      </select>
+                    </label>
+                    <button className="danger-button"
+                            onClick={() => setRules(rules.filter((_, j) => j !== i))}>
+                      Remove
+                    </button>
+                  </div>
+                  {n.columns && (
+                    <div className="pills" style={{ marginTop: 8 }}>
+                      {fields.map((f) => (
+                        <button key={f.name} className="pill"
+                                aria-pressed={(rule.columns ?? []).includes(f.name)}
+                                onClick={() => patchRule(i, {
+                                  columns: (rule.columns ?? []).includes(f.name)
+                                    ? (rule.columns ?? []).filter((c) => c !== f.name)
+                                    : [...(rule.columns ?? []), f.name],
+                                })}>
+                          {f.name}{!f.nullable && <small>NOT NULL</small>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {probs.map((p, k) => (
+                    <p className="inline-notice" style={{ margin: "8px 0 0" }} key={k}>{p.problem}</p>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <details className="disclosure">
+          <summary>Why shape is checked here</summary>
+          <div className="disclosure-body">
+            <p>
+              The engine validates the check name and <code>on_fail</code> and nothing
+              else, so <code>{"{check: accepted_values, on_fail: fail}"}</code> with no
+              column is a valid contract that ships and enforces nothing. A gate somebody
+              relies on and nothing enforces is worse than no gate.
+            </p>
+          </div>
+        </details>
+      </div>
+
+      {rendered && (
+        <div className="panel">
+          <header>
+            <div>
+              <span className="eyebrow">snook-run validate</span>
+              <h3>{rendered.validation.ok === null ? "Validator unavailable"
+                : rendered.validation.ok ? "Valid" : "Invalid"}</h3>
+            </div>
+            <button className="secondary-button"
+                    onClick={() => navigator.clipboard?.writeText(rendered.yaml)}>
+              Copy YAML
+            </button>
+          </header>
+          <div className="panel-body">
+            {rendered.warnings.map((w) => (
+              <p className="inline-notice" style={{ margin: "0 0 10px" }} key={w}>{w}</p>
+            ))}
+            <pre className="mono" style={{ margin: 0 }}>{rendered.validation.detail}</pre>
+          </div>
+          <pre className="yaml-out">{rendered.yaml}</pre>
+        </div>
+      )}
+    </div>
+  );
+}

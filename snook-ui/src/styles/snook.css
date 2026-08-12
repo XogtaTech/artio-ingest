@@ -1,0 +1,79 @@
+/* Snook additions to the Raaga design system.
+ *
+ * tokens.css and app.css are Raaga's, unmodified. Everything here is a thing
+ * Raaga has no equivalent for — verdict badges, the region picker, the
+ * classification review table. Where Raaga already has a component it is used as
+ * it stands: .panel, .form-grid, .repeat-row, .disclosure, .eyebrow. */
+
+/* Region and column pills. Raaga has no multi-select of this shape. */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill {
+  padding: 6px 12px;
+  color: var(--text-secondary);
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.pill:hover { border-color: var(--accent); color: var(--text); }
+.pill[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 8%, var(--canvas));
+}
+.pill[data-locked="true"] { cursor: default; border-style: dashed; }
+.pill small { margin-left: 6px; color: var(--text-tertiary); }
+
+/* Verdicts. The whole point of the review table is that these are legible at a
+ * glance — the disagreements are the signal. */
+.verdict {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.verdict.agree { color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); }
+.verdict.disagree { color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent); }
+.verdict.names-only { color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.verdict.values-only { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.verdict.dlp { color: var(--text-secondary); background: var(--rail); }
+.verdict.none { color: var(--text-tertiary); }
+
+/* One-line caveats attached to a control. */
+.caution { margin: 8px 0 0; color: var(--warning); font-size: 12px; }
+.hint-inline { margin: 6px 0 0; color: var(--text-secondary); font-size: 12px; }
+
+.panel-body { padding: 18px; }
+.panel-body > :first-child { margin-top: 0; }
+.panel-body > :last-child { margin-bottom: 0; }
+
+.rule-row { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+.rule-row.invalid { border-color: color-mix(in srgb, var(--error) 45%, var(--hairline)); }
+
+.suggestion-row {
+  display: flex;
+  gap: 16px;
+  align-items: start;
+  justify-content: space-between;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.suggestion-row:last-child { border: 0; }
+.suggestion-row p { margin: 3px 0 0; max-width: 70ch; color: var(--text-secondary); font-size: 12px; }
+
+.yaml-out {
+  margin: 0;
+  padding: 14px 18px;
+  overflow-x: auto;
+  background: var(--rail);
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.mono { font-family: var(--font-mono); font-size: 12px; }
+.stack { display: grid; gap: 18px; }
+.inline-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
