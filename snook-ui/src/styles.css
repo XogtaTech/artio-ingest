@@ -151,3 +151,30 @@ pre {
 }
 
 .muted { color: var(--muted); }
+
+.subpanel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #12151b;
+}
+
+input.text {
+  background: #0c0e13;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  min-width: 230px;
+}
+
+.warnline {
+  margin: 10px 0 0;
+  color: #e8d9b8;
+  border-left: 3px solid var(--warn);
+  padding-left: 10px;
+  font-size: 12px;
+}

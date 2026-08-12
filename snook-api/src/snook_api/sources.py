@@ -1,0 +1,215 @@
+"""Connections, and fetching a bounded sample from one.
+
+A sample is *fetched from the source*, never pasted. That is not only a
+convenience: it is the difference between classifying the data and classifying
+somebody's idea of the data.
+
+# Why the decoder matters as much as the connection
+
+Classification runs on bytes. If the authoring tool reads a copybook file with a
+naive CSV reader while the pipeline decodes it with `snook-decode` — EBCDIC code
+pages, packed decimal, DBCS — then the classifier and the engine are looking at
+different values, and a clean classification proves nothing about what the run
+will actually move.
+
+So mainframe sources are sampled by shelling out to `snook-decode` itself. The
+sample is decoded by the same code that will decode it in production, which is
+the only way the result transfers. Relational sources go through the database's
+own driver for the same reason.
+
+# The rule that governs all of it
+
+A sample is a bounded read from a **development** source. §5.2: pointing this at
+production is a decision someone owns, and the connection records which it is so
+that choice is on the record rather than in somebody's memory.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import pathlib
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from typing import Any
+
+# Row cap. Column classification needs ~10^3 rows, not 10^6, and §5.3's whole
+# argument for keeping the sample small is that a small one cannot spill.
+MAX_SAMPLE_ROWS = 5000
+
+
+@dataclass
+class Connection:
+    name: str
+    kind: str                      # postgres | mysql | sqlite | csv | jsonl | copybook
+    environment: str = "dev"       # dev | prod — recorded, see §5.2
+    dsn: str | None = None         # relational
+    table: str | None = None
+    query: str | None = None
+    path: str | None = None        # file kinds
+    copybook: str | None = None    # copybook kind
+    code_page: str = "cp037"
+
+    def to_dict(self) -> dict:
+        d = {"name": self.name, "kind": self.kind, "environment": self.environment}
+        for k in ("table", "query", "path", "copybook", "code_page"):
+            v = getattr(self, k)
+            if v:
+                d[k] = v
+        # The DSN carries credentials and is never returned. It is resolved
+        # server-side; a UI that displayed it would put a password on a screen
+        # and, worse, in a screenshot.
+        if self.dsn:
+            d["dsn"] = "<redacted>"
+        return d
+
+
+class SampleError(RuntimeError):
+    pass
+
+
+@dataclass
+class Sample:
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    decoder: str                   # what actually read the bytes
+    warnings: list[str] = field(default_factory=list)
+
+
+def _rows_from_csv(text: str, limit: int) -> tuple[list[str], list[dict]]:
+    reader = csv.DictReader(io.StringIO(text))
+    rows = []
+    for i, r in enumerate(reader):
+        if i >= limit:
+            break
+        rows.append({k: ("" if v is None else str(v)) for k, v in r.items()})
+    cols = list(reader.fieldnames or (rows[0].keys() if rows else []))
+    return cols, rows
+
+
+def _sample_relational(conn: Connection, limit: int) -> Sample:
+    if not conn.dsn:
+        raise SampleError(f"{conn.name}: no dsn")
+    target = conn.query or (f"SELECT * FROM {conn.table}" if conn.table else None)
+    if not target:
+        raise SampleError(f"{conn.name}: needs a table or a query")
+
+    if conn.kind == "sqlite":
+        import sqlite3
+        db = sqlite3.connect(conn.dsn)
+        db.row_factory = sqlite3.Row
+        try:
+            cur = db.execute(f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}")
+            fetched = cur.fetchall()
+            cols = [d[0] for d in cur.description]
+            rows = [{c: ("" if r[c] is None else str(r[c])) for c in cols} for r in fetched]
+        finally:
+            db.close()
+        return Sample(cols, rows, len(rows), decoder="sqlite3")
+
+    if conn.kind == "postgres":
+        try:
+            import psycopg
+        except ImportError as exc:
+            raise SampleError(
+                "postgres sampling needs psycopg (pip install 'psycopg[binary]')") from exc
+        # LIMIT is applied in the database. Pulling the table and slicing in
+        # Python would drag the whole corpus across the wire — the opposite of a
+        # bounded read, and with cardholder data in it.
+        sql = f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}"
+        with psycopg.connect(conn.dsn) as db, db.cursor() as cur:
+            cur.execute(sql)
+            cols = [d.name for d in cur.description]
+            rows = [{c: ("" if v is None else str(v)) for c, v in zip(cols, rec)}
+                    for rec in cur.fetchall()]
+        return Sample(cols, rows, len(rows), decoder="psycopg")
+
+    if conn.kind == "mysql":
+        raise SampleError("mysql sampling is not wired yet; use a query export for now")
+
+    raise SampleError(f"unsupported relational kind {conn.kind!r}")
+
+
+def _sample_file(conn: Connection, limit: int) -> Sample:
+    if not conn.path:
+        raise SampleError(f"{conn.name}: no path")
+    p = pathlib.Path(conn.path)
+    if not p.is_file():
+        raise SampleError(f"{conn.name}: no such file {p}")
+
+    if conn.kind == "csv":
+        cols, rows = _rows_from_csv(p.read_text(), limit)
+        return Sample(cols, rows, len(rows), decoder="csv")
+
+    if conn.kind == "jsonl":
+        rows = []
+        with p.open() as f:
+            for i, line in enumerate(f):
+                if i >= limit:
+                    break
+                if line.strip():
+                    rows.append({k: ("" if v is None else str(v))
+                                 for k, v in json.loads(line).items()})
+        cols = list(rows[0].keys()) if rows else []
+        return Sample(cols, rows, len(rows), decoder="jsonl")
+
+    raise SampleError(f"unsupported file kind {conn.kind!r}")
+
+
+def _sample_copybook(conn: Connection, limit: int) -> Sample:
+    """Decode a mainframe file with snook-decode, not with a guess.
+
+    This is the case that makes the whole abstraction worth having. A copybook
+    file is EBCDIC, packed decimal, and fixed-width fields with no delimiters;
+    read it as text and every value is wrong, but *plausibly* wrong — the
+    classifier would return confident nonsense rather than an error.
+
+    Shelling out to the same binary the pipeline uses means the sample is decoded
+    exactly as the run will decode it.
+    """
+    if not (conn.path and conn.copybook):
+        raise SampleError(f"{conn.name}: copybook sources need both path and copybook")
+    binary = shutil.which("snook-decode")
+    if binary is None:
+        raise SampleError(
+            "snook-decode is not on PATH. A copybook sample must be decoded by the "
+            "same tool the pipeline uses — reading it as text would produce values "
+            "that are wrong but plausible, which is worse than failing. "
+            "Build it: cd snook-decode && go build ./cmd/snook-decode")
+    cmd = [binary, "--copybook", conn.copybook, "--data", conn.path,
+           "--code-page", conn.code_page, "--format", "csv", "--limit", str(limit)]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
+    except subprocess.CalledProcessError as exc:
+        raise SampleError(f"snook-decode failed: {exc.stderr.strip()[:400]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise SampleError("snook-decode timed out") from exc
+    cols, rows = _rows_from_csv(out.stdout, limit)
+    return Sample(cols, rows, len(rows), decoder="snook-decode")
+
+
+def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
+    limit = max(1, min(int(limit), MAX_SAMPLE_ROWS))
+    if conn.kind in ("postgres", "mysql", "sqlite"):
+        sample = _sample_relational(conn, limit)
+    elif conn.kind in ("csv", "jsonl"):
+        sample = _sample_file(conn, limit)
+    elif conn.kind == "copybook":
+        sample = _sample_copybook(conn, limit)
+    else:
+        raise SampleError(f"unknown connection kind {conn.kind!r}")
+
+    if conn.environment != "dev":
+        sample.warnings.append(
+            f"Sampled from a {conn.environment} source. §5.2: development with mocked "
+            f"data is the preferred posture; a team pointing classification at "
+            f"production is assuming that risk itself. Recorded on the connection.")
+    if not sample.rows:
+        sample.warnings.append(
+            "No rows returned. Value-based classification cannot say anything about an "
+            "empty sample — the name basis is all you have here, and a clean result "
+            "means nothing.")
+    return sample

@@ -53,10 +53,28 @@ All three disagree with the column *name*, so all three correctly read
 **disagree — review**. That is the design working: no configuration made the
 value-based answer right, and the name basis is what flags it for a human.
 
-**2 · Sample.** A bounded sample from a **development** source. Pointing it at
-production is a decision someone owns — §5.2.
+**2 · Source.** A registered connection, not pasted text. The sample is
+**fetched from the source and decoded the way the pipeline will decode it**:
 
-**3 · Review.** Two bases reported separately, with their disagreement preserved
+| kind | how it is read | why it matters |
+|---|---|---|
+| `postgres` | its own driver, `LIMIT` applied *in the database* | pulling the table and slicing in Python would drag the whole corpus across the wire, cardholder data included |
+| `sqlite` | `sqlite3` | |
+| `csv`, `jsonl` | parsed directly | |
+| `copybook` | **shells out to `snook-decode`** | EBCDIC, packed decimal, fixed-width. Read as text, every value is wrong but *plausible* — the classifier would return confident nonsense rather than an error. Refuses if the binary is absent rather than guessing. |
+
+Pasted text is somebody's *idea* of the data, already decoded by whatever
+produced it. The point of classification is to look at the data.
+
+Connections record `environment` (`dev`/`prod`). Sampling a prod source returns a
+warning on every discovery — §5.2 makes dev-with-mocked-data the preferred
+posture, and a team choosing otherwise assumes that risk on the record. DSNs are
+never returned by the API; a UI that displayed one would put a password on a
+screen and in a screenshot.
+
+**3 · Classify.** Samples the connection and runs both bases over it.
+
+**4 · Review.** Two bases reported separately, with their disagreement preserved
 rather than averaged away. **Nothing arrives pre-accepted.** The evidence pack's
 claim is that a person *declared* these columns, and a screen that opens with
 everything ticked collects a click, not a declaration.
@@ -71,7 +89,7 @@ Verdicts:
 | `values only` | name gives no hint; a card in a column called `notes`. |
 | `DLP, not tokenization` | occasional sensitive values in free text. Tokenizing would destroy the text on every row to cover a few, and treats a process failure as a schema property. |
 
-**4 · Contract block.** Only accepted columns. `snook-run` validates it again on
+**5 · Contract block.** Only accepted columns. `snook-run` validates it again on
 the way in, so a `pci` column running as `fpe` is refused without an acknowledged
 downgrade whatever this screen produced — the same rule in three places (JSON
 Schema, this API, the Go engine).
@@ -88,10 +106,20 @@ than an empty one, because nobody goes back to check it.
 
 ## Verified
 
-API and UI both run; the proxy reaches the API; `tsc --noEmit` and `vite build`
-are clean; region selection changes classifier output as tabled above; and the
-contract endpoint refuses both a silent `pci`/`fpe` downgrade and an `fpe` column
-with no `tweak_scope`.
+API and UI both run and `tsc --noEmit` / `vite build` are clean. Everything below
+was exercised through the running stack, via the UI's own proxy:
 
-Not yet built: connection management (sources are pasted CSV for now), Spark
-discovery (U2), and persistence — nothing is saved between reloads.
+- **Postgres**: 2000 rows loaded into a container, schema read back through
+  `psycopg`, classification run over 150 sampled rows straight from the table.
+- **CSV**: file source read and discovered.
+- **Copybook**: refuses with a message naming the fix when `snook-decode` is not
+  on PATH, rather than falling back to a text read.
+- **Prod connection**: returns the §5.2 warning on every discovery.
+- **DSN redaction**: connections list returns `<redacted>`, never the credential.
+- **Contract guards**: a silent `pci`/`fpe` downgrade and an `fpe` column with no
+  `tweak_scope` are both refused.
+- **Region selection** changes classifier output as tabled above.
+
+Not yet built: Spark discovery for the JDBC breadth beyond Postgres/SQLite (U2),
+MySQL sampling, and persistence — connections live in memory and do not survive
+an API restart.

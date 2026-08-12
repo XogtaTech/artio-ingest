@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type ClassifyResult, type Proposal, type Region } from "./api";
+import { api, type ClassifyResult, type Connection, type Discovery, type Proposal, type Region } from "./api";
+import { Sources } from "./Sources";
 
 /** What the reviewer decided about one column. Starts unset — deliberately.
  *
@@ -12,11 +13,6 @@ type Decision = {
   mode: string;
   tweakScope: string;
 };
-
-const SAMPLE_CSV = `customer_id,first_name,card_number,sin,phone,email,branch_code,notes
-100001,ANA,378282246310708,864825518,(604) 555-4979,ana.smith@example.com,OTT-03,branch visit
-100002,FARID,4111111111114289,818399339,(403) 555-9874,f.ng@example.com,TOR-01,paperless billing
-100003,MEI,5500005555553456,812345675,(416) 555-1122,mei.kim@example.com,VAN-02,card on file 4111111111114289`;
 
 function badgeFor(p: Proposal): { cls: string; text: string } {
   if (p.free_text && p.name_entities.length === 0) return { cls: "dlp", text: "DLP, not tokenization" };
@@ -32,16 +28,38 @@ function badgeFor(p: Proposal): { cls: string; text: string } {
 export default function App() {
   const [regions, setRegions] = useState<Region[]>([]);
   const [selected, setSelected] = useState<string[]>(["CA"]);
-  const [csvText, setCsvText] = useState(SAMPLE_CSV);
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [connection, setConnection] = useState("");
+  const [discovery, setDiscovery] = useState<Discovery | null>(null);
   const [result, setResult] = useState<ClassifyResult | null>(null);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [contract, setContract] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const loadConnections = () =>
+    api.connections().then(setConnections).catch((e) => setError(String(e)));
+
   useEffect(() => {
     api.regions().then(setRegions).catch((e) => setError(String(e)));
+    loadConnections();
   }, []);
+
+  async function readSchema() {
+    if (!connection) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setDiscovery(await api.discover(connection));
+      setResult(null);
+      setContract(null);
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+      setDiscovery(null);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const toggle = (code: string) => {
     if (code === "GLOBAL") return; // always on; nothing to toggle
@@ -55,7 +73,7 @@ export default function App() {
     setError(null);
     setContract(null);
     try {
-      const r = await api.classify(selected, csvText);
+      const r = await api.classify(selected, connection);
       setResult(r);
       const next: Record<string, Decision> = {};
       for (const p of r.columns) {
@@ -153,29 +171,38 @@ export default function App() {
         </div>
       </section>
 
+      <Sources
+        connections={connections}
+        selected={connection}
+        onSelect={(n) => { setConnection(n); setDiscovery(null); setResult(null); setContract(null); }}
+        onCreated={loadConnections}
+        discovery={discovery}
+        onDiscover={readSchema}
+        busy={busy}
+      />
+
       <section className="panel">
-        <h2>2 · Sample</h2>
+        <h2>3 · Classify</h2>
         <p className="hint">
-          A bounded sample from a <strong>development</strong> source. Pointing this at
-          production is a decision someone owns — see §5.2.
+          Samples the selected connection and runs both bases over it.
         </p>
-        <textarea value={csvText} onChange={(e) => setCsvText(e.target.value)} spellCheck={false} />
-        <div className="row">
-          <button className="primary" onClick={runClassification} disabled={busy || !csvText.trim()}>
+        <div className="row" style={{ marginTop: 0 }}>
+          <button className="primary" onClick={runClassification} disabled={busy || !connection}>
             {busy ? "Classifying…" : "Classify columns"}
           </button>
           {result && (
             <span className="muted">
-              {result.rows_sampled} rows · {result.recognizers_registered} recognisers ·{" "}
-              {result.regions_used.join(", ")}
+              {result.rows_sampled} rows via <code>{result.decoder}</code> ·{" "}
+              {result.recognizers_registered} recognisers · {result.regions_used.join(", ")}
             </span>
           )}
         </div>
+        {result?.warnings.map((w) => <p className="warnline" key={w}>{w}</p>)}
       </section>
 
       {result && (
         <section className="panel">
-          <h2>3 · Review — {acceptedCount} of {Object.keys(decisions).length} accepted</h2>
+          <h2>4 · Review — {acceptedCount} of {Object.keys(decisions).length} accepted</h2>
           <p className="hint">
             Nothing is pre-accepted. Disagreements between the two bases are the signal
             worth your attention, not noise to average away.
@@ -266,7 +293,7 @@ export default function App() {
 
       {contract != null && (
         <section className="panel">
-          <h2>4 · Contract block</h2>
+          <h2>5 · Contract block</h2>
           <p className="hint">
             Paste into the job contract. <code>snook-run</code> validates it again on the
             way in — a <code>pci</code> column running as <code>fpe</code> is refused

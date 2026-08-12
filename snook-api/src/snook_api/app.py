@@ -10,9 +10,7 @@ path stays pure Go with no Python anywhere near it.
 
 from __future__ import annotations
 
-import csv
 import functools
-import io
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from .classifier import Classifier
 from .regions import ENTITY_CLASS, catalogue
+from .sources import Connection, SampleError, fetch_sample
 
 app = FastAPI(
     title="snook-api",
@@ -79,10 +78,61 @@ def list_regions() -> list[RegionOut]:
     return out
 
 
+# Connections live in memory: this is a dev-phase tool and nothing here is a
+# system of record. A real deployment persists them beside the contracts in git.
+CONNECTIONS: dict[str, Connection] = {}
+
+
+class ConnectionIn(BaseModel):
+    name: str
+    kind: str = Field(description="postgres | mysql | sqlite | csv | jsonl | copybook")
+    environment: str = Field(default="dev", description="dev | prod")
+    dsn: str | None = None
+    table: str | None = None
+    query: str | None = None
+    path: str | None = None
+    copybook: str | None = None
+    code_page: str = "cp037"
+
+
+@app.get("/v1/connections", tags=["sources"])
+def list_connections() -> list[dict]:
+    return [c.to_dict() for c in CONNECTIONS.values()]
+
+
+@app.post("/v1/connections", tags=["sources"], status_code=201)
+def create_connection(payload: ConnectionIn) -> dict:
+    conn = Connection(**payload.model_dump())
+    CONNECTIONS[conn.name] = conn
+    return conn.to_dict()
+
+
+@app.post("/v1/discoveries", tags=["sources"])
+def discover(connection: str, limit: int = 200) -> dict:
+    """Fetch schema and a bounded sample from a source.
+
+    The sample is read from the source and decoded the way the pipeline will
+    decode it — a copybook goes through snook-decode, not through a text reader
+    that would produce values which are wrong but plausible.
+    """
+    conn = CONNECTIONS.get(connection)
+    if conn is None:
+        raise HTTPException(404, f"no connection {connection!r}")
+    try:
+        sample = fetch_sample(conn, limit)
+    except SampleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "connection": conn.name, "decoder": sample.decoder,
+        "columns": sample.columns, "row_count": sample.row_count,
+        "warnings": sample.warnings,
+    }
+
+
 class ClassifyIn(BaseModel):
     regions: list[str] = Field(default_factory=list,
                                description="Region codes; GLOBAL is always included.")
-    csv_text: str = Field(description="CSV with a header row.")
+    connection: str = Field(description="Registered connection to sample from.")
     max_rows: int = Field(default=200, ge=1, le=5000)
     threshold: float = Field(default=0.4, ge=0.0, le=1.0)
 
@@ -92,27 +142,38 @@ class ClassifyOut(BaseModel):
     regions_used: list[str]
     recognizers_registered: int
     rows_sampled: int
+    decoder: str
+    warnings: list[str]
     columns: list[dict]
 
 
 @app.post("/v1/classifications", response_model=ClassifyOut, tags=["classification"])
 def classify(payload: ClassifyIn) -> ClassifyOut:
-    try:
-        rows = list(csv.DictReader(io.StringIO(payload.csv_text)))
-    except Exception as exc:
-        raise HTTPException(400, f"could not parse CSV: {exc}") from exc
-    if not rows:
-        raise HTTPException(400, "CSV has no data rows")
+    """Classify a source's columns.
 
-    rows = rows[: payload.max_rows]
+    Takes a *connection*, not data. A sample pasted into a form is somebody's
+    idea of the data; the point of classification is to look at the data.
+    """
+    conn = CONNECTIONS.get(payload.connection)
+    if conn is None:
+        raise HTTPException(404, f"no connection {payload.connection!r}")
+    try:
+        sample = fetch_sample(conn, payload.max_rows)
+    except SampleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not sample.rows:
+        raise HTTPException(400, "sample returned no rows")
+
     clf = _classifier(",".join(sorted(r.upper() for r in payload.regions)))
-    proposals = clf.classify_table(rows, threshold=payload.threshold)
+    proposals = clf.classify_table(sample.rows, threshold=payload.threshold)
 
     return ClassifyOut(
         review_required=REVIEW_NOTICE,
         regions_used=sorted({"GLOBAL", *(r.upper() for r in payload.regions)}),
         recognizers_registered=len(clf.registered),
-        rows_sampled=len(rows),
+        rows_sampled=sample.row_count,
+        decoder=sample.decoder,
+        warnings=sample.warnings,
         columns=[p.to_dict() for p in proposals],
     )
 
