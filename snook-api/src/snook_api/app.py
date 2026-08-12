@@ -21,6 +21,7 @@ from .classifier import Classifier
 from .regions import ENTITY_CLASS, catalogue
 from .sources import Connection, SampleError, fetch_sample
 from .contracts import FLOWS, Draft, DraftStore, render, to_yaml, validate
+from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_rules
 from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
@@ -248,6 +249,54 @@ class DraftIn(BaseModel):
     accepted_by: str | None = None
 
 
+@app.get("/v1/dq/checks", tags=["contract"])
+def dq_checks() -> dict:
+    """The eight checks the engine knows, and what each one needs.
+
+    The needs matter: contract.go validates only the check name and on_fail, so a
+    rule missing its column is a *valid contract* that silently checks nothing.
+    An editor that offers the wrong shape produces a gate somebody relies on and
+    nothing enforces.
+    """
+    return {
+        "column": {k: v for k, v in COLUMN_CHECKS.items()},
+        "aggregate": {k: v for k, v in AGGREGATE_CHECKS.items()},
+        "on_fail": ["fail", "warn"],
+    }
+
+
+class DQCheckIn(BaseModel):
+    rules: list[dict]
+    fields: list[dict] = Field(default_factory=list)
+
+
+@app.post("/v1/dq/validate", tags=["contract"])
+def dq_validate(payload: DQCheckIn) -> dict:
+    """Check rule shapes — the part snook-run does not."""
+    known = {f["name"] for f in payload.fields} if payload.fields else None
+    problems = validate_rules(payload.rules, known)
+    return {
+        "ok": not problems,
+        "problems": [{"index": p.index, "check": p.check, "problem": p.problem}
+                     for p in problems],
+    }
+
+
+class DQSuggestIn(BaseModel):
+    fields: list[dict] = Field(default_factory=list)
+    proposals: list[dict] = Field(default_factory=list)
+
+
+@app.post("/v1/dq/suggest", tags=["contract"])
+def dq_suggest(payload: DQSuggestIn) -> dict:
+    """Rules the schema and the classification obviously imply.
+
+    Suggestions only. Nothing reaches a contract without someone choosing it, for
+    the same reason classification proposals are not auto-accepted.
+    """
+    return {"suggestions": suggest(payload.fields, payload.proposals)}
+
+
 @app.get("/v1/flows", tags=["contract"])
 def list_flows() -> list[str]:
     return list(FLOWS)
@@ -306,6 +355,13 @@ def render_contract(name: str) -> dict:
 
     result = validate(doc)
     warnings = []
+
+    # snook-run accepts a rule that carries no column. This does not: a gate that
+    # enforces nothing is worse than no gate, because somebody is relying on it.
+    shape_problems = validate_rules(draft.dq_rules,
+                                    {f["name"] for f in draft.fields} or None)
+    for prob in shape_problems:
+        warnings.append(f"dq rule {prob.index} ({prob.check}): {prob.problem}")
     if draft.tokenization_columns and not draft.accepted_by:
         warnings.append(
             "Tokenization columns are present but nobody is recorded as having "

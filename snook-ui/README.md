@@ -148,7 +148,37 @@ Verdicts:
 `scd2` require merge keys and the screen says so when they are missing; the flow
 decides whether a transfer block is needed at all.
 
-**7 · Contract.** The whole document, rendered as YAML and **validated by
+**7 · Data quality.** The eight checks the engine knows, in two tiers — column
+(`not_null`, `accepted_values`, `accepted_range`, `matches_pattern`,
+`max_length`) and aggregate (`unique`, `row_count_min`,
+`row_count_delta_pct_max`).
+
+The editor enforces rule *shape*, because the engine does not. `contract.go`
+validates the check name and `on_fail` and nothing else, so this:
+
+```yaml
+dq:
+  rules:
+  - check: accepted_values
+    on_fail: fail
+```
+
+is a **valid contract** — confirmed by running `snook-run validate` over it
+directly. It ships, runs, and silently checks nothing. A gate somebody relies on
+and nothing enforces is worse than no gate, so the editor will not produce that
+shape and the render warns if a draft contains one.
+
+Rules are also **suggested** from what is already known:
+
+| suggestion | from |
+|---|---|
+| `not_null` on the NOT NULL columns | the source schema. If one arrives empty, something upstream broke. |
+| `row_count_min: 1` | an empty extract is nearly always a broken query, not a quiet day. |
+| `matches_pattern` on a free-text column | the classifier already found cards in it and said "DLP rule, not tokenization" — §6.2's scan, one click away. Suggested at `warn`, because failing a run before anyone has seen how often it fires is how a gate gets switched off. |
+
+Nothing is added until you choose it.
+
+**8 · Contract.** The whole document, rendered as YAML and **validated by
 `snook-run validate`** — the engine's own reader, shelled out to rather than
 reimplemented. A second implementation of those rules here would drift, and the
 failure mode is a UI that blesses contracts the engine refuses. The validator
@@ -199,8 +229,11 @@ was exercised through the running stack, via the UI's own proxy:
   re-rendered and re-validated without anything being re-entered.
 - **Unvetted warning**: a draft with tokenization columns and no `accepted_by`
   renders with the §4.3 warning attached.
+- **DQ rules**: three rules rendered into the contract and accepted by
+  `snook-run validate`. And the guard demonstrated on a contract the engine
+  calls **valid** — `accepted_values` with no column — where only the shape
+  check catches it.
 - **Region selection** changes classifier output as tabled above.
 
-Not yet built: Spark discovery for the JDBC breadth beyond Postgres/SQLite (U2),
-MySQL sampling, and a DQ rule editor — `dq_rules` is carried on the draft and
-rendered, but has no screen yet.
+Not yet built: Spark discovery for the JDBC breadth beyond Postgres/SQLite (U2)
+and MySQL sampling.

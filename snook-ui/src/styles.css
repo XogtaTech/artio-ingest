@@ -180,3 +180,16 @@ input.text {
 }
 
 .lbl { color: var(--muted); font-size: 12px; }
+
+.subpanel.bad { border-color: #6b2429; background: #1a0d0e; }
+
+.suggestion {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.suggestion:last-child { border-bottom: 0; }
+.suggestion .note { max-width: 68ch; margin-top: 3px; }

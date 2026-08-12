@@ -175,7 +175,7 @@ export function ContractPanel({
       </section>
 
       <section className="panel">
-        <h2>7 · Contract</h2>
+        <h2>8 · Contract</h2>
         <p className="hint">
           The whole document — source, schema, extract, destination, policy, run and
           tokenization — validated by <code>snook-run</code> itself rather than by a

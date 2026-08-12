@@ -61,6 +61,9 @@ export type Draft = {
   updated_at?: string | null;
 };
 
+export type DQProblem = { index: number; check: string; problem: string };
+export type DQSuggestion = { rule: Record<string, unknown>; why: string };
+
 export type ContractResult = {
   name: string;
   yaml: string;
@@ -154,6 +157,14 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(d),
     }).then(json<Draft>),
+
+  dqSuggest: (fields: Field[], proposals: Proposal[]) =>
+    post("/v1/dq/suggest", { fields, proposals })
+      .then(json<{ suggestions: DQSuggestion[] }>),
+
+  dqValidate: (rules: unknown[], fields: Field[]) =>
+    post("/v1/dq/validate", { rules, fields })
+      .then(json<{ ok: boolean; problems: DQProblem[] }>),
 
   renderContract: (name: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/contract`).then(json<ContractResult>),

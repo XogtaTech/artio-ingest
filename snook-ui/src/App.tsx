@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, emptyDraft, type ClassifyResult, type Connection, type ContractResult, type Discovery, type Draft, type Proposal, type Region } from "./api";
 import { Sources } from "./Sources";
 import { ContractPanel } from "./Contract";
+import { DQPanel } from "./DQ";
 
 /** What the reviewer decided about one column. Starts unset — deliberately.
  *
@@ -330,6 +331,13 @@ export default function App() {
           </div>
         </section>
       )}
+
+      <DQPanel
+        rules={draft.dq_rules as never[]}
+        fields={discovery?.fields ?? draft.fields}
+        proposals={result?.columns ?? []}
+        onChange={(rules) => patchDraft({ dq_rules: rules as never[] })}
+      />
 
       <ContractPanel
         draft={draft}
