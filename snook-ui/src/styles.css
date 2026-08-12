@@ -1,0 +1,153 @@
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --line: #262b36;
+  --ink: #e6e9ef;
+  --muted: #8d95a6;
+  --accent: #4f9cf9;
+  --warn: #f5a524;
+  --danger: #f5525c;
+  --ok: #35b37e;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
+
+header h1 { font-size: 20px; margin: 0 0 2px; font-weight: 620; }
+header p { margin: 0; color: var(--muted); }
+
+/* The review notice is the most important text on the page. It is styled to be
+   read, not dismissed — see ui-integration-design.md §4.3. */
+.notice {
+  margin: 18px 0 24px;
+  border: 1px solid #6b4a12;
+  background: #221a08;
+  border-left: 4px solid var(--warn);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+.notice strong { color: var(--warn); display: block; margin-bottom: 4px; }
+.notice p { margin: 0; color: #e8d9b8; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  margin-bottom: 18px;
+}
+.panel h2 { font-size: 14px; margin: 0 0 4px; letter-spacing: 0.02em; }
+.panel .hint { color: var(--muted); margin: 0 0 14px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  border: 1px solid var(--line);
+  background: #12151b;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 13px;
+  cursor: pointer;
+  font: inherit;
+}
+.chip:hover { border-color: #3a4252; }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: #14243a; color: #cfe3ff; }
+.chip[data-locked="true"] { opacity: 0.75; cursor: default; border-style: dashed; }
+.chip small { color: var(--muted); margin-left: 6px; }
+
+textarea {
+  width: 100%;
+  min-height: 130px;
+  background: #0c0e13;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+button.primary {
+  background: var(--accent);
+  color: #061426;
+  border: 0;
+  border-radius: 6px;
+  padding: 9px 18px;
+  font: inherit;
+  font-weight: 620;
+  cursor: pointer;
+}
+button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+button.ghost {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 560; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+td code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+
+.badge {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.badge.agree { background: #0e2a1f; color: var(--ok); border-color: #1d5540; }
+.badge.disagree { background: #2e1416; color: var(--danger); border-color: #6b2429; }
+.badge.names-only { background: #2a2108; color: var(--warn); border-color: #6b4a12; }
+.badge.values-only { background: #131b2b; color: var(--accent); border-color: #274166; }
+.badge.none { background: #16181e; color: var(--muted); border-color: var(--line); }
+.badge.dlp { background: #241a2e; color: #c39cf0; border-color: #4d3868; }
+
+.note { color: var(--muted); font-size: 12px; margin-top: 4px; max-width: 46ch; }
+
+select {
+  background: #0c0e13;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12px;
+}
+
+pre {
+  background: #0c0e13;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 14px;
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.err {
+  border: 1px solid #6b2429;
+  background: #21090b;
+  color: #ffc9cc;
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.muted { color: var(--muted); }

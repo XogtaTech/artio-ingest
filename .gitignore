@@ -1,3 +1,8 @@
 .DS_Store
 *.test
 deploy/testbed/data/
+snook-ui/node_modules/
+snook-ui/dist/
+__pycache__/
+*.pyc
+.venv/
