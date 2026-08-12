@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Draft, type DiscoveredContract } from "./../api";
+import { FilePicker } from "./FilePicker";
 
 /** Existing pipelines: saved drafts, and contracts found on disk.
  *
@@ -27,6 +28,7 @@ export function PipelinesPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
+  const [browsing, setBrowsing] = useState(false);
 
   useEffect(() => {
     api.discoverContracts().then(setFound).catch(() => {});
@@ -38,9 +40,9 @@ export function PipelinesPage({
     setNotes([]);
     try {
       const r = await api.importContract(p);
-      onImported(r.draft, r.notes);
       setNotes(r.notes);
       onRefresh();
+      onImported(r.draft, r.notes);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -121,22 +123,33 @@ export function PipelinesPage({
           <div>
             <span className="eyebrow">On disk</span>
             <h3>{found.length} contract file{found.length === 1 ? "" : "s"}</h3>
+            <p>
+              Found in the places this platform writes them. Anything elsewhere
+              can be browsed to.
+            </p>
           </div>
+          <button className="secondary-button" onClick={() => setBrowsing((b) => !b)}>
+            {browsing ? "Close browser" : "Browse…"}
+          </button>
         </header>
         <div className="panel-body">
-          <div className="inline-actions">
-            <input
-              className="text"
-              style={{ minWidth: 420 }}
-              placeholder="or a path to a contract YAML"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-            />
-            <button className="secondary-button" onClick={() => load(path)}
-                    disabled={!path.trim() || busy}>
-              {busy ? "Loading…" : "Load"}
-            </button>
-          </div>
+          {browsing && <FilePicker onPick={load} busy={busy} />}
+          <details className="disclosure">
+            <summary>Load by path</summary>
+            <div className="inline-actions" style={{ marginTop: 10 }}>
+              <input
+                className="text"
+                style={{ minWidth: 420 }}
+                placeholder="/path/to/contract.yaml"
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+              />
+              <button className="secondary-button" onClick={() => load(path)}
+                      disabled={!path.trim() || busy}>
+                {busy ? "Loading…" : "Load"}
+              </button>
+            </div>
+          </details>
         </div>
         {found.length > 0 && (
           <div className="table-scroll">

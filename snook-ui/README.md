@@ -59,8 +59,22 @@ Contracts outlive the session that wrote them: committed to git, hand-edited,
 produced by an older version, written by somebody else. A generator you cannot
 read back into gets used once and then abandoned for a text editor.
 
-The Pipelines page lists saved drafts and scans for contract YAML on disk, so a
-path rarely has to be typed. Loading one parses it back into an editable draft —
+The Pipelines page lists saved drafts, scans for contract YAML on disk, and has
+a **Browse…** picker for anything found nowhere near either — click through
+directories and pick a file, so a path rarely has to be typed.
+
+The browser's own file picker cannot serve here: it returns file *contents* and
+withholds the path, deliberately, while the API resolves a contract *by* path —
+it reads the copybook beside it, records `source.data`, hands the path to
+snook-run. So the server lists directories and the UI navigates them. Files are
+annotated with flow, target and tokenized-column count, because six files named
+`contract.yaml` cannot be told apart by name.
+
+That makes the API a directory-listing endpoint, which without a boundary is a
+file-disclosure API — "it only binds localhost" is a deployment detail, not a
+control. Browsing is confined to explicit roots (home and cwd by default,
+`SNOOK_BROWSE_ROOTS` to change them), symlinks are judged by where they land
+rather than where they sit, and only directories and YAML are listed. Loading one parses it back into an editable draft —
 verified lossless: re-rendering an imported contract produces the same schema
 fingerprint as the original.
 

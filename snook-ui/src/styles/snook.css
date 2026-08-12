@@ -77,3 +77,21 @@
 .mono { font-family: var(--font-mono); font-size: 12px; }
 .stack { display: grid; gap: 18px; }
 .inline-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* File picker — click through directories to find a contract. Built from the
+   design system's surfaces rather than a modal, because the system has no modal
+   and inventing one here would be the only dialog in the product. */
+.picker { border: 1px solid var(--hairline); border-radius: var(--radius); overflow: hidden; background: var(--canvas); }
+.picker-bar { padding: 8px 10px; display: flex; align-items: center; gap: 10px; background: var(--rail); border-bottom: 1px solid var(--hairline); }
+.crumbs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; }
+.crumbs i { color: var(--text-tertiary); font-style: normal; padding: 0 2px; }
+.crumbs .link-button { font-size: 12px; padding: 0; }
+.picker-list { max-height: 320px; overflow-y: auto; display: grid; }
+.picker-row { width: 100%; padding: 7px 12px; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; text-align: left; font-size: 13px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--hairline); cursor: pointer; }
+.picker-row:last-child { border-bottom: 0; }
+.picker-row:hover:not(:disabled) { background: var(--rail); }
+.picker-row:disabled { opacity: .5; cursor: default; }
+.picker-row.is-contract span:nth-child(2) { font-weight: 600; }
+.picker-icon { color: var(--text-tertiary); }
+.picker-row.is-contract .picker-icon { color: var(--accent); }
+.picker-row small { color: var(--text-tertiary); font-size: 11px; }

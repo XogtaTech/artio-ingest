@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from .browse import BrowseError, browse
 from .classifier import Classifier
 from .regions import ENTITY_CLASS, catalogue
 from .sources import Connection, SampleError, fetch_sample
@@ -344,6 +345,21 @@ def discover(roots: str = "") -> list[dict]:
         paths = [str(state_file().parent), str(pathlib.Path.cwd()),
                  str(pathlib.Path.home() / "Desktop" / "xogtatech-platform" / "deploy")]
     return discover_contracts(paths)
+
+
+@app.get("/v1/fs/browse", tags=["contract"])
+def browse_fs(path: str = "") -> dict:
+    """Directories and contract files at a path, for picking one by clicking.
+
+    The browser's own file picker cannot serve here: it returns contents, never a
+    path, and the API resolves contracts by path. So the server lists and the UI
+    navigates — bounded to the roots in browse.py, because a filesystem endpoint
+    with no boundary is a file-disclosure API however local the port is.
+    """
+    try:
+        return browse(path or None)
+    except BrowseError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/v1/drafts", tags=["contract"])

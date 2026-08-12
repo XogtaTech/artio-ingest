@@ -73,6 +73,23 @@ export type DiscoveredContract = {
   tokenized_columns: number;
 };
 
+export type BrowseListing = {
+  path: string;
+  parent: string | null;
+  roots: string[];
+  dirs: { name: string; path: string }[];
+  files: {
+    name: string;
+    path: string;
+    size: number;
+    contract: {
+      name: string; flow: string | null; source_kind: string | null;
+      table: string | null; tokenized_columns: number;
+    } | null;
+  }[];
+  truncated: boolean;
+};
+
 export type ContractResult = {
   name: string;
   yaml: string;
@@ -176,6 +193,10 @@ export const api = {
   dqValidate: (rules: unknown[], fields: Field[]) =>
     post("/v1/dq/validate", { rules, fields })
       .then(json<{ ok: boolean; problems: DQProblem[] }>),
+
+  browse: (path?: string) =>
+    fetch(`/v1/fs/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`)
+      .then(json<BrowseListing>),
 
   discoverContracts: () =>
     fetch("/v1/contracts/discover").then(json<DiscoveredContract[]>),
