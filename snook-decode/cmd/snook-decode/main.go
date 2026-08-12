@@ -13,6 +13,7 @@
 package main
 
 import (
+	"io"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -49,7 +50,8 @@ func main() {
 	emit := flag.String("emit", "parquet", "output mode: parquet | json")
 	allowUnimpl := flag.Bool("allow-unimplemented", false, "skip recognized-but-unimplemented options with a warning instead of erroring")
 	shards := flag.Int("shards", 1, "parallel shards; when >1, -out is a directory of part-*.parquet")
-	byteRange := flag.String("byte-range", "", "convert only byte range START:END (record-aligned) to -out")
+	byteRange := flag.String("byte-range", "", "convert only byte range START:END (record-aligned)")
+	limit := flag.Int("limit", 0, "emit at most N records (-emit json only; 0 = all)")
 	indexSlice := flag.String("index-slice", "", "convert only shard I/N (0-based) to -out, for external orchestration")
 	targetPartMB := flag.Int("target-part-mb", 0, "when >0, -out is a directory of size-bounded part-*.parquet files")
 
@@ -136,7 +138,22 @@ func main() {
 			fmt.Fprintln(os.Stderr, "error: -data is required for -emit json")
 			os.Exit(2)
 		}
-		if err := emitJSON(*copybookPath, *dataPath, cfg); err != nil {
+		// -byte-range and -index-slice used to be parsed below this point, so
+		// with -emit json they were accepted, produced no error, and did
+		// nothing. A sampling caller asking for ten records got the whole file
+		// and no indication it had been ignored.
+		var start, end int64
+		if *byteRange != "" {
+			if _, err := fmt.Sscanf(*byteRange, "%d:%d", &start, &end); err != nil {
+				fmt.Fprintf(os.Stderr, "error: -byte-range must be START:END: %v\n", err)
+				os.Exit(2)
+			}
+		}
+		if *indexSlice != "" {
+			fmt.Fprintln(os.Stderr, "error: -index-slice is not supported with -emit json; use -byte-range or -limit")
+			os.Exit(2)
+		}
+		if err := emitJSON(*copybookPath, *dataPath, cfg, start, end, *limit); err != nil {
 			fatal(err)
 		}
 		return
@@ -225,14 +242,35 @@ func trimPolicy(trim bool) string {
 	return "none"
 }
 
-func emitJSON(copybookPath, dataPath string, cfg config.Config) error {
+// emitJSON decodes to JSON on stdout.
+//
+// start/end bound the bytes read (end == 0 means to EOF) and limit caps the
+// records emitted. The bound is applied to the *read*, not after it: a sample of
+// a mainframe extract should not pull the whole file through memory to return
+// two hundred rows.
+func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64, limit int) error {
 	cb, err := os.ReadFile(copybookPath)
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(dataPath)
+	f, err := os.Open(dataPath)
 	if err != nil {
 		return err
+	}
+	defer f.Close()
+
+	var data []byte
+	if end > start {
+		data = make([]byte, end-start)
+		n, err := f.ReadAt(data, start)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		data = data[:n]
+	} else {
+		if data, err = io.ReadAll(f); err != nil {
+			return err
+		}
 	}
 	format := "fixed"
 	switch cfg.RecordFormat {
@@ -283,6 +321,9 @@ func emitJSON(copybookPath, dataPath string, cfg config.Config) error {
 	})
 	if err != nil {
 		return err
+	}
+	if limit > 0 && len(rows) > limit {
+		rows = rows[:limit]
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")

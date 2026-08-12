@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from .classifier import Classifier
 from .regions import ENTITY_CLASS, catalogue
 from .sources import Connection, SampleError, fetch_sample
-from .contracts import FLOWS, Draft, DraftStore, render, to_yaml, validate
+from .contracts import FLOWS, Draft, DraftStore, flows_for, render, source_kind, to_yaml, validate
 from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_rules
 from .store import ConnectionStore, credential_state, state_file
 
@@ -110,6 +110,11 @@ class ConnectionIn(BaseModel):
 def _with_state(conn: Connection) -> dict:
     d = conn.to_dict()
     d["credential"] = credential_state(conn)
+    # The source decides which flows are possible; the UI should not offer the
+    # rest. contract.go refuses extract-* on a files source and ingest-* on a
+    # connected one.
+    d["source_kind"] = source_kind(conn.kind)
+    d["flows"] = list(flows_for(conn.kind))
     return d
 
 

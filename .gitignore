@@ -6,3 +6,4 @@ snook-ui/dist/
 __pycache__/
 *.pyc
 .venv/
+deploy/testbed/data/

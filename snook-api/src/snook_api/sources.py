@@ -43,7 +43,8 @@ MAX_SAMPLE_ROWS = 5000
 @dataclass
 class Connection:
     name: str
-    kind: str                      # postgres | mysql | sqlite | csv | jsonl | copybook
+    kind: str                      # postgres | mysql | sqlite | csv | jsonl |
+                                   # parquet | avro | copybook | fixed
     environment: str = "dev"       # dev | prod — recorded, see §5.2
     dsn: str | None = None         # relational, literal — memory only, never persisted
     dsn_env: str | None = None     # name of an env var holding the DSN — this is
@@ -52,12 +53,13 @@ class Connection:
     table: str | None = None
     query: str | None = None
     path: str | None = None        # file kinds
-    copybook: str | None = None    # copybook kind
-    code_page: str = "cp037"
+    copybook: str | None = None    # copybook / fixed kinds
+    code_page: str = "cp037"       # EBCDIC page; ignored when encoding is ascii
+    encoding: str = "ebcdic"       # ebcdic | ascii — for copybook/fixed sources
 
     def to_dict(self) -> dict:
         d = {"name": self.name, "kind": self.kind, "environment": self.environment}
-        for k in ("table", "query", "path", "copybook", "code_page"):
+        for k in ("table", "query", "path", "copybook", "code_page", "encoding"):
             v = getattr(self, k)
             if v:
                 d[k] = v
@@ -238,7 +240,62 @@ def _sample_file(conn: Connection, limit: int) -> Sample:
         cols = list(rows[0].keys()) if rows else []
         return Sample(cols, rows, len(rows), decoder="jsonl")
 
+    if conn.kind == "parquet":
+        try:
+            import pyarrow.parquet as pq
+        except ImportError as exc:
+            raise SampleError("parquet sampling needs pyarrow") from exc
+        # read_row_group / slice keeps this a bounded read: a Parquet file is
+        # columnar and may be far larger than the sample asked for.
+        pf = pq.ParquetFile(p)
+        batch = next(pf.iter_batches(batch_size=limit), None)
+        if batch is None:
+            return Sample([], [], 0, decoder="pyarrow")
+        table = batch.to_pydict()
+        cols = list(table.keys())
+        n = min(limit, len(next(iter(table.values()), [])))
+        rows = [{c: ("" if table[c][i] is None else str(table[c][i])) for c in cols}
+                for i in range(n)]
+        fields = [Field(name=f.name, type=str(f.type), nullable=f.nullable)
+                  for f in pf.schema_arrow]
+        return Sample(cols, rows, len(rows), decoder="pyarrow", fields=fields)
+
+    if conn.kind == "avro":
+        try:
+            import fastavro
+        except ImportError as exc:
+            raise SampleError("avro sampling needs fastavro") from exc
+        rows = []
+        with p.open("rb") as f:
+            reader = fastavro.reader(f)
+            schema = reader.writer_schema or {}
+            for i, rec in enumerate(reader):
+                if i >= limit:
+                    break
+                rows.append({k: ("" if v is None else str(v)) for k, v in rec.items()})
+        cols = [f["name"] for f in schema.get("fields", [])] or (
+            list(rows[0].keys()) if rows else [])
+        fields = [Field(name=f["name"], type=_avro_type(f.get("type")),
+                        nullable=_avro_nullable(f.get("type")))
+                  for f in schema.get("fields", [])]
+        return Sample(cols, rows, len(rows), decoder="fastavro", fields=fields)
+
     raise SampleError(f"unsupported file kind {conn.kind!r}")
+
+
+def _avro_type(t) -> str:
+    """Render an Avro field type. Unions are the interesting case: ["null","X"]
+    is how Avro says nullable, so the non-null branch is the type."""
+    if isinstance(t, list):
+        non_null = [x for x in t if x != "null"]
+        return _avro_type(non_null[0]) if non_null else "null"
+    if isinstance(t, dict):
+        return str(t.get("logicalType") or t.get("type") or "string")
+    return str(t)
+
+
+def _avro_nullable(t) -> bool:
+    return isinstance(t, list) and "null" in t
 
 
 def _sample_copybook(conn: Connection, limit: int) -> Sample:
@@ -253,23 +310,42 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
     exactly as the run will decode it.
     """
     if not (conn.path and conn.copybook):
-        raise SampleError(f"{conn.name}: copybook sources need both path and copybook")
-    binary = shutil.which("snook-decode")
-    if binary is None:
+        raise SampleError(f"{conn.name}: {conn.kind} sources need both path and copybook")
+    binary = shutil.which("snook-decode") or str(
+        pathlib.Path.home() / ".snook" / "bin" / "snook-decode")
+    if not pathlib.Path(binary).is_file():
         raise SampleError(
             "snook-decode is not on PATH. A copybook sample must be decoded by the "
             "same tool the pipeline uses — reading it as text would produce values "
-            "that are wrong but plausible, which is worse than failing. "
-            "Build it: cd snook-decode && go build ./cmd/snook-decode")
-    cmd = [binary, "--copybook", conn.copybook, "--data", conn.path,
-           "--code-page", conn.code_page, "--format", "csv", "--limit", str(limit)]
+            "that are wrong but plausible, which is worse than failing. Build it: "
+            "cd snook-decode && go build -o ~/.snook/bin/snook-decode ./cmd/snook-decode")
+
+    # The real CLI: single-dash flags, -emit json (a JSON *array* on stdout,
+    # not CSV and not JSON-lines), -limit to bound the records. An earlier
+    # version of this guessed --code-page/--format csv/--limit and would have
+    # failed on every invocation.
+    cmd = [binary, "-copybook", conn.copybook, "-data", conn.path,
+           "-emit", "json", "-limit", str(limit)]
+    if conn.encoding == "ascii":
+        cmd += ["-O", "encoding=ascii"]
+    else:
+        cmd += ["-codepage", conn.code_page]
+
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True)
     except subprocess.CalledProcessError as exc:
         raise SampleError(f"snook-decode failed: {exc.stderr.strip()[:400]}") from exc
     except subprocess.TimeoutExpired as exc:
         raise SampleError("snook-decode timed out") from exc
-    cols, rows = _rows_from_csv(out.stdout, limit)
+
+    try:
+        decoded = json.loads(out.stdout or "[]")
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"snook-decode returned unparseable JSON: {exc}") from exc
+
+    rows = [{k: ("" if v is None else str(v)) for k, v in rec.items()}
+            for rec in decoded[:limit]]
+    cols = list(rows[0].keys()) if rows else []
     return Sample(cols, rows, len(rows), decoder="snook-decode")
 
 
@@ -277,9 +353,9 @@ def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     limit = max(1, min(int(limit), MAX_SAMPLE_ROWS))
     if conn.kind in ("postgres", "mysql", "sqlite"):
         sample = _sample_relational(conn, limit)
-    elif conn.kind in ("csv", "jsonl"):
+    elif conn.kind in ("csv", "jsonl", "parquet", "avro"):
         sample = _sample_file(conn, limit)
-    elif conn.kind == "copybook":
+    elif conn.kind in ("copybook", "fixed"):
         sample = _sample_copybook(conn, limit)
     else:
         raise SampleError(f"unknown connection kind {conn.kind!r}")

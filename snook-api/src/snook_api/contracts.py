@@ -52,6 +52,40 @@ from .store import state_dir
 # Flows, from contract.go. Which blocks a contract needs depends on this.
 FLOWS = ("extract-ingest", "extract-transfer-ingest", "transfer-ingest", "ingest-only")
 
+# Connection kind -> contract source.kind.
+#
+# copybook and fixed both go to `unload`: both are COBOL-described records that
+# snook-decode reads, differing only in code page. Mapping `fixed` to `files`
+# (which an earlier version did) produced contracts the engine rejected, because
+# a fixed-width mainframe extract is something you *extract*, not something
+# already landed in object storage.
+SOURCE_KIND = {
+    "postgres": "sql", "mysql": "sql", "sqlite": "sql",
+    "copybook": "unload", "fixed": "unload",
+    "csv": "files", "jsonl": "files", "parquet": "files", "avro": "files",
+}
+
+# contract.go couples flow to source kind, symmetrically:
+#
+#   transfer-ingest / ingest-only            require source.kind files
+#   extract-ingest / extract-transfer-ingest require a connected kind
+#
+# The rule is right — a file already sitting in object storage has nothing to
+# extract, and a database table is not something you can ingest without reading
+# it first. Offering the impossible combination only produces a contract the
+# engine refuses, so the pairing is derived rather than chosen freely.
+FLOWS_FOR_FILES = ("ingest-only", "transfer-ingest")
+FLOWS_FOR_CONNECTED = ("extract-ingest", "extract-transfer-ingest")
+
+
+def source_kind(conn_kind: str) -> str:
+    return SOURCE_KIND.get(conn_kind, "files")
+
+
+def flows_for(conn_kind: str) -> tuple[str, ...]:
+    return (FLOWS_FOR_FILES if source_kind(conn_kind) == "files"
+            else FLOWS_FOR_CONNECTED)
+
 
 @dataclass
 class Draft:
@@ -130,7 +164,8 @@ def render(draft: Draft) -> dict[str, Any]:
     doc: dict[str, Any] = {"contract": 1, "name": draft.name}
 
     # --- source ---------------------------------------------------------
-    if conn.kind in ("postgres", "mysql", "sqlite"):
+    kind = source_kind(conn.kind)
+    if kind == "sql":
         source: dict[str, Any] = {"kind": "sql", "engine": conn.kind}
         # A reference, never the credential. contract.go refuses a sql source
         # without one; store.py keeps the variable name for the same reason.
@@ -139,12 +174,18 @@ def render(draft: Draft) -> dict[str, Any]:
             source["table"] = conn.table
         if conn.query:
             source["query"] = conn.query
-    elif conn.kind == "copybook":
+    elif kind == "unload":
         source = {"kind": "unload", "loadcard": conn.copybook,
                   "data": conn.path, "code_page": conn.code_page}
     else:
         source = {"kind": "files", "path": conn.path}
     doc["source"] = source
+
+    # Flow and source kind are coupled by the engine. Correcting an impossible
+    # pairing here beats emitting a contract that will be refused: the author
+    # picked a source, and the source decides what can be done with it.
+    if draft.flow not in flows_for(conn.kind):
+        draft.flow = flows_for(conn.kind)[0]
 
     # --- schema ---------------------------------------------------------
     if draft.fields:
