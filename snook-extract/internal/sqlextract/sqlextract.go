@@ -230,16 +230,22 @@ func classify(ct *sql.ColumnType) column {
 		nullable = n
 	}
 	c := column{name: name, null: nullable, kind: kindString, desc: strings.ToLower(t)}
+	// Drivers report their own spelling, not the SQL standard's. pgx says INT8
+	// where the standard says BIGINT, and matching only the standard names
+	// meant every Postgres integer column was written to Parquet as text —
+	// silently, since the descriptor and therefore the fingerprint are taken
+	// from the driver name either way. A warehouse full of stringly-typed keys
+	// is slower to scan and cannot answer a range predicate.
 	switch {
-	case t == "SMALLINT":
+	case t == "SMALLINT" || t == "INT2":
 		c.kind = kindInt16
-	case t == "INTEGER" || t == "INT":
+	case t == "INTEGER" || t == "INT" || t == "INT4" || t == "MEDIUMINT":
 		c.kind = kindInt32
-	case t == "BIGINT":
+	case t == "BIGINT" || t == "INT8":
 		c.kind = kindInt64
-	case t == "REAL":
+	case t == "REAL" || t == "FLOAT4":
 		c.kind = kindFloat32
-	case t == "DOUBLE" || t == "FLOAT" || t == "DOUBLE PRECISION":
+	case t == "DOUBLE" || t == "FLOAT" || t == "DOUBLE PRECISION" || t == "FLOAT8":
 		c.kind = kindFloat64
 	case t == "DECIMAL" || t == "NUMERIC" || t == "DECFLOAT":
 		// String for exact textual fidelity — no float rounding, no
@@ -392,3 +398,20 @@ func isOracle(db *sql.DB) bool    { return strings.Contains(driverName(db), "go_
 func isSQLServer(db *sql.DB) bool { return strings.Contains(driverName(db), "mssql") }
 func isDB2(db *sql.DB) bool       { return strings.Contains(driverName(db), "DB2") }
 func isSQLite(db *sql.DB) bool    { return strings.Contains(driverName(db), "sqlite") }
+
+// dialectOf names the engine behind a connection, for the places SQL is not
+// portable — row limits and pagination, both of which fail as a full scan
+// rather than as an error when guessed wrongly.
+func dialectOf(db *sql.DB) string {
+	switch {
+	case isOracle(db):
+		return "oracle"
+	case isSQLServer(db):
+		return "sqlserver"
+	case isDB2(db):
+		return "db2"
+	case isSQLite(db):
+		return "sqlite"
+	}
+	return "postgres"
+}

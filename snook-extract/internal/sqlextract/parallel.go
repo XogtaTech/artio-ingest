@@ -12,6 +12,7 @@
 package sqlextract
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -47,25 +48,27 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 		return 0, nil, nil, err
 	}
 
-	lo, hi, empty, err := bounds(db, query, partCol)
+	// Ask the source what the column looks like before deciding how to cut it.
+	// Equal-width ranges are right only for a dense key; on a sparse or skewed
+	// one they produce partitions that read nothing while one worker does the
+	// whole job, and the run is as slow as a serial read while holding N
+	// connections open.
+	analysis, err := Analyze(context.Background(), db, query, partCol, parts)
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	if empty {
-		// No non-NULL partition values: a single worker with the NULL
-		// predicate still captures any all-NULL rows.
-		parts = 1
-	}
-	preds, err := rangePredicates(partCol, lo, hi, parts)
+	strategy := ChooseStrategy(analysis, Strategy(os.Getenv("SNOOK_SPLIT_STRATEGY")))
+	boundaries, err := Boundaries(analysis, parts, strategy, dialectOf(db))
 	if err != nil {
 		return 0, nil, nil, err
 	}
+	parts = len(boundaries)
 
 	// One connection per worker; cap the pool accordingly.
 	db.SetMaxOpenConns(parts)
 	db.SetMaxIdleConns(parts)
 
-	results := make([]PartResult, len(preds))
+	results := make([]PartResult, len(boundaries))
 	var (
 		wg       sync.WaitGroup
 		mu       sync.Mutex
@@ -73,14 +76,23 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 		fields   []manifest.Field
 		total    int
 	)
-	for i, pred := range preds {
+	for i, b := range boundaries {
 		wg.Add(1)
-		go func(i int, pred string) {
+		go func(i int, b Boundary) {
 			defer wg.Done()
 			partPath := filepath.Join(outDir, fmt.Sprintf("part-%05d.parquet", i))
-			// Wrap the base query so the predicate applies to its result
-			// shape — works identically for -query and -from-table.
-			q := fmt.Sprintf("SELECT * FROM (%s) snook_extract_t WHERE %s", query, pred)
+			// Literal bounds only. A window function here would turn one
+			// parallel read into N concurrent full-table sorts against the
+			// source, which is usually somebody's production database — the
+			// percentiles were computed once, during analysis.
+			var q string
+			if b.Where != "" {
+				// Wrap the base query so the predicate applies to its result
+				// shape — works identically for -query and -from-table.
+				q = fmt.Sprintf("SELECT * FROM (%s) snook_extract_t WHERE %s", query, b.Where)
+			} else {
+				q = Paginate(query, b.OrderBy, b.Offset, b.Fetch, dialectOf(db))
+			}
 			rows, err := db.Query(q)
 			if err != nil {
 				setErr(&mu, &firstErr, fmt.Errorf("part %d query: %w", i, err))
@@ -99,7 +111,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 				fields = f
 			}
 			mu.Unlock()
-		}(i, pred)
+		}(i, b)
 	}
 	wg.Wait()
 	if firstErr != nil {
