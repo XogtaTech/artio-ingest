@@ -14,6 +14,8 @@ import (
 	"github.com/xogtatech/gomainframe/db2"
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/convert"
+	"github.com/XogtaTech/snook-decode/parquetw"
+	"github.com/apache/arrow-go/v18/arrow"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 )
@@ -128,6 +130,11 @@ func runUnload(args []string) int {
 	m.Schema.Fields = manifest.FieldsFromNode(root)
 	m.Schema.Fingerprint = manifest.Fingerprint(m.Schema.Fields)
 
+	// The types the writer will actually produce, taken from the writer's own
+	// schema builder. Deriving them from the descriptor string instead would be
+	// a second copy of a rule that already exists here.
+	annotateWrittenTypes(m.Schema.Fields, root, cfgFor(*codePage))
+
 	renames, err := parseRenames(*renameSpec)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "rename: %v\n", err)
@@ -163,7 +170,8 @@ func runUnload(args []string) int {
 	m.Source.DataPath = *data
 
 	// Decode via the snook-decode engine.
-	cfg := config.Config{EBCDICCodePage: *codePage, Rename: renames}
+	cfg := cfgFor(*codePage)
+	cfg.Rename = renames
 	var rows int
 	if *copybookPath != "" {
 		rows, err = convert.RunFilesWithConfig(*copybookPath, *data, *out, cfg)
@@ -226,6 +234,10 @@ func unloadSchemaOnly(loadcard, copybookPath string) int {
 		return 1
 	}
 	fields := manifest.FieldsFromNode(root)
+	// The authoring UI needs the destination type, and the source descriptor
+	// cannot answer that: display:cat0:x10 is what the copybook declared, not
+	// what the table will hold.
+	annotateWrittenTypes(fields, root, cfgFor(""))
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(map[string]any{
@@ -279,4 +291,41 @@ func unmatchedRenames(fields []manifest.Field, renames map[string]string) []stri
 	}
 	sort.Strings(missing)
 	return missing
+}
+
+// cfgFor builds the decode config, in one place so the schema consulted for
+// types is built with the same options as the one used to write.
+func cfgFor(codePage string) config.Config {
+	return config.Config{EBCDICCodePage: codePage}
+}
+
+// annotateWrittenTypes fills in the physical and Iceberg types from the schema
+// the Parquet writer builds, matching on the sanitised name it will use.
+//
+// A column the writer does not emit keeps empty types rather than a guess: the
+// honest report for "what type will this be in the table" is unknown, and a
+// plausible-looking wrong type is worse than an admitted gap.
+func annotateWrittenTypes(fields []manifest.Field, root *copybook.Node, cfg config.Config) {
+	schema := parquetw.BuildSchema(root, cfg.StrictIntegralPrecision, cfg.DisplayPicAlwaysString)
+	byName := map[string]arrow.DataType{}
+	var collect func(prefix string, fs []arrow.Field)
+	collect = func(prefix string, fs []arrow.Field) {
+		for _, f := range fs {
+			if st, ok := f.Type.(*arrow.StructType); ok {
+				collect(prefix, st.Fields())
+				continue
+			}
+			byName[f.Name] = f.Type
+		}
+	}
+	collect("", schema.Fields())
+
+	for i := range fields {
+		dt, ok := byName[fields[i].Name]
+		if !ok {
+			continue
+		}
+		fields[i].PhysicalType = manifest.PhysicalType(dt)
+		fields[i].IcebergType = manifest.IcebergType(dt)
+	}
 }

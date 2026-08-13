@@ -31,6 +31,28 @@ type Field struct {
 	// downstream is not a fact about the source. Adding an alias to a running
 	// pipeline must not read as drift.
 	Target string `yaml:"target,omitempty" json:"target,omitempty"`
+
+	// PhysicalType is what the column is written as in the Parquet file, and
+	// IcebergType is what it becomes in the table. Both are recorded by
+	// snook-extract from the writer's own schema — Type above is a SOURCE
+	// descriptor and answers neither question. `display:cat0:x10` shown in a
+	// column headed "destination" is not imprecise, it is false: the
+	// destination holds a string.
+	//
+	// Outside the fingerprint, like Target: they describe writer mapping
+	// choices, and the fingerprint exists to change when the SOURCE changes.
+	PhysicalType string `yaml:"physical_type,omitempty" json:"physical_type,omitempty"`
+	IcebergType  string `yaml:"iceberg_type,omitempty" json:"iceberg_type,omitempty"`
+}
+
+// DestinationType is the column's type in the table, or "" when unknown.
+//
+// Empty is a real answer and is reported as unknown rather than filled with a
+// guess. Nothing in this platform maps a source type to an Iceberg type on its
+// own — snook-load checks names and says as much — so a plausible-looking type
+// here would be indistinguishable from a known one.
+func (f Field) DestinationType() string {
+	return f.IcebergType
 }
 
 // TargetName is the column's name in the destination.

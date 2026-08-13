@@ -684,12 +684,39 @@ func fileLineageRef(path string) contract.LineageRef {
 	}
 }
 
+// lineageDataset describes the SOURCE side, in source terms.
+//
+// The type is the source descriptor, which is the right answer here: this
+// dataset is the copybook-described file, and `display:cat0:x10` is what the
+// copybook said. Where a physical type was recorded it is preferred, because
+// `utf8` is legible to a reader who has never seen a COBOL PIC clause.
 func lineageDataset(ref contract.LineageRef, fields []contract.Field) governance.LineageDataset {
 	lineageFields := make([]governance.LineageField, 0, len(fields))
 	for _, field := range fields {
-		lineageFields = append(lineageFields, governance.LineageField{Name: field.Name, Type: field.Type})
+		t := field.Type
+		if field.PhysicalType != "" {
+			t = field.PhysicalType
+		}
+		lineageFields = append(lineageFields, governance.LineageField{Name: field.Name, Type: t})
 	}
 	return governance.LineageDataset{Namespace: ref.Namespace, Name: ref.Name, Fields: lineageFields}
+}
+
+// destinationFields renders the output side in the destination's own type
+// system, because that is what the dataset in the lineage graph actually is.
+// Publishing `display:cat0:x10` as the type of an Iceberg column states
+// something untrue about a table anyone can go and read.
+func destinationFields(fields []contract.Field) []contract.Field {
+	out := make([]contract.Field, 0, len(fields))
+	for _, f := range fields {
+		f.Name = f.TargetName()
+		if dt := f.DestinationType(); dt != "" {
+			f.Type = dt
+			f.PhysicalType = ""
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // outputDataset is the destination, with per-column provenance attached.
@@ -707,12 +734,7 @@ func lineageDataset(ref contract.LineageRef, fields []contract.Field) governance
 func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.LineageDataset {
 	// The destination dataset is described in destination names, so an aliased
 	// column appears in the facet as the warehouse actually spells it.
-	targetFields := make([]contract.Field, 0, len(c.Schema.Fields))
-	for _, field := range c.Schema.Fields {
-		field.Name = field.TargetName()
-		targetFields = append(targetFields, field)
-	}
-	ds := lineageDataset(ref, targetFields)
+	ds := lineageDataset(ref, destinationFields(c.Schema.Fields))
 
 	// Tokenization names SOURCE columns: the author is reading the source
 	// schema when they classify, and one namespace throughout is the only way

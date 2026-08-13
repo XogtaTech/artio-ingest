@@ -37,7 +37,8 @@ export function MappingPanel({
   const rows =
     mapping?.columns ??
     fields.map((f) => ({
-      source_name: f.name, source_type: f.type, nullable: f.nullable,
+      source_name: f.name, source_type: f.type, source_descriptor: f.type,
+      nullable: f.nullable, target_type_source: null,
       alias: null, target_name: f.name, target_type: null, in_table: false,
       data_class: null, mode: null, tweak_scope: null, classified_by: null,
       effect: null,
@@ -60,10 +61,11 @@ export function MappingPanel({
 
       {mapping && !mapping.table_exists && (
         <p className="inline-notice" style={{ margin: "0 0 12px" }}>
-          The destination table does not exist yet, so destination types are
-          unknown. Nothing in this platform creates the table, and there is no
-          source-type to Iceberg-type mapping — showing a guess in a column
-          headed “destination” would be indistinguishable from a fact.
+          The destination table does not exist yet — nothing in this platform
+          creates it. Types marked <em>planned</em> are the ones snook-extract
+          recorded when it wrote the file, so they are what the table would need
+          to accept; anything left <em>unknown</em> has never been written and is
+          not guessed at here.
         </p>
       )}
 
@@ -87,7 +89,12 @@ export function MappingPanel({
                   <strong>{c.source_name}</strong>
                   {c.nullable === false && <small>required</small>}
                 </td>
-                <td className="mono"><small>{c.source_type}</small></td>
+                <td className="mono">
+                  <small title={c.source_descriptor ?? undefined}>{c.source_type}</small>
+                  {c.source_descriptor && c.source_descriptor !== c.source_type && (
+                    <small className="status-text">{c.source_descriptor}</small>
+                  )}
+                </td>
                 <td>
                   <input
                     className="text"
@@ -103,7 +110,12 @@ export function MappingPanel({
                 </td>
                 <td className="mono">
                   {c.target_type ? (
-                    <small>{c.target_type}</small>
+                    <>
+                      <small>{c.target_type}</small>
+                      {c.target_type_source === 'planned' && (
+                        <small className="status-text">planned</small>
+                      )}
+                    </>
                   ) : (
                     <small className="status-text">unknown</small>
                   )}

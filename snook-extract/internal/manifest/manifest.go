@@ -31,6 +31,17 @@ type Field struct {
 	// schema change", and an alias is a decision about the destination. Adding
 	// one to a live pipeline must not surface as drift.
 	Target string `json:"target,omitempty"`
+
+	// PhysicalType is the Arrow/Parquet type the column is actually written as,
+	// and IcebergType is that type's Iceberg spelling. Both are recorded from
+	// the writer's own schema rather than re-derived from Type, because Type is
+	// a SOURCE descriptor — `display:cat0:x10` is what the copybook declared,
+	// not what the file holds and not what the table holds.
+	//
+	// Neither participates in the fingerprint: they describe writer mapping
+	// choices, and the fingerprint exists to change when the SOURCE changes.
+	PhysicalType string `json:"physical_type,omitempty"`
+	IcebergType  string `json:"iceberg_type,omitempty"`
 }
 
 // TargetName is the column's name in the written file and in the table.

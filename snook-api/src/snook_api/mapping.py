@@ -12,12 +12,18 @@ Three things are joined here, and they come from three different places:
 * the **classification**, from the contract's tokenization block — recorded when
   somebody accepted it, not re-derived by guessing at the column names again.
 
-The destination *type* is the honest gap. Nothing in this platform maps a source
-type to an Iceberg type: `snook-load` checks names and says so in as many words
-("type-level mapping is a later enhancement"), and there is no table creation at
-all. So the type is reported from the live table when the table exists, and left
-unknown when it does not, rather than invented here. A guessed type shown in a
-column headed "target" would be indistinguishable from a known one.
+Types come from whoever actually knows. `display:cat0:x10` is a source
+descriptor — it says the copybook declared PIC X(10) — and it answers neither
+"what is in the file" nor "what is in the table". Showing it under a heading
+that says *destination* is not imprecise, it is false: the destination holds a
+string.
+
+So snook-extract records the type it wrote (`utf8`) and that type's Iceberg
+spelling (`string`) from the writer's own schema, and both travel in the
+contract. The destination type here is the live table's when the table exists —
+ground truth beats derivation — and the recorded plan when it does not. When
+neither is available it stays unknown rather than being guessed at, because a
+plausible-looking type is indistinguishable from a known one.
 """
 
 from __future__ import annotations
@@ -81,15 +87,21 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
         live = (table_columns or {}).get(target_name.lower())
         token = classified.get(source_name)
 
+        # The physical type is the legible one: `utf8` means something to a
+        # reader who has never seen a COBOL PIC clause. The raw descriptor is
+        # kept alongside rather than dropped — it is what drift is measured on,
+        # so it has to stay inspectable.
         rows.append({
             "source_name": source_name,
-            "source_type": field.get("type"),
+            "source_type": field.get("physical_type") or field.get("type"),
+            "source_descriptor": field.get("type"),
             "nullable": field.get("nullable"),
             "alias": alias,
             "target_name": target_name,
-            # None where the table does not exist yet, rather than a guess:
-            # there is no source-type to Iceberg-type mapping in the platform.
-            "target_type": live["type"] if live else None,
+            # Live table first, then the type snook-extract recorded when it
+            # wrote the file, then unknown. Never a guess.
+            "target_type": (live["type"] if live else field.get("iceberg_type")) or None,
+            "target_type_source": ("table" if live else ("planned" if field.get("iceberg_type") else None)),
             "in_table": live is not None,
             "data_class": (token or {}).get("class"),
             "mode": (token or {}).get("mode"),

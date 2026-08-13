@@ -91,8 +91,21 @@ class Field:
     type: str = "string"
     nullable: bool = True
 
+    # What the column is written as, and what it becomes in the table. Recorded
+    # by snook-extract from the writer's own schema rather than derived here:
+    # `type` above is a source descriptor and answers neither question, and a
+    # second implementation of the mapping is how the manifest and the Parquet
+    # writer came to disagree about a column name once already.
+    physical_type: str | None = None
+    iceberg_type: str | None = None
+
     def to_dict(self) -> dict:
-        return {"name": self.name, "type": self.type, "nullable": self.nullable}
+        d = {"name": self.name, "type": self.type, "nullable": self.nullable}
+        if self.physical_type:
+            d["physical_type"] = self.physical_type
+        if self.iceberg_type:
+            d["iceberg_type"] = self.iceberg_type
+        return d
 
 
 @dataclass
@@ -378,7 +391,9 @@ def _unload_schema(conn: Connection) -> list[Field]:
     except json.JSONDecodeError as exc:
         raise SampleError(f"snook-extract returned unparseable schema: {exc}") from exc
     return [Field(name=f["name"], type=f.get("type", "string"),
-                  nullable=bool(f.get("nullable", False)))
+                  nullable=bool(f.get("nullable", False)),
+                  physical_type=f.get("physical_type"),
+                  iceberg_type=f.get("iceberg_type"))
             for f in payload.get("fields", [])]
 
 

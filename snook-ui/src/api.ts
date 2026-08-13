@@ -95,10 +95,12 @@ export type BrowseListing = {
 export type MappedColumn = {
   source_name: string;
   source_type: string | null;
+  source_descriptor: string | null;
   nullable: boolean | null;
   alias: string | null;
   target_name: string;
   target_type: string | null;
+  target_type_source: string | null;
   in_table: boolean;
   data_class: string | null;
   mode: string | null;
