@@ -25,10 +25,21 @@ REPORT = OUT / "SCALE-REPORT.md"
 
 
 def results(tag="full"):
+    """The last attempt for each pipeline.
+
+    A pipeline can appear twice: the SQL drift bug was found, fixed, and the
+    affected pipelines re-run. The later attempt is the true state; the earlier
+    one stays in the file as evidence the fix worked, and is not counted twice.
+    """
     path = OUT / "results" / f"{tag}.jsonl"
     if not path.exists():
         return []
-    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    seen = {}
+    for line in path.read_text().splitlines():
+        if line.strip():
+            r = json.loads(line)
+            seen[r["pipeline"]] = r
+    return list(seen.values())
 
 
 def lineage_stats():
@@ -169,6 +180,26 @@ def main():
                  f"{sum(r['seconds'] for r in rows)/3600:.1f} h.\n")
         L.append("Presidio classification dominates a pipeline's cost; the ingest itself "
                  "is a small fraction of it.\n")
+
+    L.append("## Design note: pushing directly, and what it costs\n")
+    L.append("`ingest-only` pushes straight to the table with no extract step, and it "
+             "works — parquet ran 18/18 that way. But `driftCheck` and `historyDQ` live "
+             "inside the extract branch of the runner, so a direct push silently "
+             "forgoes drift detection, history-scoped DQ, watermarking and the "
+             "chain-of-custody digests. The parquet pipelines here had no drift "
+             "protection at all.\n")
+    L.append("The sharper point is that `ingest-only` still refuses to start without a "
+             "sidecar manifest, and nothing in the platform writes one for pre-existing "
+             "files — this run had to synthesise it. So the direct path has not escaped "
+             "extract; it has kept extract's output contract and dropped its execution, "
+             "moving the burden to whoever lands the files without giving them a tool. "
+             "The manifest is the interface between stages, not the parquet.\n")
+    L.append("That reframes the csv/jsonl/avro gap. Teaching `snook-load` to read CSV "
+             "would drag the schema read, the digesting and the drift check along with "
+             "it, and it would become extract. The smaller fix is a `files` source kind "
+             "for snook-extract, or a `snook-land` that writes a manifest beside "
+             "arbitrary files — the latter closes the gap immediately for anything "
+             "already in parquet.\n")
 
     try:
         import contextlib

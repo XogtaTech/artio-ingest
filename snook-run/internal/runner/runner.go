@@ -141,7 +141,8 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 	extractManifestPath := filepath.Join(runDir, "extract.manifest.json")
 
 	// ── extract step ──────────────────────────────────────────────
-	if flow == contract.FlowExtractIngest || flow == contract.FlowExtractTransferIngest {
+	if flow == contract.FlowExtractIngest || flow == contract.FlowExtractTransferIngest ||
+		flow == contract.FlowDirectIngest {
 		argv, env, err := extractArgv(c, extractManifestPath, runDir, opts)
 		if err != nil {
 			return fail(err)
@@ -244,6 +245,17 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	out := filepath.Join(runDir, "extract.parquet")
 	if c.Extract.Parallel > 1 {
 		out = filepath.Join(runDir, "extract") // directory in parallel mode
+	}
+	if c.Flow() == contract.FlowDirectIngest {
+		// Straight to the destination. The run id is in the name so two runs
+		// of the same contract cannot collide, and so a committed file can be
+		// traced back to the run that produced it.
+		out = filepath.Join(localPath(c.Destination.LandedPrefix),
+			fmt.Sprintf("%s-%s.parquet", c.Name, filepath.Base(runDir)))
+		if c.Extract.Parallel > 1 {
+			out = filepath.Join(localPath(c.Destination.LandedPrefix),
+				fmt.Sprintf("%s-%s", c.Name, filepath.Base(runDir)))
+		}
 	}
 	var argv []string
 	switch c.Source.Kind {
@@ -375,6 +387,16 @@ func classificationSpec(c *contract.Contract) string {
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, ",")
+}
+
+// localPath strips a file:// scheme so a path can be handed to a writer that
+// takes an ordinary filesystem path.
+//
+// Only file:// is unwrapped: an s3:// or abfss:// prefix is left alone, because
+// snook-extract cannot write there and should say so rather than silently
+// producing a directory named after a URL.
+func localPath(prefix string) string {
+	return strings.TrimPrefix(prefix, "file://")
 }
 
 // dropSpec renders schema.fields[].skip as snook-extract's -drop flag.

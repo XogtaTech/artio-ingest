@@ -172,6 +172,25 @@ const (
 	FlowExtractTransferIngest = "extract-transfer-ingest"
 	FlowTransferIngest        = "transfer-ingest"
 	FlowIngestOnly            = "ingest-only"
+
+	// FlowDirectIngest extracts straight to the destination and commits the
+	// files by reference — no local staging, no copy.
+	//
+	// The staged shape exists because the stages once ran on different
+	// machines: extract wrote a file, something moved it, load read it back.
+	// On one host that round-trip is a full write and a full read of the whole
+	// dataset, plus a second hash pass, to hand bytes between two processes
+	// that could have shared them.
+	//
+	// This keeps everything the manifest buys — the digests, drift detection,
+	// history-scoped DQ, lineage — and drops only the serialise-to-local-disk
+	// step. The hash is computed as the data is written, so nothing is read
+	// twice.
+	//
+	// Distinct from the legacy "direct" alias below, which has always meant
+	// extract-ingest and still does; renaming that would quietly change what
+	// existing contracts do.
+	FlowDirectIngest = "direct-ingest"
 )
 
 type Schema struct {
@@ -321,6 +340,9 @@ func (c *Contract) Validate() error {
 	if err := c.validateAdded(); err != nil {
 		return err
 	}
+	if err := c.validateDirect(); err != nil {
+		return err
+	}
 	if c.Destination.Table == "" || c.Destination.Catalog.URI == "" {
 		return fmt.Errorf("destination requires catalog.uri and table")
 	}
@@ -379,7 +401,7 @@ func (c *Contract) Validate() error {
 	if f := c.Run.Flow; f != "" {
 		switch f {
 		case FlowExtractIngest, FlowExtractTransferIngest, FlowTransferIngest, FlowIngestOnly,
-			"direct", "ingest":
+			FlowDirectIngest, "direct", "ingest":
 		default:
 			return fmt.Errorf("run.flow %q invalid", f)
 		}
@@ -426,7 +448,8 @@ func (c *Contract) Flow() string {
 		return FlowExtractIngest
 	case "ingest":
 		return FlowIngestOnly
-	case FlowExtractIngest, FlowExtractTransferIngest, FlowTransferIngest, FlowIngestOnly:
+	case FlowExtractIngest, FlowExtractTransferIngest, FlowTransferIngest,
+		FlowIngestOnly, FlowDirectIngest:
 		return c.Run.Flow
 	}
 	if c.Source.Kind == "files" {
@@ -639,4 +662,36 @@ func ResolveRef(ref string) (string, error) {
 	default:
 		return "", fmt.Errorf("ref %q: unknown scheme", ref)
 	}
+}
+
+// validateDirect checks what direct-ingest needs to be safe.
+//
+// Writing extract's output into the table's own data location means the file is
+// live the moment it is committed and cannot be quietly re-staged, so the
+// conditions are checked before anything is written rather than discovered
+// half way through.
+func (c *Contract) validateDirect() error {
+	if c.Flow() != FlowDirectIngest {
+		return nil
+	}
+	if c.Destination.LandedPrefix == "" {
+		return fmt.Errorf(
+			"flow direct-ingest requires destination.landed_prefix: it is where the "+
+				"extract writes, and committing by reference means the files have to "+
+				"already be somewhere the table can read them")
+	}
+	switch c.Source.Kind {
+	case "sql", "snapshot", "unload":
+	default:
+		return fmt.Errorf(
+			"flow direct-ingest needs a source something extracts from, got kind %q; "+
+				"file sources are already at rest and want ingest-only", c.Source.Kind)
+	}
+	if c.Destination.Load.Mode != "append" {
+		return fmt.Errorf(
+			"flow direct-ingest supports load mode append only, got %q: the files are "+
+				"committed by reference, and an upsert has to rewrite them",
+			c.Destination.Load.Mode)
+	}
+	return nil
 }

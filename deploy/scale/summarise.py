@@ -21,9 +21,25 @@ def load(tag: str) -> list[dict]:
     return out
 
 
+def latest(rows: list[dict]) -> list[dict]:
+    """Keep only the last attempt for each pipeline.
+
+    A pipeline can appear more than once: the SQL drift bug was found, fixed,
+    and the affected pipelines re-run. The later attempt is the true state, and
+    the earlier one is evidence the fix worked — so it stays in the file and is
+    simply not counted twice.
+    """
+    seen = {}
+    for r in rows:
+        seen[r["pipeline"]] = r
+    return list(seen.values())
+
+
 def main():
     tag = sys.argv[1] if len(sys.argv) > 1 else "full"
-    rows = load(tag)
+    raw = load(tag)
+    rows = latest(raw)
+    superseded = len(raw) - len(rows)
     if not rows:
         print(f"no results yet for {tag}")
         return
@@ -35,7 +51,8 @@ def main():
     gaps = [r for r in rows if not r.get("ok") and r.get("execution_gap")]
     bad = [r for r in rows if not r.get("ok") and not r.get("execution_gap")]
     print(f"{tag}: {len(ok)} ran, {len(gaps)} authored-but-unrunnable, "
-          f"{len(bad)} failed, of {len(rows)}")
+          f"{len(bad)} failed, of {len(rows)}"
+          + (f"  ({superseded} superseded by a re-run)" if superseded else ""))
     print()
 
     by_type = collections.defaultdict(lambda: [0, 0, 0])
