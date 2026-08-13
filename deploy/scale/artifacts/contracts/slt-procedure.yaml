@@ -1,0 +1,47 @@
+contract: 1
+name: slt-procedure
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_procedure
+schema:
+  fields:
+  - name: procedure_id
+    type: integer
+    nullable: true
+  - name: encounter_id
+    type: integer
+    nullable: true
+  - name: cpt_cd
+    type: text
+    nullable: true
+  - name: description
+    type: text
+    nullable: true
+  - name: performed_dt
+    type: text
+    nullable: true
+  - name: modifier
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_procedure
+  load:
+    mode: upsert
+    keys:
+    - procedure_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

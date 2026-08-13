@@ -1,0 +1,18 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.ebc_patient",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:505dbcddec39ea9ec00c92e9a2d1ddbc8f0128220f9ab130f0be3650b8a5f227",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/ebc_patient/data/snook-load-in-8858edfa0a5f13d313570f0d.parquet"
+  ],
+  "files_scanned": 1,
+  "files_rewritten": 1,
+  "rows_dropped": 2000,
+  "started_at": "2026-08-13T03:41:10Z",
+  "completed_at": "2026-08-13T03:41:13Z",
+  "self_sha256": "sha256:8c353a8dbfb74ed32938dafe734dfb8b9fb5100232454f7fe577256e50a32ae7"
+}

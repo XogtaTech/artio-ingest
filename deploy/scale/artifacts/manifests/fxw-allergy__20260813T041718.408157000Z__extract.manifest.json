@@ -1,0 +1,71 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "fxw-allergy",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/fixed/fxw_allergy.cpy",
+    "loadcard_sha256": "sha256:35de7cf755f68b26b0fd506d005d9d5e31e98597e958edd49f1d462c8a40aa2d",
+    "data_path": "/home/artio/.snook/scale/data/fixed/fxw_allergy.dat",
+    "data_sha256": "sha256:653f13dc7c6201b1846d75f7e4a7c4bce12f045aa7d7bb9600dd3e0ebc0bd8b2"
+  },
+  "output": {
+    "path": "state/fxw-allergy/runs/20260813T041718.408157000Z/extract.parquet",
+    "bytes": 65837,
+    "sha256": "sha256:311ba36fef82891a387c30e972fdc559f2f24c7507334770dcdd2100bc0f01ea",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "allergy_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "substance",
+        "type": "display:cat0:x40",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "reaction",
+        "type": "display:cat0:x40",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "severity",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "noted_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:3481c261fbb31aa3267858bbf429415b084e036510f71ca1ecf34ecf27db8239"
+  },
+  "started_at": "2026-08-13T04:17:19Z",
+  "completed_at": "2026-08-13T04:17:19Z",
+  "chain": {
+    "self_sha256": "sha256:2cb8ef323253e2d60528480108f6519a6725c588e1707044eeb0fe4a4e156bc0"
+  }
+}

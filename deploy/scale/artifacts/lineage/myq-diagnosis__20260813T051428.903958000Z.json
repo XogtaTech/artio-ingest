@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T05:14:28.903958Z",
+      "eventType": "START",
+      "run": {
+        "runId": "d075ea82-b4d9-417c-a18c-e46f28571742",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:14:32Z",
+            "nominalStartTime": "2026-08-13T05:14:28.903958Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:a8322ae043c9d6bbb0de73ed080d7b947a195d3bb17cb63b9bcafd295a42ec45",
+            "columnLineageDigest": "b7098cd9e45a9c7c24f4841255d28a659c31985ebf8d83e64b1d971c87e1abd4",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "myq-diagnosis",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+          "name": "myq_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "int32"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.myq_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "int"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "diagnosis_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "icd10_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "icd10_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "rank_order": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "rank_order",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T05:14:32Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "d075ea82-b4d9-417c-a18c-e46f28571742",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:14:32Z",
+            "nominalStartTime": "2026-08-13T05:14:28.903958Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:a8322ae043c9d6bbb0de73ed080d7b947a195d3bb17cb63b9bcafd295a42ec45",
+            "columnLineageDigest": "b7098cd9e45a9c7c24f4841255d28a659c31985ebf8d83e64b1d971c87e1abd4",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "myq-diagnosis",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+          "name": "myq_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "int32"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.myq_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "int"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "diagnosis_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "icd10_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "icd10_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "rank_order": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "rank_order",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_diagnosis",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+contract: 1
+name: slt-immunization
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_immunization
+schema:
+  fields:
+  - name: immunization_id
+    type: integer
+    nullable: true
+  - name: patient_id
+    type: integer
+    nullable: true
+  - name: cvx_cd
+    type: text
+    nullable: true
+  - name: administered_dt
+    type: text
+    nullable: true
+  - name: lot_number
+    type: text
+    nullable: true
+  - name: site
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_immunization
+  load:
+    mode: upsert
+    keys:
+    - immunization_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

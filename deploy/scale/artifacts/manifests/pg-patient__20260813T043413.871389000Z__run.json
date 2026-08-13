@@ -1,0 +1,39 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-dd3c8992193d4b518dbc31c3",
+  "openlineage_run_id": "405c3132-b92b-46c2-828b-93f0be4680fe",
+  "contract": "pg-patient",
+  "contract_sha256": "sha256:623729ecec38e555bde3524494d31bd529e657c31ba6045262fabfad64c603d5",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:751cdc4a7a39d051173a5302177e62496e6d57755c790bb68aff58ce34666515",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "state/pg-patient/runs/20260813T043413.871389000Z/extract.parquet",
+        "-from-table",
+        "pg_patient",
+        "-table",
+        "pg-patient",
+        "-manifest",
+        "state/pg-patient/runs/20260813T043413.871389000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/pg-patient/runs/20260813T043413.871389000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:ce0e6ab82d7e7f7af49c378acea2ee6a9fc480b39211e24b3c675ee9c5a6fd80",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:34:13Z",
+      "completed_at": "2026-08-13T04:34:16Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T04:34:13.871389Z",
+  "completed_at": "2026-08-13T04:34:16Z",
+  "self_sha256": "sha256:4a534f0b0d3e1a4c092fc0aa414045783012b357d177d7c0f8fdd2bdc9b08008"
+}

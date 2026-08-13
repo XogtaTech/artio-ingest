@@ -1,0 +1,580 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T04:56:14.908376Z",
+      "eventType": "START",
+      "run": {
+        "runId": "d68ec7a8-f1c4-43b6-8ea2-6029127e7bf3",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T04:56:26Z",
+            "nominalStartTime": "2026-08-13T04:56:14.908376Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:513e8fcddd3eded6da8a6b78069269fbe31859a4317a80b737d6f80602c1bc17",
+            "columnLineageDigest": "e0e58c7c70eb8fa00a39293615efc742e67337665060466dc55dad78e98f93b9",
+            "maskedColumns": [
+              "prescriber_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "pg-prescription",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+          "name": "pg_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "sig",
+                  "type": "utf8"
+                },
+                {
+                  "name": "refills",
+                  "type": "utf8"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.pg_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "string"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "string"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "string"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "sig",
+                  "type": "string"
+                },
+                {
+                  "name": "refills",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "medication_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "medication_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "prescriber_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "prescriber_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "prescription_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "prescription_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "refills": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "refills",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "sig": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "sig",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "written_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "written_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T04:56:26Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "d68ec7a8-f1c4-43b6-8ea2-6029127e7bf3",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T04:56:26Z",
+            "nominalStartTime": "2026-08-13T04:56:14.908376Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:513e8fcddd3eded6da8a6b78069269fbe31859a4317a80b737d6f80602c1bc17",
+            "columnLineageDigest": "e0e58c7c70eb8fa00a39293615efc742e67337665060466dc55dad78e98f93b9",
+            "maskedColumns": [
+              "prescriber_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "pg-prescription",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+          "name": "pg_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "sig",
+                  "type": "utf8"
+                },
+                {
+                  "name": "refills",
+                  "type": "utf8"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.pg_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "string"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "string"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "string"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "sig",
+                  "type": "string"
+                },
+                {
+                  "name": "refills",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "medication_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "medication_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "prescriber_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "prescriber_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "prescription_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "prescription_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "refills": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "refills",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "sig": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "sig",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "written_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_prescription",
+                      "field": "written_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

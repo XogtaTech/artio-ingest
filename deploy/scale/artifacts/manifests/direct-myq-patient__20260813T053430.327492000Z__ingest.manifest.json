@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_patient",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:29951c6fa68403a746a1ad100dbd6aa91957fe33240ebfca9d11a897890738bf",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_patient/data/direct-myq-patient-20260813T053430.327492000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:34:32Z",
+  "completed_at": "2026-08-13T05:34:34Z",
+  "self_sha256": "sha256:50dc71af953c5577378cd1598d70f690a2247fc2bae3d5e8bb43ee17e21ce499"
+}

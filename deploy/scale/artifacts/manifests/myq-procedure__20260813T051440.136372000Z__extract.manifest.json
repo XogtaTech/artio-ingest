@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "myq-procedure",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_procedure"
+  },
+  "output": {
+    "path": "state/myq-procedure/runs/20260813T051440.136372000Z/extract.parquet",
+    "bytes": 38692,
+    "sha256": "sha256:ec508dbbf013ff048dd422d81342384ff52909aad9c5f6bcd8c0d691de6d9786",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "procedure_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "cpt_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "performed_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "modifier",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:b356879dc7866575bd0cf65cb83996aecd078f1f2f548cb28fc6b9a14cab9570"
+  },
+  "started_at": "2026-08-13T05:14:40Z",
+  "completed_at": "2026-08-13T05:14:40Z",
+  "chain": {
+    "self_sha256": "sha256:b75599483d504b421354172542eae39e90f84e48300b86dee34f3abfb3bdd497"
+  }
+}

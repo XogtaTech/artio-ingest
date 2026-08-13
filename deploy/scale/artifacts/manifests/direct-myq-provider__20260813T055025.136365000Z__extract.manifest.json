@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-myq-provider",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_provider"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_myq_provider/data/direct-myq-provider-20260813T055025.136365000Z.parquet",
+    "bytes": 75520,
+    "sha256": "sha256:d747f6cab9106dc14ded8104b71e5e951aa591cae5b3237e9d987e2ee66ade83",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "provider_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "full_name",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "specialty",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "clinic_code",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:11ff5f6d03cef79868a43f8cda2349d78d796b0b92aa519856354e5068026a9f"
+  },
+  "started_at": "2026-08-13T05:50:25Z",
+  "completed_at": "2026-08-13T05:50:26Z",
+  "chain": {
+    "self_sha256": "sha256:3a8822cb89b32ca4b7463add99402e37e4eb8d07495da8f00e95abba1e1a65b9"
+  }
+}

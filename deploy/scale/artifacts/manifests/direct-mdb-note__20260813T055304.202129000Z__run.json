@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-5627cac7769a75eac603c31d",
+  "openlineage_run_id": "84d676bd-6bb5-4f01-9282-1f9fcd05cbd7",
+  "contract": "direct-mdb-note",
+  "contract_sha256": "sha256:6e79ac4bca6479d4b6788ecdfd5e006f5e0334a88c7e307195e07394aa7de2f9",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:1dac9a91aee75a2126c91dc9aa233b604eb6d8ad44de54985a8618b92cf48cfa",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_mdb_note/data/direct-mdb-note-20260813T055304.202129000Z.parquet",
+        "-from-table",
+        "mdb_note",
+        "-table",
+        "direct-mdb-note",
+        "-manifest",
+        "state/direct-mdb-note/runs/20260813T055304.202129000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-mdb-note/runs/20260813T055304.202129000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:3e31f8f472264190b93db0c115d7e38df9f0b80c7cca6cf53c2172567382c767",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:53:04Z",
+      "completed_at": "2026-08-13T05:53:04Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_mdb_note/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_mdb_note",
+        "-input-manifest",
+        "state/direct-mdb-note/runs/20260813T055304.202129000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-mdb-note/runs/20260813T055304.202129000Z/ingest.manifest.json",
+        "-classification",
+        "author_npi=pii:fpe",
+        "-contract-name",
+        "direct-mdb-note"
+      ],
+      "manifest_path": "state/direct-mdb-note/runs/20260813T055304.202129000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:d64f87ae019f09671e1d2178409f0c34fb241b46107dbeabdc6613cb1591f488",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:53:04Z",
+      "completed_at": "2026-08-13T05:53:04Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:53:04.202129Z",
+  "completed_at": "2026-08-13T05:53:04Z",
+  "self_sha256": "sha256:58e803c29a2eed2ae00c972bd423c8ff4d2c648ae12923d719d7c2d340a5c914"
+}

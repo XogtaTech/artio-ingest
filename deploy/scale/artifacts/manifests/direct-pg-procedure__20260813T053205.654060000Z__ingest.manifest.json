@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_procedure",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:2c49282221b0fd78f2e4e102409ac3ec424f58f679336a33c909ce0fe76663e8",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_procedure/data/direct-pg-procedure-20260813T053205.654060000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:32:08Z",
+  "completed_at": "2026-08-13T05:32:09Z",
+  "self_sha256": "sha256:a2188160122cf7ea503af2421d7f42471b9d1c88b6102e76e8e2d61926b69bc4"
+}

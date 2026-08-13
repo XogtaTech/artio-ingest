@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-70b60628b9cb903aacda1b58",
+  "openlineage_run_id": "8333855b-a9f3-499b-8d98-5b6282dd4c62",
+  "contract": "ebc-insurance",
+  "contract_sha256": "sha256:adf35e7b2cb52d651c15d558239d67493b1949beeabe6befa6caf16bf874add2",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:54623c0e75ff3ba9c82cd751c86a9b426e485f4b98ad72cb365e57a73f8728c6",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_insurance.dat",
+        "-out",
+        "state/ebc-insurance/runs/20260813T035906.391124000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_insurance.cpy",
+        "-table",
+        "ebc-insurance",
+        "-manifest",
+        "state/ebc-insurance/runs/20260813T035906.391124000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/ebc-insurance/runs/20260813T035906.391124000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:0057b5d17d5038d042499880a5c5c742e04fab18bb1b1649235af801624a87e9",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:59:06Z",
+      "completed_at": "2026-08-13T03:59:07Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "insurance_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.ebc_insurance",
+        "-input-manifest",
+        "state/ebc-insurance/runs/20260813T035906.391124000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/ebc-insurance/runs/20260813T035906.391124000Z/ingest.manifest.json",
+        "-classification",
+        "payer_name=pii:fpe,policy_number=pii:fpe",
+        "-contract-name",
+        "ebc-insurance"
+      ],
+      "manifest_path": "state/ebc-insurance/runs/20260813T035906.391124000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:3e20a1b8620a25943bc64d4ddeef41ae2f70890cfa5a29982064ab611a33ff62",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:59:07Z",
+      "completed_at": "2026-08-13T03:59:15Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T03:59:06.391124Z",
+  "completed_at": "2026-08-13T03:59:15Z",
+  "self_sha256": "sha256:7d8a4e93f4a443dfe39a012427d024635175a3c5d958952abdd59b778655f13d"
+}

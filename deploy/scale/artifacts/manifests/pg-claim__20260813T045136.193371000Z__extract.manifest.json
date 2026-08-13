@@ -1,0 +1,73 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "pg-claim",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_claim"
+  },
+  "output": {
+    "path": "state/pg-claim/runs/20260813T045136.193371000Z/extract.parquet",
+    "bytes": 83987,
+    "sha256": "sha256:f6adfba1b6646321a25812a7cbe69e297a29ac43e025f10d44f7f01de6ae47b4",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "claim_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "claim_amount",
+        "type": "numeric(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "diagnosis_cd",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "service_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "status",
+        "type": "varchar(1)",
+        "nullable": true
+      },
+      {
+        "name": "card_number",
+        "type": "varchar(19)",
+        "nullable": true
+      },
+      {
+        "name": "claim_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:7cb93c8671ca6b2ce0c5375bc9d3da3cba3709df94869459fca52bdf00e19b39"
+  },
+  "started_at": "2026-08-13T04:51:37Z",
+  "completed_at": "2026-08-13T04:51:38Z",
+  "chain": {
+    "self_sha256": "sha256:693e2f87582951d050cdd2e72a3613e750ca1a17e46775423789e40a9084d297"
+  }
+}

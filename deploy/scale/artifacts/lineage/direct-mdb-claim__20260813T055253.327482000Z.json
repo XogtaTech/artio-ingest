@@ -1,0 +1,636 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T05:52:53.327482Z",
+      "eventType": "START",
+      "run": {
+        "runId": "2ba9ef9f-587e-4cdc-8612-a7daccaba73f",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:52:53Z",
+            "nominalStartTime": "2026-08-13T05:52:53.327482Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:f8e82d5de872602f71b19ba33030eaa8177cee6d60dbf5646d77ed71aec50a91",
+            "columnLineageDigest": "ee678afa527e32d311abf67c6d191ae3d0ad34fbf72ae7055f11c28614049749",
+            "maskedColumns": [
+              "card_number",
+              "provider_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-mdb-claim",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+          "name": "mdb_claim",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "claim_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "utf8"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "status",
+                  "type": "utf8"
+                },
+                {
+                  "name": "card_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_mdb_claim",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "claim_id",
+                  "type": "int"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "string"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "status",
+                  "type": "string"
+                },
+                {
+                  "name": "card_number",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "card_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "card_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "claim_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "claim_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "claim_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "claim_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "diagnosis_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "provider_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "provider_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "service_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "service_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "status": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "status",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T05:52:53Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "2ba9ef9f-587e-4cdc-8612-a7daccaba73f",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:52:53Z",
+            "nominalStartTime": "2026-08-13T05:52:53.327482Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:f8e82d5de872602f71b19ba33030eaa8177cee6d60dbf5646d77ed71aec50a91",
+            "columnLineageDigest": "ee678afa527e32d311abf67c6d191ae3d0ad34fbf72ae7055f11c28614049749",
+            "maskedColumns": [
+              "card_number",
+              "provider_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-mdb-claim",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+          "name": "mdb_claim",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "claim_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "utf8"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "status",
+                  "type": "utf8"
+                },
+                {
+                  "name": "card_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_mdb_claim",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "claim_id",
+                  "type": "int"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "string"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "status",
+                  "type": "string"
+                },
+                {
+                  "name": "card_number",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "card_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "card_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "claim_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "claim_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "claim_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "claim_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "diagnosis_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "provider_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "provider_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "service_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "service_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "status": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_claim",
+                      "field": "status",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+contract: 1
+name: slt-provider
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_provider
+schema:
+  fields:
+  - name: provider_id
+    type: integer
+    nullable: true
+  - name: npi
+    type: text
+    nullable: true
+  - name: full_name
+    type: text
+    nullable: true
+  - name: specialty
+    type: text
+    nullable: true
+  - name: clinic_code
+    type: text
+    nullable: true
+  - name: updated_ts
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_provider
+  load:
+    mode: upsert
+    keys:
+    - provider_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  - name: full_name
+    class: pii
+    mode: none
+    classified_by: values
+  dlp:
+    luhn_scan: fail

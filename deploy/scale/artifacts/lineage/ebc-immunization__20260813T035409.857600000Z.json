@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T03:54:09.8576Z",
+      "eventType": "START",
+      "run": {
+        "runId": "b53ddaa2-85ea-4480-b7da-03b4f1a60586",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T03:54:15Z",
+            "nominalStartTime": "2026-08-13T03:54:09.8576Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:f8f07c3b678ce6de15c1069567375d4c23d6c5f37576f02b49bf84b06570700c",
+            "columnLineageDigest": "4eaf85d2eafa5baf47762c62b09607b62606df889f26d42379cffb8c081b3f27",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "ebc-immunization",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+          "name": "ebc_immunization.dat",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "immunization_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "cvx_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "administered_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "lot_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "site",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.ebc_immunization",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "immunization_id",
+                  "type": "long"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "long"
+                },
+                {
+                  "name": "cvx_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "administered_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "lot_number",
+                  "type": "string"
+                },
+                {
+                  "name": "site",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "administered_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "administered_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "cvx_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "cvx_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "immunization_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "immunization_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "lot_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "lot_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "site": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "site",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T03:54:15Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "b53ddaa2-85ea-4480-b7da-03b4f1a60586",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T03:54:15Z",
+            "nominalStartTime": "2026-08-13T03:54:09.8576Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:f8f07c3b678ce6de15c1069567375d4c23d6c5f37576f02b49bf84b06570700c",
+            "columnLineageDigest": "4eaf85d2eafa5baf47762c62b09607b62606df889f26d42379cffb8c081b3f27",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "ebc-immunization",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+          "name": "ebc_immunization.dat",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "immunization_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "cvx_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "administered_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "lot_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "site",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.ebc_immunization",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "immunization_id",
+                  "type": "long"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "long"
+                },
+                {
+                  "name": "cvx_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "administered_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "lot_number",
+                  "type": "string"
+                },
+                {
+                  "name": "site",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "administered_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "administered_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "cvx_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "cvx_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "immunization_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "immunization_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "lot_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "lot_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "site": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_immunization.dat",
+                      "field": "site",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

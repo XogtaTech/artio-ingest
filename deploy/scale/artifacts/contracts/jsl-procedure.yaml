@@ -1,0 +1,45 @@
+contract: 1
+name: jsl-procedure
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/jsonl/jsl_procedure.jsonl
+schema:
+  fields:
+  - name: procedure_id
+    type: string
+    nullable: true
+  - name: encounter_id
+    type: string
+    nullable: true
+  - name: cpt_cd
+    type: string
+    nullable: true
+  - name: description
+    type: string
+    nullable: true
+  - name: performed_dt
+    type: string
+    nullable: true
+  - name: modifier
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.jsl_procedure
+  load:
+    mode: upsert
+    keys:
+    - procedure_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

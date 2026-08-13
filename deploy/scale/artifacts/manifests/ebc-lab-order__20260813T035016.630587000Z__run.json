@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-fd5df8be3fff2ba3f9a21914",
+  "openlineage_run_id": "7f9669e0-27ca-421f-bdbf-3588c01c2c05",
+  "contract": "ebc-lab-order",
+  "contract_sha256": "sha256:fc502191ace09b1ebd47712d146de701231f8b4ef9397ed0ba30348511c465e8",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:e71a9260caad7883f63daa141caca0f3b283c4ea10cd5da7292764a25dc26d56",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_lab_order.dat",
+        "-out",
+        "state/ebc-lab-order/runs/20260813T035016.630587000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_lab_order.cpy",
+        "-table",
+        "ebc-lab-order",
+        "-manifest",
+        "state/ebc-lab-order/runs/20260813T035016.630587000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/ebc-lab-order/runs/20260813T035016.630587000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:6cef2a00fbd3af882f3fccb3c3760793b255cf1153da1a7b363fb66886425cc4",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:50:16Z",
+      "completed_at": "2026-08-13T03:50:17Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "lab_order_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.ebc_lab_order",
+        "-input-manifest",
+        "state/ebc-lab-order/runs/20260813T035016.630587000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/ebc-lab-order/runs/20260813T035016.630587000Z/ingest.manifest.json",
+        "-classification",
+        "ordering_npi=pii:fpe",
+        "-contract-name",
+        "ebc-lab-order"
+      ],
+      "manifest_path": "state/ebc-lab-order/runs/20260813T035016.630587000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:ff5ffc5f2c780d4230e8eaaf6ffd0dbfa485f70adb77d05a8431ce00fbd67386",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:50:17Z",
+      "completed_at": "2026-08-13T03:50:24Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T03:50:16.630587Z",
+  "completed_at": "2026-08-13T03:50:24Z",
+  "self_sha256": "sha256:60b7a6872b22b555a6fb4cc3172ecaa8f13fe6c951c0b7928f99051b1f422011"
+}

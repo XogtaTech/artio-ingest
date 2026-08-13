@@ -1,0 +1,50 @@
+contract: 1
+name: slt-lab-result
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_lab_result
+schema:
+  fields:
+  - name: lab_result_id
+    type: integer
+    nullable: true
+  - name: lab_order_id
+    type: integer
+    nullable: true
+  - name: loinc_cd
+    type: text
+    nullable: true
+  - name: value_num
+    type: text
+    nullable: true
+  - name: units
+    type: text
+    nullable: true
+  - name: abnormal_flag
+    type: text
+    nullable: true
+  - name: resulted_ts
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_lab_result
+  load:
+    mode: upsert
+    keys:
+    - lab_result_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

@@ -1,0 +1,45 @@
+contract: 1
+name: jsl-immunization
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/jsonl/jsl_immunization.jsonl
+schema:
+  fields:
+  - name: immunization_id
+    type: string
+    nullable: true
+  - name: patient_id
+    type: string
+    nullable: true
+  - name: cvx_cd
+    type: string
+    nullable: true
+  - name: administered_dt
+    type: string
+    nullable: true
+  - name: lot_number
+    type: string
+    nullable: true
+  - name: site
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.jsl_immunization
+  load:
+    mode: upsert
+    keys:
+    - immunization_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

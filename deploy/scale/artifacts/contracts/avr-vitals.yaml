@@ -1,0 +1,48 @@
+contract: 1
+name: avr-vitals
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_vitals.avro
+schema:
+  fields:
+  - name: vitals_id
+    type: string
+    nullable: false
+  - name: encounter_id
+    type: string
+    nullable: false
+  - name: height_cm
+    type: string
+    nullable: false
+  - name: weight_kg
+    type: string
+    nullable: false
+  - name: systolic
+    type: string
+    nullable: false
+  - name: diastolic
+    type: string
+    nullable: false
+  - name: recorded_ts
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_vitals
+  load:
+    mode: upsert
+    keys:
+    - vitals_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

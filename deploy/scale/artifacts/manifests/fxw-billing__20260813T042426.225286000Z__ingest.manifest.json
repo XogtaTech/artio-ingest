@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_billing",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:091be159a003878fab5e3b7edbef58ce59a7e260e04d56d52afa13cfbfd55bc8",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_billing/data/snook-load-in-4a389f58ab3aaacb2ae5d401.parquet"
+  ],
+  "started_at": "2026-08-13T04:24:30Z",
+  "completed_at": "2026-08-13T04:24:34Z",
+  "self_sha256": "sha256:4c9d321c30633d69f86d8c76eb5e28495a6de0e39835f5d7c6482d8264749446"
+}

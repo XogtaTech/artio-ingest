@@ -1,0 +1,472 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T03:09:07.492115Z",
+      "eventType": "START",
+      "run": {
+        "runId": "363f631d-ea24-42bd-ab4c-22d7b5f59c52",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T03:09:12Z",
+            "nominalStartTime": "2026-08-13T03:09:07.492115Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:aa0609c20695b746d8b43f6c3efb40947715a8783ba59681c4f2063d3e6bfa34",
+            "columnLineageDigest": "cb4f250b61d59fc9e41b7eddcd08a36403842ab7b48317b03832f64de1552092",
+            "maskedColumns": [
+              "npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "pqt-provider",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: ingest-only"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/parquet",
+          "name": "pqt_provider.parquet",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "provider_id",
+                  "type": "string"
+                },
+                {
+                  "name": "npi",
+                  "type": "string"
+                },
+                {
+                  "name": "full_name",
+                  "type": "string"
+                },
+                {
+                  "name": "specialty",
+                  "type": "string"
+                },
+                {
+                  "name": "clinic_code",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.pqt_provider",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "provider_id",
+                  "type": "string"
+                },
+                {
+                  "name": "npi",
+                  "type": "string"
+                },
+                {
+                  "name": "full_name",
+                  "type": "string"
+                },
+                {
+                  "name": "specialty",
+                  "type": "string"
+                },
+                {
+                  "name": "clinic_code",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "clinic_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "clinic_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "full_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "full_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "provider_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "provider_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "specialty": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "specialty",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T03:09:12Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "363f631d-ea24-42bd-ab4c-22d7b5f59c52",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T03:09:12Z",
+            "nominalStartTime": "2026-08-13T03:09:07.492115Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:aa0609c20695b746d8b43f6c3efb40947715a8783ba59681c4f2063d3e6bfa34",
+            "columnLineageDigest": "cb4f250b61d59fc9e41b7eddcd08a36403842ab7b48317b03832f64de1552092",
+            "maskedColumns": [
+              "npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "pqt-provider",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: ingest-only"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/parquet",
+          "name": "pqt_provider.parquet",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "provider_id",
+                  "type": "string"
+                },
+                {
+                  "name": "npi",
+                  "type": "string"
+                },
+                {
+                  "name": "full_name",
+                  "type": "string"
+                },
+                {
+                  "name": "specialty",
+                  "type": "string"
+                },
+                {
+                  "name": "clinic_code",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.pqt_provider",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "provider_id",
+                  "type": "string"
+                },
+                {
+                  "name": "npi",
+                  "type": "string"
+                },
+                {
+                  "name": "full_name",
+                  "type": "string"
+                },
+                {
+                  "name": "specialty",
+                  "type": "string"
+                },
+                {
+                  "name": "clinic_code",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "clinic_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "clinic_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "full_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "full_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "provider_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "provider_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "specialty": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "specialty",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/parquet",
+                      "name": "pqt_provider.parquet",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

@@ -1,0 +1,472 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T04:00:28.312781Z",
+      "eventType": "START",
+      "run": {
+        "runId": "96482804-8336-4444-82e9-ab751dfa2a0e",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T04:00:38Z",
+            "nominalStartTime": "2026-08-13T04:00:28.312781Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:dbc8af19d4456b8946758377d675a1c1a67fda3c8211d7b9b8b89ee5fd3dc184",
+            "columnLineageDigest": "bbaa616e3e0202d2a13ded0d4e6f14e142947e42b289d8004da63c49fbcd574f",
+            "maskedColumns": [
+              "card_number"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "ebc-billing",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+          "name": "ebc_billing.dat",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "billing_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "billed_amount",
+                  "type": "decimal(12, 2)"
+                },
+                {
+                  "name": "paid_amount",
+                  "type": "decimal(12, 2)"
+                },
+                {
+                  "name": "card_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "posted_dt",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.ebc_billing",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "billing_id",
+                  "type": "long"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "long"
+                },
+                {
+                  "name": "billed_amount",
+                  "type": "decimal(12,2)"
+                },
+                {
+                  "name": "paid_amount",
+                  "type": "decimal(12,2)"
+                },
+                {
+                  "name": "card_number",
+                  "type": "string"
+                },
+                {
+                  "name": "posted_dt",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "billed_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "billed_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "billing_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "billing_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "card_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "card_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "claim_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "claim_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "paid_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "paid_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "posted_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "posted_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T04:00:38Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "96482804-8336-4444-82e9-ab751dfa2a0e",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T04:00:38Z",
+            "nominalStartTime": "2026-08-13T04:00:28.312781Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:dbc8af19d4456b8946758377d675a1c1a67fda3c8211d7b9b8b89ee5fd3dc184",
+            "columnLineageDigest": "bbaa616e3e0202d2a13ded0d4e6f14e142947e42b289d8004da63c49fbcd574f",
+            "maskedColumns": [
+              "card_number"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "ebc-billing",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+          "name": "ebc_billing.dat",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "billing_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "int64"
+                },
+                {
+                  "name": "billed_amount",
+                  "type": "decimal(12, 2)"
+                },
+                {
+                  "name": "paid_amount",
+                  "type": "decimal(12, 2)"
+                },
+                {
+                  "name": "card_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "posted_dt",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.ebc_billing",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "billing_id",
+                  "type": "long"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "long"
+                },
+                {
+                  "name": "billed_amount",
+                  "type": "decimal(12,2)"
+                },
+                {
+                  "name": "paid_amount",
+                  "type": "decimal(12,2)"
+                },
+                {
+                  "name": "card_number",
+                  "type": "string"
+                },
+                {
+                  "name": "posted_dt",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "billed_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "billed_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "billing_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "billing_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "card_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "card_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "claim_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "claim_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "paid_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "paid_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "posted_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/ebcdic",
+                      "name": "ebc_billing.dat",
+                      "field": "posted_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

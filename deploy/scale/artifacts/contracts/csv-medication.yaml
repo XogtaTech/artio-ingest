@@ -1,0 +1,45 @@
+contract: 1
+name: csv-medication
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/csv/csv_medication.csv
+schema:
+  fields:
+  - name: medication_id
+    type: string
+    nullable: true
+  - name: rxnorm_cd
+    type: string
+    nullable: true
+  - name: drug_name
+    type: string
+    nullable: true
+  - name: form
+    type: string
+    nullable: true
+  - name: strength
+    type: string
+    nullable: true
+  - name: updated_ts
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.csv_medication
+  load:
+    mode: upsert
+    keys:
+    - medication_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

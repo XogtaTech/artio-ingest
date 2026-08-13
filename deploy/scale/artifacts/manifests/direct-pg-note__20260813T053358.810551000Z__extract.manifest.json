@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-note",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_note"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_note/data/direct-pg-note-20260813T053358.810551000Z.parquet",
+    "bytes": 87628,
+    "sha256": "sha256:4ac3d56b1d3ee97475d158ed97d5c3dc84fb582133f7400e0b49123a2c4ba2b9",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "note_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "encounter_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "author_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "note_type",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "note_text",
+        "type": "varchar(120)",
+        "nullable": true
+      },
+      {
+        "name": "signed_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:799589c7ae4ad20cf1443df16df15e9ce304b52be0e7e33666cb8ccc6456df93"
+  },
+  "started_at": "2026-08-13T05:34:00Z",
+  "completed_at": "2026-08-13T05:34:00Z",
+  "chain": {
+    "self_sha256": "sha256:25a1803b105a3204b068821481564a5b80205c6ce61c308f3f66586af70246e7"
+  }
+}

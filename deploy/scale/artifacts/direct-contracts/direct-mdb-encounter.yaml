@@ -1,0 +1,79 @@
+contract: 1
+name: direct-mdb-encounter
+source:
+  kind: sql
+  engine: mysql
+  dsn_ref: env:SCALE_DSN_MARIA
+  table: mdb_encounter
+schema:
+  fields:
+  - name: encounter_id
+    type: int
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: patient_id
+    type: int
+    nullable: true
+    physical_type: int32
+    iceberg_type: int
+  - name: provider_npi
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_dt
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_type
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: chief_complaint
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: disposition
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: updated_ts
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.direct_mdb_encounter
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/warehouse/emr/direct_mdb_encounter/data
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: provider_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

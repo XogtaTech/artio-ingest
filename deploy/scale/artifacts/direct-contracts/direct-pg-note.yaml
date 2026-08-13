@@ -1,0 +1,69 @@
+contract: 1
+name: direct-pg-note
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: env:SCALE_DSN_PG
+  table: pg_note
+schema:
+  fields:
+  - name: note_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: author_npi
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: note_type
+    type: varchar(20)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: note_text
+    type: varchar(120)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: signed_ts
+    type: varchar(19)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.direct_pg_note
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/warehouse/emr/direct_pg_note/data
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: author_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

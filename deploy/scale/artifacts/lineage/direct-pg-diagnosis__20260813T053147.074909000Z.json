@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T05:31:47.074909Z",
+      "eventType": "START",
+      "run": {
+        "runId": "76c1e544-0725-4b11-a2fe-c4b48d0d72c1",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:31:50Z",
+            "nominalStartTime": "2026-08-13T05:31:47.074909Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:2318aa7d296d86495d94db8ab5c7c26b2a08c4b2b7fec3f357f41d50ae1b52fd",
+            "columnLineageDigest": "a2600b2e46f4dc5b26b6eeb81e33e1e0b34b1471172dca4dd2196b7dd6a59622",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-pg-diagnosis",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+          "name": "pg_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "utf8"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_pg_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "string"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "string"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "diagnosis_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "icd10_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "icd10_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "rank_order": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "rank_order",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T05:31:50Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "76c1e544-0725-4b11-a2fe-c4b48d0d72c1",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:31:50Z",
+            "nominalStartTime": "2026-08-13T05:31:47.074909Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:2318aa7d296d86495d94db8ab5c7c26b2a08c4b2b7fec3f357f41d50ae1b52fd",
+            "columnLineageDigest": "a2600b2e46f4dc5b26b6eeb81e33e1e0b34b1471172dca4dd2196b7dd6a59622",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-pg-diagnosis",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+          "name": "pg_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "utf8"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_pg_diagnosis",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diagnosis_id",
+                  "type": "string"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "string"
+                },
+                {
+                  "name": "icd10_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "rank_order",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "diagnosis_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "icd10_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "icd10_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "rank_order": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "rank_order",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_diagnosis",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

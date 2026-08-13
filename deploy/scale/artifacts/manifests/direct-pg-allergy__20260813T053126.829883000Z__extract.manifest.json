@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-allergy",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_allergy"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_allergy/data/direct-pg-allergy-20260813T053126.829883000Z.parquet",
+    "bytes": 58040,
+    "sha256": "sha256:442d9da5a54e8bdd10178302b09ebe151dd92e84ade7088f753a810b30b4fe75",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "allergy_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "substance",
+        "type": "varchar(40)",
+        "nullable": true
+      },
+      {
+        "name": "reaction",
+        "type": "varchar(40)",
+        "nullable": true
+      },
+      {
+        "name": "severity",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "noted_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a0022d8bfc6995e39bb8ce0b86dbd7bb8f87f0048129f141deab06e6297df723"
+  },
+  "started_at": "2026-08-13T05:31:28Z",
+  "completed_at": "2026-08-13T05:31:28Z",
+  "chain": {
+    "self_sha256": "sha256:b730c3865e30956ba1bd331d8ccee0e5a524d95056d546c347ff77c904c9930b"
+  }
+}

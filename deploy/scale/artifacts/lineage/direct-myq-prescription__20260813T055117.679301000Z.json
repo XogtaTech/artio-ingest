@@ -1,0 +1,580 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T05:51:17.679301Z",
+      "eventType": "START",
+      "run": {
+        "runId": "e097ed35-a040-492a-b9b1-cec07b31a445",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:51:26Z",
+            "nominalStartTime": "2026-08-13T05:51:17.679301Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:85ed95c457c6643221db1beef980ac5116f799be78a7a8ad173928537f2c10e9",
+            "columnLineageDigest": "5469033826422f06b6376cc3cc96154bbdbfd8ecd14c868cd7cb9977c0640950",
+            "maskedColumns": [
+              "prescriber_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-myq-prescription",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+          "name": "myq_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "sig",
+                  "type": "utf8"
+                },
+                {
+                  "name": "refills",
+                  "type": "int32"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_myq_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "int"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "int"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "sig",
+                  "type": "string"
+                },
+                {
+                  "name": "refills",
+                  "type": "int"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "medication_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "medication_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "prescriber_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "prescriber_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "prescription_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "prescription_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "refills": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "refills",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "sig": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "sig",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "written_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "written_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T05:51:26Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "e097ed35-a040-492a-b9b1-cec07b31a445",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:51:26Z",
+            "nominalStartTime": "2026-08-13T05:51:17.679301Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:85ed95c457c6643221db1beef980ac5116f799be78a7a8ad173928537f2c10e9",
+            "columnLineageDigest": "5469033826422f06b6376cc3cc96154bbdbfd8ecd14c868cd7cb9977c0640950",
+            "maskedColumns": [
+              "prescriber_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-myq-prescription",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+          "name": "myq_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "sig",
+                  "type": "utf8"
+                },
+                {
+                  "name": "refills",
+                  "type": "int32"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_myq_prescription",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "prescription_id",
+                  "type": "int"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "int"
+                },
+                {
+                  "name": "medication_id",
+                  "type": "int"
+                },
+                {
+                  "name": "prescriber_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "written_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "sig",
+                  "type": "string"
+                },
+                {
+                  "name": "refills",
+                  "type": "int"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "medication_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "medication_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "prescriber_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "prescriber_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "prescription_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "prescription_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "refills": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "refills",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "sig": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "sig",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "written_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:01f73191cb62aeac80e454d2",
+                      "name": "myq_prescription",
+                      "field": "written_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

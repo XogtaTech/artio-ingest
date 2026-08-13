@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-provider",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_provider"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_provider/data/direct-pg-provider-20260813T053008.123657000Z.parquet",
+    "bytes": 76417,
+    "sha256": "sha256:6eb8f96e28f17d067a989311f3edac9eb9da2a11f927a47c4e670a505cf8b261",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "provider_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "full_name",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "specialty",
+        "type": "varchar(30)",
+        "nullable": true
+      },
+      {
+        "name": "clinic_code",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:4dd3d54c0325c574d7f1a1327271a549f41babf882688007ad6ca2f617edc683"
+  },
+  "started_at": "2026-08-13T05:30:09Z",
+  "completed_at": "2026-08-13T05:30:10Z",
+  "chain": {
+    "self_sha256": "sha256:891b34edef855e1bb2681bb167ab1dd178332efbb45bec9b9015caffc945f4cf"
+  }
+}

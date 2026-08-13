@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_diagnosis",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:8c473e8df162a06d4e9da6c5c4b84297ab9c99dda16fc01580c3bdc9a23eb3dd",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_diagnosis/data/direct-mdb-diagnosis-20260813T055259.825290000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:59Z",
+  "completed_at": "2026-08-13T05:52:59Z",
+  "self_sha256": "sha256:d9ee5c6734106e2cf7f5f44cc5c169d8101a78b9cea050b9c02faab09d666205"
+}

@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T05:18:31.665575Z",
+      "eventType": "START",
+      "run": {
+        "runId": "994a9fa2-e490-492f-a0d7-b1668f564cf6",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:18:34Z",
+            "nominalStartTime": "2026-08-13T05:18:31.665575Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:b356879dc7866575bd0cf65cb83996aecd078f1f2f548cb28fc6b9a14cab9570",
+            "columnLineageDigest": "55d1637edb3a585fc28de8e25b00f164fe7d7115582b497679eae83aac48c804",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "mdb-procedure",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+          "name": "mdb_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "modifier",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.mdb_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "modifier",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "cpt_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "cpt_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "modifier": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "modifier",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "performed_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "performed_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "procedure_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "procedure_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T05:18:34Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "994a9fa2-e490-492f-a0d7-b1668f564cf6",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:18:34Z",
+            "nominalStartTime": "2026-08-13T05:18:31.665575Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:b356879dc7866575bd0cf65cb83996aecd078f1f2f548cb28fc6b9a14cab9570",
+            "columnLineageDigest": "55d1637edb3a585fc28de8e25b00f164fe7d7115582b497679eae83aac48c804",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "mdb-procedure",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+          "name": "mdb_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "modifier",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.mdb_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "modifier",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "cpt_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "cpt_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "modifier": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "modifier",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "performed_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "performed_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "procedure_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:mysql:d79e35ead270e9fb28110d60",
+                      "name": "mdb_procedure",
+                      "field": "procedure_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

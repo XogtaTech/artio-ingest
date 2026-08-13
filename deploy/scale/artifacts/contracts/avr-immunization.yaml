@@ -1,0 +1,45 @@
+contract: 1
+name: avr-immunization
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_immunization.avro
+schema:
+  fields:
+  - name: immunization_id
+    type: string
+    nullable: false
+  - name: patient_id
+    type: string
+    nullable: false
+  - name: cvx_cd
+    type: string
+    nullable: false
+  - name: administered_dt
+    type: string
+    nullable: false
+  - name: lot_number
+    type: string
+    nullable: false
+  - name: site
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_immunization
+  load:
+    mode: upsert
+    keys:
+    - immunization_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

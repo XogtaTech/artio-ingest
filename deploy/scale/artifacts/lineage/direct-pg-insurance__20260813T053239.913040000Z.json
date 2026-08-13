@@ -1,0 +1,474 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T05:32:39.91304Z",
+      "eventType": "START",
+      "run": {
+        "runId": "74b21683-0aa8-4189-ac7c-81180b275e1d",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:32:46Z",
+            "nominalStartTime": "2026-08-13T05:32:39.91304Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:b6e2441ebda619e1450f7cbf8e48c74279d6a5f3c75d64f3e01585e7bc908492",
+            "columnLineageDigest": "cf041a0fee83e28ec2c7d1432c170f2b5b4377e212d207de37a8a80cb6680189",
+            "maskedColumns": [
+              "payer_name",
+              "policy_number"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-pg-insurance",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+          "name": "pg_insurance",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "insurance_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "payer_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "policy_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "group_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "effective_dt",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_pg_insurance",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "insurance_id",
+                  "type": "string"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "string"
+                },
+                {
+                  "name": "payer_name",
+                  "type": "string"
+                },
+                {
+                  "name": "policy_number",
+                  "type": "string"
+                },
+                {
+                  "name": "group_number",
+                  "type": "string"
+                },
+                {
+                  "name": "effective_dt",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "effective_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "effective_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "group_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "group_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "insurance_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "insurance_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "payer_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "payer_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "policy_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "policy_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T05:32:46Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "74b21683-0aa8-4189-ac7c-81180b275e1d",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T05:32:46Z",
+            "nominalStartTime": "2026-08-13T05:32:39.91304Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:b6e2441ebda619e1450f7cbf8e48c74279d6a5f3c75d64f3e01585e7bc908492",
+            "columnLineageDigest": "cf041a0fee83e28ec2c7d1432c170f2b5b4377e212d207de37a8a80cb6680189",
+            "maskedColumns": [
+              "payer_name",
+              "policy_number"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "direct-pg-insurance",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: direct-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+          "name": "pg_insurance",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "insurance_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "payer_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "policy_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "group_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "effective_dt",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.direct_pg_insurance",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "insurance_id",
+                  "type": "string"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "string"
+                },
+                {
+                  "name": "payer_name",
+                  "type": "string"
+                },
+                {
+                  "name": "policy_number",
+                  "type": "string"
+                },
+                {
+                  "name": "group_number",
+                  "type": "string"
+                },
+                {
+                  "name": "effective_dt",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "effective_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "effective_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "group_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "group_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "insurance_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "insurance_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "payer_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "payer_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "policy_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:31fcd834660ab64dec6c3d66",
+                      "name": "pg_insurance",
+                      "field": "policy_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

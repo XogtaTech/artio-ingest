@@ -1,0 +1,62 @@
+contract: 1
+name: avr-encounter
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_encounter.avro
+schema:
+  fields:
+  - name: encounter_id
+    type: string
+    nullable: false
+  - name: patient_id
+    type: string
+    nullable: false
+  - name: provider_npi
+    type: string
+    nullable: false
+  - name: encounter_dt
+    type: string
+    nullable: false
+  - name: encounter_type
+    type: string
+    nullable: false
+  - name: chief_complaint
+    type: string
+    nullable: false
+  - name: disposition
+    type: string
+    nullable: false
+  - name: updated_ts
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_encounter
+  load:
+    mode: upsert
+    keys:
+    - encounter_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: provider_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

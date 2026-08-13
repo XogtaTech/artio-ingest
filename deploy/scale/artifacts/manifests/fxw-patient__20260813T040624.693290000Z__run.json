@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-e9671b5765646612f2c18fc8",
+  "openlineage_run_id": "3e6db375-2a1a-48b8-8c26-1b49ab9192ab",
+  "contract": "fxw-patient",
+  "contract_sha256": "sha256:c55fdad18b5a71d329cf835bad93e376bd7ba370961fd3ad92c4b7c5cc046c6a",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:84dd487269a1f6e6881ba792c8a2b854d727d90ba7c9afe15e4ef8654f85bc68",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/fixed/fxw_patient.dat",
+        "-out",
+        "state/fxw-patient/runs/20260813T040624.693290000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/fixed/fxw_patient.cpy",
+        "-table",
+        "fxw-patient",
+        "-manifest",
+        "state/fxw-patient/runs/20260813T040624.693290000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/fxw-patient/runs/20260813T040624.693290000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:a28c4ab2f461b79030ba3b0cea7324e3e21be775bbe8326cba3f635b7b56dcbc",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:06:24Z",
+      "completed_at": "2026-08-13T04:06:25Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "patient_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.fxw_patient",
+        "-input-manifest",
+        "state/fxw-patient/runs/20260813T040624.693290000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/fxw-patient/runs/20260813T040624.693290000Z/ingest.manifest.json",
+        "-classification",
+        "email=pii:none,phone=pii:none,ssn=pii:none",
+        "-contract-name",
+        "fxw-patient"
+      ],
+      "manifest_path": "state/fxw-patient/runs/20260813T040624.693290000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:c55e6f50c6ac0153e6a48a1dacf27117d2b1185bf1ab35634786793b7fa8324c",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:06:25Z",
+      "completed_at": "2026-08-13T04:06:33Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T04:06:24.69329Z",
+  "completed_at": "2026-08-13T04:06:33Z",
+  "self_sha256": "sha256:7c1baf505b90ed4ca399ae86ec6ab4850669f0f3c1ad84cc8838382f7506fb52"
+}

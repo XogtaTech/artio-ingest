@@ -1,0 +1,37 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-6001a0bf629eba061cee30fb",
+  "openlineage_run_id": "cdc82a1d-26c4-4249-b401-eff75a4b9af9",
+  "contract": "slt-immunization",
+  "contract_sha256": "sha256:b83767318e7a8ab09217f32fce02e38f30ad98c2bbc2e76be8938252f2804c41",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:e9a8b1d6a0988102d0ec25a1dce77d011014e621ceb46ac51140be3e4ed2a94d",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "sqlite",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "state/slt-immunization/runs/20260813T052115.876074000Z/extract.parquet",
+        "-from-table",
+        "slt_immunization",
+        "-table",
+        "slt-immunization",
+        "-manifest",
+        "state/slt-immunization/runs/20260813T052115.876074000Z/extract.manifest.json"
+      ],
+      "exit_code": 2,
+      "started_at": "2026-08-13T05:21:15Z",
+      "completed_at": "2026-08-13T05:21:16Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T05:21:15.876074Z",
+  "completed_at": "2026-08-13T05:21:16Z",
+  "self_sha256": "sha256:48b48c59d7eb600d3fed7129733cae4175fec09ed431735e6f0fc3a7427bb1fc"
+}

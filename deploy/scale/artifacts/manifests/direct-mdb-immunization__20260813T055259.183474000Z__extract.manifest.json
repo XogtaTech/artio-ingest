@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-mdb-immunization",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_immunization"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_mdb_immunization/data/direct-mdb-immunization-20260813T055259.183474000Z.parquet",
+    "bytes": 52448,
+    "sha256": "sha256:e097facf16584e003250da5ee28f383d01bd7fb891d9fb53bfd5b038de867d82",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "immunization_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "cvx_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "administered_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "lot_number",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "site",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:9e5e45b0710f627aea1714cb2fa3e1cd57fb5898a41b9338bd7834d478a67b30"
+  },
+  "started_at": "2026-08-13T05:52:59Z",
+  "completed_at": "2026-08-13T05:52:59Z",
+  "chain": {
+    "self_sha256": "sha256:84ddb26e9715e8a49b9f186ab64b7f73731de13952be5d6fde2b06ad3c511794"
+  }
+}

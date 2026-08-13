@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "myq-diagnosis",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_diagnosis"
+  },
+  "output": {
+    "path": "state/myq-diagnosis/runs/20260813T051428.903958000Z/extract.parquet",
+    "bytes": 55674,
+    "sha256": "sha256:999654d91ddb9a63db04b4bff4ad4844aed759fd34ca051cd9e22a6a9febc3e5",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "diagnosis_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "icd10_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "rank_order",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a8322ae043c9d6bbb0de73ed080d7b947a195d3bb17cb63b9bcafd295a42ec45"
+  },
+  "started_at": "2026-08-13T05:14:29Z",
+  "completed_at": "2026-08-13T05:14:29Z",
+  "chain": {
+    "self_sha256": "sha256:612b7161e6f4c43cd0d022c00ce882e9e7932ce8d26b1e303c02cbc7e2f6d139"
+  }
+}

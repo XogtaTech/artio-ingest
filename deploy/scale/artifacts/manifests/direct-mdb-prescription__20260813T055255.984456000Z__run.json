@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-3ec371f900e6c75f67f08578",
+  "openlineage_run_id": "31f8adad-5f62-4475-9fb0-66cd2d73b8ad",
+  "contract": "direct-mdb-prescription",
+  "contract_sha256": "sha256:333359fa04439c8dd421d042a9f82772a91258f8dc8daff0611fb4a8657274cb",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:85ed95c457c6643221db1beef980ac5116f799be78a7a8ad173928537f2c10e9",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_mdb_prescription/data/direct-mdb-prescription-20260813T055255.984456000Z.parquet",
+        "-from-table",
+        "mdb_prescription",
+        "-table",
+        "direct-mdb-prescription",
+        "-manifest",
+        "state/direct-mdb-prescription/runs/20260813T055255.984456000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-mdb-prescription/runs/20260813T055255.984456000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:98f96a2f9b2e6ace61f11bdc1d8e4f4bba011e0a971696cd4b992696633c33ee",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:55Z",
+      "completed_at": "2026-08-13T05:52:56Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_mdb_prescription/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_mdb_prescription",
+        "-input-manifest",
+        "state/direct-mdb-prescription/runs/20260813T055255.984456000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-mdb-prescription/runs/20260813T055255.984456000Z/ingest.manifest.json",
+        "-classification",
+        "prescriber_npi=pii:fpe",
+        "-contract-name",
+        "direct-mdb-prescription"
+      ],
+      "manifest_path": "state/direct-mdb-prescription/runs/20260813T055255.984456000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:433ed45479ac7e0f904f7fab2110257925e67545128b411f69e5adc22e9cc2ae",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:56Z",
+      "completed_at": "2026-08-13T05:52:56Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:52:55.984456Z",
+  "completed_at": "2026-08-13T05:52:56Z",
+  "self_sha256": "sha256:2adc2998bbc13d855e30da253aec78afca3818138d6b098e5f07f37389869a46"
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.mdb_claim",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:0f9999c2176002ab72d47d344ccd774a5c0ba900eaaaca80ecfc0667ecf3a177",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/mdb_claim/data/snook-load-in-cef0f00d90093a5842fb98f7.parquet"
+  ],
+  "started_at": "2026-08-13T05:16:46Z",
+  "completed_at": "2026-08-13T05:16:48Z",
+  "self_sha256": "sha256:f0137bc2ddf34cc56783b4c0b1bb7eef517f55ff855c5c11c4f09f4aae553580"
+}

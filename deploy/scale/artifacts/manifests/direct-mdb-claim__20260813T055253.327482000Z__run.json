@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-655e74ccaece002ee8ff3536",
+  "openlineage_run_id": "2ba9ef9f-587e-4cdc-8612-a7daccaba73f",
+  "contract": "direct-mdb-claim",
+  "contract_sha256": "sha256:6a222da6e2443d766a37dfa6e62307aa634ff066519761866ee98912af47965b",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:f8e82d5de872602f71b19ba33030eaa8177cee6d60dbf5646d77ed71aec50a91",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_mdb_claim/data/direct-mdb-claim-20260813T055253.327482000Z.parquet",
+        "-from-table",
+        "mdb_claim",
+        "-table",
+        "direct-mdb-claim",
+        "-manifest",
+        "state/direct-mdb-claim/runs/20260813T055253.327482000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-mdb-claim/runs/20260813T055253.327482000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:b45abb509b82be48f2d8dfc2d190803c227c5d20479e85f1474513905703c1d1",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:53Z",
+      "completed_at": "2026-08-13T05:52:53Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_mdb_claim/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_mdb_claim",
+        "-input-manifest",
+        "state/direct-mdb-claim/runs/20260813T055253.327482000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-mdb-claim/runs/20260813T055253.327482000Z/ingest.manifest.json",
+        "-classification",
+        "card_number=pci:vault-token,provider_npi=pii:fpe",
+        "-contract-name",
+        "direct-mdb-claim"
+      ],
+      "manifest_path": "state/direct-mdb-claim/runs/20260813T055253.327482000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:8914abc6ded492339f7e53a1b78c170ab66f1990b4a68d438f9495d30c53fa50",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:53Z",
+      "completed_at": "2026-08-13T05:52:53Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:52:53.327482Z",
+  "completed_at": "2026-08-13T05:52:53Z",
+  "self_sha256": "sha256:f6e74cff3701ea123d5a6b2871005b9464d68d69e801bd70ed55aa4a735914b2"
+}

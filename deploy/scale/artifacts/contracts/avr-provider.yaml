@@ -1,0 +1,60 @@
+contract: 1
+name: avr-provider
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_provider.avro
+schema:
+  fields:
+  - name: provider_id
+    type: string
+    nullable: false
+  - name: npi
+    type: string
+    nullable: false
+  - name: full_name
+    type: string
+    nullable: false
+  - name: specialty
+    type: string
+    nullable: false
+  - name: clinic_code
+    type: string
+    nullable: false
+  - name: updated_ts
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_provider
+  load:
+    mode: upsert
+    keys:
+    - provider_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  - name: full_name
+    class: pii
+    mode: none
+    classified_by: values
+  dlp:
+    luhn_scan: fail

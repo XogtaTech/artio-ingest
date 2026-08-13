@@ -1,0 +1,14 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-727feae603132799470ce24a",
+  "openlineage_run_id": "891aa1f0-eb23-460e-9d9a-67d9237f9f82",
+  "contract": "avr-patient",
+  "contract_sha256": "sha256:14cd30dc03414ef36a29a0c915e7b1a1ed8f7720f9e9a9fa6457551ce089223a",
+  "flow": "ingest-only",
+  "contract_fingerprint": "sha256:687d03ce27f90fddcb58b987eb82ad9c440fa547db8c99c705e4eb7c2ea601a4",
+  "steps": null,
+  "outcome": "failed",
+  "started_at": "2026-08-13T02:12:28.101235Z",
+  "completed_at": "2026-08-13T02:12:28Z",
+  "self_sha256": "sha256:b2e4600d7507d9d2758b89275092445597d8c314535e1ffa1a1945a127d6ae4d"
+}

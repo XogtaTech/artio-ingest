@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-4446d37bb3dc6e0c7e7bad04",
+  "openlineage_run_id": "840015b2-51cc-4691-8be6-be2b557bd908",
+  "contract": "direct-pg-billing",
+  "contract_sha256": "sha256:81cd03f78a44f8defffc321073f572275a7ade766f3edfbc929a515437f01bab",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:9be3bc832972e80a1d529d6d9b34cc4a1aa4c55d5559c5c45b5fec3241c32aa3",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_billing/data/direct-pg-billing-20260813T053306.993999000Z.parquet",
+        "-from-table",
+        "pg_billing",
+        "-table",
+        "direct-pg-billing",
+        "-manifest",
+        "state/direct-pg-billing/runs/20260813T053306.993999000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-billing/runs/20260813T053306.993999000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:1a4e7312be45f148a19dcd02636fe3ae2e5bfcd4e48ca0a27d646acd1fd242de",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:33:06Z",
+      "completed_at": "2026-08-13T05:33:08Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_billing/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_billing",
+        "-input-manifest",
+        "state/direct-pg-billing/runs/20260813T053306.993999000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-billing/runs/20260813T053306.993999000Z/ingest.manifest.json",
+        "-classification",
+        "card_number=pci:vault-token",
+        "-contract-name",
+        "direct-pg-billing"
+      ],
+      "manifest_path": "state/direct-pg-billing/runs/20260813T053306.993999000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:b808c857803eaeda11d9e001a5ee46e79167a4ac0e46f2ddeca4613eec1d38b7",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:33:08Z",
+      "completed_at": "2026-08-13T05:33:12Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:33:06.993999Z",
+  "completed_at": "2026-08-13T05:33:12Z",
+  "self_sha256": "sha256:92c5fd1e310afa98f3a0fb00e81bfe419179b9610a892a01c282e420b7860ebf"
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_immunization",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:495471b55d72699249db87131eb53004908d68f5449fe12eda2addbcb381ed89",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_immunization/data/direct-mdb-immunization-20260813T055259.183474000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:59Z",
+  "completed_at": "2026-08-13T05:52:59Z",
+  "self_sha256": "sha256:9bb9c10e973586f6b9820e02309130e2c9bbac2b9a3bf72cc00500098f75b95e"
+}

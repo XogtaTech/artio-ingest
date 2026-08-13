@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_procedure",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:84915e304f427b29595738a92cdbd507cf77bbc99387d6750bcaad550b5b01a8",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_procedure/data/direct-myq-procedure-20260813T055249.041719000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:49Z",
+  "completed_at": "2026-08-13T05:52:49Z",
+  "self_sha256": "sha256:6493ac469595a7400f615c7f48b5ebb69ad35de24b7039fa51cffe948d04a457"
+}

@@ -1,0 +1,18 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_patient",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:a28c4ab2f461b79030ba3b0cea7324e3e21be775bbe8326cba3f635b7b56dcbc",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_patient/data/snook-load-in-ed71337bccf80e10303aa137.parquet"
+  ],
+  "files_scanned": 1,
+  "files_rewritten": 1,
+  "rows_dropped": 2000,
+  "started_at": "2026-08-13T04:06:28Z",
+  "completed_at": "2026-08-13T04:06:33Z",
+  "self_sha256": "sha256:94c16584db2ddcb630bbc3918fd16f0b6c6a47fc930c52b9a65fc4eed8d4943e"
+}

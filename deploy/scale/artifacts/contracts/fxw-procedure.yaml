@@ -1,0 +1,59 @@
+contract: 1
+name: fxw-procedure
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/fixed/fxw_procedure.cpy
+  data: /home/artio/.snook/scale/data/fixed/fxw_procedure.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: procedure_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: encounter_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: cpt_cd
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: description
+    type: display:cat0:x60
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: performed_dt
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: modifier
+    type: display:cat0:x4
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.fxw_procedure
+  load:
+    mode: upsert
+    keys:
+    - procedure_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

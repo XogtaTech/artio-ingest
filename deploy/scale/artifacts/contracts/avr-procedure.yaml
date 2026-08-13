@@ -1,0 +1,45 @@
+contract: 1
+name: avr-procedure
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_procedure.avro
+schema:
+  fields:
+  - name: procedure_id
+    type: string
+    nullable: false
+  - name: encounter_id
+    type: string
+    nullable: false
+  - name: cpt_cd
+    type: string
+    nullable: false
+  - name: description
+    type: string
+    nullable: false
+  - name: performed_dt
+    type: string
+    nullable: false
+  - name: modifier
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_procedure
+  load:
+    mode: upsert
+    keys:
+    - procedure_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

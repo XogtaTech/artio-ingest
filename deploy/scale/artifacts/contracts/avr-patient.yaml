@@ -1,0 +1,85 @@
+contract: 1
+name: avr-patient
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_patient.avro
+schema:
+  fields:
+  - name: patient_id
+    type: string
+    nullable: false
+  - name: member_id
+    type: string
+    nullable: false
+  - name: first_name
+    type: string
+    nullable: false
+  - name: last_name
+    type: string
+    nullable: false
+  - name: dob
+    type: string
+    nullable: false
+  - name: gender
+    type: string
+    nullable: false
+  - name: ssn
+    type: string
+    nullable: false
+  - name: email
+    type: string
+    nullable: false
+  - name: phone
+    type: string
+    nullable: false
+  - name: plan_code
+    type: string
+    nullable: false
+  - name: updated_ts
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_patient
+  load:
+    mode: upsert
+    keys:
+    - patient_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: last_name
+    class: pii
+    mode: none
+    classified_by: values
+  - name: ssn
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: email
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: phone
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

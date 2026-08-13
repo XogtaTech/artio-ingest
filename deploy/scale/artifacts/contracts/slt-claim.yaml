@@ -1,0 +1,71 @@
+contract: 1
+name: slt-claim
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_claim
+schema:
+  fields:
+  - name: claim_id
+    type: integer
+    nullable: true
+  - name: patient_id
+    type: integer
+    nullable: true
+  - name: provider_npi
+    type: text
+    nullable: true
+  - name: claim_amount
+    type: text
+    nullable: true
+  - name: diagnosis_cd
+    type: text
+    nullable: true
+  - name: service_dt
+    type: text
+    nullable: true
+  - name: status
+    type: text
+    nullable: true
+  - name: card_number
+    type: text
+    nullable: true
+  - name: claim_ts
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_claim
+  load:
+    mode: upsert
+    keys:
+    - claim_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: provider_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  - name: card_number
+    class: pci
+    mode: vault-token
+    classified_by: both
+  dlp:
+    luhn_scan: fail

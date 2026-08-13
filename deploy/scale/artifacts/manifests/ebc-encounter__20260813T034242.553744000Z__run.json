@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-dcb950843c80785357ad2822",
+  "openlineage_run_id": "c6f39705-9d9c-4273-a007-90bec7fd9425",
+  "contract": "ebc-encounter",
+  "contract_sha256": "sha256:1b69fe4935d52e19e32c0473b98819a68dfcc51f263e56e1b9e7d73131f70a95",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:206dd38972aeeb0c9136736a9609254824312b30e17fb2ceca14991a283d781a",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_encounter.dat",
+        "-out",
+        "state/ebc-encounter/runs/20260813T034242.553744000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_encounter.cpy",
+        "-table",
+        "ebc-encounter",
+        "-manifest",
+        "state/ebc-encounter/runs/20260813T034242.553744000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/ebc-encounter/runs/20260813T034242.553744000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:80672f6709cd89db151e4171cad2e6341d0f27c50878fd7f8b5806ad58b660d9",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:42:42Z",
+      "completed_at": "2026-08-13T03:42:43Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "encounter_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.ebc_encounter",
+        "-input-manifest",
+        "state/ebc-encounter/runs/20260813T034242.553744000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/ebc-encounter/runs/20260813T034242.553744000Z/ingest.manifest.json",
+        "-classification",
+        "provider_npi=pii:fpe",
+        "-contract-name",
+        "ebc-encounter"
+      ],
+      "manifest_path": "state/ebc-encounter/runs/20260813T034242.553744000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:418fd8ebf2ccb559922a4b6f0c8ca98fff46f4573d1752e2c675112499ef43a0",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:42:43Z",
+      "completed_at": "2026-08-13T03:42:51Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T03:42:42.553744Z",
+  "completed_at": "2026-08-13T03:42:51Z",
+  "self_sha256": "sha256:dd013b57b66d56167f1c44e5345f381a4574b7b02474a668e63254df8fb92708"
+}

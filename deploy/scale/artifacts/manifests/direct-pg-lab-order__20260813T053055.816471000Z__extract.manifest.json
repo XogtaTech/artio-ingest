@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-lab-order",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_lab_order"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_lab_order/data/direct-pg-lab-order-20260813T053055.816471000Z.parquet",
+    "bytes": 72584,
+    "sha256": "sha256:a568839e0df43c301412f4b286f0967ea7258b65dcbd41b5928533e7db99caf1",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_order_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "ordering_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "loinc_cd",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "ordered_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "priority",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:9215591b1efe612b5ba4ceac50c754d91faad13a3f95d2e0275853c52f4dff3e"
+  },
+  "started_at": "2026-08-13T05:30:56Z",
+  "completed_at": "2026-08-13T05:30:57Z",
+  "chain": {
+    "self_sha256": "sha256:ca0a23e0ee2948163c31d2f601a8ebfb351a2e2df7a1e391ef7474a7701cd70d"
+  }
+}

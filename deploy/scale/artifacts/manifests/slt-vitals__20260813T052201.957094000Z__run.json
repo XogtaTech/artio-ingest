@@ -1,0 +1,37 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-733aebd8f17c92d71895b181",
+  "openlineage_run_id": "b12cb001-c5d1-49fc-a766-41e0fcc2def0",
+  "contract": "slt-vitals",
+  "contract_sha256": "sha256:88fc4c24abe6cb51db4ecc7b652b57743eac7f07d25248f3eb22e51fba98ac75",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:4762790c947e83d0511cccfa5013cb715b70bafe4f412e015c75968f002a91cc",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "sqlite",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "state/slt-vitals/runs/20260813T052201.957094000Z/extract.parquet",
+        "-from-table",
+        "slt_vitals",
+        "-table",
+        "slt-vitals",
+        "-manifest",
+        "state/slt-vitals/runs/20260813T052201.957094000Z/extract.manifest.json"
+      ],
+      "exit_code": 2,
+      "started_at": "2026-08-13T05:22:01Z",
+      "completed_at": "2026-08-13T05:22:02Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T05:22:01.957094Z",
+  "completed_at": "2026-08-13T05:22:02Z",
+  "self_sha256": "sha256:6b4773b0bdcb36cf122d57c1f7a406ecce2ea5efed15454da7ef6b10c6f52b13"
+}

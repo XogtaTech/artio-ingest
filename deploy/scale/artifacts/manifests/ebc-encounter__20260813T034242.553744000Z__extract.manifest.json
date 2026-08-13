@@ -1,0 +1,85 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-encounter",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_encounter.cpy",
+    "loadcard_sha256": "sha256:3e9cede4f0f2941366f2117cd6d21e4537e9f67aaf68dd1853294c470c10007c",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_encounter.dat",
+    "data_sha256": "sha256:991e8f329f21f36f71029d84541fbc019b0e286c711642d8c4af932bb7db4ab4"
+  },
+  "output": {
+    "path": "state/ebc-encounter/runs/20260813T034242.553744000Z/extract.parquet",
+    "bytes": 103980,
+    "sha256": "sha256:18a6e6db1ef1517a2a75efce7b64928915938b9ed21e07be9efed3363f9e7961",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "encounter_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "provider_npi",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "encounter_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "encounter_type",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "chief_complaint",
+        "type": "display:cat0:x80",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "disposition",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:206dd38972aeeb0c9136736a9609254824312b30e17fb2ceca14991a283d781a"
+  },
+  "started_at": "2026-08-13T03:42:43Z",
+  "completed_at": "2026-08-13T03:42:43Z",
+  "chain": {
+    "self_sha256": "sha256:fcbf016e86a1b7ca914e89904bcce7cded3d63a8fc69a4e7db65b91e04ef6d9d"
+  }
+}

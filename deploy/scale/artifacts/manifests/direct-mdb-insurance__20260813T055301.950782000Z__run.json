@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-fb651cc76b14af6c4ee7a994",
+  "openlineage_run_id": "a23c43d2-2455-4414-86ce-1792d9e6ffec",
+  "contract": "direct-mdb-insurance",
+  "contract_sha256": "sha256:292cc3c3b5ae8afbf1b40a37629adf8ed1e5fa935df3a23abcf00061b965ecd9",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:8f9b50f1e409e5b64b83d063db7f7f57120da637a67462cdd73ddd26453d7d3f",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_mdb_insurance/data/direct-mdb-insurance-20260813T055301.950782000Z.parquet",
+        "-from-table",
+        "mdb_insurance",
+        "-table",
+        "direct-mdb-insurance",
+        "-manifest",
+        "state/direct-mdb-insurance/runs/20260813T055301.950782000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-mdb-insurance/runs/20260813T055301.950782000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:ea9d16f13361f8afa7656e98bca8e5dac44549cea8a644e6daa7f2cfce01b992",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:53:01Z",
+      "completed_at": "2026-08-13T05:53:01Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_mdb_insurance/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_mdb_insurance",
+        "-input-manifest",
+        "state/direct-mdb-insurance/runs/20260813T055301.950782000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-mdb-insurance/runs/20260813T055301.950782000Z/ingest.manifest.json",
+        "-classification",
+        "payer_name=pii:fpe,policy_number=pii:fpe",
+        "-contract-name",
+        "direct-mdb-insurance"
+      ],
+      "manifest_path": "state/direct-mdb-insurance/runs/20260813T055301.950782000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:dab72f1cf95c6c57b54325f9b64265659940ef7e044a554d93a79916d2f13f91",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:53:01Z",
+      "completed_at": "2026-08-13T05:53:02Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:53:01.950782Z",
+  "completed_at": "2026-08-13T05:53:02Z",
+  "self_sha256": "sha256:b9ed1b8a9a772321d4ac335731dce54cc35973d1aac98e81ddcf708bf44a9558"
+}

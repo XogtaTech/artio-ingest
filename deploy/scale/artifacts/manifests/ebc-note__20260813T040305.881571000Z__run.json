@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-2414563d7b837f465e2e8615",
+  "openlineage_run_id": "15de92ad-9232-4b8e-bc94-6fae9959d02f",
+  "contract": "ebc-note",
+  "contract_sha256": "sha256:f9db9128e5a3c55d124bba98af885adeb9c2b272cd4f52a8860a58196dc4ccdf",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:238b3ff85101a4ad0480b2acd31d1e8066104da7ffb0ce88507a83324e0463a3",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_note.dat",
+        "-out",
+        "state/ebc-note/runs/20260813T040305.881571000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_note.cpy",
+        "-table",
+        "ebc-note",
+        "-manifest",
+        "state/ebc-note/runs/20260813T040305.881571000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/ebc-note/runs/20260813T040305.881571000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:6a44e69da8df2731347321c45b8eeb3ba53114939df3f14cfbc6ada21333e42b",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:03:05Z",
+      "completed_at": "2026-08-13T04:03:06Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "note_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.ebc_note",
+        "-input-manifest",
+        "state/ebc-note/runs/20260813T040305.881571000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/ebc-note/runs/20260813T040305.881571000Z/ingest.manifest.json",
+        "-classification",
+        "author_npi=pii:fpe",
+        "-contract-name",
+        "ebc-note"
+      ],
+      "manifest_path": "state/ebc-note/runs/20260813T040305.881571000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:f90f78da5d779f391a44f4a5037bcdfd6e94058e76f7f34354c8a3bddc4f382f",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:03:06Z",
+      "completed_at": "2026-08-13T04:03:14Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T04:03:05.881571Z",
+  "completed_at": "2026-08-13T04:03:14Z",
+  "self_sha256": "sha256:c516affeada769b05d80d9e579986dfbb401be71db115921c6b7ca8982bb9902"
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_claim",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:4fd3ac90a3c98800814ef70a1dbe92237ba3260cea66c307a268b9c15ef37f72",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_claim/data/direct-pg-claim-20260813T052956.649082000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:29:59Z",
+  "completed_at": "2026-08-13T05:30:01Z",
+  "self_sha256": "sha256:59f5c5f3630a49510837175d9848f436db0034c85da150c320244ff4d15c5da1"
+}

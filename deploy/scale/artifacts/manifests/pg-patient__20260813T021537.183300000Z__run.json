@@ -1,0 +1,14 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-f61865159c81877a4334a7a7",
+  "openlineage_run_id": "62e0f270-38e9-49b6-af1b-aed709055d9d",
+  "contract": "pg-patient",
+  "contract_sha256": "sha256:623729ecec38e555bde3524494d31bd529e657c31ba6045262fabfad64c603d5",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:751cdc4a7a39d051173a5302177e62496e6d57755c790bb68aff58ce34666515",
+  "steps": null,
+  "outcome": "failed",
+  "started_at": "2026-08-13T02:15:37.1833Z",
+  "completed_at": "2026-08-13T02:15:37Z",
+  "self_sha256": "sha256:f6874e7c552ccb07ee39df31dc44b54fa1bb949949eaec7e796366774ef74242"
+}

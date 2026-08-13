@@ -1,0 +1,58 @@
+contract: 1
+name: direct-pg-procedure
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: env:SCALE_DSN_PG
+  table: pg_procedure
+schema:
+  fields:
+  - name: procedure_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: cpt_cd
+    type: varchar(8)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: description
+    type: varchar(60)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: performed_dt
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: modifier
+    type: varchar(4)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.direct_pg_procedure
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/warehouse/emr/direct_pg_procedure/data
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: direct-ingest

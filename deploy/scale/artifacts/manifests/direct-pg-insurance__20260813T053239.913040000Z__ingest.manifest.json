@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_insurance",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:0b38046f659a6e2d4f053dc0041719b11d166ee402876d80771c1544c33a5a12",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_insurance/data/direct-pg-insurance-20260813T053239.913040000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:32:43Z",
+  "completed_at": "2026-08-13T05:32:46Z",
+  "self_sha256": "sha256:c8a38657eaa4a4f1b486745679a03b6d1a6bf12434e2a85609f03bf78a662e3c"
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_insurance",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:ea9d16f13361f8afa7656e98bca8e5dac44549cea8a644e6daa7f2cfce01b992",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_insurance/data/direct-mdb-insurance-20260813T055301.950782000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:53:02Z",
+  "completed_at": "2026-08-13T05:53:02Z",
+  "self_sha256": "sha256:7dab859e3077fd604c5425033fb9e03019cf632375518eb6ec6071c898503a46"
+}

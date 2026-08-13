@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-myq-referral",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_referral"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_myq_referral/data/direct-myq-referral-20260813T055251.363459000Z.parquet",
+    "bytes": 81852,
+    "sha256": "sha256:81a0529e9c4fc0bedc17b46a2ce06ec7a22ac67358d2b2a2d1f63299b5932136",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "referral_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "from_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "to_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "referred_dt",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:bba89ba93ade8a6508cc86afde82190b78aed252232c5d702aa7331085743e54"
+  },
+  "started_at": "2026-08-13T05:52:51Z",
+  "completed_at": "2026-08-13T05:52:51Z",
+  "chain": {
+    "self_sha256": "sha256:51f2c9aee3d0b64e67145e661543cb07f67d1ba979b68f4a65c41cc4478e9590"
+  }
+}

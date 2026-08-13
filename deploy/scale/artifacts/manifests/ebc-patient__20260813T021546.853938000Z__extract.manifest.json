@@ -1,0 +1,106 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-patient",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_patient.cpy",
+    "loadcard_sha256": "sha256:195329785105852a735aa61d10d8fa7cce5a3cf5063d8a7bd0efeafaaa5ab4f6",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_patient.dat",
+    "data_sha256": "sha256:72b30cd8a4e3ae5b69e1e5c2c6df6db82761866e1b863f94016bc21e28811fd3"
+  },
+  "output": {
+    "path": "state/ebc-patient/runs/20260813T021546.853938000Z/extract.parquet",
+    "bytes": 125073,
+    "sha256": "sha256:788732e77c2b871d07428b934dab92ff0f469c73f87cfa1c3b2084598a874295",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "member_id",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "first_name",
+        "type": "display:cat0:x30",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "last_name",
+        "type": "display:cat0:x30",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "dob",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "gender",
+        "type": "display:cat0:x1",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "ssn",
+        "type": "display:cat0:x11",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "email",
+        "type": "display:cat0:x60",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "phone",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "plan_code",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:84dd487269a1f6e6881ba792c8a2b854d727d90ba7c9afe15e4ef8654f85bc68"
+  },
+  "started_at": "2026-08-13T02:15:47Z",
+  "completed_at": "2026-08-13T02:15:47Z",
+  "chain": {
+    "self_sha256": "sha256:47fcfbde0654dcdc239fe6bfc3e9eea09fa6d59060fef4f1905a3ce69490278d"
+  }
+}

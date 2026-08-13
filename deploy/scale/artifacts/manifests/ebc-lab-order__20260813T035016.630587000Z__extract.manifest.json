@@ -1,0 +1,78 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-lab-order",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_lab_order.cpy",
+    "loadcard_sha256": "sha256:448b6379a00e6d0f733b1496ce69ab3366576841eaf857bc8c20af6f8c38ddda",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_lab_order.dat",
+    "data_sha256": "sha256:17d6ce7a892dcbc21c921b84abb4630514da5500179ffab6f1a8380da7b09b71"
+  },
+  "output": {
+    "path": "state/ebc-lab-order/runs/20260813T035016.630587000Z/extract.parquet",
+    "bytes": 71099,
+    "sha256": "sha256:7aec9a54c6bfb7ecb3e19a3d68703088a0ccc9b8f1b5defa260654d7b4c8c3b9",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_order_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "ordering_npi",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "loinc_cd",
+        "type": "display:cat0:x12",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "ordered_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "priority",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:e71a9260caad7883f63daa141caca0f3b283c4ea10cd5da7292764a25dc26d56"
+  },
+  "started_at": "2026-08-13T03:50:17Z",
+  "completed_at": "2026-08-13T03:50:17Z",
+  "chain": {
+    "self_sha256": "sha256:2065007042c611086cc1a06cf219b79e30283ab9485e94c640a271d16185f57f"
+  }
+}

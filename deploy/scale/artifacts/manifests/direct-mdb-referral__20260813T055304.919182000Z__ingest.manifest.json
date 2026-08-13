@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_referral",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:6c88029e584fe4152bdc1ed0eeffa5cdf36a8bd957fa26028e45fc7489dbd970",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_referral/data/direct-mdb-referral-20260813T055304.919182000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:53:05Z",
+  "completed_at": "2026-08-13T05:53:05Z",
+  "self_sha256": "sha256:b309381e113d61f0bf5816573ed175c2d384b9fa2ecc5960c12c1f91c2bde8c6"
+}

@@ -1,0 +1,71 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "fxw-medication",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/fixed/fxw_medication.cpy",
+    "loadcard_sha256": "sha256:81805a9dffa84fd0a0991cd16aadc965d12973b3d96d07f0fc701467630efdc1",
+    "data_path": "/home/artio/.snook/scale/data/fixed/fxw_medication.dat",
+    "data_sha256": "sha256:62bf90651cbbbabeb6e48bbe0e0622fb5d0fea4c719eda5e75829facad8825d6"
+  },
+  "output": {
+    "path": "state/fxw-medication/runs/20260813T041150.347323000Z/extract.parquet",
+    "bytes": 105105,
+    "sha256": "sha256:219ef53af887c0f6e13ccec5547af762984a3cca2ff5edee7a0359747602eb22",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "medication_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "rxnorm_cd",
+        "type": "display:cat0:x12",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "drug_name",
+        "type": "display:cat0:x50",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "form",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "strength",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:a55fd8cccd230809c3ea3ad902821e731568b5d3fcfc87b78687ff37367d90ab"
+  },
+  "started_at": "2026-08-13T04:11:51Z",
+  "completed_at": "2026-08-13T04:11:51Z",
+  "chain": {
+    "self_sha256": "sha256:2ab5b3521aa095522a4e4e718219b4a6c29740896596c0d180af45b3d782ad65"
+  }
+}

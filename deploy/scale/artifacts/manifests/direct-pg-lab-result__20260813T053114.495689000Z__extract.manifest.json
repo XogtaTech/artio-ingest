@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-lab-result",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_lab_result"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_lab_result/data/direct-pg-lab-result-20260813T053114.495689000Z.parquet",
+    "bytes": 69819,
+    "sha256": "sha256:f349a888604c24a7e843ed0b41cb8929928a6e71a9128baaea22d2cd69011262",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_result_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "lab_order_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "loinc_cd",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "value_num",
+        "type": "numeric(10,3)",
+        "nullable": true
+      },
+      {
+        "name": "units",
+        "type": "varchar(15)",
+        "nullable": true
+      },
+      {
+        "name": "abnormal_flag",
+        "type": "varchar(2)",
+        "nullable": true
+      },
+      {
+        "name": "resulted_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:0aef9dca726f942b898f5c593ddd44a0fb9c8a64d5acda1a164081138b0407dc"
+  },
+  "started_at": "2026-08-13T05:31:15Z",
+  "completed_at": "2026-08-13T05:31:16Z",
+  "chain": {
+    "self_sha256": "sha256:d150384400a91d51c39e928f19179f2784b024295a34e4ddf5f0bdcc21965dbb"
+  }
+}

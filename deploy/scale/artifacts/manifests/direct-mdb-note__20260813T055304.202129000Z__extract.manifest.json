@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-mdb-note",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_note"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_mdb_note/data/direct-mdb-note-20260813T055304.202129000Z.parquet",
+    "bytes": 86291,
+    "sha256": "sha256:ca31885c35dd81ce774cf74155b3b3d4bce0fe6b801b62a7cc9fcc34f870e11e",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "note_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "author_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "note_type",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "note_text",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "signed_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:1dac9a91aee75a2126c91dc9aa233b604eb6d8ad44de54985a8618b92cf48cfa"
+  },
+  "started_at": "2026-08-13T05:53:04Z",
+  "completed_at": "2026-08-13T05:53:04Z",
+  "chain": {
+    "self_sha256": "sha256:10aff3d8fcc1f8e8b5a2bd86bc8d61e4f043bb3825d70aecda01261120f01954"
+  }
+}

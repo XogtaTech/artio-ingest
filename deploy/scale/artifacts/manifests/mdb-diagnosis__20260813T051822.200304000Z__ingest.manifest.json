@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.mdb_diagnosis",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:f31bd0e2b916bb9665f952bdce0b0dd887f0b1cf43230e3ed0fd9520eceb6c20",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/mdb_diagnosis/data/snook-load-in-d97db3974d8aa5fb6483ce89.parquet"
+  ],
+  "started_at": "2026-08-13T05:18:23Z",
+  "completed_at": "2026-08-13T05:18:23Z",
+  "self_sha256": "sha256:7b2265816ec21823bd333247dce305ecc2b6c206fe19e4ce2866a4ddc78959ca"
+}

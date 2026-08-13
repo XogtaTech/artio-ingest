@@ -1,0 +1,59 @@
+contract: 1
+name: pg-allergy
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: env:SCALE_DSN_PG
+  table: pg_allergy
+schema:
+  fields:
+  - name: allergy_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: substance
+    type: varchar(40)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: reaction
+    type: varchar(40)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: severity
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: noted_dt
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.pg_allergy
+  load:
+    mode: upsert
+    keys:
+    - allergy_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-62fd1b362d2e1912447cae21",
+  "openlineage_run_id": "9c3fa4e0-8cf0-468c-8bcc-555b25e3c653",
+  "contract": "direct-pg-lab-order",
+  "contract_sha256": "sha256:51b1c87816cf07e73fce2b869c254b54f21a992f8fb51652c4c39c07c7023519",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:9215591b1efe612b5ba4ceac50c754d91faad13a3f95d2e0275853c52f4dff3e",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_lab_order/data/direct-pg-lab-order-20260813T053055.816471000Z.parquet",
+        "-from-table",
+        "pg_lab_order",
+        "-table",
+        "direct-pg-lab-order",
+        "-manifest",
+        "state/direct-pg-lab-order/runs/20260813T053055.816471000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-lab-order/runs/20260813T053055.816471000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:8471c88090e03a158c3095ad4b5f59f5ed51eea314db8849a76a7702b947f000",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:30:55Z",
+      "completed_at": "2026-08-13T05:30:57Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_lab_order/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_lab_order",
+        "-input-manifest",
+        "state/direct-pg-lab-order/runs/20260813T053055.816471000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-lab-order/runs/20260813T053055.816471000Z/ingest.manifest.json",
+        "-classification",
+        "ordering_npi=pii:fpe",
+        "-contract-name",
+        "direct-pg-lab-order"
+      ],
+      "manifest_path": "state/direct-pg-lab-order/runs/20260813T053055.816471000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:0a5538f6b073c0dce36ed4c9e51750be5497b6347181830ba604114ab3f0cf28",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:30:57Z",
+      "completed_at": "2026-08-13T05:31:01Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:30:55.816471Z",
+  "completed_at": "2026-08-13T05:31:01Z",
+  "self_sha256": "sha256:d5e4de674a696a514fc0bdbc44c8c7ce9024b9f19749e2e27f5a1ec76fac31e7"
+}

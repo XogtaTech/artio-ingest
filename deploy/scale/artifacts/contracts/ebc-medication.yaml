@@ -1,0 +1,59 @@
+contract: 1
+name: ebc-medication
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/ebcdic/ebc_medication.cpy
+  data: /home/artio/.snook/scale/data/ebcdic/ebc_medication.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: medication_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: rxnorm_cd
+    type: display:cat0:x12
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: drug_name
+    type: display:cat0:x50
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: form
+    type: display:cat0:x20
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: strength
+    type: display:cat0:x20
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: updated_ts
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.ebc_medication
+  load:
+    mode: upsert
+    keys:
+    - medication_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

@@ -1,0 +1,59 @@
+contract: 1
+name: ebc-allergy
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/ebcdic/ebc_allergy.cpy
+  data: /home/artio/.snook/scale/data/ebcdic/ebc_allergy.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: allergy_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: patient_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: substance
+    type: display:cat0:x40
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: reaction
+    type: display:cat0:x40
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: severity
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: noted_dt
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.ebc_allergy
+  load:
+    mode: upsert
+    keys:
+    - allergy_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

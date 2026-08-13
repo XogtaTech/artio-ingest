@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_allergy",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:081131708b17ea898e41ab1dd3148a761cad2cbd81f0b3fa83c78c70ec7ee2e8",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_allergy/data/direct-pg-allergy-20260813T053126.829883000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:31:29Z",
+  "completed_at": "2026-08-13T05:31:29Z",
+  "self_sha256": "sha256:c596bdf53d5f66051daf0463b546b187aab151e816fb4411bd1d97af8a6aaa29"
+}

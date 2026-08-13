@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-mdb-procedure",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_procedure"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_mdb_procedure/data/direct-mdb-procedure-20260813T055300.524905000Z.parquet",
+    "bytes": 38692,
+    "sha256": "sha256:ec508dbbf013ff048dd422d81342384ff52909aad9c5f6bcd8c0d691de6d9786",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "procedure_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "cpt_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "performed_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "modifier",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:b356879dc7866575bd0cf65cb83996aecd078f1f2f548cb28fc6b9a14cab9570"
+  },
+  "started_at": "2026-08-13T05:53:00Z",
+  "completed_at": "2026-08-13T05:53:00Z",
+  "chain": {
+    "self_sha256": "sha256:917db687dc1ddaa6be2bd9096e2316873e309c0f4be282b3ecb308df68bd2276"
+  }
+}

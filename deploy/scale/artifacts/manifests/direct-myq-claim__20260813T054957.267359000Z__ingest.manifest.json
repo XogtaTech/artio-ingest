@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_claim",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:b3587de54f4ea60f629ccba1edbeb0bcc7c66d340e4d95c9c9a260b6a5efcd77",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_claim/data/direct-myq-claim-20260813T054957.267359000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:50:02Z",
+  "completed_at": "2026-08-13T05:50:06Z",
+  "self_sha256": "sha256:f20c501006320b294ac55d0ca33969e4339a9410e756acf04480d48757051632"
+}

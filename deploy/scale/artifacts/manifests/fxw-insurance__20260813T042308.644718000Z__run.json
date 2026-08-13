@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-872ea6b2274d0a885d514181",
+  "openlineage_run_id": "708f758b-307a-4976-82f4-33dabb7ff054",
+  "contract": "fxw-insurance",
+  "contract_sha256": "sha256:47076747f6af73dfa1072406e5f4f2fec88fbb9311c4b577db7dda7b6fbe2b08",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:54623c0e75ff3ba9c82cd751c86a9b426e485f4b98ad72cb365e57a73f8728c6",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/fixed/fxw_insurance.dat",
+        "-out",
+        "state/fxw-insurance/runs/20260813T042308.644718000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/fixed/fxw_insurance.cpy",
+        "-table",
+        "fxw-insurance",
+        "-manifest",
+        "state/fxw-insurance/runs/20260813T042308.644718000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/fxw-insurance/runs/20260813T042308.644718000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:4865f1437398b7f5cf81e7825aafb42e21012fde14e9ae5c28c7070ed4407223",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:23:08Z",
+      "completed_at": "2026-08-13T04:23:09Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "insurance_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.fxw_insurance",
+        "-input-manifest",
+        "state/fxw-insurance/runs/20260813T042308.644718000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/fxw-insurance/runs/20260813T042308.644718000Z/ingest.manifest.json",
+        "-classification",
+        "payer_name=pii:none",
+        "-contract-name",
+        "fxw-insurance"
+      ],
+      "manifest_path": "state/fxw-insurance/runs/20260813T042308.644718000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:d19a901b2ff08a5c9526e30f6be43ea2f52980d274dee4af08a99fe7c54e0fc1",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:23:09Z",
+      "completed_at": "2026-08-13T04:23:16Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T04:23:08.644718Z",
+  "completed_at": "2026-08-13T04:23:16Z",
+  "self_sha256": "sha256:7e6a22be3767fbca8a1dae2053266d93ed569cb0e5959094ec9b04dd1b749d99"
+}

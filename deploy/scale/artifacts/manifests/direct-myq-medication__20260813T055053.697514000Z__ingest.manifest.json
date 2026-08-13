@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_medication",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:ca97587ed96246d8c95a099a302182a2e8231f8656bb55de2a98960dfad97f10",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_medication/data/direct-myq-medication-20260813T055053.697514000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:50:57Z",
+  "completed_at": "2026-08-13T05:51:00Z",
+  "self_sha256": "sha256:ace9edfa4cf76ef2220606c3b97efb37efb802f2e1e4fccb95eca4482f3f2c78"
+}

@@ -1,0 +1,45 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-69d332aa4a762ed64d5a33c2",
+  "openlineage_run_id": "4acda3f2-97be-4fd8-9cae-b11b7f6663da",
+  "contract": "pqt-billing",
+  "contract_sha256": "sha256:cdbdf0739b5012df500cf3383e6614ff8b0e7d461b89e6b89a72bcc22cc627b2",
+  "flow": "ingest-only",
+  "contract_fingerprint": "sha256:38d1788e391f15c60e27c86a27e4c4e39f0e8215baa01964438100f5b0a98e4d",
+  "steps": [
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "billing_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.pqt_billing",
+        "-input-manifest",
+        "/home/artio/.snook/scale/data/parquet/pqt_billing.parquet.manifest.json",
+        "-ingest-manifest",
+        "state/pqt-billing/runs/20260813T031332.477201000Z/ingest.manifest.json",
+        "-classification",
+        "card_number=pci:vault-token",
+        "-contract-name",
+        "pqt-billing"
+      ],
+      "manifest_path": "state/pqt-billing/runs/20260813T031332.477201000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:71bc98ccb0d50d2ff01902005c43155960c8077ceee31836d5d6f047f1e9af02",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:13:32Z",
+      "completed_at": "2026-08-13T03:13:36Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T03:13:32.477201Z",
+  "completed_at": "2026-08-13T03:13:36Z",
+  "self_sha256": "sha256:71707ad93d9fdb66f49a70d62bcbbfd4aaee411d6accd73a45cff02c037fc870"
+}

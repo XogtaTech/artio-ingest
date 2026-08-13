@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_insurance",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:4865f1437398b7f5cf81e7825aafb42e21012fde14e9ae5c28c7070ed4407223",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_insurance/data/snook-load-in-a4f17ea4f1c880151dd4af00.parquet"
+  ],
+  "started_at": "2026-08-13T04:23:12Z",
+  "completed_at": "2026-08-13T04:23:16Z",
+  "self_sha256": "sha256:a2d0acc09dc8477693b1828bad2905fabac5177a9435f2d94c2389adcc15f349"
+}

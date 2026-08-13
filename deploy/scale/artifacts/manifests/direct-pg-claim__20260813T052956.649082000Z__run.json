@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-25a684023a6e9675e30eecad",
+  "openlineage_run_id": "4a8116fa-890f-4aeb-a8e1-b9e27c7e7820",
+  "contract": "direct-pg-claim",
+  "contract_sha256": "sha256:f612a006a7349ad257b787399a731fd3c589f5bd9f47485d037b2d7501da093b",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:7cb93c8671ca6b2ce0c5375bc9d3da3cba3709df94869459fca52bdf00e19b39",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_claim/data/direct-pg-claim-20260813T052956.649082000Z.parquet",
+        "-from-table",
+        "pg_claim",
+        "-table",
+        "direct-pg-claim",
+        "-manifest",
+        "state/direct-pg-claim/runs/20260813T052956.649082000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-claim/runs/20260813T052956.649082000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:4fd3ac90a3c98800814ef70a1dbe92237ba3260cea66c307a268b9c15ef37f72",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:29:56Z",
+      "completed_at": "2026-08-13T05:29:57Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_claim/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_claim",
+        "-input-manifest",
+        "state/direct-pg-claim/runs/20260813T052956.649082000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-claim/runs/20260813T052956.649082000Z/ingest.manifest.json",
+        "-classification",
+        "card_number=pci:vault-token,provider_npi=pii:fpe",
+        "-contract-name",
+        "direct-pg-claim"
+      ],
+      "manifest_path": "state/direct-pg-claim/runs/20260813T052956.649082000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:db9f4749892177fb28308a8fc80d54a486525567444eaa83aaf1bfccc30ea4d1",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:29:57Z",
+      "completed_at": "2026-08-13T05:30:01Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:29:56.649082Z",
+  "completed_at": "2026-08-13T05:30:01Z",
+  "self_sha256": "sha256:6c4f5edabc8ad14c07e3550a4fb0ef431c70b0bb1d84afea08d40c3917131490"
+}

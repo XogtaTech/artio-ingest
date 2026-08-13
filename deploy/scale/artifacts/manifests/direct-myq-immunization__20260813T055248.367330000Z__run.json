@@ -1,0 +1,65 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-1d88be5bd868d5d268f51ea4",
+  "openlineage_run_id": "64011370-7d1d-485d-9568-a41e50966cb3",
+  "contract": "direct-myq-immunization",
+  "contract_sha256": "sha256:7033929e27498abf6d89f4a7aa819efceb6f67a12417e52331649f2138259b5f",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:9e5e45b0710f627aea1714cb2fa3e1cd57fb5898a41b9338bd7834d478a67b30",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_myq_immunization/data/direct-myq-immunization-20260813T055248.367330000Z.parquet",
+        "-from-table",
+        "myq_immunization",
+        "-table",
+        "direct-myq-immunization",
+        "-manifest",
+        "state/direct-myq-immunization/runs/20260813T055248.367330000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-immunization/runs/20260813T055248.367330000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:b55ae9286be578dd54f87637eca5b4cfdf14aa46890e42750f20534ee17ad84e",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:48Z",
+      "completed_at": "2026-08-13T05:52:48Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_myq_immunization/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_myq_immunization",
+        "-input-manifest",
+        "state/direct-myq-immunization/runs/20260813T055248.367330000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-myq-immunization/runs/20260813T055248.367330000Z/ingest.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-immunization/runs/20260813T055248.367330000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:822b963faf8ca4ab5fedef06be04a73221dee8d720cdcd3c9661f4dcce94d577",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:48Z",
+      "completed_at": "2026-08-13T05:52:48Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:52:48.36733Z",
+  "completed_at": "2026-08-13T05:52:48Z",
+  "self_sha256": "sha256:045bfa027bc8c19d5fcb4334e11725256274be5bd7abb165992265b1fac719d2"
+}

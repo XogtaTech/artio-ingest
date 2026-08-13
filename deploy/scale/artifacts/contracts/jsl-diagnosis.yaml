@@ -1,0 +1,45 @@
+contract: 1
+name: jsl-diagnosis
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/jsonl/jsl_diagnosis.jsonl
+schema:
+  fields:
+  - name: diagnosis_id
+    type: string
+    nullable: true
+  - name: encounter_id
+    type: string
+    nullable: true
+  - name: icd10_cd
+    type: string
+    nullable: true
+  - name: description
+    type: string
+    nullable: true
+  - name: rank_order
+    type: string
+    nullable: true
+  - name: updated_ts
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.jsl_diagnosis
+  load:
+    mode: upsert
+    keys:
+    - diagnosis_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

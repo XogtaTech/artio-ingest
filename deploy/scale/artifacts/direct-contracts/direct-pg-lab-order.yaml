@@ -1,0 +1,74 @@
+contract: 1
+name: direct-pg-lab-order
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: env:SCALE_DSN_PG
+  table: pg_lab_order
+schema:
+  fields:
+  - name: lab_order_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: int4
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ordering_npi
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: loinc_cd
+    type: varchar(12)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ordered_dt
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: priority
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: updated_ts
+    type: varchar(19)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.direct_pg_lab_order
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/warehouse/emr/direct_pg_lab_order/data
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: ordering_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

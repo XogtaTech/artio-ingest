@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_patient",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:ec4d64a00578c0c8bef5ea8e7f6185d0a7b5b71a9bd379ef91ffaf2968156d97",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_patient/data/direct-mdb-patient-20260813T055251.768231000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:51Z",
+  "completed_at": "2026-08-13T05:52:51Z",
+  "self_sha256": "sha256:a8a18e1f109d4d02780db701ce71a795f69e84f0c06267e9fe9cdc2c54084f11"
+}

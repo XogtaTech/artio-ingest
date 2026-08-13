@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "pg-billing",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_billing"
+  },
+  "output": {
+    "path": "state/pg-billing/runs/20260813T050829.790526000Z/extract.parquet",
+    "bytes": 57835,
+    "sha256": "sha256:3cbf3fc5962dafedfdb1b87cbf85f827ae5a3187eab58727e242c933c17c0fb2",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "billing_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "claim_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "billed_amount",
+        "type": "numeric(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "paid_amount",
+        "type": "numeric(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "card_number",
+        "type": "varchar(19)",
+        "nullable": true
+      },
+      {
+        "name": "posted_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:9be3bc832972e80a1d529d6d9b34cc4a1aa4c55d5559c5c45b5fec3241c32aa3"
+  },
+  "started_at": "2026-08-13T05:08:30Z",
+  "completed_at": "2026-08-13T05:08:31Z",
+  "chain": {
+    "self_sha256": "sha256:19d4e5b44344f5489e5762c437d653bfd0edd6648cee5b11ce7f270e368ed8bb"
+  }
+}

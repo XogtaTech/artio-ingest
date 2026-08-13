@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mdb-provider",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_provider"
+  },
+  "output": {
+    "path": "state/mdb-provider/runs/20260813T051658.736722000Z/extract.parquet",
+    "bytes": 75520,
+    "sha256": "sha256:d747f6cab9106dc14ded8104b71e5e951aa591cae5b3237e9d987e2ee66ade83",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "provider_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "full_name",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "specialty",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "clinic_code",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:11ff5f6d03cef79868a43f8cda2349d78d796b0b92aa519856354e5068026a9f"
+  },
+  "started_at": "2026-08-13T05:16:59Z",
+  "completed_at": "2026-08-13T05:16:59Z",
+  "chain": {
+    "self_sha256": "sha256:a8e4c42e03617283739fb8bac9b299670c1c0660fbfafb15a38bc0fde7dc1ba3"
+  }
+}

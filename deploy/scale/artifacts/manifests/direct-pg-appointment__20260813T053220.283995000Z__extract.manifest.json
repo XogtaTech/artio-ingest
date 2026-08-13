@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-appointment",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_appointment"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_appointment/data/direct-pg-appointment-20260813T053220.283995000Z.parquet",
+    "bytes": 86584,
+    "sha256": "sha256:d494279fccf35c5ec3bbb4f20ac8c69d120bfaf1c997605380bfd9a6ddc14f74",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "appointment_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "scheduled_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      },
+      {
+        "name": "status",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "varchar(60)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:742759b896f13c32e7fd79e019f28241586ee433598f01345791d704c1196ac1"
+  },
+  "started_at": "2026-08-13T05:32:21Z",
+  "completed_at": "2026-08-13T05:32:21Z",
+  "chain": {
+    "self_sha256": "sha256:9ae0d94ade0391715e822714bb04b68378bcf14ceab6addce19e289569419dd4"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_allergy",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:882eb02fd05a83933d193247a97e60695a40b92248a227ed130f0ccd06e95e76",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_allergy/data/snook-load-in-00829409984f567c46074957.parquet"
+  ],
+  "started_at": "2026-08-13T04:17:22Z",
+  "completed_at": "2026-08-13T04:17:25Z",
+  "self_sha256": "sha256:03f875cc3a62dc5f6450cb062d98dfb41f7a1f0bdbcde8ce88b331953cc374db"
+}

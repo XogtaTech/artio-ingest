@@ -1,0 +1,69 @@
+contract: 1
+name: fxw-billing
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/fixed/fxw_billing.cpy
+  data: /home/artio/.snook/scale/data/fixed/fxw_billing.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: billing_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: claim_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: billed_amount
+    type: display:cat1:d12.s2
+    nullable: false
+    physical_type: decimal(12, 2)
+    iceberg_type: decimal(12,2)
+  - name: paid_amount
+    type: display:cat1:d12.s2
+    nullable: false
+    physical_type: decimal(12, 2)
+    iceberg_type: decimal(12,2)
+  - name: card_number
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: posted_dt
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.fxw_billing
+  load:
+    mode: upsert
+    keys:
+    - billing_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: card_number
+    class: pci
+    mode: vault-token
+    classified_by: names
+  dlp:
+    luhn_scan: fail

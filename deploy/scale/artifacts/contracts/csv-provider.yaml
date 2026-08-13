@@ -1,0 +1,60 @@
+contract: 1
+name: csv-provider
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/csv/csv_provider.csv
+schema:
+  fields:
+  - name: provider_id
+    type: string
+    nullable: true
+  - name: npi
+    type: string
+    nullable: true
+  - name: full_name
+    type: string
+    nullable: true
+  - name: specialty
+    type: string
+    nullable: true
+  - name: clinic_code
+    type: string
+    nullable: true
+  - name: updated_ts
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.csv_provider
+  load:
+    mode: upsert
+    keys:
+    - provider_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  - name: full_name
+    class: pii
+    mode: none
+    classified_by: values
+  dlp:
+    luhn_scan: fail

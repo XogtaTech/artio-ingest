@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.ebc_insurance",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:0057b5d17d5038d042499880a5c5c742e04fab18bb1b1649235af801624a87e9",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/ebc_insurance/data/snook-load-in-2b45db1f27ac2b8d95905599.parquet"
+  ],
+  "started_at": "2026-08-13T03:59:10Z",
+  "completed_at": "2026-08-13T03:59:15Z",
+  "self_sha256": "sha256:ec432fcdc0bab8282899a9c7a2c9c57b66c50f9c7eca35b0d7dd4e6b0575a5dc"
+}

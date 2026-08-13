@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-insurance",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_insurance"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_insurance/data/direct-pg-insurance-20260813T053239.913040000Z.parquet",
+    "bytes": 76450,
+    "sha256": "sha256:4f5a4e5e715e9550120e2de5bb4f63e08f84c55f31823c93b7761c5e33ce4d27",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "insurance_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "payer_name",
+        "type": "varchar(40)",
+        "nullable": true
+      },
+      {
+        "name": "policy_number",
+        "type": "varchar(25)",
+        "nullable": true
+      },
+      {
+        "name": "group_number",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "effective_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:b6e2441ebda619e1450f7cbf8e48c74279d6a5f3c75d64f3e01585e7bc908492"
+  },
+  "started_at": "2026-08-13T05:32:41Z",
+  "completed_at": "2026-08-13T05:32:41Z",
+  "chain": {
+    "self_sha256": "sha256:6fee64e0205fd3e0fbf287e92130469f64fe3a3243451354f9592385ad61ed2f"
+  }
+}

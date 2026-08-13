@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_prescription",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:98f96a2f9b2e6ace61f11bdc1d8e4f4bba011e0a971696cd4b992696633c33ee",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_prescription/data/direct-mdb-prescription-20260813T055255.984456000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:56Z",
+  "completed_at": "2026-08-13T05:52:56Z",
+  "self_sha256": "sha256:bf34020dfb2047084ac1e59bc97a46c28110b44bf33940d61f5dc4fe10e27985"
+}

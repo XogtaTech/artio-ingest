@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_appointment",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:1d8446de5e6dac075834ba8905fc11f4c1cc08b34e96f35a5ba3ed0721ddd7a2",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_appointment/data/direct-pg-appointment-20260813T053220.283995000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:32:22Z",
+  "completed_at": "2026-08-13T05:32:25Z",
+  "self_sha256": "sha256:d3ed0b6e3c90c33c8f27c35a9d42f563962bb3607a75db14053e6506fd3c1440"
+}

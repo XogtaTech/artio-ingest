@@ -1,0 +1,71 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-note",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_note.cpy",
+    "loadcard_sha256": "sha256:ba30ffddf819b6aca234c9fb7834c0f7e9ec7acb785b48ee5e2fb35b222f2eef",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_note.dat",
+    "data_sha256": "sha256:4e443256732c7fba4e52f34c024f69952fd423523209b8de24addb50634f440b"
+  },
+  "output": {
+    "path": "state/ebc-note/runs/20260813T040305.881571000Z/extract.parquet",
+    "bytes": 86185,
+    "sha256": "sha256:976d5424a995aae5463267fc7524a2627823de49cd401ec2af753b6d0d1cd516",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "note_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "encounter_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "author_npi",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "note_type",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "note_text",
+        "type": "display:cat0:x120",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "signed_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:238b3ff85101a4ad0480b2acd31d1e8066104da7ffb0ce88507a83324e0463a3"
+  },
+  "started_at": "2026-08-13T04:03:06Z",
+  "completed_at": "2026-08-13T04:03:06Z",
+  "chain": {
+    "self_sha256": "sha256:f1d2fc9be41f894932a4c5d066105658502945cde7e4e410b65febe241052730"
+  }
+}

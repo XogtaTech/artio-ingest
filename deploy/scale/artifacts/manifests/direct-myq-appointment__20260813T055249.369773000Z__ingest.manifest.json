@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_appointment",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:602c54669e789237f5be54ce535143eb10586edf78b2f772b8d1048c91ee9786",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_appointment/data/direct-myq-appointment-20260813T055249.369773000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:49Z",
+  "completed_at": "2026-08-13T05:52:49Z",
+  "self_sha256": "sha256:33f10e478078b40f967efc0740e2184c6369b2006f589c60a4c381f92a27e1a8"
+}

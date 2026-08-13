@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_allergy",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:6286f9d28b68d77e4100c868cc71010440b32f17dfd2eec04da92556edb97816",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_allergy/data/direct-mdb-allergy-20260813T055258.468713000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:58Z",
+  "completed_at": "2026-08-13T05:52:58Z",
+  "self_sha256": "sha256:07edba502983290eb16fddc7dee306f0dd859d08c39b6f6f2f1e279c2eac8c6c"
+}

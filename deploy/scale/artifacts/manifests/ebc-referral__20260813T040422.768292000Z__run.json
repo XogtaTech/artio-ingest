@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-1237bb85abef0bf79d4087c3",
+  "openlineage_run_id": "16c23da0-7f79-44ad-bb3b-701de1a36621",
+  "contract": "ebc-referral",
+  "contract_sha256": "sha256:c2951d393694196f2980d70b04896c5340dd54cebe78dbd1a8c11acd7e0d9520",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:21add92b806b9a654cd5f368f52b42ac4eb86e3dd4ede013349ad0c7084f1dfb",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_referral.dat",
+        "-out",
+        "state/ebc-referral/runs/20260813T040422.768292000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_referral.cpy",
+        "-table",
+        "ebc-referral",
+        "-manifest",
+        "state/ebc-referral/runs/20260813T040422.768292000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/ebc-referral/runs/20260813T040422.768292000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:c7b845de8312a0e7d708032139d95c808aa698a038c8c3666ce733c9c1459458",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:04:22Z",
+      "completed_at": "2026-08-13T04:04:23Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "referral_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.ebc_referral",
+        "-input-manifest",
+        "state/ebc-referral/runs/20260813T040422.768292000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/ebc-referral/runs/20260813T040422.768292000Z/ingest.manifest.json",
+        "-classification",
+        "from_npi=pii:fpe,to_npi=pii:fpe",
+        "-contract-name",
+        "ebc-referral"
+      ],
+      "manifest_path": "state/ebc-referral/runs/20260813T040422.768292000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:071aaa72835115a39bf53de7a3f41d2b7ca0d07a760ddf3bda2c7a0a79949a03",
+      "exit_code": 0,
+      "started_at": "2026-08-13T04:04:23Z",
+      "completed_at": "2026-08-13T04:04:30Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T04:04:22.768292Z",
+  "completed_at": "2026-08-13T04:04:30Z",
+  "self_sha256": "sha256:481dad15ab4c50a13ea7f21f0fd1d39e8e869bc16ff55544b304efd5906642ee"
+}

@@ -1,0 +1,87 @@
+contract: 1
+name: slt-patient
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_patient
+schema:
+  fields:
+  - name: patient_id
+    type: integer
+    nullable: true
+  - name: member_id
+    type: text
+    nullable: true
+  - name: first_name
+    type: text
+    nullable: true
+  - name: last_name
+    type: text
+    nullable: true
+  - name: dob
+    type: text
+    nullable: true
+  - name: gender
+    type: text
+    nullable: true
+  - name: ssn
+    type: text
+    nullable: true
+  - name: email
+    type: text
+    nullable: true
+  - name: phone
+    type: text
+    nullable: true
+  - name: plan_code
+    type: text
+    nullable: true
+  - name: updated_ts
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_patient
+  load:
+    mode: upsert
+    keys:
+    - patient_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: last_name
+    class: pii
+    mode: none
+    classified_by: values
+  - name: ssn
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: email
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: phone
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-60cdec1c60890871381cec9f",
+  "openlineage_run_id": "ae4a64b7-a001-49af-9b43-df475885a7ae",
+  "contract": "direct-myq-encounter",
+  "contract_sha256": "sha256:143ffe5d355fc29d438d57409cb0da32cb9f576fd8a5cbc375b81251e25e4340",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:96b989b4057c1cef8c08adad41efcfaf85dbebd9be19c57456c2e0c1a5dff10a",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_myq_encounter/data/direct-myq-encounter-20260813T053446.211514000Z.parquet",
+        "-from-table",
+        "myq_encounter",
+        "-table",
+        "direct-myq-encounter",
+        "-manifest",
+        "state/direct-myq-encounter/runs/20260813T053446.211514000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-encounter/runs/20260813T053446.211514000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:2e05a6425499450962ba8b82d9cb34b7db0372017a219e0fa882219cbd9d588b",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:34:46Z",
+      "completed_at": "2026-08-13T05:34:47Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_myq_encounter/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_myq_encounter",
+        "-input-manifest",
+        "state/direct-myq-encounter/runs/20260813T053446.211514000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-myq-encounter/runs/20260813T053446.211514000Z/ingest.manifest.json",
+        "-classification",
+        "provider_npi=pii:fpe",
+        "-contract-name",
+        "direct-myq-encounter"
+      ],
+      "manifest_path": "state/direct-myq-encounter/runs/20260813T053446.211514000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:eb664f08c4dea4eea5d530dca0de19ca67d6c68e74424f414c2687cf6cec1ea7",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:34:47Z",
+      "completed_at": "2026-08-13T05:34:49Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:34:46.211514Z",
+  "completed_at": "2026-08-13T05:34:49Z",
+  "self_sha256": "sha256:b4b2a74c971c0e4be4c78f5fd7373c636ea020864652919be8cfc51790fd7428"
+}

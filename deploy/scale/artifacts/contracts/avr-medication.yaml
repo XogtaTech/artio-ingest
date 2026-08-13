@@ -1,0 +1,45 @@
+contract: 1
+name: avr-medication
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_medication.avro
+schema:
+  fields:
+  - name: medication_id
+    type: string
+    nullable: false
+  - name: rxnorm_cd
+    type: string
+    nullable: false
+  - name: drug_name
+    type: string
+    nullable: false
+  - name: form
+    type: string
+    nullable: false
+  - name: strength
+    type: string
+    nullable: false
+  - name: updated_ts
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_medication
+  load:
+    mode: upsert
+    keys:
+    - medication_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

@@ -1,0 +1,85 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-prescription",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_prescription.cpy",
+    "loadcard_sha256": "sha256:72a1ccd00912a1494ae3ca8fa95a9152d43d3cde64e1affccb37dd92fa1fcda7",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_prescription.dat",
+    "data_sha256": "sha256:66e2e40a4350a4622749e45c1f9b375a7e6e181843e87435538aa52af6c1750d"
+  },
+  "output": {
+    "path": "state/ebc-prescription/runs/20260813T034844.817715000Z/extract.parquet",
+    "bytes": 89436,
+    "sha256": "sha256:f55a17603a1aeb87a1a973b8d147b9f2e9b892a74b0a86cc23a78714cb3b5d94",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "prescription_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "medication_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "prescriber_npi",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "written_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "sig",
+        "type": "display:cat0:x80",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "refills",
+        "type": "display:cat1:d3.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "updated_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:db74ff142c3286ac6cf8da9ea16f44d018a04b1f8aad3463afca472c18f4b6e4"
+  },
+  "started_at": "2026-08-13T03:48:45Z",
+  "completed_at": "2026-08-13T03:48:45Z",
+  "chain": {
+    "self_sha256": "sha256:aa621775c93f5f06a74f47b7efd8899a5c511c1d0bfe5d07b359e1dfb99a0325"
+  }
+}

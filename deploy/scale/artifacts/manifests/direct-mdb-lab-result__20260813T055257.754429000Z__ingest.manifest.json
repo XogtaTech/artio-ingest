@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_lab_result",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:301ade80fa8bf96ffc3f1b2f0365231411925c9464a49eea385db63b0cb08a8b",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_lab_result/data/direct-mdb-lab-result-20260813T055257.754429000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:57Z",
+  "completed_at": "2026-08-13T05:52:57Z",
+  "self_sha256": "sha256:4775d5d890dd84448847446b3850a9a67d1032fa795e0db6599d98d04760dd96"
+}

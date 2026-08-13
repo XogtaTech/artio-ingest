@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_prescription",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:c1b5e2b2230f2ef56b826f0bf87ebe3446e1246b04adfe506942749d5e9aa8f8",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_prescription/data/snook-load-in-b739d91d448627600a223b57.parquet"
+  ],
+  "started_at": "2026-08-13T04:13:18Z",
+  "completed_at": "2026-08-13T04:13:20Z",
+  "self_sha256": "sha256:390cf720466d4ebf272aa0c71f93c7b9718ea2c82667cc3673f89dbe43cd06af"
+}

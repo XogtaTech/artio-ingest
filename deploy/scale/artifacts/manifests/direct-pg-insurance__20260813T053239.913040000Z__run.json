@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-b93e88961fcf5282c4c695aa",
+  "openlineage_run_id": "74b21683-0aa8-4189-ac7c-81180b275e1d",
+  "contract": "direct-pg-insurance",
+  "contract_sha256": "sha256:9d386a5d207bf62b4ab76736404d8028f73cdde0d023a500cb77a28a62e38963",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:b6e2441ebda619e1450f7cbf8e48c74279d6a5f3c75d64f3e01585e7bc908492",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_insurance/data/direct-pg-insurance-20260813T053239.913040000Z.parquet",
+        "-from-table",
+        "pg_insurance",
+        "-table",
+        "direct-pg-insurance",
+        "-manifest",
+        "state/direct-pg-insurance/runs/20260813T053239.913040000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-insurance/runs/20260813T053239.913040000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:0b38046f659a6e2d4f053dc0041719b11d166ee402876d80771c1544c33a5a12",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:32:39Z",
+      "completed_at": "2026-08-13T05:32:41Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_insurance/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_insurance",
+        "-input-manifest",
+        "state/direct-pg-insurance/runs/20260813T053239.913040000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-insurance/runs/20260813T053239.913040000Z/ingest.manifest.json",
+        "-classification",
+        "payer_name=pii:fpe,policy_number=pii:fpe",
+        "-contract-name",
+        "direct-pg-insurance"
+      ],
+      "manifest_path": "state/direct-pg-insurance/runs/20260813T053239.913040000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:067163e49f092663d6d9d9dc00a42a310a2d3050036f47f3334166ace644e223",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:32:41Z",
+      "completed_at": "2026-08-13T05:32:46Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:32:39.91304Z",
+  "completed_at": "2026-08-13T05:32:46Z",
+  "self_sha256": "sha256:e9eef49c404482a6af43118d088cd8979968e1e7e7c7b280c8e4b4e1b3924791"
+}

@@ -1,0 +1,65 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-bfb44520bfa9a130a2d64196",
+  "openlineage_run_id": "c3c8cabc-59d1-4e1a-8ef9-8fbf4cf95134",
+  "contract": "direct-pg-procedure",
+  "contract_sha256": "sha256:ede313794ed282e31acda4bfc4b0f10753b67351c31374bdc0322ad3550d60cf",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:3b9af6d970a7e98e41db67630483bc6e0300b22bdfe71ddb974bb45b2fda7cdf",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_procedure/data/direct-pg-procedure-20260813T053205.654060000Z.parquet",
+        "-from-table",
+        "pg_procedure",
+        "-table",
+        "direct-pg-procedure",
+        "-manifest",
+        "state/direct-pg-procedure/runs/20260813T053205.654060000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-procedure/runs/20260813T053205.654060000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:2c49282221b0fd78f2e4e102409ac3ec424f58f679336a33c909ce0fe76663e8",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:32:05Z",
+      "completed_at": "2026-08-13T05:32:07Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_procedure/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_procedure",
+        "-input-manifest",
+        "state/direct-pg-procedure/runs/20260813T053205.654060000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-procedure/runs/20260813T053205.654060000Z/ingest.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-procedure/runs/20260813T053205.654060000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:6cc85245d65572ee5a0225da10de59aaa09994cbef497a594182e0dce21dbd56",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:32:07Z",
+      "completed_at": "2026-08-13T05:32:09Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:32:05.65406Z",
+  "completed_at": "2026-08-13T05:32:09Z",
+  "self_sha256": "sha256:448192b24d2e8e34e741f5b46a3742428f774e47f273265412a99222ea5ce3b0"
+}

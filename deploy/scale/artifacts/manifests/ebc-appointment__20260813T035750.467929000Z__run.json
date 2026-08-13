@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-a0d116fa9c4808cafcdc86c7",
+  "openlineage_run_id": "86b1d0f3-8e15-42b5-ba2a-c92e3e217ae0",
+  "contract": "ebc-appointment",
+  "contract_sha256": "sha256:b61efbd050ecc2a8ff3a9ea6a40b8c9b1b0cf6ea90f8b161352a14e3d9ff54ae",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:192cba92ef25ebff2b33ad49f860bb0c8dbb2575d6ea803cfda220f7e1646f5b",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_appointment.dat",
+        "-out",
+        "state/ebc-appointment/runs/20260813T035750.467929000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_appointment.cpy",
+        "-table",
+        "ebc-appointment",
+        "-manifest",
+        "state/ebc-appointment/runs/20260813T035750.467929000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/ebc-appointment/runs/20260813T035750.467929000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:7bf256a609539e14510d2770e8d7afc2e194b1858db9d4845166ada9bf9206c3",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:57:50Z",
+      "completed_at": "2026-08-13T03:57:51Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "appointment_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.ebc_appointment",
+        "-input-manifest",
+        "state/ebc-appointment/runs/20260813T035750.467929000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/ebc-appointment/runs/20260813T035750.467929000Z/ingest.manifest.json",
+        "-classification",
+        "provider_npi=pii:fpe",
+        "-contract-name",
+        "ebc-appointment"
+      ],
+      "manifest_path": "state/ebc-appointment/runs/20260813T035750.467929000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:8f9880fb7620e75f84c05366432c3e75cef0a48e6c7f58b5715968029b0d5880",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:57:51Z",
+      "completed_at": "2026-08-13T03:57:58Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T03:57:50.467929Z",
+  "completed_at": "2026-08-13T03:57:58Z",
+  "self_sha256": "sha256:6a9c57158dc06692e800fee12b723ee1159bc99ad6632eedad3b02fdcbb1250d"
+}

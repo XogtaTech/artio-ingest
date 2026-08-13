@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-myq-lab-order",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_lab_order"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_myq_lab_order/data/direct-myq-lab-order-20260813T055146.810026000Z.parquet",
+    "bytes": 71266,
+    "sha256": "sha256:86a9f1feabc4ad22c18ed430943185326f3f9e4da758625ee05e0336ed3c033f",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_order_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "ordering_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "loinc_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "ordered_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "priority",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a3760513610e1fefd76c9251b3249c63e1eb5449baee8bc3cc21a65c8112a823"
+  },
+  "started_at": "2026-08-13T05:51:47Z",
+  "completed_at": "2026-08-13T05:51:48Z",
+  "chain": {
+    "self_sha256": "sha256:bb46c4ed209c34c8184b0a412246769764ec22122a3179ee9b5350b9bb3857bb"
+  }
+}

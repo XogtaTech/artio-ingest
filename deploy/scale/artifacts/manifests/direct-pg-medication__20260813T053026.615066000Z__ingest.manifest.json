@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_medication",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:f29bcf1462583ad8b6a186f5ce14fab264457d3028db6dd87077eb6ab40c3c18",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_medication/data/direct-pg-medication-20260813T053026.615066000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:30:29Z",
+  "completed_at": "2026-08-13T05:30:31Z",
+  "self_sha256": "sha256:99560271a88a90f08461b33a5a1f3ea522b90f06f8c89acf40c420a459ea2695"
+}

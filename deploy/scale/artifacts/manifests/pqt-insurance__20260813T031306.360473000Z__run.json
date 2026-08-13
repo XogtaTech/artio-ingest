@@ -1,0 +1,45 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-3f804eb559cd5195571d00b3",
+  "openlineage_run_id": "bb386e5a-c49f-485d-8eb0-fb2b5f52c276",
+  "contract": "pqt-insurance",
+  "contract_sha256": "sha256:739116f02cb2619c0afbf58f01ca09abe176a11d1b5c93a9f3b748a18125f890",
+  "flow": "ingest-only",
+  "contract_fingerprint": "sha256:500e643e873c8beb4fc16ae0a5bf275647e9f199a8c2767e9b0f314deed0659c",
+  "steps": [
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "insurance_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.pqt_insurance",
+        "-input-manifest",
+        "/home/artio/.snook/scale/data/parquet/pqt_insurance.parquet.manifest.json",
+        "-ingest-manifest",
+        "state/pqt-insurance/runs/20260813T031306.360473000Z/ingest.manifest.json",
+        "-classification",
+        "payer_name=pii:fpe,policy_number=pii:fpe",
+        "-contract-name",
+        "pqt-insurance"
+      ],
+      "manifest_path": "state/pqt-insurance/runs/20260813T031306.360473000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:1cf984c6bdbabece14a9be4223b5ea8d3895e15a4b07a38894789b0513a390e3",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:13:06Z",
+      "completed_at": "2026-08-13T03:13:12Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T03:13:06.360473Z",
+  "completed_at": "2026-08-13T03:13:12Z",
+  "self_sha256": "sha256:251c9764351df316884ba5d9173c9b26c24671414b27e4397f3b61d14cbc7684"
+}

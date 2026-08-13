@@ -1,0 +1,73 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mdb-claim",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_claim"
+  },
+  "output": {
+    "path": "state/mdb-claim/runs/20260813T051643.492658000Z/extract.parquet",
+    "bytes": 82707,
+    "sha256": "sha256:29c35bd0b5bf6255328b245f5c4b2199921329378d6dc7e27efc3f3b690e2a1c",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "claim_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "claim_amount",
+        "type": "decimal(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "diagnosis_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "service_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "status",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "card_number",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "claim_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:f8e82d5de872602f71b19ba33030eaa8177cee6d60dbf5646d77ed71aec50a91"
+  },
+  "started_at": "2026-08-13T05:16:44Z",
+  "completed_at": "2026-08-13T05:16:44Z",
+  "chain": {
+    "self_sha256": "sha256:b777b6fe3b78d2ffd16309d986864f634b9b0c4473f1c6b4db07a5fbccb8a9bb"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_diagnosis",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:c4b587b84bf0ce7d556b03b4d8d00a6599cfc2b6ad14f9e464cac4d81425365b",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_diagnosis/data/direct-myq-diagnosis-20260813T055248.717178000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:48Z",
+  "completed_at": "2026-08-13T05:52:48Z",
+  "self_sha256": "sha256:c394dca42259ce8b971a0e66f2eff73ab636d9a31a902a8d6380f5191483c949"
+}

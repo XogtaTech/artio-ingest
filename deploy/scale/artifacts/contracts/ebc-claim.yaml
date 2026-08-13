@@ -1,0 +1,89 @@
+contract: 1
+name: ebc-claim
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/ebcdic/ebc_claim.cpy
+  data: /home/artio/.snook/scale/data/ebcdic/ebc_claim.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: claim_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: patient_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: provider_npi
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: claim_amount
+    type: display:cat1:d12.s2
+    nullable: false
+    physical_type: decimal(12, 2)
+    iceberg_type: decimal(12,2)
+  - name: diagnosis_cd
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: service_dt
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: status
+    type: display:cat0:x1
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: card_number
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: claim_ts
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.ebc_claim
+  load:
+    mode: upsert
+    keys:
+    - claim_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: card_number
+    class: pci
+    mode: vault-token
+    classified_by: both
+  - name: provider_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

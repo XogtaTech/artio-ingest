@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-medication",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_medication"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_medication/data/direct-pg-medication-20260813T053026.615066000Z.parquet",
+    "bytes": 82259,
+    "sha256": "sha256:0b3fe781a3876fb88f40187a22fe1e14ba589315f2000d9e6d867c214ca92c6a",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "medication_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "rxnorm_cd",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "drug_name",
+        "type": "varchar(50)",
+        "nullable": true
+      },
+      {
+        "name": "form",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "strength",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:8827a8356e9823ffd1e134b6bbf3bc30d9d09b556d48bc0ad8e4bcb604bb6603"
+  },
+  "started_at": "2026-08-13T05:30:27Z",
+  "completed_at": "2026-08-13T05:30:27Z",
+  "chain": {
+    "self_sha256": "sha256:aa339d7a54ec7a19aaab5652058719ababd28ebedd10a31b56ea4aa86c6bbaa0"
+  }
+}

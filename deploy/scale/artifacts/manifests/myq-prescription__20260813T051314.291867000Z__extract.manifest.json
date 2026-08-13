@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "myq-prescription",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_prescription"
+  },
+  "output": {
+    "path": "state/myq-prescription/runs/20260813T051314.291867000Z/extract.parquet",
+    "bytes": 89319,
+    "sha256": "sha256:a8d07fc4a574c0d549dc33dc70fed7b79f79bd9187a546a103d14ffeed5a20ac",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "prescription_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "medication_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "prescriber_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "written_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "sig",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "refills",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:85ed95c457c6643221db1beef980ac5116f799be78a7a8ad173928537f2c10e9"
+  },
+  "started_at": "2026-08-13T05:13:15Z",
+  "completed_at": "2026-08-13T05:13:15Z",
+  "chain": {
+    "self_sha256": "sha256:459f9af940dbac6bd37dc181712f91b0ceded450cba0095cede61bea3f80164c"
+  }
+}

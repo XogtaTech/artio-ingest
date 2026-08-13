@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_referral",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:560326b8e9072342048cf6d912eba36e44b8ca96a7f34fcbb475ff53c150f655",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_referral/data/direct-myq-referral-20260813T055251.363459000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:51Z",
+  "completed_at": "2026-08-13T05:52:51Z",
+  "self_sha256": "sha256:3e47c3aa521cc84fc95ab5e5b61879fe6e7e0910f0391daf50f9a610520559ba"
+}

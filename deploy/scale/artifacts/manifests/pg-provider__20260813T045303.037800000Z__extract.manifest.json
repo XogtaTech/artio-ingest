@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "pg-provider",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_provider"
+  },
+  "output": {
+    "path": "state/pg-provider/runs/20260813T045303.037800000Z/extract.parquet",
+    "bytes": 76417,
+    "sha256": "sha256:6eb8f96e28f17d067a989311f3edac9eb9da2a11f927a47c4e670a505cf8b261",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "provider_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "full_name",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "specialty",
+        "type": "varchar(30)",
+        "nullable": true
+      },
+      {
+        "name": "clinic_code",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:4dd3d54c0325c574d7f1a1327271a549f41babf882688007ad6ca2f617edc683"
+  },
+  "started_at": "2026-08-13T04:53:04Z",
+  "completed_at": "2026-08-13T04:53:05Z",
+  "chain": {
+    "self_sha256": "sha256:a7f55a591f462c1036383e3378f0730cd8cd4e352505857f803cf457c95e5f85"
+  }
+}

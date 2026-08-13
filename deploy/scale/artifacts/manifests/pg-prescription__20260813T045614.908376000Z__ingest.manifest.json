@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.pg_prescription",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:6ef78d4fe79223f0fbbc9f68d44c3f76b67d06751e4ad924777dfd8e3a6d2a3e",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/pg_prescription/data/snook-load-in-bbab8f765bc48e82b3f5b0ca.parquet"
+  ],
+  "started_at": "2026-08-13T04:56:21Z",
+  "completed_at": "2026-08-13T04:56:26Z",
+  "self_sha256": "sha256:d3b8337e7807850f698649b5319ef989541c9af98cce0b8c578ce295d67a88fa"
+}

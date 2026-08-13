@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mdb-immunization",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_immunization"
+  },
+  "output": {
+    "path": "state/mdb-immunization/runs/20260813T051811.045295000Z/extract.parquet",
+    "bytes": 52448,
+    "sha256": "sha256:e097facf16584e003250da5ee28f383d01bd7fb891d9fb53bfd5b038de867d82",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "immunization_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "cvx_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "administered_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "lot_number",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "site",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:9e5e45b0710f627aea1714cb2fa3e1cd57fb5898a41b9338bd7834d478a67b30"
+  },
+  "started_at": "2026-08-13T05:18:11Z",
+  "completed_at": "2026-08-13T05:18:11Z",
+  "chain": {
+    "self_sha256": "sha256:903a6dab7d4adae6933bbf82608cc7da5c4490d365591abac96151bd3f80167d"
+  }
+}

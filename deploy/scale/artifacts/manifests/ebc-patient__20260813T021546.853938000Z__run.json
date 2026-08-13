@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-668c188c6f994c7297a42710",
+  "openlineage_run_id": "d0510b86-f3ca-4efa-8d8a-b36824d5269d",
+  "contract": "ebc-patient",
+  "contract_sha256": "sha256:7cc2cb2c622c5e2d02f80dde92c19727993b1f2d6998a5ef9ce516312ca2299e",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:84dd487269a1f6e6881ba792c8a2b854d727d90ba7c9afe15e4ef8654f85bc68",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "unload",
+        "-data",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_patient.dat",
+        "-out",
+        "state/ebc-patient/runs/20260813T021546.853938000Z/extract.parquet",
+        "-code-page",
+        "cp037",
+        "-copybook",
+        "/home/artio/.snook/scale/data/ebcdic/ebc_patient.cpy",
+        "-table",
+        "ebc-patient",
+        "-manifest",
+        "state/ebc-patient/runs/20260813T021546.853938000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/ebc-patient/runs/20260813T021546.853938000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:d9314c6a1c505feec76c599ef6a39ecc62983a54e6c88d761dacd20a6fb3fb92",
+      "exit_code": 0,
+      "started_at": "2026-08-13T02:15:46Z",
+      "completed_at": "2026-08-13T02:15:47Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "patient_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.ebc_patient",
+        "-input-manifest",
+        "state/ebc-patient/runs/20260813T021546.853938000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/ebc-patient/runs/20260813T021546.853938000Z/ingest.manifest.json",
+        "-classification",
+        "email=pii:fpe,last_name=pii:none,phone=pii:fpe,ssn=pii:fpe",
+        "-contract-name",
+        "ebc-patient"
+      ],
+      "manifest_path": "state/ebc-patient/runs/20260813T021546.853938000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:04de6ea2f61c7323b56a022b0fcf9a08637ee810951233e7ebb6c3d3dd6c9c81",
+      "exit_code": 0,
+      "started_at": "2026-08-13T02:15:47Z",
+      "completed_at": "2026-08-13T02:15:50Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T02:15:46.853938Z",
+  "completed_at": "2026-08-13T02:15:50Z",
+  "self_sha256": "sha256:dcad5b02ab83ceeb3e878bdea19f5da38be6c20baf4e53105b1f884e0186d793"
+}

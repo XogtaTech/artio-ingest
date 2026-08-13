@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_note",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:6fe6489d2517ed830b794f19aad75fed5cd3a39b1404e2a6b3720ec9ea33b3ed",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_note/data/direct-myq-note-20260813T055250.740414000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:50Z",
+  "completed_at": "2026-08-13T05:52:50Z",
+  "self_sha256": "sha256:c253d83f3c88fa40d3f8992098589f7bea9ea89294443af5e80e3e205b4d2780"
+}

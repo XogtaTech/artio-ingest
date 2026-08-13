@@ -1,0 +1,14 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-2250eef58d5df67de3566b3e",
+  "openlineage_run_id": "e1457bc7-ab64-4ec2-bf0f-9cbcfe26cfb9",
+  "contract": "jsl-patient",
+  "contract_sha256": "sha256:31dd024991bb307bde81a839b043f9b3271c6868bc2aef6b2ac85c3d778ad254",
+  "flow": "ingest-only",
+  "contract_fingerprint": "sha256:2adb1dab5018a77aaa87a9b28c31078e642e50a7f15aa76f1955b63e966d2811",
+  "steps": null,
+  "outcome": "failed",
+  "started_at": "2026-08-13T02:11:08.055688Z",
+  "completed_at": "2026-08-13T02:11:08Z",
+  "self_sha256": "sha256:03043033c8b98f029621f274e89b46e9cfb2f6ab2bc02cb58aa32db9431a3db3"
+}

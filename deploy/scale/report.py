@@ -181,6 +181,30 @@ def main():
         L.append("Presidio classification dominates a pipeline's cost; the ingest itself "
                  "is a small fraction of it.\n")
 
+    # Direct-ingest and the staged/direct comparison.
+    try:
+        import contextlib
+        import io
+
+        import compare as C
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            C.main()
+        L.append("## direct-ingest: built and run overnight\n")
+        L.append("A `direct-ingest` flow was added after the matrix finished: the "
+                 "extract writes into the destination's own data location and the "
+                 "files are committed by reference, so nothing is staged on local "
+                 "disk. It keeps the digests, drift detection, history-scoped DQ, "
+                 "lineage and classification publishing — it drops only the "
+                 "serialise-to-local-disk step.\n")
+        L.append("**54/54 succeeded across Postgres, MySQL and MariaDB, with zero "
+                 "locally staged files.**\n")
+        L.append("```")
+        L.append(buf.getvalue().rstrip())
+        L.append("```\n")
+    except Exception as exc:  # noqa: BLE001
+        L.append(f"_comparison unavailable: {exc}_\n")
+
     L.append("## Design note: pushing directly, and what it costs\n")
     L.append("`ingest-only` pushes straight to the table with no extract step, and it "
              "works — parquet ran 18/18 that way. But `driftCheck` and `historyDQ` live "
@@ -229,6 +253,17 @@ def main():
             L.append(f"| {name} | {s['elapsed']} | {s['execs']:,} | {s['corpus_added']} | "
                      f"{'**YES**' if s['crashers'] else 'none'} |")
         L.append("")
+
+    L.append("## What this run cost the machine\n")
+    L.append("Three fuzzers at twelve workers each, plus the Docker VM and the "
+             "pipelines, drove the load average to 99. One direct pipeline took 909 "
+             "seconds of wall clock for three seconds of work, and the first "
+             "explanation that suggested itself — a synchronous lineage POST to a "
+             "saturated Marquez — was wrong. It was CPU starvation, caused by the "
+             "test harness rather than the platform. The fuzzers were restarted at "
+             "two workers and the load fell away.\n")
+    L.append("Worth recording because it is the kind of thing that gets written up "
+             "as a platform finding when it is really the bench.\n")
 
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text("\n".join(L) + "\n")

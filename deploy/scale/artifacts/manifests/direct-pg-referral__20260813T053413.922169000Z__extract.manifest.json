@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-referral",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_referral"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_referral/data/direct-pg-referral-20260813T053413.922169000Z.parquet",
+    "bytes": 83155,
+    "sha256": "sha256:545eadd4c81baff6541d06dde4237af9bd0914928d981030d400e14968f720db",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "referral_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "from_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "to_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "referred_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:163ea248e289a9bb3447ddc86822abfc10d142f82197cc07142a0a61799f1d53"
+  },
+  "started_at": "2026-08-13T05:34:15Z",
+  "completed_at": "2026-08-13T05:34:15Z",
+  "chain": {
+    "self_sha256": "sha256:4ec86efd4a305a450071c73fa32e6f2b8d27e51d87456e8ec75e32c366bdf8a4"
+  }
+}

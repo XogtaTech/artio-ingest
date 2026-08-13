@@ -1,0 +1,85 @@
+contract: 1
+name: jsl-patient
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/jsonl/jsl_patient.jsonl
+schema:
+  fields:
+  - name: patient_id
+    type: string
+    nullable: true
+  - name: member_id
+    type: string
+    nullable: true
+  - name: first_name
+    type: string
+    nullable: true
+  - name: last_name
+    type: string
+    nullable: true
+  - name: dob
+    type: string
+    nullable: true
+  - name: gender
+    type: string
+    nullable: true
+  - name: ssn
+    type: string
+    nullable: true
+  - name: email
+    type: string
+    nullable: true
+  - name: phone
+    type: string
+    nullable: true
+  - name: plan_code
+    type: string
+    nullable: true
+  - name: updated_ts
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.jsl_patient
+  load:
+    mode: upsert
+    keys:
+    - patient_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: last_name
+    class: pii
+    mode: none
+    classified_by: values
+  - name: ssn
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: email
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: phone
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

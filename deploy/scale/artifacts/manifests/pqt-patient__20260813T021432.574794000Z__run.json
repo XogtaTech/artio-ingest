@@ -1,0 +1,45 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-a4609832f612113169522b18",
+  "openlineage_run_id": "f635bf38-960d-4421-84a2-71025ff3801e",
+  "contract": "pqt-patient",
+  "contract_sha256": "sha256:6a88f7ab67f1923847af30def22d29a7cf865ca7d487d5d56ee78878475ba0e9",
+  "flow": "ingest-only",
+  "contract_fingerprint": "sha256:2adb1dab5018a77aaa87a9b28c31078e642e50a7f15aa76f1955b63e966d2811",
+  "steps": [
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "patient_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.pqt_patient",
+        "-input-manifest",
+        "/home/artio/.snook/scale/data/parquet/pqt_patient.parquet.manifest.json",
+        "-ingest-manifest",
+        "state/pqt-patient/runs/20260813T021432.574794000Z/ingest.manifest.json",
+        "-classification",
+        "email=pii:fpe,last_name=pii:none,phone=pii:fpe,ssn=pii:fpe",
+        "-contract-name",
+        "pqt-patient"
+      ],
+      "manifest_path": "state/pqt-patient/runs/20260813T021432.574794000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:5c5adadabc97bef3f38c72457990b45d68a2c60f76b2ef35079ea519ca47b877",
+      "exit_code": 0,
+      "started_at": "2026-08-13T02:14:32Z",
+      "completed_at": "2026-08-13T02:14:37Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T02:14:32.574794Z",
+  "completed_at": "2026-08-13T02:14:37Z",
+  "self_sha256": "sha256:85007126a5d48538170dac80f4aa99d748bc6bc6ad3a1975e66b96ceb664f018"
+}

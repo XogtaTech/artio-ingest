@@ -1,0 +1,62 @@
+contract: 1
+name: avr-prescription
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_prescription.avro
+schema:
+  fields:
+  - name: prescription_id
+    type: string
+    nullable: false
+  - name: patient_id
+    type: string
+    nullable: false
+  - name: medication_id
+    type: string
+    nullable: false
+  - name: prescriber_npi
+    type: string
+    nullable: false
+  - name: written_dt
+    type: string
+    nullable: false
+  - name: sig
+    type: string
+    nullable: false
+  - name: refills
+    type: string
+    nullable: false
+  - name: updated_ts
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_prescription
+  load:
+    mode: upsert
+    keys:
+    - prescription_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: prescriber_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

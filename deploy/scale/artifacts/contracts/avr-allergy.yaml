@@ -1,0 +1,45 @@
+contract: 1
+name: avr-allergy
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/avro/avr_allergy.avro
+schema:
+  fields:
+  - name: allergy_id
+    type: string
+    nullable: false
+  - name: patient_id
+    type: string
+    nullable: false
+  - name: substance
+    type: string
+    nullable: false
+  - name: reaction
+    type: string
+    nullable: false
+  - name: severity
+    type: string
+    nullable: false
+  - name: noted_dt
+    type: string
+    nullable: false
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.avr_allergy
+  load:
+    mode: upsert
+    keys:
+    - allergy_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

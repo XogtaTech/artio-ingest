@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-40b0a8c8e942ce03a989f706",
+  "openlineage_run_id": "7af328d0-3e7c-4724-8891-535d7f8e1853",
+  "contract": "direct-myq-claim",
+  "contract_sha256": "sha256:27728e14e7b4b5ff839b8006b862c767bebdf343ebccb7aa6429cb2f70874361",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:f8e82d5de872602f71b19ba33030eaa8177cee6d60dbf5646d77ed71aec50a91",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_myq_claim/data/direct-myq-claim-20260813T054957.267359000Z.parquet",
+        "-from-table",
+        "myq_claim",
+        "-table",
+        "direct-myq-claim",
+        "-manifest",
+        "state/direct-myq-claim/runs/20260813T054957.267359000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-claim/runs/20260813T054957.267359000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:b3587de54f4ea60f629ccba1edbeb0bcc7c66d340e4d95c9c9a260b6a5efcd77",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:49:57Z",
+      "completed_at": "2026-08-13T05:50:00Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_myq_claim/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_myq_claim",
+        "-input-manifest",
+        "state/direct-myq-claim/runs/20260813T054957.267359000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-myq-claim/runs/20260813T054957.267359000Z/ingest.manifest.json",
+        "-classification",
+        "card_number=pci:vault-token,provider_npi=pii:fpe",
+        "-contract-name",
+        "direct-myq-claim"
+      ],
+      "manifest_path": "state/direct-myq-claim/runs/20260813T054957.267359000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:347b89dd2631980320d2d98b8700ad6f5ecf7fb5c86008d9d653c7463b09f6ef",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:50:00Z",
+      "completed_at": "2026-08-13T05:50:06Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:49:57.267359Z",
+  "completed_at": "2026-08-13T05:50:06Z",
+  "self_sha256": "sha256:bc43745ed508f25ba6c3248c7a69bdb1f3173d59f524d9878c52063999dfdfeb"
+}

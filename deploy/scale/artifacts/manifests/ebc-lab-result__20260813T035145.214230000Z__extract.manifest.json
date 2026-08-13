@@ -1,0 +1,78 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-lab-result",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_lab_result.cpy",
+    "loadcard_sha256": "sha256:ff99e39b27148d308a77124594e69f7a4dfe155ad1a56428117c3bcc639521fb",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_lab_result.dat",
+    "data_sha256": "sha256:4a57ff04d89ad82581dd3b8ad13a7e1a706bf34349de96165c402b89a28033a6"
+  },
+  "output": {
+    "path": "state/ebc-lab-result/runs/20260813T035145.214230000Z/extract.parquet",
+    "bytes": 65469,
+    "sha256": "sha256:5d866818ade39d2b106586bcd638fde148142f7f34c6a98a7b266c05385385b0",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_result_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "lab_order_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "loinc_cd",
+        "type": "display:cat0:x12",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "value_num",
+        "type": "display:cat1:d10.s3",
+        "nullable": false,
+        "physical_type": "decimal(10, 3)",
+        "iceberg_type": "decimal(10,3)"
+      },
+      {
+        "name": "units",
+        "type": "display:cat0:x15",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "abnormal_flag",
+        "type": "display:cat0:x2",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "resulted_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:7925198f5aa777e682db42e20f4f33a32f2cbff1236b05c704c7fbdbf928ea57"
+  },
+  "started_at": "2026-08-13T03:51:45Z",
+  "completed_at": "2026-08-13T03:51:46Z",
+  "chain": {
+    "self_sha256": "sha256:8d7a97944660753c96981ad44ea04aff9c8a8803396449595a1c52e8cb23a7db"
+  }
+}

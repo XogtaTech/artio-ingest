@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "myq-vitals",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_vitals"
+  },
+  "output": {
+    "path": "state/myq-vitals/runs/20260813T051526.819523000Z/extract.parquet",
+    "bytes": 78065,
+    "sha256": "sha256:14f8e26b97a9495b7a0804d5909b4f564bd9a553640586f6239af72882da0148",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "vitals_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "height_cm",
+        "type": "decimal(6,2)",
+        "nullable": true
+      },
+      {
+        "name": "weight_kg",
+        "type": "decimal(6,2)",
+        "nullable": true
+      },
+      {
+        "name": "systolic",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "diastolic",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "recorded_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:2262ed9da34771191d48ca6097ad4c4efe0a9002a51ef54d5780bd385cd9f00f"
+  },
+  "started_at": "2026-08-13T05:15:27Z",
+  "completed_at": "2026-08-13T05:15:27Z",
+  "chain": {
+    "self_sha256": "sha256:7ac22d99f2e3e0fe9161d9245b531ae0b3f8d8b31019aebd4cf65e0d474318ca"
+  }
+}

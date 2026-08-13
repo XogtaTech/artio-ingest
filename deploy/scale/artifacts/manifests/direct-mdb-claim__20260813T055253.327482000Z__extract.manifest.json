@@ -1,0 +1,73 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-mdb-claim",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_claim"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_mdb_claim/data/direct-mdb-claim-20260813T055253.327482000Z.parquet",
+    "bytes": 82707,
+    "sha256": "sha256:29c35bd0b5bf6255328b245f5c4b2199921329378d6dc7e27efc3f3b690e2a1c",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "claim_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "claim_amount",
+        "type": "decimal(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "diagnosis_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "service_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "status",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "card_number",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "claim_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:f8e82d5de872602f71b19ba33030eaa8177cee6d60dbf5646d77ed71aec50a91"
+  },
+  "started_at": "2026-08-13T05:52:53Z",
+  "completed_at": "2026-08-13T05:52:53Z",
+  "chain": {
+    "self_sha256": "sha256:5279587afc90ea1b4c68ec11298b3033a72155f937440d9440001d169f371393"
+  }
+}

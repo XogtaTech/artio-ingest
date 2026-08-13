@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mdb-diagnosis",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_diagnosis"
+  },
+  "output": {
+    "path": "state/mdb-diagnosis/runs/20260813T051822.200304000Z/extract.parquet",
+    "bytes": 55674,
+    "sha256": "sha256:999654d91ddb9a63db04b4bff4ad4844aed759fd34ca051cd9e22a6a9febc3e5",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "diagnosis_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "icd10_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "rank_order",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a8322ae043c9d6bbb0de73ed080d7b947a195d3bb17cb63b9bcafd295a42ec45"
+  },
+  "started_at": "2026-08-13T05:18:22Z",
+  "completed_at": "2026-08-13T05:18:22Z",
+  "chain": {
+    "self_sha256": "sha256:0141cb6a33f09d670a3e01e0de38da4c24537c74b36a7e7f9c0f7491b912163f"
+  }
+}

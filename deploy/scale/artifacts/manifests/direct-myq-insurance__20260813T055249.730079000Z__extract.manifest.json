@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-myq-insurance",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_insurance"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_myq_insurance/data/direct-myq-insurance-20260813T055249.730079000Z.parquet",
+    "bytes": 75173,
+    "sha256": "sha256:3cb53f31a05e192fd01e0965a2bdf56dd231b987f4ede8c868b0331ee0962c3f",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "insurance_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "payer_name",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "policy_number",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "group_number",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "effective_dt",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:8f9b50f1e409e5b64b83d063db7f7f57120da637a67462cdd73ddd26453d7d3f"
+  },
+  "started_at": "2026-08-13T05:52:49Z",
+  "completed_at": "2026-08-13T05:52:49Z",
+  "chain": {
+    "self_sha256": "sha256:4e94ce552e85507e2c753e5212fde77fe7770897996b54b38d8103f5a7f3d368"
+  }
+}

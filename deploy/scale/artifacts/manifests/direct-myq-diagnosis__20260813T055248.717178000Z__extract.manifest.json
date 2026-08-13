@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-myq-diagnosis",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_diagnosis"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_myq_diagnosis/data/direct-myq-diagnosis-20260813T055248.717178000Z.parquet",
+    "bytes": 55674,
+    "sha256": "sha256:999654d91ddb9a63db04b4bff4ad4844aed759fd34ca051cd9e22a6a9febc3e5",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "diagnosis_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "icd10_cd",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "rank_order",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a8322ae043c9d6bbb0de73ed080d7b947a195d3bb17cb63b9bcafd295a42ec45"
+  },
+  "started_at": "2026-08-13T05:52:48Z",
+  "completed_at": "2026-08-13T05:52:48Z",
+  "chain": {
+    "self_sha256": "sha256:94d12609f935b4d307fc9987a1d5bb3eb85c3b57dd5b61d1f213373c5266c4af"
+  }
+}

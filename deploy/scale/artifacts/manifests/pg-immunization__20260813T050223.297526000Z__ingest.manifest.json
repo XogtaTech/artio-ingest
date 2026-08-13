@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.pg_immunization",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:b7e7a76f5515877302a34fcaf7c7d5c721928e309df5dd40699d0cbc3f25c31c",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/pg_immunization/data/snook-load-in-e309ca1a05ab4f164c0b8e72.parquet"
+  ],
+  "started_at": "2026-08-13T05:02:28Z",
+  "completed_at": "2026-08-13T05:02:31Z",
+  "self_sha256": "sha256:f41e5963dfcb9c217ed934513923d5f56cee7c1926d648c567bd1b9bedc157cc"
+}

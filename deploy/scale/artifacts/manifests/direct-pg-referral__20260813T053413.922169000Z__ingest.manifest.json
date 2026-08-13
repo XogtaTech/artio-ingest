@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_referral",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:bb454d45901c85d352651a675b9cb4a4fd29aaf781baee0eb0c4323d35efd8dc",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_referral/data/direct-pg-referral-20260813T053413.922169000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:34:16Z",
+  "completed_at": "2026-08-13T05:34:19Z",
+  "self_sha256": "sha256:223716f23eafa698d50b514f2618501d412b7e26d6d4d961df792e2873b3a6ed"
+}

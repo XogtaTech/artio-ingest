@@ -1,0 +1,37 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-ec3455da55c3c0f0da0f0840",
+  "openlineage_run_id": "cd0c425e-3a61-482f-ac1b-6f547daa25bb",
+  "contract": "slt-prescription",
+  "contract_sha256": "sha256:ce830f63aa7d245cb84c00976eb81778e3e9d2ec7d9090a17f3a474a9ad9a471",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:99146d6b111fff80413465188d0589b17b2db54e5921dda0c8e7d5402c910b69",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "sqlite",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "state/slt-prescription/runs/20260813T052045.981060000Z/extract.parquet",
+        "-from-table",
+        "slt_prescription",
+        "-table",
+        "slt-prescription",
+        "-manifest",
+        "state/slt-prescription/runs/20260813T052045.981060000Z/extract.manifest.json"
+      ],
+      "exit_code": 2,
+      "started_at": "2026-08-13T05:20:45Z",
+      "completed_at": "2026-08-13T05:20:46Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T05:20:45.98106Z",
+  "completed_at": "2026-08-13T05:20:46Z",
+  "self_sha256": "sha256:bee254adea22eaa40d97c203d202127f5a7bd9cf8148c02428dcb54eaa7f873f"
+}

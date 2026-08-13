@@ -1,0 +1,80 @@
+contract: 1
+name: ebc-prescription
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/ebcdic/ebc_prescription.cpy
+  data: /home/artio/.snook/scale/data/ebcdic/ebc_prescription.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: prescription_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: patient_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: medication_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: prescriber_npi
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: written_dt
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: sig
+    type: display:cat0:x80
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: refills
+    type: display:cat1:d3.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: updated_ts
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.ebc_prescription
+  load:
+    mode: upsert
+    keys:
+    - prescription_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: prescriber_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

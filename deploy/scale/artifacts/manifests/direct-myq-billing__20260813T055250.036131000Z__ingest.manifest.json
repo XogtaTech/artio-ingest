@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_billing",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:bb2465f67827de05bb7ff9ab6dfca43cf3062adc15a46d80ef9834c943d896da",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_billing/data/direct-myq-billing-20260813T055250.036131000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:50Z",
+  "completed_at": "2026-08-13T05:52:50Z",
+  "self_sha256": "sha256:757c2426341234320031a5bc22ed55e0ec9eb0853d6358536a854e7c0422d28a"
+}

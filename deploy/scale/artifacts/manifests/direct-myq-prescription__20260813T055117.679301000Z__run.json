@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-0f40b3ccedd6fabeaed574fd",
+  "openlineage_run_id": "e097ed35-a040-492a-b9b1-cec07b31a445",
+  "contract": "direct-myq-prescription",
+  "contract_sha256": "sha256:c8de1528c242ca8805a91e0a20447b339db45b8b5177928550f0815e552739b0",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:85ed95c457c6643221db1beef980ac5116f799be78a7a8ad173928537f2c10e9",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_myq_prescription/data/direct-myq-prescription-20260813T055117.679301000Z.parquet",
+        "-from-table",
+        "myq_prescription",
+        "-table",
+        "direct-myq-prescription",
+        "-manifest",
+        "state/direct-myq-prescription/runs/20260813T055117.679301000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-prescription/runs/20260813T055117.679301000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:86a02e0908d7285b6c2ea1fc9cbf847844b088fdfd6153c40d5b12dd019a0dcb",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:51:17Z",
+      "completed_at": "2026-08-13T05:51:19Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_myq_prescription/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_myq_prescription",
+        "-input-manifest",
+        "state/direct-myq-prescription/runs/20260813T055117.679301000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-myq-prescription/runs/20260813T055117.679301000Z/ingest.manifest.json",
+        "-classification",
+        "prescriber_npi=pii:fpe",
+        "-contract-name",
+        "direct-myq-prescription"
+      ],
+      "manifest_path": "state/direct-myq-prescription/runs/20260813T055117.679301000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:d5e06cdb18224a42fe215b9c720b76387bdeb6d57a2a61e200a5e1df5c539694",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:51:19Z",
+      "completed_at": "2026-08-13T05:51:26Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:51:17.679301Z",
+  "completed_at": "2026-08-13T05:51:26Z",
+  "self_sha256": "sha256:23a82ef4254a38a6818482355539e2cd2e45c850bfce6c54c977c449f9193c3d"
+}

@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-myq-encounter",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_encounter"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_myq_encounter/data/direct-myq-encounter-20260813T053446.211514000Z.parquet",
+    "bytes": 103837,
+    "sha256": "sha256:5354171e47f75059f12b665450e514fc8b2b4cc93593b639fdf3849be78a75e3",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "encounter_dt",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "encounter_type",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "chief_complaint",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "disposition",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:96b989b4057c1cef8c08adad41efcfaf85dbebd9be19c57456c2e0c1a5dff10a"
+  },
+  "started_at": "2026-08-13T05:34:46Z",
+  "completed_at": "2026-08-13T05:34:47Z",
+  "chain": {
+    "self_sha256": "sha256:16f0cfe25013560766d65db7f91ed28ee582f79616c39c82e6145949d9c364fc"
+  }
+}

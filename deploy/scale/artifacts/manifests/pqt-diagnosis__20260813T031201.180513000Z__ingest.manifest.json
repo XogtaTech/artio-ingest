@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.pqt_diagnosis",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:d721fa61c555af7157a91012b3fdc6a6e97f00e0129c2e025d24f59199dbd639",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/pqt_diagnosis/data/snook-load-in-f918c5d7d5034d7a9d1c8a1f.parquet"
+  ],
+  "started_at": "2026-08-13T03:12:03Z",
+  "completed_at": "2026-08-13T03:12:04Z",
+  "self_sha256": "sha256:79e10c2115daee94c379907cbf08a7bfb88c93f1111e7fddc1efefe0ef37bd37"
+}

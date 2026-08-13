@@ -1,0 +1,47 @@
+contract: 1
+name: slt-diagnosis
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_diagnosis
+schema:
+  fields:
+  - name: diagnosis_id
+    type: integer
+    nullable: true
+  - name: encounter_id
+    type: integer
+    nullable: true
+  - name: icd10_cd
+    type: text
+    nullable: true
+  - name: description
+    type: text
+    nullable: true
+  - name: rank_order
+    type: integer
+    nullable: true
+  - name: updated_ts
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_diagnosis
+  load:
+    mode: upsert
+    keys:
+    - diagnosis_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

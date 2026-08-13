@@ -1,0 +1,47 @@
+contract: 1
+name: slt-medication
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_medication
+schema:
+  fields:
+  - name: medication_id
+    type: integer
+    nullable: true
+  - name: rxnorm_cd
+    type: text
+    nullable: true
+  - name: drug_name
+    type: text
+    nullable: true
+  - name: form
+    type: text
+    nullable: true
+  - name: strength
+    type: text
+    nullable: true
+  - name: updated_ts
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_medication
+  load:
+    mode: upsert
+    keys:
+    - medication_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

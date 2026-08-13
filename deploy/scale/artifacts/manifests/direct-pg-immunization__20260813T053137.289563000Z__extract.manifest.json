@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-immunization",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_immunization"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_immunization/data/direct-pg-immunization-20260813T053137.289563000Z.parquet",
+    "bytes": 53747,
+    "sha256": "sha256:82c465b307a5d218d49a2026f9b9b6c19cf03380a6656fcd67ed94bbc9650034",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "immunization_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "cvx_cd",
+        "type": "varchar(8)",
+        "nullable": true
+      },
+      {
+        "name": "administered_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "lot_number",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "site",
+        "type": "varchar(20)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:4fac9297a89f3e7b530929f248fd04cee87cd24694117008e267e0fdde4c4c61"
+  },
+  "started_at": "2026-08-13T05:31:37Z",
+  "completed_at": "2026-08-13T05:31:38Z",
+  "chain": {
+    "self_sha256": "sha256:046bc88f63c06ece598521cd197be5fae579902e61e0065dfaabe1f98d4cf288"
+  }
+}

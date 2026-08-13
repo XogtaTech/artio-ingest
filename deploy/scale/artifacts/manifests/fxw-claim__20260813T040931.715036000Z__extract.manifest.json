@@ -1,0 +1,92 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "fxw-claim",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/fixed/fxw_claim.cpy",
+    "loadcard_sha256": "sha256:b29f3c91e4c00dd9a2edc76af1ee7eeb3ddbeb40c296eb152f1302a94fcb9562",
+    "data_path": "/home/artio/.snook/scale/data/fixed/fxw_claim.dat",
+    "data_sha256": "sha256:aaf8227f53a6b6c527a931f23a2fda86ec89500b6c9e919e2ed5807f6345a256"
+  },
+  "output": {
+    "path": "state/fxw-claim/runs/20260813T040931.715036000Z/extract.parquet",
+    "bytes": 86087,
+    "sha256": "sha256:506787169b83ed8347a8311cd3a973598b0025d06a9042b8c0abb95c81cb2293",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "claim_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "provider_npi",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "claim_amount",
+        "type": "display:cat1:d12.s2",
+        "nullable": false,
+        "physical_type": "decimal(12, 2)",
+        "iceberg_type": "decimal(12,2)"
+      },
+      {
+        "name": "diagnosis_cd",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "service_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "status",
+        "type": "display:cat0:x1",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "card_number",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "claim_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:81e54eedf669adf961fba1736076ae4523cf92f8b80bd39f82da467e6dc79282"
+  },
+  "started_at": "2026-08-13T04:09:32Z",
+  "completed_at": "2026-08-13T04:09:32Z",
+  "chain": {
+    "self_sha256": "sha256:d91a269c32d549d64af79ab69186f2ef4889699cab39dd42f5ebbf67932b38cd"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_claim",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:a5b2dda705de71d50ef8b77dbb18c4d48aab263e1088b9697d3c34160d1518d1",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_claim/data/snook-load-in-7f3cb3bea69988c79887edae.parquet"
+  ],
+  "started_at": "2026-08-13T04:09:35Z",
+  "completed_at": "2026-08-13T04:09:39Z",
+  "self_sha256": "sha256:5038617365ad169b48b144a661c69d6e5455069017c1cbe4f7a90b1d8d68679f"
+}

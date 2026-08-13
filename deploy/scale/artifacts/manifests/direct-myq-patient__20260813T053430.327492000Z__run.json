@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-6a590db3871754a83848651b",
+  "openlineage_run_id": "29c2b4f3-5b7b-48b5-a942-6f41b4b11125",
+  "contract": "direct-myq-patient",
+  "contract_sha256": "sha256:ea06a4c944d2c52d46f5e7acfc2428c6eea4cae02400aa26e6e4f91d1c5e381c",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:124a9ef030bfb770a6ce3c36c349d4c0b17a4320f45f94eb03ade3eaaca47b5b",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_myq_patient/data/direct-myq-patient-20260813T053430.327492000Z.parquet",
+        "-from-table",
+        "myq_patient",
+        "-table",
+        "direct-myq-patient",
+        "-manifest",
+        "state/direct-myq-patient/runs/20260813T053430.327492000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-patient/runs/20260813T053430.327492000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:29951c6fa68403a746a1ad100dbd6aa91957fe33240ebfca9d11a897890738bf",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:34:30Z",
+      "completed_at": "2026-08-13T05:34:31Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_myq_patient/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_myq_patient",
+        "-input-manifest",
+        "state/direct-myq-patient/runs/20260813T053430.327492000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-myq-patient/runs/20260813T053430.327492000Z/ingest.manifest.json",
+        "-classification",
+        "email=pii:fpe,last_name=pii:none,phone=pii:fpe,ssn=pii:fpe",
+        "-contract-name",
+        "direct-myq-patient"
+      ],
+      "manifest_path": "state/direct-myq-patient/runs/20260813T053430.327492000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:518416cd6127edc47866ff6463de7c6a450ee30f55ad1fdb4778b2ab65d773d0",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:34:31Z",
+      "completed_at": "2026-08-13T05:34:34Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:34:30.327492Z",
+  "completed_at": "2026-08-13T05:34:34Z",
+  "self_sha256": "sha256:d922c9dd38dcb80d9421f711c79f621d3068baf518726c83628b06125a7692f1"
+}

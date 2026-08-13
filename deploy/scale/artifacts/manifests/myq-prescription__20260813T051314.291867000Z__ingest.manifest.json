@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.myq_prescription",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:b1a22ed8685fe6b52a5acda737c57fed42355cb7ac4c0488ae36be4c74304712",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/myq_prescription/data/snook-load-in-ada54ef711e392e615633e8d.parquet"
+  ],
+  "started_at": "2026-08-13T05:13:17Z",
+  "completed_at": "2026-08-13T05:13:19Z",
+  "self_sha256": "sha256:eb0c531dd793211878c905ab2c0c1f5fcb831ab68d04473de617b1bdb617d4cd"
+}

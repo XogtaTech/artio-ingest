@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-mdb-appointment",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_appointment"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_mdb_appointment/data/direct-mdb-appointment-20260813T055301.242907000Z.parquet",
+    "bytes": 85294,
+    "sha256": "sha256:0e96ba6dbd44122dafff0d1b3d20358275cc97f24d5cd75cb3cc33e77822e1bd",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "appointment_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "scheduled_ts",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "status",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a33f84b444f06e539e698e61dea12396c5e518904570acc88538794b0f2e5bb4"
+  },
+  "started_at": "2026-08-13T05:53:01Z",
+  "completed_at": "2026-08-13T05:53:01Z",
+  "chain": {
+    "self_sha256": "sha256:cbe4ae3f97d4fe977eb95abf59db96e0162b581327708862874609ce38100784"
+  }
+}

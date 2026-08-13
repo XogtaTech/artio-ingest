@@ -1,0 +1,71 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-referral",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_referral.cpy",
+    "loadcard_sha256": "sha256:c9a1ac8b4af050f0fd01244709ab27b66c2eb09399bbc639bfb7fbf91364ae5d",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_referral.dat",
+    "data_sha256": "sha256:0b7c364643be2630595844e6d7ecabf90e269227c45a0eac56c39929dc55bf66"
+  },
+  "output": {
+    "path": "state/ebc-referral/runs/20260813T040422.768292000Z/extract.parquet",
+    "bytes": 81703,
+    "sha256": "sha256:c02e4f234fbc1fbcb0475106801901873a3d762d6c481e0a0b130f2bda9c4414",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "referral_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "from_npi",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "to_npi",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "reason",
+        "type": "display:cat0:x60",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "referred_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:21add92b806b9a654cd5f368f52b42ac4eb86e3dd4ede013349ad0c7084f1dfb"
+  },
+  "started_at": "2026-08-13T04:04:23Z",
+  "completed_at": "2026-08-13T04:04:23Z",
+  "chain": {
+    "self_sha256": "sha256:745a8facf88ef987c753ff843dbca15f1b641b3fed0bd48f73aafea2cfd78bd6"
+  }
+}

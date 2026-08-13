@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_mdb_billing",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:d74cfb35b0888a79cd687320e0595133a2d91c20f72749233d00f2949ee41361",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_mdb_billing/data/direct-mdb-billing-20260813T055302.710692000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:53:02Z",
+  "completed_at": "2026-08-13T05:53:02Z",
+  "self_sha256": "sha256:881bca1058c6bd6ad5413f231d82eba0578368ae68ddd2b6a614480263b3db93"
+}

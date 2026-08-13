@@ -1,0 +1,78 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-vitals",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_vitals.cpy",
+    "loadcard_sha256": "sha256:d5802a96f3b596e6c11fe802318d09587417862cec7e6970768b873e368e76c8",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_vitals.dat",
+    "data_sha256": "sha256:6102b7ad36e2ee97fcdd4972746ef532c54141101bcad17953172d9dd7e56aca"
+  },
+  "output": {
+    "path": "state/ebc-vitals/runs/20260813T040153.781949000Z/extract.parquet",
+    "bytes": 63654,
+    "sha256": "sha256:175b3c52a6a355eb1dbfa522e714e64781b7f4cfb0ce6330b2a9a6e7b6b7b0e6",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "vitals_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "encounter_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "height_cm",
+        "type": "display:cat1:d6.s2",
+        "nullable": false,
+        "physical_type": "decimal(6, 2)",
+        "iceberg_type": "decimal(6,2)"
+      },
+      {
+        "name": "weight_kg",
+        "type": "display:cat1:d6.s2",
+        "nullable": false,
+        "physical_type": "decimal(6, 2)",
+        "iceberg_type": "decimal(6,2)"
+      },
+      {
+        "name": "systolic",
+        "type": "display:cat1:d3.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "diastolic",
+        "type": "display:cat1:d3.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "recorded_ts",
+        "type": "display:cat0:x19",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:87d911a24e052c6552bf18521473dcde3af4428a8ea920a55637c4a5b96892ab"
+  },
+  "started_at": "2026-08-13T04:01:54Z",
+  "completed_at": "2026-08-13T04:01:54Z",
+  "chain": {
+    "self_sha256": "sha256:1f2323c29bd41d86637a4c04e11deeace5a6052d41e6cab9666705fcd0831fc8"
+  }
+}

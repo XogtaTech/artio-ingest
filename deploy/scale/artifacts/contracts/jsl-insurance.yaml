@@ -1,0 +1,61 @@
+contract: 1
+name: jsl-insurance
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/jsonl/jsl_insurance.jsonl
+schema:
+  fields:
+  - name: insurance_id
+    type: string
+    nullable: true
+  - name: patient_id
+    type: string
+    nullable: true
+  - name: payer_name
+    type: string
+    nullable: true
+  - name: policy_number
+    type: string
+    nullable: true
+  - name: group_number
+    type: string
+    nullable: true
+  - name: effective_dt
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.jsl_insurance
+  load:
+    mode: upsert
+    keys:
+    - insurance_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: payer_name
+    class: pii
+    mode: fpe
+    classified_by: names
+    tweak_scope: column
+  - name: policy_number
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

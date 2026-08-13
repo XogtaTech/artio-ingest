@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_allergy",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:cabd7e2db83eec45f04681e1e5b639c0c4172aeb0f38976c33349927fe6f1ce3",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_allergy/data/direct-myq-allergy-20260813T055247.627823000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:47Z",
+  "completed_at": "2026-08-13T05:52:47Z",
+  "self_sha256": "sha256:1776edebd1c1871e7069cb2c5d63cc32aecf79b0b7176932ce12a90950204e23"
+}

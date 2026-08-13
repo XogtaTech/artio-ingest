@@ -1,0 +1,59 @@
+contract: 1
+name: ebc-immunization
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/ebcdic/ebc_immunization.cpy
+  data: /home/artio/.snook/scale/data/ebcdic/ebc_immunization.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: immunization_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: patient_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: cvx_cd
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: administered_dt
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: lot_number
+    type: display:cat0:x20
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: site
+    type: display:cat0:x20
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.ebc_immunization
+  load:
+    mode: upsert
+    keys:
+    - immunization_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

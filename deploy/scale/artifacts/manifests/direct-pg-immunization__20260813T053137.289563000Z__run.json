@@ -1,0 +1,65 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-11f64a61d34a802f713419c1",
+  "openlineage_run_id": "896e8700-81ab-4220-9c08-22bcfe5d7435",
+  "contract": "direct-pg-immunization",
+  "contract_sha256": "sha256:c862bb7e341db466cc4e3d6ff3e48c27229f2e485b3fd9b2288498a5400a578e",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:4fac9297a89f3e7b530929f248fd04cee87cd24694117008e267e0fdde4c4c61",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_immunization/data/direct-pg-immunization-20260813T053137.289563000Z.parquet",
+        "-from-table",
+        "pg_immunization",
+        "-table",
+        "direct-pg-immunization",
+        "-manifest",
+        "state/direct-pg-immunization/runs/20260813T053137.289563000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-immunization/runs/20260813T053137.289563000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:84b6f6259c9420775a4b81101a6dbe280814061cb48cdcb07639d5433a0c9914",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:31:37Z",
+      "completed_at": "2026-08-13T05:31:38Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_immunization/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_immunization",
+        "-input-manifest",
+        "state/direct-pg-immunization/runs/20260813T053137.289563000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-immunization/runs/20260813T053137.289563000Z/ingest.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-immunization/runs/20260813T053137.289563000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:b05a7606f1c4c5454c31983a4213a4c5c86cd2c6c779a76ce1e40d17d972c8d8",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:31:38Z",
+      "completed_at": "2026-08-13T05:31:39Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:31:37.289563Z",
+  "completed_at": "2026-08-13T05:31:39Z",
+  "self_sha256": "sha256:15c03d7459eee9f8354915e62504e942787a5e248e6750b54b7b6336cced2103"
+}

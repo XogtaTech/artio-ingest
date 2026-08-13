@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-e03db5c66a3933a678d79739",
+  "openlineage_run_id": "6c0ed6df-d07b-484b-af61-3346f0011f4d",
+  "contract": "direct-pg-appointment",
+  "contract_sha256": "sha256:976cfa4a21d1601e45ca3e44215d1f9c9c1900dac151190226e052b24f193d39",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:742759b896f13c32e7fd79e019f28241586ee433598f01345791d704c1196ac1",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_appointment/data/direct-pg-appointment-20260813T053220.283995000Z.parquet",
+        "-from-table",
+        "pg_appointment",
+        "-table",
+        "direct-pg-appointment",
+        "-manifest",
+        "state/direct-pg-appointment/runs/20260813T053220.283995000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-appointment/runs/20260813T053220.283995000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:1d8446de5e6dac075834ba8905fc11f4c1cc08b34e96f35a5ba3ed0721ddd7a2",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:32:20Z",
+      "completed_at": "2026-08-13T05:32:21Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_appointment/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_appointment",
+        "-input-manifest",
+        "state/direct-pg-appointment/runs/20260813T053220.283995000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-appointment/runs/20260813T053220.283995000Z/ingest.manifest.json",
+        "-classification",
+        "provider_npi=pii:fpe",
+        "-contract-name",
+        "direct-pg-appointment"
+      ],
+      "manifest_path": "state/direct-pg-appointment/runs/20260813T053220.283995000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:15af971561c40750d7de5969a2e810b99c15a319622086edc5028381c1f0529f",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:32:21Z",
+      "completed_at": "2026-08-13T05:32:25Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:32:20.283995Z",
+  "completed_at": "2026-08-13T05:32:25Z",
+  "self_sha256": "sha256:48f2fb334030b8d121019a8305018dce529fad55f6dc18629622fdfe80f993f4"
+}

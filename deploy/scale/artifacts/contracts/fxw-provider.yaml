@@ -1,0 +1,59 @@
+contract: 1
+name: fxw-provider
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/fixed/fxw_provider.cpy
+  data: /home/artio/.snook/scale/data/fixed/fxw_provider.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: provider_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: npi
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: full_name
+    type: display:cat0:x60
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: specialty
+    type: display:cat0:x30
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: clinic_code
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: updated_ts
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.fxw_provider
+  load:
+    mode: upsert
+    keys:
+    - provider_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

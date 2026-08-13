@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "pg-prescription",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_prescription"
+  },
+  "output": {
+    "path": "state/pg-prescription/runs/20260813T045614.908376000Z/extract.parquet",
+    "bytes": 91089,
+    "sha256": "sha256:8ed78d0881ebc0dae7815ca02133c062a894a187784d48171df321a52a08ff4f",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "prescription_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "medication_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "prescriber_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "written_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "sig",
+        "type": "varchar(80)",
+        "nullable": true
+      },
+      {
+        "name": "refills",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:513e8fcddd3eded6da8a6b78069269fbe31859a4317a80b737d6f80602c1bc17"
+  },
+  "started_at": "2026-08-13T04:56:17Z",
+  "completed_at": "2026-08-13T04:56:17Z",
+  "chain": {
+    "self_sha256": "sha256:57da54141b70137d80a254fa54c700ce28f4d8439da375baab1f715e8d7cf6b3"
+  }
+}

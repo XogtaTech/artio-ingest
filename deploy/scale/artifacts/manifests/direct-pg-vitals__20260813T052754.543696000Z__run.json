@@ -1,0 +1,37 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-90928329984cc3d0cc5d87bd",
+  "openlineage_run_id": "8acc5220-effd-45bc-ab53-cf33b64d7cb5",
+  "contract": "direct-pg-vitals",
+  "contract_sha256": "sha256:df47aca81dd7b01a6a80cd5879e8d189256a487fdf7d66ff042a8f5c0f075a08",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:cc0a684141bf2c087c84b46b4c07184541c659dc0266e208e2010ae48a6f5b22",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_vitals/data/direct-pg-vitals-20260813T052754.543696000Z.parquet",
+        "-from-table",
+        "pg_vitals",
+        "-table",
+        "direct-pg-vitals",
+        "-manifest",
+        "state/direct-pg-vitals/runs/20260813T052754.543696000Z/extract.manifest.json"
+      ],
+      "exit_code": -1,
+      "started_at": "2026-08-13T05:27:54Z",
+      "completed_at": "2026-08-13T05:27:54Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T05:27:54.543696Z",
+  "completed_at": "2026-08-13T05:27:54Z",
+  "self_sha256": "sha256:2c275c51bb35ead7da082f3b23730b11859788377b369665fb463738f3634175"
+}

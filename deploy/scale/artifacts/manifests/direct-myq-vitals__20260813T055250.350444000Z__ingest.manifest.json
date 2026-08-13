@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_myq_vitals",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:b43df2ebd9cc36add2fdf22df1a7503c03aa275cc4b16d4e6c82264a819437b4",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_myq_vitals/data/direct-myq-vitals-20260813T055250.350444000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:52:50Z",
+  "completed_at": "2026-08-13T05:52:50Z",
+  "self_sha256": "sha256:7e124acf71862a82712e66ee20eaa27da5277e368f76cd970781f2a78d87f299"
+}

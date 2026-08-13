@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-112f9d045645351d99fa34ad",
+  "openlineage_run_id": "e735758d-031f-4d33-ae83-8cb5423913c2",
+  "contract": "direct-mdb-billing",
+  "contract_sha256": "sha256:560487e22e829bb4f4413710131959b9d9fc2b0197557c45847caef930ba5e43",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:be5ce77c882f72142d850e377f39bf23dc91ecd6bcecace236867e2ba8feac47",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_mdb_billing/data/direct-mdb-billing-20260813T055302.710692000Z.parquet",
+        "-from-table",
+        "mdb_billing",
+        "-table",
+        "direct-mdb-billing",
+        "-manifest",
+        "state/direct-mdb-billing/runs/20260813T055302.710692000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-mdb-billing/runs/20260813T055302.710692000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:d74cfb35b0888a79cd687320e0595133a2d91c20f72749233d00f2949ee41361",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:53:02Z",
+      "completed_at": "2026-08-13T05:53:02Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_mdb_billing/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_mdb_billing",
+        "-input-manifest",
+        "state/direct-mdb-billing/runs/20260813T055302.710692000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-mdb-billing/runs/20260813T055302.710692000Z/ingest.manifest.json",
+        "-classification",
+        "card_number=pci:vault-token",
+        "-contract-name",
+        "direct-mdb-billing"
+      ],
+      "manifest_path": "state/direct-mdb-billing/runs/20260813T055302.710692000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:a19d259516d1937c34ee3146d488744486ecc06ce2ad8d7bbc1cee2cb7f46399",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:53:02Z",
+      "completed_at": "2026-08-13T05:53:02Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:53:02.710692Z",
+  "completed_at": "2026-08-13T05:53:02Z",
+  "self_sha256": "sha256:ee142deaedb698f604e10e10d3e9e5faab7d0820155ecee7759b98db54bc70f1"
+}

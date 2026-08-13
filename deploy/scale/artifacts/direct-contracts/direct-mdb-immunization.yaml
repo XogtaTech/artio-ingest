@@ -1,0 +1,58 @@
+contract: 1
+name: direct-mdb-immunization
+source:
+  kind: sql
+  engine: mysql
+  dsn_ref: env:SCALE_DSN_MARIA
+  table: mdb_immunization
+schema:
+  fields:
+  - name: immunization_id
+    type: int
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: patient_id
+    type: int
+    nullable: true
+    physical_type: int32
+    iceberg_type: int
+  - name: cvx_cd
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: administered_dt
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: lot_number
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: site
+    type: varchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.direct_mdb_immunization
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/warehouse/emr/direct_mdb_immunization/data
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: direct-ingest

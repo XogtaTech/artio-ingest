@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_note",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:dbcc8e81052777c58fcafaafd73100e539e75eaa244fa1a4be32e98236a0a4d4",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_note/data/direct-pg-note-20260813T053358.810551000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:34:01Z",
+  "completed_at": "2026-08-13T05:34:03Z",
+  "self_sha256": "sha256:d9f17682e086cf5458eadfdb7aa583b5d4ea03519deb26d8e5fe4af0377973cd"
+}

@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "myq-note",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM myq_note"
+  },
+  "output": {
+    "path": "state/myq-note/runs/20260813T051539.246695000Z/extract.parquet",
+    "bytes": 86291,
+    "sha256": "sha256:ca31885c35dd81ce774cf74155b3b3d4bce0fe6b801b62a7cc9fcc34f870e11e",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "note_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "author_npi",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "note_type",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "note_text",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "signed_ts",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:1dac9a91aee75a2126c91dc9aa233b604eb6d8ad44de54985a8618b92cf48cfa"
+  },
+  "started_at": "2026-08-13T05:15:39Z",
+  "completed_at": "2026-08-13T05:15:39Z",
+  "chain": {
+    "self_sha256": "sha256:e7046bdb21e4569610cb62593d4dd1b18f6dfb46b7a3ae2945da58c38af011e6"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-7f3d27e3ad72aa5a40a5249d",
+  "openlineage_run_id": "c7840868-4d6a-4cca-b450-92f084400be0",
+  "contract": "direct-myq-billing",
+  "contract_sha256": "sha256:49bdb9d3fab1700f364f8b10d6c1b258ce7d0e4ec0d761037efa690d6474296b",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:be5ce77c882f72142d850e377f39bf23dc91ecd6bcecace236867e2ba8feac47",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_myq_billing/data/direct-myq-billing-20260813T055250.036131000Z.parquet",
+        "-from-table",
+        "myq_billing",
+        "-table",
+        "direct-myq-billing",
+        "-manifest",
+        "state/direct-myq-billing/runs/20260813T055250.036131000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-billing/runs/20260813T055250.036131000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:bb2465f67827de05bb7ff9ab6dfca43cf3062adc15a46d80ef9834c943d896da",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:50Z",
+      "completed_at": "2026-08-13T05:52:50Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_myq_billing/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_myq_billing",
+        "-input-manifest",
+        "state/direct-myq-billing/runs/20260813T055250.036131000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-myq-billing/runs/20260813T055250.036131000Z/ingest.manifest.json",
+        "-classification",
+        "card_number=pci:vault-token",
+        "-contract-name",
+        "direct-myq-billing"
+      ],
+      "manifest_path": "state/direct-myq-billing/runs/20260813T055250.036131000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:aa61f1d913ff02d1b13d6c5733c2e4ea9fc243d6cd1451f4be2498ba18e7400c",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:50Z",
+      "completed_at": "2026-08-13T05:52:50Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:52:50.036131Z",
+  "completed_at": "2026-08-13T05:52:50Z",
+  "self_sha256": "sha256:d825b7a03aef9172eb2f9305330cd6832018b8473d8d768d5a21d2779b87c51e"
+}

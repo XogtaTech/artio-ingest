@@ -1,0 +1,47 @@
+contract: 1
+name: slt-allergy
+source:
+  kind: sql
+  engine: sqlite
+  dsn_ref: env:SCALE_DSN_SQLITE
+  table: slt_allergy
+schema:
+  fields:
+  - name: allergy_id
+    type: integer
+    nullable: true
+  - name: patient_id
+    type: integer
+    nullable: true
+  - name: substance
+    type: text
+    nullable: true
+  - name: reaction
+    type: text
+    nullable: true
+  - name: severity
+    type: text
+    nullable: true
+  - name: noted_dt
+    type: text
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.slt_allergy
+  load:
+    mode: upsert
+    keys:
+    - allergy_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

@@ -1,0 +1,41 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-0ae66fd225abd6b83b3eed78",
+  "openlineage_run_id": "ff575b25-f3fe-48b4-a4db-ca39f6f8c9eb",
+  "contract": "pqt-diagnosis",
+  "contract_sha256": "sha256:f88488a5c325c4a779999476bf71f229ae4874be87feca0f8b2d51aba6411ac0",
+  "flow": "ingest-only",
+  "contract_fingerprint": "sha256:597f4ee9233c5b0986882be5ba239285192aaf9df2a815adfa52a1206b79c9d1",
+  "steps": [
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "diagnosis_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.pqt_diagnosis",
+        "-input-manifest",
+        "/home/artio/.snook/scale/data/parquet/pqt_diagnosis.parquet.manifest.json",
+        "-ingest-manifest",
+        "state/pqt-diagnosis/runs/20260813T031201.180513000Z/ingest.manifest.json"
+      ],
+      "manifest_path": "state/pqt-diagnosis/runs/20260813T031201.180513000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:f9036e4be721ac426c58d7488def554852b18b5e713c7a7965980564304d92d6",
+      "exit_code": 0,
+      "started_at": "2026-08-13T03:12:01Z",
+      "completed_at": "2026-08-13T03:12:04Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T03:12:01.180513Z",
+  "completed_at": "2026-08-13T03:12:04Z",
+  "self_sha256": "sha256:7ecd7eeeeb55d9ecad77cd0ed9d47e1ecd57986f0f2527b82f4cbe8b1b2edc8e"
+}

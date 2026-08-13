@@ -1,0 +1,61 @@
+contract: 1
+name: jsl-referral
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/jsonl/jsl_referral.jsonl
+schema:
+  fields:
+  - name: referral_id
+    type: string
+    nullable: true
+  - name: patient_id
+    type: string
+    nullable: true
+  - name: from_npi
+    type: string
+    nullable: true
+  - name: to_npi
+    type: string
+    nullable: true
+  - name: reason
+    type: string
+    nullable: true
+  - name: referred_dt
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.jsl_referral
+  load:
+    mode: upsert
+    keys:
+    - referral_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: from_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  - name: to_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

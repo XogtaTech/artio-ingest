@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_immunization",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:e42688ef6800047f1e14c5fdb28d5d2262ca9f49ae922ab43a0313d23dbebe36",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_immunization/data/snook-load-in-7dc79c56c270bf5d1028c147.parquet"
+  ],
+  "started_at": "2026-08-13T04:18:33Z",
+  "completed_at": "2026-08-13T04:18:36Z",
+  "self_sha256": "sha256:8645745a4aa2c35d4f80b14fa5ea7a2f1ce7e4d4cf48e9b418d320cf9c30dd4b"
+}

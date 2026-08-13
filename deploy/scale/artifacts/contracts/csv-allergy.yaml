@@ -1,0 +1,45 @@
+contract: 1
+name: csv-allergy
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/csv/csv_allergy.csv
+schema:
+  fields:
+  - name: allergy_id
+    type: string
+    nullable: true
+  - name: patient_id
+    type: string
+    nullable: true
+  - name: substance
+    type: string
+    nullable: true
+  - name: reaction
+    type: string
+    nullable: true
+  - name: severity
+    type: string
+    nullable: true
+  - name: noted_dt
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.csv_allergy
+  load:
+    mode: upsert
+    keys:
+    - allergy_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

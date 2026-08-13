@@ -1,0 +1,71 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-immunization",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_immunization.cpy",
+    "loadcard_sha256": "sha256:1d7a8c8d3705275796b2358492ad2a1cf8a015db0a108180148ef8c8a0ef9784",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_immunization.dat",
+    "data_sha256": "sha256:464d256655ebfa5b7b84198502c861e14553594903bb86ef241e14b5eb242efd"
+  },
+  "output": {
+    "path": "state/ebc-immunization/runs/20260813T035409.857600000Z/extract.parquet",
+    "bytes": 52482,
+    "sha256": "sha256:3278863ae91ae5d2c72addd724fe7ce4ffbffbab321c7ab83efeb4319909f58a",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "immunization_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "patient_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "cvx_cd",
+        "type": "display:cat0:x8",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "administered_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "lot_number",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "site",
+        "type": "display:cat0:x20",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:f8f07c3b678ce6de15c1069567375d4c23d6c5f37576f02b49bf84b06570700c"
+  },
+  "started_at": "2026-08-13T03:54:10Z",
+  "completed_at": "2026-08-13T03:54:10Z",
+  "chain": {
+    "self_sha256": "sha256:1d312111e8d36ffea819d00d8ce840a3dbc64d2934af6aa12fb57d739e6062b0"
+  }
+}

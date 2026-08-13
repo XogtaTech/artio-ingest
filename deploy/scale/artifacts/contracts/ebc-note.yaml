@@ -1,0 +1,70 @@
+contract: 1
+name: ebc-note
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/ebcdic/ebc_note.cpy
+  data: /home/artio/.snook/scale/data/ebcdic/ebc_note.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: note_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: encounter_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: author_npi
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: note_type
+    type: display:cat0:x20
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: note_text
+    type: display:cat0:x120
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: signed_ts
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.ebc_note
+  load:
+    mode: upsert
+    keys:
+    - note_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: author_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

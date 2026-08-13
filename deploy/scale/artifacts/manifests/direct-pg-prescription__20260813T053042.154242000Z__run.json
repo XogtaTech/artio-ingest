@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-458539421d6f123963d6e69f",
+  "openlineage_run_id": "7eb1195b-e034-402f-a752-a9e6cec408f0",
+  "contract": "direct-pg-prescription",
+  "contract_sha256": "sha256:557f731f6f617a602a3aae220b202e7f871245edc4627ae66a13be0822b69a49",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:513e8fcddd3eded6da8a6b78069269fbe31859a4317a80b737d6f80602c1bc17",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "postgres",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_pg_prescription/data/direct-pg-prescription-20260813T053042.154242000Z.parquet",
+        "-from-table",
+        "pg_prescription",
+        "-table",
+        "direct-pg-prescription",
+        "-manifest",
+        "state/direct-pg-prescription/runs/20260813T053042.154242000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-pg-prescription/runs/20260813T053042.154242000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:67de50339a7ed1c455a882371be3c693eb9fb6f0c30317a8c831abf13567cb9b",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:30:42Z",
+      "completed_at": "2026-08-13T05:30:43Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_pg_prescription/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_pg_prescription",
+        "-input-manifest",
+        "state/direct-pg-prescription/runs/20260813T053042.154242000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-pg-prescription/runs/20260813T053042.154242000Z/ingest.manifest.json",
+        "-classification",
+        "prescriber_npi=pii:fpe",
+        "-contract-name",
+        "direct-pg-prescription"
+      ],
+      "manifest_path": "state/direct-pg-prescription/runs/20260813T053042.154242000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:74a9f32b62695d0be466f24ebaa1ed2a31fe14c6fe291993ea910018188a17dc",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:30:43Z",
+      "completed_at": "2026-08-13T05:30:48Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:30:42.154242Z",
+  "completed_at": "2026-08-13T05:30:48Z",
+  "self_sha256": "sha256:8045d3982f065da37499a509dff83c16dc22a75ac0f800f278471fa530f0c6e2"
+}

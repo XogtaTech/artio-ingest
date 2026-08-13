@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-pg-diagnosis",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_diagnosis"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_pg_diagnosis/data/direct-pg-diagnosis-20260813T053147.074909000Z.parquet",
+    "bytes": 56870,
+    "sha256": "sha256:4dd4dc9b4da65b7382a39659a6c90a0997b76fadd29af7d16bc69244dc8accdb",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "diagnosis_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "encounter_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "icd10_cd",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "rank_order",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:2318aa7d296d86495d94db8ab5c7c26b2a08c4b2b7fec3f357f41d50ae1b52fd"
+  },
+  "started_at": "2026-08-13T05:31:47Z",
+  "completed_at": "2026-08-13T05:31:48Z",
+  "chain": {
+    "self_sha256": "sha256:7865ac65eeb4d8f4ce6fb6f6299c3f99eb0d607c5442776d0765a505374564b2"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-9be94c6a672f5bc82350794f",
+  "openlineage_run_id": "49823b89-920f-4430-929e-c417a5984ec4",
+  "contract": "direct-myq-insurance",
+  "contract_sha256": "sha256:d9bddef3ab9bc2a8d053e3ceaefcc2b143df81707caa9b16111f40250129a800",
+  "flow": "direct-ingest",
+  "contract_fingerprint": "sha256:8f9b50f1e409e5b64b83d063db7f7f57120da637a67462cdd73ddd26453d7d3f",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "mysql",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "/home/artio/.snook/warehouse/emr/direct_myq_insurance/data/direct-myq-insurance-20260813T055249.730079000Z.parquet",
+        "-from-table",
+        "myq_insurance",
+        "-table",
+        "direct-myq-insurance",
+        "-manifest",
+        "state/direct-myq-insurance/runs/20260813T055249.730079000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/direct-myq-insurance/runs/20260813T055249.730079000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:f1ddf7928d6a44d422a84fc8a50052c5f4163cf6dffa3d1ba92728c98a2e3224",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:49Z",
+      "completed_at": "2026-08-13T05:52:49Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "append",
+        "-object-prefix",
+        "file:///home/artio/.snook/warehouse/emr/direct_myq_insurance/data",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.direct_myq_insurance",
+        "-input-manifest",
+        "state/direct-myq-insurance/runs/20260813T055249.730079000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/direct-myq-insurance/runs/20260813T055249.730079000Z/ingest.manifest.json",
+        "-classification",
+        "payer_name=pii:fpe,policy_number=pii:fpe",
+        "-contract-name",
+        "direct-myq-insurance"
+      ],
+      "manifest_path": "state/direct-myq-insurance/runs/20260813T055249.730079000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:bb472a3de85c7bff75c004ce73d68699d50f8360c5b6f5a5de465ce0d6420c1e",
+      "exit_code": 0,
+      "started_at": "2026-08-13T05:52:49Z",
+      "completed_at": "2026-08-13T05:52:49Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T05:52:49.730079Z",
+  "completed_at": "2026-08-13T05:52:49Z",
+  "self_sha256": "sha256:eaed8e3226b415eb1477598baac0bf8a113c6ee161d9310ff2b01c80248969cf"
+}

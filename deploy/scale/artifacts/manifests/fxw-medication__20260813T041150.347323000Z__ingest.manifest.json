@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.fxw_medication",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:2a625b857a50f647b43d08143291756272392279c412dd410d20bdfef9d85b70",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/fxw_medication/data/snook-load-in-51d624637231596b7a118c77.parquet"
+  ],
+  "started_at": "2026-08-13T04:11:55Z",
+  "completed_at": "2026-08-13T04:11:57Z",
+  "self_sha256": "sha256:3ef1bef1a9ee73bf97110acccde91e3fa3a92e0107ad4558408c740dc614984a"
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_billing",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:1a4e7312be45f148a19dcd02636fe3ae2e5bfcd4e48ca0a27d646acd1fd242de",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_billing/data/direct-pg-billing-20260813T053306.993999000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:33:09Z",
+  "completed_at": "2026-08-13T05:33:12Z",
+  "self_sha256": "sha256:8ee24d05fe6871ae4d247b599d1ea65e47cf13cd821dfdc4ad4bab2ef76e463b"
+}

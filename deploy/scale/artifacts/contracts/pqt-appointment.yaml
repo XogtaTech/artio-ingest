@@ -1,0 +1,56 @@
+contract: 1
+name: pqt-appointment
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/parquet/pqt_appointment.parquet
+schema:
+  fields:
+  - name: appointment_id
+    type: string
+    nullable: true
+  - name: patient_id
+    type: string
+    nullable: true
+  - name: provider_npi
+    type: string
+    nullable: true
+  - name: scheduled_ts
+    type: string
+    nullable: true
+  - name: status
+    type: string
+    nullable: true
+  - name: reason
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.pqt_appointment
+  load:
+    mode: upsert
+    keys:
+    - appointment_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: provider_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

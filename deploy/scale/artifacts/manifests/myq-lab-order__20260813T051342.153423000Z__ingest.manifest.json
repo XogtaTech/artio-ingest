@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.myq_lab_order",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:df9852dfd699ccd2182911f77f8ad03a96a43b1be78a48ce98b362ab68547e3a",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/myq_lab_order/data/snook-load-in-cd28b61522de10d7e6fb7158.parquet"
+  ],
+  "started_at": "2026-08-13T05:13:45Z",
+  "completed_at": "2026-08-13T05:13:46Z",
+  "self_sha256": "sha256:2def3e413735a2db0cd1e2d8588993b2265d781edc4afff26d1b172e7907b66f"
+}

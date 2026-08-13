@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "direct-mdb-allergy",
+  "source": {
+    "driver": "mysql",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mdb_allergy"
+  },
+  "output": {
+    "path": "/home/artio/.snook/warehouse/emr/direct_mdb_allergy/data/direct-mdb-allergy-20260813T055258.468713000Z.parquet",
+    "bytes": 56726,
+    "sha256": "sha256:4c73238e3cf2da5725b5497cc30165158e8f322c95475cd74984dcfe076ec650",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "allergy_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "substance",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "reaction",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "severity",
+        "type": "varchar",
+        "nullable": true
+      },
+      {
+        "name": "noted_dt",
+        "type": "varchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:9f8b0b24d5d497e8e530e955bd3803c9a63dd27530a679a0033dff17f7f01514"
+  },
+  "started_at": "2026-08-13T05:52:58Z",
+  "completed_at": "2026-08-13T05:52:58Z",
+  "chain": {
+    "self_sha256": "sha256:ef425d22689b928742fcb3231d320be141c1e906acc75699cc62283e1887c450"
+  }
+}

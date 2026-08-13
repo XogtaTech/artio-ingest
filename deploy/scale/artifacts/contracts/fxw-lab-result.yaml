@@ -1,0 +1,64 @@
+contract: 1
+name: fxw-lab-result
+source:
+  kind: unload
+  copybook: /home/artio/.snook/scale/data/fixed/fxw_lab_result.cpy
+  data: /home/artio/.snook/scale/data/fixed/fxw_lab_result.dat
+  code_page: cp037
+schema:
+  fields:
+  - name: lab_result_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: lab_order_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: loinc_cd
+    type: display:cat0:x12
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: value_num
+    type: display:cat1:d10.s3
+    nullable: false
+    physical_type: decimal(10, 3)
+    iceberg_type: decimal(10,3)
+  - name: units
+    type: display:cat0:x15
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: abnormal_flag
+    type: display:cat0:x2
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: resulted_ts
+    type: display:cat0:x19
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.fxw_lab_result
+  load:
+    mode: upsert
+    keys:
+    - lab_result_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

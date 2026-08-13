@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "append",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.direct_pg_diagnosis",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:b4c62bf7fa744801f588893a55efe4c2907316169982bf6c1f8927dd1571fc0e",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/direct_pg_diagnosis/data/direct-pg-diagnosis-20260813T053147.074909000Z.parquet"
+  ],
+  "started_at": "2026-08-13T05:31:48Z",
+  "completed_at": "2026-08-13T05:31:50Z",
+  "self_sha256": "sha256:ef148cacf906321315760fb6fbdcfa80247aa8941823433a1111faff89110b54"
+}

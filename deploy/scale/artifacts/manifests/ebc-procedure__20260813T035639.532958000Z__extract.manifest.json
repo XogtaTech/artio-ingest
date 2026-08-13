@@ -1,0 +1,71 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "ebc-procedure",
+  "source": {
+    "loadcard_path": "/home/artio/.snook/scale/data/ebcdic/ebc_procedure.cpy",
+    "loadcard_sha256": "sha256:3af7dcb6f46cd2af40b66a232104066b5d32a160265901db3fbbed2ca5732ef0",
+    "data_path": "/home/artio/.snook/scale/data/ebcdic/ebc_procedure.dat",
+    "data_sha256": "sha256:aa87faccf5e651ebae8b34da0ee3a38912e0c485380e801210e10250aa1571ec"
+  },
+  "output": {
+    "path": "state/ebc-procedure/runs/20260813T035639.532958000Z/extract.parquet",
+    "bytes": 38790,
+    "sha256": "sha256:ff9ba471aa8a9eba64c77ade6109a317b14f4eb9abbadb59723dcb0ccec26ddc",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "procedure_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "encounter_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "cpt_cd",
+        "type": "display:cat0:x8",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "description",
+        "type": "display:cat0:x60",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "performed_dt",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "modifier",
+        "type": "display:cat0:x4",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:21659cb742f2dfbeb982fb6db32504838fcc62b02daf8c8151e2668051c1330d"
+  },
+  "started_at": "2026-08-13T03:56:40Z",
+  "completed_at": "2026-08-13T03:56:40Z",
+  "chain": {
+    "self_sha256": "sha256:68c7520547a418a7592dde1d43df18998fec0b693a91b74570fbe81e3157218f"
+  }
+}

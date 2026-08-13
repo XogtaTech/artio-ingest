@@ -1,0 +1,48 @@
+contract: 1
+name: pqt-lab-result
+source:
+  kind: files
+  path: /home/artio/.snook/scale/data/parquet/pqt_lab_result.parquet
+schema:
+  fields:
+  - name: lab_result_id
+    type: string
+    nullable: true
+  - name: lab_order_id
+    type: string
+    nullable: true
+  - name: loinc_cd
+    type: string
+    nullable: true
+  - name: value_num
+    type: string
+    nullable: true
+  - name: units
+    type: string
+    nullable: true
+  - name: abnormal_flag
+    type: string
+    nullable: true
+  - name: resulted_ts
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.pqt_lab_result
+  load:
+    mode: upsert
+    keys:
+    - lab_result_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: ingest-only

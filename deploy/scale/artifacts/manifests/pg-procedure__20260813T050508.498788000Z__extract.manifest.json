@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "pg-procedure",
+  "source": {
+    "driver": "postgres",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM pg_procedure"
+  },
+  "output": {
+    "path": "state/pg-procedure/runs/20260813T050508.498788000Z/extract.parquet",
+    "bytes": 39995,
+    "sha256": "sha256:278a1f17944bcf92c5f74421602911d424d5ebeadcce0cfaf386d9227476e2a6",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "procedure_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "encounter_id",
+        "type": "int4",
+        "nullable": true
+      },
+      {
+        "name": "cpt_cd",
+        "type": "varchar(8)",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "performed_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "modifier",
+        "type": "varchar(4)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:3b9af6d970a7e98e41db67630483bc6e0300b22bdfe71ddb974bb45b2fda7cdf"
+  },
+  "started_at": "2026-08-13T05:05:10Z",
+  "completed_at": "2026-08-13T05:05:10Z",
+  "chain": {
+    "self_sha256": "sha256:7cf17f001d70e3c87449136bf86a9755a6e11e9e8c794151763b06334d368382"
+  }
+}
