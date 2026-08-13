@@ -85,9 +85,20 @@ def main() -> int:
                 "flow": "extract-ingest", "fields": disc["fields"],
                 "tokenization_columns": accepted,
                 "dest_table": f"raw.customers_{fmt['name']}",
-                "catalog_uri": "http://localhost:8181/catalog",
-                "catalog_props_ref": "env:CATALOG_PROPS",
-                "load_mode": "append",
+                # Three defects used to live on these three lines, and every
+                # draft this generator made carried all of them:
+                #
+                #   /catalog        the endpoint answers 400 on that path
+                #   CATALOG_PROPS   declared here and exported by nothing, and
+                #                   an unset ref is fatal at run time
+                #   append          needs a landed prefix, and paired with
+                #                   extract-ingest it can never work at all
+                #
+                # Nothing checked any of it, so four pipelines were unrunnable
+                # from the day they were written.
+                "catalog_uri": "http://localhost:8181",
+                "load_mode": "upsert",
+                "load_keys": ["customer_id"],
                 "accepted_by": "e2e-harness",
                 "dq_rules": [{"check": "row_count_min", "value": 1, "on_fail": "fail"}],
             }

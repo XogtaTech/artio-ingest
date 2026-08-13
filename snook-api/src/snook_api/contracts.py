@@ -130,7 +130,12 @@ class Draft:
     # Destination
     dest_format: str = "iceberg"
     dest_table: str | None = None
-    catalog_provider: str = "rest"
+    # Nullable, like catalog_uri beside it: since the catalog became a
+    # shared record, "no provider of my own — use the catalog's" is the
+    # normal state. Typed as a plain str, it made a draft the API had
+    # itself written unsaveable, so opening one and pressing Save
+    # returned a validation error about a field nobody had touched.
+    catalog_provider: str | None = None
     catalog_uri: str | None = None
     catalog_props_ref: str | None = None
     # The catalog this job writes through, by name. Its address and
