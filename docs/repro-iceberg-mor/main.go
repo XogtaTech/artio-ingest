@@ -58,13 +58,13 @@ func rowsIn(ctx context.Context, tbl *table.Table) (int, error) {
 }
 
 func run(ctx context.Context, cat catalog.Catalog, name string, useAddFiles bool,
-	parquetPath string) error {
+	parquetPath, formatVersion string) error {
 	ident := table.Identifier{"raw", name}
 	_ = cat.DropTable(ctx, ident)
 
 	tbl, err := cat.CreateTable(ctx, ident, schema(),
 		catalog.WithProperties(iceberg.Properties{
-			"format-version":    "2",
+			"format-version":    formatVersion,
 			"write.delete.mode": "merge-on-read",
 		}))
 	if err != nil {
@@ -117,10 +117,11 @@ func run(ctx context.Context, cat catalog.Catalog, name string, useAddFiles bool
 		return fmt.Errorf("scan after: %w", err)
 	}
 
-	route := "table wrote the file itself (Append)"
+	route := "Append (table wrote it)"
 	if useAddFiles {
-		route = "file handed over (AddFiles)"
+		route = "AddFiles (handed over)"
 	}
+	route = "v" + formatVersion + "  " + route
 	verdict := "FAIL — the delete removed nothing"
 	if after == 3 {
 		verdict = "PASS — two rows removed"
@@ -140,10 +141,12 @@ func main() {
 	}
 	parquet := os.Args[1]
 
-	if err := run(ctx, cat, "probe_native", false, parquet); err != nil {
-		fmt.Fprintln(os.Stderr, "native:", err)
-	}
-	if err := run(ctx, cat, "probe_added", true, parquet); err != nil {
-		fmt.Fprintln(os.Stderr, "addfiles:", err)
+	for _, fv := range []string{"2", "3"} {
+		if err := run(ctx, cat, "probe_native_v"+fv, false, parquet, fv); err != nil {
+			fmt.Fprintf(os.Stderr, "v%s native: %v\n", fv, err)
+		}
+		if err := run(ctx, cat, "probe_added_v"+fv, true, parquet, fv); err != nil {
+			fmt.Fprintf(os.Stderr, "v%s addfiles: %v\n", fv, err)
+		}
 	}
 }

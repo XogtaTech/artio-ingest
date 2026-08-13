@@ -6,17 +6,28 @@ API, so it can be filed upstream as it stands.
 
 ## What happens
 
-The same table, the same delete, the same predicate. The only difference is how
-the data got there.
+The same table, the same delete, the same predicate. The only variable is how
+the data got there — and it is the only thing that matters:
 
 ```
-table wrote the file itself (Append)    before=5 after=3   two rows removed
-file handed over (AddFiles)             before=5 after=5   nothing removed
+v2  Append (table wrote it)      before=5 after=3   two rows removed
+v2  AddFiles (handed over)       before=5 after=5   nothing removed
+v3  Append (table wrote it)      before=5 after=3   two rows removed
+v3  AddFiles (handed over)       before=5 after=5   nothing removed
 ```
 
-The second case commits without error, reports success, and writes no delete
-file — `total-delete-files: 0`. Nothing tells the caller the delete did not
-happen.
+The failing cases do not error and are not skipped. They commit a `delete`
+snapshot that contains no delete file:
+
+```
+v2  Append     op=delete  added-delete-files=1   scan returns 3
+v2  AddFiles   op=delete  added-delete-files=0   scan returns 5
+v3  Append     op=delete  added-delete-files=1   scan returns 3
+v3  AddFiles   op=delete  added-delete-files=0   scan returns 5
+```
+
+An empty delete commit is worse than a refusal, because the snapshot history
+records that a delete happened.
 
 For an upsert that means the incoming batch lands on top of the rows it was
 meant to supersede, so a key ends up present twice with both its old and its new
@@ -41,7 +52,9 @@ to copy-on-write.
 | `v0.6.0` (latest release, tagged 2026-05-21) | fails |
 | `main` @ `v0.6.1-0.20260813112846-5f44b7d6f2c2` — 493 commits later | fails |
 
-Format version makes no difference: v2 and v3 both fail. `main` carries
+Format version makes no difference: v2 writes a positional delete file and v3
+writes a deletion vector, both work over `Append`, and neither is produced over
+`AddFiles`. `main` carries
 substantial delete work — deletion vectors, a RoaringBitmap dependency, an
 equality-delete write path, `RowDelta.RemoveDeletes` — and none of it changes
 this. The delete path does branch on the mode and does call
@@ -62,5 +75,5 @@ go mod init morprobe && go get github.com/apache/iceberg-go@main
 go run . /path/to/base.parquet
 ```
 
-It creates `raw.probe_native` and `raw.probe_added`, prints the comparison, and
-leaves both tables for inspection.
+It creates `raw.probe_native_v2`, `raw.probe_added_v2` and their v3
+counterparts, prints the comparison, and leaves the tables for inspection.
