@@ -46,6 +46,55 @@ unmentioned weakness into a prioritised fix. See `positioning.md`.
 
 ### T1 — Databricks / Unity Catalog (highest value)
 
+> **Read this before provisioning.** Checked against Databricks' documentation
+> in August 2026, and one line of the table below rests on an assumption the
+> docs contradict.
+>
+> **`direct-ingest` writes to a prefix we choose. Unity Catalog does not allow
+> that for a managed table.** UC "manages all read, write, storage, and
+> optimization responsibilities", data files "are stored in the schema or
+> catalog containing them", and "path-based access to Unity Catalog managed
+> tables is not supported ... because it bypasses Unity Catalog access
+> controls". The write path for an external engine is credential vending: UC
+> hands out temporary credentials and the client writes into *the table's own*
+> storage — "you must configure access from the client to the storage location
+> containing the files and metadata" — and only then commits.
+>
+> So `landed_prefix` cannot be a bucket we picked when the destination is a UC
+> managed table. It has to be that table's storage location, obtained from the
+> catalog. That is a change to how the prefix is resolved, not a change to the
+> flow, and it should be made before the test rather than discovered during it.
+>
+> Three more things the docs settle, all of which narrow the test:
+>
+> - **Write access is managed-Iceberg only.** Foreign Iceberg, managed Delta
+>   and external Delta are read-only over the Iceberg REST endpoint
+>   (`/api/2.1/unity-catalog/iceberg-rest`). The table under test has to be
+>   created as a UC *managed Iceberg* table.
+> - **It has to be switched on.** External data access is a metastore setting,
+>   and `EXTERNAL USE SCHEMA` has to be granted on the schema. Both are admin
+>   actions, so they belong in the provisioning step rather than being found at
+>   the first 403.
+> - **Predictive optimization is on by default for new accounts**, running
+>   `OPTIMIZE` and `VACUUM` against managed tables. Files this platform commits
+>   will be rewritten by Databricks on its own schedule. That is correct
+>   behaviour once the files are in the managed location — but it means a run's
+>   output is not immutable, so any check that reads back exact file paths after
+>   a delay will be wrong for reasons that have nothing to do with us.
+>
+> Two risks the docs leave open, which is itself worth knowing:
+>
+> - **Client lineage.** Databricks recommends "Iceberg client version 1.9.2 and
+>   above", which is the *Java* client. `iceberg-go` is a separate lineage and
+>   no compatibility statement covers it. T1 is therefore also the first test of
+>   whether UC accepts what iceberg-go emits.
+> - **Row-level deletes are undocumented for external writers.** Nothing states
+>   whether an external client may write deletion vectors or positional deletes
+>   to a managed Iceberg table. Given that iceberg-go writes no delete file at
+>   all over `add_files` (see `docs/repro-iceberg-mor`), the upsert path on UC is
+>   doubly unproven and should be measured, not assumed.
+
+
 | step | what it proves |
 |---|---|
 | Author 4 contracts through snook-api against a UC-backed source | the SQL schema path against Databricks' own driver |
