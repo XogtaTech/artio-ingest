@@ -1,6 +1,6 @@
 # Cloud test plan — Databricks, Snowflake, Glue, BigQuery
 
-Budget: under $100. Realistic estimate below is **$18–46 on paid accounts, or
+Budget: under $100. Realistic estimate below is **$28–41 on paid accounts, or
 $0–8 using free trials**, and the largest single risk is not a test — it is a
 warehouse left running overnight.
 
@@ -31,6 +31,18 @@ Each target runs the same EMR subset the overnight run used — 4 tables from th
 18 (patient, claim, lab_result, billing), which covers strings, decimals, dates,
 PII and PCI. 2,000 rows each. Small on purpose: these tests are about whether
 the integration works, and the overnight run already proved throughput.
+
+### T0 — the benchmark that becomes the pitch
+
+Run alongside T1 on the same workspace. Ingest the same tables twice, once with
+`direct-ingest` and once with an equivalent Spark job, and record wall clock,
+DBU and dollars. Three numbers matter: the small-table multiple (where cluster
+startup is the whole cost), the row count at which Spark overtakes a single Go
+process, and resident memory during an upsert on a large partition.
+
+The third is the one to run even though it will not flatter us — the merge holds
+a whole data file in memory today, and a measured number turns that from an
+unmentioned weakness into a prioritised fix. See `positioning.md`.
 
 ### T1 — Databricks / Unity Catalog (highest value)
 
@@ -98,10 +110,11 @@ without one.
 | **BigQuery** | Storage: 10 GB/month free. Queries: 1 TB/month free. This test fits inside both. | **$0** |
 | | GCS storage, <1 GB | **<$1** |
 | **Cross-cloud egress** | Avoided by keeping each test inside one cloud | **$0** |
-| | | **$18–26 total** |
+| **Spark comparison** | A small Databricks job cluster or serverless job, run alongside T1 to benchmark direct-ingest against Spark on the same tables. See positioning.md — this converts three arguments into three numbers. | **$10–15** |
+| | | **$28–41 total** |
 
 Add contingency for a second day of Databricks and Snowflake if a test needs
-rerunning: **$36–46 worst case**. Comfortably under $100.
+rerunning: **$46–61 worst case**. Still comfortably under $100.
 
 **Free trials, if acceptable:** Databricks offers a 14-day trial and Snowflake
 $400 of credits over 30 days. Using both puts the real spend at **$0–8**, all of
