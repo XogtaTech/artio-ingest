@@ -38,6 +38,15 @@ import (
 	_ "github.com/apache/iceberg-go/catalog/rest"
 	_ "github.com/apache/iceberg-go/catalog/sql"
 	iceio "github.com/apache/iceberg-go/io"
+	// Object-store schemes register themselves by import. Without this, every
+	// catalog above loads and every table resolves, and then the first read of
+	// an s3:// path fails with "io scheme not registered" — so the platform
+	// could be pointed at object storage, accept the configuration, and only
+	// admit it could not reach it once a run was already underway.
+	//
+	// Found by running the loader against MinIO rather than a local warehouse,
+	// which is the only difference that would have shown it.
+	_ "github.com/apache/iceberg-go/io/gocloud"
 	"github.com/apache/iceberg-go/table"
 )
 
