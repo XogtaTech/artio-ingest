@@ -40,6 +40,53 @@ temporary storage credentials before invoking `snook-load`; pass the location as
 `delta.table-uri` in catalog properties. The Unity endpoint remains
 `-catalog-uri` for identity and audit.
 
+## Classification in the catalog
+
+The contract knows which columns are personal data and what, if anything, is
+done to them. `snook-load` publishes that after the rows commit, so the systems
+that could act on it — access policies, discovery tooling, people writing
+queries — can see it.
+
+**Table properties**, on every Iceberg catalog: one entry per column under
+`snook.classification.`, plus the column list, the contract name, and the
+unprotected list. Destination names throughout, because a policy binds to what
+the table calls a column. Idempotent — an unchanged classification commits
+nothing, so the table history keeps meaning something. A column the contract
+stops classifying is tombstoned as `declassified` rather than deleted;
+iceberg-go cannot remove a property through a transaction, and the tombstone is
+better history anyway.
+
+**Unity Catalog column tags**, when configured. Properties are portable but they
+are not what governance binds to: a Unity column mask or row filter attaches to
+a column *tag*, and a policy written against a property matches nothing. Tags go
+through the Entity Tag Assignments API, which needs no SQL warehouse:
+
+    export SNOOK_UNITY_HOST=https://<workspace>.cloud.databricks.com   # no /api suffix
+    export SNOOK_UNITY_TOKEN=<PAT or OAuth M2M token>
+
+Three keys per column — `snook_class`, `snook_protection`, `snook_contract` —
+because a policy binds to a key and a value, so `snook_class = 'pci'` is a rule
+someone can write while a packed `pci:vault-token` string is one they must parse.
+Protection is tagged even when it is `none`: a mask policy over PII wants to skip
+already-tokenized columns and a reviewer hunting exposure wants the opposite.
+
+Two constraints worth knowing. Unity prohibits `. , - = / :` in tag values, so
+`vault-token` is normalised to `vault_token`; without that the obvious value is
+rejected outright. And a column is identified by its four-part name, so the
+contract's `destination.table` must include the catalog — a two-part table is
+refused rather than having a catalog guessed for it, because guessing would tag
+a same-named table in a different catalog and the policy binding to it would
+protect the wrong data while appearing to work.
+
+Writing tags requires `APPLY TAG` on the entity plus `USE SCHEMA` and
+`USE CATALOG`, or ownership. A failure here does not fail the run — the rows are
+committed and correct — but it is reported, and the next run retries, because the
+tags are derived from the contract rather than accumulated.
+
+The open-source Unity Catalog (unitycatalog.io) has no tag support at all: its
+API defines no tag paths and its column model has no tag field. This is a fact
+about that product, not a gap here.
+
 S3 Delta commits require `delta.log-store-table=<dynamodb-table>` in catalog
 properties. `snook-load` refuses S3 Delta writes without it, because object-store
 rename alone is not a safe multi-writer transaction. An optional `region`

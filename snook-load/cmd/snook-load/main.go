@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/XogtaTech/snook-load/internal/ice"
 	"github.com/XogtaTech/snook-load/internal/ingest"
 	"github.com/XogtaTech/snook-load/internal/inmanifest"
+	"github.com/XogtaTech/snook-load/internal/unity"
 )
 
 func usage() {
@@ -298,7 +300,7 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		publishClassification(ctx, h, c.declaredProvider(), c.contractName, c.classification)
+		publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification)
 	case "delta":
 		tableURI, err := c.deltaTableURI()
 		if err != nil {
@@ -473,7 +475,7 @@ func runUpsert(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	publishClassification(ctx, h, c.declaredProvider(), c.contractName, c.classification)
+	publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification)
 	if err := im.finalize(c.ingestManifest); err != nil {
 		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
 		return 1
@@ -493,7 +495,7 @@ func runUpsert(args []string) int {
 // unwinding them because a property write failed would trade a metadata gap for
 // a data gap. It is reported loudly instead, and the next run retries it,
 // because the properties are derived from the contract rather than accumulated.
-func publishClassification(ctx context.Context, h *ice.Handle, provider, contractName, spec string) {
+func publishClassification(ctx context.Context, h *ice.Handle, provider, table, contractName, spec string) {
 	if strings.TrimSpace(spec) == "" {
 		return
 	}
@@ -515,9 +517,10 @@ func publishClassification(ctx context.Context, h *ice.Handle, provider, contrac
 	current := h.Properties()
 	if !catalogprofile.Changed(current, desired) {
 		fmt.Printf("snook-load: classification unchanged for %d column(s)\n", len(cols))
-		if support.Note != "" {
-			fmt.Fprintln(os.Stderr, "classification:", support.Note)
-		}
+		// Still reconciled: the properties agreeing says nothing about whether
+		// the tags were ever written, and a run that skipped them because of a
+		// transient failure would otherwise never retry.
+		publishNativeTags(ctx, provider, support, table, contractName, cols, current, desired)
 		return
 	}
 
@@ -537,10 +540,82 @@ func publishClassification(ctx context.Context, h *ice.Handle, provider, contrac
 		return
 	}
 	fmt.Printf("snook-load: classification published for %d column(s)\n", len(cols))
-	// Said every run, not once: the person reading this output is usually not
-	// the person who chose the catalog, and an access rule that binds to column
-	// tags will match nothing without them.
-	if support.Note != "" {
-		fmt.Fprintln(os.Stderr, "classification:", support.Note)
+	publishNativeTags(ctx, provider, support, table, contractName, cols, current, desired)
+}
+
+// publishNativeTags writes the classification where governance can bind to it.
+//
+// Table properties are portable and a person can read them, but a Unity column
+// mask or row filter attaches to a column TAG — a policy written against a
+// property matches nothing. A classification that stops at properties is
+// visible to a reader and invisible to the thing meant to act on it.
+//
+// Failure does not fail the run, for the same reason the property write does
+// not: the rows are committed and correct, and unwinding them because a tag
+// write was refused would trade a metadata gap for a data gap. It is reported
+// loudly, and the next run retries it, because the tags are derived from the
+// contract rather than accumulated.
+func publishNativeTags(
+	ctx context.Context,
+	provider string,
+	support catalogprofile.ClassificationSupport,
+	table, contractName string,
+	cols []catalogprofile.Column,
+	current, desired map[string]string,
+) {
+	if !support.NativeColumnTags {
+		return
 	}
+	if strings.ToLower(strings.TrimSpace(provider)) != "unity" {
+		// Glue's per-column Parameters are the same shape of gap and are not
+		// implemented; saying so is better than writing nothing silently.
+		fmt.Fprintln(os.Stderr, "classification:", support.Note)
+		return
+	}
+
+	cfg, configured, err := unity.ConfigFromEnv()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "classification: Unity tags not written:", err)
+		return
+	}
+	if !configured {
+		// The common case for anyone not using Unity's governance features.
+		fmt.Fprintln(os.Stderr, "classification:", support.Note)
+		fmt.Fprintln(os.Stderr,
+			"classification: set SNOOK_UNITY_HOST, SNOOK_UNITY_TOKEN and "+
+				"SNOOK_UNITY_WAREHOUSE_ID to write them.")
+		return
+	}
+
+	tagged := make([]unity.Column, 0, len(cols))
+	for _, c := range cols {
+		tagged = append(tagged, unity.Column{
+			Name: c.Name, Class: c.Class, Mode: c.Mode, Contract: contractName,
+		})
+	}
+
+	// A column the contract has stopped classifying keeps its tag otherwise,
+	// and a mask policy would go on applying to a column nobody classifies.
+	var declassified []string
+	for key := range catalogprofile.Stale(current, desired) {
+		declassified = append(declassified, strings.TrimPrefix(key, catalogprofile.ColumnPrefix))
+	}
+	sort.Strings(declassified)
+
+	client := unity.NewClient(cfg)
+	n, err := client.SetColumnTags(ctx, table, tagged, declassified)
+	if err != nil {
+		// Reported after the count, so a partial success is visible rather
+		// than looking like nothing happened.
+		if n > 0 {
+			fmt.Fprintf(os.Stderr, "classification: Unity tags written for %d of %d column(s) before failing\n", n, len(tagged))
+		}
+		fmt.Fprintln(os.Stderr, "classification: Unity tags not written:", err)
+		return
+	}
+	fmt.Printf("snook-load: Unity column tags set on %d column(s)", n)
+	if len(declassified) > 0 {
+		fmt.Printf(", cleared on %d", len(declassified))
+	}
+	fmt.Println()
 }
