@@ -34,7 +34,7 @@ func fieldFor(n *copybook.Node, strictDecimal, displayString bool) arrow.Field {
 	if n.Occurs > 1 || n.DependingOn != "" {
 		dt = arrow.ListOf(dt)
 	}
-	return arrow.Field{Name: sanitize(n.Name), Type: dt, Nullable: true}
+	return arrow.Field{Name: Sanitize(n.Name), Type: dt, Nullable: true}
 }
 
 func dataTypeFor(n *copybook.Node, strictDecimal, displayString bool) arrow.DataType {
@@ -94,6 +94,9 @@ func dataTypeFor(n *copybook.Node, strictDecimal, displayString bool) arrow.Data
 
 // sanitize converts COBOL hyphenated names into snake_case, which downstream
 // SQL engines (Spark, Databricks, Trino) handle without quoting.
-func sanitize(name string) string {
+// Sanitize is the COBOL-to-snake_case rule the Parquet writer applies to every
+// column name. Exported so callers that need to match a column by the name it
+// will be written under use this rule rather than a second copy of it.
+func Sanitize(name string) string {
 	return strings.ToLower(strings.ReplaceAll(name, "-", "_"))
 }

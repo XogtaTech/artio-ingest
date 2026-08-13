@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from .browse import BrowseError, browse
 from .classifier import Classifier
+from .mapping import build as build_mapping, live_table_columns
 from .regions import ENTITY_CLASS, catalogue
 from .sources import Connection, SampleError, fetch_sample
 from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
@@ -360,6 +361,23 @@ def browse_fs(path: str = "") -> dict:
         return browse(path or None)
     except BrowseError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/v1/drafts/{name}/mapping", tags=["contract"])
+def draft_mapping(name: str) -> dict:
+    """Every column: source, destination, and what happens to it in between.
+
+    Available without running a classification, which is the point — a pipeline
+    loaded from disk has its classification already recorded, and re-deriving it
+    just to look at it would both waste a Spark run and risk showing something
+    different from what was actually accepted.
+    """
+    draft = DRAFTS.get(name)
+    if draft is None:
+        raise HTTPException(404, f"no draft {name!r}")
+    d = draft.to_dict()
+    columns = live_table_columns(d.get("catalog_uri") or "", d.get("dest_table") or "")
+    return build_mapping(d, columns)
 
 
 @app.get("/v1/drafts", tags=["contract"])

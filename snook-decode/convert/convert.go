@@ -79,6 +79,7 @@ func RunWithConfig(copybookText string, in io.Reader, out io.Writer, cfg config.
 // root — from a copybook (copybook.Parse+Layout) or a DB2 LOAD card (db2.Parse).
 func runWithRoot(root *copybook.Node, in io.Reader, out io.Writer, cfg config.Config) (int, error) {
 	copybook.ResolveFillers(root, cfg.DropGroupFillers, cfg.DropValueFillers)
+	applyRename(root, cfg.Rename)
 	if cfg.NestChildren {
 		if cfg.SegmentIdLevel0 == "" {
 			return 0, fmt.Errorf("convert: nest_children requires segment_id_level0 (the root marker)")
@@ -415,4 +416,35 @@ func parseCodec(s string) (compress.Compression, error) {
 	default:
 		return compress.Codecs.Snappy, fmt.Errorf("convert: unknown compression %q", s)
 	}
+}
+
+// applyRename rewrites leaf column names in the schema tree.
+//
+// It runs here, on the tree, rather than on the emitted Arrow schema, because
+// the writer derives two things from these nodes: the Parquet field names and
+// the keys it looks decoders up by. Renaming the schema alone would leave those
+// two disagreeing, and the symptom would be empty columns rather than an error.
+//
+// Matching is on the sanitised name — what the column will actually be called —
+// so the caller writes the alias against the name it sees, not the raw COBOL.
+func applyRename(root *copybook.Node, rename map[string]string) {
+	if len(rename) == 0 {
+		return
+	}
+	var walk func(n *copybook.Node)
+	walk = func(n *copybook.Node) {
+		if len(n.Children) == 0 {
+			if n.Drop || n.Name == "" {
+				return
+			}
+			if target, ok := rename[parquetw.Sanitize(n.Name)]; ok {
+				n.Name = target
+			}
+			return
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(root)
 }

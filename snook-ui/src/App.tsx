@@ -76,6 +76,18 @@ export default function App() {
   }, []);
 
   const patchDraft = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  // The alias lives on the field itself, next to the name it renames, rather
+  // than in a separate mapping block that could drift out of step with the
+  // field list.
+  const [mappingKey, setMappingKey] = useState(0);
+  function renameColumn(sourceName: string, alias: string) {
+    setDraft((d) => ({
+      ...d,
+      fields: (d.fields ?? []).map((f) =>
+        f.name === sourceName ? { ...f, target: alias || undefined } : f),
+    }));
+  }
   const fields = discovery?.fields ?? draft.fields;
 
   async function readSchema() {
@@ -134,6 +146,7 @@ export default function App() {
       });
       setDraft(saved);
       loadDrafts();
+      setMappingKey((k) => k + 1);
       return saved;
     } catch (e) { setError(msg(e)); return null; } finally { setSaving(false); }
   }
@@ -258,6 +271,8 @@ export default function App() {
               acceptedCount={acceptedColumns.length}
               onChange={patchDraft}
               onRender={renderContract}
+              onRename={renameColumn}
+              mappingKey={mappingKey}
               rendered={rendered}
               saving={saving}
             />

@@ -16,6 +16,20 @@ type Field struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Nullable bool   `json:"nullable"`
+
+	// Target is the column's name in the written file and in the table when the
+	// contract renamed it. Empty means the source name.
+	Target string `json:"target,omitempty"`
+}
+
+// TargetName is what the column is actually called in the Parquet file, which
+// is what the table has to be checked against. Checking the source name instead
+// would reject every renamed column with "input columns not on table".
+func (f Field) TargetName() string {
+	if f.Target != "" {
+		return f.Target
+	}
+	return f.Name
 }
 
 type Part struct {

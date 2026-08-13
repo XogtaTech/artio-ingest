@@ -20,7 +20,9 @@ export type Connection = {
   credential?: "resolved" | "env-missing" | "runtime" | "missing" | "not-required";
 };
 
-export type Field = { name: string; type: string; nullable: boolean };
+// target is the destination column name when the contract renames it; absent
+// means the column keeps its source name.
+export type Field = { name: string; type: string; nullable: boolean; target?: string };
 
 export type Discovery = {
   connection: string;
@@ -88,6 +90,29 @@ export type BrowseListing = {
     } | null;
   }[];
   truncated: boolean;
+};
+
+export type MappedColumn = {
+  source_name: string;
+  source_type: string | null;
+  nullable: boolean | null;
+  alias: string | null;
+  target_name: string;
+  target_type: string | null;
+  in_table: boolean;
+  data_class: string | null;
+  mode: string | null;
+  tweak_scope: string | null;
+  classified_by: string | null;
+  effect: string | null;
+};
+
+export type ColumnMapping = {
+  columns: MappedColumn[];
+  table_exists: boolean;
+  unmatched_table_columns: { name: string; type: string; required: boolean }[];
+  tokenized: number;
+  renamed: number;
 };
 
 export type ContractResult = {
@@ -193,6 +218,9 @@ export const api = {
   dqValidate: (rules: unknown[], fields: Field[]) =>
     post("/v1/dq/validate", { rules, fields })
       .then(json<{ ok: boolean; problems: DQProblem[] }>),
+
+  mapping: (name: string) =>
+    fetch(`/v1/drafts/${encodeURIComponent(name)}/mapping`).then(json<ColumnMapping>),
 
   browse: (path?: string) =>
     fetch(`/v1/fs/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`)

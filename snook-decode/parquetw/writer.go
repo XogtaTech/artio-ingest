@@ -119,7 +119,7 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 
 	var fields []arrow.Field
 	if bhv.SchemaKeepOriginal {
-		fields = []arrow.Field{{Name: sanitize(root.Name), Type: arrow.StructOf(dataFields...), Nullable: true}}
+		fields = []arrow.Field{{Name: Sanitize(root.Name), Type: arrow.StructOf(dataFields...), Nullable: true}}
 	} else {
 		fields = append(fields, dataFields...)
 	}
@@ -136,7 +136,7 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 		}
 		if bhv.Debug {
 			debugNodes = append(debugNodes, c)
-			fields = append(fields, arrow.Field{Name: sanitize(c.Name) + "_debug", Type: arrow.BinaryTypes.String, Nullable: true})
+			fields = append(fields, arrow.Field{Name: Sanitize(c.Name) + "_debug", Type: arrow.BinaryTypes.String, Nullable: true})
 		}
 	}
 	for _, c := range root.Children {
@@ -145,7 +145,7 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 		}
 		if ntset[strings.ToUpper(c.Name)] {
 			nontermNodes = append(nontermNodes, c)
-			fields = append(fields, arrow.Field{Name: sanitize(c.Name) + "_raw", Type: arrow.BinaryTypes.String, Nullable: true})
+			fields = append(fields, arrow.Field{Name: Sanitize(c.Name) + "_raw", Type: arrow.BinaryTypes.String, Nullable: true})
 		}
 	}
 
@@ -518,7 +518,7 @@ func appendScalarStrict(b array.Builder, n *copybook.Node, cell []byte, dec *enc
 			return nil
 		}
 		if bhv.fieldDec != nil {
-			if fd, ok := bhv.fieldDec[sanitize(n.Name)]; ok {
+			if fd, ok := bhv.fieldDec[Sanitize(n.Name)]; ok {
 				bb.Append(fd.String(cell))
 				return nil
 			}

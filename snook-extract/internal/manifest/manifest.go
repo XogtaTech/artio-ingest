@@ -22,6 +22,27 @@ type Field struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`     // canonical descriptor (see typeDesc)
 	Nullable bool   `json:"nullable"` // DB2: carries a null-indicator byte
+
+	// Target is the column's name in the written file and in the table, when
+	// the contract renamed it. Empty means the source name — which is what
+	// every manifest written before this field existed means.
+	//
+	// Deliberately outside Fingerprint: the fingerprint answers "did the SOURCE
+	// schema change", and an alias is a decision about the destination. Adding
+	// one to a live pipeline must not surface as drift.
+	Target string `json:"target,omitempty"`
+}
+
+// TargetName is the column's name in the written file and in the table.
+//
+// One rule, one place. The manifest and the Parquet writer disagreeing about a
+// column name is not hypothetical here: it shipped once, and the upsert failed
+// with `key column "CUSTOMER-ID" not in batch`.
+func (f Field) TargetName() string {
+	if f.Target != "" {
+		return f.Target
+	}
+	return f.Name
 }
 
 // Part is one parallel-extraction part file: its identity plus the exact
@@ -147,7 +168,7 @@ func FieldsFromNode(root *copybook.Node) []Field {
 				return
 			}
 			out = append(out, Field{
-				Name:     sanitizeName(n.Name),
+				Name:     SanitizeName(n.Name),
 				Type:     typeDesc(n),
 				Nullable: n.HasNullInd,
 			})
@@ -270,6 +291,9 @@ func (m *Manifest) Finalize(path, prevManifestPath string) error {
 // sanitizeName mirrors the Parquet writer's COBOL-to-snake_case conversion.
 // Kept identical deliberately: downstream SQL engines handle snake_case without
 // quoting, and the manifest has to name the columns the file actually has.
-func sanitizeName(name string) string {
+// SanitizeName is exported because the rename path has to match on exactly the
+// name the manifest reports; a second, private copy of this rule is how the
+// CUSTOMER-ID mismatch happened the first time.
+func SanitizeName(name string) string {
 	return strings.ToLower(strings.ReplaceAll(name, "-", "_"))
 }

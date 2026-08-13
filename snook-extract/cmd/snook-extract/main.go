@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/db2"
@@ -72,6 +74,7 @@ func runUnload(args []string) int {
 	table := fs.String("table", "", "table label for the manifest")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path")
+	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...] (contract schema.fields[].target)")
 	_ = fs.Parse(args)
 
 	if (*loadcard == "") == (*copybookPath == "") {
@@ -117,8 +120,34 @@ func runUnload(args []string) int {
 		fmt.Fprintf(os.Stderr, "parse schema source: %v\n", err)
 		return 1
 	}
+	// Order matters here. The fields and the fingerprint are taken from the
+	// SOURCE names, so drift detection keeps comparing like with like and adding
+	// an alias to a running pipeline does not read as a schema change. Only
+	// afterwards are the nodes renamed, so everything downstream of this point —
+	// the Parquet schema and the row builder alike — sees one set of names.
 	m.Schema.Fields = manifest.FieldsFromNode(root)
 	m.Schema.Fingerprint = manifest.Fingerprint(m.Schema.Fields)
+
+	renames, err := parseRenames(*renameSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rename: %v\n", err)
+		return 2
+	}
+	if len(renames) > 0 {
+		for i := range m.Schema.Fields {
+			if target, ok := renames[m.Schema.Fields[i].Name]; ok {
+				m.Schema.Fields[i].Target = target
+			}
+		}
+		// Checked against the manifest's own field list rather than by mutating
+		// the tree: convert re-reads the copybook from disk, so a tree mutated
+		// here would rename the manifest and leave the Parquet file untouched —
+		// precisely the disagreement this platform has already shipped once.
+		if missing := unmatchedRenames(m.Schema.Fields, renames); len(missing) > 0 {
+			fmt.Fprintf(os.Stderr, "rename: no such source column: %s\n", strings.Join(missing, ", "))
+			return 2
+		}
+	}
 
 	// Source identity (hash inputs BEFORE conversion so the manifest
 	// records exactly what was consumed).
@@ -134,7 +163,7 @@ func runUnload(args []string) int {
 	m.Source.DataPath = *data
 
 	// Decode via the snook-decode engine.
-	cfg := config.Config{EBCDICCodePage: *codePage}
+	cfg := config.Config{EBCDICCodePage: *codePage, Rename: renames}
 	var rows int
 	if *copybookPath != "" {
 		rows, err = convert.RunFilesWithConfig(*copybookPath, *data, *out, cfg)
@@ -207,4 +236,47 @@ func unloadSchemaOnly(loadcard, copybookPath string) int {
 		return 1
 	}
 	return 0
+}
+
+// parseRenames reads the -rename spec: src=dst pairs, comma separated.
+//
+// The source name is the sanitised one the manifest reports — the same name the
+// contract's schema.fields carry — so what the author saw when they wrote the
+// alias is what is matched here.
+func parseRenames(spec string) (map[string]string, error) {
+	out := map[string]string{}
+	if strings.TrimSpace(spec) == "" {
+		return out, nil
+	}
+	for _, pair := range strings.Split(spec, ",") {
+		src, dst, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if !ok || src == "" || dst == "" {
+			return nil, fmt.Errorf("%q is not src=dst", pair)
+		}
+		if prior, dup := out[src]; dup && prior != dst {
+			return nil, fmt.Errorf("%s renamed twice (%s and %s)", src, prior, dst)
+		}
+		out[src] = dst
+	}
+	return out, nil
+}
+
+// unmatchedRenames reports aliases naming a column the source does not have.
+//
+// An alias that matches nothing is an error, not a no-op. Ignored, it produces
+// a table whose column names disagree with the contract that describes it, and
+// the person who finds out is running a query weeks later.
+func unmatchedRenames(fields []manifest.Field, renames map[string]string) []string {
+	have := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		have[f.Name] = true
+	}
+	var missing []string
+	for src := range renames {
+		if !have[src] {
+			missing = append(missing, src)
+		}
+	}
+	sort.Strings(missing)
+	return missing
 }

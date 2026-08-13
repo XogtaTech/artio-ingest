@@ -20,6 +20,14 @@ import (
 
 // Config is the resolved, validated configuration.
 type Config struct {
+	// Rename maps a sanitised source column name to the name it should be
+	// written under. Empty means every column keeps its own name.
+	//
+	// Applied to the schema tree before anything reads it, so the Parquet field
+	// names and the row builder's lookup keys are derived from one set of names
+	// rather than kept in agreement by hand.
+	Rename map[string]string
+
 	// --- copybook input ---
 	CopybookPath     string
 	CopybookContents string

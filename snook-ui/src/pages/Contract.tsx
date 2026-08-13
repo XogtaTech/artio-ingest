@@ -1,3 +1,4 @@
+import { MappingPanel } from "./Mapping";
 import { useEffect, useState } from "react";
 import {
   api, type ContractResult, type DQProblem, type DQSuggestion,
@@ -24,9 +25,12 @@ const needs = (c: string) => ({
 
 export function ContractPage({
   draft, fields, proposals, acceptedCount, onChange, onRender, rendered, saving,
+  onRename, mappingKey,
 }: {
   draft: Draft;
   fields: Field[];
+  onRename: (sourceName: string, alias: string) => void;
+  mappingKey: number;
   proposals: Proposal[];
   acceptedCount: number;
   onChange: (patch: Partial<Draft>) => void;
@@ -69,6 +73,13 @@ export function ContractPage({
           Generate and validate
         </button>
       </div>
+
+      <MappingPanel
+        draftName={draft.name}
+        fields={fields}
+        onRename={onRename}
+        reloadKey={mappingKey}
+      />
 
       <div className="authoring-panel">
         <header>

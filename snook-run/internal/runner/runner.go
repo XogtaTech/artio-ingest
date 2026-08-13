@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -278,8 +279,50 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	default:
 		return nil, nil, fmt.Errorf("flow requires extract but source.kind is %s", c.Source.Kind)
 	}
+	if spec := renameSpec(c); spec != "" {
+		argv = append(argv, "-rename", spec)
+	}
 	argv = append(argv, "-table", c.Name, "-manifest", manifestOut)
 	return argv, env, nil
+}
+
+// renameSpec renders schema.fields[].target as snook-extract's -rename flag.
+//
+// Sorted so the argv is stable run to run: it is recorded in the run manifest,
+// and a map's iteration order would make two identical runs look different.
+func renameSpec(c *contract.Contract) string {
+	var pairs []string
+	for _, f := range c.Schema.Fields {
+		if f.Target != "" {
+			pairs = append(pairs, f.Name+"="+f.Target)
+		}
+	}
+	sort.Strings(pairs)
+	return strings.Join(pairs, ",")
+}
+
+// targetKeys maps merge keys from source names to destination names.
+//
+// Everything a contract references — tokenization columns, merge keys, DQ rules
+// — is written in SOURCE names, because that is the schema the author is
+// reading when they write it. Only the destination column name itself lives in
+// target space. The translation therefore has to happen here, at the point the
+// keys are handed to the thing that merges on the table: snook-load matches
+// them against table columns, and an unaliased key would simply not be found.
+func targetKeys(c *contract.Contract) []string {
+	target := make(map[string]string, len(c.Schema.Fields))
+	for _, f := range c.Schema.Fields {
+		target[f.Name] = f.TargetName()
+	}
+	out := make([]string, 0, len(c.Destination.Load.Keys))
+	for _, k := range c.Destination.Load.Keys {
+		if t, ok := target[k]; ok {
+			out = append(out, t)
+			continue
+		}
+		out = append(out, k)
+	}
+	return out
 }
 
 // transferArgv builds the snook-ship invocation.
@@ -338,7 +381,7 @@ func ingestArgv(c *contract.Contract, inputManifest, manifestOut string) ([]stri
 		}
 		argv = append([]string{"append", "-object-prefix", c.Destination.LandedPrefix}, common...)
 	case "upsert":
-		argv = append([]string{"upsert", "-key", strings.Join(c.Destination.Load.Keys, ",")}, common...)
+		argv = append([]string{"upsert", "-key", strings.Join(targetKeys(c), ",")}, common...)
 	case "scd2":
 		return nil, nil, fmt.Errorf("load mode scd2: snook-load scd2 mode is designed but not yet built (enhancement list)")
 	}
@@ -651,13 +694,29 @@ func lineageDataset(ref contract.LineageRef, fields []contract.Field) governance
 
 // outputDataset is the destination, with per-column provenance attached.
 //
-// Ingestion is 1-1: every output column comes from the source column of the
-// same name, either carried through or tokenized. That mapping was never
-// populated, so BuildColumnLineage always saw an empty derivation list and
-// returned nil — the columnLineage facet existed in code and never in an event.
+// Ingestion is 1-1: every output column comes from exactly one source column,
+// either carried through or tokenized. It is no longer name-for-name, though —
+// a field may carry an alias renaming it in the destination, which is precisely
+// the case where lineage earns its keep: `customer_id` in the warehouse and
+// `CUST-ID` on the mainframe are not visibly the same column to anyone reading
+// the table, and the derivation is the only thing that says they are.
+//
+// The mapping was never populated at all before, so BuildColumnLineage always
+// saw an empty derivation list and returned nil — the columnLineage facet
+// existed in code and never in an event.
 func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.LineageDataset {
-	ds := lineageDataset(ref, c.Schema.Fields)
+	// The destination dataset is described in destination names, so an aliased
+	// column appears in the facet as the warehouse actually spells it.
+	targetFields := make([]contract.Field, 0, len(c.Schema.Fields))
+	for _, field := range c.Schema.Fields {
+		field.Name = field.TargetName()
+		targetFields = append(targetFields, field)
+	}
+	ds := lineageDataset(ref, targetFields)
 
+	// Tokenization names SOURCE columns: the author is reading the source
+	// schema when they classify, and one namespace throughout is the only way
+	// to avoid "which name do I write here?" on every reference in the file.
 	mode := map[string]governance.ColumnMode{}
 	if c.Tokenization != nil {
 		for _, col := range c.Tokenization.Columns {
@@ -677,7 +736,7 @@ func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.Lin
 			m = governance.ColumnPassthrough
 		}
 		derivations = append(derivations, governance.ColumnDerivation{
-			Output: field.Name, InputField: field.Name, Mode: m,
+			Output: field.TargetName(), InputField: field.Name, Mode: m,
 		})
 	}
 	ds.ColumnDerivations = derivations

@@ -47,10 +47,14 @@ func CheckSchemaNames(mf []inmanifest.Field, tableFields []string) error {
 	for _, name := range tableFields {
 		have[strings.ToUpper(name)] = true
 	}
+	// TargetName, not Name: the file carries the destination names when the
+	// contract renamed a column, and it is the file that has to line up with the
+	// table. Checking the source name here would reject every aliased column
+	// with "input columns not on table".
 	var missing []string
 	for _, f := range mf {
-		if !have[strings.ToUpper(f.Name)] {
-			missing = append(missing, f.Name)
+		if !have[strings.ToUpper(f.TargetName())] {
+			missing = append(missing, f.TargetName())
 		}
 	}
 	if len(missing) > 0 {

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -20,6 +21,30 @@ type Field struct {
 	Name     string `yaml:"name" json:"name"`
 	Type     string `yaml:"type" json:"type"`
 	Nullable bool   `yaml:"nullable" json:"nullable"`
+
+	// Target renames the column in the destination. Empty means the source
+	// name is used, which is what every contract written before this field
+	// existed means — so the default is the old behaviour exactly.
+	//
+	// It is deliberately NOT part of the fingerprint: the fingerprint answers
+	// "did the source schema change", and what we choose to call a column
+	// downstream is not a fact about the source. Adding an alias to a running
+	// pipeline must not read as drift.
+	Target string `yaml:"target,omitempty" json:"target,omitempty"`
+}
+
+// TargetName is the column's name in the destination.
+//
+// Every component that needs to name a destination column goes through here,
+// so there is one answer rather than one per call site. That matters more than
+// it looks: this platform has already shipped a bug where the Parquet writer
+// and the manifest disagreed about a column's name, and the upsert failed with
+// `key column "CUSTOMER-ID" not in batch`.
+func (f Field) TargetName() string {
+	if f.Target != "" {
+		return f.Target
+	}
+	return f.Name
 }
 
 type LineageRef struct {
@@ -249,6 +274,9 @@ func (c *Contract) Validate() error {
 	if len(c.Schema.Fields) == 0 {
 		return fmt.Errorf("schema.fields is required (scaffold generates it)")
 	}
+	if err := c.validateTargetNames(); err != nil {
+		return err
+	}
 	if c.Destination.Table == "" || c.Destination.Catalog.URI == "" {
 		return fmt.Errorf("destination requires catalog.uri and table")
 	}
@@ -389,6 +417,64 @@ func (c *Contract) Fingerprint() string {
 	blob, _ := json.Marshal(canon)
 	sum := sha256.Sum256(blob)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// targetNamePattern is what a destination column may be called. Deliberately
+// narrower than what Iceberg permits: a name outside this set survives Iceberg
+// but needs quoting in every SQL engine that later reads the table, and the one
+// who discovers that is a analyst at a query prompt months from now, not the
+// person typing the alias.
+var targetNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validateTargetNames checks the destination-side names an alias produces.
+//
+// Two columns arriving at the same destination name is the failure worth
+// catching here: it is silent at author time, and at run time it either drops a
+// column or corrupts one, depending on which write path gets there first.
+func (c *Contract) validateTargetNames() error {
+	seen := make(map[string]string, len(c.Schema.Fields))
+	aliased := false
+	for _, f := range c.Schema.Fields {
+		if f.Target != "" {
+			aliased = true
+		}
+		if f.Target != "" && !targetNamePattern.MatchString(f.Target) {
+			return fmt.Errorf(
+				"schema.fields[%s].target %q is not a plain identifier: "+
+					"letters, digits and underscore, not starting with a digit",
+				f.Name, f.Target)
+		}
+		// Case-insensitively, because the destinations differ on whether they
+		// fold case and the contract should not depend on which one is wired.
+		key := strings.ToUpper(f.TargetName())
+		if prior, dup := seen[key]; dup {
+			return fmt.Errorf(
+				"schema.fields %q and %q both target column %q; "+
+					"two source columns cannot land in one destination column",
+				prior, f.Name, f.TargetName())
+		}
+		seen[key] = f.Name
+	}
+
+	// A rename can only be applied by something that writes the data. The
+	// extract flows have such a step; the file-source flows do not — snook-load
+	// appends the source files as Iceberg metadata without ever opening them,
+	// so the columns keep whatever names the files already carry.
+	//
+	// Rejecting is the point. An alias that is quietly ignored is worse than one
+	// that is refused: the contract says the column is called `customer_id`, the
+	// table says `CUST-ID`, and nobody finds out until a query returns nothing.
+	if aliased {
+		switch c.Flow() {
+		case FlowIngestOnly, FlowTransferIngest:
+			return fmt.Errorf(
+				"schema.fields[].target is set, but flow %q has no step that writes "+
+					"the data: the source files are added to the table as-is, so their "+
+					"column names cannot be changed. Rename at the source, or use an "+
+					"extract flow", c.Flow())
+		}
+	}
+	return nil
 }
 
 // NameSet returns upper-cased field names (schema_check: names mode).
