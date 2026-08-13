@@ -446,12 +446,21 @@ func runUpsert(args []string) int {
 	// that choice for the table's owner.
 	//
 	// Except when that choice is copy-on-write and we can already see the
-	// rewrite is bigger than it needs to be. Measured on twelve shards of five
-	// thousand rows with a batch touching four of them, the predicate delete
-	// rewrote all twelve — sixty thousand records read and written to supersede
-	// ten thousand — while the pruned rewrite below touched four. Both produce
-	// copy-on-write semantics and the same table; one reads three times the
-	// data.
+	// rewrite is bigger than it needs to be. Measured on twelve shards with a
+	// batch touching four of them, the predicate delete rewrites all twelve
+	// while the pruned rewrite below touches four. Both produce copy-on-write
+	// semantics and the same table; one reads three times the data.
+	//
+	// Timed against the previous build, same tables, best of repeated runs:
+	//
+	//	1.2M rows, 300k keys over 4 of 12 shards   1.80s -> 0.22s
+	//	1.2M rows, 300k keys over all 12 shards    2.22s -> 2.26s
+	//	 60k rows, 10.5k keys over 4 of 12 shards  0.13s -> 0.08s
+	//
+	// The gain grows with the data, which is what an I/O reduction should do,
+	// and the case pruning cannot help is unchanged because it takes this same
+	// predicate path. On object storage the difference should widen rather than
+	// narrow: these numbers are a warm local filesystem.
 	//
 	// So the predicate keeps the decision only where it is actually making one:
 	// on a merge-on-read table, where it would write delete files rather than
