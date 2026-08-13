@@ -28,16 +28,40 @@ gigabytes of pointless I/O.
 
 ## What the split buys
 
-Exactly one thing: **the ability to run the stages on different machines.**
-That is why the manifests and the custody chain exist, and it is a real
-requirement — mainframe extract on-prem, load in cloud, something moving bytes
-between them. `snook-ship` exists for precisely that.
+Less than I first wrote, and the correction matters.
 
-It is worth being clear that the manifest is *not* what the split buys. The
-manifest is the evidence artifact and it should survive consolidation
-untouched: digests, fingerprints, the hash chain across runs. `direct-ingest`
-already proves the two are separable — it removes the staging round-trip and
-keeps every manifest, drift check and lineage event intact.
+I claimed `snook-ship` exists for the machine boundary. It mostly does not. It
+exists because **snook-extract can only write to a local filesystem** — every
+writer goes through `os.Create` — while **snook-load can already write to object
+storage**, through the Iceberg FileIO it uses for upsert. The capability is in
+the codebase; it is in the wrong component.
+
+Count the I/O on `extract-transfer-ingest` today:
+
+| step | bulk I/O over the dataset |
+|---|---|
+| extract | 1 write (local disk) |
+| ship | 1 read + 1 write (to object storage) |
+| load | none — `add_files` is metadata |
+| | **2 writes, 1 read, 2 hash passes** |
+
+If extract wrote through the same FileIO, that is one write and one hash,
+computed while streaming. Three passes over the data become one, and the local
+disk disappears. `extract-transfer-ingest` collapses into `direct-ingest`
+pointed at a remote prefix, and there is no transfer step to run.
+
+So the honest case for `snook-ship` is narrower: the extracting host **cannot or
+must not** reach the destination store — a genuine air gap, or a policy that
+refuses the host cloud credentials. That is real, and it is a deployment
+constraint rather than an architectural default. It is also not obviously our
+problem to solve in 3,603 lines: the manifest already makes the handoff
+verifiable by digest, so any transport satisfies it — scp, managed file
+transfer, a disk in the post.
+
+The manifest is *not* what the split buys, and survives consolidation untouched:
+digests, fingerprints, the hash chain across runs. `direct-ingest` already
+proved the two separable — it removed the staging round-trip and kept every
+manifest, drift check and lineage event.
 
 ## Recommendation
 
@@ -53,10 +77,18 @@ work that belongs in the run, not in a wrapper around it. Folding it in is
 defensible; keeping it is also defensible if scheduling integration stays
 separate. This one is a judgement call, not an evidence call.
 
-**Keep `snook-ship` separate and optional.** It is the only component that
-exists for the machine boundary, and a deployment that does not cross one
-should not carry it. 3,603 lines of cloud SDKs that most installs will never
-execute.
+**Give extract an object-store writer, and `snook-ship` mostly stops having a
+reason to exist.** In a fused binary this is nearly free: load already holds the
+FileIO, so extract writing through it is a change of destination rather than new
+capability. Doing that turns two writes and a read into one write, removes the
+local staging disk, and deletes the transfer step from the common path.
+
+Keep `snook-ship` only for hosts that genuinely cannot reach the destination,
+and treat it as optional rather than as a stage in the pipeline. If that case
+turns out to be rare in practice — and it should be checked before more is
+invested in it — the honest move is to retire it and document scp-plus-manifest
+as the supported answer, because the digest is what makes a handoff verifiable
+and any transport satisfies it.
 
 **Keep `snook-decode` as a library, which it already is.** snook-extract
 imports it; it is not a separate binary in the pipeline. Its dependency weight
@@ -72,14 +104,17 @@ the open-core boundary runs exactly there.
 
 ## The resulting shape
 
-    snook           extract + load + run, one binary, one schema read
-    snook-ship      optional, for deployments that cross a machine boundary
+    snook           extract + load + run, one binary, one schema read,
+                    writing straight to the destination store
+    snook-ship      optional, and only for hosts that cannot reach the
+                    destination at all
     snook-api/ui    dev-phase authoring, separate language, never in production
     snook-custody   paid vault, separate repo
 
-Four things instead of seven, and the one that matters is that the fused binary
-can no longer disagree with itself about what a column is called or what type
-it has.
+Four things instead of seven, and two properties worth stating plainly. The
+fused binary can no longer disagree with itself about what a column is called or
+what type it has. And the data is written once, to where it is going, instead of
+being written locally, read back and written again.
 
 ## What this does not fix
 
