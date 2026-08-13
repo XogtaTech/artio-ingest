@@ -1,0 +1,280 @@
+"""Materialise the EMR schema into every source type the platform reads.
+
+The same rows land in all ten, so a difference downstream is a difference in the
+platform rather than in the data. Row counts are modest on purpose: this run is
+about breadth — 180 pipelines through the real authoring and execution path —
+not about volume, which the earlier liverun already covered at 100k rows.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import pathlib
+import random
+import struct
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import emr_schema as S
+
+ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".snook" / "scale"))
+DATA = ROOT / "data"
+ROWS = int(os.environ.get("SCALE_ROWS", "2000"))
+
+FIRST = ["ANA", "BEN", "CARA", "DEV", "EMMA", "FARID", "GIA", "HANK", "IRIS", "JUN",
+         "KAI", "LENA", "MO", "NIA", "OMAR", "PRIYA", "QUINN", "RAV", "SOFIA", "TOM"]
+LAST = ["SMITH", "NG", "PATEL", "GARCIA", "OKAFOR", "KIM", "ROSSI", "DUBE", "WONG",
+        "OSEI", "HAIDER", "LOPEZ", "MURPHY", "SATO", "IVANOV"]
+# Test card numbers — the published Luhn-valid samples, so a DLP scan has
+# something real to find without any actual PAN existing anywhere.
+CARDS = ["4111111111111111", "5555555555554444", "378282246310005",
+         "6011111111111117", "3530111333300000"]
+DX = ["E11.9", "I10", "J45.909", "M54.5", "F41.1", "K21.9", "N39.0", "Z00.00"]
+CPT = ["99213", "99214", "80053", "85025", "93000", "71046"]
+LOINC = ["2345-7", "718-7", "4544-3", "2160-0", "2951-2"]
+
+
+def value(table: str, column: str, coltype: str, i: int, rnd: random.Random):
+    """One cell. Deterministic per (table, column, row) given the seed."""
+    if column.endswith("_id") and column == S.primary_key(table):
+        return 100001 + i
+    if column.endswith("_id"):
+        return 100001 + rnd.randrange(ROWS)
+    if column == "member_id":
+        return f"M{100001 + i:09d}"
+    if column in ("first_name",):
+        return rnd.choice(FIRST)
+    if column in ("last_name",):
+        return rnd.choice(LAST)
+    if column == "full_name":
+        return f"{rnd.choice(FIRST)} {rnd.choice(LAST)}"
+    if column == "dob":
+        return f"19{rnd.randrange(40, 99):02d}-{rnd.randrange(1, 13):02d}-{rnd.randrange(1, 29):02d}"
+    if column == "gender":
+        return rnd.choice("MFU")
+    if column == "ssn":
+        return f"{rnd.randrange(100, 999)}-{rnd.randrange(10, 99)}-{rnd.randrange(1000, 9999)}"
+    if column == "email":
+        return f"{rnd.choice(FIRST).lower()}.{rnd.choice(LAST).lower()}{i}@example.org"
+    if column == "phone":
+        return f"+1-{rnd.randrange(200, 999)}-{rnd.randrange(200, 999)}-{rnd.randrange(1000, 9999)}"
+    if column == "card_number":
+        return rnd.choice(CARDS)
+    if column in ("policy_number", "group_number"):
+        return f"{rnd.choice('ABCDEFGH')}{rnd.randrange(10**6, 10**7)}"
+    if column.endswith("_npi") or column == "npi":
+        return str(rnd.randrange(10**9, 10**10))
+    if column == "diagnosis_cd" or column == "icd10_cd":
+        return rnd.choice(DX)
+    if column == "cpt_cd":
+        return rnd.choice(CPT)
+    if column == "loinc_cd":
+        return rnd.choice(LOINC)
+    if column.endswith("_dt"):
+        return f"2026-{rnd.randrange(1, 13):02d}-{rnd.randrange(1, 29):02d}"
+    if column.endswith("_ts"):
+        return (f"2026-{rnd.randrange(1, 13):02d}-{rnd.randrange(1, 29):02d}"
+                f"T{rnd.randrange(0, 24):02d}:{rnd.randrange(0, 60):02d}:00")
+    if coltype.startswith("DECIMAL"):
+        return round(rnd.uniform(1, 9999), 2)
+    if coltype == "INT":
+        return rnd.randrange(1, 500)
+    # Everything else is a bounded string of the declared width.
+    width = 12
+    if "(" in coltype:
+        try:
+            width = int(coltype.split("(")[1].split(")")[0].split(",")[0])
+        except ValueError:
+            pass
+    word = rnd.choice(["ROUTINE", "FOLLOWUP", "STABLE", "ACUTE", "REVIEW", "NORMAL",
+                       "PENDING", "COMPLETE", "REFERRED", "OBSERVED"])
+    return (word + f" {i}")[:width]
+
+
+def rows_for(table: str, seed: int = 4451) -> list[dict]:
+    rnd = random.Random(seed + hash(table) % 10000)
+    cols = S.TABLES[table]
+    return [{c[0]: value(table, c[0], c[1], i, rnd) for c in cols} for i in range(ROWS)]
+
+
+# ── file writers ──────────────────────────────────────────────────────────
+
+def write_csv(table: str, rows: list[dict], out: pathlib.Path):
+    cols = [c[0] for c in S.TABLES[table]]
+    with out.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def write_jsonl(table: str, rows: list[dict], out: pathlib.Path):
+    with out.open("w") as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + "\n")
+
+
+def write_parquet(table: str, rows: list[dict], out: pathlib.Path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    cols = [c[0] for c in S.TABLES[table]]
+    arrays = {c: pa.array([str(r[c]) for r in rows]) for c in cols}
+    pq.write_table(pa.table(arrays), out)
+
+
+def write_avro(table: str, rows: list[dict], out: pathlib.Path):
+    import fastavro
+    cols = [c[0] for c in S.TABLES[table]]
+    schema = {"type": "record", "name": table,
+              "fields": [{"name": c, "type": "string"} for c in cols]}
+    with out.open("wb") as fh:
+        fastavro.writer(fh, fastavro.parse_schema(schema),
+                        [{c: str(r[c]) for c in cols} for r in rows])
+
+
+def copybook_text(table: str) -> str:
+    """A COBOL copybook for the table, one PIC per column."""
+    lines = [f"       01  {table.upper().replace('_', '-')}-RECORD."]
+    for name, _, pic, _ in S.TABLES[table]:
+        field = name.upper().replace("_", "-")
+        lines.append(f"           05  {field:<22} PIC {pic}.")
+    return "\n".join(lines) + "\n"
+
+
+def field_width(pic: str) -> int:
+    """Bytes a DISPLAY field of this PIC occupies."""
+    if pic.startswith("X("):
+        return int(pic[2:pic.index(")")])
+    total = 0
+    body = pic
+    if "V" in body:
+        left, right = body.split("V", 1)
+    else:
+        left, right = body, ""
+    for part in (left, right):
+        i = 0
+        while i < len(part):
+            if part[i] == "9":
+                if i + 1 < len(part) and part[i + 1] == "(":
+                    close = part.index(")", i)
+                    total += int(part[i + 2:close])
+                    i = close + 1
+                else:
+                    total += 1
+                    i += 1
+            else:
+                i += 1
+    return total
+
+
+def fixed_record(table: str, row: dict, pad: str = " ") -> str:
+    out = []
+    for name, _, pic, _ in S.TABLES[table]:
+        width = field_width(pic)
+        raw = str(row[name])
+        if pic.startswith("X("):
+            out.append(raw[:width].ljust(width, pad))
+        else:
+            digits = "".join(ch for ch in raw if ch.isdigit())
+            out.append(digits[-width:].rjust(width, "0"))
+    return "".join(out)
+
+
+def write_fixed(table: str, rows: list[dict], out: pathlib.Path, ebcdic: bool):
+    body = "".join(fixed_record(table, r) for r in rows)
+    if ebcdic:
+        out.write_bytes(body.encode("cp037"))
+    else:
+        out.write_bytes(body.encode("ascii", errors="replace"))
+
+
+# ── relational loaders ────────────────────────────────────────────────────
+
+def sql_create(table: str, prefix: str, engine: str) -> str:
+    cols = []
+    for name, coltype, _, _ in S.TABLES[table]:
+        t = coltype
+        if engine == "sqlite":
+            t = "INTEGER" if coltype == "INT" else "TEXT"
+        cols.append(f"{name} {t}")
+    pk = S.primary_key(table)
+    return (f"CREATE TABLE IF NOT EXISTS {prefix}_{table} "
+            f"({', '.join(cols)}, PRIMARY KEY ({pk}))")
+
+
+def load_sqlite(path: pathlib.Path, prefix: str):
+    import sqlite3
+    con = sqlite3.connect(path)
+    for table in S.TABLES:
+        con.execute(f"DROP TABLE IF EXISTS {prefix}_{table}")
+        con.execute(sql_create(table, prefix, "sqlite"))
+        cols = [c[0] for c in S.TABLES[table]]
+        marks = ",".join("?" * len(cols))
+        con.executemany(
+            f"INSERT INTO {prefix}_{table} VALUES({marks})",
+            [tuple(r[c] for c in cols) for r in rows_for(table)])
+    con.commit()
+    con.close()
+
+
+def load_via_dsn(dsn: str, prefix: str, engine: str):
+    """Create and populate every table over a DSN."""
+    if engine == "postgres":
+        import psycopg
+        conn = psycopg.connect(dsn)
+    else:
+        import pymysql
+        # dsn: mysql://user:pass@host:port/db
+        rest = dsn.split("://", 1)[1]
+        creds, hostpart = rest.split("@", 1)
+        user, password = creds.split(":", 1)
+        hostport, db = hostpart.split("/", 1)
+        host, port = hostport.split(":")
+        conn = pymysql.connect(host=host, port=int(port), user=user,
+                               password=password, database=db, autocommit=False)
+    cur = conn.cursor()
+    for table in S.TABLES:
+        cur.execute(f"DROP TABLE IF EXISTS {prefix}_{table}")
+        cur.execute(sql_create(table, prefix, engine))
+        cols = [c[0] for c in S.TABLES[table]]
+        mark = "%s"
+        marks = ",".join([mark] * len(cols))
+        cur.executemany(
+            f"INSERT INTO {prefix}_{table} VALUES({marks})",
+            [tuple(r[c] for c in cols) for r in rows_for(table)])
+    conn.commit()
+    conn.close()
+
+
+def main():
+    DATA.mkdir(parents=True, exist_ok=True)
+    made = {}
+
+    for ftype in S.FILE_TYPES:
+        d = DATA / ftype
+        d.mkdir(parents=True, exist_ok=True)
+        for table in S.TABLES:
+            rows = rows_for(table)
+            prefix = S.PREFIX[ftype]
+            stem = f"{prefix}_{table}"
+            if ftype == "csv":
+                write_csv(table, rows, d / f"{stem}.csv")
+            elif ftype == "jsonl":
+                write_jsonl(table, rows, d / f"{stem}.jsonl")
+            elif ftype == "parquet":
+                write_parquet(table, rows, d / f"{stem}.parquet")
+            elif ftype == "avro":
+                write_avro(table, rows, d / f"{stem}.avro")
+            elif ftype in ("ebcdic", "fixed"):
+                (d / f"{stem}.cpy").write_text(copybook_text(table))
+                write_fixed(table, rows, d / f"{stem}.dat", ebcdic=(ftype == "ebcdic"))
+        made[ftype] = len(S.TABLES)
+        print(f"  {ftype:<9} {len(S.TABLES)} tables x {ROWS} rows")
+
+    print(json.dumps(made))
+
+
+if __name__ == "__main__":
+    main()
