@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.slt_insurance",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:9a58defc58e1c219fcb87aa81c6543157c9fd9cfff5deb38a8975be9e86b7c70",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/slt_insurance/data/snook-load-in-e8c56133acd6c99495605881.parquet"
+  ],
+  "started_at": "2026-08-13T13:07:47Z",
+  "completed_at": "2026-08-13T13:07:47Z",
+  "self_sha256": "sha256:3e9ce6c2bae15579166d1637ed8bb64f2de87941918c2f3742121b1532e9dfb9"
+}

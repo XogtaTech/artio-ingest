@@ -3,29 +3,44 @@ name: avr-lab-result
 source:
   kind: files
   path: /home/artio/.snook/scale/data/avro/avr_lab_result.avro
+  format: avro
 schema:
   fields:
-  - name: lab_result_id
-    type: string
-    nullable: false
-  - name: lab_order_id
-    type: string
-    nullable: false
-  - name: loinc_cd
-    type: string
-    nullable: false
-  - name: value_num
-    type: string
-    nullable: false
-  - name: units
-    type: string
-    nullable: false
   - name: abnormal_flag
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: lab_order_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: lab_result_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: loinc_cd
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: resulted_ts
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: units
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: value_num
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -45,4 +60,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

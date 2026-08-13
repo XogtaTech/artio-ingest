@@ -3,26 +3,39 @@ name: avr-billing
 source:
   kind: files
   path: /home/artio/.snook/scale/data/avro/avr_billing.avro
+  format: avro
 schema:
   fields:
-  - name: billing_id
-    type: string
-    nullable: false
-  - name: claim_id
-    type: string
-    nullable: false
   - name: billed_amount
     type: string
-    nullable: false
-  - name: paid_amount
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: billing_id
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: card_number
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: claim_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: paid_amount
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: posted_dt
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,7 +55,7 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

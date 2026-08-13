@@ -3,26 +3,39 @@ name: jsl-procedure
 source:
   kind: files
   path: /home/artio/.snook/scale/data/jsonl/jsl_procedure.jsonl
+  format: jsonl
 schema:
   fields:
-  - name: procedure_id
-    type: string
-    nullable: true
-  - name: encounter_id
-    type: string
-    nullable: true
   - name: cpt_cd
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: description
     type: string
     nullable: true
-  - name: performed_dt
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_id
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: modifier
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: performed_dt
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: procedure_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,4 +55,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

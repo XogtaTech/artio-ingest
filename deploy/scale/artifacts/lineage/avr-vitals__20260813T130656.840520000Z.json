@@ -1,0 +1,520 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T13:06:56.84052Z",
+      "eventType": "START",
+      "run": {
+        "runId": "64db1244-1424-4ac2-bf51-9855c098ce92",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T13:06:56Z",
+            "nominalStartTime": "2026-08-13T13:06:56.84052Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:32fee0803115821e67c4388b9eadc80b96c8f1a2bf0ff4aa4730abb072f1e016",
+            "columnLineageDigest": "3cc6b479be2ba992f4cc9ce2323d807c483e720d18e41264ff3f6fc51e961441",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "avr-vitals",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/avro",
+          "name": "avr_vitals.avro",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diastolic",
+                  "type": "utf8"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "utf8"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "systolic",
+                  "type": "utf8"
+                },
+                {
+                  "name": "vitals_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.avr_vitals",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diastolic",
+                  "type": "string"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "string"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "string"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "systolic",
+                  "type": "string"
+                },
+                {
+                  "name": "vitals_id",
+                  "type": "string"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "diastolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "diastolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "height_cm": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "height_cm",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "recorded_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "recorded_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "systolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "systolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "vitals_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "vitals_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "weight_kg": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "weight_kg",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T13:06:56Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "64db1244-1424-4ac2-bf51-9855c098ce92",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T13:06:56Z",
+            "nominalStartTime": "2026-08-13T13:06:56.84052Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:32fee0803115821e67c4388b9eadc80b96c8f1a2bf0ff4aa4730abb072f1e016",
+            "columnLineageDigest": "3cc6b479be2ba992f4cc9ce2323d807c483e720d18e41264ff3f6fc51e961441",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "avr-vitals",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/avro",
+          "name": "avr_vitals.avro",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diastolic",
+                  "type": "utf8"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "utf8"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "systolic",
+                  "type": "utf8"
+                },
+                {
+                  "name": "vitals_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.avr_vitals",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "diastolic",
+                  "type": "string"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "string"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "string"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "systolic",
+                  "type": "string"
+                },
+                {
+                  "name": "vitals_id",
+                  "type": "string"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "diastolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "diastolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "height_cm": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "height_cm",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "recorded_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "recorded_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "systolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "systolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "vitals_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "vitals_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "weight_kg": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_vitals.avro",
+                      "field": "weight_kg",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

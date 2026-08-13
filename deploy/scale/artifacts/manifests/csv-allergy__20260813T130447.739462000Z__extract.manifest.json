@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "csv-allergy",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/csv/csv_allergy.csv",
+    "data_sha256": "sha256:055ef27dc6bd3f433a5396063b5024a5738e09d861ab399c388aac3f01ce68a9"
+  },
+  "output": {
+    "path": "state/csv-allergy/runs/20260813T130447.739462000Z/extract.parquet",
+    "bytes": 16122,
+    "sha256": "sha256:4dae8a0eba7cd8f85f3b40e6a9352306ecdeb9c6972254592d95b3bf2e6b908b",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "allergy_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "substance",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "reaction",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "severity",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "noted_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:80b6ba0ac60aaa956ed96ee394315b2158f11a307d7d1107c8e17015d1507d08"
+  },
+  "started_at": "2026-08-13T13:04:47Z",
+  "completed_at": "2026-08-13T13:04:47Z",
+  "chain": {
+    "self_sha256": "sha256:22dc5b864a6b091cf237ba8158d01a02c10210f37f0037e4b464a19f079aea09"
+  }
+}

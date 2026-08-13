@@ -1,0 +1,104 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "avr-patient",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/avro/avr_patient.avro",
+    "data_sha256": "sha256:96325dd37ff0875095b8570ac924b0bf4ca765a09890c870089e5d26ec9f0f9f"
+  },
+  "output": {
+    "path": "state/avr-patient/runs/20260813T130051.680826000Z/extract.parquet",
+    "bytes": 34725,
+    "sha256": "sha256:e48ec622869b7ecaebb30005a53dd8cfc9b442246ebdcb00168ef94026bf20fa",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "dob",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "email",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "first_name",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "gender",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "last_name",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "member_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "phone",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "plan_code",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "ssn",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:2adb1dab5018a77aaa87a9b28c31078e642e50a7f15aa76f1955b63e966d2811"
+  },
+  "started_at": "2026-08-13T13:00:51Z",
+  "completed_at": "2026-08-13T13:00:51Z",
+  "chain": {
+    "self_sha256": "sha256:7a1578ea1fb50156cd419a6bc2c43134ea589b5522711a113b8936ae5d10f2a4"
+  }
+}

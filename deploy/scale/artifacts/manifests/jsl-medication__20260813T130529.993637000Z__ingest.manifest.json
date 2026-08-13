@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.jsl_medication",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:f38c4461666433aa692269657709a45b215754f173983a204a6becf0525ee545",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/jsl_medication/data/snook-load-in-07fa5cf8b4baea0db0f65649.parquet"
+  ],
+  "started_at": "2026-08-13T13:05:30Z",
+  "completed_at": "2026-08-13T13:05:30Z",
+  "self_sha256": "sha256:aee00ea6f01a29f6cae99c721fe4ae7762783816c477979b36cd5fe0359b1245"
+}

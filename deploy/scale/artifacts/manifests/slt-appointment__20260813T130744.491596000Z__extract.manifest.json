@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-appointment",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_appointment"
+  },
+  "output": {
+    "path": "state/slt-appointment/runs/20260813T130744.491596000Z/extract.parquet",
+    "bytes": 22937,
+    "sha256": "sha256:4d3e45505e2c0fc061fe4eada41d96c64a8698b5017e0d1586b6b43b25ebbee2",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "appointment_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "scheduled_ts",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "status",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:bb04a15ece64e123aa8ba786b31b73d49562b114278d72e1f350161922b0b177"
+  },
+  "started_at": "2026-08-13T13:07:44Z",
+  "completed_at": "2026-08-13T13:07:44Z",
+  "chain": {
+    "self_sha256": "sha256:a4b98088ae4801b863148714b18e4da2a645f35b631bf854effd2c2a290d8367"
+  }
+}

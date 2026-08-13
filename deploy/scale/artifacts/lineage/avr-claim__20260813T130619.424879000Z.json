@@ -1,0 +1,636 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T13:06:19.424879Z",
+      "eventType": "START",
+      "run": {
+        "runId": "cff7383d-51e7-4604-95d4-bcc212440d05",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T13:06:19Z",
+            "nominalStartTime": "2026-08-13T13:06:19.424879Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:56c698d37c92f9420468faa4c0350a31acf147955f6f4ffac380a4bede40b2d8",
+            "columnLineageDigest": "d844cc38cc33d7d235d9833f83098a991da00deb81eb450b7870bc532862c6b2",
+            "maskedColumns": [
+              "card_number",
+              "provider_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "avr-claim",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/avro",
+          "name": "avr_claim.avro",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "card_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "status",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.avr_claim",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "card_number",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "string"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "status",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "card_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "card_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "claim_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "claim_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "claim_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "claim_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "diagnosis_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "provider_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "provider_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "service_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "service_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "status": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "status",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T13:06:19Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "cff7383d-51e7-4604-95d4-bcc212440d05",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T13:06:19Z",
+            "nominalStartTime": "2026-08-13T13:06:19.424879Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:56c698d37c92f9420468faa4c0350a31acf147955f6f4ffac380a4bede40b2d8",
+            "columnLineageDigest": "d844cc38cc33d7d235d9833f83098a991da00deb81eb450b7870bc532862c6b2",
+            "maskedColumns": [
+              "card_number",
+              "provider_npi"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "avr-claim",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/.snook/scale/data/avro",
+          "name": "avr_claim.avro",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "card_number",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "utf8"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "status",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.avr_claim",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "card_number",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_amount",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_id",
+                  "type": "string"
+                },
+                {
+                  "name": "claim_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "diagnosis_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "patient_id",
+                  "type": "string"
+                },
+                {
+                  "name": "provider_npi",
+                  "type": "string"
+                },
+                {
+                  "name": "service_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "status",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "card_number": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "card_number",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "tokenized by snook-custody: replaced with a random 8-byte token, irreversible without the vault. Not cardholder data downstream.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "claim_amount": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "claim_amount",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "claim_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "claim_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "claim_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "diagnosis_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "diagnosis_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "patient_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "patient_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "provider_npi": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "provider_npi",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "service_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "service_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "status": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/.snook/scale/data/avro",
+                      "name": "avr_claim.avro",
+                      "field": "status",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

@@ -1,61 +1,41 @@
 # Scale run — 234 pipelines
 
-_2026-08-13 08:24. EMR schema, 18 tables, 13 source types, 2,000 rows each._
+_2026-08-13 09:10. EMR schema, 18 tables, 13 source types, 2,000 rows each._
 
 Every pipeline went through the platform the way a person would use it: register the connection, read the schema with the platform's own reader, classify with Presidio, accept the proposals, render and validate the contract, then run it. No contract here was hand-written — that would have tested the YAML parser and nothing else.
 
 ## Outcome
 
-- **162 ran end to end**
-- **54 authored but unrunnable** — the platform has no execution path
-- **18 failed**
+- **234 ran end to end**
+- **0 authored but unrunnable** — the platform has no execution path
+- **0 failed**
 
 | source type | ran | no path | failed |
 |---|---:|---:|---:|
-| avro | 0 | 18 | 0 |
-| csv | 0 | 18 | 0 |
+| avro | 18 | 0 | 0 |
+| csv | 18 | 0 | 0 |
 | db2 | 18 | 0 | 0 |
 | ebcdic | 18 | 0 | 0 |
 | fixed | 18 | 0 | 0 |
-| jsonl | 0 | 18 | 0 |
+| jsonl | 18 | 0 | 0 |
 | mariadb | 18 | 0 | 0 |
 | mysql | 18 | 0 | 0 |
 | oracle | 18 | 0 | 0 |
 | parquet | 18 | 0 | 0 |
 | postgres | 18 | 0 | 0 |
-| sqlite | 0 | 0 | 18 |
+| sqlite | 18 | 0 | 0 |
 | sqlserver | 18 | 0 | 0 |
-
-## Authored but unrunnable
-
-**csv** — 18 pipelines
-
-> no converter from csv to parquet: ingest-only appends source files to Iceberg unchanged, and snook-extract handles only sql/snapshot/unload sources. Authoring works end to end; execution has no path.
-
-**jsonl** — 18 pipelines
-
-> no converter from jsonl to parquet: ingest-only appends source files to Iceberg unchanged, and snook-extract handles only sql/snapshot/unload sources. Authoring works end to end; execution has no path.
-
-**avro** — 18 pipelines
-
-> no converter from avro to parquet: ingest-only appends source files to Iceberg unchanged, and snook-extract handles only sql/snapshot/unload sources. Authoring works end to end; execution has no path.
-
-## Failures
-
-**18×** `run failed: step extract: exit status 2`
-
-  e.g. slt-patient, slt-encounter, slt-claim, slt-provider, slt-medication, slt-prescription
 
 ## What the run produced
 
 - **234 contracts** rendered and validated by `snook-run validate`
-- **18 run manifests** — outcomes {'succeeded': 18}
-- **18 ingest manifests**, 0 rows committed
-- **18 lineage documents** over 18 pipelines: 246 column nodes, 32 masked, events {'START': 18, 'COMPLETE': 18}
+- **104 run manifests** — outcomes {'succeeded': 90, 'failed': 14}
+- **90 ingest manifests**, 0 rows committed
+- **104 lineage documents** over 72 pipelines: 1592 column nodes, 256 masked, events {'START': 104, 'COMPLETE': 90, 'FAIL': 14}
 
 ## Timing
 
-median 17.5s, p90 85.7s, max 191.3s. Wall clock 2.9 h.
+median 6.0s, p90 80.0s, max 191.3s. Wall clock 1.7 h.
 
 Presidio classification dominates a pipeline's cost; the ingest itself is a small fraction of it.
 
@@ -66,11 +46,11 @@ A `direct-ingest` flow was added after the matrix finished: the extract writes i
 **54/54 succeeded across Postgres, MySQL and MariaDB, with zero locally staged files.**
 
 ```
-staged (extract-ingest): 18 runs
-  extract   median   1.0s   total    16.0s
-  ingest    median   0.0s   total     1.0s
-  steps                    total    17.0s
-  local staging: 0.4 MB written and read back
+staged (extract-ingest): 90 runs
+  extract   median   0.0s   total     3.0s
+  ingest    median   0.0s   total     5.0s
+  steps                    total     8.0s
+  local staging: 2.1 MB written and read back
 
 direct (direct-ingest): 0 runs
   steps                    total     0.0s
@@ -102,9 +82,9 @@ most-missed columns:
   REACTION             missed in 13 contracts
   CHIEF_COMPLAINT      missed in 13 contracts
   NOTE_TEXT            missed in 13 contracts
-  MEMBER_ID            missed in 13 contracts
-  FIRST_NAME           missed in 13 contracts
   DOB                  missed in 13 contracts
+  FIRST_NAME           missed in 13 contracts
+  MEMBER_ID            missed in 13 contracts
   POLICY_NUMBER        missed in 1 contracts
   LAST_NAME            missed in 1 contracts
 

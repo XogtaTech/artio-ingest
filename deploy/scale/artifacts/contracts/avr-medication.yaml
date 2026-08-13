@@ -3,26 +3,39 @@ name: avr-medication
 source:
   kind: files
   path: /home/artio/.snook/scale/data/avro/avr_medication.avro
+  format: avro
 schema:
   fields:
-  - name: medication_id
-    type: string
-    nullable: false
-  - name: rxnorm_cd
-    type: string
-    nullable: false
   - name: drug_name
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: form
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: medication_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: rxnorm_cd
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: strength
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: updated_ts
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,4 +55,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

@@ -1,0 +1,67 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-69a0f2f8193ba317883c0c17",
+  "openlineage_run_id": "31b4c49e-0c77-4657-a582-5c02c092dfd9",
+  "contract": "avr-patient",
+  "contract_sha256": "sha256:db7b599987b4631f7a6941d77f9846a246dad7164cfabf4da5232bbf710fcf17",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:2adb1dab5018a77aaa87a9b28c31078e642e50a7f15aa76f1955b63e966d2811",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "files",
+        "-data",
+        "/home/artio/.snook/scale/data/avro/avr_patient.avro",
+        "-out",
+        "state/avr-patient/runs/20260813T130222.975678000Z/extract.parquet",
+        "-format",
+        "avro",
+        "-table",
+        "avr-patient",
+        "-manifest",
+        "state/avr-patient/runs/20260813T130222.975678000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/avr-patient/runs/20260813T130222.975678000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:d8a4952fbffbc80f5b866122bfb8ff3a11d493b1a3ab4278301ab3efcb93b95c",
+      "exit_code": 0,
+      "started_at": "2026-08-13T13:02:22Z",
+      "completed_at": "2026-08-13T13:02:22Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "patient_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.avr_patient",
+        "-input-manifest",
+        "state/avr-patient/runs/20260813T130222.975678000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/avr-patient/runs/20260813T130222.975678000Z/ingest.manifest.json",
+        "-classification",
+        "email=pii:fpe,last_name=pii:none,phone=pii:fpe,ssn=pii:fpe",
+        "-contract-name",
+        "avr-patient"
+      ],
+      "manifest_path": "state/avr-patient/runs/20260813T130222.975678000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:f7728d06787df579fedfb6d0a71abb9076f625744a95ce5db5ab64fdfec2211f",
+      "exit_code": 0,
+      "started_at": "2026-08-13T13:02:22Z",
+      "completed_at": "2026-08-13T13:02:23Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T13:02:22.975678Z",
+  "completed_at": "2026-08-13T13:02:23Z",
+  "self_sha256": "sha256:360b1bc70db4f21e7a425d8dc7fe1d52e3d8c082e85ed715c88cf884bd83638e"
+}

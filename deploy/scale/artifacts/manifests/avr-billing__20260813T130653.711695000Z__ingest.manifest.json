@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.avr_billing",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:3457d524c3beea28d0477a45f9309ab6bc6cbe2431864217cca76504bec0e4cc",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/avr_billing/data/snook-load-in-98db4b5a9cf798211d8a8d53.parquet"
+  ],
+  "started_at": "2026-08-13T13:06:53Z",
+  "completed_at": "2026-08-13T13:06:53Z",
+  "self_sha256": "sha256:4742ba7346b3663419df4e220c2c46e77538cb0bad68567e7a1d513f33e144a2"
+}

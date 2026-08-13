@@ -223,7 +223,9 @@ def run_one(stype: str, table: str) -> dict:
         draft = {
             "name": name,
             "connection": conn["name"],
-            "flow": "extract-ingest" if stype not in ("csv", "jsonl", "parquet", "avro") else "ingest-only",
+            # parquet is already the target format and is committed by
+            # reference; csv, jsonl and avro are converted first.
+            "flow": "ingest-only" if stype == "parquet" else "extract-ingest",
             "fields": fields,
             "tokenization_columns": accepted,
             "vault": "vault-prod",
@@ -258,17 +260,6 @@ def run_one(stype: str, table: str) -> dict:
         # read by the authoring API — discovery and classification both work —
         # and then have nowhere to go, because nothing in the platform converts
         # them. Recorded here rather than run into a confusing failure.
-        if stype in ("csv", "jsonl", "avro"):
-            result["ok"] = False
-            result["execution_gap"] = (
-                f"no converter from {stype} to parquet: ingest-only appends source "
-                f"files to Iceberg unchanged, and snook-extract handles only "
-                f"sql/snapshot/unload sources. Authoring works end to end; "
-                f"execution has no path.")
-            result["authored"] = True
-            result["seconds"] = round(time.time() - started, 2)
-            return result
-
         # ingest-only reads a manifest written beside the source files — the
         # handover a landing process would produce. Nothing in the platform
         # writes one for pre-existing files, so it is built here from the

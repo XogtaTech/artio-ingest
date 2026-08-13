@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-diagnosis",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_diagnosis"
+  },
+  "output": {
+    "path": "state/slt-diagnosis/runs/20260813T130739.061819000Z/extract.parquet",
+    "bytes": 15713,
+    "sha256": "sha256:aae81e97380f845d941a9e0543681937cd95bfe03df489e3a5443bad64032930",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "diagnosis_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "encounter_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "icd10_cd",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "rank_order",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:82f49c2e096c55910abd68f5ec896f6280343d3b045e970b399a5e019d16a902"
+  },
+  "started_at": "2026-08-13T13:07:39Z",
+  "completed_at": "2026-08-13T13:07:39Z",
+  "chain": {
+    "self_sha256": "sha256:9ab1b431747d7c230d6deed5262be75204beb29b880994f9a8795d41c5e27bc0"
+  }
+}

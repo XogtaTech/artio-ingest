@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-procedure",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_procedure.jsonl",
+    "data_sha256": "sha256:314cdfb2fd608da8eeb0cf5dc2c156847106fbe7bcc469cc23a08824d374d902"
+  },
+  "output": {
+    "path": "state/jsl-procedure/runs/20260813T130550.045281000Z/extract.parquet",
+    "bytes": 11304,
+    "sha256": "sha256:adbb7114e54b1f7ffa13c27375675d56ebc7eaf9a47ec5e95e5bd65dc1af9c27",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "cpt_cd",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "encounter_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "modifier",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "performed_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "procedure_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:0ed6ce8c6ca081e1f8e452f3aaa773c1b1f9f16719f08ec11efc3f4b855de69c"
+  },
+  "started_at": "2026-08-13T13:05:50Z",
+  "completed_at": "2026-08-13T13:05:50Z",
+  "chain": {
+    "self_sha256": "sha256:3690c3de2dac2a74350a8043a6de9e2ddb2e26a9b9982dd94c5384fc72af8fc7"
+  }
+}

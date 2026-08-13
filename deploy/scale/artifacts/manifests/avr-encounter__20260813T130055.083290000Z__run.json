@@ -1,0 +1,37 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-1c4d366ef0283b5e5e3918bc",
+  "openlineage_run_id": "c0219a75-c7eb-484e-bf6c-8b9f82680bb7",
+  "contract": "avr-encounter",
+  "contract_sha256": "sha256:6dce4f6934dc8558034d13e515d25994fe510c3d2d91990224e053da854098cd",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:3bd6a2644b1e956d4e3aafe4b66643db17d3c6b9e2fb04e5e548734667510e7e",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "files",
+        "-data",
+        "/home/artio/.snook/scale/data/avro/avr_encounter.avro",
+        "-out",
+        "state/avr-encounter/runs/20260813T130055.083290000Z/extract.parquet",
+        "-format",
+        "avro",
+        "-table",
+        "avr-encounter",
+        "-manifest",
+        "state/avr-encounter/runs/20260813T130055.083290000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/avr-encounter/runs/20260813T130055.083290000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:5a79caefec0421b23770b1bc05c3c1e6d46866adbc700f466ae30054c2186f41",
+      "exit_code": 0,
+      "started_at": "2026-08-13T13:00:55Z",
+      "completed_at": "2026-08-13T13:00:55Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T13:00:55.08329Z",
+  "completed_at": "2026-08-13T13:00:55Z",
+  "self_sha256": "sha256:dfe39857260687577718033db29da99905eb2f917fa5ad2ddc95e2636bf92c69"
+}

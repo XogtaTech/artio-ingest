@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "avr-referral",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/avro/avr_referral.avro",
+    "data_sha256": "sha256:c758936b90064b2d51990cf063a6419bfaedf6a58feee0f31741e77d3460e0f8"
+  },
+  "output": {
+    "path": "state/avr-referral/runs/20260813T130702.277709000Z/extract.parquet",
+    "bytes": 22448,
+    "sha256": "sha256:5f571bd9011dbe50e18d5f067dbd49e3d7441f906ec916be7f2dc6c2d92d9895",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "from_npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "referral_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "referred_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "to_npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:5e0e9d686c93b6a42f6f3e8b8497733e3e19e9319a62a3d856e66b582bc6f2b2"
+  },
+  "started_at": "2026-08-13T13:07:02Z",
+  "completed_at": "2026-08-13T13:07:02Z",
+  "chain": {
+    "self_sha256": "sha256:de3342b3828cf627c88e50fb9043668f7060cc18ce5099fe86d054924d0891bd"
+  }
+}

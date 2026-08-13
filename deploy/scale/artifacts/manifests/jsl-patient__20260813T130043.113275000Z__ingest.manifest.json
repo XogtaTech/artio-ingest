@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.jsl_patient",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:c6e78ab943d69dc9f965ff9fddbc653a3fb5b0df478a17864fa47e13fbca3798",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/jsl_patient/data/snook-load-in-05b8b5f6f3e3ff6bd06108b8.parquet"
+  ],
+  "started_at": "2026-08-13T13:00:43Z",
+  "completed_at": "2026-08-13T13:00:43Z",
+  "self_sha256": "sha256:77bc95c0617cca83efa1e87668f376e3e9b9d367ec28482ce9818e36e9a2383a"
+}

@@ -3,35 +3,54 @@ name: csv-claim
 source:
   kind: files
   path: /home/artio/.snook/scale/data/csv/csv_claim.csv
+  format: csv
 schema:
   fields:
   - name: claim_id
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: patient_id
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: provider_npi
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: claim_amount
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: diagnosis_cd
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: service_dt
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: status
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: card_number
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: claim_ts
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -51,7 +70,7 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

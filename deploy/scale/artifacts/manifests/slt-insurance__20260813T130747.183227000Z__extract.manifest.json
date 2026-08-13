@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-insurance",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_insurance"
+  },
+  "output": {
+    "path": "state/slt-insurance/runs/20260813T130747.183227000Z/extract.parquet",
+    "bytes": 20844,
+    "sha256": "sha256:66a6a9fe9747fdb5b204f5194655b270167455095c546d906453355f5931f7da",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "insurance_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "payer_name",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "policy_number",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "group_number",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "effective_dt",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:ed6e5a2e3d0fc9638c9891aa7a2ffe98d2fa779b559398f6ac1ff0c949f13b02"
+  },
+  "started_at": "2026-08-13T13:07:47Z",
+  "completed_at": "2026-08-13T13:07:47Z",
+  "chain": {
+    "self_sha256": "sha256:77ab20e7c1e1e61ad01d0d357f0a037565a23c4c180b7492abc3273ab2000598"
+  }
+}

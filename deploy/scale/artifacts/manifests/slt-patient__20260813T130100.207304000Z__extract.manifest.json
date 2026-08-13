@@ -1,0 +1,83 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-patient",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_patient"
+  },
+  "output": {
+    "path": "state/slt-patient/runs/20260813T130100.207304000Z/extract.parquet",
+    "bytes": 34770,
+    "sha256": "sha256:f8cadecc6a50b9b08f92b5d399f8db09a59b4fecdfcdddef42fb5fa1b3ed39d1",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "patient_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "member_id",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "first_name",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "last_name",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "dob",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "gender",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "ssn",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "email",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "phone",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "plan_code",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:b1dad22449a0a342e12a44eb9f40cab559495840de454af719074f9884a914e6"
+  },
+  "started_at": "2026-08-13T13:01:00Z",
+  "completed_at": "2026-08-13T13:01:00Z",
+  "chain": {
+    "self_sha256": "sha256:40b5dbf784239e84974f4911a876a15dd7b329dc721b0123b2fd9253a0dc8175"
+  }
+}

@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T13:07:41.749286Z",
+      "eventType": "START",
+      "run": {
+        "runId": "afa39235-bc0e-4acc-adcf-300a78e70690",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T13:07:41Z",
+            "nominalStartTime": "2026-08-13T13:07:41.749286Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:fabd6f604b2005ddebdb7e8625daf28e41d23de2f76808acdc72ef76e64ef419",
+            "columnLineageDigest": "1e81a8bf4c0e1b2431a23a31aa2d840b7817b450ce48ffba3681495c0faae2b6",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "slt-procedure",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+          "name": "slt_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "modifier",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.slt_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "modifier",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "cpt_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "cpt_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "modifier": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "modifier",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "performed_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "performed_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "procedure_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "procedure_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T13:07:41Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "afa39235-bc0e-4acc-adcf-300a78e70690",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T13:07:41Z",
+            "nominalStartTime": "2026-08-13T13:07:41.749286Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:fabd6f604b2005ddebdb7e8625daf28e41d23de2f76808acdc72ef76e64ef419",
+            "columnLineageDigest": "1e81a8bf4c0e1b2431a23a31aa2d840b7817b450ce48ffba3681495c0faae2b6",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "slt-procedure",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+          "name": "slt_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "description",
+                  "type": "utf8"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "utf8"
+                },
+                {
+                  "name": "modifier",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.slt_procedure",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "procedure_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "cpt_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "description",
+                  "type": "string"
+                },
+                {
+                  "name": "performed_dt",
+                  "type": "string"
+                },
+                {
+                  "name": "modifier",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "cpt_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "cpt_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "description": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "description",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "modifier": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "modifier",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "performed_dt": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "performed_dt",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "procedure_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlite:70afe8c9c842c32d4d12ee2c",
+                      "name": "slt_procedure",
+                      "field": "procedure_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

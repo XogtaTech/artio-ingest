@@ -1,0 +1,63 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-39214d5c21cbd82bd9a4a2de",
+  "openlineage_run_id": "d85e414c-ba8f-4937-98cf-68233e285ba7",
+  "contract": "csv-procedure",
+  "contract_sha256": "sha256:cb414a03fe7e742b9a3c91282b34f59e7ee309be2e729d530f79aeed4393af43",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:0ed6ce8c6ca081e1f8e452f3aaa773c1b1f9f16719f08ec11efc3f4b855de69c",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "files",
+        "-data",
+        "/home/artio/.snook/scale/data/csv/csv_procedure.csv",
+        "-out",
+        "state/csv-procedure/runs/20260813T130455.383751000Z/extract.parquet",
+        "-format",
+        "csv",
+        "-table",
+        "csv-procedure",
+        "-manifest",
+        "state/csv-procedure/runs/20260813T130455.383751000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/csv-procedure/runs/20260813T130455.383751000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:0983d4347693d9566dec38f6be0fa45e1ef6423a735253e6e2306ffe1f4465ed",
+      "exit_code": 0,
+      "started_at": "2026-08-13T13:04:55Z",
+      "completed_at": "2026-08-13T13:04:55Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "procedure_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.csv_procedure",
+        "-input-manifest",
+        "state/csv-procedure/runs/20260813T130455.383751000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/csv-procedure/runs/20260813T130455.383751000Z/ingest.manifest.json"
+      ],
+      "manifest_path": "state/csv-procedure/runs/20260813T130455.383751000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:3016d9592c8a724399b82fc4341924542541548975d7cbe9f2ac769382486a0c",
+      "exit_code": 0,
+      "started_at": "2026-08-13T13:04:55Z",
+      "completed_at": "2026-08-13T13:04:55Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T13:04:55.383751Z",
+  "completed_at": "2026-08-13T13:04:55Z",
+  "self_sha256": "sha256:69f5ea6a524096b9693843354d96f77a1e25c673539498336c0e9fd6f02d359c"
+}

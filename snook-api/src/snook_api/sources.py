@@ -265,7 +265,8 @@ def _sample_file(conn: Connection, limit: int) -> Sample:
 
     if conn.kind == "csv":
         cols, rows = _rows_from_csv(p.read_text(), limit)
-        return Sample(cols, rows, len(rows), decoder="csv")
+        return Sample(cols, rows, len(rows), decoder="csv",
+                      fields=_file_schema(conn))
 
     if conn.kind == "jsonl":
         rows = []
@@ -277,7 +278,8 @@ def _sample_file(conn: Connection, limit: int) -> Sample:
                     rows.append({k: ("" if v is None else str(v))
                                  for k, v in json.loads(line).items()})
         cols = list(rows[0].keys()) if rows else []
-        return Sample(cols, rows, len(rows), decoder="jsonl")
+        return Sample(cols, rows, len(rows), decoder="jsonl",
+                      fields=_file_schema(conn))
 
     if conn.kind == "parquet":
         try:
@@ -317,7 +319,8 @@ def _sample_file(conn: Connection, limit: int) -> Sample:
         fields = [Field(name=f["name"], type=_avro_type(f.get("type")),
                         nullable=_avro_nullable(f.get("type")))
                   for f in schema.get("fields", [])]
-        return Sample(cols, rows, len(rows), decoder="fastavro", fields=fields)
+        return Sample(cols, rows, len(rows), decoder="fastavro",
+                      fields=_file_schema(conn))
 
     raise SampleError(f"unsupported file kind {conn.kind!r}")
 
@@ -448,6 +451,11 @@ def _mysql_params(dsn: str) -> dict:
 # sample come from the extractor that will read the source for real.
 RELATIONAL_KINDS = (
     "postgres", "mysql", "mariadb", "sqlserver", "oracle", "db2", "sybase",
+    # sqlite too. Leaving it on the local Python reader meant it reported no
+    # iceberg_type, so provisioning defaulted every column to string while the
+    # extractor wrote int32 — the table and the file disagreed before a single
+    # row moved.
+    "sqlite",
 )
 
 
@@ -540,6 +548,37 @@ def _sql_schema(conn: Connection, dsn: str) -> list[Field]:
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         raise SampleError(f"snook-extract schema failed: {exc.stderr.strip()[:300]}") from exc
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"snook-extract returned unparseable schema: {exc}") from exc
+    return [Field(name=f["name"], type=f.get("type", "string"),
+                  nullable=bool(f.get("nullable", True)),
+                  physical_type=f.get("physical_type"),
+                  iceberg_type=f.get("iceberg_type"))
+            for f in payload.get("fields", [])]
+
+
+def _file_schema(conn: Connection) -> list[Field]:
+    """Schema for a convertible file source, as the converter will produce it.
+
+    The third time this lesson has been paid for. The schema in a contract is
+    compared against the run manifest's on every execution, so anywhere this
+    module derives one independently, every contract fails drift on its first
+    run. It happened with copybooks, then with SQL, and it happened again the
+    moment csv/jsonl/avro became runnable: fastavro's field order is not the
+    converter's sorted order, and the fingerprints differed.
+
+    So the converter is asked. It reads the file exactly as it will during the
+    run and reports the columns it would write.
+    """
+    binary = _extract_binary()
+    cmd = [binary, "files", "-schema-only", "-data", conn.path or ""]
+    if conn.kind in ("csv", "jsonl", "avro"):
+        cmd += ["-format", conn.kind]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=True)
+        payload = json.loads(out.stdout or "{}")
+    except subprocess.CalledProcessError as exc:
+        raise SampleError(f"snook-extract files schema failed: {exc.stderr.strip()[:300]}") from exc
     except json.JSONDecodeError as exc:
         raise SampleError(f"snook-extract returned unparseable schema: {exc}") from exc
     return [Field(name=f["name"], type=f.get("type", "string"),

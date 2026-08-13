@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-encounter",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_encounter"
+  },
+  "output": {
+    "path": "state/slt-encounter/runs/20260813T130407.431978000Z/extract.parquet",
+    "bytes": 28431,
+    "sha256": "sha256:6dcbb0dfe8ef41a0700b169267a2ed7c99131fad4dcacfe2fb2188d3d85cc0d5",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "encounter_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "encounter_dt",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "encounter_type",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "chief_complaint",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "disposition",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:02cd70dd01e35782cad8bdcab93cf9a42de0aab776604fdc7e9d7d2cf6d00015"
+  },
+  "started_at": "2026-08-13T13:04:07Z",
+  "completed_at": "2026-08-13T13:04:07Z",
+  "chain": {
+    "self_sha256": "sha256:a6e4c6d3c92248eab326aeeca705062806c77668203ba1499445303992b9c955"
+  }
+}

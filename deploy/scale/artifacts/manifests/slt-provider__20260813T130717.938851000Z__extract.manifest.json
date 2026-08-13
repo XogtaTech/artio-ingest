@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-provider",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_provider"
+  },
+  "output": {
+    "path": "state/slt-provider/runs/20260813T130717.938851000Z/extract.parquet",
+    "bytes": 21486,
+    "sha256": "sha256:0c97864430f55fb8c27e96c8fd124e6428309c394af04ba493a644b440e5d0f2",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "provider_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "npi",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "full_name",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "specialty",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "clinic_code",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:f75a771f03ec2ef850aa97a4adae1f426cbfa13a196817e8bbcc5db783ff1fb5"
+  },
+  "started_at": "2026-08-13T13:07:17Z",
+  "completed_at": "2026-08-13T13:07:17Z",
+  "chain": {
+    "self_sha256": "sha256:1444dfce79dfaa746b03531d1c0e5c8374d5ed68e27c425549b6beb23238d3ea"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-billing",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_billing"
+  },
+  "output": {
+    "path": "state/slt-billing/runs/20260813T130750.047810000Z/extract.parquet",
+    "bytes": 16292,
+    "sha256": "sha256:1785a70fd202652550dba96652abae45a6ab7d42c3e0e88b04867884652832df",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "billing_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "claim_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "billed_amount",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "paid_amount",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "card_number",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "posted_dt",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:893ba80f064ac0f18aa8c3c3d32b2a16d61497a044beeedff2eb9f8bee0ea730"
+  },
+  "started_at": "2026-08-13T13:07:50Z",
+  "completed_at": "2026-08-13T13:07:50Z",
+  "chain": {
+    "self_sha256": "sha256:bb47bc1f532c7078910c4430baba30be9ae3b35e9ed95d4730e57c1424afa74e"
+  }
+}

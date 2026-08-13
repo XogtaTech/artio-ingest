@@ -3,26 +3,39 @@ name: jsl-referral
 source:
   kind: files
   path: /home/artio/.snook/scale/data/jsonl/jsl_referral.jsonl
+  format: jsonl
 schema:
   fields:
-  - name: referral_id
-    type: string
-    nullable: true
-  - name: patient_id
-    type: string
-    nullable: true
   - name: from_npi
     type: string
     nullable: true
-  - name: to_npi
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: reason
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: referral_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: referred_dt
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: to_npi
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,7 +55,7 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-insurance",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_insurance.jsonl",
+    "data_sha256": "sha256:70bd57bbd09e2283dd921cbac88b261f6fc022b606375cfb7c2ffade5728cb45"
+  },
+  "output": {
+    "path": "state/jsl-insurance/runs/20260813T130555.276027000Z/extract.parquet",
+    "bytes": 20650,
+    "sha256": "sha256:1bca7cba17358afbf1ebf5533d72be16635aa143dcc4ec0fa83117d20bf6dada",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "effective_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "group_number",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "insurance_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "payer_name",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "policy_number",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:500e643e873c8beb4fc16ae0a5bf275647e9f199a8c2767e9b0f314deed0659c"
+  },
+  "started_at": "2026-08-13T13:05:55Z",
+  "completed_at": "2026-08-13T13:05:55Z",
+  "chain": {
+    "self_sha256": "sha256:c6ab7f9d03e95b1dfd1f4950b8c4a1c96305f5ad5d5ca9328ed20c43ddc1373d"
+  }
+}

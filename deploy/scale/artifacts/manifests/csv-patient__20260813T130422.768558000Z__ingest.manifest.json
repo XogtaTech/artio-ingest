@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.csv_patient",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:06db85b93263fd0a08a95d58cb3d14854feaf3af35c5b4ac768d37ac7d9e8133",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/csv_patient/data/snook-load-in-500a66b9dbe4deb5c6573b09.parquet"
+  ],
+  "started_at": "2026-08-13T13:04:22Z",
+  "completed_at": "2026-08-13T13:04:22Z",
+  "self_sha256": "sha256:bae0c9317e7e122eac07c7753a9093035a94e27ef52eefad056fdfb91c1580e2"
+}

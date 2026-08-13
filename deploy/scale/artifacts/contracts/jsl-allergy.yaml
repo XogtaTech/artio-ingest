@@ -3,26 +3,39 @@ name: jsl-allergy
 source:
   kind: files
   path: /home/artio/.snook/scale/data/jsonl/jsl_allergy.jsonl
+  format: jsonl
 schema:
   fields:
   - name: allergy_id
     type: string
     nullable: true
-  - name: patient_id
-    type: string
-    nullable: true
-  - name: substance
-    type: string
-    nullable: true
-  - name: reaction
-    type: string
-    nullable: true
-  - name: severity
-    type: string
-    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: noted_dt
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: reaction
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: severity
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: substance
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,4 +55,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

@@ -1,0 +1,76 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-lab-order",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_lab_order.jsonl",
+    "data_sha256": "sha256:b3f248189aa53874855d87a8a18432a5c65351be6388ae4784eb66d6b27d6fe1"
+  },
+  "output": {
+    "path": "state/jsl-lab-order/runs/20260813T130536.706517000Z/extract.parquet",
+    "bytes": 20598,
+    "sha256": "sha256:0289706ce852d895d41dd7b56a25e18dc0f83d89030cc9fbc7587845c45380f4",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_order_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "loinc_cd",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "ordered_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "ordering_npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "priority",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:06f877581d1939629f7e86a6c1c43d5519d90b1ea1f79e1c98dcc1eec013d416"
+  },
+  "started_at": "2026-08-13T13:05:36Z",
+  "completed_at": "2026-08-13T13:05:36Z",
+  "chain": {
+    "self_sha256": "sha256:306d8cf2d6916f0532a2d5895e7b183f426198b9da81bfd681656006cb7e822e"
+  }
+}

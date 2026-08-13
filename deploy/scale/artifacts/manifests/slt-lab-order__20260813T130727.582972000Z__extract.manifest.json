@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-lab-order",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_lab_order"
+  },
+  "output": {
+    "path": "state/slt-lab-order/runs/20260813T130727.582972000Z/extract.parquet",
+    "bytes": 20632,
+    "sha256": "sha256:cbbc6593f94e472bf10036b078a654daa6517a7ca078cb55832b3d30543d43e9",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_order_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "patient_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "ordering_npi",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "loinc_cd",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "ordered_dt",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "priority",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:c70326a155140044704a1104416b677eeb7768b67202272a43a3268f00eee2d1"
+  },
+  "started_at": "2026-08-13T13:07:27Z",
+  "completed_at": "2026-08-13T13:07:27Z",
+  "chain": {
+    "self_sha256": "sha256:3fac72914772696f2dbb07eaff0c310e42fb2faef0685a1fbe564c6948595488"
+  }
+}

@@ -282,6 +282,17 @@ func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, er
 	// there, not a table one — and every other engine here accepts the bare
 	// form, so the portable spelling is the one without it.
 	probe := fmt.Sprintf("SELECT * FROM (%s) snook_schema WHERE 1=0", query)
+	if isSQLite(db) {
+		// SQLite has no column types, only value affinities, and the driver
+		// reports what it sees: an empty result set yields the declared type
+		// while a populated one yields the type of the values. Probing with
+		// WHERE 1=0 therefore described a schema the extract would not
+		// produce, and every SQLite contract failed on its first run with the
+		// table expecting int and the file holding string.
+		//
+		// One row is enough and is still bounded.
+		probe = fmt.Sprintf("SELECT * FROM (%s) snook_schema LIMIT 1", query)
+	}
 	rows, err := db.QueryContext(ctx, probe)
 	if err != nil {
 		return nil, fmt.Errorf("read schema: %w", err)
@@ -380,3 +391,4 @@ func driverName(db *sql.DB) string {
 func isOracle(db *sql.DB) bool    { return strings.Contains(driverName(db), "go_ora") }
 func isSQLServer(db *sql.DB) bool { return strings.Contains(driverName(db), "mssql") }
 func isDB2(db *sql.DB) bool       { return strings.Contains(driverName(db), "DB2") }
+func isSQLite(db *sql.DB) bool    { return strings.Contains(driverName(db), "sqlite") }

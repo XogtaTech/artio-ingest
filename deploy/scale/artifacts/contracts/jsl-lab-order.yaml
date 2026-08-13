@@ -3,29 +3,44 @@ name: jsl-lab-order
 source:
   kind: files
   path: /home/artio/.snook/scale/data/jsonl/jsl_lab_order.jsonl
+  format: jsonl
 schema:
   fields:
   - name: lab_order_id
     type: string
     nullable: true
-  - name: patient_id
-    type: string
-    nullable: true
-  - name: ordering_npi
-    type: string
-    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: loinc_cd
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: ordered_dt
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ordering_npi
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: priority
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: updated_ts
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -45,7 +60,7 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

@@ -1,0 +1,76 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "csv-vitals",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/csv/csv_vitals.csv",
+    "data_sha256": "sha256:810e4984e055d839b8951fb2d7bcf2db418991724a4d3e4a037602a70158a984"
+  },
+  "output": {
+    "path": "state/csv-vitals/runs/20260813T130506.474530000Z/extract.parquet",
+    "bytes": 22657,
+    "sha256": "sha256:eb71902f5c23e77e6af8ced1fa906c7c6fcd4568e208b6860f058330cae352e6",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "vitals_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "encounter_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "height_cm",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "weight_kg",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "systolic",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "diastolic",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "recorded_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:32fee0803115821e67c4388b9eadc80b96c8f1a2bf0ff4aa4730abb072f1e016"
+  },
+  "started_at": "2026-08-13T13:05:06Z",
+  "completed_at": "2026-08-13T13:05:06Z",
+  "chain": {
+    "self_sha256": "sha256:f6ba74e94cbfeda4a8988cdf5369ca15063f4fd1a6974a1968b504855da46d84"
+  }
+}

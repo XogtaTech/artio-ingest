@@ -1,0 +1,35 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-9cf6793758feefdf7b385ef7",
+  "openlineage_run_id": "cbc820e2-23a2-40bd-8a4e-b1216978c676",
+  "contract": "csv-encounter",
+  "contract_sha256": "sha256:8a3da9475ebb685d29fc7332ff6648f8665261b7a7c437be797add03a2ba2ef3",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:2ac83b45003b7e5beaf254964f7abfe9752e2d3a6e714f1c3603e0094c591933",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "files",
+        "-data",
+        "/home/artio/.snook/scale/data/csv/csv_encounter.csv",
+        "-out",
+        "state/csv-encounter/runs/20260813T125856.752453000Z/extract.parquet",
+        "-format",
+        "csv",
+        "-table",
+        "csv-encounter",
+        "-manifest",
+        "state/csv-encounter/runs/20260813T125856.752453000Z/extract.manifest.json"
+      ],
+      "exit_code": 1,
+      "started_at": "2026-08-13T12:58:56Z",
+      "completed_at": "2026-08-13T12:58:56Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T12:58:56.752453Z",
+  "completed_at": "2026-08-13T12:58:56Z",
+  "self_sha256": "sha256:75538b5d241d902fce1e8875fb71db6f1b690620623d4a81c8dc8923e65549a1"
+}

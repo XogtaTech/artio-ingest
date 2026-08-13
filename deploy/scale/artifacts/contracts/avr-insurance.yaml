@@ -3,26 +3,39 @@ name: avr-insurance
 source:
   kind: files
   path: /home/artio/.snook/scale/data/avro/avr_insurance.avro
+  format: avro
 schema:
   fields:
-  - name: insurance_id
-    type: string
-    nullable: false
-  - name: patient_id
-    type: string
-    nullable: false
-  - name: payer_name
-    type: string
-    nullable: false
-  - name: policy_number
-    type: string
-    nullable: false
-  - name: group_number
-    type: string
-    nullable: false
   - name: effective_dt
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: group_number
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: insurance_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: payer_name
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: policy_number
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,7 +55,7 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

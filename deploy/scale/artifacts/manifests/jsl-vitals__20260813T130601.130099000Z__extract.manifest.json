@@ -1,0 +1,76 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-vitals",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_vitals.jsonl",
+    "data_sha256": "sha256:4ab75e51ca07378fae34f737b7999328f18fa557c4bdf0f2c00e045e9e79f73e"
+  },
+  "output": {
+    "path": "state/jsl-vitals/runs/20260813T130601.130099000Z/extract.parquet",
+    "bytes": 22642,
+    "sha256": "sha256:baef2952556797d04876d608d8e0f912b8f156129aa332c73382ccaf1d98c8cd",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "diastolic",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "encounter_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "height_cm",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "recorded_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "systolic",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "vitals_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "weight_kg",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:32fee0803115821e67c4388b9eadc80b96c8f1a2bf0ff4aa4730abb072f1e016"
+  },
+  "started_at": "2026-08-13T13:06:01Z",
+  "completed_at": "2026-08-13T13:06:01Z",
+  "chain": {
+    "self_sha256": "sha256:78551d386b65716d8eb122e6815948d74d193df7fc93088757dec094503d88dd"
+  }
+}

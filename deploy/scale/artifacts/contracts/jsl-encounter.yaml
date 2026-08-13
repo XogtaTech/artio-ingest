@@ -3,32 +3,49 @@ name: jsl-encounter
 source:
   kind: files
   path: /home/artio/.snook/scale/data/jsonl/jsl_encounter.jsonl
+  format: jsonl
 schema:
   fields:
-  - name: encounter_id
-    type: string
-    nullable: true
-  - name: patient_id
-    type: string
-    nullable: true
-  - name: provider_npi
-    type: string
-    nullable: true
-  - name: encounter_dt
-    type: string
-    nullable: true
-  - name: encounter_type
-    type: string
-    nullable: true
   - name: chief_complaint
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: disposition
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_dt
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_type
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: provider_npi
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: updated_ts
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -48,7 +65,7 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

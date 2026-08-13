@@ -3,26 +3,39 @@ name: jsl-immunization
 source:
   kind: files
   path: /home/artio/.snook/scale/data/jsonl/jsl_immunization.jsonl
+  format: jsonl
 schema:
   fields:
-  - name: immunization_id
-    type: string
-    nullable: true
-  - name: patient_id
-    type: string
-    nullable: true
-  - name: cvx_cd
-    type: string
-    nullable: true
   - name: administered_dt
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: cvx_cd
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: immunization_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: lot_number
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: site
     type: string
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,4 +55,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

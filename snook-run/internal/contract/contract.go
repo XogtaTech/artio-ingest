@@ -94,6 +94,15 @@ type Source struct {
 	Data     string     `yaml:"data"`      // unload kind
 	CodePage string     `yaml:"code_page"` // unload kind
 	Path     string     `yaml:"path"`      // files kind
+
+	// Format is the layout of a files-kind source: csv, jsonl or avro.
+	//
+	// Its presence is what distinguishes a file that has to be converted from
+	// one that is already Parquet and can be committed as it stands. Without
+	// it, csv/jsonl/avro sources could be authored and never run — the loader
+	// adds source files to the table unchanged, so anything that is not
+	// already Parquet had nowhere to go.
+	Format string `yaml:"format,omitempty"`
 	Lineage  LineageRef `yaml:"lineage"`
 }
 
@@ -325,6 +334,26 @@ func (c *Contract) Validate() error {
 		if c.Source.Path == "" {
 			return fmt.Errorf("source kind files requires path")
 		}
+		switch c.Source.Format {
+		case "", "parquet":
+			// Already Parquet: committed by reference, nothing to convert.
+			if c.Flow() == FlowExtractIngest || c.Flow() == FlowExtractTransferIngest {
+				return fmt.Errorf(
+					"flow %s on a files source needs source.format (csv|jsonl|avro) — "+
+						"a Parquet file has nothing to extract and wants ingest-only",
+					c.Flow())
+			}
+		case "csv", "jsonl", "avro":
+			if c.Flow() == FlowIngestOnly || c.Flow() == FlowTransferIngest {
+				return fmt.Errorf(
+					"source.format %s needs converting to Parquet, which flow %s does "+
+						"not do — it commits the source files unchanged. Use "+
+						"extract-ingest", c.Source.Format, c.Flow())
+			}
+		default:
+			return fmt.Errorf(
+				"source.format %q invalid (csv|jsonl|avro|parquet)", c.Source.Format)
+		}
 	default:
 		return fmt.Errorf("source.kind %q invalid (sql|snapshot|unload|files)", c.Source.Kind)
 	}
@@ -418,8 +447,14 @@ func (c *Contract) Validate() error {
 	if (flow == FlowTransferIngest || flow == FlowIngestOnly) && c.Source.Kind != "files" {
 		return fmt.Errorf("run.flow %s requires source.kind files", flow)
 	}
-	if (flow == FlowExtractIngest || flow == FlowExtractTransferIngest) && c.Source.Kind == "files" {
-		return fmt.Errorf("run.flow %s requires a connected source kind", flow)
+	if (flow == FlowExtractIngest || flow == FlowExtractTransferIngest) &&
+		c.Source.Kind == "files" && c.Source.Format == "" {
+		// A files source with a format is extractable — the converter reads it
+		// and writes Parquet. Without one there is genuinely nothing to
+		// extract, which is what this rule was written for.
+		return fmt.Errorf(
+			"run.flow %s on a files source requires source.format (csv|jsonl|avro); "+
+				"a Parquet file has nothing to extract and wants ingest-only", flow)
 	}
 	refs := []string{c.Source.DSNRef, c.Destination.Catalog.PropsRef}
 	if c.Transfer != nil {
@@ -453,6 +488,14 @@ func (c *Contract) Flow() string {
 		return c.Run.Flow
 	}
 	if c.Source.Kind == "files" {
+		// A file with a declared format needs converting, which is an extract.
+		switch c.Source.Format {
+		case "csv", "jsonl", "avro":
+			if c.Transfer != nil {
+				return FlowExtractTransferIngest
+			}
+			return FlowExtractIngest
+		}
 		if c.Transfer != nil {
 			return FlowTransferIngest
 		}

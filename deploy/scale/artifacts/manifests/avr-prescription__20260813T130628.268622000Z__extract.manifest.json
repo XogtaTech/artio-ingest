@@ -1,0 +1,83 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "avr-prescription",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/avro/avr_prescription.avro",
+    "data_sha256": "sha256:5ec6d351f6813d0094b30baaeb059024250a3baad273c82ce2c4ade95ee49819"
+  },
+  "output": {
+    "path": "state/avr-prescription/runs/20260813T130628.268622000Z/extract.parquet",
+    "bytes": 25447,
+    "sha256": "sha256:f737c948f925cbb42058528f1d1c3faaaf0b788fce8afb7f7f12d456f2afc2cc",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "medication_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "prescriber_npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "prescription_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "refills",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "sig",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "written_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:5414cb37da337ca5abfa122c0cc8358d09d3d718a06358e4f2e4150d69209985"
+  },
+  "started_at": "2026-08-13T13:06:28Z",
+  "completed_at": "2026-08-13T13:06:28Z",
+  "chain": {
+    "self_sha256": "sha256:801e60011901104b6275c546a04f83a5d338d47423d8889dc43f85221bb5746a"
+  }
+}

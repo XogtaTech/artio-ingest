@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-appointment",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_appointment.jsonl",
+    "data_sha256": "sha256:286ae920b4c6f86f95ba05c6064e9be808174bcb6b3b4f39c2f8f56b3345bd3c"
+  },
+  "output": {
+    "path": "state/jsl-appointment/runs/20260813T130552.717044000Z/extract.parquet",
+    "bytes": 23011,
+    "sha256": "sha256:40e4926f79aecada27c0a1d428cc8301c7ab7077c25d8593466ed539d1da5058",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "appointment_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "provider_npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "scheduled_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:d7515f865f3db099e5638fae2f254e272f4a73f3aa33ef8f6514aadba4f3e230"
+  },
+  "started_at": "2026-08-13T13:05:52Z",
+  "completed_at": "2026-08-13T13:05:52Z",
+  "chain": {
+    "self_sha256": "sha256:1fa4c5624d5d1a09fef04503155947badcb01936e385f1ea53ed9ffa48ca29c6"
+  }
+}

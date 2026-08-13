@@ -53,6 +53,8 @@ func main() {
 		os.Exit(runSQL(os.Args[2:]))
 	case "snapshot":
 		os.Exit(runSnapshot(os.Args[2:]))
+	case "files":
+		os.Exit(runFiles(os.Args[2:]))
 	case "verify":
 		os.Exit(runVerify(os.Args[2:]))
 	case "-h", "--help", "help":

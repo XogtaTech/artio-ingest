@@ -1,0 +1,83 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "csv-encounter",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/csv/csv_encounter.csv",
+    "data_sha256": "sha256:49e8db8e9022aa3aac5ce0cf244c0e7339482926ce15674f25bf18231f0eaac5"
+  },
+  "output": {
+    "path": "state/csv-encounter/runs/20260813T130341.123437000Z/extract.parquet",
+    "bytes": 28332,
+    "sha256": "sha256:9d3e3a280ac955ea7cab4984598d5a68be09265daa5478935372878fc9d5b322",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "encounter_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "provider_npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "encounter_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "encounter_type",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "chief_complaint",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "disposition",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:2ac83b45003b7e5beaf254964f7abfe9752e2d3a6e714f1c3603e0094c591933"
+  },
+  "started_at": "2026-08-13T13:03:41Z",
+  "completed_at": "2026-08-13T13:03:41Z",
+  "chain": {
+    "self_sha256": "sha256:f32c9697e35f896fd8e950adfbfcfbcdda562de1d38a5b2923f01be7121d07bd"
+  }
+}

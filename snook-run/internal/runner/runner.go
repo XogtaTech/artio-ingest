@@ -295,6 +295,14 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		} else {
 			argv = append(argv, "-loadcard", c.Source.Loadcard)
 		}
+	case "files":
+		// A file already at rest, in a format that is not Parquet. The
+		// converter writes Parquet and the manifest together, which is what
+		// keeps the contract's fingerprint and the run's in step.
+		argv = []string{"files", "-data", c.Source.Path, "-out", out}
+		if c.Source.Format != "" {
+			argv = append(argv, "-format", c.Source.Format)
+		}
 	default:
 		return nil, nil, fmt.Errorf("flow requires extract but source.kind is %s", c.Source.Kind)
 	}

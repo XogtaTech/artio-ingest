@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.csv_vitals",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:116bc970f71d4f02fe49c5f66dc31ab4bd9d2b995ea81224e6fa5a15c2d5ab00",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/csv_vitals/data/snook-load-in-31671665725ab9dbf8ddb606.parquet"
+  ],
+  "started_at": "2026-08-13T13:05:06Z",
+  "completed_at": "2026-08-13T13:05:06Z",
+  "self_sha256": "sha256:8158aa188c10beb902601840d559b770f23f2b7200457f59596dd5bc78741d56"
+}

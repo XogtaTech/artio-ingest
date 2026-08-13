@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-billing",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_billing.jsonl",
+    "data_sha256": "sha256:dffff9a9982b302cf400036d6c08acb4d7761da2f43eb5cb69b5534dbe36d44c"
+  },
+  "output": {
+    "path": "state/jsl-billing/runs/20260813T130558.036946000Z/extract.parquet",
+    "bytes": 16101,
+    "sha256": "sha256:43736396f6eb67624723b2c762b2507647cbd5bb705e02d97bc46ae933dfa247",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "billed_amount",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "billing_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "card_number",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "claim_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "paid_amount",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "posted_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:38d1788e391f15c60e27c86a27e4c4e39f0e8215baa01964438100f5b0a98e4d"
+  },
+  "started_at": "2026-08-13T13:05:58Z",
+  "completed_at": "2026-08-13T13:05:58Z",
+  "chain": {
+    "self_sha256": "sha256:b08fa0cf74034cfe14df6a10108778b7a39b6477ff7d2122b4267de1979e0688"
+  }
+}

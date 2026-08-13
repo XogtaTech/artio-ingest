@@ -8,4 +8,5 @@ import (
 	_ "github.com/microsoft/go-mssqldb"         // sqlserver
 	_ "github.com/sijms/go-ora/v2"              // oracle
 	_ "github.com/thda/tds"                     // sybase ase (TDS 5.0)
+	_ "modernc.org/sqlite"                      // sqlite — pure Go, no CGO
 )

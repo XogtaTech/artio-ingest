@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "csv-provider",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/csv/csv_provider.csv",
+    "data_sha256": "sha256:5c68f1449db6566af9a7bd4f950c191e0c9bfc1a156f254d994cb55f82df4394"
+  },
+  "output": {
+    "path": "state/csv-provider/runs/20260813T130432.872371000Z/extract.parquet",
+    "bytes": 21563,
+    "sha256": "sha256:ab5957a653e6e41643e180dcc091b5dedb08ec25240f54f4a2c8509381ca1d53",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "provider_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "full_name",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "specialty",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "clinic_code",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:aa0609c20695b746d8b43f6c3efb40947715a8783ba59681c4f2063d3e6bfa34"
+  },
+  "started_at": "2026-08-13T13:04:32Z",
+  "completed_at": "2026-08-13T13:04:32Z",
+  "chain": {
+    "self_sha256": "sha256:293d29686c9accaec59e8530f7ea5e5630f35664359b8d3c2dafbc578bfa8ec9"
+  }
+}

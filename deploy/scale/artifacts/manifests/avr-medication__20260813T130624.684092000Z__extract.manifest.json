@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "avr-medication",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/avro/avr_medication.avro",
+    "data_sha256": "sha256:5684e31a562fb1028143bf76c48ac0a1ae534a5c8baab4254e867e7885f9c61d"
+  },
+  "output": {
+    "path": "state/avr-medication/runs/20260813T130624.684092000Z/extract.parquet",
+    "bytes": 21751,
+    "sha256": "sha256:8a67c304c926758e9500cd84fb38caf5dbe487de48a2151a57da2dffdb796abd",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "drug_name",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "form",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "medication_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "rxnorm_cd",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "strength",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "updated_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:4fec9b8b1e21a56d994efcf2ed51959435a105592c34f801e14147e81bc7e596"
+  },
+  "started_at": "2026-08-13T13:06:24Z",
+  "completed_at": "2026-08-13T13:06:24Z",
+  "chain": {
+    "self_sha256": "sha256:c29c4c04073ee9e1d8d571b9a681f75c030229816a51c53f79ca14157b87ed32"
+  }
+}

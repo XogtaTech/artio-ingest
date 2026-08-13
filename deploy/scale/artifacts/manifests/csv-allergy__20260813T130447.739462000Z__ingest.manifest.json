@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.csv_allergy",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:eb90ee8d73802b396b42eefedc9547a46fcda1746722e3e1694ea1082f500edb",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/csv_allergy/data/snook-load-in-d4b62f89df02df4e70468368.parquet"
+  ],
+  "started_at": "2026-08-13T13:04:47Z",
+  "completed_at": "2026-08-13T13:04:47Z",
+  "self_sha256": "sha256:73b878016a3db1d5242dd2c08b952e7a07b10c1762756b61b058c1c5865ee6ac"
+}

@@ -27,6 +27,10 @@ var driverMap = map[string]string{
 	"oracle": "oracle",
 	"db2":    "go_ibm_db",
 	"sybase": "tds", "ase": "tds",
+	// sqlite is a real source, not only a test fixture: the authoring API has
+	// always been able to sample one, and a contract for it validated happily
+	// and then failed at execution because nothing here could open it.
+	"sqlite": "sqlite", "sqlite3": "sqlite",
 	"odbc": "odbc", // generic escape hatch (Teradata, Netezza, ...) — build tag odbcsql
 }
 

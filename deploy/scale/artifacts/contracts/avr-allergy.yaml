@@ -3,26 +3,39 @@ name: avr-allergy
 source:
   kind: files
   path: /home/artio/.snook/scale/data/avro/avr_allergy.avro
+  format: avro
 schema:
   fields:
   - name: allergy_id
     type: string
-    nullable: false
-  - name: patient_id
-    type: string
-    nullable: false
-  - name: substance
-    type: string
-    nullable: false
-  - name: reaction
-    type: string
-    nullable: false
-  - name: severity
-    type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: noted_dt
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: patient_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: reaction
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: severity
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: substance
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,4 +55,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

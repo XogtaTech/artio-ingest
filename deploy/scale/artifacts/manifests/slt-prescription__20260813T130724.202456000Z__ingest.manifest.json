@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.slt_prescription",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:7493108d0b36c7f5cb1735217929f56f4b82ebd3979008040991f5870ba4b27b",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/slt_prescription/data/snook-load-in-8a58469f18a7851b74bfb4b9.parquet"
+  ],
+  "started_at": "2026-08-13T13:07:24Z",
+  "completed_at": "2026-08-13T13:07:24Z",
+  "self_sha256": "sha256:54b7eed63d57c01383f39765decf7f55c03d25c0af61a6e02211dc51d8a1138e"
+}

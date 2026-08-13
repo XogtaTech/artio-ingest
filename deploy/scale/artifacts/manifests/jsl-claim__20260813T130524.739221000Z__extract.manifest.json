@@ -1,0 +1,90 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-claim",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_claim.jsonl",
+    "data_sha256": "sha256:faf8346940e6a7dccc218fe56349823eeb6f753d40ce0f15704b48ff036b98c5"
+  },
+  "output": {
+    "path": "state/jsl-claim/runs/20260813T130524.739221000Z/extract.parquet",
+    "bytes": 23718,
+    "sha256": "sha256:29f728a3776632651c58634e68340210309b173876ed50138606a687f010b4ca",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "card_number",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "claim_amount",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "claim_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "claim_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "diagnosis_cd",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "provider_npi",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "service_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:56c698d37c92f9420468faa4c0350a31acf147955f6f4ffac380a4bede40b2d8"
+  },
+  "started_at": "2026-08-13T13:05:24Z",
+  "completed_at": "2026-08-13T13:05:24Z",
+  "chain": {
+    "self_sha256": "sha256:29ecb2d678f6a414798566f7ae57cede124ee351a4df58dd266e02da9d2b0b5b"
+  }
+}

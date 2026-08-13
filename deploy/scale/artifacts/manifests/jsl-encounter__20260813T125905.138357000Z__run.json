@@ -1,0 +1,35 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-3bd52f3f8123fd656dc3abb3",
+  "openlineage_run_id": "90490ea6-afc1-481f-b7f6-b5ab48497458",
+  "contract": "jsl-encounter",
+  "contract_sha256": "sha256:2021446080674fc0736a5d9d3b6b46e95e93c200abb143319dd2cef9e2e22278",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:2ac83b45003b7e5beaf254964f7abfe9752e2d3a6e714f1c3603e0094c591933",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "files",
+        "-data",
+        "/home/artio/.snook/scale/data/jsonl/jsl_encounter.jsonl",
+        "-out",
+        "state/jsl-encounter/runs/20260813T125905.138357000Z/extract.parquet",
+        "-format",
+        "jsonl",
+        "-table",
+        "jsl-encounter",
+        "-manifest",
+        "state/jsl-encounter/runs/20260813T125905.138357000Z/extract.manifest.json"
+      ],
+      "exit_code": 1,
+      "started_at": "2026-08-13T12:59:05Z",
+      "completed_at": "2026-08-13T12:59:05Z"
+    }
+  ],
+  "outcome": "failed",
+  "started_at": "2026-08-13T12:59:05.138357Z",
+  "completed_at": "2026-08-13T12:59:05Z",
+  "self_sha256": "sha256:d41ce26f6e5066b1a58da85b927bea49213880ee8eb0f558f5ecbd6da31b0061"
+}

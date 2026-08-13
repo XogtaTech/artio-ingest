@@ -3,26 +3,39 @@ name: avr-diagnosis
 source:
   kind: files
   path: /home/artio/.snook/scale/data/avro/avr_diagnosis.avro
+  format: avro
 schema:
   fields:
-  - name: diagnosis_id
-    type: string
-    nullable: false
-  - name: encounter_id
-    type: string
-    nullable: false
-  - name: icd10_cd
-    type: string
-    nullable: false
   - name: description
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: diagnosis_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: icd10_cd
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: rank_order
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: updated_ts
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,4 +55,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

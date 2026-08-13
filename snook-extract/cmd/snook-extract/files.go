@@ -1,0 +1,168 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/XogtaTech/snook-extract/internal/fileextract"
+	"github.com/XogtaTech/snook-extract/internal/manifest"
+)
+
+// runFiles converts a file already at rest into Parquet, with a manifest.
+//
+// The gap this closes was found by running 234 pipelines: csv, jsonl and avro
+// sources could be discovered, classified, authored and validated, and then had
+// nowhere to go. ingest-only commits source files unchanged, so a source has to
+// already be Parquet, and there was no converter anywhere.
+//
+// The manifest matters as much as the Parquet. ingest-only refuses to start
+// without one and nothing wrote one for a pre-existing file, so a landing
+// process had to synthesise it by hand and keep its schema fingerprint in step
+// with the contract's. Producing both here means they agree by construction.
+func runFiles(args []string) int {
+	fs := flag.NewFlagSet("files", flag.ExitOnError)
+	src := fs.String("data", "", "source file (csv, jsonl, avro)")
+	out := fs.String("out", "", "output Parquet path")
+	format := fs.String("format", "", "override detection: csv | jsonl | avro | parquet")
+	label := fs.String("table", "", "table label for the manifest")
+	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
+	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
+	schemaOnly := fs.Bool("schema-only", false, "print the schema as JSON and exit")
+	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...]")
+	dropSpec := fs.String("drop", "", "columns to leave out, comma separated")
+	_ = fs.Parse(args)
+
+	if *src == "" {
+		fmt.Fprintln(os.Stderr, "files requires -data")
+		return 2
+	}
+	if !*schemaOnly && *out == "" {
+		fmt.Fprintln(os.Stderr, "files requires -out")
+		return 2
+	}
+
+	kind, err := fileextract.Detect(*src, *format)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if kind == fileextract.Parquet {
+		fmt.Fprintln(os.Stderr,
+			"this file is already Parquet. Use flow ingest-only, which commits it "+
+				"by reference instead of rewriting it.")
+		return 2
+	}
+
+	// The schema is read by converting to a scratch file, because the only
+	// honest answer to "what columns will this produce" is the one the
+	// converter produces. A separate header-sniffing path would be a second
+	// implementation, and the contract's fingerprint is compared against this
+	// manifest's on every run.
+	if *schemaOnly {
+		tmp, err := os.CreateTemp("", "snook-schema-*.parquet")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		tmp.Close()
+		defer os.Remove(tmp.Name())
+
+		res, err := fileextract.Convert(*src, tmp.Name(), kind)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "convert:", err)
+			return 1
+		}
+		fields := fieldsFor(res.Columns)
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(map[string]any{
+			"fields":      fields,
+			"fingerprint": manifest.Fingerprint(fields),
+			"rows":        res.Rows,
+			"format":      string(kind),
+		}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+
+	if *manifestPath == "" {
+		*manifestPath = *out + ".manifest.json"
+	}
+	if *label == "" {
+		*label = *src
+	}
+
+	m := manifest.New("files", *label)
+	if m.Source.DataSHA256, _, err = manifest.FileSHA256(*src); err != nil {
+		fmt.Fprintf(os.Stderr, "hash source: %v\n", err)
+		return 1
+	}
+	m.Source.DataPath = *src
+
+	res, err := fileextract.Convert(*src, *out, kind)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "convert:", err)
+		return 1
+	}
+
+	fields := fieldsFor(res.Columns)
+	renames, err := parseRenames(*renameSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rename: %v\n", err)
+		return 2
+	}
+	dropped := parseList(*dropSpec)
+	for i := range fields {
+		if target, ok := renames[fields[i].Name]; ok {
+			fields[i].Target = target
+		}
+		for _, d := range dropped {
+			if d == fields[i].Name {
+				fields[i].Skip = true
+			}
+		}
+	}
+	m.Schema.Fields = fields
+	m.Schema.Fingerprint = manifest.Fingerprint(fields)
+
+	digest, size, err := manifest.FileSHA256(*out)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hash output: %v\n", err)
+		return 1
+	}
+	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows =
+		*out, size, digest, int(res.Rows)
+
+	if err := m.Finalize(*manifestPath, *prev); err != nil {
+		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
+		return 1
+	}
+	fmt.Printf("snook-extract: %s %d rows -> %s (%d bytes)\nmanifest: %s\n",
+		kind, res.Rows, *out, size, *manifestPath)
+	return 0
+}
+
+// fieldsFor describes the columns the converter writes.
+//
+// Every one is a string, and the manifest says so rather than guessing
+// something more specific. A text file carries no declared types; inferring
+// them from the values would put a guess in the contract that drift detection
+// then enforces on every later run, and the first row with a leading zero would
+// look like the source had changed.
+func fieldsFor(cols []string) []manifest.Field {
+	out := make([]manifest.Field, 0, len(cols))
+	for _, c := range cols {
+		out = append(out, manifest.Field{
+			Name:         c,
+			Type:         "string",
+			Nullable:     true,
+			PhysicalType: "utf8",
+			IcebergType:  "string",
+		})
+	}
+	return out
+}

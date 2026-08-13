@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-vitals",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_vitals"
+  },
+  "output": {
+    "path": "state/slt-vitals/runs/20260813T130753.245616000Z/extract.parquet",
+    "bytes": 22818,
+    "sha256": "sha256:06b6fe5725404d46819f3580ab3eda97ade513b9ba1536a96073f13f7e63cf68",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "vitals_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "encounter_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "height_cm",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "weight_kg",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "systolic",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "diastolic",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "recorded_ts",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:4762790c947e83d0511cccfa5013cb715b70bafe4f412e015c75968f002a91cc"
+  },
+  "started_at": "2026-08-13T13:07:53Z",
+  "completed_at": "2026-08-13T13:07:53Z",
+  "chain": {
+    "self_sha256": "sha256:2c8d00139057e259e0191bdcbfad196bfdfd97779eb662816dbd262447a4d200"
+  }
+}

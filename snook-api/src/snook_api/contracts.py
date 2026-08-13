@@ -96,8 +96,13 @@ def source_kind(conn_kind: str) -> str:
 
 
 def flows_for(conn_kind: str) -> tuple[str, ...]:
-    return (FLOWS_FOR_FILES if source_kind(conn_kind) == "files"
-            else FLOWS_FOR_CONNECTED)
+    if source_kind(conn_kind) != "files":
+        return FLOWS_FOR_CONNECTED
+    # A file that needs converting is extracted like any other source; only one
+    # already in the target format can be committed as it stands.
+    if conn_kind in CONVERTIBLE_FORMATS:
+        return FLOWS_FOR_CONNECTED
+    return FLOWS_FOR_FILES
 
 
 @dataclass
@@ -168,6 +173,12 @@ def _classification_review_complete(draft: Draft) -> list[str]:
     return problems
 
 
+# The file formats that need converting before they can be committed. Parquet
+# is absent on purpose: it is already the target format, so it is committed by
+# reference rather than rewritten.
+CONVERTIBLE_FORMATS = {"csv": "csv", "jsonl": "jsonl", "avro": "avro"}
+
+
 def render(draft: Draft) -> dict[str, Any]:
     """Assemble the full contract document."""
     if not draft.connection:
@@ -199,6 +210,12 @@ def render(draft: Draft) -> dict[str, Any]:
                   "data": conn.path, "code_page": conn.code_page}
     else:
         source = {"kind": "files", "path": conn.path}
+        # csv, jsonl and avro have to be converted before anything can commit
+        # them, and the format is what says so. Without it these could be
+        # authored and never run: the loader adds source files to the table
+        # unchanged, so anything that is not already Parquet had nowhere to go.
+        if conn.kind in CONVERTIBLE_FORMATS:
+            source["format"] = CONVERTIBLE_FORMATS[conn.kind]
     doc["source"] = source
 
     # Flow and source kind are coupled by the engine. Correcting an impossible

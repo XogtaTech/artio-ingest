@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.slt_immunization",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:41ca2689648c777d5ee52dbe61f7b3edca91e87774f265b40d30253d11c34bd2",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/slt_immunization/data/snook-load-in-57f9f2c02845c78db8db8638.parquet"
+  ],
+  "started_at": "2026-08-13T13:07:36Z",
+  "completed_at": "2026-08-13T13:07:36Z",
+  "self_sha256": "sha256:5886e8055b4a6a82d8665ced776e690c0c1d7e7fbb8627b822e8418c1b7fa241"
+}

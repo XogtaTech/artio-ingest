@@ -1,0 +1,76 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "avr-lab-result",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/avro/avr_lab_result.avro",
+    "data_sha256": "sha256:4dd6c2c778d156500538e9eeba936cc197daef545127b7cd85467c7a8d8ffad2"
+  },
+  "output": {
+    "path": "state/avr-lab-result/runs/20260813T130635.305425000Z/extract.parquet",
+    "bytes": 18682,
+    "sha256": "sha256:f79f6367ec19ea157f4b135c276b972c21a5cf42176bc01921fa0f51bcf4392f",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "abnormal_flag",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "lab_order_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "lab_result_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "loinc_cd",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "resulted_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "units",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "value_num",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:c2c7838e40415a5f8bf34830a2ca696ccb23e633fe3a6fd76d936a1f86aa9d9c"
+  },
+  "started_at": "2026-08-13T13:06:35Z",
+  "completed_at": "2026-08-13T13:06:35Z",
+  "chain": {
+    "self_sha256": "sha256:a13670c929616490e960a16e2ed41d4e6e53ffd6913572a067e812a85d91dbc2"
+  }
+}

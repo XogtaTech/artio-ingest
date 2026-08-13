@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "slt-note",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM slt_note"
+  },
+  "output": {
+    "path": "state/slt-note/runs/20260813T130756.066825000Z/extract.parquet",
+    "bytes": 22961,
+    "sha256": "sha256:906b04e8eff33dae37e8381640920a750cbdc075d19732435cff9b920b481241",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "note_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "encounter_id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "author_npi",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "note_type",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "note_text",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "signed_ts",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:407b74b2d88a919fa0f8e6aa9200ce461963fac8c3c09aaa4f4494bfbc5b4be8"
+  },
+  "started_at": "2026-08-13T13:07:56Z",
+  "completed_at": "2026-08-13T13:07:56Z",
+  "chain": {
+    "self_sha256": "sha256:e27e72bae8cf6dafda257a53818fd02a58e2fbded1013a1ff384b58b1f381cf5"
+  }
+}

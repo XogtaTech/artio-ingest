@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-immunization",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_immunization.jsonl",
+    "data_sha256": "sha256:d1d8ababafe2516a2925934b6a294cece9a9311e5c7600aeef569758252647d3"
+  },
+  "output": {
+    "path": "state/jsl-immunization/runs/20260813T130544.901804000Z/extract.parquet",
+    "bytes": 14714,
+    "sha256": "sha256:5e299207aecf163ef02688b5b8b126bb8053c7881fa27cf6416f83a8b8e07432",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "administered_dt",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "cvx_cd",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "immunization_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "lot_number",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "patient_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "site",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:9cc43295b0b5003d8f462ef2e2e1b093172f1d23e81475f2fa4b0f3e74adf529"
+  },
+  "started_at": "2026-08-13T13:05:44Z",
+  "completed_at": "2026-08-13T13:05:44Z",
+  "chain": {
+    "self_sha256": "sha256:763549df2d329d0f8c52e73c79df114cc6640d027f2577abe0b42c8915aa985d"
+  }
+}

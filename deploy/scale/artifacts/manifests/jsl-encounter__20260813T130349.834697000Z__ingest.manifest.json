@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.jsl_encounter",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:ac782b25d82d327415211327b7bd202bd876143fc8276e19a4a8496f771d0c7f",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/jsl_encounter/data/snook-load-in-21f6a51846166eb81281de24.parquet"
+  ],
+  "started_at": "2026-08-13T13:03:49Z",
+  "completed_at": "2026-08-13T13:03:49Z",
+  "self_sha256": "sha256:353faa60c580cdd6e8f35e6d31cfdf64406db03aba96c50a4ffe3a035bd7c622"
+}

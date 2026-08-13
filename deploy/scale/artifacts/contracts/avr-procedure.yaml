@@ -3,26 +3,39 @@ name: avr-procedure
 source:
   kind: files
   path: /home/artio/.snook/scale/data/avro/avr_procedure.avro
+  format: avro
 schema:
   fields:
-  - name: procedure_id
-    type: string
-    nullable: false
-  - name: encounter_id
-    type: string
-    nullable: false
   - name: cpt_cd
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: description
     type: string
-    nullable: false
-  - name: performed_dt
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: encounter_id
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: modifier
     type: string
-    nullable: false
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: performed_dt
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: procedure_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
@@ -42,4 +55,4 @@ dq:
     value: 1
     on_fail: fail
 run:
-  flow: ingest-only
+  flow: extract-ingest

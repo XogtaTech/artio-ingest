@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.avr_diagnosis",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:36110d69771da1d273041f21352d944795387a30e684b90b2c7c12b76593e55b",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/avr_diagnosis/data/snook-load-in-63c99a44660ba290be202778.parquet"
+  ],
+  "started_at": "2026-08-13T13:06:43Z",
+  "completed_at": "2026-08-13T13:06:43Z",
+  "self_sha256": "sha256:402ad468ce1482615a1e1aa372de27d9d6233813f783316419310ef8cc2ed551"
+}

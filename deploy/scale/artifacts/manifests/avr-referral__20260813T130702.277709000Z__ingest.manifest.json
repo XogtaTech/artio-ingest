@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.avr_referral",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:64faa2e0cd96edb265640e9f6e7e5ac893a8b27cfb42f6ab01b7542f18712341",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/avr_referral/data/snook-load-in-e889903de302d3bd7bde73d2.parquet"
+  ],
+  "started_at": "2026-08-13T13:07:02Z",
+  "completed_at": "2026-08-13T13:07:02Z",
+  "self_sha256": "sha256:b051c88eb53079888b3d377dc2b16d0e270cc16bc69b7d4d8ee3ebc597558fcf"
+}

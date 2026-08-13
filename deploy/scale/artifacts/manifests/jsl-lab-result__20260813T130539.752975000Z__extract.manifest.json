@@ -1,0 +1,76 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "files",
+  "table": "jsl-lab-result",
+  "source": {
+    "data_path": "/home/artio/.snook/scale/data/jsonl/jsl_lab_result.jsonl",
+    "data_sha256": "sha256:97f616d083b2640622dcaa4820a82c284953bb9d03913234193d2b5a4e722bee"
+  },
+  "output": {
+    "path": "state/jsl-lab-result/runs/20260813T130539.752975000Z/extract.parquet",
+    "bytes": 18677,
+    "sha256": "sha256:6297e7e15ee46fa52132df07e19e06922606e5dec32233113fa7e69e5679cc14",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "abnormal_flag",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "lab_order_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "lab_result_id",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "loinc_cd",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "resulted_ts",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "units",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "value_num",
+        "type": "string",
+        "nullable": true,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      }
+    ],
+    "fingerprint": "sha256:c2c7838e40415a5f8bf34830a2ca696ccb23e633fe3a6fd76d936a1f86aa9d9c"
+  },
+  "started_at": "2026-08-13T13:05:39Z",
+  "completed_at": "2026-08-13T13:05:39Z",
+  "chain": {
+    "self_sha256": "sha256:fbbb94c100e289fcb3d4df1137f9a60b3036430f77bc265cdb9f977c9cf319da"
+  }
+}

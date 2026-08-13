@@ -10,24 +10,38 @@ schema:
   - name: vitals_id
     type: integer
     nullable: true
+    physical_type: int32
+    iceberg_type: int
   - name: encounter_id
     type: integer
     nullable: true
+    physical_type: int32
+    iceberg_type: int
   - name: height_cm
     type: text
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: weight_kg
     type: text
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: systolic
     type: integer
     nullable: true
+    physical_type: int32
+    iceberg_type: int
   - name: diastolic
     type: integer
     nullable: true
+    physical_type: int32
+    iceberg_type: int
   - name: recorded_ts
     type: text
     nullable: true
+    physical_type: utf8
+    iceberg_type: string
 destination:
   format: iceberg
   catalog:
