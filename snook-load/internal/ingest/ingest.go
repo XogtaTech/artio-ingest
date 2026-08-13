@@ -81,6 +81,13 @@ type KeySet struct {
 	MinInt, MaxInt int64
 	IsInt          bool
 	rangeSet       bool
+
+	// Distinct values per key column, and the intervals built from them.
+	// The single min/max above describes the batch's extremes; these describe
+	// where its keys actually are, which is what decides how much of the table
+	// a merge has to rewrite. See shard.go.
+	colValues []map[string]struct{}
+	ranges    []columnRanges
 }
 
 const keySep = "\x00"
@@ -127,15 +134,53 @@ func (ks *KeySet) addTable(tbl arrow.Table) error {
 		}
 		vals[i] = v
 	}
+	if ks.colValues == nil {
+		ks.colValues = make([]map[string]struct{}, len(cols))
+		for i := range ks.colValues {
+			ks.colValues[i] = map[string]struct{}{}
+		}
+	}
 	for r := 0; r < n; r++ {
 		parts := make([]string, len(cols))
 		for i := range cols {
 			parts[i] = vals[i][r]
+			ks.colValues[i][vals[i][r]] = struct{}{}
 		}
 		ks.Keys[strings.Join(parts, keySep)] = struct{}{}
 		ks.trackRange(vals[0][r])
 	}
 	return nil
+}
+
+// Ranges builds the per-column intervals once, on first use.
+//
+// A KeySet assembled without reading a batch — by a test, or by any caller that
+// only set the min/max pair — still gets the old single-span behaviour rather
+// than silently pruning nothing. The improvement is a floor raised, not a
+// precondition.
+func (ks *KeySet) Ranges() []columnRanges {
+	if ks.ranges != nil {
+		return ks.ranges
+	}
+	if ks.colValues != nil {
+		ks.ranges = make([]columnRanges, len(ks.colValues))
+		for i, vals := range ks.colValues {
+			ks.ranges[i] = buildRanges(vals)
+		}
+		return ks.ranges
+	}
+	if !ks.rangeSet && ks.MinInt == 0 && ks.MaxInt == 0 && ks.MinStr == "" {
+		return nil
+	}
+	ks.ranges = make([]columnRanges, len(ks.KeyCols))
+	if ks.IsInt {
+		ks.ranges[0] = columnRanges{isInt: true, present: true,
+			intervals: []interval{{loInt: ks.MinInt, hiInt: ks.MaxInt}}}
+	} else {
+		ks.ranges[0] = columnRanges{present: true,
+			intervals: []interval{{loStr: ks.MinStr, hiStr: ks.MaxStr}}}
+	}
+	return ks.ranges
 }
 
 func (ks *KeySet) trackRange(v string) {
@@ -221,31 +266,55 @@ func appendColumnStrings(out *[]string, arr arrow.Array) error {
 // kept (correctness over optimism). Bounds use Iceberg single-value
 // binary serialization: int64 = 8-byte little-endian, string = UTF-8.
 func Prune(files []ice.DataFileInfo, ks *KeySet) (affected []ice.DataFileInfo, prunedCount int) {
-	col := ks.KeyCols[0]
+	ranges := ks.Ranges()
 	for _, f := range files {
-		lo, hasLo := f.Lower[col]
-		hi, hasHi := f.Upper[col]
-		if !hasLo || !hasHi {
-			affected = append(affected, f)
+		if pruneFile(f, ks, ranges) {
+			prunedCount++
 			continue
-		}
-		if ks.IsInt && len(lo) == 8 && len(hi) == 8 {
-			fLo := int64(binary.LittleEndian.Uint64(lo))
-			fHi := int64(binary.LittleEndian.Uint64(hi))
-			if fHi < ks.MinInt || fLo > ks.MaxInt {
-				prunedCount++
-				continue
-			}
-		} else {
-			fLo, fHi := string(lo), string(hi)
-			if fHi < ks.MinStr || fLo > ks.MaxStr {
-				prunedCount++
-				continue
-			}
 		}
 		affected = append(affected, f)
 	}
 	return affected, prunedCount
+}
+
+// pruneFile reports whether a file can be left alone.
+//
+// It is excluded the moment any one key column proves the batch cannot touch
+// it — the columns are ANDed in a composite key, so disagreeing on one is
+// enough. Only the first column was consulted before, which meant a key like
+// (tenant, id) pruned on tenant and never looked at the id that would actually
+// have separated the shards.
+//
+// A column the file has no bounds for excludes nothing, and a file with no
+// usable bounds at all is always rewritten. Both are the safe direction: the
+// cost of keeping a file is a needless rewrite, the cost of dropping one is
+// rows that should have been superseded surviving.
+func pruneFile(f ice.DataFileInfo, ks *KeySet, ranges []columnRanges) bool {
+	for i, col := range ks.KeyCols {
+		if i >= len(ranges) || !ranges[i].present {
+			continue
+		}
+		lo, hasLo := f.Lower[col]
+		hi, hasHi := f.Upper[col]
+		if !hasLo || !hasHi {
+			continue
+		}
+		if ranges[i].isInt {
+			if len(lo) != 8 || len(hi) != 8 {
+				continue
+			}
+			fLo := int64(binary.LittleEndian.Uint64(lo))
+			fHi := int64(binary.LittleEndian.Uint64(hi))
+			if !ranges[i].overlaps(fLo, fHi, "", "") {
+				return true
+			}
+			continue
+		}
+		if !ranges[i].overlaps(0, 0, string(lo), string(hi)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ── Copy-on-write rewrite ─────────────────────────────────────────────

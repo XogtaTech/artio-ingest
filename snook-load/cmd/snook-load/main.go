@@ -444,7 +444,26 @@ func runUpsert(args []string) int {
 	// table's own write.delete.mode, so a table configured for merge-on-read
 	// gets delete files instead of rewritten data. Rewriting here would make
 	// that choice for the table's owner.
-	if mode, v2 := h.DeleteMode(); tryMerge(ctx, h, c, m, im, ks, batchLocal, keyCols, mode, v2) {
+	//
+	// Except when that choice is copy-on-write and we can already see the
+	// rewrite is bigger than it needs to be. Measured on twelve shards of five
+	// thousand rows with a batch touching four of them, the predicate delete
+	// rewrote all twelve — sixty thousand records read and written to supersede
+	// ten thousand — while the pruned rewrite below touched four. Both produce
+	// copy-on-write semantics and the same table; one reads three times the
+	// data.
+	//
+	// So the predicate keeps the decision only where it is actually making one:
+	// on a merge-on-read table, where it would write delete files rather than
+	// rewrite anything. On a copy-on-write table with files to prune, there is
+	// nothing to defer to.
+	mode, v2 := h.DeleteMode()
+	if pruned > 0 && mode != "merge-on-read" {
+		fmt.Fprintf(os.Stderr,
+			"snook-load: pruning excludes %d of %d files; rewriting %d rather than "+
+				"letting the predicate rewrite all %d\n",
+			pruned, len(files), len(affected), len(files))
+	} else if tryMerge(ctx, h, c, m, im, ks, batchLocal, keyCols, mode, v2) {
 		return 0
 	}
 
