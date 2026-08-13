@@ -13,22 +13,31 @@ func TestEveryIcebergProviderCarriesProperties(t *testing.T) {
 	}
 }
 
-func TestCatalogsWithNativeColumnTagsSayTheyAreNotWritten(t *testing.T) {
-	// The claim worth being careful about. Writing table properties and
-	// reporting it as tag support would leave an access policy bound to a tag
-	// that was never set, matching nothing — and nobody checks that until it
-	// matters.
+func TestCatalogsWithNativeColumnMetadataNameTheAPI(t *testing.T) {
+	// Both are written now, through an API that is not the Iceberg catalog
+	// protocol. Naming it keeps the distinction visible: a table property and
+	// a column tag are not the same thing, and only one of them is what an
+	// access policy binds to.
 	for _, p := range []string{"unity", "glue"} {
 		s := Classification(p)
 		if !s.NativeColumnTags {
-			t.Errorf("%s: expected native column tags to be acknowledged", p)
+			t.Errorf("%s: expected native column metadata to be acknowledged", p)
 		}
 		if s.NativeVia == "" {
-			t.Errorf("%s: does not name the API that would carry the tags", p)
+			t.Errorf("%s: does not name the API that carries it", p)
 		}
-		if s.Note == "" {
-			t.Errorf("%s: gap is not reported to the operator", p)
-		}
+	}
+}
+
+func TestUnityExplainsWhatIsMissingWhenUnconfigured(t *testing.T) {
+	// Unity needs credentials this platform cannot infer, so the note is
+	// printed when they are absent. Glue uses the default AWS chain, which is
+	// already required for the S3 paths, so it has nothing extra to say.
+	if Classification("unity").Note == "" {
+		t.Error("unity: nothing tells the operator what is missing")
+	}
+	if note := Classification("glue").Note; note != "" {
+		t.Errorf("glue: unexpected note %q — credentials come from the AWS chain", note)
 	}
 }
 

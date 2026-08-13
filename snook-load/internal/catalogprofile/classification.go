@@ -46,9 +46,11 @@ type ClassificationSupport struct {
 	// better home for this and we are not writing to it".
 	NativeVia string
 
-	// Note is what to tell the operator. Present whenever the catalog can hold
-	// more than is being written to it, so the gap is stated rather than left
-	// for someone to discover from an access rule that matches nothing.
+	// Note is what to tell the operator when the native path is available but
+	// not configured. Printed only in that case, so it describes what is
+	// missing rather than asserting the tags are never written — the gap
+	// should be stated, not left for someone to discover from an access rule
+	// that matches nothing.
 	Note string
 }
 
@@ -75,22 +77,20 @@ func Classification(provider string) ClassificationSupport {
 			Properties:       true,
 			NativeColumnTags: true,
 			NativeVia:        "Unity REST API / ALTER COLUMN SET TAGS",
-			Note: "Unity Catalog column tags are not written: they are set through " +
-				"the Unity API, not the Iceberg REST endpoint. Table properties " +
-				"carry the classification; access policies that bind to column tags " +
-				"will not see it until the tags are set separately.",
+			Note: "Unity Catalog column tags are set through the Unity API rather " +
+				"than the Iceberg REST endpoint, and need credentials. Without them " +
+				"the classification is carried in table properties only, and access " +
+				"policies that bind to column tags will not see it.",
 		}
 
 	case "glue":
 		// Glue holds per-column Parameters, which is genuine column-level
-		// metadata — but it is set through the Glue API, not through Iceberg.
+		// metadata. They are written through the Glue API rather than the
+		// Iceberg catalog protocol, using the default AWS credential chain.
 		return ClassificationSupport{
 			Properties:       true,
 			NativeColumnTags: true,
 			NativeVia:        "AWS Glue UpdateTable column Parameters",
-			Note: "Glue per-column Parameters are not written: they are set through " +
-				"the Glue API rather than the Iceberg catalog protocol. Table " +
-				"properties carry the classification.",
 		}
 
 	case "hive":

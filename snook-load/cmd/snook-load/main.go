@@ -17,6 +17,7 @@ import (
 
 	"github.com/XogtaTech/snook-load/internal/catalogprofile"
 	deltaadapter "github.com/XogtaTech/snook-load/internal/delta"
+	"github.com/XogtaTech/snook-load/internal/glue"
 	"github.com/XogtaTech/snook-load/internal/ice"
 	"github.com/XogtaTech/snook-load/internal/ingest"
 	"github.com/XogtaTech/snook-load/internal/inmanifest"
@@ -300,7 +301,7 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification)
+		publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification, props)
 	case "delta":
 		tableURI, err := c.deltaTableURI()
 		if err != nil {
@@ -475,7 +476,7 @@ func runUpsert(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification)
+	publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification, props)
 	if err := im.finalize(c.ingestManifest); err != nil {
 		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
 		return 1
@@ -495,7 +496,7 @@ func runUpsert(args []string) int {
 // unwinding them because a property write failed would trade a metadata gap for
 // a data gap. It is reported loudly instead, and the next run retries it,
 // because the properties are derived from the contract rather than accumulated.
-func publishClassification(ctx context.Context, h *ice.Handle, provider, table, contractName, spec string) {
+func publishClassification(ctx context.Context, h *ice.Handle, provider, table, contractName, spec string, props map[string]string) {
 	if strings.TrimSpace(spec) == "" {
 		return
 	}
@@ -520,7 +521,7 @@ func publishClassification(ctx context.Context, h *ice.Handle, provider, table, 
 		// Still reconciled: the properties agreeing says nothing about whether
 		// the tags were ever written, and a run that skipped them because of a
 		// transient failure would otherwise never retry.
-		publishNativeTags(ctx, provider, support, table, contractName, cols, current, desired)
+		publishNativeTags(ctx, provider, support, table, contractName, cols, current, desired, props)
 		return
 	}
 
@@ -540,7 +541,7 @@ func publishClassification(ctx context.Context, h *ice.Handle, provider, table, 
 		return
 	}
 	fmt.Printf("snook-load: classification published for %d column(s)\n", len(cols))
-	publishNativeTags(ctx, provider, support, table, contractName, cols, current, desired)
+	publishNativeTags(ctx, provider, support, table, contractName, cols, current, desired, props)
 }
 
 // publishNativeTags writes the classification where governance can bind to it.
@@ -562,13 +563,17 @@ func publishNativeTags(
 	table, contractName string,
 	cols []catalogprofile.Column,
 	current, desired map[string]string,
+	props map[string]string,
 ) {
 	if !support.NativeColumnTags {
 		return
 	}
-	if strings.ToLower(strings.TrimSpace(provider)) != "unity" {
-		// Glue's per-column Parameters are the same shape of gap and are not
-		// implemented; saying so is better than writing nothing silently.
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "glue":
+		publishGlueParameters(ctx, table, contractName, cols, current, desired, props)
+		return
+	case "unity":
+	default:
 		fmt.Fprintln(os.Stderr, "classification:", support.Note)
 		return
 	}
@@ -618,4 +623,52 @@ func publishNativeTags(
 		fmt.Printf(", cleared on %d", len(declassified))
 	}
 	fmt.Println()
+}
+
+// publishGlueParameters writes the classification onto the Glue table's
+// columns.
+//
+// Glue's per-column Parameters are genuine column-level metadata, unlike a
+// table property which describes the table and leaves the reader to work out
+// which column it meant.
+//
+// Credentials come from the default AWS chain — this runs where the S3 and
+// DynamoDB paths already run, so requiring a second mechanism would be a
+// gratuitous difference.
+func publishGlueParameters(
+	ctx context.Context,
+	table, contractName string,
+	cols []catalogprofile.Column,
+	current, desired map[string]string,
+	props map[string]string,
+) {
+	database, name, err := glue.SplitTable(table)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "classification: Glue parameters not written:", err)
+		return
+	}
+
+	client, err := glue.NewClient(ctx, props["region"], props["glue.catalog-id"])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "classification: Glue parameters not written:", err)
+		return
+	}
+
+	tagged := make([]glue.Column, 0, len(cols))
+	for _, c := range cols {
+		tagged = append(tagged, glue.Column{
+			Name: c.Name, Class: c.Class, Mode: c.Mode, Contract: contractName,
+		})
+	}
+
+	changed, sent, err := client.SetColumnParameters(ctx, database, name, tagged)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "classification: Glue parameters not written:", err)
+		return
+	}
+	if !sent {
+		fmt.Printf("snook-load: Glue column parameters unchanged for %d column(s)\n", len(tagged))
+		return
+	}
+	fmt.Printf("snook-load: Glue column parameters set on %d column(s)\n", changed)
 }

@@ -87,6 +87,33 @@ The open-source Unity Catalog (unitycatalog.io) has no tag support at all: its
 API defines no tag paths and its column model has no tag field. This is a fact
 about that product, not a gap here.
 
+**Glue column Parameters**, on the `glue` provider. Glue's `Column` carries a
+`Parameters` map, which is genuine column-level metadata rather than a table
+property that leaves the reader to work out which column it meant. Credentials
+come from the default AWS credential chain — the same one the S3 and DynamoDB
+paths already use — and `region` / `glue.catalog-id` are read from catalog
+properties when set.
+
+Three keys per column: `snook.class`, `snook.protection`, `snook.contract`.
+Unlike Unity, Glue takes values as written, so `vault-token` survives verbatim
+and what is in the catalog matches what is in the contract.
+
+The care here is in the write, not the read. Glue has no "update this column"
+call; the only way in is `UpdateTable`, which **replaces the whole table
+definition**. Every write is therefore a read-modify-write, and anything dropped
+on the way through is deleted from the catalog. Two consequences are handled
+explicitly: parameters belonging to other tools are preserved rather than
+overwritten, and the table's own `Parameters` are carried across intact —
+losing `metadata_location` would detach the Glue entry from the Iceberg table it
+describes. Partition keys are classified too, since a partition column can be
+personal data.
+
+Nothing is sent when nothing changed: an unnecessary `UpdateTable` is a needless
+chance to clobber something and, on an Iceberg-backed table, a needless conflict
+with whatever else is committing.
+
+Required IAM: `glue:GetTable` and `glue:UpdateTable`.
+
 S3 Delta commits require `delta.log-store-table=<dynamodb-table>` in catalog
 properties. `snook-load` refuses S3 Delta writes without it, because object-store
 rename alone is not a safe multi-writer transaction. An optional `region`
