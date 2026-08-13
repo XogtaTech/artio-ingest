@@ -5,6 +5,12 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // Fail rather than slide to the next free port. 5173 is the default for
+    // every Vite project on the machine, and moving quietly to 5174 means the
+    // browser tab someone already has open on 5173 keeps showing a different
+    // application — which is not obviously the wrong one, because it is also a
+    // pipeline tool with a left-hand nav.
+    strictPort: true,
     // The API runs separately during development. Proxying keeps the browser
     // on one origin so CORS is not part of the local loop.
     proxy: {
