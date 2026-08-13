@@ -82,6 +82,40 @@ unmentioned weakness into a prioritised fix. See `positioning.md`.
 >   output is not immutable, so any check that reads back exact file paths after
 >   a delay will be wrong for reasons that have nothing to do with us.
 >
+> **There is no external Iceberg table in Unity Catalog.** That was the obvious
+> way out — a table whose files live where we choose, governed by UC — and it
+> does not exist. Delta has managed and external; Iceberg has managed and
+> *foreign*, which is a different thing: a table owned by a catalog outside UC
+> (Hive metastore, AWS Glue, Snowflake Horizon), federated in and **read-only in
+> Databricks**.
+>
+> That leaves a real fork, and it is an architectural choice rather than a test
+> detail:
+>
+> | | managed Iceberg | foreign Iceberg |
+> |---|---|---|
+> | who owns the table | Unity Catalog | us |
+> | where files live | UC's storage, vended | our prefix, unchanged |
+> | our write path | must resolve the prefix from the catalog | `direct-ingest` exactly as built |
+> | Databricks can write | yes | no, read-only |
+> | sees a new commit | immediately | after `REFRESH FOREIGN TABLE` |
+> | UC compacts our files | yes, predictive optimization | no |
+>
+> The foreign path costs nothing in the write engine and is worth taking
+> seriously, because it makes **T2 the strategic test rather than the cheap
+> one**: writing to Glue with `direct-ingest` and federating that catalog into
+> UC is the whole Databricks integration, and it exercises the code we already
+> have. The managed path is the one that needs a change from us.
+>
+> The refresh is the part to design around rather than discover. A foreign table
+> does not pick up a new snapshot on its own — including over the Iceberg REST
+> endpoint — so between our commit and a `REFRESH FOREIGN TABLE`, a Databricks
+> reader sees the previous snapshot and nothing says so.
+>
+> One thing not confirmed: the documented federation sources are Hive metastore,
+> Glue and Snowflake Horizon. Whether UC will federate a *generic* Iceberg REST
+> catalog — ours — is not stated either way, so Glue is the route we know works.
+>
 > Two risks the docs leave open, which is itself worth knowing:
 >
 > - **Client lineage.** Databricks recommends "Iceberg client version 1.9.2 and
