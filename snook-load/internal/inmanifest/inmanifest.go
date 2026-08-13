@@ -24,6 +24,10 @@ type Field struct {
 	// Skip means the column was deliberately left out of the written file. It
 	// is still described here because the manifest describes the source.
 	Skip bool `json:"skip,omitempty"`
+
+	// Generated marks a column the pipeline created. It is in the file like any
+	// other, so it is checked against the table like any other.
+	Generated bool `json:"generated,omitempty"`
 }
 
 // TargetName is what the column is actually called in the Parquet file, which

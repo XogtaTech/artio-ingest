@@ -98,6 +98,10 @@ class Draft:
     # reopened draft describes the schema it was authored against — a silent
     # re-read would hide exactly the drift the fingerprint exists to catch.
     fields: list[dict] = field(default_factory=list)
+    # Destination columns with no source column behind them: a process
+    # timestamp, a batch date, a source-system label. See snook-run's
+    # computed.go for the value grammar.
+    added_columns: list[dict] = field(default_factory=list)
 
     # Accepted classification decisions. The expensive part.
     tokenization_columns: list[dict] = field(default_factory=list)
@@ -193,6 +197,8 @@ def render(draft: Draft) -> dict[str, Any]:
     # --- schema ---------------------------------------------------------
     if draft.fields:
         doc["schema"] = {"fields": draft.fields}
+        if draft.added_columns:
+            doc["schema"]["added"] = draft.added_columns
 
     # --- extract --------------------------------------------------------
     extract = {}
@@ -403,6 +409,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         connection=connection,
         flow=(doc.get("run") or {}).get("flow", "extract-ingest"),
         fields=(doc.get("schema") or {}).get("fields", []),
+        added_columns=(doc.get("schema") or {}).get("added", []) or [],
         tokenization_columns=tok.get("columns", []),
         vault=tok.get("vault", "vault-prod"),
         requires_seed=bool(tok.get("requires_seed", False)),

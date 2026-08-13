@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ColumnMapping, type Field } from "./../api";
+import { api, type AddedColumn, type ColumnMapping, type Field } from "./../api";
 
 /** Every column: where it comes from, what it becomes, what happens in between.
  *
@@ -15,12 +15,16 @@ export function MappingPanel({
   fields,
   onRename,
   onSkip,
+  added,
+  onAddedChange,
   reloadKey,
 }: {
   draftName: string;
   fields: Field[];
   onRename: (sourceName: string, alias: string) => void;
   onSkip: (sourceName: string, skip: boolean) => void;
+  added: AddedColumn[];
+  onAddedChange: (next: AddedColumn[]) => void;
   reloadKey: number;
 }) {
   const [mapping, setMapping] = useState<ColumnMapping | null>(null);
@@ -39,7 +43,7 @@ export function MappingPanel({
   const rows =
     mapping?.columns ??
     fields.map((f) => ({
-      skip: !!f.skip,
+      skip: !!f.skip, generated: false, value: null,
       source_name: f.name, source_type: f.type, source_descriptor: f.type,
       nullable: f.nullable, target_type_source: null,
       alias: null, target_name: f.name, target_type: null, in_table: false,
@@ -58,6 +62,7 @@ export function MappingPanel({
             {mapping
               ? ` · ${mapping.tokenized} tokenized · ${mapping.renamed} renamed`
                 + (mapping.skipped ? ` · ${mapping.skipped} skipped` : "")
+                + (mapping.added ? ` · ${mapping.added} added` : "")
               : ""}
           </p>
         </div>
@@ -91,34 +96,57 @@ export function MappingPanel({
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.source_name} className={c.skip ? "is-skipped" : undefined}>
+              <tr
+                key={c.generated ? `+${c.target_name}` : c.source_name}
+                className={c.skip ? "is-skipped" : undefined}
+              >
                 <td>
-                  <input
-                    type="checkbox"
-                    checked={!c.skip}
-                    title={c.skip ? "Not written to the destination" : "Written to the destination"}
-                    onChange={(e) => onSkip(c.source_name, !e.target.checked)}
-                  />
-                </td>
-                <td>
-                  <strong>{c.source_name}</strong>
-                  {c.nullable === false && <small>required</small>}
-                </td>
-                <td className="mono">
-                  <small title={c.source_descriptor ?? undefined}>{c.source_type}</small>
-                  {c.source_descriptor && c.source_descriptor !== c.source_type && (
-                    <small className="status-text">{c.source_descriptor}</small>
+                  {c.generated ? (
+                    <small className="status-text">+</small>
+                  ) : (
+                    <input
+                      type="checkbox"
+                      checked={!c.skip}
+                      title={c.skip ? "Not written to the destination" : "Written to the destination"}
+                      onChange={(e) => onSkip(c.source_name!, !e.target.checked)}
+                    />
                   )}
                 </td>
                 <td>
-                  <input
-                    className="text"
-                    style={{ minWidth: 130 }}
-                    placeholder="—"
-                    value={c.alias ?? ""}
-                    disabled={c.skip}
-                    onChange={(e) => onRename(c.source_name, e.target.value.trim())}
-                  />
+                  {c.generated ? (
+                    <small className="status-text">no source column</small>
+                  ) : (
+                    <>
+                      <strong>{c.source_name}</strong>
+                      {c.nullable === false && <small>required</small>}
+                    </>
+                  )}
+                </td>
+                <td className="mono">
+                  {c.generated ? (
+                    <small className="status-text">value: {c.value}</small>
+                  ) : (
+                    <>
+                      <small title={c.source_descriptor ?? undefined}>{c.source_type}</small>
+                      {c.source_descriptor && c.source_descriptor !== c.source_type && (
+                        <small className="status-text">{c.source_descriptor}</small>
+                      )}
+                    </>
+                  )}
+                </td>
+                <td>
+                  {c.generated ? (
+                    <small className="status-text">—</small>
+                  ) : (
+                    <input
+                      className="text"
+                      style={{ minWidth: 130 }}
+                      placeholder="—"
+                      value={c.alias ?? ""}
+                      disabled={c.skip}
+                      onChange={(e) => onRename(c.source_name!, e.target.value.trim())}
+                    />
+                  )}
                 </td>
                 <td className="mono">
                   {c.skip ? (
@@ -179,6 +207,98 @@ export function MappingPanel({
           unintended.
         </p>
       )}
+
+      <div className="repeat-list">
+        <header>
+          <div>
+            <span className="eyebrow">Added columns</span>
+            <p>
+              Columns the pipeline supplies rather than reads. Constant for the
+              whole run.
+            </p>
+          </div>
+          <button
+            className="secondary-button"
+            onClick={() =>
+              onAddedChange([...added, { name: "", type: "string", value: "" }])}
+          >
+            Add column
+          </button>
+        </header>
+        {added.length === 0 ? (
+          <p className="empty-inline">None.</p>
+        ) : (
+          added.map((a, i) => (
+            <div className="repeat-row" key={i}>
+              <label>
+                Name
+                <input
+                  value={a.name}
+                  placeholder="processed_ts"
+                  onChange={(e) =>
+                    onAddedChange(added.map((x, j) =>
+                      j === i ? { ...x, name: e.target.value.trim() } : x))}
+                />
+              </label>
+              <label>
+                Type
+                <select
+                  value={a.type}
+                  onChange={(e) =>
+                    onAddedChange(added.map((x, j) =>
+                      j === i ? { ...x, type: e.target.value } : x))}
+                >
+                  <option value="string">string</option>
+                  <option value="long">long</option>
+                  <option value="date">date</option>
+                  <option value="timestamp">timestamp</option>
+                </select>
+              </label>
+              <label style={{ gridColumn: "span 3" }}>
+                Value
+                <input
+                  value={a.value}
+                  placeholder="${run.started_at} or a literal"
+                  onChange={(e) =>
+                    onAddedChange(added.map((x, j) =>
+                      j === i ? { ...x, value: e.target.value } : x))}
+                />
+              </label>
+              <button
+                className="link-button"
+                style={{ color: "var(--error)" }}
+                onClick={() => onAddedChange(added.filter((_, j) => j !== i))}
+              >
+                Remove
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      <details className="disclosure">
+        <summary>Adding a column</summary>
+        <p>
+          A column the pipeline knows and the record does not carry: when the run
+          started, which system it came from, the batch date the scheduler passed
+          in. Values may be literals or references —{" "}
+          <span className="mono">{"${run.started_at}"}</span>,{" "}
+          <span className="mono">{"${run.date}"}</span>,{" "}
+          <span className="mono">{"${run.id}"}</span>,{" "}
+          <span className="mono">{"${contract.name}"}</span> — resolved once per
+          run, so an extract that takes four minutes does not stamp its rows with
+          timestamps four minutes apart.
+        </p>
+        <p>
+          A misspelled reference is an error, not literal text: a column
+          containing <span className="mono">{"${run.startd_at}"}</span> for every
+          row of every run is not noticed until somebody tries to use it. Added
+          columns stay out of the schema fingerprint — they are not facts about
+          the source — and in lineage they carry a derivation with no input,
+          because “this did not come from the source” is worth stating rather
+          than leaving as an empty result to interpret.
+        </p>
+      </details>
 
       <details className="disclosure">
         <summary>Skipping a column</summary>

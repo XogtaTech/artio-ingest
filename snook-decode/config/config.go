@@ -33,6 +33,12 @@ type Config struct {
 	// Parquet file rather than written and ignored.
 	Drop []string
 
+	// AddColumns are constant columns not present in the source — a process
+	// timestamp, a source-system label, a batch date supplied at run time.
+	// Constant for the whole run by design: no per-row expressions, and the
+	// value that went into the file is whatever the run manifest recorded.
+	AddColumns []AddedColumn
+
 	// --- copybook input ---
 	CopybookPath     string
 	CopybookContents string
@@ -503,4 +509,15 @@ func setInt(dst *int, v, key string) error {
 	}
 	*dst = n
 	return nil
+}
+
+// AddedColumn is a constant column appended to the output.
+//
+// Mirrors parquetw.AddedColumn rather than importing it, following the same
+// split the Behaviour struct already uses: config is the user-facing shape,
+// parquetw is the writer's.
+type AddedColumn struct {
+	Name  string
+	Type  string // string | long | date | timestamp
+	Value string
 }

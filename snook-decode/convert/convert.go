@@ -480,3 +480,15 @@ func applyDrop(root *copybook.Node, drop []string) {
 	}
 	walk(root)
 }
+
+// addedFor maps the config's constant columns onto the writer's shape.
+func addedFor(cfg config.Config) []parquetw.AddedColumn {
+	if len(cfg.AddColumns) == 0 {
+		return nil
+	}
+	out := make([]parquetw.AddedColumn, 0, len(cfg.AddColumns))
+	for _, c := range cfg.AddColumns {
+		out = append(out, parquetw.AddedColumn{Name: c.Name, Type: c.Type, Value: c.Value})
+	}
+	return out
+}

@@ -32,6 +32,7 @@ type Behaviour struct {
 	SegmentField         string            // segment_field discriminator
 	SegmentIdLevel0      string            // hierarchical: value marking a root record
 	RedefineSegmentIdMap map[string]string // upper(name) -> segment-id value
+	AddColumns           []AddedColumn     // constant columns not present in the source
 	GenerateRecordId     bool              // generate_record_id
 	GenerateRecordBytes  bool              // generate_record_bytes (raw record as hex string)
 	OnFieldErrorNull     bool              // on decode error, null the field instead of failing
@@ -61,6 +62,7 @@ type Writer struct {
 	multiseg        bool
 	segField        *copybook.Node
 	targets         map[string]bool
+	added           []addedField
 	recordCount     int64
 	dataCols        int // number of non-dropped top-level data columns
 	hier            bool
@@ -166,6 +168,15 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 	if bhv.GenerateRecordBytes {
 		fields = append(fields, arrow.Field{Name: "record_bytes", Type: arrow.BinaryTypes.String})
 	}
+	// Constant columns last, so the source columns keep the order the copybook
+	// declares them in and a reader can still follow the record layout.
+	added, err := resolveAdded(bhv.AddColumns)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range added {
+		fields = append(fields, a.field)
+	}
 	schema := arrow.NewSchema(fields, nil)
 	cw := &countWriter{w: w}
 	props := parquet.NewWriterProperties(parquet.WithCompression(codec))
@@ -189,6 +200,7 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 	return &Writer{
 		schema:       schema,
 		root:         root,
+		added:        added,
 		fw:           fw,
 		count:        cw,
 		rb:           array.NewRecordBuilder(memory.NewGoAllocator(), schema),
@@ -340,6 +352,12 @@ func (w *Writer) finishRecord(rec []byte, segID string) error {
 		}
 		sb.Append(hex.EncodeToString(rec))
 		next++
+	}
+	if len(w.added) > 0 {
+		var err error
+		if next, err = appendAdded(w.rb, w.added, next); err != nil {
+			return err
+		}
 	}
 	w.recordCount++
 	w.pending++

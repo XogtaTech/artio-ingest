@@ -1,3 +1,4 @@
+import { type AddedColumn } from "./../api";
 import { MappingPanel } from "./Mapping";
 import { useEffect, useState } from "react";
 import {
@@ -25,12 +26,13 @@ const needs = (c: string) => ({
 
 export function ContractPage({
   draft, fields, proposals, acceptedCount, onChange, onRender, rendered, saving,
-  onRename, onSkip, mappingKey,
+  onRename, onSkip, onAddedChange, mappingKey,
 }: {
   draft: Draft;
   fields: Field[];
   onRename: (sourceName: string, alias: string) => void;
   onSkip: (sourceName: string, skip: boolean) => void;
+  onAddedChange: (next: AddedColumn[]) => void;
   mappingKey: number;
   proposals: Proposal[];
   acceptedCount: number;
@@ -80,6 +82,8 @@ export function ContractPage({
         fields={fields}
         onRename={onRename}
         onSkip={onSkip}
+        added={draft.added_columns ?? []}
+        onAddedChange={onAddedChange}
         reloadKey={mappingKey}
       />
 

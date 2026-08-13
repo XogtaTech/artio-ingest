@@ -49,6 +49,12 @@ type Field struct {
 	// over these fields, so removing it would make skipping a column
 	// indistinguishable from the column disappearing upstream.
 	Skip bool `json:"skip,omitempty"`
+
+	// Generated marks a column the pipeline created rather than read: a process
+	// timestamp, a batch date. It is in the file, so the load step has to know
+	// about it — but it is not part of the SOURCE, so it must stay out of the
+	// fingerprint, or every run would look like the source schema had changed.
+	Generated bool `json:"generated,omitempty"`
 }
 
 // TargetName is the column's name in the written file and in the table.
@@ -246,6 +252,10 @@ func typeDesc(n *copybook.Node) string {
 func Fingerprint(fields []Field) string {
 	canon := make([][3]string, 0, len(fields))
 	for _, f := range fields {
+		if f.Generated {
+			// Not part of the source, so not part of the source's fingerprint.
+			continue
+		}
 		canon = append(canon, [3]string{
 			strings.ToUpper(f.Name), f.Type, fmt.Sprintf("%t", f.Nullable),
 		})

@@ -29,6 +29,7 @@ export type Discovery = {
   decoder: string;
   columns: string[];
   fields: Field[];
+  added_columns: AddedColumn[];
   row_count: number;
   warnings: string[];
 };
@@ -38,6 +39,7 @@ export type Draft = {
   connection: string | null;
   flow: string;
   fields: Field[];
+  added_columns: AddedColumn[];
   tokenization_columns: Record<string, unknown>[];
   vault: string;
   requires_seed: boolean;
@@ -92,9 +94,13 @@ export type BrowseListing = {
   truncated: boolean;
 };
 
+export type AddedColumn = { name: string; type: string; value: string };
+
 export type MappedColumn = {
   skip: boolean;
-  source_name: string;
+  generated: boolean;
+  value: string | null;
+  source_name: string | null;
   source_type: string | null;
   source_descriptor: string | null;
   nullable: boolean | null;
@@ -117,6 +123,7 @@ export type ColumnMapping = {
   tokenized: number;
   renamed: number;
   skipped: number;
+  added: number;
 };
 
 export type ContractResult = {
@@ -128,7 +135,7 @@ export type ContractResult = {
 };
 
 export const emptyDraft = (name: string): Draft => ({
-  name, connection: null, flow: "extract-ingest", fields: [],
+  name, connection: null, flow: "extract-ingest", fields: [], added_columns: [],
   tokenization_columns: [], vault: "vault-prod", requires_seed: false,
   luhn_scan: "fail", dest_format: "iceberg", dest_table: null,
   catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,

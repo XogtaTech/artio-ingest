@@ -32,6 +32,10 @@ type Options struct {
 	// LineageURL is an OpenLineage collector (Marquez). Empty means events are
 	// written beside the run manifest but not transmitted.
 	LineageURL string
+
+	// RunValues are the substitutions for ${...} in added-column values.
+	// Populated by Run before any step is built.
+	RunValues contract.RunValues
 }
 
 // stepRecord is one executed step in the run manifest.
@@ -114,6 +118,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		Contract: c.Name, ContractSHA256: cSHA,
 		Flow: c.Flow(), Fingerprint: c.Fingerprint(), Labels: c.Labels,
 		StartedAt: started.Format(time.RFC3339Nano), Raaga: opts.Raaga,
+	}
+	opts.RunValues = contract.RunValues{
+		StartedAt: started, RunID: runID, ContractName: c.Name,
 	}
 	fail := func(err error) error {
 		rm.Outcome = "failed"
@@ -285,6 +292,15 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if spec := dropSpec(c); spec != "" {
 		argv = append(argv, "-drop", spec)
 	}
+	spec, err := addSpec(c, opts.RunValues)
+	if err != nil {
+		return nil, nil, err
+	}
+	if spec != "" {
+		// Resolved before it reaches argv, so the run manifest records the value
+		// that actually went into the file rather than the rule that produced it.
+		argv = append(argv, "-add", spec)
+	}
 	argv = append(argv, "-table", c.Name, "-manifest", manifestOut)
 	return argv, env, nil
 }
@@ -302,6 +318,25 @@ func renameSpec(c *contract.Contract) string {
 	}
 	sort.Strings(pairs)
 	return strings.Join(pairs, ",")
+}
+
+// addSpec renders schema.added as snook-extract's -add flag, with every
+// ${...} reference already resolved.
+//
+// Resolution happens here rather than in the writer so the value is fixed once
+// for the whole run: an extract that took four minutes would otherwise stamp
+// rows with timestamps four minutes apart, and "when did this row land" would
+// have a different answer per row.
+func addSpec(c *contract.Contract, values contract.RunValues) (string, error) {
+	var parts []string
+	for _, a := range c.Schema.Added {
+		value, err := values.Resolve(a.Value)
+		if err != nil {
+			return "", fmt.Errorf("schema.added[%s]: %w", a.Name, err)
+		}
+		parts = append(parts, a.Name+":"+a.Type+"="+value)
+	}
+	return strings.Join(parts, ","), nil
 }
 
 // dropSpec renders schema.fields[].skip as snook-extract's -drop flag.
@@ -754,7 +789,11 @@ func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.Lin
 	// column appears in the facet as the warehouse actually spells it.
 	// Only the written columns: a skipped column is not in the table, and
 	// publishing it as an output would describe a schema nobody can query.
-	ds := lineageDataset(ref, destinationFields(c.WrittenFields()))
+	fields := destinationFields(c.WrittenFields())
+	for _, a := range c.Schema.Added {
+		fields = append(fields, contract.Field{Name: a.Name, Type: a.Type})
+	}
+	ds := lineageDataset(ref, fields)
 
 	// Tokenization names SOURCE columns: the author is reading the source
 	// schema when they classify, and one namespace throughout is the only way
@@ -782,6 +821,16 @@ func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.Lin
 			Output: field.TargetName(), InputField: field.Name, Mode: m,
 		})
 	}
+	// Added columns are outputs with no input column. They still need a
+	// derivation, or CheckCoverage reports them as unmapped outputs — which is
+	// the correct complaint for a column nobody can explain, and the wrong one
+	// for a column whose origin is written down in the contract.
+	for _, a := range c.Schema.Added {
+		derivations = append(derivations, governance.ColumnDerivation{
+			Output: a.Name, Mode: governance.ColumnGenerated,
+		})
+	}
+
 	ds.ColumnDerivations = derivations
 	return ds
 }

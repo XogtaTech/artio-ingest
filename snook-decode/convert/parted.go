@@ -32,6 +32,7 @@ func behaviourFor(cfg config.Config) parquetw.Behaviour {
 	return parquetw.Behaviour{
 		NullDetection:        cfg.ImprovedNullDetection,
 		StrictDecimal:        cfg.StrictIntegralPrecision,
+		AddColumns:           addedFor(cfg),
 		FloatIBM:             cfg.FloatingPointIBM,
 		DisplayString:        cfg.DisplayPicAlwaysString,
 		ODOUseMaxSize:        !cfg.VariableSizeOccurs,

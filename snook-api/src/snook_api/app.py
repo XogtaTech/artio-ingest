@@ -234,6 +234,9 @@ class DraftIn(BaseModel):
     connection: str | None = None
     flow: str = "extract-ingest"
     fields: list[dict] = Field(default_factory=list)
+    # Destination columns with no source column behind them: a process
+    # timestamp, a batch date, a source-system label.
+    added_columns: list[dict] = Field(default_factory=list)
     tokenization_columns: list[dict] = Field(default_factory=list)
     vault: str = "vault-prod"
     requires_seed: bool = False

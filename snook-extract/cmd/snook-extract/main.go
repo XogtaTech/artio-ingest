@@ -78,6 +78,7 @@ func runUnload(args []string) int {
 	manifestPath := fs.String("manifest", "", "manifest output path")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...] (contract schema.fields[].target)")
 	dropSpec := fs.String("drop", "", "columns to leave out of the output, comma separated (contract schema.fields[].skip)")
+	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added)")
 	_ = fs.Parse(args)
 
 	if (*loadcard == "") == (*copybookPath == "") {
@@ -199,9 +200,23 @@ func runUnload(args []string) int {
 	m.Source.DataPath = *data
 
 	// Decode via the snook-decode engine.
+	added, err := parseAdded(*addSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "add: %v\n", err)
+		return 2
+	}
+	for _, a := range added {
+		// Recorded in the manifest so the file's full column list is described
+		// in one place. Marked so nothing mistakes it for a source column.
+		m.Schema.Fields = append(m.Schema.Fields, manifest.Field{
+			Name: a.Name, Type: a.Type, IcebergType: a.Type, Generated: true,
+		})
+	}
+
 	cfg := cfgFor(*codePage)
 	cfg.Rename = renames
 	cfg.Drop = dropped
+	cfg.AddColumns = added
 	var rows int
 	if *copybookPath != "" {
 		rows, err = convert.RunFilesWithConfig(*copybookPath, *data, *out, cfg)
@@ -369,4 +384,25 @@ func parseList(spec string) []string {
 		}
 	}
 	return out
+}
+
+// parseAdded reads the -add spec: name:type=value entries, comma separated.
+//
+// The value is already resolved when it gets here — snook-run substitutes any
+// ${...} reference before building the argv, so the run manifest records what
+// actually went into the file rather than the rule that produced it.
+func parseAdded(spec string) ([]config.AddedColumn, error) {
+	var out []config.AddedColumn
+	for _, entry := range parseList(spec) {
+		decl, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			return nil, fmt.Errorf("%q is not name:type=value", entry)
+		}
+		name, typ, ok := strings.Cut(decl, ":")
+		if !ok || name == "" || typ == "" {
+			return nil, fmt.Errorf("%q is not name:type=value", entry)
+		}
+		out = append(out, config.AddedColumn{Name: name, Type: typ, Value: value})
+	}
+	return out, nil
 }

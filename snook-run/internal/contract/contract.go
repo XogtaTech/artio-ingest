@@ -176,6 +176,13 @@ const (
 
 type Schema struct {
 	Fields []Field `yaml:"fields"`
+
+	// Added are destination columns with no source column behind them —
+	// process timestamps, batch dates, a source-system label. See computed.go.
+	//
+	// Outside the fingerprint, like Target and Skip: they are not facts about
+	// the source, and adding one must not read as source drift.
+	Added []AddedColumn `yaml:"added,omitempty"`
 }
 
 type Contract struct {
@@ -309,6 +316,9 @@ func (c *Contract) Validate() error {
 		return err
 	}
 	if err := c.validateSkips(); err != nil {
+		return err
+	}
+	if err := c.validateAdded(); err != nil {
 		return err
 	}
 	if c.Destination.Table == "" || c.Destination.Catalog.URI == "" {

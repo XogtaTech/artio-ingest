@@ -81,6 +81,10 @@ export default function App() {
   // than in a separate mapping block that could drift out of step with the
   // field list.
   const [mappingKey, setMappingKey] = useState(0);
+  function setAddedColumns(next: import("./api").AddedColumn[]) {
+    setDraft((d) => ({ ...d, added_columns: next }));
+  }
+
   function skipColumn(sourceName: string, skip: boolean) {
     setDraft((d) => ({
       ...d,
@@ -281,6 +285,7 @@ export default function App() {
               onRender={renderContract}
               onRename={renameColumn}
               onSkip={skipColumn}
+              onAddedChange={setAddedColumns}
               mappingKey={mappingKey}
               rendered={rendered}
               saving={saving}

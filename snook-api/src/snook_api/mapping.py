@@ -116,6 +116,35 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
             "tweak_scope": (token or {}).get("tweak_scope"),
             "classified_by": (token or {}).get("classified_by"),
             "effect": MODE_EFFECT.get((token or {}).get("mode", "")),
+            "generated": False,
+            "value": None,
+        })
+
+    # Added columns: destination columns with no source behind them. Listed
+    # with the rest because the question the table answers is "what is in the
+    # destination", and a column whose origin is a contract literal rather than
+    # a source column is still in the destination.
+    for added in draft.get("added_columns") or []:
+        name = added.get("name", "")
+        live = (table_columns or {}).get(name.lower())
+        rows.append({
+            "skip": False,
+            "generated": True,
+            "source_name": None,
+            "source_type": None,
+            "source_descriptor": None,
+            "nullable": True,
+            "alias": None,
+            "target_name": name,
+            "target_type": (live["type"] if live else added.get("type")) or None,
+            "target_type_source": "table" if live else "planned",
+            "in_table": live is not None,
+            "value": added.get("value"),
+            "data_class": None,
+            "mode": None,
+            "tweak_scope": None,
+            "classified_by": None,
+            "effect": None,
         })
 
     # A column on the table that no source column targets. Worth surfacing:
@@ -133,4 +162,5 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
         "tokenized": sum(1 for r in rows if r["mode"] and not r["skip"]),
         "renamed": sum(1 for r in rows if r["alias"] and not r["skip"]),
         "skipped": sum(1 for r in rows if r["skip"]),
+        "added": sum(1 for r in rows if r["generated"]),
     }
