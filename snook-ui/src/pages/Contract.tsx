@@ -1,5 +1,6 @@
 import { type AddedColumn } from "./../api";
 import { MappingPanel } from "./Mapping";
+import { DestinationPanel } from "./Destination";
 import { useEffect, useState } from "react";
 import {
   api, type ContractResult, type DQProblem, type DQSuggestion,
@@ -97,11 +98,17 @@ export function ContractPage({
         saved={saved}
       />
 
+      <DestinationPanel
+        draft={draft}
+        onChange={onChange}
+        sourceColumns={fields.filter((f) => !f.skip).map((f) => f.target || f.name)}
+      />
+
       <div className="authoring-panel">
         <header>
           <div>
             <span className="eyebrow">Destination</span>
-            <h3>Where it lands, and how it merges</h3>
+            <h3>How it merges</h3>
           </div>
         </header>
         <div className="form-grid">
@@ -129,22 +136,6 @@ export function ContractPage({
               <option value="scd2">scd2</option>
             </select>
           </label>
-          <label>
-            Target table
-            <input
-              value={draft.dest_table ?? ""}
-              placeholder="raw.customers"
-              onChange={(e) => onChange({ dest_table: e.target.value })}
-            />
-          </label>
-          <label>
-            Catalog URI
-            <input
-              value={draft.catalog_uri ?? ""}
-              placeholder="https://catalog.local"
-              onChange={(e) => onChange({ catalog_uri: e.target.value })}
-            />
-          </label>
           {(draft.load_mode === "append" || draft.flow === "direct-ingest") && (
             // There was no field for this at all, so the UI's own default load
             // mode produced a contract that read the whole source and then
@@ -159,14 +150,6 @@ export function ContractPage({
               />
             </label>
           )}
-          <label>
-            Catalog props ref
-            <input
-              value={draft.catalog_props_ref ?? ""}
-              placeholder="env:CATALOG_PROPS"
-              onChange={(e) => onChange({ catalog_props_ref: e.target.value })}
-            />
-          </label>
           <label>
             Watermark column
             <select

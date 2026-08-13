@@ -153,9 +153,21 @@ type Catalog struct {
 }
 
 type Destination struct {
-	Format       string     `yaml:"format"`
-	Catalog      Catalog    `yaml:"catalog"`
-	Table        string     `yaml:"table"`
+	Format  string  `yaml:"format"`
+	Catalog Catalog `yaml:"catalog"`
+	Table   string  `yaml:"table"`
+
+	// CreateIfAbsent lets the run create the destination table from this
+	// contract's schema when the catalog does not have it.
+	//
+	// Off unless asked for, and recorded here rather than implied by a run's
+	// behaviour: creating a table in a governed catalog is a decision, and a
+	// decision belongs in the document that gets reviewed. A pipeline promoted
+	// to a new environment can then stand itself up, while a mistyped table
+	// name in a contract that did not ask still stops the run instead of
+	// quietly inventing something.
+	CreateIfAbsent bool `yaml:"create_if_absent,omitempty"`
+
 	Load         LoadSpec   `yaml:"load"`
 	LandedPrefix string     `yaml:"landed_prefix"`
 	Lineage      LineageRef `yaml:"lineage"`

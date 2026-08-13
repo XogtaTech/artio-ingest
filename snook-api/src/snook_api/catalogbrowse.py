@@ -1,0 +1,76 @@
+"""Reading a catalog, through the loader that writes to it.
+
+Same rule as the source side: the component that talks to a catalog in anger
+answers questions about it. The authoring API had its own small REST client for
+this — enough to fetch one table's schema — and a second implementation of the
+same question eventually gives a second answer. snook-load is asked instead, so
+what the UI shows and what the run will find are the same thing by construction.
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+
+
+class CatalogError(RuntimeError):
+    """The catalog could not answer. Often a permission rather than a fault."""
+
+
+def _binary() -> str:
+    found = shutil.which("snook-load") or str(
+        pathlib.Path.home() / ".snook" / "bin" / "snook-load")
+    if not pathlib.Path(found).is_file():
+        raise CatalogError(
+            "snook-load is not on PATH. It owns catalog access; asking a "
+            "different client here would show something the run does not see. "
+            "Build it: cd snook-load && go build -o ~/.snook/bin/snook-load "
+            "./cmd/snook-load")
+    return found
+
+
+def browse_catalog(cat, namespace: str | None = None,
+                   table: str | None = None) -> dict:
+    """Namespaces, or a namespace's tables, or one table's columns."""
+    if not cat.uri:
+        raise CatalogError(f"catalog {cat.name!r} has no address")
+
+    cmd = [_binary(), "catalog",
+           "-catalog-provider", cat.provider, "-catalog-uri", cat.uri]
+    if table:
+        cmd += ["-table", table]
+    elif namespace:
+        cmd += ["-namespace", namespace]
+
+    env = dict(os.environ)
+    if cat.props_ref and cat.props_ref.startswith("env:"):
+        # Resolved here and handed over as the loader's own variable, so the
+        # value stays out of the command line and out of any process listing.
+        value = os.environ.get(cat.props_ref[4:])
+        if value:
+            env["PUSHPARQ_CATALOG_PROPS"] = value
+
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             timeout=90, check=True, env=env)
+    except subprocess.CalledProcessError as exc:
+        raise CatalogError(
+            (exc.stderr or exc.stdout).strip()[:300] or "catalog call failed") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise CatalogError("the catalog did not answer within 90s") from exc
+
+    try:
+        payload = json.loads(out.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        raise CatalogError(f"unreadable catalog reply: {exc}") from exc
+
+    return {
+        "ok": True,
+        "detail": payload.get("detail"),
+        "namespaces": payload.get("namespaces", []),
+        "tables": payload.get("tables", []),
+        "columns": payload.get("columns", []),
+        "exists": payload.get("exists"),
+    }

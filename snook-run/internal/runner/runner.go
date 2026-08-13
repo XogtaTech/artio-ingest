@@ -497,6 +497,10 @@ func ingestArgv(c *contract.Contract, inputManifest, manifestOut string) ([]stri
 	if props != "" {
 		env = append(env, "PUSHPARQ_CATALOG_PROPS="+props)
 	}
+	if c.Destination.CreateIfAbsent {
+		// The contract asked. Nothing else turns this on.
+		common = append(common, "-create-if-absent")
+	}
 	if spec := classificationSpec(c); spec != "" {
 		common = append(common, "-classification", spec, "-contract-name", c.Name)
 	}

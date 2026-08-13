@@ -27,6 +27,9 @@ from .sources import Connection, SampleError, fetch_sample, list_tables
 from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
                         import_contract, render, source_kind, to_yaml, validate)
 from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_rules
+from .catalogs import (PROVIDERS, Catalog, CatalogStore,
+                       resolve as resolve_catalog)
+from .catalogbrowse import CatalogError, browse_catalog
 from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
@@ -172,6 +175,66 @@ def connection_tables(name: str) -> dict:
         return {"tables": list_tables(conn), "listable": True, "detail": None}
     except SampleError as exc:
         return {"tables": [], "listable": False, "detail": str(exc)}
+
+
+# Catalogs persist like connections, and for the same reason: an endpoint plus
+# a reference to its credentials, shared by every pipeline that writes through
+# it. The credential itself is never here.
+CATALOGS = CatalogStore()
+
+
+class CatalogIn(BaseModel):
+    name: str
+    provider: str = Field(default="rest", description=" | ".join(PROVIDERS))
+    uri: str = ""
+    props_ref: str | None = Field(
+        default=None,
+        description="Name of an environment variable holding the catalog "
+                    "properties. The value never touches disk.")
+    landed_prefix: str | None = Field(
+        default=None,
+        description="Where append lands files before they are committed. A "
+                    "property of the storage behind the catalog, not of a job.")
+    environment: str = "dev"
+
+
+@app.get("/v1/catalogs", tags=["destination"])
+def list_catalogs() -> list[dict]:
+    return [c.to_dict() for c in CATALOGS.all()]
+
+
+@app.post("/v1/catalogs", tags=["destination"], status_code=201)
+def create_catalog(payload: CatalogIn) -> dict:
+    if payload.provider not in PROVIDERS:
+        raise HTTPException(
+            400, f"provider {payload.provider!r} unknown ({' | '.join(PROVIDERS)})")
+    return CATALOGS.put(Catalog(**payload.model_dump())).to_dict()
+
+
+@app.delete("/v1/catalogs/{name}", tags=["destination"], status_code=204)
+def delete_catalog(name: str) -> None:
+    if not CATALOGS.delete(name):
+        raise HTTPException(404, f"no catalog {name!r}")
+
+
+@app.get("/v1/catalogs/{name}/browse", tags=["destination"])
+def catalog_browse(name: str, namespace: str | None = None,
+                   table: str | None = None) -> dict:
+    """What is already in the catalog.
+
+    Asking before authoring is the point: a destination used to be right or
+    wrong only once a run had read the whole source and tried to commit. A
+    catalog that cannot be enumerated reports why rather than raising, so the
+    UI can fall back to a typed name.
+    """
+    cat = CATALOGS.get(name)
+    if cat is None:
+        raise HTTPException(404, f"no catalog {name!r}")
+    try:
+        return browse_catalog(cat, namespace=namespace, table=table)
+    except CatalogError as exc:
+        return {"ok": False, "detail": str(exc),
+                "namespaces": [], "tables": [], "columns": [], "exists": None}
 
 
 @app.get("/v1/state", tags=["ops"])
@@ -328,6 +391,9 @@ class DraftIn(BaseModel):
     catalog_provider: str = "rest"
     catalog_uri: str | None = None
     catalog_props_ref: str | None = None
+    # The catalog this job writes through, by name.
+    catalog: str | None = None
+    create_if_absent: bool = False
     # What this job reads — see sourceref. A file source needs no
     # connection at all, so for those this is the only record of it.
     source_table: str | None = None

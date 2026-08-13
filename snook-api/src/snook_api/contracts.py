@@ -133,6 +133,15 @@ class Draft:
     catalog_provider: str = "rest"
     catalog_uri: str | None = None
     catalog_props_ref: str | None = None
+    # The catalog this job writes through, by name. Its address and
+    # credentials live once, on the catalog; the values above remain as
+    # the fallback so drafts written before catalogs existed still land
+    # where they always did.
+    catalog: str | None = None
+    # Whether the run may create the destination table. Recorded here
+    # because it is a decision, and decisions belong in the document
+    # that gets reviewed.
+    create_if_absent: bool = False
     # What this job reads. A connection supplies the credential and the
     # engine; which table, or which file, is the pipeline's own choice and
     # lives here. Empty falls back to the connection, so everything
@@ -277,11 +286,14 @@ def render(draft: Draft) -> dict[str, Any]:
         }
 
     # --- destination ----------------------------------------------------
-    catalog: dict[str, Any] = {"provider": draft.catalog_provider}
-    if draft.catalog_uri:
-        catalog["uri"] = draft.catalog_uri
-    if draft.catalog_props_ref:
-        catalog["props_ref"] = draft.catalog_props_ref
+    from .catalogs import resolve as resolve_catalog
+
+    cat = resolve_catalog(draft)
+    catalog: dict[str, Any] = {"provider": cat.provider}
+    if cat.uri:
+        catalog["uri"] = cat.uri
+    if cat.props_ref:
+        catalog["props_ref"] = cat.props_ref
     destination: dict[str, Any] = {
         "format": draft.dest_format,
         "catalog": catalog,
@@ -293,8 +305,10 @@ def render(draft: Draft) -> dict[str, Any]:
     }
     if draft.load_mode in ("upsert", "scd2") and draft.load_keys:
         destination["load"]["keys"] = draft.load_keys
-    if draft.landed_prefix:
-        destination["landed_prefix"] = draft.landed_prefix
+    if cat.landed_prefix:
+        destination["landed_prefix"] = cat.landed_prefix
+    if draft.create_if_absent:
+        destination["create_if_absent"] = True
     doc["destination"] = destination
 
     doc["policy"] = {"schema_check": draft.policy_schema_check,
@@ -525,6 +539,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         catalog_uri=catalog.get("uri"),
         catalog_props_ref=catalog.get("props_ref"),
         landed_prefix=dest.get("landed_prefix"),
+        create_if_absent=bool(dest.get("create_if_absent", False)),
         load_mode=load.get("mode", "append"),
         load_keys=load.get("keys", []) or [],
         watermark_column=(doc.get("extract") or {}).get("watermark_column"),

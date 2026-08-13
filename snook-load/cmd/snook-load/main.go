@@ -63,6 +63,8 @@ func main() {
 		os.Exit(runAppend(os.Args[2:]))
 	case "upsert":
 		os.Exit(runUpsert(os.Args[2:]))
+	case "catalog":
+		os.Exit(runCatalog(os.Args[2:]))
 	case "-h", "--help", "help":
 		usage()
 		os.Exit(0)
@@ -78,7 +80,11 @@ func main() {
 type commonFlags struct {
 	tableFormat, catalogProvider, catalogType string
 	catalogURI, catalogProps                  string
-	table, inputManifest, ingestManifest      string
+	// createIfAbsent is only ever set because a contract asked for it.
+	// Creating a table in a governed catalog is a decision, not a
+	// convenience the loader takes on its own.
+	createIfAbsent                       bool
+	table, inputManifest, ingestManifest string
 
 	// classification is the contract's classified columns, published to the
 	// catalog so access policies and discovery tooling can see what the
@@ -92,6 +98,8 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	fs.StringVar(&c.catalogProvider, "catalog-provider", "", "catalog provider")
 	fs.StringVar(&c.catalogType, "catalog-type", "", "deprecated alias for catalog provider")
 	fs.StringVar(&c.catalogURI, "catalog-uri", "", "catalog endpoint")
+	fs.BoolVar(&c.createIfAbsent, "create-if-absent", false,
+		"create the destination table from the written file when the catalog does not have it")
 	fs.StringVar(&c.catalogProps, "catalog-props", "", "extra catalog properties k=v[,k=v]")
 	fs.StringVar(&c.table, "table", "", "table identifier namespace.table")
 	fs.StringVar(&c.inputManifest, "input-manifest", "", "snook-extract manifest")
@@ -286,6 +294,10 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, "append:", err)
 			return 2
 		}
+		if err := ensureTable(ctx, c, catalogType, props, paths); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		h, err := ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -386,6 +398,12 @@ func runUpsert(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "upsert:", err)
 		return 2
+	}
+	// Upserting into a table that does not exist yet is the ordinary first run
+	// of a merge pipeline, so it needs this as much as append does.
+	if err := ensureTable(ctx, c, catalogType, props, batchLocal); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
 	}
 	h, err := ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
 	if err != nil {
@@ -786,4 +804,35 @@ func uploadBatch(ctx context.Context, h *ice.Handle, batchLocal []string) ([]str
 		out = append(out, np)
 	}
 	return out, nil
+}
+
+// ensureTable creates the destination when the contract asked for it and the
+// catalog does not have it.
+//
+// Nothing in this platform created tables before, so a pipeline promoted to a
+// new environment stopped on its first run until someone provisioned the table
+// by hand — and a table provisioned by hand is a second opinion about the
+// schema, which is how the contract and the run came to disagree three times.
+// Creating it from the file that is about to be written removes both problems.
+func ensureTable(ctx context.Context, c *commonFlags, catalogType string,
+	props map[string]string, paths []string) error {
+	if !c.createIfAbsent || len(paths) == 0 {
+		return nil
+	}
+	cat, err := ice.OpenCatalog(ctx, catalogType, c.catalogURI, props)
+	if err != nil {
+		return err
+	}
+	_, exists, err := ice.TableSchema(ctx, cat, c.table)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	if err := ice.CreateFromParquet(ctx, cat, c.table, paths[0]); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "snook-load: created %s from the written schema\n", c.table)
+	return nil
 }

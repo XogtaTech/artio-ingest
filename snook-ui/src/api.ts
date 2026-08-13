@@ -49,6 +49,11 @@ export type Draft = {
   catalog_provider: string;
   catalog_uri: string | null;
   catalog_props_ref: string | null;
+  /** The catalog this job writes through, by name. Its address lives
+   *  on the catalog, not repeated on every pipeline. */
+  catalog?: string | null;
+  /** Whether the run may create the destination table. */
+  create_if_absent?: boolean;
   /** What this job reads. The connection supplies the credential and the
    *  engine; the table or the file belongs to the pipeline. */
   source_table?: string | null;
@@ -133,6 +138,25 @@ export type SourceKind = {
   needs_connection: boolean;
 };
 
+export type CatalogRef = {
+  name: string;
+  provider: string;
+  uri: string;
+  props_ref: string | null;
+  landed_prefix: string | null;
+  environment: string;
+  credential: string;
+};
+
+export type CatalogBrowse = {
+  ok: boolean;
+  detail: string | null;
+  namespaces: string[];
+  tables: string[];
+  columns: { name: string; type: string; required: boolean }[];
+  exists: boolean | null;
+};
+
 export type TableRef = {
   schema: string; name: string; kind: string; qualified: string;
 };
@@ -185,6 +209,7 @@ export const emptyDraft = (name: string): Draft => ({
   tokenization_columns: [], vault: "vault-prod", requires_seed: false,
   luhn_scan: "fail", dest_format: "iceberg", dest_table: null,
   catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,
+  catalog: null, create_if_absent: false,
   source_table: null, source_query: null, source_path: null,
   source_format: null, copybook: null, code_page: null, encoding: null,
   load_mode: "append", load_keys: [], watermark_column: null,
@@ -264,6 +289,20 @@ export const api = {
     post(`/v1/discoveries?limit=${limit}`, src).then(json<Discovery>),
 
   sourceKinds: () => fetch("/v1/source-kinds").then(json<SourceKind[]>),
+
+  catalogs: () => fetch("/v1/catalogs").then(json<CatalogRef[]>),
+
+  createCatalog: (c: Partial<CatalogRef>) =>
+    post("/v1/catalogs", c).then(json<CatalogRef>),
+
+  browseCatalog: (name: string, opts: { namespace?: string; table?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.namespace) q.set("namespace", opts.namespace);
+    if (opts.table) q.set("table", opts.table);
+    const qs = q.toString();
+    return fetch(`/v1/catalogs/${encodeURIComponent(name)}/browse${qs ? `?${qs}` : ""}`)
+      .then(json<CatalogBrowse>);
+  },
 
   connectionTables: (name: string) =>
     fetch(`/v1/connections/${encodeURIComponent(name)}/tables`)
