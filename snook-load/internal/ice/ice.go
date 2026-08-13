@@ -150,6 +150,78 @@ func (h *Handle) SetProperties(ctx context.Context, props map[string]string) (bo
 	return true, nil
 }
 
+// DeleteMode reports how this table wants row deletions performed.
+//
+// The table decides, not us. `write.delete.mode` is a table property precisely
+// so the owner can choose whether a merge rewrites data files or writes delete
+// files, and a loader that overrides it would be making a read-performance
+// decision on behalf of everyone who queries the table.
+//
+// Merge-on-read requires format version 2; on v1 Iceberg ignores the property
+// and copy-on-write is the only option, which is reported here rather than
+// discovered as a surprise.
+func (h *Handle) DeleteMode() (mode string, mergeOnReadAvailable bool) {
+	mode = h.Tbl.Properties()["write.delete.mode"]
+	if mode == "" {
+		mode = "copy-on-write"
+	}
+	v2 := h.Tbl.Metadata().Version() >= 2
+	return mode, v2
+}
+
+// MergeOnReadUnsafe reports whether asking Iceberg for merge-on-read on this
+// table would silently do nothing.
+//
+// It would. Verified against iceberg-go v0.6.0 with a REST catalog: on a table
+// whose data files arrived through add_files — which is every table this loader
+// writes — a merge-on-read delete commits a snapshot with zero delete files and
+// zero rows removed, and reports success. The rows are not superseded, the
+// batch is appended anyway, and the table ends up holding both versions.
+//
+// The same predicate against the same table in copy-on-write mode rewrites the
+// file correctly, so the fault is not in the predicate or in the scan. Files
+// added by add_files carry no Iceberg field ids, and the positional-delete
+// writer appears not to cope with that; a name mapping is present and does not
+// help.
+//
+// Reported rather than worked around silently, and the caller falls back to
+// copy-on-write. Overriding a table's stated write mode is unpleasant;
+// duplicating its rows is worse.
+func (h *Handle) MergeOnReadUnsafe() bool {
+	mode, v2 := h.DeleteMode()
+	return mode == "merge-on-read" && v2
+}
+
+// MergeDelete supersedes rows matching filter and adds the incoming files, in
+// one commit.
+//
+// One transaction rather than two because that is what an upsert means: after
+// it, the superseded rows are gone and the new ones are present, with no
+// snapshot in between where a reader could see neither or both. The previous
+// implementation rewrote files itself and committed a replace — correct, but it
+// did the row-finding work Iceberg already does, and it always rewrote whether
+// or not the table asked for that.
+//
+// Iceberg chooses copy-on-write or merge-on-read from the table's own property.
+// Passing the predicate rather than the rewritten files is what makes that
+// choice available at all.
+func (h *Handle) MergeDelete(ctx context.Context, filter iceberg.BooleanExpression,
+	filesToAdd []string, props map[string]string) error {
+	txn := h.Tbl.NewTransaction()
+	if err := txn.Delete(ctx, filter, iceberg.Properties(props)); err != nil {
+		return fmt.Errorf("stage delete: %w", err)
+	}
+	if len(filesToAdd) > 0 {
+		if err := txn.AddFiles(ctx, filesToAdd, iceberg.Properties(props), false); err != nil {
+			return fmt.Errorf("stage add: %w", err)
+		}
+	}
+	if _, err := txn.Commit(ctx); err != nil {
+		return fmt.Errorf("commit merge: %w", err)
+	}
+	return nil
+}
+
 // ReplaceFiles atomically updates the table by swapping data files:
 // filesToDelete leave and filesToAdd join in one copy-on-write snapshot.
 func (h *Handle) ReplaceFiles(ctx context.Context, filesToDelete, filesToAdd []string, props map[string]string) error {

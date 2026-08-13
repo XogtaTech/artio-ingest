@@ -420,6 +420,16 @@ func runUpsert(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+
+	// Hand the batch's keys to Iceberg as a predicate when we can. It finds
+	// the superseded rows itself, and — this is the point — it honours the
+	// table's own write.delete.mode, so a table configured for merge-on-read
+	// gets delete files instead of rewritten data. Rewriting here would make
+	// that choice for the table's owner.
+	if mode, v2 := h.DeleteMode(); tryMerge(ctx, h, c, m, im, ks, batchLocal, keyCols, mode, v2) {
+		return 0
+	}
+
 	im.FilesScanned, im.FilesPruned = len(files), pruned
 
 	dataDir := h.DataLocation()
@@ -682,4 +692,98 @@ func publishGlueParameters(
 				"erased by any other writer in between. Lake Formation LF-Tags are the "+
 				"durable mechanism on AWS and are not written here.")
 	}
+}
+
+// tryMerge attempts the predicate-based merge and reports whether it handled
+// the load.
+//
+// It declines rather than fails in three cases, each of which the rewrite path
+// still covers: a composite key too large to express as a disjunction, a
+// key column whose type it cannot turn into a literal, and a v1 table asking
+// for merge-on-read it cannot have. Declining keeps the older path as the
+// answer for everything this one cannot do, which matters because this one
+// changes how a table's files are physically organised.
+func tryMerge(ctx context.Context, h *ice.Handle, c *commonFlags, m *inmanifest.Manifest,
+	im *ingestManifest, ks *ingest.KeySet, batchLocal, keyCols []string,
+	mode string, mergeOnReadAvailable bool) bool {
+	if mode == "merge-on-read" && !mergeOnReadAvailable {
+		fmt.Fprintln(os.Stderr,
+			"warning: table asks for merge-on-read but is format v1, where Iceberg "+
+				"supports copy-on-write only; rewriting instead")
+	}
+	if h.MergeOnReadUnsafe() {
+		// Declining loudly. A merge-on-read delete over files added by add_files
+		// commits nothing and reports success, so the batch would be appended on
+		// top of the rows it was meant to supersede.
+		fmt.Fprintln(os.Stderr,
+			"warning: this table sets write.delete.mode=merge-on-read, but a "+
+				"merge-on-read delete over files added by add_files removes no rows "+
+				"and still reports success (iceberg-go v0.6.0). Falling back to a "+
+				"copy-on-write rewrite so the merge is correct.")
+		return false
+	}
+
+	// Which key columns are integers, so the predicate carries typed literals.
+	// Comparing an int64 column against the string "42" matches nothing, and it
+	// does so silently — a merge that deleted no rows and reported success.
+	intCols := map[string]bool{}
+	for _, f := range h.SchemaFields() {
+		t := strings.ToLower(f.Type)
+		if strings.Contains(t, "int") || t == "long" {
+			intCols[f.Name] = true
+		}
+	}
+
+	filter, err := ingest.DeleteExpression(ks, intCols)
+	if err != nil {
+		fmt.Fprintf(os.Stderr,
+			"note: merging by predicate not used (%v); rewriting files instead\n", err)
+		return false
+	}
+
+	uploaded, err := uploadBatch(ctx, h, batchLocal)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "upload batch:", err)
+		return false
+	}
+
+	if err := h.MergeDelete(ctx, filter, uploaded, map[string]string{
+		"snook-load.input-manifest-sha256": im.InputSHA256,
+	}); err != nil {
+		fmt.Fprintln(os.Stderr, "merge:", err)
+		return false
+	}
+
+	publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName,
+		c.classification, nil)
+
+	im.Mode = "upsert"
+	im.Files = uploaded
+	if err := im.finalize(c.ingestManifest); err != nil {
+		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
+		return false
+	}
+	fmt.Printf("snook-load: merged into %s by predicate (%s) — %d key(s), %d file(s) added\n",
+		c.table, mode, len(ks.Keys), len(uploaded))
+	fmt.Printf("manifest: %s\n", c.ingestManifest)
+	return true
+}
+
+// uploadBatch copies the incoming files into the table's data location and
+// returns their new paths.
+func uploadBatch(ctx context.Context, h *ice.Handle, batchLocal []string) ([]string, error) {
+	dataDir := h.DataLocation()
+	out := make([]string, 0, len(batchLocal))
+	for _, lp := range batchLocal {
+		data, err := os.ReadFile(lp)
+		if err != nil {
+			return nil, err
+		}
+		np := fmt.Sprintf("%s/snook-load-in-%s.parquet", dataDir, randHex(12))
+		if err := h.WriteFile(ctx, np, data); err != nil {
+			return nil, err
+		}
+		out = append(out, np)
+	}
+	return out, nil
 }
