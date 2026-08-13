@@ -110,9 +110,38 @@ personal data.
 
 Nothing is sent when nothing changed: an unnecessary `UpdateTable` is a needless
 chance to clobber something and, on an Iceberg-backed table, a needless conflict
-with whatever else is committing.
+with whatever else is committing. `SkipArchive` is set, because a table is capped
+at 100,000 versions and republishing a classification on every ingest would spend
+that budget on metadata that rarely changes.
 
-Required IAM: `glue:GetTable` and `glue:UpdateTable`.
+**These parameters are a cache, not a record — on an Iceberg table.** Iceberg's
+Glue catalog rebuilds the column list from the Iceberg schema on every commit and
+overwrites each column's `Parameters` with a fixed three-entry map
+(`iceberg.field.id` / `.optional` / `.current`). It is a construction, not a
+merge — the existing map is read only to recover a field id and then discarded —
+and this is true of both the Java `GlueCatalog` and `iceberg-go`. Iceberg also
+sets `glue.skip-archive` by default, so the clobbered values cannot be recovered
+from Glue's version history either.
+
+The practical effect: they are written after each ingest, so they are correct
+immediately after a run of this pipeline, and erased by any commit from another
+writer until the next run. `snook-load` says so at runtime whenever the table is
+Iceberg-backed, rather than leaving someone to discover metadata that is
+intermittently missing.
+
+On a non-Iceberg Glue table with no other writer, they are durable.
+
+**Lake Formation LF-Tags** are the durable mechanism on AWS: they live in Lake
+Formation's own store rather than in the Glue table entry, so an Iceberg commit
+cannot touch them, and they are what LF access policies actually bind to. They
+are not written here. Assignment requires every tag key and its permitted values
+to be registered in advance (`CreateLFTag`, then an `ASSOCIATE` grant), which is
+a decision about who owns that registry rather than a line of code.
+
+Required IAM: `glue:GetTable` and `glue:UpdateTable` — each needing the table,
+database and catalog ARNs together, not the table ARN alone. On a Lake
+Formation-managed catalog the LF `ALTER` permission on the table is a second,
+independent gate.
 
 S3 Delta commits require `delta.log-store-table=<dynamodb-table>` in catalog
 properties. `snook-load` refuses S3 Delta writes without it, because object-store

@@ -13,18 +13,51 @@ import (
 
 // Writing column parameters into the Glue Data Catalog.
 //
-// Glue has no "update this one column" call. The only way in is UpdateTable,
-// which replaces the table definition wholesale, so every write here is a
-// read-modify-write: fetch the table, change the columns we mean to change,
-// send everything else back exactly as it came. A field dropped on the way
-// through is deleted from the catalog, which makes carelessness here
-// destructive rather than merely wrong.
+// Glue has no "update this one column" call. The only documented way in is
+// UpdateTable, and AWS never states whether omitted TableInput fields are
+// preserved or erased — so every write here is a read-modify-write: fetch the
+// table, change the columns we mean to change, send everything else back
+// exactly as it came. Defensive rather than documented, and the right default
+// when the failure mode is silent deletion.
+//
+// # These parameters are not durable on an Iceberg table
+//
+// Iceberg's Glue catalog rebuilds the column list from the Iceberg schema on
+// every commit and overwrites each column's Parameters with a fixed three-entry
+// map (iceberg.field.id / .optional / .current). It is a construction, not a
+// merge: the existing map is read only to recover a field id, then discarded.
+// The same is true of the Java GlueCatalog and of iceberg-go, and Iceberg sets
+// glue.skip-archive by default, so the clobbered values are not recoverable
+// from Glue's table-version history either.
+//
+// The practical effect is that these parameters are a cache, not a record. They
+// are written after each ingest, so they are correct immediately after a run of
+// ours; any commit by another writer between our runs erases them until the
+// next one. That is stated at runtime rather than left to be discovered from
+// metadata that is intermittently missing.
+//
+// Lake Formation LF-Tags are the durable mechanism on AWS — they live in Lake
+// Formation's own store rather than in the Glue table entry, so an Iceberg
+// commit cannot touch them, and they are what LF access policies bind to. They
+// also require every tag key and its permitted values to be registered before
+// assignment, which is a design decision about who owns that registry rather
+// than a line of code, and is not built here.
 
 // Client updates column parameters on a Glue table.
 type Client struct {
 	api       GlueAPI
 	catalogID string
+
+	// iceberg records whether the last table written was Iceberg-backed, so
+	// the caller can say that what it just wrote will not survive another
+	// writer's commit.
+	iceberg bool
 }
+
+// LastTableWasIceberg reports whether the most recent write went to an
+// Iceberg-backed table, whose column parameters the next Iceberg commit will
+// overwrite.
+func (c *Client) LastTableWasIceberg() bool { return c.iceberg }
 
 // GlueAPI is the slice of Glue this package uses, so the read-modify-write can
 // be tested without AWS.
@@ -59,6 +92,12 @@ func NewClientWithAPI(api GlueAPI, catalogID string) *Client {
 //
 // Returns the number of columns whose parameters changed, and whether an
 // update was sent at all.
+// IsIceberg reports whether a Glue table is backed by Iceberg, which decides
+// whether the parameters written here survive.
+func IsIceberg(params map[string]string) bool {
+	return strings.EqualFold(params["table_type"], "ICEBERG")
+}
+
 func (c *Client) SetColumnParameters(ctx context.Context, database, table string, cols []Column) (int, bool, error) {
 	var catalogID *string
 	if c.catalogID != "" {
@@ -111,10 +150,17 @@ func (c *Client) SetColumnParameters(ctx context.Context, database, table string
 	if changed == 0 {
 		return 0, false, nil
 	}
+	c.iceberg = IsIceberg(current.Table.Parameters)
 	if _, err := c.api.UpdateTable(ctx, &awsglue.UpdateTableInput{
 		CatalogId:    catalogID,
 		DatabaseName: aws.String(database),
 		TableInput:   input,
+		// Glue archives a table version on every update by default, and a
+		// table is capped at 100,000 versions. A classification republished
+		// on every ingest would spend that budget on metadata that changes
+		// rarely, and the archived copies are worthless here anyway: the
+		// column parameters in them were clobbered by the next Iceberg commit.
+		SkipArchive: aws.Bool(true),
 	}); err != nil {
 		return 0, false, fmt.Errorf("update glue table %s.%s: %w", database, table, err)
 	}

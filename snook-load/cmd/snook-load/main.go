@@ -671,4 +671,15 @@ func publishGlueParameters(
 		return
 	}
 	fmt.Printf("snook-load: Glue column parameters set on %d column(s)\n", changed)
+	if client.LastTableWasIceberg() {
+		// Said every run, because it is true every run. Iceberg rebuilds the
+		// Glue column list on each commit and overwrites column parameters
+		// wholesale, so what was just written is correct now and gone after
+		// the next commit by anything other than this pipeline.
+		fmt.Fprintln(os.Stderr,
+			"classification: this is an Iceberg table — Glue rebuilds its column "+
+				"parameters on every commit, so these are re-applied each ingest and "+
+				"erased by any other writer in between. Lake Formation LF-Tags are the "+
+				"durable mechanism on AWS and are not written here.")
+	}
 }

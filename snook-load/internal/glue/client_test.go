@@ -267,3 +267,112 @@ func TestSplitTable(t *testing.T) {
 		}
 	}
 }
+
+func TestIsIcebergDetection(t *testing.T) {
+	if !IsIceberg(map[string]string{"table_type": "ICEBERG"}) {
+		t.Error("an Iceberg table was not detected")
+	}
+	// Glue's own tooling has written this key in mixed case.
+	if !IsIceberg(map[string]string{"table_type": "iceberg"}) {
+		t.Error("case-differing table_type was not detected")
+	}
+	if IsIceberg(map[string]string{"table_type": "EXTERNAL_TABLE"}) {
+		t.Error("a Hive table was reported as Iceberg")
+	}
+	if IsIceberg(nil) {
+		t.Error("a table with no parameters was reported as Iceberg")
+	}
+}
+
+func TestIcebergBackingIsRecordedForTheCaller(t *testing.T) {
+	// The caller says so at runtime, because these parameters do not survive
+	// the next Iceberg commit and metadata that is intermittently missing is
+	// worse than metadata that is absent with an explanation.
+	f := &fakeGlue{table: icebergTable()}
+	c := NewClientWithAPI(f, "")
+	if _, _, err := c.SetColumnParameters(context.Background(), "raw", "customers",
+		[]Column{{Name: "card_number", Class: "pci", Mode: "vault-token"}}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if !c.LastTableWasIceberg() {
+		t.Fatal("Iceberg backing not reported to the caller")
+	}
+}
+
+func TestHiveTableIsNotReportedAsIceberg(t *testing.T) {
+	table := icebergTable()
+	table.Parameters = map[string]string{"classification": "parquet"}
+	f := &fakeGlue{table: table}
+	c := NewClientWithAPI(f, "")
+	if _, _, err := c.SetColumnParameters(context.Background(), "raw", "customers",
+		[]Column{{Name: "card_number", Class: "pci", Mode: "vault-token"}}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if c.LastTableWasIceberg() {
+		t.Fatal("a non-Iceberg table was reported as Iceberg")
+	}
+}
+
+func TestArchivingIsSkipped(t *testing.T) {
+	// A table is capped at 100,000 versions, and a classification republished
+	// on every ingest would spend that budget on metadata that rarely changes.
+	var skip *bool
+	f := &fakeGlue{table: icebergTable()}
+	c := NewClientWithAPI(&archiveSpy{inner: f, skip: &skip}, "")
+	if _, _, err := c.SetColumnParameters(context.Background(), "raw", "customers",
+		[]Column{{Name: "card_number", Class: "pci", Mode: "vault-token"}}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if skip == nil || !*skip {
+		t.Fatalf("SkipArchive = %v, want true", skip)
+	}
+}
+
+type archiveSpy struct {
+	inner GlueAPI
+	skip  **bool
+}
+
+func (s *archiveSpy) GetTable(ctx context.Context, in *awsglue.GetTableInput, o ...func(*awsglue.Options)) (*awsglue.GetTableOutput, error) {
+	return s.inner.GetTable(ctx, in, o...)
+}
+
+func (s *archiveSpy) UpdateTable(ctx context.Context, in *awsglue.UpdateTableInput, o ...func(*awsglue.Options)) (*awsglue.UpdateTableOutput, error) {
+	*s.skip = in.SkipArchive
+	return s.inner.UpdateTable(ctx, in, o...)
+}
+
+func TestIcebergFieldParametersAreNotDisturbed(t *testing.T) {
+	// Iceberg writes iceberg.field.id / .optional / .current on every column.
+	// They are not ours, so they must come back unchanged — clobbering them
+	// would corrupt the mapping between Glue columns and Iceberg field ids.
+	table := icebergTable()
+	table.StorageDescriptor.Columns[1].Parameters = map[string]string{
+		"iceberg.field.id":       "2",
+		"iceberg.field.optional": "true",
+		"iceberg.field.current":  "true",
+	}
+	f := &fakeGlue{table: table}
+	c := NewClientWithAPI(f, "")
+	if _, _, err := c.SetColumnParameters(context.Background(), "raw", "customers",
+		[]Column{{Name: "card_number", Class: "pci", Mode: "vault-token"}}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	for _, col := range f.updated.StorageDescriptor.Columns {
+		if aws.ToString(col.Name) != "card_number" {
+			continue
+		}
+		for key, want := range map[string]string{
+			"iceberg.field.id": "2", "iceberg.field.optional": "true", "iceberg.field.current": "true",
+		} {
+			if col.Parameters[key] != want {
+				t.Errorf("%s = %q, want %q", key, col.Parameters[key], want)
+			}
+		}
+		if col.Parameters[ClassKey] != "pci" {
+			t.Error("classification not written alongside Iceberg's parameters")
+		}
+		return
+	}
+	t.Fatal("card_number not found")
+}
