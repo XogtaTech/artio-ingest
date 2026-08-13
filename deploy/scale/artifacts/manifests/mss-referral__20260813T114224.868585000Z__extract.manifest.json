@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-referral",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_referral"
+  },
+  "output": {
+    "path": "state/mss-referral/runs/20260813T114224.868585000Z/extract.parquet",
+    "bytes": 81777,
+    "sha256": "sha256:37aa4abee34e0e0d52d46a41ca0c977a9c9163494622e46b7a86a0d107753e9c",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "referral_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "from_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "to_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "referred_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:9040cd83fbc58fc53373763f0e0e211b5400a5a46c039e428ebdb6e53497756e"
+  },
+  "started_at": "2026-08-13T11:42:24Z",
+  "completed_at": "2026-08-13T11:42:24Z",
+  "chain": {
+    "self_sha256": "sha256:0bf13388ea10c654f906dd645564f51247cf5ec56c4427001689d9d6c836dac1"
+  }
+}

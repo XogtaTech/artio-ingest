@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.orc_medication",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:e8787c0f4577afee3e528db6315ee22854c1725a0ed7af960a232d13c52b4cfb",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/orc_medication/data/snook-load-in-e3eee65767b3f7ddd03783a8.parquet"
+  ],
+  "started_at": "2026-08-13T11:42:43Z",
+  "completed_at": "2026-08-13T11:42:43Z",
+  "self_sha256": "sha256:742c24d2deab188541b4d2ce8677f7dad66b17bfe8660696d6adf71e08689d7b"
+}

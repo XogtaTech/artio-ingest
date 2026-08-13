@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-procedure",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_procedure"
+  },
+  "output": {
+    "path": "state/orc-procedure/runs/20260813T114304.471759000Z/extract.parquet",
+    "bytes": 40086,
+    "sha256": "sha256:b0012b564a6fee462329ea7fdcdffed43f0e55b1fe97326db27a94aa59d2c598",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "PROCEDURE_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "ENCOUNTER_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "CPT_CD",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "DESCRIPTION",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "PERFORMED_DT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "MODIFIER",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:d6dc05d0513d1a98c0cffd2e73c9f5712c59216e0499e1c77dd64ae0a6f1ed6f"
+  },
+  "started_at": "2026-08-13T11:43:04Z",
+  "completed_at": "2026-08-13T11:43:04Z",
+  "chain": {
+    "self_sha256": "sha256:c7a3b21a2d7aceea9ac5e80f1f115c68612b46c085089da50ef75dfe3ae238d4"
+  }
+}

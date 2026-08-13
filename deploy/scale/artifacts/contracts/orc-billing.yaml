@@ -1,0 +1,69 @@
+contract: 1
+name: orc-billing
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_billing
+schema:
+  fields:
+  - name: BILLING_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: CLAIM_ID
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: BILLED_AMOUNT
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PAID_AMOUNT
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CARD_NUMBER
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: POSTED_DT
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_billing
+  load:
+    mode: upsert
+    keys:
+    - billing_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: CARD_NUMBER
+    class: pci
+    mode: vault-token
+    classified_by: both
+  dlp:
+    luhn_scan: fail

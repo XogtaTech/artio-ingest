@@ -1,0 +1,526 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T11:42:50.647088Z",
+      "eventType": "START",
+      "run": {
+        "runId": "37752ab4-0aa9-4aaf-807e-df78afdfde36",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:50Z",
+            "nominalStartTime": "2026-08-13T11:42:50.647088Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:f538ea98d39afa7c70e0c73d3c9f3dd3bf80cf5e07b8dd1a5df3ec812bff129b",
+            "columnLineageDigest": "6117319ab1ba31ad412ea718385a9ede575827bc464b8a1b351ce7aec0674772",
+            "maskedColumns": [
+              "ORDERING_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-lab-order",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_lab_order",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ORDERING_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ORDERED_DT",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PRIORITY",
+                  "type": "utf8"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_lab_order",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "ORDERING_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "string"
+                },
+                {
+                  "name": "ORDERED_DT",
+                  "type": "string"
+                },
+                {
+                  "name": "PRIORITY",
+                  "type": "string"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "LAB_ORDER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "LAB_ORDER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LOINC_CD": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "LOINC_CD",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ORDERED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "ORDERED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ORDERING_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "ORDERING_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PRIORITY": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "PRIORITY",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "UPDATED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "UPDATED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T11:42:50Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "37752ab4-0aa9-4aaf-807e-df78afdfde36",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:50Z",
+            "nominalStartTime": "2026-08-13T11:42:50.647088Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:f538ea98d39afa7c70e0c73d3c9f3dd3bf80cf5e07b8dd1a5df3ec812bff129b",
+            "columnLineageDigest": "6117319ab1ba31ad412ea718385a9ede575827bc464b8a1b351ce7aec0674772",
+            "maskedColumns": [
+              "ORDERING_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-lab-order",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_lab_order",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ORDERING_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ORDERED_DT",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PRIORITY",
+                  "type": "utf8"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_lab_order",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "ORDERING_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "string"
+                },
+                {
+                  "name": "ORDERED_DT",
+                  "type": "string"
+                },
+                {
+                  "name": "PRIORITY",
+                  "type": "string"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "LAB_ORDER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "LAB_ORDER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LOINC_CD": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "LOINC_CD",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ORDERED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "ORDERED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ORDERING_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "ORDERING_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PRIORITY": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "PRIORITY",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "UPDATED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_lab_order",
+                      "field": "UPDATED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

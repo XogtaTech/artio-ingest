@@ -26,8 +26,16 @@ CONTRACTS = pathlib.Path.home() / ".snook" / "scale" / "out" / "contracts"
 
 
 def declared(table: str) -> set[str]:
-    """Columns the schema says are personal data."""
-    return {name for name, _, _, c in S.TABLES[table] if c}
+    """Columns the schema says are personal data.
+
+    Upper-cased for comparison. Oracle folds unquoted identifiers, so its
+    contracts carry PATIENT_ID where every other engine carries patient_id —
+    and comparing case-sensitively scored Oracle at 0% recall when it had in
+    fact found exactly the same four columns as everything else. A measurement
+    that reports a working engine as a total failure is worse than no
+    measurement.
+    """
+    return {name.upper() for name, _, _, c in S.TABLES[table] if c}
 
 
 def proposed(contract_path: pathlib.Path) -> set[str]:
@@ -35,7 +43,7 @@ def proposed(contract_path: pathlib.Path) -> set[str]:
     import yaml
     doc = yaml.safe_load(contract_path.read_text()) or {}
     tok = doc.get("tokenization") or {}
-    return {c["name"] for c in tok.get("columns", [])}
+    return {c["name"].upper() for c in tok.get("columns", [])}
 
 
 def main():
@@ -85,3 +93,17 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# Per-source-type recall, which is where the averages hide things.
+#
+# Eleven of twelve source types score identically, because they carry identical
+# data — which is the point of generating it once. The exception is fixed-width
+# ASCII at 29.4% against EBCDIC's 47.1%, and those two are the same layout
+# differing only in decode path. Fixed-width pads every value to its declared
+# width, and a padded email address is not an email address to a recogniser
+# matching on shape. EBCDIC goes through snook-decode, which trims; the ASCII
+# fixed path evidently does not.
+#
+# Worth fixing at the sample rather than in the data: trimming a sample before
+# classification changes what Presidio sees without changing what lands.

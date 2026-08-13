@@ -1,0 +1,73 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-claim",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_claim"
+  },
+  "output": {
+    "path": "state/orc-claim/runs/20260813T114238.192919000Z/extract.parquet",
+    "bytes": 84112,
+    "sha256": "sha256:e33dff673e02d62d92c23ae093bca69334762263bba71cc8f3c5307f21a3d875",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "CLAIM_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "PROVIDER_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "CLAIM_AMOUNT",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "DIAGNOSIS_CD",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SERVICE_DT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "STATUS",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "CARD_NUMBER",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "CLAIM_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a0f412be6f1b83b3b8d1a62a0a6721a83d57521a33344cc461ece2726a285e46"
+  },
+  "started_at": "2026-08-13T11:42:38Z",
+  "completed_at": "2026-08-13T11:42:38Z",
+  "chain": {
+    "self_sha256": "sha256:24b1397a84016eb37c1d5c14ef08b07f11d853580d4b39dd6e1641de53de57df"
+  }
+}

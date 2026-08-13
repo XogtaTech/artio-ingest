@@ -1,0 +1,474 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T11:43:21.278089Z",
+      "eventType": "START",
+      "run": {
+        "runId": "b12dd277-c7c5-426b-93f4-38a21b6135e3",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:43:21Z",
+            "nominalStartTime": "2026-08-13T11:43:21.278089Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:a6e2124562391492dd24dba4f9ca4a4c55b7a1d89bd5ccc3a936060338b6f271",
+            "columnLineageDigest": "fafcafac485143405649f3e68031741dca2d51c0f347a0ddf38e749fb5833543",
+            "maskedColumns": [
+              "FROM_NPI",
+              "TO_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-referral",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_referral",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "REFERRAL_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "FROM_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "TO_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REASON",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REFERRED_DT",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_referral",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "REFERRAL_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "FROM_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "TO_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "REASON",
+                  "type": "string"
+                },
+                {
+                  "name": "REFERRED_DT",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "FROM_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "FROM_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REASON": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "REASON",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REFERRAL_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "REFERRAL_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REFERRED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "REFERRED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "TO_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "TO_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T11:43:21Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "b12dd277-c7c5-426b-93f4-38a21b6135e3",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:43:21Z",
+            "nominalStartTime": "2026-08-13T11:43:21.278089Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:a6e2124562391492dd24dba4f9ca4a4c55b7a1d89bd5ccc3a936060338b6f271",
+            "columnLineageDigest": "fafcafac485143405649f3e68031741dca2d51c0f347a0ddf38e749fb5833543",
+            "maskedColumns": [
+              "FROM_NPI",
+              "TO_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-referral",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_referral",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "REFERRAL_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "FROM_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "TO_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REASON",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REFERRED_DT",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_referral",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "REFERRAL_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "FROM_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "TO_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "REASON",
+                  "type": "string"
+                },
+                {
+                  "name": "REFERRED_DT",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "FROM_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "FROM_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REASON": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "REASON",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REFERRAL_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "REFERRAL_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REFERRED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "REFERRED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "TO_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_referral",
+                      "field": "TO_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

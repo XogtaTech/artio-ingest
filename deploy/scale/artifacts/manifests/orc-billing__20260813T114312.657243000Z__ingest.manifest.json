@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.orc_billing",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:d488f84911e4b70004790df527a4413d5063efc9bcfbe5b56a9522fe6cb7d0a9",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/orc_billing/data/snook-load-in-0ed33615db986fb2eb5588c8.parquet"
+  ],
+  "started_at": "2026-08-13T11:43:12Z",
+  "completed_at": "2026-08-13T11:43:12Z",
+  "self_sha256": "sha256:ff7e43fcc616d3e09ab5b79b191ce6761ff5334f08b225b0512a93727b994cca"
+}

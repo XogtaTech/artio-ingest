@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T11:41:47.518403Z",
+      "eventType": "START",
+      "run": {
+        "runId": "40ea23eb-3704-476b-8284-824fc9643dca",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:41:47Z",
+            "nominalStartTime": "2026-08-13T11:41:47.518403Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:554c36ee98fdf2c436cc9cd9ccb25c3eba04aeaf27bde46b8c45d1767706fedf",
+            "columnLineageDigest": "cecd2d21bc6e7649188d81a4d3f531ad65a7c7f29ac0a4fcde272fe13edaf34f",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "mss-medication",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+          "name": "mss_medication",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "medication_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "rxnorm_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "drug_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "form",
+                  "type": "utf8"
+                },
+                {
+                  "name": "strength",
+                  "type": "utf8"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.mss_medication",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "medication_id",
+                  "type": "int"
+                },
+                {
+                  "name": "rxnorm_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "drug_name",
+                  "type": "string"
+                },
+                {
+                  "name": "form",
+                  "type": "string"
+                },
+                {
+                  "name": "strength",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "drug_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "drug_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "form": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "form",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "medication_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "medication_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "rxnorm_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "rxnorm_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "strength": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "strength",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T11:41:47Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "40ea23eb-3704-476b-8284-824fc9643dca",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:41:47Z",
+            "nominalStartTime": "2026-08-13T11:41:47.518403Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:554c36ee98fdf2c436cc9cd9ccb25c3eba04aeaf27bde46b8c45d1767706fedf",
+            "columnLineageDigest": "cecd2d21bc6e7649188d81a4d3f531ad65a7c7f29ac0a4fcde272fe13edaf34f",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "mss-medication",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+          "name": "mss_medication",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "medication_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "rxnorm_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "drug_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "form",
+                  "type": "utf8"
+                },
+                {
+                  "name": "strength",
+                  "type": "utf8"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.mss_medication",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "medication_id",
+                  "type": "int"
+                },
+                {
+                  "name": "rxnorm_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "drug_name",
+                  "type": "string"
+                },
+                {
+                  "name": "form",
+                  "type": "string"
+                },
+                {
+                  "name": "strength",
+                  "type": "string"
+                },
+                {
+                  "name": "updated_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "drug_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "drug_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "form": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "form",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "medication_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "medication_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "rxnorm_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "rxnorm_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "strength": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "strength",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "updated_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_medication",
+                      "field": "updated_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

@@ -1,0 +1,746 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T11:42:30.376431Z",
+      "eventType": "START",
+      "run": {
+        "runId": "1514553f-7a34-4cee-95a9-51cd2ba4626e",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:30Z",
+            "nominalStartTime": "2026-08-13T11:42:30.376431Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:152273b9a3c7c8d7ef86e8179f051c10b70f8fdb91a449242730a2c726d6fb2a",
+            "columnLineageDigest": "fc1b9d9e9b1b215207efaf42ce4faec5d6fef19d89464806f0afe3d676e4dd74",
+            "maskedColumns": [
+              "EMAIL",
+              "PHONE",
+              "SSN"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-patient",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_patient",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "MEMBER_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "FIRST_NAME",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LAST_NAME",
+                  "type": "utf8"
+                },
+                {
+                  "name": "DOB",
+                  "type": "utf8"
+                },
+                {
+                  "name": "GENDER",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SSN",
+                  "type": "utf8"
+                },
+                {
+                  "name": "EMAIL",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PHONE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PLAN_CODE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_patient",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "MEMBER_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "FIRST_NAME",
+                  "type": "string"
+                },
+                {
+                  "name": "LAST_NAME",
+                  "type": "string"
+                },
+                {
+                  "name": "DOB",
+                  "type": "string"
+                },
+                {
+                  "name": "GENDER",
+                  "type": "string"
+                },
+                {
+                  "name": "SSN",
+                  "type": "string"
+                },
+                {
+                  "name": "EMAIL",
+                  "type": "string"
+                },
+                {
+                  "name": "PHONE",
+                  "type": "string"
+                },
+                {
+                  "name": "PLAN_CODE",
+                  "type": "string"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "DOB": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "DOB",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "EMAIL": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "EMAIL",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "FIRST_NAME": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "FIRST_NAME",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "GENDER": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "GENDER",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LAST_NAME": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "LAST_NAME",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "MEMBER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "MEMBER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PHONE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "PHONE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "PLAN_CODE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "PLAN_CODE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SSN": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "SSN",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "UPDATED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "UPDATED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T11:42:30Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "1514553f-7a34-4cee-95a9-51cd2ba4626e",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:30Z",
+            "nominalStartTime": "2026-08-13T11:42:30.376431Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:152273b9a3c7c8d7ef86e8179f051c10b70f8fdb91a449242730a2c726d6fb2a",
+            "columnLineageDigest": "fc1b9d9e9b1b215207efaf42ce4faec5d6fef19d89464806f0afe3d676e4dd74",
+            "maskedColumns": [
+              "EMAIL",
+              "PHONE",
+              "SSN"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-patient",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_patient",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "MEMBER_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "FIRST_NAME",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LAST_NAME",
+                  "type": "utf8"
+                },
+                {
+                  "name": "DOB",
+                  "type": "utf8"
+                },
+                {
+                  "name": "GENDER",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SSN",
+                  "type": "utf8"
+                },
+                {
+                  "name": "EMAIL",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PHONE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PLAN_CODE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_patient",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "MEMBER_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "FIRST_NAME",
+                  "type": "string"
+                },
+                {
+                  "name": "LAST_NAME",
+                  "type": "string"
+                },
+                {
+                  "name": "DOB",
+                  "type": "string"
+                },
+                {
+                  "name": "GENDER",
+                  "type": "string"
+                },
+                {
+                  "name": "SSN",
+                  "type": "string"
+                },
+                {
+                  "name": "EMAIL",
+                  "type": "string"
+                },
+                {
+                  "name": "PHONE",
+                  "type": "string"
+                },
+                {
+                  "name": "PLAN_CODE",
+                  "type": "string"
+                },
+                {
+                  "name": "UPDATED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "DOB": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "DOB",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "EMAIL": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "EMAIL",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "FIRST_NAME": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "FIRST_NAME",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "GENDER": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "GENDER",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LAST_NAME": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "LAST_NAME",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "MEMBER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "MEMBER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PHONE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "PHONE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "PLAN_CODE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "PLAN_CODE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SSN": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "SSN",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "UPDATED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_patient",
+                      "field": "UPDATED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

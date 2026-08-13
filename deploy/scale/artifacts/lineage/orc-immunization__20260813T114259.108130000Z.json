@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T11:42:59.10813Z",
+      "eventType": "START",
+      "run": {
+        "runId": "d584eea3-a0f1-4001-b5f5-4910664a36bf",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:59Z",
+            "nominalStartTime": "2026-08-13T11:42:59.10813Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:d7bac4d1f761be0dfbf4baa7514fe27e89bb657be90af40413292eca41ee8592",
+            "columnLineageDigest": "936dc06dca2dae1a1396970585b6b76debaa30c19834ba792294e3fd303c60f6",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-immunization",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_immunization",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "IMMUNIZATION_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "CVX_CD",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ADMINISTERED_DT",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LOT_NUMBER",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SITE",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_immunization",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "IMMUNIZATION_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "CVX_CD",
+                  "type": "string"
+                },
+                {
+                  "name": "ADMINISTERED_DT",
+                  "type": "string"
+                },
+                {
+                  "name": "LOT_NUMBER",
+                  "type": "string"
+                },
+                {
+                  "name": "SITE",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "ADMINISTERED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "ADMINISTERED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "CVX_CD": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "CVX_CD",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "IMMUNIZATION_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "IMMUNIZATION_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LOT_NUMBER": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "LOT_NUMBER",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SITE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "SITE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T11:42:59Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "d584eea3-a0f1-4001-b5f5-4910664a36bf",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:59Z",
+            "nominalStartTime": "2026-08-13T11:42:59.10813Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:d7bac4d1f761be0dfbf4baa7514fe27e89bb657be90af40413292eca41ee8592",
+            "columnLineageDigest": "936dc06dca2dae1a1396970585b6b76debaa30c19834ba792294e3fd303c60f6",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-immunization",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_immunization",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "IMMUNIZATION_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "CVX_CD",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ADMINISTERED_DT",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LOT_NUMBER",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SITE",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_immunization",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "IMMUNIZATION_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "CVX_CD",
+                  "type": "string"
+                },
+                {
+                  "name": "ADMINISTERED_DT",
+                  "type": "string"
+                },
+                {
+                  "name": "LOT_NUMBER",
+                  "type": "string"
+                },
+                {
+                  "name": "SITE",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "ADMINISTERED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "ADMINISTERED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "CVX_CD": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "CVX_CD",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "IMMUNIZATION_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "IMMUNIZATION_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LOT_NUMBER": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "LOT_NUMBER",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SITE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_immunization",
+                      "field": "SITE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

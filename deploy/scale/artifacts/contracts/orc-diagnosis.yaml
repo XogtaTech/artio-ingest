@@ -1,0 +1,59 @@
+contract: 1
+name: orc-diagnosis
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_diagnosis
+schema:
+  fields:
+  - name: DIAGNOSIS_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ENCOUNTER_ID
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ICD10_CD
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: DESCRIPTION
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: RANK_ORDER
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: UPDATED_TS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_diagnosis
+  load:
+    mode: upsert
+    keys:
+    - diagnosis_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

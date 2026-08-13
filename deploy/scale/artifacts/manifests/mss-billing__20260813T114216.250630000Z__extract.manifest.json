@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-billing",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_billing"
+  },
+  "output": {
+    "path": "state/mss-billing/runs/20260813T114216.250630000Z/extract.parquet",
+    "bytes": 56603,
+    "sha256": "sha256:3b89b17cd98b59bd44edf8389d9d9664ddd496421da345984070b70a2cdf0644",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "billing_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "claim_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "billed_amount",
+        "type": "decimal(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "paid_amount",
+        "type": "decimal(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "card_number",
+        "type": "varchar(19)",
+        "nullable": true
+      },
+      {
+        "name": "posted_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:ada7d4e989f82e90716ede83b289ee83d670251b43b2cd3a2fbbebc9133accd4"
+  },
+  "started_at": "2026-08-13T11:42:16Z",
+  "completed_at": "2026-08-13T11:42:16Z",
+  "chain": {
+    "self_sha256": "sha256:14c06e623f9d42029f7fc13617f2825ee3f88146f8d06b1efd71165b5fd50eaf"
+  }
+}

@@ -1,0 +1,466 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T11:42:56.451403Z",
+      "eventType": "START",
+      "run": {
+        "runId": "09b59983-965d-4264-8ba0-18b4c9ff8494",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:56Z",
+            "nominalStartTime": "2026-08-13T11:42:56.451403Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:27f2421c416c4db426692d941e8bdde64830186817c3b64afd381c60fd152606",
+            "columnLineageDigest": "0596d176303c5adff0ecc7c068098b78a8abf7e18978e0afb2de3a0d37e9b314",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-allergy",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_allergy",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "ALLERGY_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SUBSTANCE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REACTION",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SEVERITY",
+                  "type": "utf8"
+                },
+                {
+                  "name": "NOTED_DT",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_allergy",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "ALLERGY_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "SUBSTANCE",
+                  "type": "string"
+                },
+                {
+                  "name": "REACTION",
+                  "type": "string"
+                },
+                {
+                  "name": "SEVERITY",
+                  "type": "string"
+                },
+                {
+                  "name": "NOTED_DT",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "ALLERGY_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "ALLERGY_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "NOTED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REACTION": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "REACTION",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SEVERITY": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "SEVERITY",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SUBSTANCE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "SUBSTANCE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T11:42:56Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "09b59983-965d-4264-8ba0-18b4c9ff8494",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:56Z",
+            "nominalStartTime": "2026-08-13T11:42:56.451403Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:27f2421c416c4db426692d941e8bdde64830186817c3b64afd381c60fd152606",
+            "columnLineageDigest": "0596d176303c5adff0ecc7c068098b78a8abf7e18978e0afb2de3a0d37e9b314",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "orc-allergy",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+          "name": "orc_allergy",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "ALLERGY_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SUBSTANCE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REACTION",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SEVERITY",
+                  "type": "utf8"
+                },
+                {
+                  "name": "NOTED_DT",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.orc_allergy",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "ALLERGY_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "string"
+                },
+                {
+                  "name": "SUBSTANCE",
+                  "type": "string"
+                },
+                {
+                  "name": "REACTION",
+                  "type": "string"
+                },
+                {
+                  "name": "SEVERITY",
+                  "type": "string"
+                },
+                {
+                  "name": "NOTED_DT",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "ALLERGY_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "ALLERGY_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTED_DT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "NOTED_DT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "REACTION": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "REACTION",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SEVERITY": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "SEVERITY",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SUBSTANCE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:5927c1c6178e0361cae50445",
+                      "name": "orc_allergy",
+                      "field": "SUBSTANCE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

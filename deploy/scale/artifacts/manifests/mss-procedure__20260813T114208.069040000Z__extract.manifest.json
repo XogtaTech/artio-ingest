@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-procedure",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_procedure"
+  },
+  "output": {
+    "path": "state/mss-procedure/runs/20260813T114208.069040000Z/extract.parquet",
+    "bytes": 38752,
+    "sha256": "sha256:4e8a0cd2c501d66171a045cdfad678b717bb72d6b66539250744142561c2fc73",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "procedure_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "cpt_cd",
+        "type": "varchar(8)",
+        "nullable": true
+      },
+      {
+        "name": "description",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "performed_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "modifier",
+        "type": "varchar(4)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:544e196ad02945f0459712a68662ceba358299e9922e00756713b4580ec4a7bc"
+  },
+  "started_at": "2026-08-13T11:42:08Z",
+  "completed_at": "2026-08-13T11:42:08Z",
+  "chain": {
+    "self_sha256": "sha256:3cc10d8c56784955bda50c6b5d8abc509c61c70dbdc2bf2d06daf45724022008"
+  }
+}

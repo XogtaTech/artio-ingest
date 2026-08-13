@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-allergy",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_allergy"
+  },
+  "output": {
+    "path": "state/mss-allergy/runs/20260813T114200.024205000Z/extract.parquet",
+    "bytes": 56926,
+    "sha256": "sha256:bd185ac68a15d81b108d5a9978bf2cc2812332dd92b0b2576649e22842fbb8f9",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "allergy_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "substance",
+        "type": "varchar(40)",
+        "nullable": true
+      },
+      {
+        "name": "reaction",
+        "type": "varchar(40)",
+        "nullable": true
+      },
+      {
+        "name": "severity",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "noted_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:d2c6af989ec36cc53b1ec9ba679d282b3ee218bd50a50f8542f9cc4dcd640e2e"
+  },
+  "started_at": "2026-08-13T11:42:00Z",
+  "completed_at": "2026-08-13T11:42:00Z",
+  "chain": {
+    "self_sha256": "sha256:ff3d2e641b221ced9cd685221587d5be44ac6e5752b1d4409a0789614c19f509"
+  }
+}

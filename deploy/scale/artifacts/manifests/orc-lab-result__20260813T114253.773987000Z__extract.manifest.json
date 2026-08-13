@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-lab-result",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_lab_result"
+  },
+  "output": {
+    "path": "state/orc-lab-result/runs/20260813T114253.773987000Z/extract.parquet",
+    "bytes": 70041,
+    "sha256": "sha256:cfdff917df3aa217f02abd65b12986b092d22e4b4e12493f0d833fa1498ff226",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "LAB_RESULT_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "LAB_ORDER_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "LOINC_CD",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "VALUE_NUM",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "UNITS",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "ABNORMAL_FLAG",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "RESULTED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:e3b3572f5ea370758efdcabfa91624c54c6d4e22533ae0df0a706d3248dc5149"
+  },
+  "started_at": "2026-08-13T11:42:53Z",
+  "completed_at": "2026-08-13T11:42:53Z",
+  "chain": {
+    "self_sha256": "sha256:1b9c7ce449b8d32a989f48cebf0945f418a06c7ef2b6fa0b8a74cec520972d8d"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.orc_diagnosis",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:cded5abbfc7aba1b81028cd9c3ccd5bd41aacf1d12a3d858457e995eb58a1bab",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/orc_diagnosis/data/snook-load-in-5b55a0f41db4e6ade37119c7.parquet"
+  ],
+  "started_at": "2026-08-13T11:43:01Z",
+  "completed_at": "2026-08-13T11:43:01Z",
+  "self_sha256": "sha256:17896712f00725739626de00c18c6428cccbbf9cdc8bdc9ca459424174107afb"
+}

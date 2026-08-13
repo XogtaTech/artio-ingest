@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-note",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_note"
+  },
+  "output": {
+    "path": "state/mss-note/runs/20260813T114222.130602000Z/extract.parquet",
+    "bytes": 86468,
+    "sha256": "sha256:dc3a19f6e1330c515948eebe98d385980975943229c7a0fc0fe00b09b519460d",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "note_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "author_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "note_type",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "note_text",
+        "type": "varchar(120)",
+        "nullable": true
+      },
+      {
+        "name": "signed_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:fd42c86600ee5e3ee703986e5ceba3dce2c47acb6388432509a2658975f9973a"
+  },
+  "started_at": "2026-08-13T11:42:22Z",
+  "completed_at": "2026-08-13T11:42:22Z",
+  "chain": {
+    "self_sha256": "sha256:723ea5af725f1307a5cca280c3610986834affbd68b387c7692c0cc7f828efd0"
+  }
+}

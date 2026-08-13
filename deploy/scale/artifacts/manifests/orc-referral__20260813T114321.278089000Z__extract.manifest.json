@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-referral",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_referral"
+  },
+  "output": {
+    "path": "state/orc-referral/runs/20260813T114321.278089000Z/extract.parquet",
+    "bytes": 83077,
+    "sha256": "sha256:3fd55d2e10534f01c41dd3a41fc11c251906c6fbddd54d00af21f4b1270a0ec1",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "REFERRAL_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "FROM_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "TO_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "REASON",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "REFERRED_DT",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:a6e2124562391492dd24dba4f9ca4a4c55b7a1d89bd5ccc3a936060338b6f271"
+  },
+  "started_at": "2026-08-13T11:43:21Z",
+  "completed_at": "2026-08-13T11:43:21Z",
+  "chain": {
+    "self_sha256": "sha256:3ac6dccdfff467d556368898a4df651253f55aca95507ffb502d9e725484c107"
+  }
+}

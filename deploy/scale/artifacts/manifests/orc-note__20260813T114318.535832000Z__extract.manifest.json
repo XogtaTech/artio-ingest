@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-note",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_note"
+  },
+  "output": {
+    "path": "state/orc-note/runs/20260813T114318.535832000Z/extract.parquet",
+    "bytes": 87717,
+    "sha256": "sha256:a63281a5a7218cffc7ebf2575685cb538910d66c73e1d814b987b2b10dc76a20",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "NOTE_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "ENCOUNTER_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "AUTHOR_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "NOTE_TYPE",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "NOTE_TEXT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SIGNED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:3f7f10a11a023c7485ce1bc08874502dd692061d32aabf299b847a760bb6d374"
+  },
+  "started_at": "2026-08-13T11:43:18Z",
+  "completed_at": "2026-08-13T11:43:18Z",
+  "chain": {
+    "self_sha256": "sha256:b9bb162c71ab8d2d50870a62440aa98a91c7f02e9712ba7adac9e12b05ced696"
+  }
+}

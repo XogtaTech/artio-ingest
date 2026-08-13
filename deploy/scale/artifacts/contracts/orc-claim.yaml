@@ -1,0 +1,89 @@
+contract: 1
+name: orc-claim
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_claim
+schema:
+  fields:
+  - name: CLAIM_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: PATIENT_ID
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PROVIDER_NPI
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CLAIM_AMOUNT
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: DIAGNOSIS_CD
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SERVICE_DT
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: STATUS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CARD_NUMBER
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CLAIM_TS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_claim
+  load:
+    mode: upsert
+    keys:
+    - claim_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: CARD_NUMBER
+    class: pci
+    mode: vault-token
+    classified_by: both
+  - name: PROVIDER_NPI
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

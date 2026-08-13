@@ -1,0 +1,64 @@
+contract: 1
+name: orc-lab-result
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_lab_result
+schema:
+  fields:
+  - name: LAB_RESULT_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: LAB_ORDER_ID
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: LOINC_CD
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: VALUE_NUM
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: UNITS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ABNORMAL_FLAG
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: RESULTED_TS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_lab_result
+  load:
+    mode: upsert
+    keys:
+    - lab_result_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

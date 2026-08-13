@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-appointment",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_appointment"
+  },
+  "output": {
+    "path": "state/mss-appointment/runs/20260813T114210.806477000Z/extract.parquet",
+    "bytes": 85071,
+    "sha256": "sha256:bbdc8b895dca16ecb87c9c229d25e4762e6a00b79bb38d1c3f53e68d40be7363",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "appointment_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "scheduled_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      },
+      {
+        "name": "status",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "varchar(60)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:f2aeb88c7069deacb5618928ee111b20f1a399f127a062b8d82995fd170df29f"
+  },
+  "started_at": "2026-08-13T11:42:10Z",
+  "completed_at": "2026-08-13T11:42:10Z",
+  "chain": {
+    "self_sha256": "sha256:048531bd5c609b319bb92b9c2b738fe07f09f29a80ac4826f2a679315761d245"
+  }
+}

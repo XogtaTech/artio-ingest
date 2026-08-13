@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-vitals",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_vitals"
+  },
+  "output": {
+    "path": "state/orc-vitals/runs/20260813T114315.811294000Z/extract.parquet",
+    "bytes": 78925,
+    "sha256": "sha256:8c41a7f81194b9cd179eeedad242ef875b6c93f9580cd559c77619b4bf7d5a1f",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "VITALS_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "ENCOUNTER_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "HEIGHT_CM",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "WEIGHT_KG",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "SYSTOLIC",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "DIASTOLIC",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "RECORDED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:f15b950050b18a9b5ebe734d8a1995dfcf038ad2fc9c67c813f5bf4d476dc88a"
+  },
+  "started_at": "2026-08-13T11:43:15Z",
+  "completed_at": "2026-08-13T11:43:15Z",
+  "chain": {
+    "self_sha256": "sha256:bca311019bcde2b8df9b70b8639af567bd6ae9cf1d9b0de4125e435ddb22df62"
+  }
+}

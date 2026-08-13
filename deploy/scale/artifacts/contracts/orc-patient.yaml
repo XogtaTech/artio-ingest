@@ -1,0 +1,109 @@
+contract: 1
+name: orc-patient
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_patient
+schema:
+  fields:
+  - name: PATIENT_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: MEMBER_ID
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: FIRST_NAME
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: LAST_NAME
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: DOB
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: GENDER
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SSN
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: EMAIL
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PHONE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PLAN_CODE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: UPDATED_TS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_patient
+  load:
+    mode: upsert
+    keys:
+    - patient_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: EMAIL
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: LAST_NAME
+    class: pii
+    mode: none
+    classified_by: values
+  - name: PHONE
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  - name: SSN
+    class: pii
+    mode: fpe
+    classified_by: both
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-insurance",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_insurance"
+  },
+  "output": {
+    "path": "state/orc-insurance/runs/20260813T114309.851612000Z/extract.parquet",
+    "bytes": 76398,
+    "sha256": "sha256:42981b9b22154c8f6b906e1b0da83de7d406dc004710616e081a736f108bdcfc",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "INSURANCE_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "PAYER_NAME",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "POLICY_NUMBER",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "GROUP_NUMBER",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "EFFECTIVE_DT",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:8604f7408ebedd09c6027a0c9b814b2c33e9fb67f511af8d2e77960dca08cdaf"
+  },
+  "started_at": "2026-08-13T11:43:09Z",
+  "completed_at": "2026-08-13T11:43:09Z",
+  "chain": {
+    "self_sha256": "sha256:5d87abb69b91e4a34d3359f102512445883e7cfd1d4b6125c0bdd24f4e3d3a5c"
+  }
+}

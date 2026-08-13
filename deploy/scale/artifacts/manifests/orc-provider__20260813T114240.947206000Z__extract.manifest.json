@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-provider",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_provider"
+  },
+  "output": {
+    "path": "state/orc-provider/runs/20260813T114240.947206000Z/extract.parquet",
+    "bytes": 76278,
+    "sha256": "sha256:057cf2a64d63e3c53156169cd501f5ec5f85ace301c7647486e8b7dd1fe37b68",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "PROVIDER_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "FULL_NAME",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SPECIALTY",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "CLINIC_CODE",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:3f1987c386f3088c058d400bb27f9808bbc3132246eb70573ca76032cb399bd1"
+  },
+  "started_at": "2026-08-13T11:42:40Z",
+  "completed_at": "2026-08-13T11:42:40Z",
+  "chain": {
+    "self_sha256": "sha256:f4fcb90894d00269a6518ae64ef8214a77a0f71b505cd5b22a0b738d4e75779a"
+  }
+}

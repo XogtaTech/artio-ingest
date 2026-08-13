@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-billing",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_billing"
+  },
+  "output": {
+    "path": "state/orc-billing/runs/20260813T114312.657243000Z/extract.parquet",
+    "bytes": 58093,
+    "sha256": "sha256:a82ef7895e6af81455adc7de56ae383efb9817ecd7e62b5c730935db1a808c8e",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "BILLING_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "CLAIM_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "BILLED_AMOUNT",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "PAID_AMOUNT",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "CARD_NUMBER",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "POSTED_DT",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:05e5cd60eb58f151cc880d0fbb03147ea3d7e5ed43b56f82aa2d6d2158e79a0a"
+  },
+  "started_at": "2026-08-13T11:43:12Z",
+  "completed_at": "2026-08-13T11:43:12Z",
+  "chain": {
+    "self_sha256": "sha256:e0539a40573f41814eecf4dafea848daa2cdc5739bb9b4befb20a7545fd59245"
+  }
+}

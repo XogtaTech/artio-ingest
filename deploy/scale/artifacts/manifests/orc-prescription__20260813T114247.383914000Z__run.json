@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-329ccd445079f3e3f70d2877",
+  "openlineage_run_id": "c227abf1-6486-462c-95df-19a69772f96b",
+  "contract": "orc-prescription",
+  "contract_sha256": "sha256:039e909a24293ee8216523c203fd8efb741f9260d60454811a86ca3c885a3bf0",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:7591aa579000a4b60e0207847e54b2f8af6069b6c5d1a5a436eaa1e7d2ffad7d",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "oracle",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "state/orc-prescription/runs/20260813T114247.383914000Z/extract.parquet",
+        "-from-table",
+        "orc_prescription",
+        "-table",
+        "orc-prescription",
+        "-manifest",
+        "state/orc-prescription/runs/20260813T114247.383914000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/orc-prescription/runs/20260813T114247.383914000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:12db7a78e8b04c2300083a562be1c83347c53f943b33a3846c802ce1cc2f20dd",
+      "exit_code": 0,
+      "started_at": "2026-08-13T11:42:47Z",
+      "completed_at": "2026-08-13T11:42:47Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "prescription_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.orc_prescription",
+        "-input-manifest",
+        "state/orc-prescription/runs/20260813T114247.383914000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/orc-prescription/runs/20260813T114247.383914000Z/ingest.manifest.json",
+        "-classification",
+        "PRESCRIBER_NPI=pii:fpe",
+        "-contract-name",
+        "orc-prescription"
+      ],
+      "manifest_path": "state/orc-prescription/runs/20260813T114247.383914000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:8161070a4e69d08d3e110391d0274f0a6040e0e35e097ad2f3f56b772b90246f",
+      "exit_code": 0,
+      "started_at": "2026-08-13T11:42:47Z",
+      "completed_at": "2026-08-13T11:42:47Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T11:42:47.383914Z",
+  "completed_at": "2026-08-13T11:42:47Z",
+  "self_sha256": "sha256:1b2305e17e05d7e25b53b3ce55821682c00adef1cb7988d6702d31b49cf82e99"
+}

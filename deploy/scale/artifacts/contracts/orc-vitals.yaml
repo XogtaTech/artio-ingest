@@ -1,0 +1,64 @@
+contract: 1
+name: orc-vitals
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_vitals
+schema:
+  fields:
+  - name: VITALS_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ENCOUNTER_ID
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: HEIGHT_CM
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: WEIGHT_KG
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SYSTOLIC
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: DIASTOLIC
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: RECORDED_TS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_vitals
+  load:
+    mode: upsert
+    keys:
+    - vitals_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

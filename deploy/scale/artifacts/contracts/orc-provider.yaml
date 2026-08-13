@@ -1,0 +1,74 @@
+contract: 1
+name: orc-provider
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_provider
+schema:
+  fields:
+  - name: PROVIDER_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: NPI
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: FULL_NAME
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SPECIALTY
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CLINIC_CODE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: UPDATED_TS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_provider
+  load:
+    mode: upsert
+    keys:
+    - provider_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: FULL_NAME
+    class: pii
+    mode: none
+    classified_by: values
+  - name: NPI
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

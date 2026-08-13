@@ -1,0 +1,80 @@
+contract: 1
+name: orc-encounter
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_encounter
+schema:
+  fields:
+  - name: ENCOUNTER_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: PATIENT_ID
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PROVIDER_NPI
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ENCOUNTER_DT
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ENCOUNTER_TYPE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CHIEF_COMPLAINT
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: DISPOSITION
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: UPDATED_TS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_encounter
+  load:
+    mode: upsert
+    keys:
+    - encounter_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: PROVIDER_NPI
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

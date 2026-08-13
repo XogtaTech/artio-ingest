@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-immunization",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_immunization"
+  },
+  "output": {
+    "path": "state/orc-immunization/runs/20260813T114259.108130000Z/extract.parquet",
+    "bytes": 53736,
+    "sha256": "sha256:08c967c866444ade505f0b660aa551d491bf7915fd27760b87da6c755764733c",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "IMMUNIZATION_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "CVX_CD",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "ADMINISTERED_DT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "LOT_NUMBER",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SITE",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:d7bac4d1f761be0dfbf4baa7514fe27e89bb657be90af40413292eca41ee8592"
+  },
+  "started_at": "2026-08-13T11:42:59Z",
+  "completed_at": "2026-08-13T11:42:59Z",
+  "chain": {
+    "self_sha256": "sha256:26c58551ed1c96841f309980c428cbf355c2d20b42b931e42396e0ffc7161b72"
+  }
+}

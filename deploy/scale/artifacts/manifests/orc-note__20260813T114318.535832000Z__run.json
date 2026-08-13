@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-dcbc0976cb0ad0b67f5d62b1",
+  "openlineage_run_id": "57c69aeb-b11f-460d-bb49-d4a213129165",
+  "contract": "orc-note",
+  "contract_sha256": "sha256:c5aa2190c215576a1ca5d59f4f410fb4000d886102c599b5b39f555aa6ac6853",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:3f7f10a11a023c7485ce1bc08874502dd692061d32aabf299b847a760bb6d374",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "oracle",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "state/orc-note/runs/20260813T114318.535832000Z/extract.parquet",
+        "-from-table",
+        "orc_note",
+        "-table",
+        "orc-note",
+        "-manifest",
+        "state/orc-note/runs/20260813T114318.535832000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/orc-note/runs/20260813T114318.535832000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:55d9bc7349d673e5fc79d15b4bba5bd986bd2e696b57972f2f485f46d780d670",
+      "exit_code": 0,
+      "started_at": "2026-08-13T11:43:18Z",
+      "completed_at": "2026-08-13T11:43:18Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "note_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.orc_note",
+        "-input-manifest",
+        "state/orc-note/runs/20260813T114318.535832000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/orc-note/runs/20260813T114318.535832000Z/ingest.manifest.json",
+        "-classification",
+        "AUTHOR_NPI=pii:fpe",
+        "-contract-name",
+        "orc-note"
+      ],
+      "manifest_path": "state/orc-note/runs/20260813T114318.535832000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:ae60292d2ea5b36cc9873668c8de0b57a0615201ee2ac55127bf8716f0cfa980",
+      "exit_code": 0,
+      "started_at": "2026-08-13T11:43:18Z",
+      "completed_at": "2026-08-13T11:43:18Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T11:43:18.535832Z",
+  "completed_at": "2026-08-13T11:43:18Z",
+  "self_sha256": "sha256:2060429e9b72bffc71810144d4644ac1e81e7d012b8ff80a4e7111ab2786ff9b"
+}

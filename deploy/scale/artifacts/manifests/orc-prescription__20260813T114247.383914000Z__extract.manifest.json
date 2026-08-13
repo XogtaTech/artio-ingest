@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-prescription",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_prescription"
+  },
+  "output": {
+    "path": "state/orc-prescription/runs/20260813T114247.383914000Z/extract.parquet",
+    "bytes": 90847,
+    "sha256": "sha256:b767767fc073b032148046d0515bd1918c8497822346511681a5aba90b11aec4",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "PRESCRIPTION_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "MEDICATION_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "PRESCRIBER_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "WRITTEN_DT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SIG",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "REFILLS",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:7591aa579000a4b60e0207847e54b2f8af6069b6c5d1a5a436eaa1e7d2ffad7d"
+  },
+  "started_at": "2026-08-13T11:42:47Z",
+  "completed_at": "2026-08-13T11:42:47Z",
+  "chain": {
+    "self_sha256": "sha256:3c0c13a8d2634ebb5828eb6b7a8ac0b98142237a289bb1614ed650881dc346f5"
+  }
+}

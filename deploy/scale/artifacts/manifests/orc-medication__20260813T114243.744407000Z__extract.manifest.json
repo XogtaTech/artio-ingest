@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-medication",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_medication"
+  },
+  "output": {
+    "path": "state/orc-medication/runs/20260813T114243.744407000Z/extract.parquet",
+    "bytes": 82255,
+    "sha256": "sha256:6d08632138ed844661a959c251b1839e882b8acaf7a8a8fde1ff576394d88812",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "MEDICATION_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "RXNORM_CD",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "DRUG_NAME",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "FORM",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "STRENGTH",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:2e73ea33a3c3dcfed6d11fc3741d64a621a867d83e221c686fa383ee9befbaec"
+  },
+  "started_at": "2026-08-13T11:42:43Z",
+  "completed_at": "2026-08-13T11:42:43Z",
+  "chain": {
+    "self_sha256": "sha256:c74083c56b2ece38d04c45bfa0a022d3dfc7f4e21c59076ed5f6269f13dd6043"
+  }
+}

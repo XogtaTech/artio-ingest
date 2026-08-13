@@ -1,0 +1,59 @@
+contract: 1
+name: orc-allergy
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:SCALE_DSN_ORACLE
+  table: orc_allergy
+schema:
+  fields:
+  - name: ALLERGY_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: PATIENT_ID
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SUBSTANCE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: REACTION
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SEVERITY
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: NOTED_DT
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.orc_allergy
+  load:
+    mode: upsert
+    keys:
+    - allergy_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest

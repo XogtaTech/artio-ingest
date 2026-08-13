@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-medication",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_medication"
+  },
+  "output": {
+    "path": "state/mss-medication/runs/20260813T114147.518403000Z/extract.parquet",
+    "bytes": 81358,
+    "sha256": "sha256:ba6dc8793520e61097596cfd31f881cf801b5687512b836c41afa8b56055cd07",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "medication_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "rxnorm_cd",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "drug_name",
+        "type": "varchar(50)",
+        "nullable": true
+      },
+      {
+        "name": "form",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "strength",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:554c36ee98fdf2c436cc9cd9ccb25c3eba04aeaf27bde46b8c45d1767706fedf"
+  },
+  "started_at": "2026-08-13T11:41:47Z",
+  "completed_at": "2026-08-13T11:41:47Z",
+  "chain": {
+    "self_sha256": "sha256:d640909041264fee9cffa3d4ac7835043d032045aef2dc771a67c8c26266b574"
+  }
+}

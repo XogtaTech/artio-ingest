@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-lab-order",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_lab_order"
+  },
+  "output": {
+    "path": "state/orc-lab-order/runs/20260813T114250.647088000Z/extract.parquet",
+    "bytes": 72298,
+    "sha256": "sha256:a234c4511f63422bdf404ced61140afccf269fe34e21df9b79310e845132d7cb",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "LAB_ORDER_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "ORDERING_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "LOINC_CD",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "ORDERED_DT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "PRIORITY",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:f538ea98d39afa7c70e0c73d3c9f3dd3bf80cf5e07b8dd1a5df3ec812bff129b"
+  },
+  "started_at": "2026-08-13T11:42:50Z",
+  "completed_at": "2026-08-13T11:42:50Z",
+  "chain": {
+    "self_sha256": "sha256:016b264cb091025c1f5d26809a141ae5976677325e04bc3daaf10d80ed17d7a3"
+  }
+}

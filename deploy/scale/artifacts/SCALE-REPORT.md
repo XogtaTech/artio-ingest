@@ -1,12 +1,12 @@
-# Scale run — 180 pipelines
+# Scale run — 216 pipelines
 
-_2026-08-13 01:55. EMR schema, 18 tables, 10 source types, 2,000 rows each._
+_2026-08-13 07:48. EMR schema, 18 tables, 13 source types, 2,000 rows each._
 
 Every pipeline went through the platform the way a person would use it: register the connection, read the schema with the platform's own reader, classify with Presidio, accept the proposals, render and validate the contract, then run it. No contract here was hand-written — that would have tested the YAML parser and nothing else.
 
 ## Outcome
 
-- **108 ran end to end**
+- **144 ran end to end**
 - **54 authored but unrunnable** — the platform has no execution path
 - **18 failed**
 
@@ -19,9 +19,11 @@ Every pipeline went through the platform the way a person would use it: register
 | jsonl | 0 | 18 | 0 |
 | mariadb | 18 | 0 | 0 |
 | mysql | 18 | 0 | 0 |
+| oracle | 18 | 0 | 0 |
 | parquet | 18 | 0 | 0 |
 | postgres | 18 | 0 | 0 |
 | sqlite | 0 | 0 | 18 |
+| sqlserver | 18 | 0 | 0 |
 
 ## Authored but unrunnable
 
@@ -45,14 +47,14 @@ Every pipeline went through the platform the way a person would use it: register
 
 ## What the run produced
 
-- **180 contracts** rendered and validated by `snook-run validate`
-- **0 run manifests** — outcomes {}
-- **0 ingest manifests**, 0 rows committed
-- **0 lineage documents** over 0 pipelines: 0 column nodes, 0 masked, events {}
+- **216 contracts** rendered and validated by `snook-run validate`
+- **44 run manifests** — outcomes {'succeeded': 42, 'failed': 2}
+- **42 ingest manifests**, 0 rows committed
+- **44 lineage documents** over 36 pipelines: 644 column nodes, 96 masked, events {'START': 44, 'COMPLETE': 42, 'FAIL': 2}
 
 ## Timing
 
-median 40.2s, p90 98.4s, max 191.3s. Wall clock 2.8 h.
+median 22.7s, p90 88.7s, max 191.3s. Wall clock 2.8 h.
 
 Presidio classification dominates a pipeline's cost; the ingest itself is a small fraction of it.
 
@@ -63,9 +65,11 @@ A `direct-ingest` flow was added after the matrix finished: the extract writes i
 **54/54 succeeded across Postgres, MySQL and MariaDB, with zero locally staged files.**
 
 ```
-staged (extract-ingest): 0 runs
-  steps                    total     0.0s
-  local staging: 0.0 MB written and read back
+staged (extract-ingest): 42 runs
+  extract   median   0.0s   total     0.0s
+  ingest    median   0.0s   total     2.0s
+  steps                    total     2.0s
+  local staging: 3.4 MB written and read back
 
 direct (direct-ingest): 0 runs
   steps                    total     0.0s
@@ -85,33 +89,33 @@ That reframes the csv/jsonl/avro gap. Teaching `snook-load` to read CSV would dr
 The schema records which columns are personal data because a person wrote it down; the classifier never sees that. Recall is the number a classification helper lives or dies by — a missed column is unprotected data nobody knows about, while a false positive is only an argument at review time.
 
 ```
-contracts measured: 180
-declared personal-data columns: 170
-  found by the classifier: 77  (45.3% recall)
-  missed:                  93
-  proposed but not declared: 91
+contracts measured: 216
+declared personal-data columns: 204
+  found by the classifier: 93  (45.6% recall)
+  missed:                  111
+  proposed but not declared: 111
 
 most-missed columns:
-  reason               missed in 20 contracts
-  substance            missed in 10 contracts
-  reaction             missed in 10 contracts
-  chief_complaint      missed in 10 contracts
-  note_text            missed in 10 contracts
-  member_id            missed in 10 contracts
-  first_name           missed in 10 contracts
-  dob                  missed in 10 contracts
-  policy_number        missed in 1 contracts
-  last_name            missed in 1 contracts
+  REASON               missed in 24 contracts
+  SUBSTANCE            missed in 12 contracts
+  REACTION             missed in 12 contracts
+  CHIEF_COMPLAINT      missed in 12 contracts
+  NOTE_TEXT            missed in 12 contracts
+  MEMBER_ID            missed in 12 contracts
+  DOB                  missed in 12 contracts
+  FIRST_NAME           missed in 12 contracts
+  POLICY_NUMBER        missed in 1 contracts
+  LAST_NAME            missed in 1 contracts
 
 proposed but not in the schema's own list:
-  provider_npi         proposed in 27 contracts
-  payer_name           proposed in 10 contracts
-  ordering_npi         proposed in 9 contracts
-  author_npi           proposed in 9 contracts
-  prescriber_npi       proposed in 9 contracts
-  npi                  proposed in 9 contracts
-  to_npi               proposed in 9 contracts
-  from_npi             proposed in 9 contracts
+  PROVIDER_NPI         proposed in 33 contracts
+  PAYER_NAME           proposed in 12 contracts
+  ORDERING_NPI         proposed in 11 contracts
+  AUTHOR_NPI           proposed in 11 contracts
+  PRESCRIBER_NPI       proposed in 11 contracts
+  NPI                  proposed in 11 contracts
+  FROM_NPI             proposed in 11 contracts
+  TO_NPI               proposed in 11 contracts
 ```
 
 ## Fuzzing
@@ -119,10 +123,10 @@ proposed but not in the schema's own list:
 | target | elapsed | executions | corpus added | crashers |
 |---|---|---:|---:|---|
 | copybook-parse | 2h53m45s, | 905,211,446 | 201 | none |
-| copybook-parse-2 | 3m6s, | 12,685,691 | 3 | none |
+| copybook-parse-2 | 4h0m0s, | 841,249,177 | 49 | none |
 | decode-decoders | 2h53m36s, | 542,503,751 | 50 | none |
 | reader-framing | 2h53m33s, | 16,857,825 | 488 | none |
-| reader-framing-2 | 3m6s, | 1,038,439 | 2 | none |
+| reader-framing-2 | 4h0m0s, | 73,981,361 | 59 | none |
 
 ## What this run cost the machine
 

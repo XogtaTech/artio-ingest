@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-encounter",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_encounter"
+  },
+  "output": {
+    "path": "state/mss-encounter/runs/20260813T114138.084910000Z/extract.parquet",
+    "bytes": 103881,
+    "sha256": "sha256:fdbd529560e352dbbe97b5756a83a6d39b6b07090db45ef456a6a6f06e4699fe",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "encounter_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "provider_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "encounter_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "encounter_type",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "chief_complaint",
+        "type": "varchar(80)",
+        "nullable": true
+      },
+      {
+        "name": "disposition",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:059b6ab0341a4c671fb995fc1abebe8a41585ae693e83800065de30a3c41c6e1"
+  },
+  "started_at": "2026-08-13T11:41:38Z",
+  "completed_at": "2026-08-13T11:41:38Z",
+  "chain": {
+    "self_sha256": "sha256:1f1f8f2156d7dd555d2b6cc6afa07b59be3b07c95a5328d9d11e0779d0454abf"
+  }
+}

@@ -1,0 +1,70 @@
+contract: 1
+name: mss-appointment
+source:
+  kind: sql
+  engine: sqlserver
+  dsn_ref: env:SCALE_DSN_MSSQL
+  table: mss_appointment
+schema:
+  fields:
+  - name: appointment_id
+    type: int
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: patient_id
+    type: int
+    nullable: true
+    physical_type: int32
+    iceberg_type: int
+  - name: provider_npi
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: scheduled_ts
+    type: varchar(19)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: status
+    type: varchar(12)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: reason
+    type: varchar(60)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.mss_appointment
+  load:
+    mode: upsert
+    keys:
+    - appointment_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: provider_npi
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-appointment",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_appointment"
+  },
+  "output": {
+    "path": "state/orc-appointment/runs/20260813T114307.250196000Z/extract.parquet",
+    "bytes": 86338,
+    "sha256": "sha256:faffe767b3adc3a4e2dc899fc778302efcaf157cf6716d08d9d76e8932cfbc0a",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "APPOINTMENT_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "PROVIDER_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SCHEDULED_TS",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "STATUS",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "REASON",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:d7b49c4ee7633a5935170042e61de1942917c3825c4c9bcd4ec511c620aadd31"
+  },
+  "started_at": "2026-08-13T11:43:07Z",
+  "completed_at": "2026-08-13T11:43:07Z",
+  "chain": {
+    "self_sha256": "sha256:9ac09834549a412696e5d40824527600846ceeaa8fdd80a01fbf18c6a4b2888f"
+  }
+}

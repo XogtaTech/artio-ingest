@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-lab-order",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_lab_order"
+  },
+  "output": {
+    "path": "state/mss-lab-order/runs/20260813T114154.307176000Z/extract.parquet",
+    "bytes": 71025,
+    "sha256": "sha256:c970c9cfba40aa307d96ebe95725c4bc6433807e248b45337cb9834c3b1e0a7f",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_order_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "ordering_npi",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "loinc_cd",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "ordered_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "priority",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "updated_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:9f8e26d074eaa20ffd4f61e12d0f28e81396c6cf5ffddb1cb6b5d92593ebfce7"
+  },
+  "started_at": "2026-08-13T11:41:54Z",
+  "completed_at": "2026-08-13T11:41:54Z",
+  "chain": {
+    "self_sha256": "sha256:3bd70e3117c8c40906f177fd22667cfcb438e9cf6a6177b756065a497d950f28"
+  }
+}

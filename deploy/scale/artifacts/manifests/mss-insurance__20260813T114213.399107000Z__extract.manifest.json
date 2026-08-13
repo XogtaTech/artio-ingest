@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-insurance",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_insurance"
+  },
+  "output": {
+    "path": "state/mss-insurance/runs/20260813T114213.399107000Z/extract.parquet",
+    "bytes": 75105,
+    "sha256": "sha256:589ceb59c9848671e15fa2e0dd5c2c62d5b2415bf65e3982315064de79952858",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "insurance_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "patient_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "payer_name",
+        "type": "varchar(40)",
+        "nullable": true
+      },
+      {
+        "name": "policy_number",
+        "type": "varchar(25)",
+        "nullable": true
+      },
+      {
+        "name": "group_number",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "effective_dt",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:6de3f8d5755f0f2864c0d8f2a0a887328fafe96619b659a64f2b000690eb8fe3"
+  },
+  "started_at": "2026-08-13T11:42:13Z",
+  "completed_at": "2026-08-13T11:42:13Z",
+  "chain": {
+    "self_sha256": "sha256:6e6c92819d51177552b2fe4cd8add44631e3bb85187eb9c651cf0bcb1fce26f9"
+  }
+}

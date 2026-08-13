@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-allergy",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_allergy"
+  },
+  "output": {
+    "path": "state/orc-allergy/runs/20260813T114256.451403000Z/extract.parquet",
+    "bytes": 58186,
+    "sha256": "sha256:8f6fc92535363b11e891365db956d7723fe34ed4e27be900dcf84eefea44171c",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "ALLERGY_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "SUBSTANCE",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "REACTION",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SEVERITY",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "NOTED_DT",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:27f2421c416c4db426692d941e8bdde64830186817c3b64afd381c60fd152606"
+  },
+  "started_at": "2026-08-13T11:42:56Z",
+  "completed_at": "2026-08-13T11:42:56Z",
+  "chain": {
+    "self_sha256": "sha256:18259699037aeeff32ee4a0a564fe848ec6e35eb3a3154d80e8d2e12a5cba75a"
+  }
+}

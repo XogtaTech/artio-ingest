@@ -1,0 +1,83 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-patient",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_patient"
+  },
+  "output": {
+    "path": "state/orc-patient/runs/20260813T114004.502307000Z/extract.parquet",
+    "bytes": 126151,
+    "sha256": "sha256:7c0506cbac39fe933c8789ef16e15050e5d7648155c5d02f0863b85102d43846",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "MEMBER_ID",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "FIRST_NAME",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "LAST_NAME",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "DOB",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "GENDER",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "SSN",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "EMAIL",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "PHONE",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "PLAN_CODE",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:152273b9a3c7c8d7ef86e8179f051c10b70f8fdb91a449242730a2c726d6fb2a"
+  },
+  "started_at": "2026-08-13T11:40:04Z",
+  "completed_at": "2026-08-13T11:40:04Z",
+  "chain": {
+    "self_sha256": "sha256:d78d3c50141848d692344f680d2b3e0cf220bedcea93f4f8140c71593fe99b86"
+  }
+}

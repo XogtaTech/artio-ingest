@@ -1,0 +1,520 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T11:42:19.405884Z",
+      "eventType": "START",
+      "run": {
+        "runId": "6bb87c96-5b95-45ec-813d-fd4d83c2129e",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:19Z",
+            "nominalStartTime": "2026-08-13T11:42:19.405884Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:e35c92bf8ba775adef3dff7986aa81d450383c5d706571ca058da4fb62a086fb",
+            "columnLineageDigest": "d60e92c404ebc2d97cd7fc3483fb25f6cc1b068afbf41e8f50d779a47d71b02f",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "mss-vitals",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+          "name": "mss_vitals",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "vitals_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "utf8"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "utf8"
+                },
+                {
+                  "name": "systolic",
+                  "type": "int32"
+                },
+                {
+                  "name": "diastolic",
+                  "type": "int32"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.mss_vitals",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "vitals_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "string"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "string"
+                },
+                {
+                  "name": "systolic",
+                  "type": "int"
+                },
+                {
+                  "name": "diastolic",
+                  "type": "int"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "diastolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "diastolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "height_cm": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "height_cm",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "recorded_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "recorded_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "systolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "systolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "vitals_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "vitals_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "weight_kg": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "weight_kg",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T11:42:19Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "6bb87c96-5b95-45ec-813d-fd4d83c2129e",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T11:42:19Z",
+            "nominalStartTime": "2026-08-13T11:42:19.405884Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:e35c92bf8ba775adef3dff7986aa81d450383c5d706571ca058da4fb62a086fb",
+            "columnLineageDigest": "d60e92c404ebc2d97cd7fc3483fb25f6cc1b068afbf41e8f50d779a47d71b02f",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "mss-vitals",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+          "name": "mss_vitals",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "vitals_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int32"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "utf8"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "utf8"
+                },
+                {
+                  "name": "systolic",
+                  "type": "int32"
+                },
+                {
+                  "name": "diastolic",
+                  "type": "int32"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.mss_vitals",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "vitals_id",
+                  "type": "int"
+                },
+                {
+                  "name": "encounter_id",
+                  "type": "int"
+                },
+                {
+                  "name": "height_cm",
+                  "type": "string"
+                },
+                {
+                  "name": "weight_kg",
+                  "type": "string"
+                },
+                {
+                  "name": "systolic",
+                  "type": "int"
+                },
+                {
+                  "name": "diastolic",
+                  "type": "int"
+                },
+                {
+                  "name": "recorded_ts",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "diastolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "diastolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "encounter_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "encounter_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "height_cm": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "height_cm",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "recorded_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "recorded_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "systolic": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "systolic",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "vitals_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "vitals_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "weight_kg": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:sqlserver:032e493f1ff3ce04e8d4c451",
+                      "name": "mss_vitals",
+                      "field": "weight_kg",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

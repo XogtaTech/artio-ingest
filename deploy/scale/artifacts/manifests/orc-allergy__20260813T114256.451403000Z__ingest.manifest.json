@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.orc_allergy",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:506637728cfbf9be7d8a103d34e2f16ac78080f1857e1d16c348946b593b2bb9",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/orc_allergy/data/snook-load-in-1db548931762db340348394b.parquet"
+  ],
+  "started_at": "2026-08-13T11:42:56Z",
+  "completed_at": "2026-08-13T11:42:56Z",
+  "self_sha256": "sha256:b57feba2bd810706ca1e2f3aba55cf14538b2e4e266e51f551b83a457eb04ab0"
+}

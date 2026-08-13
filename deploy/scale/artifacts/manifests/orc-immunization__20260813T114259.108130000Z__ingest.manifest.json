@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.orc_immunization",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:d04d48561728e2c68117de18fef96e3244742fff217848c494ed35e89eee543b",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/orc_immunization/data/snook-load-in-7de284adc120e66c1adeaa11.parquet"
+  ],
+  "started_at": "2026-08-13T11:42:59Z",
+  "completed_at": "2026-08-13T11:42:59Z",
+  "self_sha256": "sha256:28dd19ee2c16ed6c810fbdcd3d14ffb5beeaa0b6bc1b84a5102210f94c0e2df8"
+}

@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.mss_appointment",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:d8574accad2eacf01691761c1cf44539e1a13fa663613e0330a56ffd29bbb2a3",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/mss_appointment/data/snook-load-in-deaf7e95cab6b6d335db1700.parquet"
+  ],
+  "started_at": "2026-08-13T11:42:10Z",
+  "completed_at": "2026-08-13T11:42:10Z",
+  "self_sha256": "sha256:d0a359d9ec6739c1b7bfcb9072f426866de90de0540f83de0d133bc0510e46fd"
+}

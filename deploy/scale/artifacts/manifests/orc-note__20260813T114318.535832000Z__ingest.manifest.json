@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.orc_note",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:55d9bc7349d673e5fc79d15b4bba5bd986bd2e696b57972f2f485f46d780d670",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/orc_note/data/snook-load-in-a82776e994b731c35d44413a.parquet"
+  ],
+  "started_at": "2026-08-13T11:43:18Z",
+  "completed_at": "2026-08-13T11:43:18Z",
+  "self_sha256": "sha256:a0f7b2fd22461f62bc85d36493dcda1fa6dc95eabfdb40bd38b292478f8ffcd4"
+}

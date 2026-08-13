@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "orc-encounter",
+  "source": {
+    "driver": "oracle",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM orc_encounter"
+  },
+  "output": {
+    "path": "state/orc-encounter/runs/20260813T114119.819737000Z/extract.parquet",
+    "bytes": 105155,
+    "sha256": "sha256:bb3688703138d99f347c650defe0eac18a02cda60403408f15d5087ea1013ca3",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "ENCOUNTER_ID",
+        "type": "number",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "number",
+        "nullable": true
+      },
+      {
+        "name": "PROVIDER_NPI",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "ENCOUNTER_DT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "ENCOUNTER_TYPE",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "CHIEF_COMPLAINT",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "DISPOSITION",
+        "type": "nchar",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "nchar",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:160e41b5af2eb5cac7597de63008d6f11892baa6dcf5bfd790ea51e05d7a415d"
+  },
+  "started_at": "2026-08-13T11:41:19Z",
+  "completed_at": "2026-08-13T11:41:19Z",
+  "chain": {
+    "self_sha256": "sha256:4d7de6fefb2ddb6916f91ec83801f4f1dc056d336edcb22502a9baabe0987d7e"
+  }
+}
