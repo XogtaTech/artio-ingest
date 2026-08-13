@@ -22,7 +22,7 @@ export type Connection = {
 
 // target is the destination column name when the contract renames it; absent
 // means the column keeps its source name.
-export type Field = { name: string; type: string; nullable: boolean; target?: string };
+export type Field = { name: string; type: string; nullable: boolean; target?: string; skip?: boolean };
 
 export type Discovery = {
   connection: string;
@@ -93,6 +93,7 @@ export type BrowseListing = {
 };
 
 export type MappedColumn = {
+  skip: boolean;
   source_name: string;
   source_type: string | null;
   source_descriptor: string | null;
@@ -115,6 +116,7 @@ export type ColumnMapping = {
   unmatched_table_columns: { name: string; type: string; required: boolean }[];
   tokenized: number;
   renamed: number;
+  skipped: number;
 };
 
 export type ContractResult = {

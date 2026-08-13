@@ -77,6 +77,7 @@ func runUnload(args []string) int {
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...] (contract schema.fields[].target)")
+	dropSpec := fs.String("drop", "", "columns to leave out of the output, comma separated (contract schema.fields[].skip)")
 	_ = fs.Parse(args)
 
 	if (*loadcard == "") == (*copybookPath == "") {
@@ -140,6 +141,34 @@ func runUnload(args []string) int {
 		fmt.Fprintf(os.Stderr, "rename: %v\n", err)
 		return 2
 	}
+	dropped := parseList(*dropSpec)
+	if len(dropped) > 0 {
+		known := map[string]bool{}
+		for _, f := range m.Schema.Fields {
+			known[f.Name] = true
+		}
+		var unknown []string
+		for _, name := range dropped {
+			if !known[name] {
+				unknown = append(unknown, name)
+			}
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			fmt.Fprintf(os.Stderr, "drop: no such source column: %s\n", strings.Join(unknown, ", "))
+			return 2
+		}
+		drop := map[string]bool{}
+		for _, name := range dropped {
+			drop[name] = true
+		}
+		for i := range m.Schema.Fields {
+			if drop[m.Schema.Fields[i].Name] {
+				m.Schema.Fields[i].Skip = true
+			}
+		}
+	}
+
 	if len(renames) > 0 {
 		for i := range m.Schema.Fields {
 			if target, ok := renames[m.Schema.Fields[i].Name]; ok {
@@ -172,6 +201,7 @@ func runUnload(args []string) int {
 	// Decode via the snook-decode engine.
 	cfg := cfgFor(*codePage)
 	cfg.Rename = renames
+	cfg.Drop = dropped
 	var rows int
 	if *copybookPath != "" {
 		rows, err = convert.RunFilesWithConfig(*copybookPath, *data, *out, cfg)
@@ -328,4 +358,15 @@ func annotateWrittenTypes(fields []manifest.Field, root *copybook.Node, cfg conf
 		fields[i].PhysicalType = manifest.PhysicalType(dt)
 		fields[i].IcebergType = manifest.IcebergType(dt)
 	}
+}
+
+// parseList reads a comma-separated flag value, ignoring blanks.
+func parseList(spec string) []string {
+	var out []string
+	for _, item := range strings.Split(spec, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }

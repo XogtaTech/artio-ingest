@@ -25,11 +25,12 @@ const needs = (c: string) => ({
 
 export function ContractPage({
   draft, fields, proposals, acceptedCount, onChange, onRender, rendered, saving,
-  onRename, mappingKey,
+  onRename, onSkip, mappingKey,
 }: {
   draft: Draft;
   fields: Field[];
   onRename: (sourceName: string, alias: string) => void;
+  onSkip: (sourceName: string, skip: boolean) => void;
   mappingKey: number;
   proposals: Proposal[];
   acceptedCount: number;
@@ -78,6 +79,7 @@ export function ContractPage({
         draftName={draft.name}
         fields={fields}
         onRename={onRename}
+        onSkip={onSkip}
         reloadKey={mappingKey}
       />
 

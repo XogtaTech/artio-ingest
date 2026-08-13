@@ -81,6 +81,14 @@ export default function App() {
   // than in a separate mapping block that could drift out of step with the
   // field list.
   const [mappingKey, setMappingKey] = useState(0);
+  function skipColumn(sourceName: string, skip: boolean) {
+    setDraft((d) => ({
+      ...d,
+      fields: (d.fields ?? []).map((f) =>
+        f.name === sourceName ? { ...f, skip: skip || undefined } : f),
+    }));
+  }
+
   function renameColumn(sourceName: string, alias: string) {
     setDraft((d) => ({
       ...d,
@@ -272,6 +280,7 @@ export default function App() {
               onChange={patchDraft}
               onRender={renderContract}
               onRename={renameColumn}
+              onSkip={skipColumn}
               mappingKey={mappingKey}
               rendered={rendered}
               saving={saving}

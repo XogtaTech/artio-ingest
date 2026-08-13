@@ -95,3 +95,8 @@
 .picker-icon { color: var(--text-tertiary); }
 .picker-row.is-contract .picker-icon { color: var(--accent); }
 .picker-row small { color: var(--text-tertiary); font-size: 11px; }
+
+/* A skipped column stays visible and legible — it is a decision, not an error —
+   but reads as inactive so the written set is scannable at a glance. */
+.is-skipped > td { opacity: .5; }
+.is-skipped > td:first-child { opacity: 1; }

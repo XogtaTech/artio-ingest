@@ -53,6 +53,11 @@ func CheckSchemaNames(mf []inmanifest.Field, tableFields []string) error {
 	// with "input columns not on table".
 	var missing []string
 	for _, f := range mf {
+		if f.Skip {
+			// Not in the file, so not expected on the table. Checking for it
+			// would fail every run that skips a column.
+			continue
+		}
 		if !have[strings.ToUpper(f.TargetName())] {
 			missing = append(missing, f.TargetName())
 		}

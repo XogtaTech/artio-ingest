@@ -20,6 +20,10 @@ type Field struct {
 	// Target is the column's name in the written file and in the table when the
 	// contract renamed it. Empty means the source name.
 	Target string `json:"target,omitempty"`
+
+	// Skip means the column was deliberately left out of the written file. It
+	// is still described here because the manifest describes the source.
+	Skip bool `json:"skip,omitempty"`
 }
 
 // TargetName is what the column is actually called in the Parquet file, which

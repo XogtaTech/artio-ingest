@@ -84,14 +84,22 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
         alias = field.get("target") or None
         target_name = alias or source_name
 
-        live = (table_columns or {}).get(target_name.lower())
+        # A skipped column has no destination, so it is never matched against
+        # the table — otherwise it would show as "not on table", which reads
+        # like a fault rather than the intent.
+        live = (
+            None if field.get("skip")
+            else (table_columns or {}).get(target_name.lower())
+        )
         token = classified.get(source_name)
 
         # The physical type is the legible one: `utf8` means something to a
         # reader who has never seen a COBOL PIC clause. The raw descriptor is
         # kept alongside rather than dropped — it is what drift is measured on,
         # so it has to stay inspectable.
+        skipped = bool(field.get("skip"))
         rows.append({
+            "skip": skipped,
             "source_name": source_name,
             "source_type": field.get("physical_type") or field.get("type"),
             "source_descriptor": field.get("type"),
@@ -113,7 +121,7 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
     # A column on the table that no source column targets. Worth surfacing:
     # it is either a column the pipeline stopped writing, or a rename that
     # landed somewhere nobody expected.
-    targeted = {r["target_name"].lower() for r in rows}
+    targeted = {r["target_name"].lower() for r in rows if not r["skip"]}
     extra = [
         col for key, col in (table_columns or {}).items() if key not in targeted
     ]
@@ -122,6 +130,7 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
         "columns": rows,
         "table_exists": table_columns is not None,
         "unmatched_table_columns": extra,
-        "tokenized": sum(1 for r in rows if r["mode"]),
-        "renamed": sum(1 for r in rows if r["alias"]),
+        "tokenized": sum(1 for r in rows if r["mode"] and not r["skip"]),
+        "renamed": sum(1 for r in rows if r["alias"] and not r["skip"]),
+        "skipped": sum(1 for r in rows if r["skip"]),
     }

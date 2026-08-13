@@ -42,6 +42,13 @@ type Field struct {
 	// choices, and the fingerprint exists to change when the SOURCE changes.
 	PhysicalType string `json:"physical_type,omitempty"`
 	IcebergType  string `json:"iceberg_type,omitempty"`
+
+	// Skip records that the contract left this column out of the output. The
+	// field stays in the manifest because the manifest describes the SOURCE and
+	// the column is genuinely there — and because the fingerprint is computed
+	// over these fields, so removing it would make skipping a column
+	// indistinguishable from the column disappearing upstream.
+	Skip bool `json:"skip,omitempty"`
 }
 
 // TargetName is the column's name in the written file and in the table.

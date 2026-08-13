@@ -28,6 +28,11 @@ type Config struct {
 	// rather than kept in agreement by hand.
 	Rename map[string]string
 
+	// Drop lists sanitised source column names to leave out of the output
+	// entirely. Applied to the schema tree, so the column is absent from the
+	// Parquet file rather than written and ignored.
+	Drop []string
+
 	// --- copybook input ---
 	CopybookPath     string
 	CopybookContents string

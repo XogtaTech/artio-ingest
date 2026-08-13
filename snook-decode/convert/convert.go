@@ -80,6 +80,7 @@ func RunWithConfig(copybookText string, in io.Reader, out io.Writer, cfg config.
 func runWithRoot(root *copybook.Node, in io.Reader, out io.Writer, cfg config.Config) (int, error) {
 	copybook.ResolveFillers(root, cfg.DropGroupFillers, cfg.DropValueFillers)
 	applyRename(root, cfg.Rename)
+	applyDrop(root, cfg.Drop)
 	if cfg.NestChildren {
 		if cfg.SegmentIdLevel0 == "" {
 			return 0, fmt.Errorf("convert: nest_children requires segment_id_level0 (the root marker)")
@@ -439,6 +440,37 @@ func applyRename(root *copybook.Node, rename map[string]string) {
 			}
 			if target, ok := rename[parquetw.Sanitize(n.Name)]; ok {
 				n.Name = target
+			}
+			return
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+}
+
+// applyDrop marks leaf columns to be left out of the output.
+//
+// It sets the same Drop flag the copybook parser uses for FILLER, so a skipped
+// column is absent from the schema and from every row rather than written and
+// then ignored — nothing downstream has to know it was ever there.
+//
+// Runs after applyRename so both are matched against the source name, which is
+// the name the author is reading when they decide either.
+func applyDrop(root *copybook.Node, drop []string) {
+	if len(drop) == 0 {
+		return
+	}
+	wanted := make(map[string]bool, len(drop))
+	for _, name := range drop {
+		wanted[name] = true
+	}
+	var walk func(n *copybook.Node)
+	walk = func(n *copybook.Node) {
+		if len(n.Children) == 0 {
+			if n.Name != "" && wanted[parquetw.Sanitize(n.Name)] {
+				n.Drop = true
 			}
 			return
 		}

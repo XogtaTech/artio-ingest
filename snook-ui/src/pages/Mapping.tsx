@@ -14,11 +14,13 @@ export function MappingPanel({
   draftName,
   fields,
   onRename,
+  onSkip,
   reloadKey,
 }: {
   draftName: string;
   fields: Field[];
   onRename: (sourceName: string, alias: string) => void;
+  onSkip: (sourceName: string, skip: boolean) => void;
   reloadKey: number;
 }) {
   const [mapping, setMapping] = useState<ColumnMapping | null>(null);
@@ -37,6 +39,7 @@ export function MappingPanel({
   const rows =
     mapping?.columns ??
     fields.map((f) => ({
+      skip: !!f.skip,
       source_name: f.name, source_type: f.type, source_descriptor: f.type,
       nullable: f.nullable, target_type_source: null,
       alias: null, target_name: f.name, target_type: null, in_table: false,
@@ -52,7 +55,10 @@ export function MappingPanel({
           <h3>Source to destination</h3>
           <p>
             {rows.length} column{rows.length === 1 ? "" : "s"}
-            {mapping ? ` · ${mapping.tokenized} tokenized · ${mapping.renamed} renamed` : ""}
+            {mapping
+              ? ` · ${mapping.tokenized} tokenized · ${mapping.renamed} renamed`
+                + (mapping.skipped ? ` · ${mapping.skipped} skipped` : "")
+              : ""}
           </p>
         </div>
       </header>
@@ -73,6 +79,7 @@ export function MappingPanel({
         <table>
           <thead>
             <tr>
+              <th>Write</th>
               <th>Source column</th>
               <th>Source type</th>
               <th>Alias</th>
@@ -84,7 +91,15 @@ export function MappingPanel({
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.source_name}>
+              <tr key={c.source_name} className={c.skip ? "is-skipped" : undefined}>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={!c.skip}
+                    title={c.skip ? "Not written to the destination" : "Written to the destination"}
+                    onChange={(e) => onSkip(c.source_name, !e.target.checked)}
+                  />
+                </td>
                 <td>
                   <strong>{c.source_name}</strong>
                   {c.nullable === false && <small>required</small>}
@@ -101,15 +116,24 @@ export function MappingPanel({
                     style={{ minWidth: 130 }}
                     placeholder="—"
                     value={c.alias ?? ""}
+                    disabled={c.skip}
                     onChange={(e) => onRename(c.source_name, e.target.value.trim())}
                   />
                 </td>
                 <td className="mono">
-                  {c.target_name}
-                  {c.alias && <small className="status-text">renamed</small>}
+                  {c.skip ? (
+                    <small className="status-text">not written</small>
+                  ) : (
+                    <>
+                      {c.target_name}
+                      {c.alias && <small className="status-text">renamed</small>}
+                    </>
+                  )}
                 </td>
                 <td className="mono">
-                  {c.target_type ? (
+                  {c.skip ? (
+                    <small className="status-text">—</small>
+                  ) : c.target_type ? (
                     <>
                       <small>{c.target_type}</small>
                       {c.target_type_source === 'planned' && (
@@ -155,6 +179,28 @@ export function MappingPanel({
           unintended.
         </p>
       )}
+
+      <details className="disclosure">
+        <summary>Skipping a column</summary>
+        <p>
+          An unticked column is left out of the written file entirely, rather
+          than written and ignored, so nothing downstream has to know it existed.
+          It stays in the contract's schema and in the fingerprint, because the
+          column is still there at the source — and the fingerprint's job is to
+          notice when that stops being true. Dropping it from the fingerprint
+          would make a skipped column disappearing upstream look like nothing had
+          happened.
+        </p>
+        <p>
+          A column cannot be skipped while something else in the contract still
+          needs it: a merge key, the watermark or partition column, a column a DQ
+          rule checks, or one that is classified. That last one reads most
+          innocently — dropping a PCI column looks like data minimisation — but
+          the contract would go on declaring the column protected, so the
+          evidence bundle would assert a control over a column that is not there.
+          Remove the classification too, and mean it.
+        </p>
+      </details>
 
       <details className="disclosure">
         <summary>Why an alias cannot always be applied</summary>

@@ -43,6 +43,15 @@ type Field struct {
 	// choices, and the fingerprint exists to change when the SOURCE changes.
 	PhysicalType string `yaml:"physical_type,omitempty" json:"physical_type,omitempty"`
 	IcebergType  string `yaml:"iceberg_type,omitempty" json:"iceberg_type,omitempty"`
+
+	// Skip leaves the column out of the destination entirely. The column is
+	// absent from the written file, not written and then ignored.
+	//
+	// Outside the fingerprint, like Target: the column still exists at the
+	// source, and the fingerprint's job is to notice when that stops being
+	// true. A skipped column that vanishes upstream is still drift, and
+	// excluding it from the fingerprint would hide exactly that.
+	Skip bool `yaml:"skip,omitempty" json:"skip,omitempty"`
 }
 
 // DestinationType is the column's type in the table, or "" when unknown.
@@ -299,6 +308,9 @@ func (c *Contract) Validate() error {
 	if err := c.validateTargetNames(); err != nil {
 		return err
 	}
+	if err := c.validateSkips(); err != nil {
+		return err
+	}
 	if c.Destination.Table == "" || c.Destination.Catalog.URI == "" {
 		return fmt.Errorf("destination requires catalog.uri and table")
 	}
@@ -448,6 +460,88 @@ func (c *Contract) Fingerprint() string {
 // person typing the alias.
 var targetNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// WrittenFields are the fields that reach the destination.
+func (c *Contract) WrittenFields() []Field {
+	out := make([]Field, 0, len(c.Schema.Fields))
+	for _, f := range c.Schema.Fields {
+		if !f.Skip {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// validateSkips rejects skipping a column something else in the contract needs.
+//
+// Every one of these is silent at author time. The tokenization case is the one
+// that matters most and reads most innocently: dropping a column classified as
+// PCI looks like data minimisation, and it is — but the contract still declares
+// that the column is protected, so the evidence bundle and the lineage facet go
+// on asserting a control over a column that is not there. Better to make the
+// author delete the classification too, and mean it.
+func (c *Contract) validateSkips() error {
+	skipped := map[string]bool{}
+	any := false
+	for _, f := range c.Schema.Fields {
+		if f.Skip {
+			skipped[f.Name] = true
+			any = true
+		}
+	}
+	if !any {
+		return nil
+	}
+	if len(skipped) == len(c.Schema.Fields) {
+		return fmt.Errorf("every column is skipped; the destination would have no columns")
+	}
+
+	if c.Tokenization != nil {
+		for _, col := range c.Tokenization.Columns {
+			if skipped[col.Name] {
+				return fmt.Errorf(
+					"column %q is skipped but still declared in tokenization as %s/%s; "+
+						"remove the classification too, or the contract keeps asserting a "+
+						"control over a column it does not write",
+					col.Name, col.Class, col.Mode)
+			}
+		}
+	}
+	for _, k := range c.Destination.Load.Keys {
+		if skipped[k] {
+			return fmt.Errorf("column %q is skipped but is a %s key; the merge would have nothing to match on",
+				k, c.Destination.Load.Mode)
+		}
+	}
+	if skipped[c.Extract.WatermarkColumn] {
+		return fmt.Errorf("column %q is skipped but is the watermark column", c.Extract.WatermarkColumn)
+	}
+	if skipped[c.Extract.PartitionColumn] {
+		return fmt.Errorf("column %q is skipped but is the partition column", c.Extract.PartitionColumn)
+	}
+	for _, r := range c.DQ.Rules {
+		if r.Column != "" && skipped[r.Column] {
+			return fmt.Errorf("column %q is skipped but DQ rule %q checks it", r.Column, r.Check)
+		}
+		for _, col := range r.Columns {
+			if skipped[col] {
+				return fmt.Errorf("column %q is skipped but DQ rule %q checks it", col, r.Check)
+			}
+		}
+	}
+
+	// Same constraint as an alias, for the same reason: the file-source flows
+	// add the source files to the table without opening them, so a column
+	// cannot be left out of them.
+	switch c.Flow() {
+	case FlowIngestOnly, FlowTransferIngest:
+		return fmt.Errorf(
+			"schema.fields[].skip is set, but flow %q has no step that writes the "+
+				"data: the source files are added to the table as-is, so a column "+
+				"cannot be left out of them", c.Flow())
+	}
+	return nil
+}
+
 // validateTargetNames checks the destination-side names an alias produces.
 //
 // Two columns arriving at the same destination name is the failure worth
@@ -457,6 +551,9 @@ func (c *Contract) validateTargetNames() error {
 	seen := make(map[string]string, len(c.Schema.Fields))
 	aliased := false
 	for _, f := range c.Schema.Fields {
+		if f.Skip {
+			continue // no destination column, so nothing to collide with
+		}
 		if f.Target != "" {
 			aliased = true
 		}

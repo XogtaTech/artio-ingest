@@ -282,6 +282,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if spec := renameSpec(c); spec != "" {
 		argv = append(argv, "-rename", spec)
 	}
+	if spec := dropSpec(c); spec != "" {
+		argv = append(argv, "-drop", spec)
+	}
 	argv = append(argv, "-table", c.Name, "-manifest", manifestOut)
 	return argv, env, nil
 }
@@ -299,6 +302,21 @@ func renameSpec(c *contract.Contract) string {
 	}
 	sort.Strings(pairs)
 	return strings.Join(pairs, ",")
+}
+
+// dropSpec renders schema.fields[].skip as snook-extract's -drop flag.
+//
+// Sorted for the same reason renameSpec is: the argv is recorded in the run
+// manifest, and map iteration order would make two identical runs differ.
+func dropSpec(c *contract.Contract) string {
+	var names []string
+	for _, f := range c.Schema.Fields {
+		if f.Skip {
+			names = append(names, f.Name)
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
 }
 
 // targetKeys maps merge keys from source names to destination names.
@@ -734,7 +752,9 @@ func destinationFields(fields []contract.Field) []contract.Field {
 func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.LineageDataset {
 	// The destination dataset is described in destination names, so an aliased
 	// column appears in the facet as the warehouse actually spells it.
-	ds := lineageDataset(ref, destinationFields(c.Schema.Fields))
+	// Only the written columns: a skipped column is not in the table, and
+	// publishing it as an output would describe a schema nobody can query.
+	ds := lineageDataset(ref, destinationFields(c.WrittenFields()))
 
 	// Tokenization names SOURCE columns: the author is reading the source
 	// schema when they classify, and one namespace throughout is the only way
@@ -751,8 +771,9 @@ func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.Lin
 		}
 	}
 
-	derivations := make([]governance.ColumnDerivation, 0, len(c.Schema.Fields))
-	for _, field := range c.Schema.Fields {
+	written := c.WrittenFields()
+	derivations := make([]governance.ColumnDerivation, 0, len(written))
+	for _, field := range written {
 		m, ok := mode[field.Name]
 		if !ok {
 			m = governance.ColumnPassthrough
