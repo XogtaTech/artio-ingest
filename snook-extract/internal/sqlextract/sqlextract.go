@@ -12,6 +12,7 @@
 package sqlextract
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -259,4 +260,46 @@ func classify(ct *sql.ColumnType) column {
 		c.kind = kindString // textual fidelity; no timezone reinterpretation
 	}
 	return c
+}
+
+// Schema reports the columns a query will produce, without reading any rows.
+//
+// It lives here, beside classify, because the schema the authoring UI writes
+// into a contract has to be the schema this extractor will report at run time.
+// A 180-pipeline run found what happens otherwise: snook-api read a Postgres
+// integer column from the catalog as `integer` while this path reports the
+// driver's `int4`, and that single difference changed the contract fingerprint
+// for every SQL source with an integer key — which is to say all of them. Every
+// such contract failed drift detection on its first execution.
+//
+// The types come from the driver rather than information_schema deliberately.
+// What matters is what the extractor will see, and only the driver can say.
+func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, error) {
+	// Wrapped so the query returns no rows: this is a metadata read, and one
+	// that scans a table is one nobody runs twice.
+	probe := fmt.Sprintf("SELECT * FROM (%s) AS snook_schema WHERE 1=0", query)
+	rows, err := db.QueryContext(ctx, probe)
+	if err != nil {
+		return nil, fmt.Errorf("read schema: %w", err)
+	}
+	defer rows.Close()
+
+	cts, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, fmt.Errorf("column types: %w", err)
+	}
+
+	fields := make([]manifest.Field, 0, len(cts))
+	for _, ct := range cts {
+		c := classify(ct)
+		dt := arrowType(c.kind)
+		fields = append(fields, manifest.Field{
+			Name:         c.name,
+			Type:         c.desc,
+			Nullable:     c.null,
+			PhysicalType: manifest.PhysicalType(dt),
+			IcebergType:  manifest.IcebergType(dt),
+		})
+	}
+	return fields, nil
 }

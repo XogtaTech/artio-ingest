@@ -5,7 +5,9 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -43,9 +45,15 @@ func runSQL(args []string) int {
 	partCol := fs.String("partition-column", "", "numeric column to range-partition on")
 	wmCol := fs.String("watermark-column", "", "monotonic non-NULL column; bounds this run at its current MAX and records it in the manifest")
 	since := fs.String("since-manifest", "", "previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
+	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (reads no rows)")
 	_ = fs.Parse(args)
 
-	if *driver == "" || *dsn == "" || *out == "" {
+	if *schemaOnly {
+		if *driver == "" || *dsn == "" {
+			fmt.Fprintln(os.Stderr, "sql -schema-only requires -driver and -dsn")
+			return 2
+		}
+	} else if *driver == "" || *dsn == "" || *out == "" {
 		fmt.Fprintln(os.Stderr, "sql requires -driver, -dsn and -out")
 		return 2
 	}
@@ -72,6 +80,9 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	if drv == "go_ibm_db" && !db2Available {
 		fmt.Fprintln(os.Stderr, "this binary was built without DB2 support; rebuild with: go build -tags db2sql ./cmd/snook-extract")
 		return 2
+	}
+	if *schemaOnly {
+		return sqlSchemaOnly(drv, os.ExpandEnv(*dsn), *query, *tableFlag)
 	}
 	if *manifestPath == "" {
 		*manifestPath = *out + ".manifest.json"
@@ -215,4 +226,38 @@ func sanitizeDSN(dsn string) string {
 	out := dsnKV.ReplaceAllString(dsn, "$1=***")
 	out = dsnURL.ReplaceAllString(out, "://$1:***@")
 	return out
+}
+
+// sqlSchemaOnly prints the schema exactly as the run manifest will report it.
+//
+// The work is in sqlextract.Schema, beside the classifier that produces the
+// types, so the authoring UI and the extractor cannot drift apart.
+func sqlSchemaOnly(drv, dsn, query, table string) int {
+	db, err := sql.Open(drv, dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open %s: %v\n", drv, err)
+		return 1
+	}
+	defer db.Close()
+
+	stmt := query
+	if stmt == "" {
+		stmt = "SELECT * FROM " + table
+	}
+	fields, err := sqlextract.Schema(context.Background(), db, stmt)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(map[string]any{
+		"fields":      fields,
+		"fingerprint": manifest.Fingerprint(fields),
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "encode schema: %v\n", err)
+		return 1
+	}
+	return 0
 }

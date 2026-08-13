@@ -30,6 +30,7 @@ import csv
 import io
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -222,10 +223,32 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
                     fields.append(Field(name=name,
                                         type=_pg_type(dtype, charlen, prec, scale),
                                         nullable=(nullable == "YES")))
-        return Sample(cols, rows, len(rows), decoder="psycopg", fields=fields)
+        return Sample(cols, rows, len(rows), decoder="psycopg",
+                      fields=_sql_schema(conn, dsn))
 
     if conn.kind == "mysql":
-        raise SampleError("mysql sampling is not wired yet; use a query export for now")
+        try:
+            import pymysql
+        except ImportError as exc:
+            raise SampleError(
+                "mysql sampling needs pymysql (pip install pymysql)") from exc
+        # Same bounded read as the postgres path: LIMIT belongs in the database,
+        # because pulling the table across the wire to slice it in Python is the
+        # opposite of a bounded read — and this data is why the bound exists.
+        sql = f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}"
+        params = _mysql_params(dsn)
+        db = pymysql.connect(**params)
+        try:
+            with db.cursor() as cur:
+                cur.execute(sql)
+                cols = [d[0] for d in cur.description]
+                rows = [{c: ("" if v is None else str(v)) for c, v in zip(cols, rec)}
+                        for rec in cur.fetchall()]
+        finally:
+            db.close()
+        # The schema comes from the engine, not from here — see _sql_schema.
+        return Sample(cols, rows, len(rows), decoder="pymysql",
+                      fields=_sql_schema(conn, dsn))
 
     raise SampleError(f"unsupported relational kind {conn.kind!r}")
 
@@ -370,6 +393,94 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
     # authority — asked for directly rather than reconstructed.
     fields = _unload_schema(conn)
     return Sample(cols, rows, len(rows), decoder="snook-decode", fields=fields)
+
+
+# user:pass@tcp(host:port)/db — go-sql-driver's shape, which is what the
+# engine reads.
+_GO_MYSQL_DSN = re.compile(
+    r"^(?P<user>[^:@/]+)(?::(?P<password>[^@]*))?@"
+    r"tcp\((?P<host>[^:)]+)(?::(?P<port>\d+))?\)"
+    r"/(?P<database>[^?]*)")
+
+
+def _mysql_params(dsn: str) -> dict:
+    """Split a MySQL DSN into pymysql's keyword arguments.
+
+    Two shapes are accepted, and which one is canonical matters. The DSN in
+    dsn_env is resolved by snook-run and handed to snook-extract, so it has to
+    be go-sql-driver's `user:pass@tcp(host:port)/db` for a pipeline to run at
+    all. A mysql:// URL is accepted too because it is what people write, but it
+    only ever works for sampling — a contract carrying one is authored happily
+    and then fails at execution, which is the worst of both.
+    """
+    from urllib.parse import unquote, urlparse
+
+    m = _GO_MYSQL_DSN.match(dsn.strip())
+    if m:
+        return {
+            "host": m.group("host") or "localhost",
+            "port": int(m.group("port") or 3306),
+            "user": m.group("user") or "",
+            "password": m.group("password") or "",
+            "database": m.group("database") or "",
+        }
+
+    parsed = urlparse(dsn)
+    if parsed.scheme in ("mysql", "mariadb"):
+        return {
+            "host": parsed.hostname or "localhost",
+            "port": parsed.port or 3306,
+            "user": unquote(parsed.username or ""),
+            "password": unquote(parsed.password or ""),
+            "database": (parsed.path or "/").lstrip("/"),
+        }
+    raise SampleError(
+        "MySQL DSN must be go-sql-driver's user:pass@tcp(host:port)/db — that is "
+        "the form snook-extract reads at run time. A mysql:// URL samples fine "
+        "here and then fails when the pipeline runs.")
+
+
+def _sql_schema(conn: Connection, dsn: str) -> list[Field]:
+    """Schema for a relational source, as the engine will report it.
+
+    Delegated to snook-extract for the same reason the copybook path is: the
+    contract's fingerprint is compared against the run manifest's on every
+    execution, so a schema derived here a different way makes every contract
+    fail drift on its first run.
+
+    That is not a hypothetical. A 180-pipeline scale run found it: this module
+    reported a Postgres integer column as `integer` from the catalog while
+    snook-extract reports the driver's own `int4`, and one differing type
+    changed the fingerprint for every SQL contract carrying an integer key —
+    which is all of them.
+    """
+    binary = shutil.which("snook-extract") or str(
+        pathlib.Path.home() / ".snook" / "bin" / "snook-extract")
+    if not pathlib.Path(binary).is_file():
+        raise SampleError(
+            "snook-extract is not on PATH. It owns the schema representation the "
+            "engine compares against; deriving one here instead fails drift "
+            "detection on the first run. Build it: cd snook-extract && go build "
+            "-o ~/.snook/bin/snook-extract ./cmd/snook-extract")
+
+    driver = "postgres" if conn.kind == "postgres" else conn.kind
+    cmd = [binary, "sql", "-schema-only", "-driver", driver, "-dsn", dsn]
+    if conn.query:
+        cmd += ["-query", conn.query]
+    else:
+        cmd += ["-from-table", conn.table or ""]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
+        payload = json.loads(out.stdout or "{}")
+    except subprocess.CalledProcessError as exc:
+        raise SampleError(f"snook-extract schema failed: {exc.stderr.strip()[:300]}") from exc
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"snook-extract returned unparseable schema: {exc}") from exc
+    return [Field(name=f["name"], type=f.get("type", "string"),
+                  nullable=bool(f.get("nullable", True)),
+                  physical_type=f.get("physical_type"),
+                  iceberg_type=f.get("iceberg_type"))
+            for f in payload.get("fields", [])]
 
 
 def _unload_schema(conn: Connection) -> list[Field]:
