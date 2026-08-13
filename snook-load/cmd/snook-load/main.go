@@ -76,6 +76,11 @@ type commonFlags struct {
 	tableFormat, catalogProvider, catalogType string
 	catalogURI, catalogProps                  string
 	table, inputManifest, ingestManifest      string
+
+	// classification is the contract's classified columns, published to the
+	// catalog so access policies and discovery tooling can see what the
+	// contract knows.
+	classification, contractName string
 }
 
 func addCommon(fs *flag.FlagSet) *commonFlags {
@@ -88,6 +93,9 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	fs.StringVar(&c.table, "table", "", "table identifier namespace.table")
 	fs.StringVar(&c.inputManifest, "input-manifest", "", "snook-extract manifest")
 	fs.StringVar(&c.ingestManifest, "ingest-manifest", "", "ingest manifest output")
+	fs.StringVar(&c.classification, "classification", "",
+		"classified columns as name=class:mode[,...], published to the catalog")
+	fs.StringVar(&c.contractName, "contract-name", "", "contract name, recorded with the classification")
 	return c
 }
 
@@ -130,6 +138,17 @@ func (c *commonFlags) icebergConfig() (string, map[string]string, error) {
 		return "", nil, fmt.Errorf("table format %s is not iceberg", c.tableFormat)
 	}
 	return catalogprofile.Iceberg(c.catalogProvider, c.props())
+}
+
+// declaredProvider is what the contract named, not the protocol it normalises
+// onto. Polaris and Unity both speak Iceberg REST and both arrive here as
+// "rest" — and that is precisely the distinction that decides whether there is
+// a native column-tag API this platform is not writing to.
+func (c *commonFlags) declaredProvider() string {
+	if c.catalogProvider != "" {
+		return c.catalogProvider
+	}
+	return c.catalogType
 }
 
 func (c *commonFlags) deltaTableURI() (string, error) {
@@ -279,6 +298,7 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
+		publishClassification(ctx, h, c.declaredProvider(), c.contractName, c.classification)
 	case "delta":
 		tableURI, err := c.deltaTableURI()
 		if err != nil {
@@ -453,6 +473,7 @@ func runUpsert(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	publishClassification(ctx, h, c.declaredProvider(), c.contractName, c.classification)
 	if err := im.finalize(c.ingestManifest); err != nil {
 		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
 		return 1
@@ -460,4 +481,66 @@ func runUpsert(args []string) int {
 	fmt.Printf("snook-load: upsert into %s — %d scanned, %d pruned, %d rewritten, %d rows superseded\nmanifest: %s\n",
 		c.table, im.FilesScanned, im.FilesPruned, im.FilesRewritten, im.RowsDropped, c.ingestManifest)
 	return 0
+}
+
+// publishClassification writes the contract's classification onto the table.
+//
+// After the data, deliberately. A table whose properties say a column is PCI
+// while the rows have not landed describes something that does not exist; the
+// other order merely means the classification appears a moment later.
+//
+// Failure here does not fail the run. The rows are committed and correct, and
+// unwinding them because a property write failed would trade a metadata gap for
+// a data gap. It is reported loudly instead, and the next run retries it,
+// because the properties are derived from the contract rather than accumulated.
+func publishClassification(ctx context.Context, h *ice.Handle, provider, contractName, spec string) {
+	if strings.TrimSpace(spec) == "" {
+		return
+	}
+	cols, err := catalogprofile.ParseColumns(spec)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "classification:", err)
+		return
+	}
+	support := catalogprofile.Classification(provider)
+	if !support.Properties {
+		fmt.Fprintf(os.Stderr,
+			"classification: catalog provider %q carries no classification metadata; "+
+				"%d classified column(s) are recorded in the contract only\n",
+			provider, len(cols))
+		return
+	}
+
+	desired := catalogprofile.Properties(contractName, cols)
+	current := h.Properties()
+	if !catalogprofile.Changed(current, desired) {
+		fmt.Printf("snook-load: classification unchanged for %d column(s)\n", len(cols))
+		if support.Note != "" {
+			fmt.Fprintln(os.Stderr, "classification:", support.Note)
+		}
+		return
+	}
+
+	write := map[string]string{}
+	for key, value := range desired {
+		write[key] = value
+	}
+	// Clear what the classification no longer covers, so a declassified column
+	// does not leave the catalog asserting a label nobody holds any more.
+	for key, value := range catalogprofile.Stale(current, desired) {
+		write[key] = value
+	}
+	write[catalogprofile.UpdatedAtKey] = time.Now().UTC().Format(time.RFC3339)
+
+	if _, err := h.SetProperties(ctx, write); err != nil {
+		fmt.Fprintln(os.Stderr, "classification: not published:", err)
+		return
+	}
+	fmt.Printf("snook-load: classification published for %d column(s)\n", len(cols))
+	// Said every run, not once: the person reading this output is usually not
+	// the person who chose the catalog, and an access rule that binds to column
+	// tags will match nothing without them.
+	if support.Note != "" {
+		fmt.Fprintln(os.Stderr, "classification:", support.Note)
+	}
 }

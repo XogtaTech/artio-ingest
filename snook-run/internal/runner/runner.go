@@ -339,6 +339,44 @@ func addSpec(c *contract.Contract, values contract.RunValues) (string, error) {
 	return strings.Join(parts, ","), nil
 }
 
+// classificationSpec renders the contract's classified columns for snook-load,
+// which publishes them to the catalog.
+//
+// Destination names, not source names. What is being described is a column in a
+// table, and an access policy binds to what the table calls it — a rule written
+// against CUST-ID would match nothing on a table whose column is customer_id.
+//
+// Skipped columns are left out: they are not in the table, and classifying a
+// column that is not there would have a policy protecting nothing while
+// appearing to protect something.
+func classificationSpec(c *contract.Contract) string {
+	if c.Tokenization == nil {
+		return ""
+	}
+	target := make(map[string]string, len(c.Schema.Fields))
+	skipped := make(map[string]bool, len(c.Schema.Fields))
+	for _, f := range c.Schema.Fields {
+		target[f.Name] = f.TargetName()
+		if f.Skip {
+			skipped[f.Name] = true
+		}
+	}
+
+	var parts []string
+	for _, col := range c.Tokenization.Columns {
+		if skipped[col.Name] {
+			continue
+		}
+		name := col.Name
+		if t, ok := target[col.Name]; ok {
+			name = t
+		}
+		parts = append(parts, fmt.Sprintf("%s=%s:%s", name, col.Class, col.Mode))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
+}
+
 // dropSpec renders schema.fields[].skip as snook-extract's -drop flag.
 //
 // Sorted for the same reason renameSpec is: the argv is recorded in the run
@@ -425,6 +463,9 @@ func ingestArgv(c *contract.Contract, inputManifest, manifestOut string) ([]stri
 	}
 	if props != "" {
 		env = append(env, "PUSHPARQ_CATALOG_PROPS="+props)
+	}
+	if spec := classificationSpec(c); spec != "" {
+		common = append(common, "-classification", spec, "-contract-name", c.Name)
 	}
 	var argv []string
 	switch c.Destination.Load.Mode {

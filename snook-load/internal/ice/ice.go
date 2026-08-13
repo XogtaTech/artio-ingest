@@ -113,6 +113,43 @@ func (h *Handle) AppendFiles(ctx context.Context, paths []string, props map[stri
 	return nil
 }
 
+// Properties returns the table's current properties.
+func (h *Handle) Properties() map[string]string {
+	out := map[string]string{}
+	for key, value := range h.Tbl.Properties() {
+		out[key] = value
+	}
+	return out
+}
+
+// SetProperties writes table properties, and reports whether anything changed.
+//
+// The comparison is not an optimisation. Committing identical properties adds a
+// metadata version to the table on every run, so a year of unchanged
+// classification would bury the commits that actually did something — and the
+// table history is where somebody looks to answer "when did this change".
+func (h *Handle) SetProperties(ctx context.Context, props map[string]string) (bool, error) {
+	current := h.Tbl.Properties()
+	changed := false
+	for key, value := range props {
+		if current[key] != value {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return false, nil
+	}
+	txn := h.Tbl.NewTransaction()
+	if err := txn.SetProperties(iceberg.Properties(props)); err != nil {
+		return false, fmt.Errorf("set properties: %w", err)
+	}
+	if _, err := txn.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit properties: %w", err)
+	}
+	return true, nil
+}
+
 // ReplaceFiles atomically updates the table by swapping data files:
 // filesToDelete leave and filesToAdd join in one copy-on-write snapshot.
 func (h *Handle) ReplaceFiles(ctx context.Context, filesToDelete, filesToAdd []string, props map[string]string) error {
