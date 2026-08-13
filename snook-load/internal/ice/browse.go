@@ -104,9 +104,20 @@ func TableSchema(ctx context.Context, cat catalog.Catalog, ident string) (fields
 // produced. Deriving it any other way would create a table the very next step
 // then rejects, which is the failure this is meant to remove.
 func CreateFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetPath string) error {
-	f, err := os.Open(parquetPath)
+	local, ok := localFile(parquetPath)
+	if !ok {
+		// The schema is read from the file itself, which means the file has to
+		// be openable from here. A remote prefix is a real configuration, not a
+		// mistake, so it is reported as a limit rather than crashed on.
+		return fmt.Errorf(
+			"cannot create %s from %s: the schema is read from the written file, "+
+				"and this one is not on a filesystem this process can open. "+
+				"Create the table first, or land to a local prefix",
+			ident, parquetPath)
+	}
+	f, err := os.Open(local)
 	if err != nil {
-		return fmt.Errorf("open %s to read its schema: %w", parquetPath, err)
+		return fmt.Errorf("open %s to read its schema: %w", local, err)
 	}
 	defer f.Close()
 
@@ -131,6 +142,23 @@ func CreateFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetP
 		return fmt.Errorf("convert %s schema for iceberg: %w", parquetPath, err)
 	}
 	return Create(ctx, cat, ident, schema)
+}
+
+// localFile turns a landed path into something os.Open accepts, or reports
+// that it cannot.
+//
+// A landed prefix is a URI — the runner writes file:///... — and passing that
+// to os.Open looks for a directory literally named "file:". The extract had
+// already written 2000 rows correctly when this first surfaced; only the
+// table creation failed, which made it read like a catalog problem.
+func localFile(p string) (string, bool) {
+	switch {
+	case strings.HasPrefix(p, "file://"):
+		return strings.TrimPrefix(p, "file://"), true
+	case strings.Contains(p, "://"):
+		return "", false // s3://, gs://, abfss:// — not openable from here
+	}
+	return p, true
 }
 
 // Create makes the table the contract describes.

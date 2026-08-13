@@ -115,6 +115,12 @@ export function ContractPage({
           <label>
             Flow
             <select value={draft.flow} onChange={(e) => onChange({ flow: e.target.value })}>
+              {/* Missing from this list entirely until now, so the flow the
+                  packaging analysis settled on could be run by the platform and
+                  not chosen in it. Staged extract-ingest writes the dataset
+                  twice — once to the run directory and once into the warehouse —
+                  to hand bytes between two processes on the same machine. */}
+              <option value="direct-ingest">direct-ingest</option>
               <option value="extract-ingest">extract-ingest</option>
               <option value="extract-transfer-ingest">extract-transfer-ingest</option>
               <option value="transfer-ingest">transfer-ingest</option>

@@ -50,7 +50,11 @@ import yaml
 from .store import state_dir
 
 # Flows, from contract.go. Which blocks a contract needs depends on this.
-FLOWS = ("extract-ingest", "extract-transfer-ingest", "transfer-ingest", "ingest-only")
+# direct-ingest was absent from all three of these lists, so a draft asking for
+# it was silently corrected back to extract-ingest by render() — the flow the
+# packaging analysis settled on could not survive being saved.
+FLOWS = ("direct-ingest", "extract-ingest", "extract-transfer-ingest",
+         "transfer-ingest", "ingest-only")
 
 # Connection kind -> contract source.kind.
 #
@@ -77,7 +81,10 @@ SOURCE_KIND = {
 # it first. Offering the impossible combination only produces a contract the
 # engine refuses, so the pairing is derived rather than chosen freely.
 FLOWS_FOR_FILES = ("ingest-only", "transfer-ingest")
-FLOWS_FOR_CONNECTED = ("extract-ingest", "extract-transfer-ingest")
+# Ordered so the first is the default when a flow has to be corrected:
+# one write straight to the destination rather than a staged copy.
+FLOWS_FOR_CONNECTED = ("direct-ingest", "extract-ingest",
+                       "extract-transfer-ingest")
 
 
 def source_kind(conn_kind: str) -> str:
