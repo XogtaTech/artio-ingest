@@ -170,6 +170,26 @@ def main():
         L.append("Presidio classification dominates a pipeline's cost; the ingest itself "
                  "is a small fraction of it.\n")
 
+    try:
+        import contextlib
+        import io
+
+        import recall as R
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            R.main()
+        L.append("## Classifier recall against the schema\n")
+        L.append("The schema records which columns are personal data because a person "
+                 "wrote it down; the classifier never sees that. Recall is the number a "
+                 "classification helper lives or dies by — a missed column is "
+                 "unprotected data nobody knows about, while a false positive is only an "
+                 "argument at review time.\n")
+        L.append("```")
+        L.append(buf.getvalue().rstrip())
+        L.append("```\n")
+    except Exception as exc:  # noqa: BLE001
+        L.append(f"_recall measurement unavailable: {exc}_\n")
+
     if fz:
         L.append("## Fuzzing\n")
         L.append("| target | elapsed | executions | corpus added | crashers |")
