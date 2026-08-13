@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.db2_vitals",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:dba60e5ca816c31908fe398cc2a3d5efece1e2958348ef577448f7120b7a3133",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/db2_vitals/data/snook-load-in-0b440740656057140898632e.parquet"
+  ],
+  "started_at": "2026-08-13T12:22:59Z",
+  "completed_at": "2026-08-13T12:22:59Z",
+  "self_sha256": "sha256:28cbd9afdd513d87db09515e8b83570ac8a1a8c9c41ea594d80bee0321f42338"
+}

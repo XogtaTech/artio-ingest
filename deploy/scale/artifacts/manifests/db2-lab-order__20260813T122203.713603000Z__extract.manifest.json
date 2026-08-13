@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-lab-order",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_lab_order"
+  },
+  "output": {
+    "path": "state/db2-lab-order/runs/20260813T122203.713603000Z/extract.parquet",
+    "bytes": 20693,
+    "sha256": "sha256:d4c5a7a694a9aaa1362c86694d188a6d5f628bad9b327343488e56e237d5e7e0",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "LAB_ORDER_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "ORDERING_NPI",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "LOINC_CD",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "ORDERED_DT",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "PRIORITY",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:4e085aec6808bca52131954c83ac56e4ad060c3b6ff02f4e3c1b757756d0a000"
+  },
+  "started_at": "2026-08-13T12:22:04Z",
+  "completed_at": "2026-08-13T12:22:04Z",
+  "chain": {
+    "self_sha256": "sha256:8ea8077db1b2a4b5a4a03e5ab0d9694d42469b5ae85a8c19af7a929d9d2ea7cc"
+  }
+}

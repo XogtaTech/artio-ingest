@@ -1,0 +1,73 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-claim",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_claim"
+  },
+  "output": {
+    "path": "state/db2-claim/runs/20260813T122141.395690000Z/extract.parquet",
+    "bytes": 23512,
+    "sha256": "sha256:c6705197e37f1a8ad4747a9cc803ce2e74acc7cdff4c6588b2b68f6cb5b866ab",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "CLAIM_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "PROVIDER_NPI",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "CLAIM_AMOUNT",
+        "type": "decimal(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "DIAGNOSIS_CD",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "SERVICE_DT",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "STATUS",
+        "type": "varchar(1)",
+        "nullable": true
+      },
+      {
+        "name": "CARD_NUMBER",
+        "type": "varchar(19)",
+        "nullable": true
+      },
+      {
+        "name": "CLAIM_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:14d0de7d5d5445ae2d81b2c13e955dcfba94162f9ce4ce979e069f4c894d8ea2"
+  },
+  "started_at": "2026-08-13T12:21:41Z",
+  "completed_at": "2026-08-13T12:21:41Z",
+  "chain": {
+    "self_sha256": "sha256:c37fbfa73d32bb719ae4446f89ecfc83a5d07552fd32d81ac8238806a6db5233"
+  }
+}

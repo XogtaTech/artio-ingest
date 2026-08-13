@@ -1,0 +1,472 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T12:22:39.770224Z",
+      "eventType": "START",
+      "run": {
+        "runId": "287b6712-a82c-4162-91fa-0cd973a5f303",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T12:22:40Z",
+            "nominalStartTime": "2026-08-13T12:22:39.770224Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:658a7e2d0193557ab4891cb436804d8ba157c8e0d89925f1bcc5b863979e8cb5",
+            "columnLineageDigest": "91e84ced216df6b4c8d1dea37f7d6699fbce7aaa5b22ed46e77c5ddce012370e",
+            "maskedColumns": [
+              "PROVIDER_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "db2-appointment",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+          "name": "db2_appointment",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "APPOINTMENT_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "PROVIDER_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SCHEDULED_TS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "STATUS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REASON",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.db2_appointment",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "APPOINTMENT_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "PROVIDER_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "SCHEDULED_TS",
+                  "type": "string"
+                },
+                {
+                  "name": "STATUS",
+                  "type": "string"
+                },
+                {
+                  "name": "REASON",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "APPOINTMENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "APPOINTMENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PROVIDER_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "PROVIDER_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "REASON": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "REASON",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SCHEDULED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "SCHEDULED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "STATUS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "STATUS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T12:22:40Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "287b6712-a82c-4162-91fa-0cd973a5f303",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T12:22:40Z",
+            "nominalStartTime": "2026-08-13T12:22:39.770224Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:658a7e2d0193557ab4891cb436804d8ba157c8e0d89925f1bcc5b863979e8cb5",
+            "columnLineageDigest": "91e84ced216df6b4c8d1dea37f7d6699fbce7aaa5b22ed46e77c5ddce012370e",
+            "maskedColumns": [
+              "PROVIDER_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "db2-appointment",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+          "name": "db2_appointment",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "APPOINTMENT_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "PROVIDER_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SCHEDULED_TS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "STATUS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "REASON",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.db2_appointment",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "APPOINTMENT_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "PATIENT_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "PROVIDER_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "SCHEDULED_TS",
+                  "type": "string"
+                },
+                {
+                  "name": "STATUS",
+                  "type": "string"
+                },
+                {
+                  "name": "REASON",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "APPOINTMENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "APPOINTMENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PATIENT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "PATIENT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "PROVIDER_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "PROVIDER_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "REASON": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "REASON",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SCHEDULED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "SCHEDULED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "STATUS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_appointment",
+                      "field": "STATUS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

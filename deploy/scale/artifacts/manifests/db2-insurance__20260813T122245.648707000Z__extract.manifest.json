@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-insurance",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_insurance"
+  },
+  "output": {
+    "path": "state/db2-insurance/runs/20260813T122245.648707000Z/extract.parquet",
+    "bytes": 20639,
+    "sha256": "sha256:c9557582d59b0ba61dd796ee528755f21140fb83141b710b0c231ac6e757a8df",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "INSURANCE_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "PAYER_NAME",
+        "type": "varchar(40)",
+        "nullable": true
+      },
+      {
+        "name": "POLICY_NUMBER",
+        "type": "varchar(25)",
+        "nullable": true
+      },
+      {
+        "name": "GROUP_NUMBER",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "EFFECTIVE_DT",
+        "type": "varchar(10)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:e7d8d276725227559753b40c1f09578a3d203e3d6c32458c6596fb96c11c1e5c"
+  },
+  "started_at": "2026-08-13T12:22:45Z",
+  "completed_at": "2026-08-13T12:22:45Z",
+  "chain": {
+    "self_sha256": "sha256:cd68b3cf7e99d743f15f7cd33ade3c0a2b90aaa6d191843f5e9b3156868759b6"
+  }
+}

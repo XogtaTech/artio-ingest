@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-note",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_note"
+  },
+  "output": {
+    "path": "state/db2-note/runs/20260813T122304.196234000Z/extract.parquet",
+    "bytes": 22962,
+    "sha256": "sha256:6bf6b0ffbb49ed970b90d7f7712ced8eb9691eecfd83d178d669b914abd7dfed",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "NOTE_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "ENCOUNTER_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "AUTHOR_NPI",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "NOTE_TYPE",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "NOTE_TEXT",
+        "type": "varchar(120)",
+        "nullable": true
+      },
+      {
+        "name": "SIGNED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:ddf3b02525f7869a745b4ba007dece126d713da532f1304308ffa1fe912105fb"
+  },
+  "started_at": "2026-08-13T12:23:04Z",
+  "completed_at": "2026-08-13T12:23:04Z",
+  "chain": {
+    "self_sha256": "sha256:78eadf92e8e558c71ebea5f0a97a9cc1b054a30780c238a092faa752bfbde88b"
+  }
+}

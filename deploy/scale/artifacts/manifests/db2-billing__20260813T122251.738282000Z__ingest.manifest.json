@@ -1,0 +1,15 @@
+{
+  "tool": "snook-load",
+  "mode": "upsert",
+  "table_format": "iceberg",
+  "catalog_provider": "rest",
+  "table": "emr.db2_billing",
+  "catalog_uri": "http://localhost:8181",
+  "input_manifest_sha256": "sha256:9de3b30dd644ad25067cfd232f9696bbe38f05f80ee3f1e04c24e835585fc728",
+  "files": [
+    "file:///home/artio/.snook/warehouse/emr/db2_billing/data/snook-load-in-b56450dec95b94f4c51a5471.parquet"
+  ],
+  "started_at": "2026-08-13T12:22:52Z",
+  "completed_at": "2026-08-13T12:22:52Z",
+  "self_sha256": "sha256:87be673941376047fa8f3787f1807d8c2fd40da41334d2452e0cc1676921fb62"
+}

@@ -1,0 +1,520 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T12:22:10.140727Z",
+      "eventType": "START",
+      "run": {
+        "runId": "39930888-e586-4a15-9b4d-911804371940",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T12:22:11Z",
+            "nominalStartTime": "2026-08-13T12:22:10.140727Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:aa109a95fd3bd54a92643ee0f85c94259c63638bb9746e6b1073469f3dc04a8d",
+            "columnLineageDigest": "a453442629d463a1211a734d44f492fcb0f0a62a22859881b55f4c7e537bfdc9",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "db2-lab-result",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+          "name": "db2_lab_result",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_RESULT_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "utf8"
+                },
+                {
+                  "name": "VALUE_NUM",
+                  "type": "utf8"
+                },
+                {
+                  "name": "UNITS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ABNORMAL_FLAG",
+                  "type": "utf8"
+                },
+                {
+                  "name": "RESULTED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.db2_lab_result",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_RESULT_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "string"
+                },
+                {
+                  "name": "VALUE_NUM",
+                  "type": "string"
+                },
+                {
+                  "name": "UNITS",
+                  "type": "string"
+                },
+                {
+                  "name": "ABNORMAL_FLAG",
+                  "type": "string"
+                },
+                {
+                  "name": "RESULTED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "ABNORMAL_FLAG": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "ABNORMAL_FLAG",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LAB_ORDER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "LAB_ORDER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LAB_RESULT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "LAB_RESULT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LOINC_CD": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "LOINC_CD",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "RESULTED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "RESULTED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "UNITS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "UNITS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "VALUE_NUM": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "VALUE_NUM",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T12:22:11Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "39930888-e586-4a15-9b4d-911804371940",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T12:22:11Z",
+            "nominalStartTime": "2026-08-13T12:22:10.140727Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:aa109a95fd3bd54a92643ee0f85c94259c63638bb9746e6b1073469f3dc04a8d",
+            "columnLineageDigest": "a453442629d463a1211a734d44f492fcb0f0a62a22859881b55f4c7e537bfdc9",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "db2-lab-result",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+          "name": "db2_lab_result",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_RESULT_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "utf8"
+                },
+                {
+                  "name": "VALUE_NUM",
+                  "type": "utf8"
+                },
+                {
+                  "name": "UNITS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ABNORMAL_FLAG",
+                  "type": "utf8"
+                },
+                {
+                  "name": "RESULTED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.db2_lab_result",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "LAB_RESULT_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "LAB_ORDER_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "LOINC_CD",
+                  "type": "string"
+                },
+                {
+                  "name": "VALUE_NUM",
+                  "type": "string"
+                },
+                {
+                  "name": "UNITS",
+                  "type": "string"
+                },
+                {
+                  "name": "ABNORMAL_FLAG",
+                  "type": "string"
+                },
+                {
+                  "name": "RESULTED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "ABNORMAL_FLAG": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "ABNORMAL_FLAG",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LAB_ORDER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "LAB_ORDER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LAB_RESULT_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "LAB_RESULT_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "LOINC_CD": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "LOINC_CD",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "RESULTED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "RESULTED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "UNITS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "UNITS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "VALUE_NUM": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_lab_result",
+                      "field": "VALUE_NUM",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

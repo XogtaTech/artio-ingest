@@ -1,0 +1,83 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-patient",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_patient"
+  },
+  "output": {
+    "path": "state/db2-patient/runs/20260813T122133.248094000Z/extract.parquet",
+    "bytes": 34809,
+    "sha256": "sha256:d1b600b9f33b748294d4a8d91286e8205fe9dc9e49b63ee2536d562460a7029f",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "PATIENT_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "MEMBER_ID",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "FIRST_NAME",
+        "type": "varchar(30)",
+        "nullable": true
+      },
+      {
+        "name": "LAST_NAME",
+        "type": "varchar(30)",
+        "nullable": true
+      },
+      {
+        "name": "DOB",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "GENDER",
+        "type": "varchar(1)",
+        "nullable": true
+      },
+      {
+        "name": "SSN",
+        "type": "varchar(11)",
+        "nullable": true
+      },
+      {
+        "name": "EMAIL",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "PHONE",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "PLAN_CODE",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:751cdc4a7a39d051173a5302177e62496e6d57755c790bb68aff58ce34666515"
+  },
+  "started_at": "2026-08-13T12:21:33Z",
+  "completed_at": "2026-08-13T12:21:33Z",
+  "chain": {
+    "self_sha256": "sha256:1670ab52a717458e7bde91f3c07c96bac7d7ffd0587adbb8210810b1f85700d3"
+  }
+}

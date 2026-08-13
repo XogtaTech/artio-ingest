@@ -1,0 +1,75 @@
+contract: 1
+name: db2-insurance
+source:
+  kind: sql
+  engine: db2
+  dsn_ref: env:SCALE_DSN_DB2
+  table: db2_insurance
+schema:
+  fields:
+  - name: INSURANCE_ID
+    type: integer
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: PATIENT_ID
+    type: integer
+    nullable: true
+    physical_type: int32
+    iceberg_type: int
+  - name: PAYER_NAME
+    type: varchar(40)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: POLICY_NUMBER
+    type: varchar(25)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: GROUP_NUMBER
+    type: varchar(20)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: EFFECTIVE_DT
+    type: varchar(10)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: emr.db2_insurance
+  load:
+    mode: upsert
+    keys:
+    - insurance_id
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: PAYER_NAME
+    class: pii
+    mode: fpe
+    classified_by: names
+    tweak_scope: column
+  - name: POLICY_NUMBER
+    class: pii
+    mode: fpe
+    classified_by: values
+    tweak_scope: column
+  dlp:
+    luhn_scan: fail

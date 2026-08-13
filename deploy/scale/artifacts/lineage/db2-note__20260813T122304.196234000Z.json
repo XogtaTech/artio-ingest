@@ -1,0 +1,472 @@
+{
+  "openlineage_events": [
+    {
+      "eventTime": "2026-08-13T12:23:04.196234Z",
+      "eventType": "START",
+      "run": {
+        "runId": "236febbd-ad52-48ad-aca1-6fe6502ba02f",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T12:23:05Z",
+            "nominalStartTime": "2026-08-13T12:23:04.196234Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:ddf3b02525f7869a745b4ba007dece126d713da532f1304308ffa1fe912105fb",
+            "columnLineageDigest": "e1cc64344ccfb3c7bf87e8728eab0622be2a78686b1c9ab135868c3abc32c903",
+            "maskedColumns": [
+              "AUTHOR_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "db2-note",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+          "name": "db2_note",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "NOTE_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "ENCOUNTER_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "AUTHOR_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "NOTE_TYPE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "NOTE_TEXT",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SIGNED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.db2_note",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "NOTE_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "ENCOUNTER_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "AUTHOR_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "NOTE_TYPE",
+                  "type": "string"
+                },
+                {
+                  "name": "NOTE_TEXT",
+                  "type": "string"
+                },
+                {
+                  "name": "SIGNED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "AUTHOR_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "AUTHOR_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "ENCOUNTER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "ENCOUNTER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTE_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "NOTE_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTE_TEXT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "NOTE_TEXT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTE_TYPE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "NOTE_TYPE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SIGNED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "SIGNED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-08-13T12:23:05Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "236febbd-ad52-48ad-aca1-6fe6502ba02f",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-08-13T12:23:05Z",
+            "nominalStartTime": "2026-08-13T12:23:04.196234Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:ddf3b02525f7869a745b4ba007dece126d713da532f1304308ffa1fe912105fb",
+            "columnLineageDigest": "e1cc64344ccfb3c7bf87e8728eab0622be2a78686b1c9ab135868c3abc32c903",
+            "maskedColumns": [
+              "AUTHOR_NPI"
+            ],
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:local:local",
+        "name": "db2-note",
+        "facets": {
+          "documentation": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/DocumentationJobFacet.json",
+            "description": "snook ingestion: extract-ingest"
+          }
+        }
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+          "name": "db2_note",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "NOTE_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "ENCOUNTER_ID",
+                  "type": "int32"
+                },
+                {
+                  "name": "AUTHOR_NPI",
+                  "type": "utf8"
+                },
+                {
+                  "name": "NOTE_TYPE",
+                  "type": "utf8"
+                },
+                {
+                  "name": "NOTE_TEXT",
+                  "type": "utf8"
+                },
+                {
+                  "name": "SIGNED_TS",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8181",
+          "name": "emr.db2_note",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "NOTE_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "ENCOUNTER_ID",
+                  "type": "int"
+                },
+                {
+                  "name": "AUTHOR_NPI",
+                  "type": "string"
+                },
+                {
+                  "name": "NOTE_TYPE",
+                  "type": "string"
+                },
+                {
+                  "name": "NOTE_TEXT",
+                  "type": "string"
+                },
+                {
+                  "name": "SIGNED_TS",
+                  "type": "string"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "AUTHOR_NPI": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "AUTHOR_NPI",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "format-preserving encryption (FF1, NIST SP 800-38G): format and length retained, reversible only with the key, which is not downstream. Pseudonymised, not anonymised.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "ENCOUNTER_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "ENCOUNTER_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTE_ID": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "NOTE_ID",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTE_TEXT": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "NOTE_TEXT",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "NOTE_TYPE": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "NOTE_TYPE",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "SIGNED_TS": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:db2:e9ea8759aef2464fb4cb6c3b",
+                      "name": "db2_note",
+                      "field": "SIGNED_TS",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/0.0.0-dev",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

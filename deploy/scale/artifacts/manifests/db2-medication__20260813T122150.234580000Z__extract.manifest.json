@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-medication",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_medication"
+  },
+  "output": {
+    "path": "state/db2-medication/runs/20260813T122150.234580000Z/extract.parquet",
+    "bytes": 21833,
+    "sha256": "sha256:065b4c453f71b4fdd41e923d3463dcf38bd62c9a7a5fe8370166e0a9445def7e",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "MEDICATION_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "RXNORM_CD",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "DRUG_NAME",
+        "type": "varchar(50)",
+        "nullable": true
+      },
+      {
+        "name": "FORM",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "STRENGTH",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:deb064a782f567e57b91ab97e68e5baa9468c50750bd07d397494942c3499fb1"
+  },
+  "started_at": "2026-08-13T12:21:50Z",
+  "completed_at": "2026-08-13T12:21:50Z",
+  "chain": {
+    "self_sha256": "sha256:ffafb830ff158cb287666da26f8cfb84f97509003a0c0027d9c4b8f76767bd8c"
+  }
+}

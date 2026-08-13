@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-prescription",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_prescription"
+  },
+  "output": {
+    "path": "state/db2-prescription/runs/20260813T122157.192590000Z/extract.parquet",
+    "bytes": 25576,
+    "sha256": "sha256:b7f4fcd31b8d5eee3970d72497b259fc7ab1dd5a5e3dd74c5be37580b5e9ba4c",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "PRESCRIPTION_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "MEDICATION_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "PRESCRIBER_NPI",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "WRITTEN_DT",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "SIG",
+        "type": "varchar(80)",
+        "nullable": true
+      },
+      {
+        "name": "REFILLS",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:2334e6c572e59878b1bd9a2f2cbccd565cc045119a600e23f5077f9670f802a4"
+  },
+  "started_at": "2026-08-13T12:21:57Z",
+  "completed_at": "2026-08-13T12:21:57Z",
+  "chain": {
+    "self_sha256": "sha256:21ea4889eba28da9a780745dc47d3064d6a0f6a47460c1b591a5f3a162683632"
+  }
+}

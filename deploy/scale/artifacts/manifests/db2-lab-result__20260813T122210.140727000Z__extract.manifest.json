@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-lab-result",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_lab_result"
+  },
+  "output": {
+    "path": "state/db2-lab-result/runs/20260813T122210.140727000Z/extract.parquet",
+    "bytes": 18505,
+    "sha256": "sha256:ce13ca5b71d12923b61ff99446aff51d5f988482b3aab50619116dfc422f2d14",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "LAB_RESULT_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "LAB_ORDER_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "LOINC_CD",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "VALUE_NUM",
+        "type": "decimal(10,3)",
+        "nullable": true
+      },
+      {
+        "name": "UNITS",
+        "type": "varchar(15)",
+        "nullable": true
+      },
+      {
+        "name": "ABNORMAL_FLAG",
+        "type": "varchar(2)",
+        "nullable": true
+      },
+      {
+        "name": "RESULTED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:aa109a95fd3bd54a92643ee0f85c94259c63638bb9746e6b1073469f3dc04a8d"
+  },
+  "started_at": "2026-08-13T12:22:10Z",
+  "completed_at": "2026-08-13T12:22:10Z",
+  "chain": {
+    "self_sha256": "sha256:5c75ef35491c5e58f11ef22f2d027142f6a95be95243c69d2cf6cd332913cb13"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "tool": "snook-run",
+  "native_run_id": "snook-run-298329a20aae16aaaadba37e",
+  "openlineage_run_id": "dc9e7d4e-27d3-4081-8f10-1f24a325a3f2",
+  "contract": "db2-claim",
+  "contract_sha256": "sha256:8d80e4fafdb2a298947468c7201159b4d09184cf665abcdce0cae6a4b2f33b59",
+  "flow": "extract-ingest",
+  "contract_fingerprint": "sha256:14d0de7d5d5445ae2d81b2c13e955dcfba94162f9ce4ce979e069f4c894d8ea2",
+  "steps": [
+    {
+      "name": "extract",
+      "argv": [
+        "snook-extract",
+        "sql",
+        "-driver",
+        "db2",
+        "-dsn",
+        "${PARQ_DSN}",
+        "-out",
+        "state/db2-claim/runs/20260813T122141.395690000Z/extract.parquet",
+        "-from-table",
+        "db2_claim",
+        "-table",
+        "db2-claim",
+        "-manifest",
+        "state/db2-claim/runs/20260813T122141.395690000Z/extract.manifest.json"
+      ],
+      "manifest_path": "state/db2-claim/runs/20260813T122141.395690000Z/extract.manifest.json",
+      "manifest_sha256": "sha256:45ce1a68ef3a3e6497243978b6349ee29af76aced25483568f6caab5f55b30cf",
+      "exit_code": 0,
+      "started_at": "2026-08-13T12:21:41Z",
+      "completed_at": "2026-08-13T12:21:41Z"
+    },
+    {
+      "name": "ingest",
+      "argv": [
+        "snook-load",
+        "upsert",
+        "-key",
+        "claim_id",
+        "-table-format",
+        "iceberg",
+        "-catalog-provider",
+        "rest",
+        "-catalog-uri",
+        "http://localhost:8181",
+        "-table",
+        "emr.db2_claim",
+        "-input-manifest",
+        "state/db2-claim/runs/20260813T122141.395690000Z/extract.manifest.json",
+        "-ingest-manifest",
+        "state/db2-claim/runs/20260813T122141.395690000Z/ingest.manifest.json",
+        "-classification",
+        "CARD_NUMBER=pci:vault-token,PROVIDER_NPI=pii:fpe",
+        "-contract-name",
+        "db2-claim"
+      ],
+      "manifest_path": "state/db2-claim/runs/20260813T122141.395690000Z/ingest.manifest.json",
+      "manifest_sha256": "sha256:ec91300c1529b31c5d9db151e95ebb9e66079eb16015ff710e93f38d2d076ab2",
+      "exit_code": 0,
+      "started_at": "2026-08-13T12:21:41Z",
+      "completed_at": "2026-08-13T12:21:41Z"
+    }
+  ],
+  "outcome": "succeeded",
+  "started_at": "2026-08-13T12:21:41.39569Z",
+  "completed_at": "2026-08-13T12:21:41Z",
+  "self_sha256": "sha256:38c1ba0c35043e5fcbfd80418966419d8e22975102cc87dad873422147bfa0ae"
+}

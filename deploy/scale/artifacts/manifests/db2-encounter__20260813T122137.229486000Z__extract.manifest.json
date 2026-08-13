@@ -1,0 +1,68 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-encounter",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_encounter"
+  },
+  "output": {
+    "path": "state/db2-encounter/runs/20260813T122137.229486000Z/extract.parquet",
+    "bytes": 28487,
+    "sha256": "sha256:0b9bf57009906a9d9987f9672de9112da6df53ff6cc46d7d32ce8c114bb458f4",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "ENCOUNTER_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "PATIENT_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "PROVIDER_NPI",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "ENCOUNTER_DT",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "ENCOUNTER_TYPE",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "CHIEF_COMPLAINT",
+        "type": "varchar(80)",
+        "nullable": true
+      },
+      {
+        "name": "DISPOSITION",
+        "type": "varchar(20)",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:1773765bfebf752b611cf3b36e6317345cde84fe8a9afb7a8e1d069ce92d3b57"
+  },
+  "started_at": "2026-08-13T12:21:37Z",
+  "completed_at": "2026-08-13T12:21:37Z",
+  "chain": {
+    "self_sha256": "sha256:994e4ba7ba2a63841eb1cc29cf349b1324d836cf3f9ee970e61ce2fa817429ba"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "db2-diagnosis",
+  "source": {
+    "driver": "db2",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM db2_diagnosis"
+  },
+  "output": {
+    "path": "state/db2-diagnosis/runs/20260813T122227.863952000Z/extract.parquet",
+    "bytes": 15803,
+    "sha256": "sha256:54a1b47cf08d3bd4acd028c806a98f2f1db27fb374494221f0c50dfe128ba1ee",
+    "rows": 500
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "DIAGNOSIS_ID",
+        "type": "integer",
+        "nullable": false
+      },
+      {
+        "name": "ENCOUNTER_ID",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "ICD10_CD",
+        "type": "varchar(10)",
+        "nullable": true
+      },
+      {
+        "name": "DESCRIPTION",
+        "type": "varchar(60)",
+        "nullable": true
+      },
+      {
+        "name": "RANK_ORDER",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "UPDATED_TS",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:825303a27f85f804507909b7a99d8e79b0b439cf794277054fe8c049ee8b380e"
+  },
+  "started_at": "2026-08-13T12:22:28Z",
+  "completed_at": "2026-08-13T12:22:28Z",
+  "chain": {
+    "self_sha256": "sha256:ee992ba4c3051be2a342379b9ee91c29d23cc7c00c3ed05d890451c6fe6ec92e"
+  }
+}
