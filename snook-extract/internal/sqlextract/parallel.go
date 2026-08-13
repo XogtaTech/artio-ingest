@@ -37,7 +37,7 @@ type PartResult struct {
 //
 // partCol must be a numeric (integer) column of the query's result. Rows
 // where partCol IS NULL are captured by worker 0's predicate.
-func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize int) (int, []PartResult, []manifest.Field, error) {
+func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize int, forced Strategy) (int, []PartResult, []manifest.Field, error) {
 	if parts < 1 {
 		return 0, nil, nil, fmt.Errorf("parts must be >= 1")
 	}
@@ -57,7 +57,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	strategy := ChooseStrategy(analysis, Strategy(os.Getenv("SNOOK_SPLIT_STRATEGY")))
+	strategy := ChooseStrategy(analysis, forced)
 	boundaries, err := Boundaries(analysis, parts, strategy, dialectOf(db))
 	if err != nil {
 		return 0, nil, nil, err

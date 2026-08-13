@@ -379,8 +379,9 @@ def draft_mapping(name: str) -> dict:
     if draft is None:
         raise HTTPException(404, f"no draft {name!r}")
     d = draft.to_dict()
-    columns = live_table_columns(d.get("catalog_uri") or "", d.get("dest_table") or "")
-    return build_mapping(d, columns)
+    columns, catalog_error = live_table_columns(
+        d.get("catalog_uri") or "", d.get("dest_table") or "")
+    return build_mapping(d, columns, catalog_error)
 
 
 @app.get("/v1/drafts", tags=["contract"])

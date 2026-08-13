@@ -59,6 +59,10 @@ export function ContractPage({
   const patchRule = (i: number, p: Partial<Rule>) =>
     setRules(rules.map((r, j) => (j === i ? { ...r, ...p } : r)));
 
+  // What the contract says, falling back to what has been accepted in this
+  // session for a draft that has not been saved yet.
+  const tokenizedCount = draft.tokenization_columns?.length || acceptedCount;
+
   const keyed = draft.load_mode === "upsert" || draft.load_mode === "scd2";
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
 
@@ -68,7 +72,11 @@ export function ContractPage({
         <div>
           <h2>Contract</h2>
           <p>
-            {acceptedCount} tokenized column{acceptedCount === 1 ? "" : "s"} ·{" "}
+            {/* The draft's own count, not the count of decisions taken in this
+                session. Those are empty for a contract that was opened rather
+                than authored just now, so this line used to read "0 tokenized
+                columns" directly above a table showing a tokenized one. */}
+            {tokenizedCount} tokenized column{tokenizedCount === 1 ? "" : "s"} ·{" "}
             {fields.length} field{fields.length === 1 ? "" : "s"} · validated by snook-run
           </p>
         </div>

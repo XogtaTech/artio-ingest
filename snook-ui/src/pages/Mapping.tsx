@@ -29,18 +29,43 @@ export function MappingPanel({
 }) {
   const [mapping, setMapping] = useState<ColumnMapping | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!draftName) return;
+    // The mapping is per draft; dropping a response that arrives after the
+    // draft has changed keeps a slow reply for the previous pipeline from
+    // overwriting the current one.
+    let live = true;
+    setLoading(true);
+    setError(null);
     api
       .mapping(draftName)
-      .then(setMapping)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .then((m) => { if (live) setMapping(m); })
+      .catch((e) => { if (live) setError(e instanceof Error ? e.message : String(e)); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
   }, [draftName, reloadKey]);
 
   // Fall back to the draft's own fields so the table is never empty while the
   // mapping is in flight or the draft has not been saved yet.
-  const rows =
+  //
+  // The source side is known from the draft and is shown straight away. The
+  // destination side is not, and the fallback used to fill it with "unknown"
+  // and "not classified" — which is not an absence of information, it is the
+  // opposite of the information. For the five seconds this call can take
+  // against an unreachable catalog, an open contract that tokenizes a card
+  // number stated on screen that nothing was classified.
+  //
+  // The rows carry the server's view, but the alias and the write flag are
+  // edited here and land in the draft, which the server has not been told about
+  // yet. Controlling those inputs from the response alone made both of them
+  // inert: a keystroke updated the draft, the row re-rendered from the mapping
+  // that had not changed, and the box went back to what it said before. The
+  // draft wins for the two fields the draft owns.
+  const edited = new Map(fields.map((f) => [f.name, f]));
+
+  const rows = (
     mapping?.columns ??
     fields.map((f) => ({
       skip: !!f.skip, generated: false, value: null,
@@ -49,7 +74,19 @@ export function MappingPanel({
       alias: null, target_name: f.name, target_type: null, in_table: false,
       data_class: null, mode: null, tweak_scope: null, classified_by: null,
       effect: null,
-    }));
+    }))
+  ).map((c) => {
+    const f = c.generated ? undefined : edited.get(c.source_name ?? "");
+    if (!f) return c;
+    return {
+      ...c,
+      alias: f.target ?? null,
+      skip: !!f.skip,
+      // The destination name follows the alias as it is typed. Showing the old
+      // one until a save would make the rename look like it had not taken.
+      target_name: f.target || c.target_name,
+    };
+  });
 
   return (
     <div className="authoring-panel">
@@ -71,7 +108,18 @@ export function MappingPanel({
 
       {error && <p className="form-error">{error}</p>}
 
-      {mapping && !mapping.table_exists && (
+      {mapping?.catalog_error && (
+        // Not the same as "no table yet", and it used to be shown as if it
+        // were: the destination column simply read "unknown" whether the table
+        // was absent or the catalog was unreachable. One of those is a thing to
+        // go and fix, and only this message says which.
+        <p className="form-error" style={{ margin: "0 0 12px" }}>
+          Destination types could not be read — {mapping.catalog_error}. What is
+          shown below is the contract's own view, not the table's.
+        </p>
+      )}
+
+      {mapping && !mapping.catalog_error && !mapping.table_exists && (
         <p className="inline-notice" style={{ margin: "0 0 12px" }}>
           The destination table does not exist yet — nothing in this platform
           creates it. Types marked <em>planned</em> are the ones snook-extract
@@ -160,7 +208,9 @@ export function MappingPanel({
                   )}
                 </td>
                 <td className="mono">
-                  {c.skip ? (
+                  {loading && !mapping ? (
+                    <small className="status-text">reading…</small>
+                  ) : c.skip ? (
                     <small className="status-text">—</small>
                   ) : c.target_type ? (
                     <>
@@ -177,14 +227,18 @@ export function MappingPanel({
                   )}
                 </td>
                 <td>
-                  {c.data_class ? (
+                  {loading && !mapping ? (
+                    <small className="status-text">reading…</small>
+                  ) : c.data_class ? (
                     <span className="pill" aria-pressed>{c.data_class}</span>
                   ) : (
                     <small className="status-text">—</small>
                   )}
                 </td>
                 <td>
-                  {c.mode === "none" ? (
+                  {loading && !mapping ? (
+                    <small className="status-text">reading…</small>
+                  ) : c.mode === "none" ? (
                     // Distinct from passthrough on purpose: that means nobody
                     // classified the column, this means somebody did and chose
                     // not to protect it.

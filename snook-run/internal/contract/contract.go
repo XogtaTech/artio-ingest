@@ -110,6 +110,16 @@ type Extract struct {
 	Parallel        int    `yaml:"parallel"`
 	PartitionColumn string `yaml:"partition_column"`
 	WatermarkColumn string `yaml:"watermark_column"`
+
+	// SplitStrategy overrides how a parallel read is divided: range, ntile or
+	// pagination. Empty means the extractor chooses from what the column
+	// actually looks like, which is the right answer nearly always.
+	//
+	// It belongs here rather than in an environment variable because it
+	// changes how a pipeline reads its source, and that is a property of the
+	// pipeline — recorded with it, reviewed with it, and the same on every
+	// machine that runs it.
+	SplitStrategy string `yaml:"split_strategy,omitempty"`
 }
 
 type Transfer struct {
@@ -371,6 +381,13 @@ func (c *Contract) Validate() error {
 	}
 	if err := c.validateDirect(); err != nil {
 		return err
+	}
+	switch c.Extract.SplitStrategy {
+	case "", "range", "ntile", "pagination":
+	default:
+		return fmt.Errorf(
+			"extract.split_strategy %q invalid (range|ntile|pagination, or omit "+
+				"it and let the extractor choose)", c.Extract.SplitStrategy)
 	}
 	if c.Destination.Table == "" || c.Destination.Catalog.URI == "" {
 		return fmt.Errorf("destination requires catalog.uri and table")

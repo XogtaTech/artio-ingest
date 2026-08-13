@@ -175,84 +175,11 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
     if conn.kind in RELATIONAL_KINDS:
         return _sql_sample(conn, dsn, limit)
 
-    if conn.kind == "sqlite":
-        import sqlite3
-        db = sqlite3.connect(dsn)
-        db.row_factory = sqlite3.Row
-        try:
-            cur = db.execute(f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}")
-            fetched = cur.fetchall()
-            cols = [d[0] for d in cur.description]
-            rows = [{c: ("" if r[c] is None else str(r[c])) for c in cols} for r in fetched]
-            fields = []
-            if conn.table:
-                for _, name, dtype, notnull, _, _ in db.execute(
-                        f"PRAGMA table_info({conn.table})").fetchall():
-                    fields.append(Field(name=name, type=(dtype or "text").lower(),
-                                        nullable=not notnull))
-        finally:
-            db.close()
-        return Sample(cols, rows, len(rows), decoder="sqlite3", fields=fields)
-
-    if conn.kind == "postgres":
-        try:
-            import psycopg
-        except ImportError as exc:
-            raise SampleError(
-                "postgres sampling needs psycopg (pip install 'psycopg[binary]')") from exc
-        # LIMIT is applied in the database. Pulling the table and slicing in
-        # Python would drag the whole corpus across the wire — the opposite of a
-        # bounded read, and with cardholder data in it.
-        sql = f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}"
-        with psycopg.connect(dsn) as db, db.cursor() as cur:
-            cur.execute(sql)
-            cols = [d.name for d in cur.description]
-            rows = [{c: ("" if v is None else str(v)) for c, v in zip(cols, rec)}
-                    for rec in cur.fetchall()]
-
-            # Types come from the catalogue, not from the values. A column of
-            # digits is not an integer just because this sample happened to hold
-            # integers, and the fingerprint has to match what the engine reads.
-            fields: list[Field] = []
-            if conn.table:
-                cur.execute("""
-                    SELECT column_name, data_type, character_maximum_length,
-                           numeric_precision, numeric_scale, is_nullable
-                      FROM information_schema.columns
-                     WHERE table_name = %s
-                     ORDER BY ordinal_position
-                """, (conn.table.split(".")[-1],))
-                for name, dtype, charlen, prec, scale, nullable in cur.fetchall():
-                    fields.append(Field(name=name,
-                                        type=_pg_type(dtype, charlen, prec, scale),
-                                        nullable=(nullable == "YES")))
-        return Sample(cols, rows, len(rows), decoder="psycopg",
-                      fields=_sql_schema(conn, dsn))
-
-    if conn.kind == "mysql":
-        try:
-            import pymysql
-        except ImportError as exc:
-            raise SampleError(
-                "mysql sampling needs pymysql (pip install pymysql)") from exc
-        # Same bounded read as the postgres path: LIMIT belongs in the database,
-        # because pulling the table across the wire to slice it in Python is the
-        # opposite of a bounded read — and this data is why the bound exists.
-        sql = f"SELECT * FROM ({target}) AS snook_sample LIMIT {int(limit)}"
-        params = _mysql_params(dsn)
-        db = pymysql.connect(**params)
-        try:
-            with db.cursor() as cur:
-                cur.execute(sql)
-                cols = [d[0] for d in cur.description]
-                rows = [{c: ("" if v is None else str(v)) for c, v in zip(cols, rec)}
-                        for rec in cur.fetchall()]
-        finally:
-            db.close()
-        # The schema comes from the engine, not from here — see _sql_schema.
-        return Sample(cols, rows, len(rows), decoder="pymysql",
-                      fields=_sql_schema(conn, dsn))
-
+    # Everything relational is handled above, by the engine. The postgres,
+    # mysql and sqlite readers that used to live here have been removed rather
+    # than left unreachable: a second implementation that looks like it runs is
+    # how the schema in a contract came to disagree with the schema of the run,
+    # three separate times.
     raise SampleError(f"unsupported relational kind {conn.kind!r}")
 
 
@@ -401,49 +328,12 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
     return Sample(cols, rows, len(rows), decoder="snook-decode", fields=fields)
 
 
-# user:pass@tcp(host:port)/db — go-sql-driver's shape, which is what the
-# engine reads.
-_GO_MYSQL_DSN = re.compile(
-    r"^(?P<user>[^:@/]+)(?::(?P<password>[^@]*))?@"
-    r"tcp\((?P<host>[^:)]+)(?::(?P<port>\d+))?\)"
-    r"/(?P<database>[^?]*)")
-
-
-def _mysql_params(dsn: str) -> dict:
-    """Split a MySQL DSN into pymysql's keyword arguments.
-
-    Two shapes are accepted, and which one is canonical matters. The DSN in
-    dsn_env is resolved by snook-run and handed to snook-extract, so it has to
-    be go-sql-driver's `user:pass@tcp(host:port)/db` for a pipeline to run at
-    all. A mysql:// URL is accepted too because it is what people write, but it
-    only ever works for sampling — a contract carrying one is authored happily
-    and then fails at execution, which is the worst of both.
-    """
-    from urllib.parse import unquote, urlparse
-
-    m = _GO_MYSQL_DSN.match(dsn.strip())
-    if m:
-        return {
-            "host": m.group("host") or "localhost",
-            "port": int(m.group("port") or 3306),
-            "user": m.group("user") or "",
-            "password": m.group("password") or "",
-            "database": m.group("database") or "",
-        }
-
-    parsed = urlparse(dsn)
-    if parsed.scheme in ("mysql", "mariadb"):
-        return {
-            "host": parsed.hostname or "localhost",
-            "port": parsed.port or 3306,
-            "user": unquote(parsed.username or ""),
-            "password": unquote(parsed.password or ""),
-            "database": (parsed.path or "/").lstrip("/"),
-        }
-    raise SampleError(
-        "MySQL DSN must be go-sql-driver's user:pass@tcp(host:port)/db — that is "
-        "the form snook-extract reads at run time. A mysql:// URL samples fine "
-        "here and then fails when the pipeline runs.")
+# The go-sql-driver DSN parser that used to live here went with the pymysql
+# reader. It carried a real warning — a mysql:// URL sampled fine and then
+# failed at run time, because only the engine's shape works there — and that
+# warning is now unnecessary rather than lost: sampling goes through
+# snook-extract too, so a DSN the engine cannot read fails while someone is
+# still looking at the screen.
 
 
 # Every relational engine snook-extract has a driver for. The authoring API

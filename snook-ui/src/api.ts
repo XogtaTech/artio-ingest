@@ -119,6 +119,9 @@ export type MappedColumn = {
 export type ColumnMapping = {
   columns: MappedColumn[];
   table_exists: boolean;
+  /** Why the destination could not be read, when it could not be asked at all —
+   *  distinct from a table that simply does not exist yet, which is normal. */
+  catalog_error: string | null;
   unmatched_table_columns: { name: string; type: string; required: boolean }[];
   tokenized: number;
   renamed: number;

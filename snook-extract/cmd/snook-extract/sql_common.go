@@ -46,7 +46,9 @@ func runSQL(args []string) int {
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
 	parallel := fs.Int("parallel", 1, "parallel range-partitioned readers (requires -partition-column)")
-	partCol := fs.String("partition-column", "", "numeric column to range-partition on")
+	partCol := fs.String("partition-column", "", "column to partition on")
+	splitStrategy := fs.String("split-strategy", "",
+		"force the split: range | ntile | pagination (default: chosen from the column)")
 	wmCol := fs.String("watermark-column", "", "monotonic non-NULL column; bounds this run at its current MAX and records it in the manifest")
 	since := fs.String("since-manifest", "", "previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (reads no rows)")
@@ -189,7 +191,9 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		if *manifestPath == *out+".manifest.json" {
 			*manifestPath = filepath.Join(*out, "manifest.json")
 		}
-		total, parts, fields, err := sqlextract.ExtractParallel(db, effQ, *partCol, *out, *parallel, *batch)
+		total, parts, fields, err := sqlextract.ExtractParallel(
+			db, effQ, *partCol, *out, *parallel, *batch,
+			sqlextract.Strategy(*splitStrategy))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 			return 1

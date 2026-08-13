@@ -269,6 +269,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Extract.Parallel > 1 {
 			argv = append(argv, "-parallel", strconv.Itoa(c.Extract.Parallel),
 				"-partition-column", c.Extract.PartitionColumn)
+			if c.Extract.SplitStrategy != "" {
+				argv = append(argv, "-split-strategy", c.Extract.SplitStrategy)
+			}
 		}
 		if c.Extract.WatermarkColumn != "" {
 			argv = append(argv, "-watermark-column", c.Extract.WatermarkColumn)

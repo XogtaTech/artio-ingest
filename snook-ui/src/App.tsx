@@ -48,14 +48,55 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  // Edits live in the draft until Save. Whether there are any is the
+  // difference between switching pipelines freely and losing work.
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  const loadDrafts = () => api.drafts().then(setDrafts).catch(() => {});
+  const loadDrafts = () =>
+    api.drafts().then(setDrafts).catch((e) =>
+      // Swallowing this used to render an empty list, which reads as "you have
+      // no pipelines" — the one message that must never be a lie about someone
+      // whose pipelines exist and whose API is merely down.
+      setError(`could not list drafts: ${msg(e)}`));
+
+  /** Start a fresh pipeline.
+   *
+   * There was no way to do this. The draft was built once at mount and every
+   * route back to a blank one went through retyping the contract name, which
+   * silently re-points Save at a different file — so the way to get a new
+   * pipeline was a gesture that looks exactly like renaming the open one. */
+  function newPipeline() {
+    if (!leaveGuard()) return;
+    setDirty(false);
+    const taken = new Set(drafts.map((d) => d.name));
+    let name = "untitled";
+    for (let i = 2; taken.has(name); i++) name = `untitled-${i}`;
+    setDraft(emptyDraft(name));
+    setConnection("");
+    setDiscovery(null);
+    setResult(null);
+    setRendered(null);
+    setDecisions({});
+    setError(null);
+    setPage("sources");
+  }
+
+  /** Leave the open pipeline, asking first if it has unsaved edits.
+   *
+   * Opening another pipeline replaced the draft outright, so an alias typed and
+   * not yet saved left with it and nothing said so. */
+  function leaveGuard(): boolean {
+    if (!dirty) return true;
+    return confirm(
+      `“${draft.name}” has unsaved changes.\n\nLeaving loses them.`);
+  }
 
   function openDraft(d: Draft) {
+    setDirty(false);
     setDraft(d);
     setConnection(d.connection ?? "");
     setDiscovery(null);
@@ -75,17 +116,22 @@ export default function App() {
     loadDrafts();
   }, []);
 
-  const patchDraft = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const patchDraft = (patch: Partial<Draft>) => {
+    setDirty(true);
+    setDraft((d) => ({ ...d, ...patch }));
+  };
 
   // The alias lives on the field itself, next to the name it renames, rather
   // than in a separate mapping block that could drift out of step with the
   // field list.
   const [mappingKey, setMappingKey] = useState(0);
   function setAddedColumns(next: import("./api").AddedColumn[]) {
+    setDirty(true);
     setDraft((d) => ({ ...d, added_columns: next }));
   }
 
   function skipColumn(sourceName: string, skip: boolean) {
+    setDirty(true);
     setDraft((d) => ({
       ...d,
       fields: (d.fields ?? []).map((f) =>
@@ -94,6 +140,7 @@ export default function App() {
   }
 
   function renameColumn(sourceName: string, alias: string) {
+    setDirty(true);
     setDraft((d) => ({
       ...d,
       fields: (d.fields ?? []).map((f) =>
@@ -167,6 +214,7 @@ export default function App() {
           : {}),
       });
       setDraft(saved);
+      setDirty(false);
       loadDrafts();
       setMappingKey((k) => k + 1);
       return saved;
@@ -224,6 +272,9 @@ export default function App() {
             <h1>{PAGES.find((p) => p.id === page)!.label}</h1>
           </div>
           <div className="topbar-actions">
+            <button className="secondary-button" onClick={newPipeline}>
+              New pipeline
+            </button>
             <label className="project-form">
               Contract
               <input value={draft.name} onChange={(e) => patchDraft({ name: e.target.value })} />
@@ -241,13 +292,14 @@ export default function App() {
             <PipelinesPage
               drafts={drafts}
               current={draft.name}
-              onOpen={openDraft}
+              onOpen={(d) => { if (leaveGuard()) openDraft(d); }}
               onDelete={async (name) => {
                 await api.deleteDraft(name);
                 loadDrafts();
               }}
-              onImported={(d) => openDraft(d)}
+              onImported={(d) => { if (leaveGuard()) openDraft(d); }}
               onRefresh={loadDrafts}
+              onNew={newPipeline}
             />
           )}
 

@@ -15,6 +15,7 @@ export function PipelinesPage({
   onDelete,
   onImported,
   onRefresh,
+  onNew,
 }: {
   drafts: Draft[];
   current: string;
@@ -22,6 +23,7 @@ export function PipelinesPage({
   onDelete: (name: string) => void;
   onImported: (d: Draft, notes: string[]) => void;
   onRefresh: () => void;
+  onNew: () => void;
 }) {
   const [found, setFound] = useState<DiscoveredContract[]>([]);
   const [path, setPath] = useState("");
@@ -29,10 +31,25 @@ export function PipelinesPage({
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [browsing, setBrowsing] = useState(false);
+  const [filter, setFilter] = useState("");
 
   useEffect(() => {
-    api.discoverContracts().then(setFound).catch(() => {});
+    api.discoverContracts().then(setFound).catch((e) =>
+      setError(e instanceof Error ? e.message : String(e)));
   }, []);
+
+  // A real installation has hundreds of these — one run of the scale matrix
+  // left 241 drafts and 399 files on disk, which renders as a table nine
+  // screens tall with no way to find anything in it. Matching on the fields
+  // someone actually remembers: what it was called, where it came from, where
+  // it lands.
+  const needle = filter.trim().toLowerCase();
+  const match = (...parts: (string | null | undefined)[]) =>
+    !needle || parts.some((p) => (p ?? "").toLowerCase().includes(needle));
+
+  const shownDrafts = drafts.filter((d) => match(d.name, d.connection, d.dest_table, d.flow));
+  const shownFound = found.filter((f) =>
+    match(f.name, f.source_kind, f.table, f.flow, f.path));
 
   async function load(p: string) {
     setBusy(true);
@@ -57,7 +74,18 @@ export function PipelinesPage({
           <h2>Pipelines</h2>
           <p>Saved drafts, and contract files found on disk.</p>
         </div>
-        <button className="secondary-button" onClick={onRefresh}>Refresh</button>
+        <div className="inline-actions">
+          <input
+            className="text"
+            style={{ minWidth: 260 }}
+            aria-label="Filter pipelines by name, source or target"
+            placeholder="Filter by name, source, target…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          <button className="secondary-button" onClick={onRefresh}>Refresh</button>
+          <button className="primary-button" onClick={onNew}>New pipeline</button>
+        </div>
       </div>
 
       {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
@@ -67,11 +95,20 @@ export function PipelinesPage({
         <header>
           <div>
             <span className="eyebrow">Drafts</span>
-            <h3>{drafts.length} saved</h3>
+            <h3>
+              {needle ? `${shownDrafts.length} of ${drafts.length}` : `${drafts.length} saved`}
+            </h3>
           </div>
+          <button className="secondary-button" onClick={onNew}>New pipeline</button>
         </header>
         {drafts.length === 0 ? (
-          <div className="empty"><span>⎘</span><p>No drafts yet.</p></div>
+          <div className="empty">
+            <span>⎘</span>
+            <p>No drafts yet.</p>
+            <button className="primary-button" onClick={onNew}>New pipeline</button>
+          </div>
+        ) : shownDrafts.length === 0 ? (
+          <div className="empty"><span>⌕</span><p>Nothing matches “{filter}”.</p></div>
         ) : (
           <div className="table-scroll">
             <table>
@@ -82,7 +119,7 @@ export function PipelinesPage({
                 </tr>
               </thead>
               <tbody>
-                {drafts.map((d) => (
+                {shownDrafts.map((d) => (
                   <tr key={d.name}>
                     <td>
                       <strong>{d.name}</strong>
@@ -104,8 +141,21 @@ export function PipelinesPage({
                                 disabled={d.name === current}>
                           {d.name === current ? "Open" : "Open"}
                         </button>
-                        <button className="link-button" style={{ color: "var(--error)" }}
-                                onClick={() => onDelete(d.name)}>
+                        <button
+                          className="link-button"
+                          style={{ color: "var(--error)" }}
+                          // A draft is somebody's accepted classification —
+                          // which columns are personal data and what is done
+                          // about them. It sat one unguarded click away from
+                          // gone, in a table where the row above it is Open.
+                          onClick={() => {
+                            if (confirm(
+                              `Delete the draft “${d.name}”?\n\n` +
+                              `${d.tokenization_columns.length} classified ` +
+                              `column(s) go with it. This cannot be undone.`))
+                              onDelete(d.name);
+                          }}
+                        >
                           Delete
                         </button>
                       </div>
@@ -122,7 +172,11 @@ export function PipelinesPage({
         <header>
           <div>
             <span className="eyebrow">On disk</span>
-            <h3>{found.length} contract file{found.length === 1 ? "" : "s"}</h3>
+            <h3>
+              {needle
+                ? `${shownFound.length} of ${found.length} contract files`
+                : `${found.length} contract file${found.length === 1 ? "" : "s"}`}
+            </h3>
             <p>
               Found in the places this platform writes them. Anything elsewhere
               can be browsed to.
@@ -140,6 +194,7 @@ export function PipelinesPage({
               <input
                 className="text"
                 style={{ minWidth: 420 }}
+                aria-label="Path to a contract file to load"
                 placeholder="/path/to/contract.yaml"
                 value={path}
                 onChange={(e) => setPath(e.target.value)}
@@ -151,14 +206,14 @@ export function PipelinesPage({
             </div>
           </details>
         </div>
-        {found.length > 0 && (
+        {shownFound.length > 0 && (
           <div className="table-scroll">
             <table>
               <thead>
                 <tr><th>Name</th><th>Source</th><th>Flow</th><th>Target</th><th>Tokenized</th><th>Path</th><th /></tr>
               </thead>
               <tbody>
-                {found.map((f) => (
+                {shownFound.map((f) => (
                   <tr key={f.path}>
                     <td><strong>{f.name}</strong></td>
                     <td className="mono">{f.source_kind ?? "—"}</td>

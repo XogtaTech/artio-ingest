@@ -31,6 +31,7 @@ from __future__ import annotations
 import urllib.error
 import urllib.request
 import json
+import time
 
 # Protection modes, and what each does to the value that lands.
 #
@@ -44,24 +45,53 @@ MODE_EFFECT = {
 }
 
 
-def live_table_columns(catalog_uri: str, table: str, timeout: float = 3.0) -> dict | None:
-    """Columns of the destination table as it exists right now, or None.
+# A catalog that is not answering answers slowly, and the authoring UI asks on
+# every open. Remembering the failure for a short while keeps one unreachable
+# host from costing a timeout per page view, while still noticing when it comes
+# back.
+_UNREACHABLE: dict[str, float] = {}
+_UNREACHABLE_TTL = 30.0
+
+
+def live_table_columns(
+    catalog_uri: str, table: str, timeout: float = 1.5
+) -> tuple[dict | None, str | None]:
+    """Columns of the destination table as it exists right now.
 
     Ground truth beats derivation: if the table is there, what it actually
     contains is a better answer than anything reconstructed from the contract.
-    None means "no table yet", which is a normal state — nothing in this
-    platform creates one, so a pipeline that has never run has no destination to
-    describe.
+
+    Returns (columns, unreachable_reason). Both None means "no table yet",
+    which is a normal state — nothing in this platform creates one, so a
+    pipeline that has never run has no destination to describe. A reason means
+    the question could not be asked at all, which is a different thing and used
+    to be reported identically: the screen said the destination type was
+    unknown whether the table was absent or the catalog was down.
     """
     if not catalog_uri or not table or "." not in table:
-        return None
+        return None, None
     namespace, name = table.rsplit(".", 1)
     url = f"{catalog_uri.rstrip('/')}/v1/namespaces/{namespace}/tables/{name}"
+
+    host = catalog_uri.rstrip("/")
+    failed_at = _UNREACHABLE.get(host)
+    if failed_at is not None and (time.monotonic() - failed_at) < _UNREACHABLE_TTL:
+        return None, f"catalog {host} was unreachable moments ago"
+
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             doc = json.load(response)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
-        return None
+    except urllib.error.HTTPError as e:
+        # The catalog answered. 404 is the ordinary "no table yet".
+        _UNREACHABLE.pop(host, None)
+        if e.code == 404:
+            return None, None
+        return None, f"catalog {host} returned {e.code}"
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
+        _UNREACHABLE[host] = time.monotonic()
+        return None, f"catalog {host} unreachable: {e}"
+
+    _UNREACHABLE.pop(host, None)
 
     metadata = doc.get("metadata") or {}
     current = metadata.get("current-schema-id")
@@ -74,11 +104,12 @@ def live_table_columns(catalog_uri: str, table: str, timeout: float = 3.0) -> di
                     "required": bool(f.get("required")),
                 }
                 for f in schema.get("fields", [])
-            }
-    return None
+            }, None
+    return None, None
 
 
-def build(draft: dict, table_columns: dict | None = None) -> dict:
+def build(draft: dict, table_columns: dict | None = None,
+          catalog_error: str | None = None) -> dict:
     """Join source columns, aliases, classification and the live table."""
     classified = {
         c["name"]: c for c in draft.get("tokenization_columns") or []
@@ -163,6 +194,7 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
     return {
         "columns": rows,
         "table_exists": table_columns is not None,
+        "catalog_error": catalog_error,
         "unmatched_table_columns": extra,
         # Protected and classified are counted apart, because they are
         # different facts and the gap between them is what somebody reviewing
