@@ -122,11 +122,21 @@ export default function App() {
       setResult(r);
       const next: Record<string, Decision> = {};
       for (const p of r.columns) {
-        if (!p.class || !p.mode) continue;
+        // Class alone is enough. A column can be personal data with no
+        // protection proposed — a person's name is the ordinary case — and
+        // dropping those here is why the contract used to say nothing about
+        // them at all. Presidio identified them; we discarded it.
+        if (!p.class) continue;
         // Never pre-accepted. A screen that opens with everything ticked
         // collects a click, not a declaration.
         next[p.column] = {
-          accepted: false, dataClass: p.class, mode: p.mode,
+          accepted: false,
+          dataClass: p.class,
+          // No proposed protection means exactly that: classified, in the
+          // clear. Silence would default to protecting it, which is the safe
+          // reading everywhere else but here would put encrypted names in a
+          // warehouse nobody could then use.
+          mode: p.mode ?? "none",
           tweakScope: p.mode === "fpe" ? "column" : "",
         };
       }

@@ -27,6 +27,25 @@ const (
 
 	// ModeFPE is format-preserving encryption. Reversible with the key.
 	ModeFPE TokenMode = "fpe"
+
+	// ModeNone is classified and deliberately not protected.
+	//
+	// Classification and protection are different questions, and collapsing them
+	// loses the answer to the first. A person's name is PII on any reading —
+	// Presidio flags it, a regulator would agree — and almost nobody tokenizes
+	// it, because a warehouse full of encrypted names cannot be joined, searched
+	// or supported. Without this mode such a column has to be left out of the
+	// block entirely, and then the contract does not say it is PII at all.
+	//
+	// The difference matters when someone asks a question the contract should be
+	// able to answer: where does personal data live, what would a subject access
+	// request have to cover, what breaks under a retention rule. An omission
+	// cannot be told apart from an oversight. A recorded decision can.
+	//
+	// It must be written explicitly. An omitted mode still defaults by class, so
+	// the safe reading of silence stays "protect it", and declining protection is
+	// always a thing somebody typed.
+	ModeNone TokenMode = "none"
 )
 
 // DataClass selects a column's default mode.
@@ -88,6 +107,14 @@ type TokenColumn struct {
 	Descoping       string    `yaml:"descoping" json:"descoping,omitempty"`
 	AcknowledgedBy  string    `yaml:"acknowledged_by" json:"acknowledged_by,omitempty"`
 	AcknowledgedAt  string    `yaml:"acknowledged_at" json:"acknowledged_at,omitempty"`
+
+	// UnprotectedReason says why a classified column is carried in the clear.
+	//
+	// Optional for pii, where carrying names and addresses unprotected is
+	// ordinary and demanding a justification would only push people into
+	// omitting the classification instead. Required for pci, where it is the
+	// difference between a decision and an accident.
+	UnprotectedReason string `yaml:"unprotected_reason" json:"unprotected_reason,omitempty"`
 }
 
 // DLP is the free-text scan for values that escaped classification.
@@ -171,9 +198,12 @@ func (t *Tokenization) Validate() error {
 			return fmt.Errorf("tokenization column %q: class %q invalid (pci|pii)", col.Name, col.Class)
 		}
 		switch col.Mode {
-		case ModeVaultToken, ModeFPE:
+		case ModeVaultToken, ModeFPE, ModeNone:
 		default:
-			return fmt.Errorf("tokenization column %q: mode %q invalid (vault-token|fpe)", col.Name, col.Mode)
+			return fmt.Errorf("tokenization column %q: mode %q invalid (vault-token|fpe|none)", col.Name, col.Mode)
+		}
+		if err := col.validateUnprotected(); err != nil {
+			return err
 		}
 
 		if col.TweakScope != "" {
@@ -207,6 +237,20 @@ func (t *Tokenization) Validate() error {
 // would hand an operator a false descoping belief, which is worse than refusing
 // them outright.
 func (col TokenColumn) validateDowngrade() error {
+	// An unprotected pci column carries its own acknowledgement, and it shares
+	// these fields: a named person, a date, and descoping: none say the same
+	// thing in both cases. Only the downgrade-specific pair is out of place
+	// there, so only that pair is treated as a stray block.
+	if col.Mode == ModeNone {
+		if col.DowngradedFrom != "" || col.DowngradeReason != "" {
+			return fmt.Errorf(
+				"tokenization column %q has no protection, so it cannot also be a "+
+					"downgrade from one; drop downgraded_from and downgrade_reason",
+				col.Name)
+		}
+		return nil
+	}
+
 	hasAny := col.DowngradedFrom != "" || col.DowngradeReason != "" ||
 		col.Descoping != "" || col.AcknowledgedBy != "" || col.AcknowledgedAt != ""
 
@@ -242,6 +286,77 @@ func (col TokenColumn) validateDowngrade() error {
 			col.Name, strings.Join(missing, ", "))
 	}
 	return nil
+}
+
+// validateUnprotected governs declaring a column classified but not protected.
+//
+// For pii this is ordinary and stays cheap on purpose. Names, addresses and
+// dates of birth are PII that most warehouses carry in the clear, and if
+// recording that fact required a ceremony people would simply leave the column
+// out of the block — which is the outcome this mode exists to prevent. A
+// contract that under-reports its PII is worse than one that reports it
+// unprotected.
+//
+// For pci it is a compliance event and is treated like one. Unprotected
+// cardholder data is the thing this platform exists to prevent, so it needs the
+// same acknowledgement an fpe downgrade needs: a named person, a date, and an
+// explicit statement that nothing is descoped. Someone hand-editing the YAML to
+// dodge the UI hits this, and so does a generator with a bug.
+func (col TokenColumn) validateUnprotected() error {
+	if col.Mode != ModeNone {
+		return nil
+	}
+	if col.Class != ClassPCI {
+		return nil
+	}
+	var missing []string
+	if col.Descoping != "none" {
+		missing = append(missing, "descoping: none")
+	}
+	if strings.TrimSpace(col.UnprotectedReason) == "" {
+		missing = append(missing, "unprotected_reason")
+	}
+	if strings.TrimSpace(col.AcknowledgedBy) == "" {
+		missing = append(missing, "acknowledged_by")
+	}
+	if strings.TrimSpace(col.AcknowledgedAt) == "" {
+		missing = append(missing, "acknowledged_at")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf(
+			"tokenization column %q is class pci with no protection, which leaves "+
+				"cardholder data in the clear and descopes nothing. That requires an "+
+				"explicit acknowledgement; missing: %s",
+			col.Name, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// ClassifiedColumns returns every column the contract classifies, protected or
+// not — the answer to "where is the personal data", which MaskedColumns cannot
+// give because it only knows about the columns something was done to.
+func (t *Tokenization) ClassifiedColumns() []TokenColumn {
+	if t == nil {
+		return nil
+	}
+	return t.Columns
+}
+
+// UnprotectedColumns returns the columns classified as sensitive and carried in
+// the clear. Reported rather than merely permitted: it is the list an assessor
+// asks for first, and the one a contract cannot produce if declining protection
+// is expressed by omission.
+func (t *Tokenization) UnprotectedColumns() []TokenColumn {
+	if t == nil {
+		return nil
+	}
+	var out []TokenColumn
+	for _, col := range t.Columns {
+		if col.Mode == ModeNone {
+			out = append(out, col)
+		}
+	}
+	return out
 }
 
 // MaskedColumns returns the columns this contract protects, for comparison

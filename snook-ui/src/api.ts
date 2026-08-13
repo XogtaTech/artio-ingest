@@ -124,6 +124,8 @@ export type ColumnMapping = {
   renamed: number;
   skipped: number;
   added: number;
+  classified: number;
+  unprotected: number;
 };
 
 export type ContractResult = {

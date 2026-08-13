@@ -806,6 +806,11 @@ func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.Lin
 				mode[col.Name] = governance.ColumnVaultToken
 			case contract.ModeFPE:
 				mode[col.Name] = governance.ColumnFPE
+			case contract.ModeNone:
+				// Classified, carried in the clear. Distinct from passthrough:
+				// that means nobody classified it, this means somebody did and
+				// decided not to protect it.
+				mode[col.Name] = governance.ColumnClassifiedClear
 			}
 		}
 	}

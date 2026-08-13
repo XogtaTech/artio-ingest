@@ -120,7 +120,7 @@ export function ClassifyPage({
               <thead>
                 <tr>
                   <th>Column</th><th>By values</th><th>By name</th>
-                  <th>Verdict</th><th>Class / mode</th><th>Accept</th>
+                  <th>Verdict</th><th>Class / protection</th><th>Accept</th>
                 </tr>
               </thead>
               <tbody>
@@ -159,9 +159,12 @@ export function ClassifyPage({
                             <select
                               value={d.mode}
                               onChange={(e) => onDecide(p.column, { mode: e.target.value })}
+                              title="What is done to the value. Classification is
+                                     recorded either way."
                             >
                               <option value="vault-token">vault-token</option>
                               <option value="fpe">fpe</option>
+                              <option value="none">none — in the clear</option>
                             </select>
                             {d.mode === "fpe" && (
                               <select

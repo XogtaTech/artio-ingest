@@ -56,7 +56,18 @@ REGION_NAMES = {
 # payment card data descopes under PCI; a tax number is personal data whose
 # protection is a custody argument, not a scope exit. See
 # secure-ingestion-design.md §6.4.
-ENTITY_CLASS: dict[str, tuple[str, str]] = {
+# Entity -> (data class, default protection). A None protection means the
+# entity is personal data but has no sensible default protection, so the column
+# is proposed as classified-and-in-the-clear and the author decides.
+#
+# Names are the case that forced this distinction. Presidio detects PERSON
+# perfectly well, and a person's name is PII on any reading — but almost nobody
+# tokenizes it, because a warehouse full of encrypted names cannot be joined,
+# searched, or supported. Previously such entities were simply absent from this
+# map, which meant the detection was discarded at classifier.py's filter and the
+# contract ended up saying nothing about the column at all. Silence read as
+# "not personal data" when it meant "we had no box to put it in".
+ENTITY_CLASS: dict[str, tuple[str, str | None]] = {
     "CREDIT_CARD": ("pci", "vault-token"),
     # Canada
     "CA_SIN": ("pii", "fpe"),
@@ -91,6 +102,22 @@ ENTITY_CLASS: dict[str, tuple[str, str]] = {
     # Global, always available
     "EMAIL_ADDRESS": ("pii", "fpe"), "PHONE_NUMBER": ("pii", "fpe"),
     "IBAN_CODE": ("pii", "fpe"), "MEDICAL_LICENSE": ("pii", "fpe"),
+
+    # Personal data with no default protection. Detected and reported so the
+    # contract records where personal data lives; left unprotected by default
+    # because tokenizing them breaks the ordinary use of the table, and a
+    # default nobody would accept is a default that trains people to ignore
+    # proposals.
+    "PERSON": ("pii", None),
+    "LOCATION": ("pii", None),
+    # Nationality, religious or political affiliation — a special category
+    # under GDPR Article 9, so worth flagging even though nothing is done to it.
+    "NRP": ("pii", None),
+
+    # Deliberately absent: DATE_TIME. A date of birth is personal data, but the
+    # recognizer matches every timestamp column in the warehouse, and a
+    # classifier that flags updated_ts on every table teaches people to dismiss
+    # it. Date-of-birth columns are better caught by name.
 }
 
 

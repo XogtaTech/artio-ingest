@@ -32,10 +32,15 @@ import urllib.error
 import urllib.request
 import json
 
-# Tokenization modes, and what each does to the value that lands.
+# Protection modes, and what each does to the value that lands.
+#
+# "none" is a mode, not a gap. A column can be personal data and carried in the
+# clear — a person's name almost always is — and the difference between that and
+# an unclassified column is the whole point of recording it.
 MODE_EFFECT = {
     "vault-token": "replaced with a token; the value is held in the vault",
     "fpe": "encrypted in place, preserving format and length",
+    "none": "carried in the clear; classified, not protected",
 }
 
 
@@ -159,7 +164,14 @@ def build(draft: dict, table_columns: dict | None = None) -> dict:
         "columns": rows,
         "table_exists": table_columns is not None,
         "unmatched_table_columns": extra,
-        "tokenized": sum(1 for r in rows if r["mode"] and not r["skip"]),
+        # Protected and classified are counted apart, because they are
+        # different facts and the gap between them is what somebody reviewing
+        # this needs to see.
+        "tokenized": sum(
+            1 for r in rows if r["mode"] in ("vault-token", "fpe") and not r["skip"]),
+        "classified": sum(1 for r in rows if r["data_class"] and not r["skip"]),
+        "unprotected": sum(
+            1 for r in rows if r["data_class"] and r["mode"] == "none" and not r["skip"]),
         "renamed": sum(1 for r in rows if r["alias"] and not r["skip"]),
         "skipped": sum(1 for r in rows if r["skip"]),
         "added": sum(1 for r in rows if r["generated"]),

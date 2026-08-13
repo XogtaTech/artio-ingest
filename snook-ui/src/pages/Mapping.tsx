@@ -60,7 +60,8 @@ export function MappingPanel({
           <p>
             {rows.length} column{rows.length === 1 ? "" : "s"}
             {mapping
-              ? ` · ${mapping.tokenized} tokenized · ${mapping.renamed} renamed`
+              ? ` · ${mapping.classified} classified (${mapping.tokenized} protected)`
+                + ` · ${mapping.renamed} renamed`
                 + (mapping.skipped ? ` · ${mapping.skipped} skipped` : "")
                 + (mapping.added ? ` · ${mapping.added} added` : "")
               : ""}
@@ -183,14 +184,22 @@ export function MappingPanel({
                   )}
                 </td>
                 <td>
-                  {c.mode ? (
+                  {c.mode === "none" ? (
+                    // Distinct from passthrough on purpose: that means nobody
+                    // classified the column, this means somebody did and chose
+                    // not to protect it.
+                    <>
+                      <span className="status-text warning">in the clear</span>
+                      {c.classified_by && <small>by {c.classified_by}</small>}
+                    </>
+                  ) : c.mode ? (
                     <>
                       <span className="mono">{c.mode}</span>
                       {c.tweak_scope && <small>tweak: {c.tweak_scope}</small>}
                       {c.classified_by && <small>by {c.classified_by}</small>}
                     </>
                   ) : (
-                    <small className="status-text">passthrough</small>
+                    <small className="status-text">not classified</small>
                   )}
                 </td>
               </tr>
@@ -275,6 +284,41 @@ export function MappingPanel({
           ))
         )}
       </div>
+
+      {mapping && mapping.unprotected > 0 && (
+        <p className="inline-notice" style={{ margin: "12px 0 0" }}>
+          {mapping.unprotected} classified column
+          {mapping.unprotected === 1 ? " is" : "s are"} carried in the clear.
+          That is a recorded decision rather than an omission — which is the
+          point of recording it — but it is the list to hand over when somebody
+          asks where personal data lives, or what a subject access request has
+          to cover.
+        </p>
+      )}
+
+      <details className="disclosure">
+        <summary>Classified but not protected</summary>
+        <p>
+          Classification and protection are separate questions, and collapsing
+          them loses the answer to the first. A person&rsquo;s name is personal
+          data on any reading, and almost nobody tokenizes it — a warehouse full
+          of encrypted names cannot be joined, searched or supported. Before
+          this, such a column had to be left out of the tokenization block
+          entirely, so the contract did not say it was PII at all, and an
+          omission could not be told apart from an oversight.
+        </p>
+        <p>
+          Presidio identified these columns all along; the proposals were being
+          discarded because they carried no protection mode. They are now kept,
+          proposed as <span className="mono">none</span>, and recorded when
+          accepted. Silence still means protect — an omitted mode defaults by
+          class — so declining protection is always something somebody chose.
+          Unprotected <span className="mono">pci</span> is the exception: it
+          needs a named acknowledgement, a date and an explicit statement that
+          nothing is descoped, because that one is a compliance event rather
+          than a preference.
+        </p>
+      </details>
 
       <details className="disclosure">
         <summary>Adding a column</summary>
