@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -167,27 +168,49 @@ func (ks *KeySet) trackRange(v string) {
 func columnStrings(c *arrow.Column, n int) ([]string, error) {
 	out := make([]string, 0, n)
 	for _, chunk := range c.Data().Chunks() {
-		for i := 0; i < chunk.Len(); i++ {
-			if chunk.IsNull(i) {
-				return nil, fmt.Errorf("NULL merge key at row %d", len(out))
-			}
-			switch a := chunk.(type) {
-			case *array.Int16:
-				out = append(out, strconv.FormatInt(int64(a.Value(i)), 10))
-			case *array.Int32:
-				out = append(out, strconv.FormatInt(int64(a.Value(i)), 10))
-			case *array.Int64:
-				out = append(out, strconv.FormatInt(a.Value(i), 10))
-			case *array.String:
-				out = append(out, a.Value(i))
-			case *array.LargeString:
-				out = append(out, a.Value(i))
-			default:
-				return nil, fmt.Errorf("unsupported key type %s (use integer or string keys)", chunk.DataType())
-			}
+		if err := appendColumnStrings(&out, chunk); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// columnStringsFromArray is the same conversion for a single array, which is
+// what a record batch hands over.
+func columnStringsFromArray(arr arrow.Array, n int) ([]string, error) {
+	out := make([]string, 0, n)
+	if err := appendColumnStrings(&out, arr); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// appendColumnStrings holds the only copy of the key-type rule.
+//
+// Two implementations of "what does this key look like as a string" is how the
+// chunked path and the streaming path would come to disagree about a merge key
+// — the same shape of bug as a manifest disagreeing with the file it describes.
+func appendColumnStrings(out *[]string, arr arrow.Array) error {
+	for i := 0; i < arr.Len(); i++ {
+		if arr.IsNull(i) {
+			return fmt.Errorf("NULL merge key at row %d", len(*out))
+		}
+		switch a := arr.(type) {
+		case *array.Int16:
+			*out = append(*out, strconv.FormatInt(int64(a.Value(i)), 10))
+		case *array.Int32:
+			*out = append(*out, strconv.FormatInt(int64(a.Value(i)), 10))
+		case *array.Int64:
+			*out = append(*out, strconv.FormatInt(a.Value(i), 10))
+		case *array.String:
+			*out = append(*out, a.Value(i))
+		case *array.LargeString:
+			*out = append(*out, a.Value(i))
+		default:
+			return fmt.Errorf("unsupported key type %s (use integer or string keys)", arr.DataType())
+		}
+	}
+	return nil
 }
 
 // ── Pruning ───────────────────────────────────────────────────────────
@@ -227,78 +250,149 @@ func Prune(files []ice.DataFileInfo, ks *KeySet) (affected []ice.DataFileInfo, p
 
 // ── Copy-on-write rewrite ─────────────────────────────────────────────
 
-// RewriteDrop reads a Parquet data file's bytes, drops every row whose
-// composite key is in the batch key set, and returns the rewritten file
-// bytes plus (kept, dropped) row counts. dropped==0 means the file was a
-// pruning false positive and need not be replaced. kept==0 means the file
-// is fully superseded: delete without a replacement.
+// RewriteDrop reads a Parquet data file, drops every row whose composite key is
+// in the batch key set, and returns the rewritten bytes plus (kept, dropped)
+// row counts. dropped==0 means the file was a pruning false positive and need
+// not be replaced. kept==0 means the file is fully superseded: delete it
+// without a replacement.
+//
+// # Memory
+//
+// This streams by record batch rather than materialising the file.
+//
+// The earlier version read the whole file into an Arrow table, built a key
+// string for every row, then produced a second full table through
+// compute.FilterTable — so peak memory was roughly twice the decoded file plus
+// a string per row, on a decoded size that is itself several times the
+// compressed bytes. A copy-on-write merge is obliged to rewrite the files
+// holding superseded rows; it is not obliged to hold one in memory, and
+// Parquet's row groups are exactly the seam for not doing so.
+//
+// What remains resident is one batch, its filtered copy, and the output buffer.
+// The output is still assembled in memory because the caller hands the bytes to
+// the table's FileIO; streaming that too would mean writing through the
+// destination writer, which is a change in the ice package rather than here.
 func RewriteDrop(ctx context.Context, data []byte, ks *KeySet) (out []byte, kept, dropped int64, err error) {
-	tbl, err := readParquet(data)
+	pf, err := file.NewParquetReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, fmt.Errorf("open parquet: %w", err)
 	}
-	defer tbl.Release()
+	defer pf.Close()
 
-	// Key strings for every row, in table order.
-	n := int(tbl.NumRows())
-	keyVals := make([][]string, len(ks.KeyCols))
+	mem := memory.NewGoAllocator()
+	fr, err := pqarrow.NewFileReader(pf, pqarrow.ArrowReadProperties{
+		// One row group at a time. The writer's default is 64Ki rows, so this
+		// keeps the working set to about that regardless of file size.
+		BatchSize: 64 * 1024,
+	}, mem)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("arrow reader: %w", err)
+	}
+
+	schema, err := fr.Schema()
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("schema: %w", err)
+	}
+	// Resolve the key columns once, against the schema, so a missing key is an
+	// error before any data is read rather than part way through.
+	keyIdx := make([]int, len(ks.KeyCols))
 	for i, name := range ks.KeyCols {
-		idx := tbl.Schema().FieldIndices(name)
+		idx := schema.FieldIndices(name)
 		if len(idx) == 0 {
 			return nil, 0, 0, fmt.Errorf("key column %q not in data file", name)
 		}
-		v, err := columnStrings(tbl.Column(idx[0]), n)
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		keyVals[i] = v
+		keyIdx[i] = idx[0]
 	}
 
-	// Keep mask.
-	mem := memory.NewGoAllocator()
-	mb := array.NewBooleanBuilder(mem)
-	defer mb.Release()
-	for r := 0; r < n; r++ {
-		parts := make([]string, len(ks.KeyCols))
-		for i := range ks.KeyCols {
-			parts[i] = keyVals[i][r]
-		}
-		_, hit := ks.Keys[strings.Join(parts, keySep)]
-		mb.Append(!hit)
-		if hit {
-			dropped++
-		} else {
-			kept++
-		}
-	}
-	if dropped == 0 {
-		return nil, kept, 0, nil // pruning false positive; caller skips
-	}
-	mask := mb.NewBooleanArray()
-	defer mask.Release()
-
-	// Filter the whole table by the mask, then serialize.
-	// SEAM-lite: compute.FilterTable is the arrow-go compute kernel; if
-	// its shape drifted, the fallback is per-column manual copies.
-	filtered, err := compute.FilterTable(ctx, tbl, compute.NewDatumWithoutOwning(mask),
-		compute.DefaultFilterOptions())
+	rr, err := fr.GetRecordReader(ctx, nil, nil)
 	if err != nil {
-		return nil, 0, 0, fmt.Errorf("filter: %w", err)
+		return nil, 0, 0, fmt.Errorf("record reader: %w", err)
 	}
-	defer filtered.Release()
+	defer rr.Release()
 
 	var buf bytes.Buffer
 	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
-	fw, err := pqarrow.NewFileWriter(tbl.Schema(), &buf, props, pqarrow.DefaultWriterProps())
+	fw, err := pqarrow.NewFileWriter(schema, &buf, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	if err := fw.WriteTable(filtered, 64*1024); err != nil {
-		_ = fw.Close()
-		return nil, 0, 0, fmt.Errorf("write rewritten file: %w", err)
+
+	parts := make([]string, len(ks.KeyCols))
+	for {
+		rec, readErr := rr.Read()
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			_ = fw.Close()
+			return nil, 0, 0, fmt.Errorf("read batch: %w", readErr)
+		}
+
+		n := int(rec.NumRows())
+		keyVals := make([][]string, len(keyIdx))
+		for i, col := range keyIdx {
+			v, convErr := columnStringsFromArray(rec.Column(col), n)
+			if convErr != nil {
+				rec.Release()
+				_ = fw.Close()
+				return nil, 0, 0, convErr
+			}
+			keyVals[i] = v
+		}
+
+		mb := array.NewBooleanBuilder(mem)
+		batchDropped := int64(0)
+		for r := 0; r < n; r++ {
+			for i := range keyIdx {
+				parts[i] = keyVals[i][r]
+			}
+			_, hit := ks.Keys[strings.Join(parts, keySep)]
+			mb.Append(!hit)
+			if hit {
+				batchDropped++
+			} else {
+				kept++
+			}
+		}
+		dropped += batchDropped
+		mask := mb.NewBooleanArray()
+		mb.Release()
+
+		var toWrite arrow.Record
+		if batchDropped == 0 {
+			toWrite = rec
+			toWrite.Retain()
+		} else {
+			filtered, filterErr := compute.FilterRecordBatch(ctx, rec, mask,
+				compute.DefaultFilterOptions())
+			if filterErr != nil {
+				mask.Release()
+				rec.Release()
+				_ = fw.Close()
+				return nil, 0, 0, fmt.Errorf("filter: %w", filterErr)
+			}
+			toWrite = filtered
+		}
+		mask.Release()
+		rec.Release()
+
+		if toWrite.NumRows() > 0 {
+			if writeErr := fw.Write(toWrite); writeErr != nil {
+				toWrite.Release()
+				_ = fw.Close()
+				return nil, 0, 0, fmt.Errorf("write rewritten file: %w", writeErr)
+			}
+		}
+		toWrite.Release()
 	}
+
 	if err := fw.Close(); err != nil {
 		return nil, 0, 0, err
+	}
+	if dropped == 0 {
+		// Pruning false positive: the caller leaves the original in place, so
+		// the bytes just written are discarded rather than committed.
+		return nil, kept, 0, nil
 	}
 	return buf.Bytes(), kept, dropped, nil
 }
