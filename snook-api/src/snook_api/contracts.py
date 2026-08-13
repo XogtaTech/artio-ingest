@@ -60,7 +60,9 @@ FLOWS = ("extract-ingest", "extract-transfer-ingest", "transfer-ingest", "ingest
 # a fixed-width mainframe extract is something you *extract*, not something
 # already landed in object storage.
 SOURCE_KIND = {
-    "postgres": "sql", "mysql": "sql", "sqlite": "sql",
+    # Everything snook-extract has a driver for reads as a sql source.
+    "postgres": "sql", "mysql": "sql", "mariadb": "sql", "sqlite": "sql",
+    "sqlserver": "sql", "oracle": "sql", "db2": "sql", "sybase": "sql",
     "copybook": "unload", "fixed": "unload",
     "csv": "files", "jsonl": "files", "parquet": "files", "avro": "files",
 }
@@ -79,7 +81,18 @@ FLOWS_FOR_CONNECTED = ("extract-ingest", "extract-transfer-ingest")
 
 
 def source_kind(conn_kind: str) -> str:
-    return SOURCE_KIND.get(conn_kind, "files")
+    kind = SOURCE_KIND.get(conn_kind)
+    if kind is None:
+        # Defaulting to "files" is how an Oracle connection produced a contract
+        # declaring a file source, which then failed validation complaining
+        # about a missing path — a message that describes the symptom and hides
+        # the cause. An unknown kind is a gap in this map, and saying so names
+        # the thing to fix.
+        raise ValueError(
+            f"connection kind {conn_kind!r} has no source kind. Add it to "
+            f"SOURCE_KIND: relational engines map to 'sql', copybook layouts to "
+            f"'unload', and files already at rest to 'files'.")
+    return kind
 
 
 def flows_for(conn_kind: str) -> tuple[str, ...]:

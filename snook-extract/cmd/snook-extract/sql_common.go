@@ -46,11 +46,12 @@ func runSQL(args []string) int {
 	wmCol := fs.String("watermark-column", "", "monotonic non-NULL column; bounds this run at its current MAX and records it in the manifest")
 	since := fs.String("since-manifest", "", "previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (reads no rows)")
+	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
 	_ = fs.Parse(args)
 
-	if *schemaOnly {
+	if *schemaOnly || *sampleRows > 0 {
 		if *driver == "" || *dsn == "" {
-			fmt.Fprintln(os.Stderr, "sql -schema-only requires -driver and -dsn")
+			fmt.Fprintln(os.Stderr, "sql -schema-only/-sample requires -driver and -dsn")
 			return 2
 		}
 	} else if *driver == "" || *dsn == "" || *out == "" {
@@ -83,6 +84,9 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	}
 	if *schemaOnly {
 		return sqlSchemaOnly(drv, os.ExpandEnv(*dsn), *query, *tableFlag)
+	}
+	if *sampleRows > 0 {
+		return sqlSample(drv, os.ExpandEnv(*dsn), *query, *tableFlag, *sampleRows)
 	}
 	if *manifestPath == "" {
 		*manifestPath = *out + ".manifest.json"
@@ -257,6 +261,47 @@ func sqlSchemaOnly(drv, dsn, query, table string) int {
 		"fingerprint": manifest.Fingerprint(fields),
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "encode schema: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// sqlSample prints a bounded sample plus the schema, so the authoring UI can
+// classify without a database driver of its own.
+func sqlSample(drv, dsn, query, table string, limit int) int {
+	db, err := sql.Open(drv, dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open %s: %v\n", drv, err)
+		return 1
+	}
+	defer db.Close()
+
+	stmt := query
+	if stmt == "" {
+		stmt = "SELECT * FROM " + table
+	}
+	ctx := context.Background()
+
+	fields, err := sqlextract.Schema(ctx, db, stmt)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	cols, rows, err := sqlextract.Sample(ctx, db, stmt, limit)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(map[string]any{
+		"columns":     cols,
+		"rows":        rows,
+		"fields":      fields,
+		"fingerprint": manifest.Fingerprint(fields),
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "encode sample: %v\n", err)
 		return 1
 	}
 	return 0

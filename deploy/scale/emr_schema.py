@@ -191,12 +191,14 @@ FILE_TYPES = ["csv", "jsonl", "parquet", "avro", "ebcdic", "fixed"]
 # contract for it cannot be authored through the platform at all. Recorded as a
 # finding rather than worked around, since working around it would mean
 # hand-authoring a contract and testing nothing.
-DB_TYPES = ["postgres", "mysql", "mariadb", "sqlite"]
+DB_TYPES = ["postgres", "mysql", "mariadb", "sqlite",
+            "sqlserver", "oracle", "db2"]
 
 PREFIX = {
     "csv": "csv", "jsonl": "jsl", "parquet": "pqt", "avro": "avr",
     "ebcdic": "ebc", "fixed": "fxw",
     "postgres": "pg", "mysql": "myq", "mariadb": "mdb", "sqlite": "slt",
+    "sqlserver": "mss", "oracle": "orc", "db2": "db2",
 }
 
 

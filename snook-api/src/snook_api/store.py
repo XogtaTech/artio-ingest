@@ -151,7 +151,8 @@ def resolve_dsn(conn: Connection) -> str | None:
 
 def credential_state(conn: Connection) -> str:
     """What a UI should tell the operator about this connection's credential."""
-    if conn.kind not in ("postgres", "mysql", "sqlite"):
+    if conn.kind not in ("postgres", "mysql", "mariadb", "sqlserver", "oracle",
+                         "db2", "sybase", "sqlite"):
         return "not-required"
     if conn.dsn:
         return "runtime"          # in memory, will not survive a restart

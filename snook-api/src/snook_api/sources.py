@@ -172,6 +172,9 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
     if not target:
         raise SampleError(f"{conn.name}: needs a table or a query")
 
+    if conn.kind in RELATIONAL_KINDS:
+        return _sql_sample(conn, dsn, limit)
+
     if conn.kind == "sqlite":
         import sqlite3
         db = sqlite3.connect(dsn)
@@ -440,6 +443,69 @@ def _mysql_params(dsn: str) -> dict:
         "here and then fails when the pipeline runs.")
 
 
+# Every relational engine snook-extract has a driver for. The authoring API
+# needs no driver of its own for any of them, because both the schema and the
+# sample come from the extractor that will read the source for real.
+RELATIONAL_KINDS = (
+    "postgres", "mysql", "mariadb", "sqlserver", "oracle", "db2", "sybase",
+)
+
+
+def _extract_binary() -> str:
+    binary = shutil.which("snook-extract") or str(
+        pathlib.Path.home() / ".snook" / "bin" / "snook-extract")
+    if not pathlib.Path(binary).is_file():
+        raise SampleError(
+            "snook-extract is not on PATH. It owns both the schema and the sample "
+            "for relational sources; deriving either here instead is how a column "
+            "samples as one thing and extracts as another. Build it: cd "
+            "snook-extract && go build -o ~/.snook/bin/snook-extract ./cmd/snook-extract")
+    return binary
+
+
+def _driver_for(kind: str) -> str:
+    # mariadb speaks the MySQL wire protocol and uses the same driver.
+    return "mysql" if kind == "mariadb" else kind
+
+
+def _sql_sample(conn: Connection, dsn: str, limit: int) -> Sample:
+    """Sample and schema for a relational source, both from the engine.
+
+    Replaces the per-engine Python drivers this module used to carry. Those
+    covered postgres and mysql and nothing else, so SQL Server, Oracle and DB2
+    could not be authored at all even though snook-extract has always had
+    drivers for them — the gap was here, not in the engine.
+
+    It also removes the second implementation. The schema already came from
+    snook-extract because deriving it here made every contract fail drift on
+    its first run; the sample had stayed behind, which meant the rows a person
+    classified came from one reader and the rows that landed came from another.
+    """
+    binary = _extract_binary()
+    cmd = [binary, "sql", "-sample", str(int(limit)),
+           "-driver", _driver_for(conn.kind), "-dsn", dsn]
+    if conn.query:
+        cmd += ["-query", conn.query]
+    else:
+        cmd += ["-from-table", conn.table or ""]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True)
+        payload = json.loads(out.stdout or "{}")
+    except subprocess.CalledProcessError as exc:
+        raise SampleError(f"snook-extract sample failed: {exc.stderr.strip()[:300]}") from exc
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"snook-extract returned unparseable sample: {exc}") from exc
+
+    fields = [Field(name=f["name"], type=f.get("type", "string"),
+                    nullable=bool(f.get("nullable", True)),
+                    physical_type=f.get("physical_type"),
+                    iceberg_type=f.get("iceberg_type"))
+              for f in payload.get("fields", [])]
+    cols = payload.get("columns", [])
+    rows = payload.get("rows") or []
+    return Sample(cols, rows, len(rows), decoder="snook-extract", fields=fields)
+
+
 def _sql_schema(conn: Connection, dsn: str) -> list[Field]:
     """Schema for a relational source, as the engine will report it.
 
@@ -510,7 +576,7 @@ def _unload_schema(conn: Connection) -> list[Field]:
 
 def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     limit = max(1, min(int(limit), MAX_SAMPLE_ROWS))
-    if conn.kind in ("postgres", "mysql", "sqlite"):
+    if conn.kind in RELATIONAL_KINDS or conn.kind == "sqlite":
         sample = _sample_relational(conn, limit)
     elif conn.kind in ("csv", "jsonl", "parquet", "avro"):
         sample = _sample_file(conn, limit)

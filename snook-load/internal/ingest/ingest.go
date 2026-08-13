@@ -112,7 +112,7 @@ func BuildKeySet(paths, keyCols []string) (*KeySet, error) {
 func (ks *KeySet) addTable(tbl arrow.Table) error {
 	cols := make([]*arrow.Column, len(ks.KeyCols))
 	for i, name := range ks.KeyCols {
-		idx := tbl.Schema().FieldIndices(name)
+		idx := fieldIndex(tbl.Schema(), name)
 		if len(idx) == 0 {
 			return fmt.Errorf("key column %q not in batch", name)
 		}
@@ -297,7 +297,7 @@ func RewriteDrop(ctx context.Context, data []byte, ks *KeySet) (out []byte, kept
 	// error before any data is read rather than part way through.
 	keyIdx := make([]int, len(ks.KeyCols))
 	for i, name := range ks.KeyCols {
-		idx := schema.FieldIndices(name)
+		idx := fieldIndex(schema, name)
 		if len(idx) == 0 {
 			return nil, 0, 0, fmt.Errorf("key column %q not in data file", name)
 		}
@@ -411,4 +411,29 @@ func readParquet(data []byte) (arrow.Table, error) {
 		return nil, fmt.Errorf("read table: %w", err)
 	}
 	return tbl, nil
+}
+
+// fieldIndex resolves a column by name, ignoring case.
+//
+// Engines disagree about the case of an identifier and none of them is wrong.
+// Oracle folds unquoted names to upper case, so a table created as
+// encounter_id extracts to a Parquet file holding ENCOUNTER_ID, while the
+// contract's merge key still reads encounter_id — and the merge failed with
+// `key column "encounter_id" not in batch` against a file that plainly had it.
+//
+// The rest of this platform already settled the question: Fingerprint
+// canonicalises to upper case and CheckSchemaNames compares case-insensitively.
+// Key resolution was the one place still matching byte for byte, which made
+// Oracle and DB2 sources unloadable for a reason that looked like a missing
+// column.
+func fieldIndex(schema *arrow.Schema, name string) []int {
+	if idx := schema.FieldIndices(name); len(idx) > 0 {
+		return idx
+	}
+	for i, f := range schema.Fields() {
+		if strings.EqualFold(f.Name, name) {
+			return []int{i}
+		}
+	}
+	return nil
 }

@@ -277,7 +277,11 @@ func classify(ct *sql.ColumnType) column {
 func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, error) {
 	// Wrapped so the query returns no rows: this is a metadata read, and one
 	// that scans a table is one nobody runs twice.
-	probe := fmt.Sprintf("SELECT * FROM (%s) AS snook_schema WHERE 1=0", query)
+	//
+	// No AS before the alias. Oracle rejects it — AS introduces a column alias
+	// there, not a table one — and every other engine here accepts the bare
+	// form, so the portable spelling is the one without it.
+	probe := fmt.Sprintf("SELECT * FROM (%s) snook_schema WHERE 1=0", query)
 	rows, err := db.QueryContext(ctx, probe)
 	if err != nil {
 		return nil, fmt.Errorf("read schema: %w", err)
@@ -303,3 +307,76 @@ func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, er
 	}
 	return fields, nil
 }
+
+// Sample reads a bounded number of rows for the authoring UI, as strings.
+//
+// It lives beside Schema for the same reason Schema lives beside classify: the
+// rows a person classifies should come from the reader that will do the
+// extract. Two readers is how a column samples as one thing and extracts as
+// another, and this platform has already paid for that twice.
+//
+// Values come back as strings because the caller is a classifier looking at
+// text, not a query engine. NULL becomes the empty string, which is what the
+// UI shows anyway.
+//
+// The limit is applied in the database. Pulling a table across the wire to slice
+// it in the client is the opposite of a bounded read, and this is the data the
+// bound exists for.
+func Sample(ctx context.Context, db *sql.DB, query string, limit int) (cols []string, rows []map[string]string, err error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	bounded := fmt.Sprintf("SELECT * FROM (%s) snook_sample", query)
+
+	// Not every engine spells a row limit the same way, and getting it wrong is
+	// a full table scan rather than an error.
+	switch {
+	case isOracle(db):
+		bounded = fmt.Sprintf("%s WHERE ROWNUM <= %d", bounded, limit)
+	case isSQLServer(db):
+		bounded = fmt.Sprintf("SELECT TOP %d * FROM (%s) snook_sample", limit, query)
+	case isDB2(db):
+		bounded = fmt.Sprintf("%s FETCH FIRST %d ROWS ONLY", bounded, limit)
+	default:
+		bounded = fmt.Sprintf("%s LIMIT %d", bounded, limit)
+	}
+
+	result, err := db.QueryContext(ctx, bounded)
+	if err != nil {
+		return nil, nil, fmt.Errorf("sample: %w", err)
+	}
+	defer result.Close()
+
+	cols, err = result.Columns()
+	if err != nil {
+		return nil, nil, err
+	}
+	for result.Next() {
+		holders := make([]any, len(cols))
+		for i := range holders {
+			holders[i] = new(sql.RawBytes)
+		}
+		if err := result.Scan(holders...); err != nil {
+			return nil, nil, fmt.Errorf("scan sample: %w", err)
+		}
+		row := make(map[string]string, len(cols))
+		for i, name := range cols {
+			if rb := holders[i].(*sql.RawBytes); rb != nil {
+				row[name] = string(*rb)
+			}
+		}
+		rows = append(rows, row)
+	}
+	return cols, rows, result.Err()
+}
+
+// The driver in use decides how a row limit is spelled. Detected from the
+// driver's own type name rather than passed in, so a caller cannot get it
+// wrong independently of the connection it opened.
+func driverName(db *sql.DB) string {
+	return fmt.Sprintf("%T", db.Driver())
+}
+
+func isOracle(db *sql.DB) bool    { return strings.Contains(driverName(db), "go_ora") }
+func isSQLServer(db *sql.DB) bool { return strings.Contains(driverName(db), "mssql") }
+func isDB2(db *sql.DB) bool       { return strings.Contains(driverName(db), "DB2") }

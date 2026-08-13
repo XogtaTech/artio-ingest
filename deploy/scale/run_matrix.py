@@ -45,6 +45,9 @@ DSN_ENV = {
     "postgres": "SCALE_DSN_PG",
     "mysql": "SCALE_DSN_MYSQL",
     "mariadb": "SCALE_DSN_MARIA",
+    "sqlserver": "SCALE_DSN_MSSQL",
+    "oracle": "SCALE_DSN_ORACLE",
+    "db2": "SCALE_DSN_DB2",
 }
 
 
@@ -64,8 +67,10 @@ def connection_for(stype: str, table: str) -> dict:
     name = f"{prefix}-{table.replace('_', '-')}-src"
     base = {"name": name, "environment": "dev"}
 
-    if stype in ("postgres", "mysql", "mariadb"):
-        return {**base, "kind": "postgres" if stype == "postgres" else "mysql",
+    if stype in DSN_ENV:
+        # mariadb speaks the MySQL protocol; everything else names itself.
+        kind = "mysql" if stype == "mariadb" else stype
+        return {**base, "kind": kind,
                 "dsn_env": DSN_ENV[stype], "table": f"{prefix}_{table}"}
     if stype == "sqlite":
         # sqlite reads its database path out of the DSN, and credential_state
