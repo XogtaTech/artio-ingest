@@ -54,12 +54,34 @@ bounded by batch size, not table size — and append never opens the data at all
 A Go process ingesting a hundred-million-row table holds a batch, not a
 partition.
 
-**Not true for upsert today, and this one is a real gap.** `RewriteDrop` takes
-an entire data file as a byte slice, materialises it as an Arrow table, and
-builds a key string for every row. Memory scales with the size of the affected
-files, and on a large partition that is exactly the profile we are claiming to
-avoid. It is fixable — the rewrite could stream row groups and never hold more
-than one — but it is not fixed, and it should not be sold as if it were.
+**Not true for upsert today, and the reason is worth separating carefully,
+because part of it is Iceberg and part of it is us.**
+
+*Inherent to the mode.* Copy-on-write means the data files holding superseded
+rows are rewritten. That is what copy-on-write is, and no implementation avoids
+it. If the merge touches one row in each of fifty files, fifty files get
+rewritten. That cost is Iceberg's design, not ours.
+
+*Ours, and avoidable.* Rewriting a file does not require holding it in memory.
+Parquet is row-group structured, so a rewrite can stream — read a row group,
+drop the superseded rows, write it out, move on — and never hold more than one
+row group. `RewriteDrop` instead takes the whole file as a byte slice, decodes
+it into an Arrow table, and builds a key string for every row: three
+representations of the same data, all resident, sized by the file rather than
+by a row group. Everything above one row group is ours.
+
+*Also ours: choosing copy-on-write at all.* iceberg-go v0.6 supports
+merge-on-read — `performMergeOnReadDeletion`, selected by the
+`write.delete.mode` table property on format version 2 and up. Merge-on-read
+writes small delete files instead of rewriting data, so the rewrite disappears
+and with it the memory. We do not use it, and we do not use the library's
+copy-on-write path either: `snook-load` hand-rolls the rewrite and calls
+`ReplaceFiles` directly, bypassing machinery that already exists.
+
+So the fair statement to a prospect is that copy-on-write costs what
+copy-on-write costs everywhere, and that our current implementation is worse
+than it needs to be by a factor of the file-to-row-group ratio. Both are true.
+Leading with the first would be an excuse; omitting it would be inaccurate.
 
 **Streaming ingestion does not exist.** There is no Kafka, Kinesis or CDC
 source. If "streaming" means continuous ingestion, that is a roadmap item, not
@@ -81,9 +103,12 @@ thing the budget buys:
 3. **Many small tables.** Run all 18 EMR tables both ways. This is the shape we
    expect to win most convincingly, and a measured multiple is far better than
    "no cluster startup".
-4. **Upsert memory.** Watch RSS during a merge on a large partition. It will
-   show the gap in claim 3, and it turns a weakness into a prioritised fix with
-   a number attached.
+4. **Upsert memory, three ways.** Watch RSS during a merge on a large partition:
+   as it stands, with a streaming row-group rewrite, and with `write.delete.mode`
+   set to merge-on-read. That separates the cost Iceberg imposes from the cost we
+   add, and turns "a weakness" into two numbers and a decision about which fix to
+   make first. Merge-on-read is the larger win and the larger change — it moves
+   work to the reader, which is the trade every MOR table makes.
 
 Two of these need a Spark cluster we would otherwise not start, so budget
 another $10–15 of Databricks time for the comparison. It is the best-spent
