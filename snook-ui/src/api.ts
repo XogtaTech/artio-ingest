@@ -50,6 +50,9 @@ export type Draft = {
   catalog_uri: string | null;
   catalog_props_ref: string | null;
   load_mode: string;
+  /** Where append lands files before they are committed. Required for
+   *  append, unused by upsert. */
+  landed_prefix?: string | null;
   load_keys: string[];
   watermark_column: string | null;
   partition_column: string | null;
@@ -145,6 +148,7 @@ export const emptyDraft = (name: string): Draft => ({
   luhn_scan: "fail", dest_format: "iceberg", dest_table: null,
   catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,
   load_mode: "append", load_keys: [], watermark_column: null,
+  landed_prefix: null,
   partition_column: null, parallel: 0, transfer_provider: null,
   transfer_bucket: null, transfer_dest_path: null, transfer_auth_ref: null,
   policy_schema_check: "fingerprint", policy_on_drift: "fail", dq_rules: [],
@@ -185,7 +189,13 @@ async function json<T>(res: Response): Promise<T> {
     } catch {
       /* plain text body */
     }
-    throw new Error(detail);
+    // The status travels with the message. Callers that want to tell "this
+    // failed" from "this does not exist yet" cannot do it from prose, and the
+    // difference decides whether a red banner is shown to someone who has done
+    // nothing wrong.
+    const err = new Error(detail) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return res.json() as Promise<T>;
 }

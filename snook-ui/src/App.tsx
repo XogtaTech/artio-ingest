@@ -147,7 +147,12 @@ export default function App() {
         f.name === sourceName ? { ...f, target: alias || undefined } : f),
     }));
   }
-  const fields = discovery?.fields ?? draft.fields;
+  // The draft wins. Reading a schema copies the discovered fields into it
+  // immediately, so the two agree at that moment — but only the draft carries
+  // the edits made afterwards. Preferring the discovery meant that once you had
+  // read a schema, every alias and every skip was written to a field list
+  // nothing rendered from, and the boxes stayed empty however much you typed.
+  const fields = draft.fields?.length ? draft.fields : (discovery?.fields ?? []);
 
   async function readSchema() {
     if (!connection) return;
@@ -351,6 +356,7 @@ export default function App() {
               mappingKey={mappingKey}
               rendered={rendered}
               saving={saving}
+              saved={drafts.some((d) => d.name === draft.name)}
             />
           )}
         </div>

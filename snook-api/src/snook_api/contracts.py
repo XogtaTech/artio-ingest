@@ -133,6 +133,11 @@ class Draft:
     catalog_provider: str = "rest"
     catalog_uri: str | None = None
     catalog_props_ref: str | None = None
+    # Where append lands files before they are committed. Required for
+    # append, meaningless for upsert, and absent from this model entirely
+    # until a pipeline authored in the UI read its whole source and was
+    # then refused by the loader for want of it.
+    landed_prefix: str | None = None
     load_mode: str = "append"
     load_keys: list[str] = field(default_factory=list)
 
@@ -259,11 +264,16 @@ def render(draft: Draft) -> dict[str, Any]:
     destination: dict[str, Any] = {
         "format": draft.dest_format,
         "catalog": catalog,
-        "table": draft.dest_table or draft.name,
+        # No substitute for a table nobody named. Falling back to the
+        # contract's own name manufactured a table with no namespace, which
+        # validated for as long as validation only checked for emptiness.
+        "table": draft.dest_table or "",
         "load": {"mode": draft.load_mode},
     }
     if draft.load_mode in ("upsert", "scd2") and draft.load_keys:
         destination["load"]["keys"] = draft.load_keys
+    if draft.landed_prefix:
+        destination["landed_prefix"] = draft.landed_prefix
     doc["destination"] = destination
 
     doc["policy"] = {"schema_check": draft.policy_schema_check,
@@ -449,6 +459,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         catalog_provider=catalog.get("provider", "rest"),
         catalog_uri=catalog.get("uri"),
         catalog_props_ref=catalog.get("props_ref"),
+        landed_prefix=dest.get("landed_prefix"),
         load_mode=load.get("mode", "append"),
         load_keys=load.get("keys", []) or [],
         watermark_column=(doc.get("extract") or {}).get("watermark_column"),

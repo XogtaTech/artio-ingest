@@ -18,6 +18,7 @@ export function MappingPanel({
   added,
   onAddedChange,
   reloadKey,
+  saved,
 }: {
   draftName: string;
   fields: Field[];
@@ -26,13 +27,17 @@ export function MappingPanel({
   added: AddedColumn[];
   onAddedChange: (next: AddedColumn[]) => void;
   reloadKey: number;
+  /** Whether the server has this draft. A new pipeline has no mapping to
+   *  fetch, and asking produced a 404 the user was shown. */
+  saved: boolean;
 }) {
   const [mapping, setMapping] = useState<ColumnMapping | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!draftName) return;
+    // Nothing to ask about a pipeline the server has never been told about.
+    if (!draftName || !saved) { setMapping(null); return; }
     // The mapping is per draft; dropping a response that arrives after the
     // draft has changed keeps a slow reply for the previous pipeline from
     // overwriting the current one.
@@ -42,10 +47,22 @@ export function MappingPanel({
     api
       .mapping(draftName)
       .then((m) => { if (live) setMapping(m); })
-      .catch((e) => { if (live) setError(e instanceof Error ? e.message : String(e)); })
+      .catch((e) => {
+        if (!live) return;
+        // A pipeline that has not been saved has no draft on the server, so the
+        // mapping 404s. That is the ordinary state of a new pipeline, not a
+        // failure, and reporting it put "no draft 'untitled'" in red on the
+        // Contract page the first time anyone used New pipeline. The source
+        // side is known from the draft and shows regardless.
+        if ((e as { status?: number })?.status === 404) {
+          setMapping(null);
+          return;
+        }
+        setError(e instanceof Error ? e.message : String(e));
+      })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [draftName, reloadKey]);
+  }, [draftName, reloadKey, saved]);
 
   // Fall back to the draft's own fields so the table is never empty while the
   // mapping is in flight or the draft has not been saved yet.

@@ -247,6 +247,11 @@ class DraftIn(BaseModel):
     catalog_uri: str | None = None
     catalog_props_ref: str | None = None
     load_mode: str = "append"
+    # Where append lands files before they are committed. The loader has always
+    # required it; without it here the field could be typed on screen, dropped
+    # silently on save, and missed again until the run had already read the
+    # whole source.
+    landed_prefix: str | None = None
     load_keys: list[str] = Field(default_factory=list)
     watermark_column: str | None = None
     partition_column: str | None = None

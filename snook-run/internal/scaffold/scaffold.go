@@ -99,13 +99,16 @@ func FromManifest(manifestPath, name string) (string, error) {
 	w("destination:")
 	w("  catalog:")
 	w("    type: rest")
-	w("    uri: TODO                 # catalog endpoint")
+	w("    uri: https://catalog.example.com   # TODO: your catalog endpoint")
 	w("    props_ref: env:CATALOG_PROPS")
 	w("  table: raw.%s", name)
 	w("  load:")
 	w("    mode: append              # append | upsert | scd2")
 	w("    # keys: [TODO]            # required for upsert/scd2")
-	w("  # landed_prefix: TODO       # append: where transfer lands files")
+	// Emitted rather than commented out: append does not run without it, and
+	// a scaffold whose default load mode produces a contract that reads the
+	// whole source and is then refused by the loader is not a starting point.
+	w("  landed_prefix: s3://example-bucket/landed   # TODO: where files land")
 	w("")
 	w("policy:")
 	w("  schema_check: fingerprint")

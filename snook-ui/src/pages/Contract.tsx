@@ -26,7 +26,7 @@ const needs = (c: string) => ({
 
 export function ContractPage({
   draft, fields, proposals, acceptedCount, onChange, onRender, rendered, saving,
-  onRename, onSkip, onAddedChange, mappingKey,
+  onRename, onSkip, onAddedChange, mappingKey, saved,
 }: {
   draft: Draft;
   fields: Field[];
@@ -40,6 +40,7 @@ export function ContractPage({
   onRender: () => void;
   rendered: ContractResult | null;
   saving: boolean;
+  saved: boolean;
 }) {
   const [suggestions, setSuggestions] = useState<DQSuggestion[]>([]);
   const [problems, setProblems] = useState<DQProblem[]>([]);
@@ -93,6 +94,7 @@ export function ContractPage({
         added={draft.added_columns ?? []}
         onAddedChange={onAddedChange}
         reloadKey={mappingKey}
+        saved={saved}
       />
 
       <div className="authoring-panel">
@@ -143,6 +145,20 @@ export function ContractPage({
               onChange={(e) => onChange({ catalog_uri: e.target.value })}
             />
           </label>
+          {(draft.load_mode === "append" || draft.flow === "direct-ingest") && (
+            // There was no field for this at all, so the UI's own default load
+            // mode produced a contract that read the whole source and then
+            // refused to load it. Shown only where it is required, because it
+            // means nothing for upsert.
+            <label>
+              Landed prefix
+              <input
+                value={draft.landed_prefix ?? ""}
+                placeholder="s3://bucket/landed  ·  file:///path/landed"
+                onChange={(e) => onChange({ landed_prefix: e.target.value || null })}
+              />
+            </label>
+          )}
           <label>
             Catalog props ref
             <input

@@ -63,6 +63,10 @@ func TestDestinationFormatCatalogMatrix(t *testing.T) {
 		c.Destination.Catalog.Provider = provider
 		c.Destination.Catalog.Type = provider
 		c.Destination.Load = LoadSpec{Mode: "append"}
+		// Append needs somewhere to land, whatever the table format. This test
+		// is about which providers each format accepts, so it supplies one
+		// rather than asserting on its absence.
+		c.Destination.LandedPrefix = "s3://bucket/landed"
 		if err := c.Validate(); err != nil {
 			t.Fatalf("delta provider %s rejected: %v", provider, err)
 		}

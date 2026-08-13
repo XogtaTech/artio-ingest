@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -84,16 +85,16 @@ type LineageRef struct {
 }
 
 type Source struct {
-	Kind     string     `yaml:"kind"`   // sql | snapshot | unload | files
-	Engine   string     `yaml:"engine"` // sql/snapshot kinds
-	DSNRef   string     `yaml:"dsn_ref"`
-	Table    string     `yaml:"table"`
-	Query    string     `yaml:"query"`
-	Loadcard string     `yaml:"loadcard"`  // unload kind: DB2 LOAD control card
-	Copybook string     `yaml:"copybook"`  // unload kind: COBOL copybook (alternative)
-	Data     string     `yaml:"data"`      // unload kind
-	CodePage string     `yaml:"code_page"` // unload kind
-	Path     string     `yaml:"path"`      // files kind
+	Kind     string `yaml:"kind"`   // sql | snapshot | unload | files
+	Engine   string `yaml:"engine"` // sql/snapshot kinds
+	DSNRef   string `yaml:"dsn_ref"`
+	Table    string `yaml:"table"`
+	Query    string `yaml:"query"`
+	Loadcard string `yaml:"loadcard"`  // unload kind: DB2 LOAD control card
+	Copybook string `yaml:"copybook"`  // unload kind: COBOL copybook (alternative)
+	Data     string `yaml:"data"`      // unload kind
+	CodePage string `yaml:"code_page"` // unload kind
+	Path     string `yaml:"path"`      // files kind
 
 	// Format is the layout of a files-kind source: csv, jsonl or avro.
 	//
@@ -102,8 +103,8 @@ type Source struct {
 	// it, csv/jsonl/avro sources could be authored and never run — the loader
 	// adds source files to the table unchanged, so anything that is not
 	// already Parquet had nowhere to go.
-	Format string `yaml:"format,omitempty"`
-	Lineage  LineageRef `yaml:"lineage"`
+	Format  string     `yaml:"format,omitempty"`
+	Lineage LineageRef `yaml:"lineage"`
 }
 
 type Extract struct {
@@ -235,9 +236,9 @@ type Contract struct {
 	Policy      Policy            `yaml:"policy"`
 	// Tokenization is optional: a contract may protect nothing. When present
 	// it names the columns snook-custody handles and how. See tokenization.go.
-	Tokenization *Tokenization    `yaml:"tokenization"`
-	DQ          DQ                `yaml:"dq"`
-	Run         RunSpec           `yaml:"run"`
+	Tokenization *Tokenization `yaml:"tokenization"`
+	DQ           DQ            `yaml:"dq"`
+	Run          RunSpec       `yaml:"run"`
 }
 
 // Load reads, defaults, and validates a contract file.
@@ -392,6 +393,30 @@ func (c *Contract) Validate() error {
 	if c.Destination.Table == "" || c.Destination.Catalog.URI == "" {
 		return fmt.Errorf("destination requires catalog.uri and table")
 	}
+	// Present is not the same as usable. Both of these were checked only for
+	// emptiness, so a contract naming a table with no namespace and a catalog
+	// URI that was really a table name validated clean and then failed on the
+	// first catalog call — after review, after commit, at run time, which is the
+	// worst place to learn it. Authoring is where someone is still looking.
+	if ns, name, ok := strings.Cut(c.Destination.Table, "."); !ok ||
+		strings.TrimSpace(ns) == "" || strings.TrimSpace(name) == "" {
+		return fmt.Errorf(
+			"destination.table %q needs a namespace: namespace.table",
+			c.Destination.Table)
+	}
+	switch c.Destination.Catalog.Provider {
+	case "rest", "polaris", "unity":
+		// These are addressed over HTTP. Glue and hive take a region or a
+		// metastore address instead, and path is a filesystem location, so
+		// none of those is required to look like a URL.
+		u, err := url.Parse(c.Destination.Catalog.URI)
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			return fmt.Errorf(
+				"destination.catalog.uri %q is not a URL (expected e.g. "+
+					"https://catalog.example.com) for the %s catalog",
+				c.Destination.Catalog.URI, c.Destination.Catalog.Provider)
+		}
+	}
 	if c.Destination.Catalog.Type != "" && c.Destination.Catalog.Provider != "" &&
 		c.Destination.Catalog.Type != c.Destination.Catalog.Provider {
 		return fmt.Errorf("destination.catalog.type and provider conflict")
@@ -411,6 +436,29 @@ func (c *Contract) Validate() error {
 		}
 	default:
 		return fmt.Errorf("destination.format %q invalid (iceberg|delta)", c.Destination.Format)
+	}
+	// Append needs somewhere for the files to land, and the runner has always
+	// insisted on it — but only once the extract had already run, so the way to
+	// discover it was to read the whole source and then be told no. It is a
+	// property of the contract and is knowable while it is being written.
+	if c.Destination.Load.Mode == "append" && c.Destination.LandedPrefix == "" {
+		return fmt.Errorf(
+			"load mode append requires destination.landed_prefix: it is where " +
+				"the files land before they are committed to the table")
+	}
+	// Append commits files that are already sitting at landed_prefix, which is
+	// where a transfer step puts them. extract-ingest has no transfer step and
+	// writes to the run directory, so the loader looks in an empty place and
+	// the run dies after reading the whole source.
+	//
+	// This is the pair the authoring UI offers by default, and every contract
+	// in the 234-pipeline matrix used upsert, so nothing had ever run it.
+	if c.Destination.Load.Mode == "append" && c.Run.Flow == FlowExtractIngest {
+		return fmt.Errorf(
+			"load mode append cannot be used with flow extract-ingest: append " +
+				"commits files already landed at destination.landed_prefix, and " +
+				"extract-ingest never puts them there. Use load mode upsert, or " +
+				"a flow that lands files (extract-transfer-ingest, direct-ingest)")
 	}
 	switch m := c.Destination.Load.Mode; m {
 	case "append":
@@ -736,8 +784,8 @@ func (c *Contract) validateDirect() error {
 	}
 	if c.Destination.LandedPrefix == "" {
 		return fmt.Errorf(
-			"flow direct-ingest requires destination.landed_prefix: it is where the "+
-				"extract writes, and committing by reference means the files have to "+
+			"flow direct-ingest requires destination.landed_prefix: it is where the " +
+				"extract writes, and committing by reference means the files have to " +
 				"already be somewhere the table can read them")
 	}
 	switch c.Source.Kind {
