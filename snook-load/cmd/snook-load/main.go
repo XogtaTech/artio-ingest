@@ -733,6 +733,19 @@ func tryMerge(ctx context.Context, h *ice.Handle, c *commonFlags, m *inmanifest.
 		// Declining loudly. A merge-on-read delete over files added by add_files
 		// commits nothing and reports success, so the batch would be appended on
 		// top of the rows it was meant to supersede.
+		//
+		// Re-tested against iceberg-go main on 2026-08-13 — 493 commits past
+		// v0.6.0, with the deletion-vector work and a RoaringBitmap dependency
+		// in place. Unchanged: a v2 table set to merge-on-read, five rows, a
+		// batch superseding two, produced seven rows, both values of every
+		// superseded key, and total-delete-files: 0. The same fixture on a
+		// copy-on-write table gave the correct five, so it is the merge-on-read
+		// write path over add_files, not the fixture. The README lists "Write
+		// Pos Delete" as supported, which is why this is worth writing down: the
+		// failure is silent, and the documentation does not predict it.
+		//
+		// PyIceberg takes the same position — it recognises merge-on-read,
+		// warns, and rewrites instead.
 		fmt.Fprintln(os.Stderr,
 			"warning: this table sets write.delete.mode=merge-on-read, but a "+
 				"merge-on-read delete over files added by add_files removes no rows "+
