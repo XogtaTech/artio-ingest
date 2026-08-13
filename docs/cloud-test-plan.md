@@ -154,6 +154,37 @@ unmentioned weakness into a prioritised fix. See `positioning.md`.
 >   `REFRESH FOREIGN` in a Lakeflow Job is the documented pattern, so the
 >   refresh cadence is a thing to agree with whoever consumes the table.
 >
+> **Open-source Unity Catalog does not retire the tag risk.** Worth trying,
+> because a local server would have tested for free what T1 spends money on, and
+> the answer is no. Running `unitycatalog/unitycatalog:latest` (v0.5.0, and 0.5.1
+> is the newest release):
+>
+> ```
+> 200  /api/2.1/unity-catalog/catalogs
+> 200  /api/2.1/unity-catalog/schemas
+> 200  /api/2.1/unity-catalog/tables
+> 404  /api/2.1/unity-catalog/entity-tag-assignments
+> 404  /api/2.1/unity-catalog/iceberg-rest/v1/config
+> ```
+>
+> Catalog, schema and table CRUD are all there. The two surfaces this platform
+> actually uses are not: the tag API the classification writer targets, and the
+> Iceberg REST endpoint it would write tables through. No release note for any
+> version mentions either, so this is not a matter of pulling a newer image —
+> they are Databricks-managed features rather than open-source ones.
+>
+> So the tag-writing test is irreducible: auth, the bare-object body, the
+> conflict-then-PATCH flow, `APPLY TAG`, four-part entity names and
+> `information_schema.column_tags` can only be settled on a real workspace.
+> Budget T1 accordingly rather than hoping to shrink it.
+>
+> **Apache Polaris is the one worth standing up locally.** It speaks Iceberg REST
+> natively, which is the path this platform writes through, and
+> `catalogprofile` already lists it as a provider whose behaviour has never been
+> exercised against anything but the REST fixture. That would test the write
+> path; it would not test Databricks' tag API, because nothing outside
+> Databricks implements it.
+>
 > Two risks the docs leave open, which is itself worth knowing:
 >
 > - **Client lineage.** Databricks recommends "Iceberg client version 1.9.2 and
