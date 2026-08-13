@@ -116,6 +116,44 @@ unmentioned weakness into a prioritised fix. See `positioning.md`.
 > Glue and Snowflake Horizon. Whether UC will federate a *generic* Iceberg REST
 > catalog — ours — is not stated either way, so Glue is the route we know works.
 >
+> **Upsert on a foreign table works today, and only because of a bug.**
+>
+> Databricks is explicit: *"For Iceberg v2, position deletes and equality-based
+> deletes aren't supported. Instead, Databricks supports Iceberg v3 deletion
+> vectors for row-level deletions."*
+>
+> Our upsert is copy-on-write, forced there because merge-on-read writes no
+> delete file over `add_files` (`docs/repro-iceberg-mor`). Copy-on-write rewrites
+> data files and produces **no delete files at all**, so what we commit is
+> exactly what Databricks can read. The two limitations cancel out.
+>
+> That is luck, not design, and it points the wrong way for the optimisation we
+> keep wanting:
+>
+> | what we write | Databricks can read it |
+> |---|---|
+> | v2, copy-on-write — today | yes |
+> | v2, merge-on-read position deletes | **no** |
+> | v3, deletion vectors | yes — but iceberg-go writes none over `add_files` |
+>
+> So "switch upserts to merge-on-read to stop rewriting files" would silently
+> make every table unreadable from Databricks, unless it is v3 deletion vectors
+> *and* the `add_files` defect is fixed upstream. Both, not either. That is worth
+> knowing before the merge path is treated as a straightforward win.
+>
+> Three smaller constraints on the foreign route, all documented:
+>
+> - **Only the main branch is readable.** Branching and tagging are not
+>   supported, so a write-audit-publish pattern on a branch is not visible from
+>   Databricks.
+> - **Time travel only reaches snapshots Databricks has already read.** Our
+>   history is complete; theirs starts when they first looked.
+> - **Refresh is required for consistency, not just freshness.** Foreign tables
+>   accessed from external engines "must be refreshed using `ALTER TABLE
+>   <table_name> REFRESH` to ensure read/write consistency". A periodic
+>   `REFRESH FOREIGN` in a Lakeflow Job is the documented pattern, so the
+>   refresh cadence is a thing to agree with whoever consumes the table.
+>
 > Two risks the docs leave open, which is itself worth knowing:
 >
 > - **Client lineage.** Databricks recommends "Iceberg client version 1.9.2 and
