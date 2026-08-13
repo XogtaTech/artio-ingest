@@ -398,10 +398,17 @@ func isOracle(db *sql.DB) bool    { return strings.Contains(driverName(db), "go_
 func isSQLServer(db *sql.DB) bool { return strings.Contains(driverName(db), "mssql") }
 func isDB2(db *sql.DB) bool       { return strings.Contains(driverName(db), "DB2") }
 func isSQLite(db *sql.DB) bool    { return strings.Contains(driverName(db), "sqlite") }
+func isMySQL(db *sql.DB) bool     { return strings.Contains(driverName(db), "mysql") }
+func isSybase(db *sql.DB) bool    { return strings.Contains(driverName(db), "tds") }
 
 // dialectOf names the engine behind a connection, for the places SQL is not
-// portable — row limits and pagination, both of which fail as a full scan
-// rather than as an error when guessed wrongly.
+// portable — row limits, pagination and catalog listing. The first two fail as
+// a full scan rather than as an error when guessed wrongly; the third returns
+// somebody else's system tables.
+//
+// MySQL was missing here and fell through to the postgres branch. Pagination
+// survived that by coincidence, because both spell it LIMIT/OFFSET — listing
+// did not, and returned 255 relations including mysql.columns_priv.
 func dialectOf(db *sql.DB) string {
 	switch {
 	case isOracle(db):
@@ -412,6 +419,10 @@ func dialectOf(db *sql.DB) string {
 		return "db2"
 	case isSQLite(db):
 		return "sqlite"
+	case isMySQL(db):
+		return "mysql"
+	case isSybase(db):
+		return "sybase"
 	}
 	return "postgres"
 }

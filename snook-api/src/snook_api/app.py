@@ -22,7 +22,8 @@ from .browse import BrowseError, browse
 from .classifier import Classifier
 from .mapping import build as build_mapping, live_table_columns
 from .regions import ENTITY_CLASS, catalogue
-from .sources import Connection, SampleError, fetch_sample
+from . import sourceref
+from .sources import Connection, SampleError, fetch_sample, list_tables
 from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
                         import_contract, render, source_kind, to_yaml, validate)
 from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_rules
@@ -140,6 +141,39 @@ def delete_connection(name: str) -> None:
         raise HTTPException(404, f"no connection {name!r}")
 
 
+@app.get("/v1/source-kinds", tags=["sources"])
+def source_kinds() -> list[dict]:
+    """Every source the platform can read, and what each one needs supplied.
+
+    The UI kept its own list of six, so mariadb, sqlserver, oracle, db2, sybase,
+    parquet, avro and fixed could be run by the platform and not chosen in it.
+    Serving the catalogue means a new driver appears in the picker without
+    anyone remembering to edit the picker.
+    """
+    return sourceref.describe_kinds()
+
+
+@app.get("/v1/connections/{name}/tables", tags=["sources"])
+def connection_tables(name: str) -> dict:
+    """What this database holds.
+
+    Enumerating a catalog is a separate privilege from reading a table, and
+    plenty of production accounts have the second without the first. A refusal
+    is reported rather than raised so the UI can offer a text box instead of
+    treating an unlistable database as an unusable one.
+    """
+    conn = CONNECTIONS.get(name)
+    if conn is None:
+        raise HTTPException(404, f"no connection {name!r}")
+    if not sourceref.is_database(conn.kind):
+        raise HTTPException(
+            400, f"{name!r} is a {conn.kind} source; it has files, not tables")
+    try:
+        return {"tables": list_tables(conn), "listable": True, "detail": None}
+    except SampleError as exc:
+        return {"tables": [], "listable": False, "detail": str(exc)}
+
+
 @app.get("/v1/state", tags=["ops"])
 def state() -> dict:
     """Where connections are stored, so an operator can find and inspect it."""
@@ -151,17 +185,55 @@ def state() -> dict:
     }
 
 
+class JobSource(BaseModel):
+    """What a job reads: a connection for the credential, and its own table or
+    file. Either half may be omitted — a file source needs no connection, and a
+    job that names nothing falls back to whatever its connection carries, which
+    is what every draft authored before the split does."""
+    connection: str | None = None
+    source_table: str | None = None
+    source_query: str | None = None
+    source_path: str | None = None
+    source_format: str | None = None
+    copybook: str | None = None
+    code_page: str | None = None
+    encoding: str | None = None
+
+
+def _resolve_job_source(spec: JobSource):
+    """The connection object the samplers expect, built from the job's answer."""
+    conn = None
+    if spec.connection:
+        conn = CONNECTIONS.get(spec.connection)
+        if conn is None:
+            raise HTTPException(404, f"no connection {spec.connection!r}")
+    try:
+        ref = sourceref.resolve(spec.model_dump(), conn)
+    except sourceref.SourceError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if ref.category == sourceref.DATABASE and conn is None:
+        raise HTTPException(
+            400, f"a {ref.kind} source needs a connection for its credential")
+    return sourceref.as_connection(ref, conn)
+
+
 @app.post("/v1/discoveries", tags=["sources"])
-def discover(connection: str, limit: int = 200) -> dict:
+def discover(connection: str | None = None, limit: int = 200,
+             source: JobSource | None = None) -> dict:
     """Fetch schema and a bounded sample from a source.
 
     The sample is read from the source and decoded the way the pipeline will
     decode it — a copybook goes through snook-decode, not through a text reader
     that would produce values which are wrong but plausible.
     """
-    conn = CONNECTIONS.get(connection)
-    if conn is None:
-        raise HTTPException(404, f"no connection {connection!r}")
+    # The connection may arrive as a query parameter (how this endpoint was
+    # called before a job could name its own source) or in the body. An empty
+    # body is still a JobSource object, so "source or ..." would silently
+    # discard the query parameter and report that the job says nothing.
+    spec = source or JobSource()
+    if not spec.connection and connection:
+        spec = spec.model_copy(update={"connection": connection})
+    conn = _resolve_job_source(spec)
     try:
         sample = fetch_sample(conn, limit)
     except SampleError as exc:
@@ -178,7 +250,15 @@ def discover(connection: str, limit: int = 200) -> dict:
 class ClassifyIn(BaseModel):
     regions: list[str] = Field(default_factory=list,
                                description="Region codes; GLOBAL is always included.")
-    connection: str = Field(description="Registered connection to sample from.")
+    connection: str | None = Field(
+        default=None, description="Connection supplying the credential, for a database.")
+    source_table: str | None = None
+    source_query: str | None = None
+    source_path: str | None = None
+    source_format: str | None = None
+    copybook: str | None = None
+    code_page: str | None = None
+    encoding: str | None = None
     max_rows: int = Field(default=200, ge=1, le=5000)
     threshold: float = Field(default=0.4, ge=0.0, le=1.0)
 
@@ -200,9 +280,11 @@ def classify(payload: ClassifyIn) -> ClassifyOut:
     Takes a *connection*, not data. A sample pasted into a form is somebody's
     idea of the data; the point of classification is to look at the data.
     """
-    conn = CONNECTIONS.get(payload.connection)
-    if conn is None:
-        raise HTTPException(404, f"no connection {payload.connection!r}")
+    conn = _resolve_job_source(JobSource(
+        connection=payload.connection, source_table=payload.source_table,
+        source_query=payload.source_query, source_path=payload.source_path,
+        source_format=payload.source_format, copybook=payload.copybook,
+        code_page=payload.code_page, encoding=payload.encoding))
     try:
         sample = fetch_sample(conn, payload.max_rows)
     except SampleError as exc:
@@ -246,6 +328,15 @@ class DraftIn(BaseModel):
     catalog_provider: str = "rest"
     catalog_uri: str | None = None
     catalog_props_ref: str | None = None
+    # What this job reads — see sourceref. A file source needs no
+    # connection at all, so for those this is the only record of it.
+    source_table: str | None = None
+    source_query: str | None = None
+    source_path: str | None = None
+    source_format: str | None = None
+    copybook: str | None = None
+    code_page: str | None = None
+    encoding: str | None = None
     load_mode: str = "append"
     # Where append lands files before they are committed. The loader has always
     # required it; without it here the field could be typed on screen, dropped

@@ -1,10 +1,24 @@
-import { useState } from "react";
-import { api, type Connection, type Discovery } from "./../api";
+import { useEffect, useMemo, useState } from "react";
+import {
+  api, type Connection, type Discovery, type Draft, type SourceKind, type TableRef,
+} from "./../api";
+import { FilePicker } from "./FilePicker";
 
-const KINDS = ["postgres", "sqlite", "csv", "jsonl", "copybook", "mysql"] as const;
-
+/** What this pipeline reads.
+ *
+ * A connection holds what is shared and secret — a host, a credential, rotated
+ * on its own schedule and kept out of the contract. Which table, or which file,
+ * is the pipeline's own choice and lives on the pipeline.
+ *
+ * Keeping them together meant one connection per table: 127 records describing
+ * 8 databases, a credential change touching eighteen of them, and no way for two
+ * pipelines to read the same database. Files were worse — 75 paths, 75 unique,
+ * none holding a credential, each naming a path the contract writes out inline
+ * anyway. So files have no connection here at all.
+ */
 export function SourcesPage({
   connections, selected, onSelect, onCreated, discovery, onDiscover, busy,
+  draft, onSourceChange,
 }: {
   connections: Connection[];
   selected: string;
@@ -13,143 +27,336 @@ export function SourcesPage({
   discovery: Discovery | null;
   onDiscover: () => void;
   busy: boolean;
+  draft: Draft;
+  onSourceChange: (patch: Partial<Draft>) => void;
 }) {
   const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState<Partial<Connection>>({ kind: "postgres", environment: "dev" });
+  const [newConn, setNewConn] = useState<Partial<Connection>>({
+    kind: "postgres", environment: "dev",
+  });
   const [error, setError] = useState<string | null>(null);
+  const [kinds, setKinds] = useState<SourceKind[]>([]);
+  const [tables, setTables] = useState<TableRef[]>([]);
+  const [tableNote, setTableNote] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
 
-  const relational = ["postgres", "mysql", "sqlite"].includes(draft.kind ?? "");
-  const fileish = ["csv", "jsonl", "copybook"].includes(draft.kind ?? "");
+  // The catalogue comes from the API. Holding a copy here is what left five
+  // engines and three file formats unusable from the UI that supports them.
+  useEffect(() => { api.sourceKinds().then(setKinds).catch(() => {}); }, []);
 
-  const field = (k: keyof Connection, label: string, placeholder = "") => (
-    <label>
-      {label}
-      <input
-        placeholder={placeholder}
-        value={(draft[k] as string) ?? ""}
-        onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
-      />
-    </label>
-  );
+  const databases = kinds.filter((k) => k.category === "database");
+  const files = kinds.filter((k) => k.category === "file");
+  const dbConnections = useMemo(
+    () => connections.filter((c) => databases.some((k) => k.kind === c.kind)),
+    [connections, databases]);
 
-  async function save() {
+  const chosen = connections.find((c) => c.name === selected);
+  const readingAFile = !!draft.source_format &&
+    files.some((k) => k.kind === draft.source_format);
+  const needsCopybook = ["copybook", "fixed"].includes(draft.source_format ?? "");
+
+  // Offer the tables the connection can actually see, so a pipeline can be
+  // pointed at one without anybody knowing its name in advance.
+  useEffect(() => {
+    if (!selected || !chosen || !databases.some((k) => k.kind === chosen.kind)) {
+      setTables([]); setTableNote(null); return;
+    }
+    api.connectionTables(selected)
+      .then((r) => {
+        setTables(r.tables);
+        // Enumerating a catalog is a different grant from reading a table.
+        // Plenty of production accounts have the second and not the first, so
+        // this is a note beside a text box, not an error.
+        setTableNote(r.listable ? null : r.detail);
+      })
+      .catch((e) => { setTables([]); setTableNote(e instanceof Error ? e.message : String(e)); });
+  }, [selected, chosen?.kind, databases.length]);
+
+  async function saveConnection() {
     setError(null);
     try {
-      await api.createConnection(draft);
+      await api.createConnection(newConn);
       setAdding(false);
-      setDraft({ kind: "postgres", environment: "dev" });
+      setNewConn({ kind: "postgres", environment: "dev" });
       onCreated();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
 
+  const connField = (k: keyof Connection, label: string, placeholder = "") => (
+    <label>
+      {label}
+      <input
+        placeholder={placeholder}
+        value={(newConn[k] as string) ?? ""}
+        onChange={(e) => setNewConn({ ...newConn, [k]: e.target.value })}
+      />
+    </label>
+  );
+
+  const ready = readingAFile
+    ? !!draft.source_path && (!needsCopybook || !!draft.copybook)
+    : !!selected && !!(draft.source_table || draft.source_query);
+
   return (
     <div className="page-stack">
       <div className="intro-row">
         <div>
-          <h2>Sources</h2>
-          <p>Samples are read from the source and decoded the way the pipeline will decode them.</p>
+          <h2>Source</h2>
+          <p>What this pipeline reads. Samples are decoded the way the pipeline will decode them.</p>
         </div>
-        <div className="button-group">
-          <button className="secondary-button" onClick={() => setAdding((a) => !a)}>
-            {adding ? "Cancel" : "New connection"}
-          </button>
-          <button className="primary-button" onClick={onDiscover} disabled={!selected || busy}>
-            {busy ? "Reading…" : "Read schema"}
-          </button>
-        </div>
+        <button className="primary-button" onClick={onDiscover} disabled={!ready || busy}>
+          {busy ? "Reading…" : "Read schema"}
+        </button>
       </div>
 
-      {adding && (
-        <div className="authoring-panel">
-          <header>
-            <div>
-              <span className="eyebrow">Connection</span>
-              <h3>Where the data comes from</h3>
-            </div>
-          </header>
-          {error && <p className="form-error">{error}</p>}
-          <div className="form-grid">
-            {field("name", "Name", "crm-dev")}
-            <label>
-              Kind
-              <select
-                value={draft.kind}
-                onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
-              >
-                {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-              </select>
-            </label>
-            <label>
-              Environment
-              <select
-                value={draft.environment}
-                onChange={(e) => setDraft({ ...draft, environment: e.target.value })}
-              >
-                <option value="dev">dev</option>
-                <option value="prod">prod</option>
-              </select>
-            </label>
-            {relational && field("dsn_env", "DSN env var", "SNOOK_DSN_CRM")}
-            {relational && field("table", "Table", "customers")}
-            {relational && field("dsn", "Literal DSN", "this session only")}
-            {fileish && field("path", "Path", "/data/customers.csv")}
-            {draft.kind === "copybook" && field("copybook", "Copybook", "/data/customers.cpy")}
+      <div className="authoring-panel">
+        <header>
+          <div>
+            <span className="eyebrow">Reads from</span>
+            <h3>A file, or a table in a database</h3>
           </div>
+        </header>
+        <div className="form-grid">
+          <label>
+            Source type
+            <select
+              value={draft.source_format ?? ""}
+              onChange={(e) => {
+                const kind = e.target.value;
+                const isFile = files.some((k) => k.kind === kind);
+                onSourceChange({
+                  source_format: kind || null,
+                  // Switching between a file and a database leaves the other
+                  // half behind, which would otherwise be rendered into the
+                  // contract as a source it no longer reads.
+                  ...(isFile
+                    ? { source_table: null, source_query: null }
+                    : { source_path: null, copybook: null }),
+                });
+                if (isFile) onSelect("");
+              }}
+            >
+              <option value="">— choose —</option>
+              <optgroup label="Databases">
+                {databases.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
+              </optgroup>
+              <optgroup label="Files">
+                {files.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
+              </optgroup>
+            </select>
+          </label>
 
-          {draft.environment === "prod" && (
-            <p className="inline-notice" style={{ margin: "14px 0 0" }}>
-              Production source. Development with mocked data is the preferred posture;
-              choosing otherwise is recorded on the connection.
-            </p>
+          {!readingAFile && draft.source_format && (
+            <label>
+              Connection
+              <select value={selected} onChange={(e) => onSelect(e.target.value)}>
+                <option value="">— choose —</option>
+                {dbConnections
+                  .filter((c) => c.kind === draft.source_format)
+                  .map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name} · {c.environment}
+                    </option>
+                  ))}
+              </select>
+            </label>
           )}
 
-          <details className="disclosure">
-            <summary>Why the DSN is not stored</summary>
-            <div className="disclosure-body">
-              <p>
-                Credentials are never written to disk. The store keeps the environment
-                variable <em>name</em>, mirroring <code>dsn_ref</code> in the job contract —
-                a plaintext password in a home directory survives backups and is readable
-                by anything running as that user.
-              </p>
-              <p>
-                A literal DSN is held in memory for this process only. The connection
-                survives a restart; its credential does not, and it says so.
-              </p>
-            </div>
-          </details>
+          {!readingAFile && selected && (
+            <label>
+              Table
+              {tables.length > 0 ? (
+                <select
+                  value={draft.source_table ?? ""}
+                  onChange={(e) => onSourceChange({ source_table: e.target.value || null })}
+                >
+                  <option value="">— choose —</option>
+                  {tables.map((t) => (
+                    <option key={t.qualified} value={t.qualified}>
+                      {t.qualified}{t.kind === "view" ? " (view)" : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  placeholder="public.customers"
+                  value={draft.source_table ?? ""}
+                  onChange={(e) => onSourceChange({ source_table: e.target.value || null })}
+                />
+              )}
+            </label>
+          )}
 
-          <footer>
-            <button className="primary-button" onClick={save} disabled={!draft.name}>
-              Save connection
-            </button>
-          </footer>
+          {readingAFile && (
+            <label>
+              File
+              <input
+                placeholder="/data/customers.csv"
+                value={draft.source_path ?? ""}
+                onChange={(e) => onSourceChange({ source_path: e.target.value || null })}
+              />
+            </label>
+          )}
+          {needsCopybook && (
+            <label>
+              Copybook
+              <input
+                placeholder="/data/customers.cpy"
+                value={draft.copybook ?? ""}
+                onChange={(e) => onSourceChange({ copybook: e.target.value || null })}
+              />
+            </label>
+          )}
+          {needsCopybook && (
+            <label>
+              Encoding
+              <select
+                value={draft.encoding ?? "ebcdic"}
+                onChange={(e) => onSourceChange({ encoding: e.target.value })}
+              >
+                <option value="ebcdic">ebcdic</option>
+                <option value="ascii">ascii</option>
+              </select>
+            </label>
+          )}
+          {needsCopybook && draft.encoding !== "ascii" && (
+            <label>
+              Code page
+              <input
+                placeholder="cp037"
+                value={draft.code_page ?? "cp037"}
+                onChange={(e) => onSourceChange({ code_page: e.target.value })}
+              />
+            </label>
+          )}
         </div>
-      )}
+
+        {tableNote && (
+          <p className="inline-notice" style={{ margin: "14px 0 0" }}>
+            {tableNote} — type the name instead. Listing a catalog is a separate
+            permission from reading a table.
+          </p>
+        )}
+
+        {readingAFile && (
+          <div style={{ marginTop: 14 }}>
+            <button className="secondary-button" onClick={() => setBrowsing((b) => !b)}>
+              {browsing ? "Close browser" : "Browse…"}
+            </button>
+            {browsing && (
+              <FilePicker
+                busy={busy}
+                onPick={(p) => { onSourceChange({ source_path: p }); setBrowsing(false); }}
+              />
+            )}
+          </div>
+        )}
+
+        <details className="disclosure">
+          <summary>Why a file has no connection</summary>
+          <div className="disclosure-body">
+            <p>
+              A connection exists to hold what is shared and secret: a host and a
+              credential, used by many pipelines and rotated on its own schedule.
+              A file path is none of those — it is not shared, not secret, and the
+              contract writes it out inline regardless.
+            </p>
+            <p>
+              Where files may be read from is set once, for the whole
+              installation, with <code>SNOOK_BROWSE_ROOTS</code>. That is the part
+              worth configuring; the individual path belongs to the job.
+            </p>
+          </div>
+        </details>
+      </div>
 
       <div className="panel">
         <header>
           <div>
-            <span className="eyebrow">Registered</span>
-            <h3>{connections.length} connection{connections.length === 1 ? "" : "s"}</h3>
+            <span className="eyebrow">Databases</span>
+            <h3>{dbConnections.length} connection{dbConnections.length === 1 ? "" : "s"}</h3>
+            <p>One per database, not per table. Many pipelines share one.</p>
           </div>
+          <button className="secondary-button" onClick={() => setAdding((a) => !a)}>
+            {adding ? "Cancel" : "New connection"}
+          </button>
         </header>
-        {connections.length === 0 ? (
-          <div className="empty"><span>⛁</span><p>No connections yet.</p></div>
+
+        {adding && (
+          <div className="panel-body">
+            {error && <p className="form-error">{error}</p>}
+            <div className="form-grid">
+              {connField("name", "Name", "warehouse-dev")}
+              <label>
+                Engine
+                <select
+                  value={newConn.kind}
+                  onChange={(e) => setNewConn({ ...newConn, kind: e.target.value })}
+                >
+                  {databases.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
+                </select>
+              </label>
+              <label>
+                Environment
+                <select
+                  value={newConn.environment}
+                  onChange={(e) => setNewConn({ ...newConn, environment: e.target.value })}
+                >
+                  <option value="dev">dev</option>
+                  <option value="prod">prod</option>
+                </select>
+              </label>
+              {connField("dsn_env", "DSN env var", "SNOOK_DSN_WAREHOUSE")}
+              {connField("dsn", "Literal DSN", "this session only")}
+            </div>
+
+            {newConn.environment === "prod" && (
+              <p className="inline-notice" style={{ margin: "14px 0 0" }}>
+                Production source. Development with mocked data is the preferred
+                posture; choosing otherwise is recorded on the connection.
+              </p>
+            )}
+
+            <details className="disclosure">
+              <summary>Why the DSN is not stored</summary>
+              <div className="disclosure-body">
+                <p>
+                  Credentials are never written to disk. The store keeps the
+                  environment variable <em>name</em>, mirroring <code>dsn_ref</code>{" "}
+                  in the job contract — a plaintext password in a home directory
+                  survives backups and is readable by anything running as that user.
+                </p>
+                <p>
+                  A literal DSN is held in memory for this process only. The
+                  connection survives a restart; its credential does not, and it
+                  says so.
+                </p>
+              </div>
+            </details>
+
+            <footer>
+              <button className="primary-button" onClick={saveConnection} disabled={!newConn.name}>
+                Save connection
+              </button>
+            </footer>
+          </div>
+        )}
+
+        {dbConnections.length === 0 ? (
+          <div className="empty"><span>⛁</span><p>No database connections yet.</p></div>
         ) : (
           <div className="table-scroll">
             <table>
               <thead>
-                <tr><th>Name</th><th>Kind</th><th>Target</th><th>Env</th><th>Credential</th><th /></tr>
+                <tr><th>Name</th><th>Engine</th><th>Env</th><th>Credential</th><th /></tr>
               </thead>
               <tbody>
-                {connections.map((c) => (
+                {dbConnections.map((c) => (
                   <tr key={c.name}>
                     <td><strong>{c.name}</strong></td>
                     <td className="mono">{c.kind}</td>
-                    <td className="mono">{c.table ?? c.path ?? "—"}</td>
                     <td>
                       <span className={`status-text ${c.environment === "prod" ? "warning" : "muted"}`}>
                         {c.environment}
@@ -163,10 +370,13 @@ export function SourcesPage({
                     <td>
                       <button
                         className="link-button"
-                        onClick={() => onSelect(c.name)}
+                        onClick={() => {
+                          onSelect(c.name);
+                          onSourceChange({ source_format: c.kind });
+                        }}
                         disabled={selected === c.name}
                       >
-                        {selected === c.name ? "Selected" : "Select"}
+                        {selected === c.name ? "Selected" : "Use"}
                       </button>
                     </td>
                   </tr>

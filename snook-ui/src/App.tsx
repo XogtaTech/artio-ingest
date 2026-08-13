@@ -116,6 +116,22 @@ export default function App() {
     loadDrafts();
   }, []);
 
+  /** What this job reads, in the shape the API takes.
+   *
+   * Built once and used by both discovery and classification: two callers each
+   * assembling this from parts is how a screen ends up classifying one table
+   * and reading the schema of another. */
+  const jobSource = (): import("./api").JobSource => ({
+    connection: connection || null,
+    source_table: draft.source_table ?? null,
+    source_query: draft.source_query ?? null,
+    source_path: draft.source_path ?? null,
+    source_format: draft.source_format ?? null,
+    copybook: draft.copybook ?? null,
+    code_page: draft.code_page ?? null,
+    encoding: draft.encoding ?? null,
+  });
+
   const patchDraft = (patch: Partial<Draft>) => {
     setDirty(true);
     setDraft((d) => ({ ...d, ...patch }));
@@ -155,12 +171,11 @@ export default function App() {
   const fields = draft.fields?.length ? draft.fields : (discovery?.fields ?? []);
 
   async function readSchema() {
-    if (!connection) return;
     setBusy(true); setError(null);
     try {
-      const d = await api.discover(connection);
+      const d = await api.discover(jobSource());
       setDiscovery(d);
-      patchDraft({ fields: d.fields, connection });
+      patchDraft({ fields: d.fields, connection: connection || null });
       setResult(null); setRendered(null);
     } catch (e) {
       setError(msg(e)); setDiscovery(null);
@@ -170,7 +185,7 @@ export default function App() {
   async function classify() {
     setBusy(true); setError(null); setRendered(null);
     try {
-      const r = await api.classify(selectedRegions, connection);
+      const r = await api.classify(selectedRegions, jobSource());
       setResult(r);
       const next: Record<string, Decision> = {};
       for (const p of r.columns) {
@@ -319,6 +334,8 @@ export default function App() {
               discovery={discovery}
               onDiscover={readSchema}
               busy={busy}
+              draft={draft}
+              onSourceChange={patchDraft}
             />
           )}
 
@@ -333,6 +350,10 @@ export default function App() {
                 setResult(null);
               }}
               connection={connection}
+              sourceLabel={draft.source_path
+                || draft.source_table
+                || (draft.source_query ? "a query" : "")
+                || (connection ? `${connection}` : "")}
               result={result}
               decisions={decisions}
               onDecide={(col, patch) =>

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 	"github.com/XogtaTech/snook-extract/internal/sqlextract"
@@ -53,18 +54,20 @@ func runSQL(args []string) int {
 	since := fs.String("since-manifest", "", "previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (reads no rows)")
 	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
+	listTables := fs.Bool("list-tables", false,
+		"print the readable tables as JSON and exit, for the authoring UI")
 	_ = fs.Parse(args)
 
-	if *schemaOnly || *sampleRows > 0 {
+	if *schemaOnly || *sampleRows > 0 || *listTables {
 		if *driver == "" || *dsn == "" {
-			fmt.Fprintln(os.Stderr, "sql -schema-only/-sample requires -driver and -dsn")
+			fmt.Fprintln(os.Stderr, "sql -schema-only/-sample/-list-tables requires -driver and -dsn")
 			return 2
 		}
 	} else if *driver == "" || *dsn == "" || *out == "" {
 		fmt.Fprintln(os.Stderr, "sql requires -driver, -dsn and -out")
 		return 2
 	}
-	if (*query == "") == (*tableFlag == "") {
+	if !*listTables && (*query == "") == (*tableFlag == "") {
 		fmt.Fprintln(os.Stderr, "sql requires exactly one of -query or -from-table")
 		return 2
 	}
@@ -87,6 +90,9 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	if drv == "go_ibm_db" && !db2Available {
 		fmt.Fprintln(os.Stderr, "this binary was built without DB2 support; rebuild with: go build -tags db2sql ./cmd/snook-extract")
 		return 2
+	}
+	if *listTables {
+		return sqlListTables(drv, os.ExpandEnv(*dsn))
 	}
 	if *schemaOnly {
 		return sqlSchemaOnly(drv, os.ExpandEnv(*dsn), *query, *tableFlag)
@@ -310,6 +316,43 @@ func sqlSample(drv, dsn, query, table string, limit int) int {
 		"fingerprint": manifest.Fingerprint(fields),
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "encode sample: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// sqlListTables prints what the connection's user can read, so a pipeline can be
+// pointed at a table without someone already knowing its name.
+//
+// Enumerating a catalog is a separate privilege from reading a table, and
+// plenty of production accounts have the second without the first. The failure
+// is reported plainly so the caller can offer a text box instead of treating an
+// unlistable database as an unusable one.
+func sqlListTables(driver, dsn string) int {
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open: %v\n", err)
+		return 1
+	}
+	defer db.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	tables, err := sqlextract.Tables(ctx, db)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	out := make([]map[string]string, 0, len(tables))
+	for _, t := range tables {
+		out = append(out, map[string]string{
+			"schema": t.Schema, "name": t.Name,
+			"kind": t.Kind, "qualified": t.Qualified(),
+		})
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"tables": out}); err != nil {
+		fmt.Fprintf(os.Stderr, "encode tables: %v\n", err)
 		return 1
 	}
 	return 0

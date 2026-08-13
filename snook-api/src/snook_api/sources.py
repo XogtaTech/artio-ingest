@@ -447,6 +447,49 @@ def _sql_schema(conn: Connection, dsn: str) -> list[Field]:
             for f in payload.get("fields", [])]
 
 
+def _extract_binary() -> str:
+    """Where snook-extract is, or a message saying how to get one."""
+    binary = shutil.which("snook-extract") or str(
+        pathlib.Path.home() / ".snook" / "bin" / "snook-extract")
+    if not pathlib.Path(binary).is_file():
+        raise SampleError(
+            "snook-extract is not on PATH. It owns the schema representation the "
+            "engine compares against; deriving one here instead fails drift "
+            "detection on the first run. Build it: cd snook-extract && go build "
+            "-o ~/.snook/bin/snook-extract ./cmd/snook-extract")
+    return binary
+
+
+def list_tables(conn: Connection) -> list[dict]:
+    """What a database holds, so a job can be pointed at a table by picking it.
+
+    Asked of the engine rather than answered here. The rule is the same one the
+    schema follows: two components that each work out what a source contains
+    will disagree, and this platform has paid for that three times.
+    """
+    from .store import resolve_dsn
+
+    dsn = resolve_dsn(conn)
+    if not dsn:
+        raise SampleError(
+            f"{conn.name}: no credential resolved, so its tables cannot be listed")
+    driver = "postgres" if conn.kind == "postgres" else conn.kind
+    cmd = [_extract_binary(), "sql", "-list-tables", "-driver", driver, "-dsn", dsn]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True)
+        payload = json.loads(out.stdout or "{}")
+    except subprocess.CalledProcessError as exc:
+        # Usually a permission: reading a table and enumerating the catalog are
+        # different grants. The caller offers a text box instead.
+        raise SampleError(
+            f"could not list tables: {exc.stderr.strip()[:300]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise SampleError("listing tables timed out") from exc
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"unparseable table list: {exc}") from exc
+    return payload.get("tables", [])
+
+
 def _file_schema(conn: Connection) -> list[Field]:
     """Schema for a convertible file source, as the converter will produce it.
 

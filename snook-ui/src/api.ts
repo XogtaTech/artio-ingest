@@ -49,6 +49,15 @@ export type Draft = {
   catalog_provider: string;
   catalog_uri: string | null;
   catalog_props_ref: string | null;
+  /** What this job reads. The connection supplies the credential and the
+   *  engine; the table or the file belongs to the pipeline. */
+  source_table?: string | null;
+  source_query?: string | null;
+  source_path?: string | null;
+  source_format?: string | null;
+  copybook?: string | null;
+  code_page?: string | null;
+  encoding?: string | null;
   load_mode: string;
   /** Where append lands files before they are committed. Required for
    *  append, unused by upsert. */
@@ -99,6 +108,35 @@ export type BrowseListing = {
 
 export type AddedColumn = { name: string; type: string; value: string };
 
+/** What a job reads. A database source names a connection for its credential
+ *  and a table of its own; a file source names only a path. */
+export type JobSource = {
+  connection?: string | null;
+  source_table?: string | null;
+  source_query?: string | null;
+  source_path?: string | null;
+  source_format?: string | null;
+  copybook?: string | null;
+  code_page?: string | null;
+  encoding?: string | null;
+};
+
+/** Served by the API rather than held here. The UI kept its own list of six,
+ *  so five engines and three file formats the platform supports could be run
+ *  by it and not chosen in it. */
+export type SourceKind = {
+  kind: string;
+  category: "database" | "file";
+  source_kind: string;
+  connection_fields: string[];
+  job_fields: string[];
+  needs_connection: boolean;
+};
+
+export type TableRef = {
+  schema: string; name: string; kind: string; qualified: string;
+};
+
 export type MappedColumn = {
   skip: boolean;
   generated: boolean;
@@ -147,6 +185,8 @@ export const emptyDraft = (name: string): Draft => ({
   tokenization_columns: [], vault: "vault-prod", requires_seed: false,
   luhn_scan: "fail", dest_format: "iceberg", dest_table: null,
   catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,
+  source_table: null, source_query: null, source_path: null,
+  source_format: null, copybook: null, code_page: null, encoding: null,
   load_mode: "append", load_keys: [], watermark_column: null,
   landed_prefix: null,
   partition_column: null, parallel: 0, transfer_provider: null,
@@ -220,12 +260,17 @@ export const api = {
   deleteConnection: (name: string) =>
     fetch(`/v1/connections/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
-  discover: (connection: string, limit = 200) =>
-    post(`/v1/discoveries?connection=${encodeURIComponent(connection)}&limit=${limit}`, {})
-      .then(json<Discovery>),
+  discover: (src: JobSource, limit = 200) =>
+    post(`/v1/discoveries?limit=${limit}`, src).then(json<Discovery>),
 
-  classify: (regions: string[], connection: string, maxRows = 200) =>
-    post("/v1/classifications", { regions, connection, max_rows: maxRows })
+  sourceKinds: () => fetch("/v1/source-kinds").then(json<SourceKind[]>),
+
+  connectionTables: (name: string) =>
+    fetch(`/v1/connections/${encodeURIComponent(name)}/tables`)
+      .then(json<{ tables: TableRef[]; listable: boolean; detail: string | null }>),
+
+  classify: (regions: string[], src: JobSource, maxRows = 200) =>
+    post("/v1/classifications", { regions, ...src, max_rows: maxRows })
       .then(json<ClassifyResult>),
 
   drafts: () => fetch("/v1/drafts").then(json<Draft[]>),

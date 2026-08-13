@@ -19,13 +19,17 @@ function verdict(p: Proposal): { cls: string; text: string } {
 }
 
 export function ClassifyPage({
-  regions, selectedRegions, onToggleRegion, connection,
+  regions, selectedRegions, onToggleRegion, connection, sourceLabel,
   result, decisions, onDecide, onRun, busy,
 }: {
   regions: Region[];
   selectedRegions: string[];
   onToggleRegion: (code: string) => void;
   connection: string;
+  /** What is actually being read. A file source has no connection, so
+   *  naming one as the prerequisite told people to go and do something
+   *  that no longer applies. */
+  sourceLabel: string;
   result: ClassifyResult | null;
   decisions: Record<string, Decision>;
   onDecide: (column: string, patch: Partial<Decision>) => void;
@@ -45,14 +49,18 @@ export function ClassifyPage({
             holds — a classifier sees shapes, not meaning.
           </p>
         </div>
-        <button className="primary-button" onClick={onRun} disabled={busy || !connection}>
+        <button className="primary-button" onClick={onRun} disabled={busy || !sourceLabel}>
           {busy ? "Classifying…" : "Run classification"}
         </button>
       </div>
 
-      {!connection && (
+      {!sourceLabel ? (
         <p className="inline-notice" style={{ margin: 0 }}>
-          Select a connection on the Sources page first.
+          Choose what this pipeline reads on the Source page first.
+        </p>
+      ) : (
+        <p className="inline-notice" style={{ margin: 0 }}>
+          Reading <code>{sourceLabel}</code>.
         </p>
       )}
 

@@ -133,6 +133,17 @@ class Draft:
     catalog_provider: str = "rest"
     catalog_uri: str | None = None
     catalog_props_ref: str | None = None
+    # What this job reads. A connection supplies the credential and the
+    # engine; which table, or which file, is the pipeline's own choice and
+    # lives here. Empty falls back to the connection, so everything
+    # authored before the split keeps working.
+    source_table: str | None = None
+    source_query: str | None = None
+    source_path: str | None = None
+    source_format: str | None = None
+    copybook: str | None = None
+    code_page: str | None = None
+    encoding: str | None = None
     # Where append lands files before they are committed. Required for
     # append, meaningless for upsert, and absent from this model entirely
     # until a pipeline authored in the UI read its whole source and was
@@ -186,48 +197,58 @@ CONVERTIBLE_FORMATS = {"csv": "csv", "jsonl": "jsonl", "avro": "avro"}
 
 def render(draft: Draft) -> dict[str, Any]:
     """Assemble the full contract document."""
-    if not draft.connection:
-        raise ValueError("a contract needs a source connection")
-
     from .store import ConnectionStore
-    conn = ConnectionStore().get(draft.connection)
-    if conn is None:
+    from . import sourceref
+
+    # A connection supplies the credential and the engine, so a database job
+    # needs one. A file job does not: there is nothing shared or secret about a
+    # path, and the contract writes it out inline regardless.
+    conn = ConnectionStore().get(draft.connection) if draft.connection else None
+    if draft.connection and conn is None:
         raise ValueError(f"no connection {draft.connection!r}")
+
+    try:
+        ref = sourceref.resolve(draft, conn)
+    except sourceref.SourceError as exc:
+        raise ValueError(str(exc)) from exc
+    if ref.category == sourceref.DATABASE and conn is None:
+        raise ValueError(
+            f"a {ref.kind} source needs a connection for its credential")
 
     doc: dict[str, Any] = {"contract": 1, "name": draft.name}
 
     # --- source ---------------------------------------------------------
-    kind = source_kind(conn.kind)
+    kind = ref.source_kind
     if kind == "sql":
-        source: dict[str, Any] = {"kind": "sql", "engine": conn.kind}
+        source: dict[str, Any] = {"kind": "sql", "engine": ref.kind}
         # A reference, never the credential. contract.go refuses a sql source
         # without one; store.py keeps the variable name for the same reason.
-        source["dsn_ref"] = f"env:{conn.dsn_env}" if conn.dsn_env else "env:CHANGEME_DSN"
-        if conn.table:
-            source["table"] = conn.table
-        if conn.query:
-            source["query"] = conn.query
+        source["dsn_ref"] = f"env:{conn.dsn_env}" if conn and conn.dsn_env else "env:CHANGEME_DSN"
+        if ref.table:
+            source["table"] = ref.table
+        if ref.query:
+            source["query"] = ref.query
     elif kind == "unload":
         # A COBOL copybook is not a DB2 LOAD control card. Emitting one as the
         # other produced "parse loadcard: no INTO TABLE ( ... ) field list
         # found" at run time — a schema source the parser could not read.
-        source = {"kind": "unload", "copybook": conn.copybook,
-                  "data": conn.path, "code_page": conn.code_page}
+        source = {"kind": "unload", "copybook": ref.copybook,
+                  "data": ref.path, "code_page": ref.code_page}
     else:
-        source = {"kind": "files", "path": conn.path}
+        source = {"kind": "files", "path": ref.path}
         # csv, jsonl and avro have to be converted before anything can commit
         # them, and the format is what says so. Without it these could be
         # authored and never run: the loader adds source files to the table
         # unchanged, so anything that is not already Parquet had nowhere to go.
-        if conn.kind in CONVERTIBLE_FORMATS:
-            source["format"] = CONVERTIBLE_FORMATS[conn.kind]
+        if ref.kind in CONVERTIBLE_FORMATS:
+            source["format"] = CONVERTIBLE_FORMATS[ref.kind]
     doc["source"] = source
 
     # Flow and source kind are coupled by the engine. Correcting an impossible
     # pairing here beats emitting a contract that will be refused: the author
     # picked a source, and the source decides what can be done with it.
-    if draft.flow not in flows_for(conn.kind):
-        draft.flow = flows_for(conn.kind)[0]
+    if draft.flow not in flows_for(ref.kind):
+        draft.flow = flows_for(ref.kind)[0]
 
     # --- schema ---------------------------------------------------------
     if draft.fields:
@@ -428,25 +449,69 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
     catalog = dest.get("catalog") or {}
     tok = doc.get("tokenization") or {}
 
-    # Match a registered connection to the source the contract names.
+    # What the contract reads goes onto the draft, where it now belongs.
+    #
+    # This used to hunt for a connection whose table or path matched, which only
+    # worked while a connection named exactly one of them. A file needs no
+    # connection at all; a database one is matched by its credential, because
+    # that is the only thing a connection still holds.
     from .store import ConnectionStore
+    from . import sourceref
+
     connection = None
-    wanted = source.get("data") or source.get("path") or source.get("table")
-    if wanted:
+    src_kind = source.get("kind")
+    engine = source.get("engine")
+    source_table = source.get("table")
+    source_query = source.get("query")
+    source_path = source.get("path") or source.get("data")
+    copybook = source.get("copybook")
+    code_page = source.get("code_page")
+
+    if src_kind == "sql":
+        source_format = engine
+        dsn_ref = source.get("dsn_ref") or ""
+        wanted_env = dsn_ref.split("env:", 1)[-1] if dsn_ref.startswith("env:") else None
         for conn in ConnectionStore().all():
-            if wanted in (conn.path, conn.table):
+            if conn.kind == engine and wanted_env and conn.dsn_env == wanted_env:
                 connection = conn.name
                 break
-    if connection is None:
-        notes.append(
-            f"No registered connection matches source {wanted!r}. The draft has "
-            f"loaded, but a connection must be selected before the contract can "
-            f"be re-rendered — attaching the wrong one would silently rewrite the "
-            f"source.")
+        if connection is None:
+            # Fall back to any connection for the same engine: the table is on
+            # the draft now, so attaching one can no longer rewrite the source.
+            for conn in ConnectionStore().all():
+                if conn.kind == engine:
+                    connection = conn.name
+                    notes.append(
+                        f"No connection uses {dsn_ref!r}; attached {conn.name!r}, "
+                        f"which is the same engine. Check it points at the right "
+                        f"database before running.")
+                    break
+        if connection is None:
+            notes.append(
+                f"No {engine} connection is registered. The draft has loaded and "
+                f"knows which table it reads; it needs a connection for the "
+                f"credential before it can run.")
+    elif src_kind == "unload":
+        source_format = "copybook" if copybook else "fixed"
+    else:
+        # csv, jsonl and avro record their format; parquet is itself.
+        fmt = source.get("format")
+        source_format = fmt if fmt in CONVERTIBLE_FORMATS.values() else "parquet"
+        for kind, mapped in CONVERTIBLE_FORMATS.items():
+            if mapped == fmt:
+                source_format = kind
+                break
+    _ = sourceref
 
     draft = Draft(
         name=name or doc["name"],
         connection=connection,
+        source_table=source_table,
+        source_query=source_query,
+        source_path=source_path,
+        source_format=source_format,
+        copybook=copybook,
+        code_page=code_page,
         flow=(doc.get("run") or {}).get("flow", "extract-ingest"),
         fields=(doc.get("schema") or {}).get("fields", []),
         added_columns=(doc.get("schema") or {}).get("added", []) or [],
