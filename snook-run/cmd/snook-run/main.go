@@ -123,7 +123,20 @@ func runRun(args []string) int {
 		fmt.Fprintln(os.Stderr, "run requires a contract path")
 		return 2
 	}
-	c, err := contract.Load(rest[0])
+	// Go's flag package stops parsing at the first non-flag argument, so the
+	// order this command's own usage line documents — `run <contract.yaml>
+	// -incremental -state <dir>` — would silently discard every flag after the
+	// path: a full extract reported as an incremental one, state written
+	// somewhere nobody asked for. Parse what followed the path as flags too.
+	contractPath := rest[0]
+	if len(rest) > 1 {
+		_ = fs.Parse(rest[1:])
+		if extra := fs.Args(); len(extra) > 0 {
+			fmt.Fprintf(os.Stderr, "run: unexpected argument %q (one contract path only)\n", extra[0])
+			return 2
+		}
+	}
+	c, err := contract.Load(contractPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -139,7 +152,7 @@ func runRun(args []string) int {
 		fmt.Fprintln(os.Stderr, "-evidence-out requires -raaga-context")
 		return 2
 	}
-	if err := runner.Run(c, rest[0], runner.Options{
+	if err := runner.Run(c, contractPath, runner.Options{
 		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr,
 		Raaga: raagaContext, EvidenceOut: *evidenceOut,
 		LineageURL: *lineageURL,

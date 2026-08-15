@@ -637,11 +637,44 @@ func fieldDiff(c *contract.Contract, m *extractManifest) string {
 	return b.String()
 }
 
+// historyDQ evaluates the rules that can be answered from the extract manifest
+// alone: the row count of this run, and of the one before it.
+//
+// The column-scoped rules a contract may also carry — not_null, accepted_values,
+// accepted_range, matches_pattern, max_length, unique — are NOT evaluated here,
+// and are not evaluated anywhere else either: nothing passes them to
+// snook-extract or snook-load, and neither binary can read them. They are
+// authored, validated, rendered into the contract, and ignored. Until that is
+// built, do not read a passing run as evidence that they held.
 func historyDQ(c *contract.Contract, m *extractManifest, latestLink string) ([]dqResult, error) {
 	var out []dqResult
 	for _, r := range c.DQ.Rules {
+		// An extract that returned nothing is far more often a broken query, a
+		// dropped column or an outage than a genuinely quiet source, and the
+		// row count is already in hand — so this is the cheap assertion that
+		// separates the two. Empty is only acceptable when nobody asked.
+		if r.Check == "row_count_min" {
+			var min float64
+			if r.Value != nil {
+				min = *r.Value
+			}
+			if float64(m.Output.Rows) < min {
+				res := dqResult{Check: r.Check, Verdict: "fail",
+					Detail: fmt.Sprintf("extracted %d rows, minimum %g", m.Output.Rows, min)}
+				if r.OnFail == "warn" {
+					res.Verdict = "warn"
+					out = append(out, res)
+					continue
+				}
+				out = append(out, res)
+				return out, fmt.Errorf("DQ %s failed: %s", r.Check, res.Detail)
+			}
+			out = append(out, dqResult{Check: r.Check, Verdict: "pass",
+				Detail: fmt.Sprintf("%d rows", m.Output.Rows)})
+			continue
+		}
 		if r.Check != "row_count_delta_pct_max" {
-			continue // batch-tier rules run inside snook-load
+			continue
 		}
 		prevPath, err := latestExtractManifest(filepath.Dir(latestLink))
 		if err != nil {

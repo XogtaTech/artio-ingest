@@ -274,9 +274,18 @@ func runAppend(args []string) int {
 		return 1
 	}
 	prefix := strings.TrimRight(*objectPrefix, "/")
-	var paths []string
+	var paths, appendable []string
 	for _, p := range m.DataFiles() {
-		paths = append(paths, prefix+"/"+filepath.Base(p.Path))
+		path := prefix + "/" + filepath.Base(p.Path)
+		paths = append(paths, path)
+		// An extract that found nothing still writes a Parquet file — header,
+		// schema, no row groups. Iceberg refuses to reference one ("record
+		// count must be greater than 0") and refuses the whole batch with it,
+		// so a watermark run on a quiet source would fail the pipeline. That
+		// is the ordinary case for incremental ingestion, not an error.
+		if p.Rows > 0 {
+			appendable = append(appendable, path)
+		}
 	}
 
 	im, err := newIngestManifest("append", c)
@@ -284,7 +293,7 @@ func runAppend(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	im.Files = paths
+	im.Files = appendable
 
 	ctx := context.Background()
 	switch c.tableFormat {
@@ -307,11 +316,13 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, "schema check:", err)
 			return 1
 		}
-		if err := h.AppendFiles(ctx, paths, map[string]string{
-			"snook-load.input-manifest-sha256": im.InputSHA256,
-		}); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
+		if len(appendable) > 0 {
+			if err := h.AppendFiles(ctx, appendable, map[string]string{
+				"snook-load.input-manifest-sha256": im.InputSHA256,
+			}); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
 		}
 		publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification, props)
 	case "delta":
@@ -338,20 +349,32 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, "schema check:", err)
 			return 1
 		}
-		version, err := h.Append(paths, map[string]any{
-			"snook-load.input-manifest-sha256": im.InputSHA256,
-		})
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
+		if len(appendable) > 0 {
+			version, err := h.Append(appendable, map[string]any{
+				"snook-load.input-manifest-sha256": im.InputSHA256,
+			})
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			im.TableVersion = &version
 		}
-		im.TableVersion = &version
 	}
 	if err := im.finalize(c.ingestManifest); err != nil {
 		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
 		return 1
 	}
-	fmt.Printf("snook-load: appended %d files to %s\nmanifest: %s\n", len(paths), c.table, c.ingestManifest)
+	if len(appendable) == 0 {
+		fmt.Printf("snook-load: nothing to append to %s — %d file(s), no rows\nmanifest: %s\n",
+			c.table, len(paths), c.ingestManifest)
+		return 0
+	}
+	if skipped := len(paths) - len(appendable); skipped > 0 {
+		fmt.Printf("snook-load: appended %d files to %s (%d empty file(s) skipped)\nmanifest: %s\n",
+			len(appendable), c.table, skipped, c.ingestManifest)
+		return 0
+	}
+	fmt.Printf("snook-load: appended %d files to %s\nmanifest: %s\n", len(appendable), c.table, c.ingestManifest)
 	return 0
 }
 
