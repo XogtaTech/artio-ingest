@@ -453,6 +453,11 @@ class DraftIn(BaseModel):
     watermark_column: str | None = None
     partition_column: str | None = None
     parallel: int = 0
+    shard_bytes: int = Field(
+        default=0,
+        description="Roll the output to a new file at about this many bytes. "
+                    "0 uses the engine default of 128MB. Smaller shards need "
+                    "less memory while writing; larger ones make fewer objects.")
     transfer_provider: str | None = None
     transfer_bucket: str | None = None
     transfer_dest_path: str | None = None

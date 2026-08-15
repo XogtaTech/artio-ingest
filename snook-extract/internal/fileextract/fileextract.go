@@ -101,6 +101,9 @@ func sniff(path string) (Format, error) {
 type Result struct {
 	Rows    int64
 	Columns []string
+	// Shards are the files written, when the conversion went through the
+	// sharded writer. A straight Parquet copy leaves this empty.
+	Shards []pipeline.Shard
 }
 
 // Convert reads src, pushes the rows through the given stages and writes
@@ -113,8 +116,18 @@ type Result struct {
 // declared types; a text file does not, and inventing them here would put a
 // guess in the contract that drift detection would then enforce.
 func Convert(src, dst string, format Format, stages []pipeline.Transform) (*Result, error) {
+	return ConvertSharded(src, dst, format, 0, stages)
+}
+
+// ConvertSharded writes the result as one or more bounded shards.
+//
+// dst may be a local path or an object URL; with a remote one each shard leaves
+// as it completes, so a file larger than the source machine's spare disk is not
+// a special case.
+func ConvertSharded(src, dst string, format Format, shardBytes int64,
+	stages []pipeline.Transform) (*Result, error) {
 	if format == Parquet {
-		return convertParquet(src, dst, stages)
+		return convertParquet(src, dst, shardBytes, stages)
 	}
 	r, err := NewReader(src, format, BatchSize)
 	if err != nil {
@@ -122,15 +135,16 @@ func Convert(src, dst string, format Format, stages []pipeline.Transform) (*Resu
 	}
 	defer r.Close()
 
-	w, err := pipeline.NewParquetWriter(dst, r.Schema())
+	sink, _, err := pipeline.SinkForOutput(dst)
 	if err != nil {
 		return nil, err
 	}
+	w := pipeline.NewShardedWriter(sink, r.Schema(), shardBytes)
 	rows, err := pipeline.Run(r, stages, w)
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Rows: rows, Columns: r.src.columns()}, nil
+	return &Result{Rows: rows, Columns: r.src.columns(), Shards: w.Shards()}, nil
 }
 
 // convertParquet moves an already-Parquet source to the destination.
@@ -144,8 +158,12 @@ func Convert(src, dst string, format Format, stages []pipeline.Transform) (*Resu
 // catalog advertises as protected and that holds the source values — the exact
 // failure the tokenize stage exists to prevent. So the file is read and
 // rewritten instead, keeping its types.
-func convertParquet(src, dst string, stages []pipeline.Transform) (*Result, error) {
-	if len(stages) == 0 {
+func convertParquet(src, dst string, shardBytes int64,
+	stages []pipeline.Transform) (*Result, error) {
+	// A copy is only possible between two local paths. To a remote destination
+	// the bytes have to be read and written anyway, so the file goes through
+	// the same reader and sink as everything else — still without a local copy.
+	if len(stages) == 0 && !strings.Contains(dst, "://") {
 		return passthroughParquet(src, dst)
 	}
 	r, err := NewParquetReader(src, int64(BatchSize))
@@ -154,10 +172,11 @@ func convertParquet(src, dst string, stages []pipeline.Transform) (*Result, erro
 	}
 	defer r.Close()
 
-	w, err := pipeline.NewParquetWriter(dst, r.Schema())
+	sink, _, err := pipeline.SinkForOutput(dst)
 	if err != nil {
 		return nil, err
 	}
+	w := pipeline.NewShardedWriter(sink, r.Schema(), shardBytes)
 	rows, err := pipeline.Run(r, stages, w)
 	if err != nil {
 		return nil, err
@@ -166,7 +185,7 @@ func convertParquet(src, dst string, stages []pipeline.Transform) (*Result, erro
 	for _, f := range r.Schema().Fields() {
 		cols = append(cols, f.Name)
 	}
-	return &Result{Rows: rows, Columns: cols}, nil
+	return &Result{Rows: rows, Columns: cols, Shards: w.Shards()}, nil
 }
 
 func jsonlColumns(src string) ([]string, error) {

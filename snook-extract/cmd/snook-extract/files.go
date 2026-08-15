@@ -32,6 +32,8 @@ func runFiles(args []string) int {
 	schemaOnly := fs.Bool("schema-only", false, "print the schema as JSON and exit")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...]")
 	dropSpec := fs.String("drop", "", "columns to leave out, comma separated")
+	shardBytes := fs.Int64("shard-bytes", 0,
+		"roll to a new output file at about this many bytes (default 128MB)")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	_ = fs.Parse(args)
@@ -115,7 +117,7 @@ func runFiles(args []string) int {
 	}
 	stages := assembleStages(validate, stage)
 
-	res, err := fileextract.Convert(*src, *out, kind, stages)
+	res, err := fileextract.ConvertSharded(*src, *out, kind, *shardBytes, stages)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "convert:", err)
 		return 1
@@ -141,13 +143,18 @@ func runFiles(args []string) int {
 	m.Schema.Fields = fields
 	m.Schema.Fingerprint = manifest.Fingerprint(fields)
 
-	digest, size, err := manifest.FileSHA256(*out)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "hash output: %v\n", err)
-		return 1
+	size, digest := recordShards(m, res.Shards, *out, "")
+	if digest == "" {
+		// A straight Parquet copy writes the file itself rather than going
+		// through the sharded writer, so it is measured here.
+		digest, size, err = manifest.FileSHA256(*out)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "hash output: %v\n", err)
+			return 1
+		}
+		m.Output.Path = *out
 	}
-	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows =
-		*out, size, digest, int(res.Rows)
+	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, int(res.Rows)
 
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)

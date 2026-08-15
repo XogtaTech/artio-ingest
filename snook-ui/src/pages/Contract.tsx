@@ -169,6 +169,25 @@ export function ContractPage({
             </select>
           </label>
           <label>
+            Shard size (MB)
+            <input
+              type="number"
+              min={0}
+              placeholder="128"
+              value={draft.shard_bytes ? Math.round(draft.shard_bytes / (1024 * 1024)) : ""}
+              onChange={(e) => {
+                const mb = Number(e.target.value);
+                onChange({ shard_bytes: mb > 0 ? mb * 1024 * 1024 : 0 });
+              }}
+            />
+            <small>
+              The output rolls to a new file at about this size, and with a
+              cloud destination each one leaves as it completes. Smaller shards
+              need less memory while writing; larger ones make fewer objects.
+              Empty uses 128MB.
+            </small>
+          </label>
+          <label>
             Accepted by
             <input
               value={draft.accepted_by ?? ""}

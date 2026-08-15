@@ -90,6 +90,34 @@ func asTransform(stages []pipeline.Transform) func(arrow.Record) (arrow.Record, 
 	}
 }
 
+// recordShards puts the written files into the manifest.
+//
+// They were measured and digested on the way past, so nothing is read back —
+// which for a remote shard would mean downloading what was just uploaded. One
+// shard is the ordinary case and produces the manifest it always did: a single
+// output, no parts list.
+func recordShards(m *manifest.Manifest, shards []pipeline.Shard, out, query string) (int64, string) {
+	if len(shards) == 0 {
+		return 0, ""
+	}
+	parts := make([]manifest.Part, 0, len(shards))
+	var total int64
+	for _, sh := range shards {
+		parts = append(parts, manifest.Part{
+			Path: sh.Name, Bytes: sh.Bytes, SHA256: sh.SHA256,
+			Rows: int(sh.Rows), Query: query,
+		})
+		total += sh.Bytes
+	}
+	if len(parts) == 1 {
+		m.Output.Path = parts[0].Path
+		return total, parts[0].SHA256
+	}
+	m.Output.Path = out
+	m.Output.Parts = parts
+	return total, manifest.CombinedDigest(parts)
+}
+
 // recordTokenization writes what the stage actually did.
 //
 // It was four copies of the same block, each hardcoding "fpe" — which reported

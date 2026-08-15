@@ -194,6 +194,10 @@ class Draft:
     watermark_column: str | None = None
     partition_column: str | None = None
     parallel: int = 0
+    # Roll the output to a new file at about this many bytes; 0 means the
+    # engine's 128MB default. A memory decision as much as a file-size
+    # one, so it belongs to the pipeline rather than to a machine.
+    shard_bytes: int = 0
 
     # Transfer, only for flows that transfer
     transfer_provider: str | None = None
@@ -319,6 +323,8 @@ def render(draft: Draft) -> dict[str, Any]:
         extract["partition_column"] = draft.partition_column
     if draft.parallel:
         extract["parallel"] = draft.parallel
+    if draft.shard_bytes:
+        extract["shard_bytes"] = draft.shard_bytes
     if extract:
         doc["extract"] = extract
 

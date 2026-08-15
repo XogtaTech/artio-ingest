@@ -435,6 +435,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		// that actually went into the file rather than the rule that produced it.
 		argv = append(argv, "-add", spec)
 	}
+	if c.Extract.ShardBytes > 0 {
+		argv = append(argv, "-shard-bytes", strconv.FormatInt(c.Extract.ShardBytes, 10))
+	}
 	if spec := tokenizeSpec(c); spec != "" {
 		// The declaration travels as the contract wrote it. snook-extract
 		// applies it between the driver and the writer, so what lands on disk

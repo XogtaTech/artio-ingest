@@ -3,9 +3,13 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"hash"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -18,6 +22,7 @@ import (
 	"github.com/xogtatech/gomainframe/db2"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
 
 func usage() {
@@ -237,23 +242,12 @@ func runUnload(args []string) int {
 	cfg.Rename = renames
 	cfg.Drop = dropped
 	cfg.AddColumns = added
-	var rows int
-	if *copybookPath != "" {
-		rows, err = convert.RunFilesWithConfig(*copybookPath, *data, *out, cfg)
-	} else {
-		rows, err = convert.RunDB2Files(*loadcard, *data, *out, cfg)
-	}
+	rows, size, digest, err := decodeTo(*out, *data, schemaPath, *copybookPath != "", cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1
 	}
 
-	// Output identity.
-	digest, size, err := manifest.FileSHA256(*out)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "hash output: %v\n", err)
-		return 1
-	}
 	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows = *out, size, digest, rows
 
 	dqFailed := recordDQ(m, validate)
@@ -268,6 +262,82 @@ func runUnload(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// decodeTo runs the mainframe decode into out, which may be a local path or an
+// object URL.
+//
+// The convert package's *Files helpers create the output themselves, so they
+// can only write locally; the underlying RunDB2 and RunWithConfig take an
+// io.Writer, which is what lets an UNLOAD dataset land at the destination with
+// no copy on the source machine. For a mainframe extract that matters twice
+// over: the dataset is usually the largest thing the platform reads, and it is
+// the most sensitive.
+//
+// It does not shard. snook-decode owns the decode loop and its Parquet writer,
+// so rolling would mean closing and reopening that writer mid-stream from
+// inside convert — a change in that package rather than a wiring choice here.
+// Until then a mainframe extract is one object however large it is.
+func decodeTo(out, dataPath, schemaPath string, isCopybook bool,
+	cfg config.Config) (rows int, written int64, digest string, err error) {
+	schemaText, err := os.ReadFile(schemaPath)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	in, err := os.Open(dataPath)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	defer in.Close()
+
+	sink, name, err := pipeline.SinkForOutput(out)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	_ = name
+	w, _, err := sink.Create(0)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	// Size and digest as the bytes pass. Reading the file back afterwards works
+	// for a local path and cannot work for a remote one — the manifest would be
+	// hashing a URL — and would mean downloading what was just uploaded.
+	h := sha256.New()
+	counted := &countingWriter{w: w, h: h}
+	rows, runErr := runDecode(string(schemaText), in, counted, isCopybook, cfg)
+	// Closed explicitly rather than deferred: for an object store the close is
+	// the upload completing, so its error is the write's error.
+	if closeErr := w.Close(); runErr == nil && closeErr != nil {
+		return rows, 0, "", fmt.Errorf("close output: %w", closeErr)
+	}
+	if runErr != nil {
+		return rows, 0, "", runErr
+	}
+	return rows, counted.n, "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// countingWriter measures and digests on the way past.
+type countingWriter struct {
+	w io.Writer
+	h hash.Hash
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	if n > 0 {
+		c.h.Write(p[:n])
+	}
+	return n, err
+}
+
+func runDecode(schemaText string, in io.Reader, out io.Writer, isCopybook bool,
+	cfg config.Config) (int, error) {
+	if isCopybook {
+		return convert.RunWithConfig(schemaText, in, out, cfg)
+	}
+	return convert.RunDB2(schemaText, in, out, cfg)
 }
 
 // unloadSchemaOnly prints the schema exactly as the manifest will report it.

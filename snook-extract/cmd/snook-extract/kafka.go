@@ -37,6 +37,8 @@ func runKafka(args []string) int {
 		"previous manifest whose recorded end offsets become this run's start")
 	maxMessages := fs.Int64("max-messages", 0, "stop after N messages (0: the whole window)")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
+	shardBytes := fs.Int64("shard-bytes", 0,
+		"roll to a new output file at about this many bytes (default 128MB)")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	_ = fs.Parse(args)
@@ -106,11 +108,12 @@ func runKafka(args []string) int {
 	}
 	defer r.Close()
 
-	w, err := pipeline.NewParquetWriter(*out, r.Schema())
+	sink, _, err := pipeline.SinkForOutput(*out)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open output: %v\n", err)
 		return 1
 	}
+	w := pipeline.NewShardedWriter(sink, r.Schema(), *shardBytes)
 	rows, err := pipeline.Run(r, stages, w)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -128,13 +131,8 @@ func runKafka(args []string) int {
 	bounds, _ := json.Marshal(r.Bounds())
 	m.Watermark = &manifest.Watermark{Column: "kafka.offsets", Value: string(bounds)}
 
-	digest, size, err := manifest.FileSHA256(*out)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "hash output: %v\n", err)
-		return 1
-	}
-	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows =
-		*out, size, digest, int(rows)
+	size, digest := recordShards(m, w.Shards(), *out, *topic)
+	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, int(rows)
 	recordTokenization(m, stage)
 	dqFailed := recordDQ(m, validate)
 

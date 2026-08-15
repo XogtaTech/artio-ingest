@@ -125,6 +125,17 @@ type Extract struct {
 	// pipeline — recorded with it, reviewed with it, and the same on every
 	// machine that runs it.
 	SplitStrategy string `yaml:"split_strategy,omitempty"`
+
+	// ShardBytes rolls the output to a new file at about this many bytes.
+	// Zero means the engine's default of 128MB.
+	//
+	// It belongs to the pipeline rather than to a machine because it is a
+	// memory decision as much as a file-size one: the writer holds a row group
+	// plus the shard being assembled, so a host with little memory wants
+	// smaller shards and a host with plenty can afford larger ones. Recording
+	// it here means the same pipeline behaves the same way wherever it runs,
+	// and that somebody reviewing the contract can see the choice.
+	ShardBytes int64 `yaml:"shard_bytes,omitempty"`
 }
 
 type Transfer struct {
@@ -416,6 +427,15 @@ func (c *Contract) Validate() error {
 	}
 	if err := c.validateDirect(); err != nil {
 		return err
+	}
+	// A shard smaller than a row group is one file per row group: many objects,
+	// no benefit. Below a megabyte it is almost certainly a units mistake —
+	// megabytes typed where bytes were meant.
+	if c.Extract.ShardBytes != 0 && c.Extract.ShardBytes < 1<<20 {
+		return fmt.Errorf(
+			"extract.shard_bytes is %d, which is under a megabyte: shards that "+
+				"small are one file per row group. The value is in bytes — "+
+				"134217728 is the 128MB default", c.Extract.ShardBytes)
 	}
 	switch c.Extract.SplitStrategy {
 	case "", "range", "ntile", "pagination":
