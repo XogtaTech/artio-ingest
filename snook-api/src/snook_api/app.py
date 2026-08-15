@@ -458,6 +458,13 @@ class DraftIn(BaseModel):
         description="Roll the output to a new file at about this many bytes. "
                     "0 uses the engine default of 128MB. Smaller shards need "
                     "less memory while writing; larger ones make fewer objects.")
+    tokenize_workers: int = Field(
+        default=0, ge=0, le=64,
+        description="Goroutines used to encipher one batch. 0 uses the "
+                    "engine default of 4. Tokenization is the most "
+                    "expensive part of a run, so this is the knob that "
+                    "shortens a tight window — but the gain flattens past "
+                    "about six, and this runs on the source system.")
     transfer_provider: str | None = None
     transfer_bucket: str | None = None
     transfer_dest_path: str | None = None

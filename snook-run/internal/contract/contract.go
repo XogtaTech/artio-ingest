@@ -136,6 +136,23 @@ type Extract struct {
 	// it here means the same pipeline behaves the same way wherever it runs,
 	// and that somebody reviewing the contract can see the choice.
 	ShardBytes int64 `yaml:"shard_bytes,omitempty"`
+
+	// TokenizeWorkers is how many goroutines may encipher one batch. Zero
+	// means the engine's default of 4.
+	//
+	// The companion to ShardBytes: that one is the memory budget, this is the
+	// CPU budget. Both live here for the same reason — the job runs on the
+	// source system, a database host or a mainframe LPAR that belongs to
+	// somebody else and is doing other work, so how much of it we take is the
+	// operator's decision and has to be visible to whoever reviews the
+	// contract rather than buried in an environment variable on one machine.
+	//
+	// Tokenization is the most expensive thing a pipeline does, so this is the
+	// knob that matters when a window is tight. Measured on 400k rows with
+	// three enciphered columns, the tokenizing part of the run takes 1.67s at
+	// one worker, 0.80s at four and 0.65s at six; past six the curve flattens
+	// because the read and the write are still serial.
+	TokenizeWorkers int `yaml:"tokenize_workers,omitempty"`
 }
 
 type Transfer struct {
@@ -436,6 +453,17 @@ func (c *Contract) Validate() error {
 			"extract.shard_bytes is %d, which is under a megabyte: shards that "+
 				"small are one file per row group. The value is in bytes — "+
 				"134217728 is the 128MB default", c.Extract.ShardBytes)
+	}
+	// Negative is a typo, and a very large number is somebody assuming more
+	// workers is strictly better. It is not: past about six the curve flattens
+	// because the read and the write are still serial, and this runs on a host
+	// that has other work to do.
+	if c.Extract.TokenizeWorkers < 0 || c.Extract.TokenizeWorkers > 64 {
+		return fmt.Errorf(
+			"extract.tokenize_workers is %d; it is a count of goroutines "+
+				"between 1 and 64, and 0 takes the default of 4. More is not "+
+				"better past about six, and this runs on the source system",
+			c.Extract.TokenizeWorkers)
 	}
 	switch c.Extract.SplitStrategy {
 	case "", "range", "ntile", "pagination":

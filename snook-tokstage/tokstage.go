@@ -23,6 +23,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -81,18 +82,60 @@ type column struct {
 type Stage struct {
 	dataset string
 	cols    map[string]*column
+	workers int
 
 	mu    sync.Mutex
 	stats Stats
 }
 
-// New builds a stage for one dataset. key is the FPE key material; it is
-// required only if some column asks for fpe.
+// Options configure a stage. Key is required only if some column asks for fpe,
+// and Vault only if some column asks for vault-token.
+type Options struct {
+	// Dataset names the contract, which is what a dataset-scoped tweak is
+	// scoped to.
+	Dataset string
+	Columns []Column
+	Key     []byte
+	Vault   Vault
+
+	// Workers bounds the FPE fan-out within one batch. Zero takes the default.
+	//
+	// This is a budget the operator sets, not a number to maximise. The whole
+	// premise is that the job runs on the source system — a database host, a
+	// mainframe LPAR — rather than on a cluster we asked them to build, so
+	// taking every core on that box is the one behaviour that would make the
+	// product unwelcome where it is meant to run.
+	Workers int
+}
+
+// DefaultWorkers is the FPE fan-out when a contract does not name one.
+//
+// Four rather than every core. Measured against a single worker, four returns
+// most of the available speedup and the curve is flat well before the core
+// count — so the cores past this point buy little, and on a production source
+// system they are not ours to spend.
+const DefaultWorkers = 4
+
+// minPerWorker is the smallest slice of a column worth handing to its own
+// goroutine. A value costs on the order of a microsecond to encipher, so a
+// worker holding fewer than this spends a visible fraction of its life being
+// scheduled rather than working.
+const minPerWorker = 1024
+
+// New builds a stage for one dataset.
 //
 // Column names are matched case-insensitively, because the contract names
 // source columns and engines disagree about case.
-func New(dataset string, cols []Column, key []byte, vault Vault) (*Stage, error) {
-	s := &Stage{dataset: dataset, cols: map[string]*column{}}
+func New(o Options) (*Stage, error) {
+	dataset, cols, key, vault := o.Dataset, o.Columns, o.Key, o.Vault
+	workers := o.Workers
+	if workers <= 0 {
+		workers = DefaultWorkers
+	}
+	if n := runtime.GOMAXPROCS(0); workers > n {
+		workers = n
+	}
+	s := &Stage{dataset: dataset, cols: map[string]*column{}, workers: workers}
 	for _, spec := range cols {
 		if spec.Name == "" {
 			return nil, fmt.Errorf("tokstage: a tokenization column has no name")
@@ -215,20 +258,24 @@ func (s *Stage) ApplyColumn(name string, values []string, present []bool) ([]str
 	copy(out, values)
 
 	// The rows this call actually has to protect.
-	var idx []int
-	var raw []string
+	idx := make([]int, 0, len(values))
+	raw := make([]string, 0, len(values))
+	var empty int64
 	for i := range values {
 		if present != nil && !present[i] {
 			continue
 		}
 		if values[i] == "" {
-			s.mu.Lock()
-			s.stats.ValuesEmpty++
-			s.mu.Unlock()
+			empty++
 			continue
 		}
 		idx = append(idx, i)
 		raw = append(raw, values[i])
+	}
+	if empty > 0 {
+		s.mu.Lock()
+		s.stats.ValuesEmpty += empty
+		s.mu.Unlock()
 	}
 	if len(idx) == 0 {
 		return out, nil
@@ -254,18 +301,82 @@ func (s *Stage) ApplyColumn(name string, values []string, present []bool) ([]str
 		return out, nil
 	}
 
-	sc := newScratch(len(raw[0]))
-	for k, i := range idx {
-		v, err := c.encrypt(raw[k], sc)
-		if err != nil {
-			return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
-		}
-		out[i] = v
+	if err := s.encryptAll(c, out, idx, raw); err != nil {
+		return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
 	}
 	s.mu.Lock()
 	s.stats.ValuesTokens += int64(len(idx))
 	s.mu.Unlock()
 	return out, nil
+}
+
+// encryptAll enciphers the column across up to Workers goroutines.
+//
+// FF1 is arithmetic on one value with no reference to any other, which is what
+// makes this safe to split and why the output does not depend on how it was
+// split: worker w writes only out[idx[k]] for the k it owns, and enciphering a
+// value is a pure function of the value, the key and the tweak. A run with four
+// workers and a run with one produce the same bytes.
+//
+// The split is contiguous rather than interleaved so each worker walks values
+// of similar shape, and each holds its own scratch — the buffers in it are
+// reused down the worker's slice and shared with nobody.
+func (s *Stage) encryptAll(c *column, out []string, idx []int, raw []string) error {
+	n := len(raw)
+	workers := s.workers
+	if max := n / minPerWorker; workers > max {
+		workers = max
+	}
+	if workers <= 1 {
+		sc := newScratch(len(raw[0]))
+		for k := range raw {
+			v, err := c.encrypt(raw[k], sc)
+			if err != nil {
+				return err
+			}
+			out[idx[k]] = v
+		}
+		return nil
+	}
+
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	size := (n + workers - 1) / workers
+	for w := 0; w < workers; w++ {
+		lo := w * size
+		hi := lo + size
+		if hi > n {
+			hi = n
+		}
+		if lo >= hi {
+			break
+		}
+		wg.Add(1)
+		go func(w, lo, hi int) {
+			defer wg.Done()
+			sc := newScratch(len(raw[lo]))
+			for k := lo; k < hi; k++ {
+				v, err := c.encrypt(raw[k], sc)
+				if err != nil {
+					errs[w] = err
+					return
+				}
+				out[idx[k]] = v
+			}
+		}(w, lo, hi)
+	}
+	wg.Wait()
+
+	// Fail on the first worker's error rather than the first to be reported, so
+	// the same bad value in the same column names itself the same way run to
+	// run. A column that cannot be enciphered fails the batch: the alternative
+	// is writing part of a column protected and part of it in the clear.
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Stats returns what to record in the manifest.

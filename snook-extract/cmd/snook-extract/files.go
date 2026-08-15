@@ -36,6 +36,7 @@ func runFiles(args []string) int {
 		"roll to a new output file at about this many bytes (default 128MB)")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
+	tokWorkers := addTokenizeWorkersFlag(fs)
 	_ = fs.Parse(args)
 
 	if *src == "" {
@@ -105,7 +106,7 @@ func runFiles(args []string) int {
 	}
 	m.Source.DataPath = *src
 
-	stage, err := buildStage(*tokSpec, *label)
+	stage, err := buildStage(*tokSpec, *label, *tokWorkers)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2

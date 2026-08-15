@@ -187,6 +187,30 @@ export function ContractPage({
               Empty uses 128MB.
             </small>
           </label>
+          {(draft.tokenization_columns ?? []).some(
+            (c: any) => c.mode && c.mode !== "none",
+          ) && (
+            <label>
+              Tokenization workers
+              <input
+                type="number"
+                min={0}
+                max={64}
+                placeholder="4"
+                value={draft.tokenize_workers || ""}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({ tokenize_workers: n > 0 ? n : 0 });
+                }}
+              />
+              <small>
+                Tokenizing is the most expensive part of a run, and this is how
+                much of the source system's CPU it may use. The job runs on that
+                host, so more is not always better — the gain flattens past
+                about six. Empty uses 4.
+              </small>
+            </label>
+          )}
           <label>
             Accepted by
             <input

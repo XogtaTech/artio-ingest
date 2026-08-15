@@ -39,12 +39,25 @@ func addTokenizeFlag(fs *flag.FlagSet) *string {
 		"contract tokenization columns as JSON; applied to values before they are written")
 }
 
+// addTokenizeWorkersFlag registers -tokenize-workers: how much of the source
+// system's CPU the tokenizer may take.
+//
+// Authored alongside -shard-bytes and for the same reason. Shard size is the
+// memory budget and this is the CPU budget, and both belong to the operator who
+// knows what else that host is doing — this job runs on their database server,
+// not on infrastructure we asked them to stand up.
+func addTokenizeWorkersFlag(fs *flag.FlagSet) *int {
+	return fs.Int("tokenize-workers", 0,
+		"goroutines used to tokenize one batch (0 uses the default of 4); "+
+			"the CPU budget on the source system")
+}
+
 // buildStage returns the stage for this run, or nil when nothing is declared.
 //
 // dataset names the contract, which is what a `dataset`-scoped tweak is scoped
 // to — so the same value tokenizes alike across every column of one pipeline
 // and differently in another, unless the author asks for `shared`.
-func buildStage(spec, dataset string) (*tokstage.Stage, error) {
+func buildStage(spec, dataset string, workers int) (*tokstage.Stage, error) {
 	if strings.TrimSpace(spec) == "" {
 		return nil, nil
 	}
@@ -86,7 +99,9 @@ func buildStage(spec, dataset string) (*tokstage.Stage, error) {
 		vault = v
 	}
 
-	stage, err := tokstage.New(dataset, cols, key, vault)
+	stage, err := tokstage.New(tokstage.Options{
+		Dataset: dataset, Columns: cols, Key: key, Vault: vault, Workers: workers,
+	})
 	if err != nil {
 		// A stage that cannot be built is a run that must not happen: the
 		// contract says these columns are protected, and proceeding would write

@@ -198,6 +198,12 @@ class Draft:
     # engine's 128MB default. A memory decision as much as a file-size
     # one, so it belongs to the pipeline rather than to a machine.
     shard_bytes: int = 0
+    # Goroutines allowed to encipher one batch; 0 means the engine's
+    # default of 4. The CPU budget to shard_bytes' memory budget, and it
+    # belongs to the pipeline for the same reason: the job runs on the
+    # source system, so how much of that host it takes is a choice the
+    # contract should show.
+    tokenize_workers: int = 0
 
     # Transfer, only for flows that transfer
     transfer_provider: str | None = None
@@ -325,6 +331,8 @@ def render(draft: Draft) -> dict[str, Any]:
         extract["parallel"] = draft.parallel
     if draft.shard_bytes:
         extract["shard_bytes"] = draft.shard_bytes
+    if draft.tokenize_workers:
+        extract["tokenize_workers"] = draft.tokenize_workers
     if extract:
         doc["extract"] = extract
 

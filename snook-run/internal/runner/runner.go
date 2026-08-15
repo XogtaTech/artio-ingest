@@ -444,6 +444,12 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		// here — the copy that stays on the source system — is already
 		// protected, not only the copy that leaves.
 		argv = append(argv, "-tokenize", spec)
+		// Only alongside a declaration: on a run that tokenizes nothing the
+		// flag would be recorded in the manifest as a choice that had no
+		// effect.
+		if n := c.Extract.TokenizeWorkers; n > 0 {
+			argv = append(argv, "-tokenize-workers", strconv.Itoa(n))
+		}
 	}
 	if spec := dqSpec(c); spec != "" {
 		// The column-scoped rules travel as the contract wrote them, so the

@@ -33,7 +33,7 @@ func (f *fakeVault) Tokenize(ctx context.Context, values []string) ([]string, er
 
 func vaultStage(t *testing.T, v Vault, cols ...Column) *Stage {
 	t.Helper()
-	s, err := New("cards", cols, key, v)
+	s, err := New(Options{Dataset: "cards", Columns: cols, Key: key, Vault: v})
 	if err != nil {
 		t.Fatal(err)
 	}
