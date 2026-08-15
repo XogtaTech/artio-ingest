@@ -90,6 +90,35 @@ func asTransform(stages []pipeline.Transform) func(arrow.Record) (arrow.Record, 
 	}
 }
 
+// recordTokenization writes what the stage actually did.
+//
+// It was four copies of the same block, each hardcoding "fpe" — which reported
+// a vault-tokenized card column as format-preserving-encrypted, a claim that is
+// not merely imprecise but false: FPE is reversible with the key and a vault
+// token is not.
+func recordTokenization(m *manifest.Manifest, s *tokstage.Stage) {
+	if s == nil {
+		return
+	}
+	st := s.Stats()
+	mode := ""
+	switch {
+	case len(st.FPEColumns) > 0 && len(st.VaultColumns) > 0:
+		mode = "fpe+vault-token"
+	case len(st.VaultColumns) > 0:
+		mode = "vault-token"
+	case len(st.FPEColumns) > 0:
+		mode = "fpe"
+	default:
+		return
+	}
+	m.Tokenization = &manifest.TokenStats{
+		Mode: mode, Columns: st.FPEColumns, VaultColumns: st.VaultColumns,
+		ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
+		ValuesMinted: st.Minted,
+	}
+}
+
 // recordDQ folds the validate stage's verdicts into the manifest and reports
 // whether the run should fail.
 //

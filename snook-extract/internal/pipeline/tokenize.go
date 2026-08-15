@@ -15,7 +15,10 @@ import (
 type Tokenizer interface {
 	Names() []string
 	Protects(column string) bool
-	Apply(column, value string) (string, error)
+	// ApplyColumn protects a whole column's values at once, because the vault's
+	// interface is a batch: resolving a card column value-by-value would be one
+	// round trip per row. present marks the non-null entries.
+	ApplyColumn(column string, values []string, present []bool) ([]string, error)
 }
 
 // Tokenize is the tokenize stage: it rewrites the protected columns of a batch
@@ -101,23 +104,31 @@ func (t *Tokenize) Apply(rec arrow.Record) (arrow.Record, error) {
 			// schema changed underneath us, stop rather than pass it through.
 			return nil, fmt.Errorf("column %q is not text", f.Name)
 		}
-		b := array.NewStringBuilder(t.alloc)
+		values := make([]string, src.Len())
+		present := make([]bool, src.Len())
 		for row := 0; row < src.Len(); row++ {
 			if src.IsNull(row) {
+				continue
+			}
+			values[row] = src.Value(row)
+			present[row] = true
+		}
+		protected, err := t.tok.ApplyColumn(f.Name, values, present)
+		if err != nil {
+			return nil, fmt.Errorf("column %s: %w", f.Name, err)
+		}
+		if len(protected) != len(values) {
+			return nil, fmt.Errorf(
+				"column %s: %d values in, %d out — positional alignment is lost",
+				f.Name, len(values), len(protected))
+		}
+		b := array.NewStringBuilder(t.alloc)
+		for row := range protected {
+			if !present[row] {
 				b.AppendNull()
 				continue
 			}
-			out, err := t.tok.Apply(f.Name, src.Value(row))
-			if err != nil {
-				b.Release()
-				// Which column, and where in the batch. The per-row position
-				// was free when this lived inside the writer's row loop; it
-				// has to be carried deliberately now, and a failure that says
-				// only "a value was refused" is not worth much at 2am.
-				return nil, fmt.Errorf("column %s, row %d of this batch: %w",
-					f.Name, row+1, err)
-			}
-			b.Append(out)
+			b.Append(protected[row])
 		}
 		cols[i] = b.NewArray()
 		b.Release()

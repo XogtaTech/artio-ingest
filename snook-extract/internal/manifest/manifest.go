@@ -149,11 +149,17 @@ type Manifest struct {
 }
 
 // TokenStats is what the tokenization stage did on this run.
+//
+// Both modes are reported separately because they are different claims: an FPE
+// column is reversible with the key and a vault token is not, and an assessor
+// reading "mode: fpe" over a card column would be reading something untrue.
 type TokenStats struct {
-	Mode            string   `json:"mode"` // fpe | vault-token
-	Columns         []string `json:"columns"`
+	Mode            string   `json:"mode"` // fpe | vault-token | fpe+vault-token
+	Columns         []string `json:"columns,omitempty"`
+	VaultColumns    []string `json:"vault_columns,omitempty"`
 	ValuesTokenized int64    `json:"values_tokenized"`
 	ValuesEmpty     int64    `json:"values_empty"`
+	ValuesMinted    int64    `json:"values_minted,omitempty"`
 }
 
 // DQResult is one data quality rule's verdict: pass, warn or fail.

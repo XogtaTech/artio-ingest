@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/XogtaTech/snook-tokstage"
+	"github.com/XogtaTech/snook-tokstage/tokclient"
 )
 
 // FPEKeyEnv names the environment variable holding the FF1 key, hex encoded.
@@ -18,6 +19,18 @@ import (
 // environment or OpenBao, on the source system, so the material that protects
 // the data never travels with it.
 const FPEKeyEnv = "SNOOK_FPE_KEY"
+
+// The vault endpoint and its credential, by reference for the same reason:
+// §8.1 puts vault-token behind a licensed endpoint, and the address of that
+// endpoint is deployment configuration rather than pipeline configuration.
+const (
+	VaultURIEnv  = "SNOOK_VAULT_URI"
+	VaultAuthEnv = "SNOOK_VAULT_AUTH"
+	// Which door. tokenizesvc serves /v1/batch/tokenize; the gateway — the
+	// front door a source system should be able to reach — proxies
+	// /v1/tokenize. Both take an array and return positional tokens.
+	VaultPathEnv = "SNOOK_VAULT_PATH"
+)
 
 // addTokenizeFlag registers -tokenize: the contract's tokenization columns,
 // verbatim JSON, so the declaration that was authored is the one applied.
@@ -58,13 +71,31 @@ func buildStage(spec, dataset string) (*tokstage.Stage, error) {
 		key = k
 	}
 
-	stage, err := tokstage.New(dataset, cols, key)
+	// A vault client only when there is somewhere to talk to. tokstage refuses
+	// a vault-token column without one rather than writing it in the clear, so
+	// a missing endpoint fails the run with a message naming the column.
+	var vault tokstage.Vault
+	if uri := strings.TrimSpace(os.Getenv(VaultURIEnv)); uri != "" {
+		v, err := tokclient.New(tokclient.Options{
+			Endpoint: uri, Auth: os.Getenv(VaultAuthEnv),
+			Path: os.Getenv(VaultPathEnv),
+		})
+		if err != nil {
+			return nil, err
+		}
+		vault = v
+	}
+
+	stage, err := tokstage.New(dataset, cols, key, vault)
 	if err != nil {
 		// A stage that cannot be built is a run that must not happen: the
 		// contract says these columns are protected, and proceeding would write
 		// them in the clear under a document that claims otherwise.
 		if key == nil {
 			return nil, fmt.Errorf("%w (set %s to the FF1 key, hex encoded)", err, FPEKeyEnv)
+		}
+		if vault == nil {
+			return nil, fmt.Errorf("%w (set %s to the vault endpoint)", err, VaultURIEnv)
 		}
 		return nil, err
 	}
@@ -80,7 +111,7 @@ func buildStage(spec, dataset string) (*tokstage.Stage, error) {
 func tokenizerFor(s *tokstage.Stage) interface {
 	Names() []string
 	Protects(string) bool
-	Apply(string, string) (string, error)
+	ApplyColumn(string, []string, []bool) ([]string, error)
 } {
 	if s == nil {
 		return nil

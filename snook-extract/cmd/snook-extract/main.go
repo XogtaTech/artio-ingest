@@ -257,13 +257,7 @@ func runUnload(args []string) int {
 	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows = *out, size, digest, rows
 
 	dqFailed := recordDQ(m, validate)
-	if stage != nil {
-		st := stage.Stats()
-		m.Tokenization = &manifest.TokenStats{
-			Mode: "fpe", Columns: st.FPEColumns,
-			ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
-		}
-	}
+	recordTokenization(m, stage)
 	if err := m.Finalize(*manifestPath, *prev); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1

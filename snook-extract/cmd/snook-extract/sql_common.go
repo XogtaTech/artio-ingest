@@ -207,13 +207,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		m.Schema.Fingerprint = manifest.Fingerprint(fields)
 		m.Output.Path, m.Output.Bytes, m.Output.Rows, m.Output.SHA256 = *out, sumBytes, rows, combined
 		m.Output.Parts = parts
-		if stage != nil {
-			st := stage.Stats()
-			m.Tokenization = &manifest.TokenStats{
-				Mode: "fpe", Columns: st.FPEColumns,
-				ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
-			}
-		}
+		recordTokenization(m, stage)
 		dqFailed := recordDQ(m, validate)
 		if err := m.Finalize(*manifestPath, *prev); err != nil {
 			fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)

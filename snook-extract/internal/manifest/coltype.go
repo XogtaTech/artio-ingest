@@ -83,4 +83,3 @@ func PhysicalType(dt arrow.DataType) string {
 	}
 	return dt.String()
 }
-

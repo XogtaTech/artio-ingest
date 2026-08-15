@@ -193,3 +193,19 @@ func TestNoRulesAndNoProtectionMeansNoStages(t *testing.T) {
 		t.Error("no rules should produce no stage")
 	}
 }
+
+func (s *spyTok) ApplyColumn(col string, values []string, present []bool) ([]string, error) {
+	out := make([]string, len(values))
+	copy(out, values)
+	for i := range values {
+		if present != nil && !present[i] {
+			continue
+		}
+		v, err := s.Apply(col, values[i])
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
+	}
+	return out, nil
+}

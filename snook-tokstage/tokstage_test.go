@@ -9,7 +9,7 @@ var key = []byte("0123456789abcdef") // 16 bytes, AES-128
 
 func stage(t *testing.T, cols ...Column) *Stage {
 	t.Helper()
-	s, err := New("patients", cols, key)
+	s, err := New("patients", cols, key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestTooShortToEncryptFailsLoudly(t *testing.T) {
 // the run must stop — never write it in the clear.
 func TestVaultTokenRefusesRatherThanPassingThrough(t *testing.T) {
 	_, err := New("patients", []Column{
-		{Name: "card_number", Class: "pci", Mode: ModeVaultToken}}, key)
+		{Name: "card_number", Class: "pci", Mode: ModeVaultToken}}, key, nil)
 	if err == nil {
 		t.Fatal("vault-token was accepted without a vault")
 	}
@@ -161,7 +161,7 @@ func TestUnnamedColumnsPassThrough(t *testing.T) {
 }
 
 func TestFPEWithoutAKeyIsRefused(t *testing.T) {
-	_, err := New("patients", []Column{{Name: "ssn", Mode: ModeFPE}}, nil)
+	_, err := New("patients", []Column{{Name: "ssn", Mode: ModeFPE}}, nil, nil)
 	if err == nil {
 		t.Fatal("fpe was accepted with no key")
 	}

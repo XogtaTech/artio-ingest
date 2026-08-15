@@ -20,6 +20,7 @@
 package tokstage
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -29,6 +30,12 @@ import (
 
 	"github.com/XogtaTech/snook-tokstage/fpe"
 )
+
+// Vault mints tokens for card numbers. tokclient implements it; the interface
+// keeps this package free of the transport and lets a test stand in.
+type Vault interface {
+	Tokenize(ctx context.Context, values []string) ([]string, error)
+}
 
 // Modes, matching the contract's tokenization block.
 const (
@@ -48,8 +55,13 @@ type Column struct {
 // Stats is what the run manifest records about this stage.
 type Stats struct {
 	FPEColumns   []string `json:"fpe_columns,omitempty"`
+	VaultColumns []string `json:"vault_columns,omitempty"`
 	ValuesTokens int64    `json:"values_tokenized"`
 	ValuesEmpty  int64    `json:"values_empty"`
+	// Minted counts values sent to the vault. Distinct from ValuesTokens
+	// because a vault round trip is the expensive part and worth reporting
+	// separately in the manifest.
+	Minted int64 `json:"values_minted,omitempty"`
 }
 
 type column struct {
@@ -58,6 +70,7 @@ type column struct {
 	scope  fpe.Scope
 	digits *fpe.FF1 // radix 10
 	alnum  *fpe.FF1 // radix 36
+	vault  Vault    // set for vault-token columns instead of the ciphers
 }
 
 // Stage applies a contract's tokenization block to values as they stream past.
@@ -78,7 +91,7 @@ type Stage struct {
 //
 // Column names are matched case-insensitively, because the contract names
 // source columns and engines disagree about case.
-func New(dataset string, cols []Column, key []byte) (*Stage, error) {
+func New(dataset string, cols []Column, key []byte, vault Vault) (*Stage, error) {
 	s := &Stage{dataset: dataset, cols: map[string]*column{}}
 	for _, spec := range cols {
 		if spec.Name == "" {
@@ -90,10 +103,18 @@ func New(dataset string, cols []Column, key []byte) (*Stage, error) {
 			// recording it would overstate what happened.
 			continue
 		case ModeVaultToken:
-			return nil, fmt.Errorf(
-				"tokstage: column %q asks for vault-token, which needs snook-custody "+
-					"(the paid vault add-on) and is not wired in yet. Refusing to run "+
-					"rather than write it in the clear", spec.Name)
+			if vault == nil {
+				// The contract says this column is protected. Without a vault
+				// it cannot be, and writing it as it stands would put card
+				// numbers in a lakehouse under a document claiming otherwise.
+				return nil, fmt.Errorf(
+					"tokstage: column %q asks for vault-token, which needs a "+
+						"licensed snook-custody endpoint. Refusing to run rather "+
+						"than write it in the clear", spec.Name)
+			}
+			s.cols[strings.ToUpper(spec.Name)] = &column{spec: spec, vault: vault}
+			s.stats.VaultColumns = append(s.stats.VaultColumns, spec.Name)
+			continue
 		case ModeFPE:
 		default:
 			return nil, fmt.Errorf("tokstage: column %q has unknown mode %q",
@@ -134,6 +155,7 @@ func New(dataset string, cols []Column, key []byte) (*Stage, error) {
 		s.stats.FPEColumns = append(s.stats.FPEColumns, spec.Name)
 	}
 	sort.Strings(s.stats.FPEColumns)
+	sort.Strings(s.stats.VaultColumns)
 	return s, nil
 }
 
@@ -149,33 +171,17 @@ func (s *Stage) Protects(name string) bool {
 // Any reports whether the stage transforms anything at all.
 func (s *Stage) Any() bool { return s != nil && len(s.cols) > 0 }
 
-// Apply returns the protected form of one value. A column the contract does not
-// name is returned unchanged.
+// Apply returns the protected form of one value.
+//
+// A thin wrapper over ApplyColumn so there is one implementation rather than
+// two that can disagree — and so a vault-token column, which has no local
+// cipher, cannot reach a code path that assumes one.
 func (s *Stage) Apply(name, value string) (string, error) {
-	if s == nil {
-		return value, nil
-	}
-	c, ok := s.cols[strings.ToUpper(name)]
-	if !ok {
-		return value, nil
-	}
-	if value == "" {
-		s.mu.Lock()
-		s.stats.ValuesEmpty++
-		s.mu.Unlock()
-		return value, nil
-	}
-	// Outside the lock: encryption is the expensive part and the ciphers are
-	// read-only, so holding the mutex across it would serialise every
-	// partition of a parallel extract behind one column.
-	out, err := c.encrypt(value)
+	out, err := s.ApplyColumn(name, []string{value}, []bool{true})
 	if err != nil {
-		return "", fmt.Errorf("tokstage: column %s: %w", name, err)
+		return "", err
 	}
-	s.mu.Lock()
-	s.stats.ValuesTokens++
-	s.mu.Unlock()
-	return out, nil
+	return out[0], nil
 }
 
 // Names are the columns this stage transforms.
@@ -183,7 +189,82 @@ func (s *Stage) Names() []string {
 	if s == nil {
 		return nil
 	}
-	return append([]string(nil), s.stats.FPEColumns...)
+	out := append([]string(nil), s.stats.FPEColumns...)
+	return append(out, s.stats.VaultColumns...)
+}
+
+// ApplyColumn protects a whole column at once.
+//
+// Column-at-a-time rather than value-at-a-time because the vault's interface is
+// a batch: §4.1 windows values client-side and resolves them in one request, so
+// a per-value call would be one HTTP round trip per card. FPE does not care —
+// it maps locally — but one entry point for both keeps the caller from having
+// to know which mode it is holding.
+//
+// present marks the non-null values. A null stays null: there is nothing to
+// protect and nothing to disclose.
+func (s *Stage) ApplyColumn(name string, values []string, present []bool) ([]string, error) {
+	if s == nil {
+		return values, nil
+	}
+	c, ok := s.cols[strings.ToUpper(name)]
+	if !ok {
+		return values, nil
+	}
+	out := make([]string, len(values))
+	copy(out, values)
+
+	// The rows this call actually has to protect.
+	var idx []int
+	var raw []string
+	for i := range values {
+		if present != nil && !present[i] {
+			continue
+		}
+		if values[i] == "" {
+			s.mu.Lock()
+			s.stats.ValuesEmpty++
+			s.mu.Unlock()
+			continue
+		}
+		idx = append(idx, i)
+		raw = append(raw, values[i])
+	}
+	if len(idx) == 0 {
+		return out, nil
+	}
+
+	if c.vault != nil {
+		tokens, err := c.vault.Tokenize(context.Background(), raw)
+		if err != nil {
+			return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
+		}
+		if len(tokens) != len(raw) {
+			return nil, fmt.Errorf(
+				"tokstage: column %s: vault returned %d tokens for %d values",
+				name, len(tokens), len(raw))
+		}
+		for k, i := range idx {
+			out[i] = tokens[k]
+		}
+		s.mu.Lock()
+		s.stats.ValuesTokens += int64(len(idx))
+		s.stats.Minted += int64(len(raw))
+		s.mu.Unlock()
+		return out, nil
+	}
+
+	for k, i := range idx {
+		v, err := c.encrypt(raw[k])
+		if err != nil {
+			return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
+		}
+		out[i] = v
+	}
+	s.mu.Lock()
+	s.stats.ValuesTokens += int64(len(idx))
+	s.mu.Unlock()
+	return out, nil
 }
 
 // Stats returns what to record in the manifest.

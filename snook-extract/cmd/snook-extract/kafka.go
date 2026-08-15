@@ -135,13 +135,7 @@ func runKafka(args []string) int {
 	}
 	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows =
 		*out, size, digest, int(rows)
-	if stage != nil {
-		st := stage.Stats()
-		m.Tokenization = &manifest.TokenStats{
-			Mode: "fpe", Columns: st.FPEColumns,
-			ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
-		}
-	}
+	recordTokenization(m, stage)
 	dqFailed := recordDQ(m, validate)
 
 	if dropped := r.DroppedSummary(); dropped != "" {

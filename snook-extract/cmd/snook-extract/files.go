@@ -150,13 +150,7 @@ func runFiles(args []string) int {
 		*out, size, digest, int(res.Rows)
 
 	dqFailed := recordDQ(m, validate)
-	if stage != nil {
-		st := stage.Stats()
-		m.Tokenization = &manifest.TokenStats{
-			Mode: "fpe", Columns: st.FPEColumns,
-			ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
-		}
-	}
+	recordTokenization(m, stage)
 	if err := m.Finalize(*manifestPath, *prev); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1

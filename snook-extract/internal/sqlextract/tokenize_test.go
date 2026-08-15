@@ -238,3 +238,19 @@ func TestSmallBatchesPreserveEveryRow(t *testing.T) {
 		t.Errorf("applied to %d values, want 2", tok.applied)
 	}
 }
+
+func (s *stubTok) ApplyColumn(col string, values []string, present []bool) ([]string, error) {
+	out := make([]string, len(values))
+	copy(out, values)
+	for i := range values {
+		if present != nil && !present[i] {
+			continue
+		}
+		v, err := s.Apply(col, values[i])
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
+	}
+	return out, nil
+}
