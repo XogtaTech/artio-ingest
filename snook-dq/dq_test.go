@@ -104,7 +104,7 @@ func TestEvaluate(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Evaluate([]string{path}, []Rule{tc.rule})
+			got, err := Evaluate([]string{path}, []Rule{tc.rule}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,7 +129,7 @@ func TestLookaheadPatternIsEvaluated(t *testing.T) {
 	path := write(t, t.TempDir())
 	rule := Rule{Check: "matches_pattern", Column: "email",
 		Pattern: `^(?!.*\b\d{13,19}\b).*$`}
-	got, err := Evaluate([]string{path}, []Rule{rule})
+	got, err := Evaluate([]string{path}, []Rule{rule}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestUniqueSpansParts(t *testing.T) {
 	}
 	b := write(t, sub)
 
-	got, err := Evaluate([]string{a, b}, []Rule{{Check: "unique", Columns: []string{"id"}}})
+	got, err := Evaluate([]string{a, b}, []Rule{{Check: "unique", Columns: []string{"id"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,9 +164,35 @@ func TestUniqueSpansParts(t *testing.T) {
 	}
 }
 
+// snook-load reads Parquet as bytes through the table's FileIO rather than
+// from the filesystem, so the same rules must reach the same verdict that way.
+func TestBytesOpenerAgreesWithLocal(t *testing.T) {
+	path := write(t, t.TempDir())
+	rules := []Rule{
+		{Check: "accepted_values", Column: "code", Values: []string{"M", "F"}},
+		{Check: "unique", Columns: []string{"email"}},
+	}
+	local, err := Evaluate([]string{path}, rules, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viaBytes, err := Evaluate([]string{path}, rules, BytesOpener(os.ReadFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range local {
+		if local[i].Verdict != viaBytes[i].Verdict || local[i].Detail != viaBytes[i].Detail {
+			t.Errorf("rule %d: local %+v, bytes %+v", i, local[i], viaBytes[i])
+		}
+	}
+	if local[0].Verdict != "fail" {
+		t.Fatalf("expected the stray code to fail: %+v", local[0])
+	}
+}
+
 func TestNoRulesReadsNothing(t *testing.T) {
 	got, err := Evaluate([]string{"/nonexistent/file.parquet"},
-		[]Rule{{Check: "row_count_min", Value: f64(1)}})
+		[]Rule{{Check: "row_count_min", Value: f64(1)}}, nil)
 	if err != nil {
 		t.Fatalf("row-count rules belong to snook-run; this should not open the file: %v", err)
 	}

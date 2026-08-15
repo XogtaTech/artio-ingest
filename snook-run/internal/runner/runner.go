@@ -207,7 +207,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 			return fail(fmt.Errorf("flow %s requires a manifest next to source files (%s)", flow, alt))
 		}
 	}
-	argv, env, err := ingestArgv(c, inputManifest, ingestManifestPath)
+	argv, env, err := ingestArgv(c, inputManifest, ingestManifestPath, extractM != nil)
 	if err != nil {
 		return fail(err)
 	}
@@ -538,7 +538,7 @@ func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []
 	return argv, env, nil
 }
 
-func ingestArgv(c *contract.Contract, inputManifest, manifestOut string) ([]string, []string, error) {
+func ingestArgv(c *contract.Contract, inputManifest, manifestOut string, extracted bool) ([]string, []string, error) {
 	props, err := contract.ResolveRef(c.Destination.Catalog.PropsRef)
 	if err != nil && c.Destination.Catalog.PropsRef != "" {
 		return nil, nil, err
@@ -561,6 +561,15 @@ func ingestArgv(c *contract.Contract, inputManifest, manifestOut string) ([]stri
 	}
 	if spec := classificationSpec(c); spec != "" {
 		common = append(common, "-classification", spec, "-contract-name", c.Name)
+	}
+	// The column rules go to whichever binary sees the rows first, so they are
+	// evaluated once per run rather than twice. With an extract step that is
+	// snook-extract, which rejects a bad batch before it is written anywhere;
+	// without one the files came from elsewhere and this is the only chance.
+	if !extracted {
+		if spec := dqSpec(c); spec != "" {
+			common = append(common, "-dq", spec)
+		}
 	}
 	var argv []string
 	switch c.Destination.Load.Mode {

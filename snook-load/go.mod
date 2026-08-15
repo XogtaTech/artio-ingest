@@ -14,6 +14,8 @@ require (
 	github.com/rivian/delta-go v0.0.0-20250505155909-2bc9f0a2fdda
 )
 
+require github.com/dlclark/regexp2 v1.12.0 // indirect
+
 require (
 	atomicgo.dev/cursor v0.2.0 // indirect
 	atomicgo.dev/keyboard v0.2.9 // indirect
@@ -37,6 +39,7 @@ require (
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.55.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.55.0 // indirect
 	github.com/JohnCGriffin/overflow v0.0.0-20211019200055-46fa312c352c // indirect
+	github.com/XogtaTech/snook-dq v0.0.0
 	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/apache/thrift v0.23.0 // indirect
@@ -165,3 +168,5 @@ require (
 
 // go mod tidy fills indirects. NOTE: iceberg-go pins its own arrow-go
 // version; let tidy resolve the pair (it may bump arrow-go past v18.0.0).
+
+replace github.com/XogtaTech/snook-dq => ../snook-dq

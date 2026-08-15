@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/XogtaTech/snook-extract/internal/dq"
+	"github.com/XogtaTech/snook-dq"
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 )
 
@@ -39,7 +39,7 @@ func applyDQ(spec string, m *manifest.Manifest, outPath string) (bool, error) {
 	if len(paths) == 0 {
 		return false, nil
 	}
-	results, err := dq.Evaluate(paths, rules)
+	results, err := dq.Evaluate(paths, rules, dq.LocalOpener)
 	if err != nil {
 		return false, err
 	}

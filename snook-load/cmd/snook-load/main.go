@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/XogtaTech/snook-dq"
 	"github.com/XogtaTech/snook-load/internal/catalogprofile"
 	deltaadapter "github.com/XogtaTech/snook-load/internal/delta"
 	"github.com/XogtaTech/snook-load/internal/glue"
@@ -90,6 +91,12 @@ type commonFlags struct {
 	// catalog so access policies and discovery tooling can see what the
 	// contract knows.
 	classification, contractName string
+
+	// dq is the contract's column-scoped rules as JSON. snook-run sends them
+	// here for the flows that run no extract step, where the files were
+	// produced elsewhere. Column checks belong to ingestion, so a file's
+	// provenance must not decide whether it is checked.
+	dq string
 }
 
 func addCommon(fs *flag.FlagSet) *commonFlags {
@@ -107,6 +114,8 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	fs.StringVar(&c.classification, "classification", "",
 		"classified columns as name=class:mode[,...], published to the catalog")
 	fs.StringVar(&c.contractName, "contract-name", "", "contract name, recorded with the classification")
+	fs.StringVar(&c.dq, "dq", "",
+		"contract dq.rules as JSON; column-scoped rules are evaluated over the incoming files")
 	return c
 }
 
@@ -316,6 +325,14 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, "schema check:", err)
 			return 1
 		}
+		// After the table exists, because the FileIO that can reach these
+		// files comes from the table. With -create-if-absent that means a
+		// rejected batch can leave a new, empty table behind: right schema,
+		// no snapshot, no rows. The next run appends into it normally.
+		if err := checkDQ(c.dq, appendable, tableOpener(ctx, h)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		if len(appendable) > 0 {
 			if err := h.AppendFiles(ctx, appendable, map[string]string{
 				"snook-load.input-manifest-sha256": im.InputSHA256,
@@ -435,6 +452,11 @@ func runUpsert(args []string) int {
 	}
 	if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 		fmt.Fprintln(os.Stderr, "schema check:", err)
+		return 1
+	}
+	// The incoming batch is still on local disk here, unlike append's.
+	if err := checkDQ(c.dq, batchLocal, dq.LocalOpener); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 

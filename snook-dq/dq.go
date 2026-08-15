@@ -1,19 +1,24 @@
-// Package dq evaluates a contract's column-scoped data quality rules against
-// the Parquet file the extract just wrote.
+// Package dq evaluates a contract's column-scoped data quality rules over
+// Parquet data.
 //
-// It runs here, once, over the output rather than inside each of the five write
-// paths (sql, pgcopy, files, snapshot, unload) because there is one output and
-// five ways to produce it. It also runs against the post-rename, post-drop,
-// post-add columns, which is what the contract's rules actually name.
+// It is a module of its own because two binaries need the same answer.
+// snook-extract checks the rows it just pulled, which rejects a bad batch
+// before it is written anywhere. snook-load checks the files handed to it by
+// flows that never ran an extract — where the data came from somebody else and
+// is trusted least. Column checks belong to ingestion, so they cannot depend on
+// who produced the file; and two copies of these semantics would drift, which
+// is the failure this package exists to prevent rather than repeat.
 //
-// The file was written moments ago and is local, so the read is a warm
-// sequential scan. That buys the checks without changing snook-load's property
-// of committing files by reference and never reading the rows.
+// Reading is the caller's job: snook-extract opens a local file it wrote
+// moments ago, snook-load reads through the table's FileIO and may be pulling
+// from object storage.
 package dq
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"regexp"
@@ -25,10 +30,35 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
+	"github.com/apache/arrow-go/v18/parquet"
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 	"github.com/dlclark/regexp2"
 )
+
+// Opener yields readable Parquet bytes for a path. The io.Closer may be nil.
+type Opener func(path string) (parquet.ReaderAtSeeker, io.Closer, error)
+
+// LocalOpener reads from the filesystem.
+func LocalOpener(path string) (parquet.ReaderAtSeeker, io.Closer, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, f, nil
+}
+
+// BytesOpener adapts a fetch-the-whole-object reader, which is how snook-load
+// already reads Parquet through a table's FileIO.
+func BytesOpener(read func(path string) ([]byte, error)) Opener {
+	return func(path string) (parquet.ReaderAtSeeker, io.Closer, error) {
+		b, err := read(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return bytes.NewReader(b), nil, nil
+	}
+}
 
 // Rule mirrors contract dq.rules[]. Field names match the contract's YAML and
 // the API's JSON so a rule survives the trip without translation.
@@ -93,7 +123,7 @@ type evaluator struct {
 // order. Multiple paths are the parallel extract's parts: a uniqueness check
 // has to span them, so state accumulates across the whole set rather than
 // resetting per file.
-func Evaluate(paths []string, rules []Rule) ([]Result, error) {
+func Evaluate(paths []string, rules []Rule, open Opener) ([]Result, error) {
 	var evals []*evaluator
 	for _, r := range rules {
 		if !ColumnChecks[r.Check] {
@@ -104,10 +134,13 @@ func Evaluate(paths []string, rules []Rule) ([]Result, error) {
 	if len(evals) == 0 {
 		return nil, nil
 	}
+	if open == nil {
+		open = LocalOpener
+	}
 
 	var rows int64
 	for _, path := range paths {
-		n, err := scanOne(path, evals)
+		n, err := scanOne(path, evals, open)
 		if err != nil {
 			return nil, err
 		}
@@ -121,13 +154,15 @@ func Evaluate(paths []string, rules []Rule) ([]Result, error) {
 	return out, nil
 }
 
-func scanOne(path string, evals []*evaluator) (int64, error) {
-	f, err := os.Open(path)
+func scanOne(path string, evals []*evaluator, open Opener) (int64, error) {
+	r, closer, err := open(path)
 	if err != nil {
 		return 0, fmt.Errorf("dq: open %s: %w", path, err)
 	}
-	defer f.Close()
-	pf, err := file.NewParquetReader(f)
+	if closer != nil {
+		defer closer.Close()
+	}
+	pf, err := file.NewParquetReader(r)
 	if err != nil {
 		return 0, fmt.Errorf("dq: read %s: %w", path, err)
 	}

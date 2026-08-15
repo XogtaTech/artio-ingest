@@ -40,7 +40,7 @@ func TestIngestArgvCarriesFormatAndCatalogProvider(t *testing.T) {
 		PropsRef: "env:CATALOG_PROPS",
 	}
 
-	argv, env, err := ingestArgv(c, "/run/input.manifest.json", "/run/ingest.manifest.json")
+	argv, env, err := ingestArgv(c, "/run/input.manifest.json", "/run/ingest.manifest.json", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestIngestArgvCarriesDeltaPathProvider(t *testing.T) {
 	c.Destination.Catalog = contract.Catalog{Provider: "path", Type: "path", URI: "/table"}
 	c.Destination.LandedPrefix = "/table/data"
 
-	argv, _, err := ingestArgv(c, "/run/input.manifest.json", "/run/ingest.manifest.json")
+	argv, _, err := ingestArgv(c, "/run/input.manifest.json", "/run/ingest.manifest.json", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +160,49 @@ func runRequestedFlow(t *testing.T, flow string, wantSteps []string) {
 	fields := start.Outputs[0].Facets.Schema.Fields
 	if len(fields) != 1 || fields[0].Name != "CUSTOMER_ID" || fields[0].Type != "integer" {
 		t.Fatalf("OpenLineage schema fields = %+v", fields)
+	}
+}
+
+// Column checks belong to ingestion, so a file's provenance must not decide
+// whether it is checked — but the same rules must not be evaluated twice
+// either. Whichever binary sees the rows first gets them, and only that one.
+func TestColumnRulesGoToWhicheverBinarySeesTheRowsFirst(t *testing.T) {
+	min := 1.0
+	rules := contract.DQ{Rules: []contract.Rule{
+		{Check: "not_null", Columns: []string{"CUSTOMER_ID"}, OnFail: "fail"},
+		{Check: "row_count_min", Value: &min, OnFail: "fail"},
+	}}
+
+	// No extract step: snook-load is the only chance to look at the rows.
+	noExtract := testContract(contract.FlowIngestOnly, "/land/input.parquet")
+	noExtract.DQ = rules
+	argv, _, err := ingestArgv(noExtract, "/run/in.json", "/run/out.json", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := flagValue(argv, "-dq")
+	if !strings.Contains(got, "not_null") {
+		t.Fatalf("ingest-only must carry the column rules to snook-load; -dq=%q", got)
+	}
+	if strings.Contains(got, "row_count_min") {
+		t.Errorf("row-count rules are answered by the runner, not snook-load; -dq=%q", got)
+	}
+
+	// With an extract step, snook-extract has already checked them.
+	withExtract := testContract(contract.FlowExtractTransferIngest, "")
+	withExtract.DQ = rules
+	argv, _, err = ingestArgv(withExtract, "/run/in.json", "/run/out.json", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := flagValue(argv, "-dq"); got != "" {
+		t.Errorf("rules would be evaluated twice; snook-load got -dq=%q", got)
+	}
+
+	// And snook-extract is handed exactly the column-scoped ones.
+	spec := dqSpec(withExtract)
+	if !strings.Contains(spec, "not_null") || strings.Contains(spec, "row_count_min") {
+		t.Errorf("extract spec = %q", spec)
 	}
 }
 
