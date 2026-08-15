@@ -56,6 +56,9 @@ func runSQL(args []string) int {
 	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
 	listTables := fs.Bool("list-tables", false,
 		"print the readable tables as JSON and exit, for the authoring UI")
+	bulk := fs.Bool("bulk", false,
+		"read through the engine's bulk path where it has one (Postgres COPY "+
+			"binary); same query, same rows, fewer conversions on the wire")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	_ = fs.Parse(args)
@@ -224,6 +227,15 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return 0
 	}
 
+	if *bulk && *parallel > 1 {
+		// One COPY is one statement and one MVCC view; N range queries are N
+		// views and can read a torn picture. Offering both together would let
+		// somebody ask for consistency and parallelism and get neither.
+		fmt.Fprintln(os.Stderr,
+			"-bulk and -parallel are exclusive: one COPY is a single consistent "+
+				"read, and a parallel read is one query per range")
+		return 2
+	}
 	if *parallel > 1 {
 		if *manifestPath == *out+".manifest.json" {
 			*manifestPath = filepath.Join(*out, "manifest.json")
@@ -249,7 +261,16 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return finish(total, mparts, fields, sum, manifest.CombinedDigest(mparts))
 	}
 
-	rows, fields, err := sqlextract.Extract(db, effQ, *out, *batch, stages)
+	var rows int
+	var fields []manifest.Field
+	if *bulk {
+		if err := bulkAvailable(drv); err != nil {
+			return 2
+		}
+		rows, fields, err = bulkRead(context.Background(), db, effQ, *out, *batch, stages)
+	} else {
+		rows, fields, err = sqlextract.Extract(db, effQ, *out, *batch, stages)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 		return 1

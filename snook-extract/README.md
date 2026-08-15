@@ -33,17 +33,25 @@ moves data and proves what it moved.
   expanded so passwords stay in the environment, and credentials are
   masked before the DSN enters the manifest.
 
-- **`snook-extract snapshot`** — full-table extraction via each engine's
-  native bulk path, because for snapshots a server-side export beats N
-  wire reads: one consistent image, engine-bypass speed, restartable
-  files. Postgres: `COPY (query) TO STDOUT (FORMAT binary)` streamed
-  through the protocol and decoded to Parquet (exact NUMERIC via
-  base-10000 decode; dates/timestamps as strings). SQL Server 2022+:
-  CETAS — the engine exports Parquet server-side to object storage and
-  snook-extract orchestrates + manifests (per-file digests are a documented
-  gap of this path; `snook-load append` can register the files directly).
-  DB2 z/OS UNLOAD is the `unload` command; DB2 LUW IXF arrives with
-  snook-decode's IXF support.
+- **`snook-extract sql -bulk`** — the same read through Postgres'
+  `COPY (query) TO STDOUT (FORMAT binary)`, streamed through the protocol
+  connection and decoded to Parquet (exact NUMERIC via base-10000 decode;
+  dates and timestamps as strings). Same query, same rows, same stages,
+  same manifest — verified byte-identical against the ordinary read — with
+  fewer conversions on the wire. Exclusive with `-parallel`: one COPY is a
+  single consistent view, and a parallel read is one query per range.
+
+  This was a `snapshot` subcommand, which made an extraction technique look
+  like a concept. It is not one — the contract has no snapshot, a full load
+  is `load.mode: append` with no watermark column — and nothing in the API
+  or the UI could author it. The SQL Server CETAS path went with it: the
+  engine exported Parquet to object storage itself, so the platform never
+  saw a row and could not tokenize it, check it, or digest it.
+
+- **`snook-extract kafka`** — a bounded window of a topic. The end offset of
+  every partition is taken at start and the run stops there, so a run is
+  repeatable and the next one continues from the recorded offsets. Columns
+  come from the contract: a topic cannot be re-read to discover them.
 
 - **`snook-extract verify`** — re-checks a manifest: every output/part digest,
   the manifest's own self hash, and the chain link to a previous

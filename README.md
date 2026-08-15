@@ -11,7 +11,7 @@ be exposed to the cloud.
 |---|---|---|
 | gomainframe | Published Apache-2.0 Go module for copybooks, EBCDIC, mainframe numeric formats, framing, and DB2 LOAD cards | Consumed as `github.com/XogtaTech/gomainframe` v0.1.1 |
 | snook-decode | gomainframe records → Arrow/Parquet (pure Go, AIX) | Built and conformance-tested |
-| snook-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `snapshot` (PG COPY binary, MSSQL CETAS), `verify` — parallel, watermark incremental, manifests | Code complete; tests included |
+| snook-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `kafka` (bounded topic windows), `sql -bulk` (PG COPY binary), `verify` — parallel, watermark incremental, manifests | Code complete; tests included |
 | snook-ship | Any-cloud transfer: azcopy / rclone / native SDK backends (native = the only backend on AIX; `make dist-aix-ppc64`) | Code complete incl. native backend |
 | snook-load | Iceberg read/write: `append` (zero-rewrite AddFiles), atomic `upsert` (copy-on-write); v0.6.0 RowDelta APIs available for a future merge-on-read strategy | Code complete; iceberg-go seams isolated in internal/ice/ice.go |
 | snook-run | Single-run contracts, drift/DQ, Raaga governance bundles, and OpenLineage 2.0.2 run events | Code complete; requested isolation flows tested |
@@ -36,7 +36,7 @@ snook-extract's go.mod `replace` points at ../snook-decode (sibling in this layo
 3. snook-ship native backend — azblob UploadFileOptions field shapes,
    aws-sdk-go-v2 BaseEndpoint / UsePathStyle.
 4. snook-extract — driver-name strings: pgx "pgx", go-ora "oracle",
-   thda/tds "tds"; pgx CopyTo plumbing in cmd/snook-extract/snapshot.go.
+   thda/tds "tds"; pgx CopyTo plumbing in cmd/snook-extract/sql_bulk.go.
 5. All go.mod version pins are tidy-corrected; go.sum regenerates.
 
 ## Tests

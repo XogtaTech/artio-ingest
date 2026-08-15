@@ -385,13 +385,6 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 				argv = append(argv, "-since-manifest", prev)
 			}
 		}
-	case "snapshot":
-		argv = []string{"snapshot", "-driver", c.Source.Engine, "-dsn", "${PARQ_DSN}", "-out", out}
-		if c.Source.Query != "" {
-			argv = append(argv, "-query", c.Source.Query)
-		} else {
-			argv = append(argv, "-from-table", c.Source.Table)
-		}
 	case "unload":
 		argv = []string{"unload", "-data", c.Source.Data, "-out", out,
 			"-code-page", c.Source.CodePage}
@@ -1059,7 +1052,7 @@ func sourceLineageRef(c *contract.Contract) contract.LineageRef {
 		return c.Source.Lineage
 	}
 	switch c.Source.Kind {
-	case "sql", "snapshot":
+	case "sql":
 		name := c.Source.Table
 		if name == "" {
 			sum := sha256.Sum256([]byte(c.Source.Query))

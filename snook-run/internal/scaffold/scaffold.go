@@ -61,11 +61,6 @@ func FromManifest(manifestPath, name string) (string, error) {
 		w("  loadcard: TODO.ctl        # LOAD control card path/pattern")
 		w("  data: TODO.dat            # UNLOAD dataset path/pattern")
 		w("  code_page: cp037")
-	case "snapshot":
-		w("  kind: snapshot")
-		w("  engine: %s", orTODO(m.Source.Driver))
-		w("  dsn_ref: env:%s_DSN       # TODO: set the environment variable", strings.ToUpper(name))
-		w("  table: %s", orTODO(m.Table))
 	default: // sql
 		w("  kind: sql")
 		w("  engine: %s", orTODO(m.Source.Driver))

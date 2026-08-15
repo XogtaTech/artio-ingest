@@ -85,8 +85,8 @@ type LineageRef struct {
 }
 
 type Source struct {
-	Kind     string `yaml:"kind"`   // sql | snapshot | unload | files
-	Engine   string `yaml:"engine"` // sql/snapshot kinds
+	Kind     string `yaml:"kind"`   // sql | unload | files | kafka
+	Engine   string `yaml:"engine"` // sql kind
 	DSNRef   string `yaml:"dsn_ref"`
 	Table    string `yaml:"table"`
 	Query    string `yaml:"query"`
@@ -343,7 +343,7 @@ func (c *Contract) Validate() error {
 		return err
 	}
 	switch c.Source.Kind {
-	case "sql", "snapshot":
+	case "sql":
 		if c.Source.Engine == "" || c.Source.DSNRef == "" {
 			return fmt.Errorf("source kind %s requires engine and dsn_ref", c.Source.Kind)
 		}
@@ -400,7 +400,7 @@ func (c *Contract) Validate() error {
 		}
 	default:
 		return fmt.Errorf(
-			"source.kind %q invalid (sql|snapshot|unload|files|kafka)", c.Source.Kind)
+			"source.kind %q invalid (sql|unload|files|kafka)", c.Source.Kind)
 	}
 	if len(c.Schema.Fields) == 0 {
 		return fmt.Errorf("schema.fields is required (scaffold generates it)")

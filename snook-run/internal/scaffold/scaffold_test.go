@@ -27,7 +27,10 @@ var engineTypes = map[string]struct {
 		"varchar(50)", "date", "bpchar(1)", "varchar(10)", "timestamptz"}},
 	"oracle": {"sql", []string{"number(10,0)", "varchar2(20)", "varchar2(50)",
 		"varchar2(50)", "date", "char(1)", "varchar2(10)", "timestamp"}},
-	"pg-snapshot": {"snapshot", []string{"int4", "varchar", "varchar",
+	// An extract taken by the old snapshot subcommand still has mode
+	// "snapshot" in its manifest. It scaffolds as sql now, which is what it
+	// always was: a bulk read of the same table.
+	"pg-snapshot": {"sql", []string{"int4", "varchar", "varchar",
 		"varchar", "date", "bpchar", "varchar", "timestamptz"}},
 	"db2-unload": {"db2-unload", []string{"usage1:cat1:d9.s0:signed",
 		"display:cat0:x20", "display:cat0:x50", "display:cat0:x50",
@@ -91,10 +94,6 @@ func TestScaffoldAllEngines(t *testing.T) {
 		case "db2-unload":
 			if c.Source.Kind != "unload" || c.Source.CodePage != "cp037" {
 				t.Fatalf("%s: unload shape wrong: %+v", engine, c.Source)
-			}
-		case "snapshot":
-			if c.Source.Kind != "snapshot" {
-				t.Fatalf("%s: want snapshot kind", engine)
 			}
 		default:
 			if c.Source.Kind != "sql" {
