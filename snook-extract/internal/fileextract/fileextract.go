@@ -12,12 +12,14 @@
 // would drag the schema read, the digesting and the drift check along with it,
 // and it would become an extractor. Reading a source is what an extractor does.
 //
-// Everything streams. A CSV is read a row at a time and written a batch at a
+// Everything streams. A CSV is read a row at a time and handed on a batch at a
 // time, so a file larger than memory is not a special case.
+//
+// It reads and does not write. Validation, tokenization and the Parquet file
+// are the pipeline's stages, shared with every other source.
 package fileextract
 
 import (
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,14 +28,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/apache/arrow-go/v18/arrow/array"
-	"github.com/apache/arrow-go/v18/arrow/memory"
-	"github.com/apache/arrow-go/v18/parquet"
-	"github.com/apache/arrow-go/v18/parquet/compress"
 	"github.com/apache/arrow-go/v18/parquet/file"
-	"github.com/apache/arrow-go/v18/parquet/pqarrow"
-	"github.com/hamba/avro/v2/ocf"
+
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
 
 // BatchSize is how many rows are held before a row group is written. Bounded
@@ -106,7 +103,8 @@ type Result struct {
 	Columns []string
 }
 
-// Convert reads src and writes Parquet to dst.
+// Convert reads src, pushes the rows through the given stages and writes
+// Parquet to dst.
 //
 // Every column is written as a string. That is deliberate and worth being
 // explicit about: a CSV has no types, and inferring them from a sample means a
@@ -114,252 +112,61 @@ type Result struct {
 // leading zero or a dash in it. The engines this platform reads from all have
 // declared types; a text file does not, and inventing them here would put a
 // guess in the contract that drift detection would then enforce.
-func Convert(src, dst string, format Format) (*Result, error) {
-	switch format {
-	case CSV:
-		return convertCSV(src, dst)
-	case JSONL:
-		return convertJSONL(src, dst)
-	case Avro:
-		return convertAvro(src, dst)
-	case Parquet:
+func Convert(src, dst string, format Format, stages []pipeline.Transform) (*Result, error) {
+	if format == Parquet {
+		return convertParquet(src, dst, stages)
+	}
+	r, err := NewReader(src, format, BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+
+	w, err := pipeline.NewParquetWriter(dst, r.Schema())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := pipeline.Run(r, stages, w)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Rows: rows, Columns: r.src.columns()}, nil
+}
+
+// convertParquet moves an already-Parquet source to the destination.
+//
+// With nothing to do it is a copy: the bytes are already in the target format,
+// and rewriting them would discard the source's own types and row-group layout
+// for no gain.
+//
+// With stages it cannot be. A copy carries a protected column through
+// untouched, so a contract that declares protection would produce a file the
+// catalog advertises as protected and that holds the source values — the exact
+// failure the tokenize stage exists to prevent. So the file is read and
+// rewritten instead, keeping its types.
+func convertParquet(src, dst string, stages []pipeline.Transform) (*Result, error) {
+	if len(stages) == 0 {
 		return passthroughParquet(src, dst)
 	}
-	return nil, fmt.Errorf("unsupported format %q", format)
-}
-
-// passthroughParquet copies an already-Parquet source to the destination and
-// describes it from its own footer.
-//
-// A Parquet file has nothing to convert, but under a push it still has to move:
-// the platform runs where the data is and the table reads somewhere else, so
-// "already in the target format" decides that the bytes are copied rather than
-// rewritten — not that nothing happens. Rewriting would also throw away the
-// source's types and its row-group layout for no gain.
-func passthroughParquet(src, dst string) (*Result, error) {
-	if abs, err := filepath.Abs(src); err == nil {
-		if dabs, derr := filepath.Abs(dst); derr == nil && abs == dabs {
-			// Already where it needs to be; describe it and leave it alone.
-			return describeParquet(src)
-		}
-	}
-	in, err := os.Open(src)
+	r, err := NewParquetReader(src, int64(BatchSize))
 	if err != nil {
 		return nil, err
 	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return nil, err
-	}
-	out, err := os.Create(dst)
+	defer r.Close()
+
+	w, err := pipeline.NewParquetWriter(dst, r.Schema())
 	if err != nil {
 		return nil, err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return nil, fmt.Errorf("copy %s: %w", filepath.Base(src), err)
-	}
-	if err := out.Close(); err != nil {
-		return nil, err
-	}
-	return describeParquet(dst)
-}
-
-func describeParquet(path string) (*Result, error) {
-	f, err := os.Open(path)
+	rows, err := pipeline.Run(r, stages, w)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	pf, err := file.NewParquetReader(f)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	cols := make([]string, 0, len(r.Schema().Fields()))
+	for _, f := range r.Schema().Fields() {
+		cols = append(cols, f.Name)
 	}
-	defer pf.Close()
-	sch := pf.MetaData().Schema
-	cols := make([]string, 0, sch.NumColumns())
-	for i := 0; i < sch.NumColumns(); i++ {
-		cols = append(cols, sch.Column(i).Name())
-	}
-	return &Result{Rows: pf.NumRows(), Columns: cols}, nil
-}
-
-// writer accumulates rows and flushes them as row groups.
-type writer struct {
-	cols   []string
-	schema *arrow.Schema
-	fw     *pqarrow.FileWriter
-	bld    *array.RecordBuilder
-	out    *os.File
-	held   int
-	rows   int64
-}
-
-func newWriter(dst string, cols []string) (*writer, error) {
-	fields := make([]arrow.Field, len(cols))
-	for i, c := range cols {
-		fields[i] = arrow.Field{Name: c, Type: arrow.BinaryTypes.String, Nullable: true}
-	}
-	schema := arrow.NewSchema(fields, nil)
-
-	f, err := os.Create(dst)
-	if err != nil {
-		return nil, err
-	}
-	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
-	fw, err := pqarrow.NewFileWriter(schema, f, props, pqarrow.DefaultWriterProps())
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	return &writer{
-		cols: cols, schema: schema, fw: fw, out: f,
-		bld: array.NewRecordBuilder(memory.NewGoAllocator(), schema),
-	}, nil
-}
-
-func (w *writer) add(values []string) error {
-	return w.addPresent(values, nil)
-}
-
-// addPresent writes a row where some columns may be absent rather than empty.
-//
-// The distinction is not pedantic. A JSONL object that omits a key and one that
-// sets it to "" say different things, and flattening them loses the only
-// evidence that a field was never provided. CSV has the same problem with short
-// rows, and got it right first; this is the same rule applied to both.
-func (w *writer) addPresent(values []string, present []bool) error {
-	for i := range w.cols {
-		b := w.bld.Field(i).(*array.StringBuilder)
-		switch {
-		case i >= len(values):
-			b.AppendNull()
-		case present != nil && !present[i]:
-			b.AppendNull()
-		default:
-			b.Append(values[i])
-		}
-	}
-	w.held++
-	w.rows++
-	if w.held >= BatchSize {
-		return w.flush()
-	}
-	return nil
-}
-
-func (w *writer) flush() error {
-	if w.held == 0 {
-		return nil
-	}
-	rec := w.bld.NewRecord()
-	defer rec.Release()
-	if err := w.fw.Write(rec); err != nil {
-		return err
-	}
-	w.held = 0
-	return nil
-}
-
-func (w *writer) close() error {
-	if err := w.flush(); err != nil {
-		w.fw.Close()
-		w.out.Close()
-		return err
-	}
-	w.bld.Release()
-	// pqarrow's writer closes the file it was handed, so closing it again here
-	// reports "file already closed" over a conversion that in fact succeeded.
-	return w.fw.Close()
-}
-
-func convertCSV(src, dst string) (*Result, error) {
-	f, err := os.Open(src)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	r := csv.NewReader(f)
-	r.ReuseRecord = true
-	r.FieldsPerRecord = -1 // ragged rows are handled per row, not refused up front
-
-	header, err := r.Read()
-	if err != nil {
-		return nil, fmt.Errorf("read header: %w", err)
-	}
-	cols := append([]string(nil), header...)
-
-	w, err := newWriter(dst, cols)
-	if err != nil {
-		return nil, err
-	}
-	for {
-		rec, err := r.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			w.close()
-			return nil, fmt.Errorf("row %d: %w", w.rows+2, err)
-		}
-		if err := w.add(rec); err != nil {
-			w.close()
-			return nil, err
-		}
-	}
-	if err := w.close(); err != nil {
-		return nil, err
-	}
-	return &Result{Rows: w.rows, Columns: cols}, nil
-}
-
-func convertJSONL(src, dst string) (*Result, error) {
-	// Two passes. The first settles the column set, because a JSONL file is
-	// not obliged to give every object the same keys and a Parquet file is
-	// obliged to have one schema. Taking the columns from the first line alone
-	// would silently drop every field that appears later.
-	cols, err := jsonlColumns(src)
-	if err != nil {
-		return nil, err
-	}
-
-	f, err := os.Open(src)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	w, err := newWriter(dst, cols)
-	if err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(f)
-	for {
-		var obj map[string]any
-		if err := dec.Decode(&obj); err == io.EOF {
-			break
-		} else if err != nil {
-			w.close()
-			return nil, fmt.Errorf("row %d: %w", w.rows+1, err)
-		}
-		values := make([]string, len(cols))
-		present := make([]bool, len(cols))
-		for i, c := range cols {
-			if v, ok := obj[c]; ok && v != nil {
-				values[i] = scalar(v)
-				present[i] = true
-			}
-		}
-		if err := w.addPresent(values, present); err != nil {
-			w.close()
-			return nil, err
-		}
-	}
-	if err := w.close(); err != nil {
-		return nil, err
-	}
-	return &Result{Rows: w.rows, Columns: cols}, nil
+	return &Result{Rows: rows, Columns: cols}, nil
 }
 
 func jsonlColumns(src string) ([]string, error) {
@@ -421,63 +228,58 @@ func scalar(v any) string {
 	}
 }
 
-func convertAvro(src, dst string) (*Result, error) {
-	f, err := os.Open(src)
+// passthroughParquet copies an already-Parquet source to the destination and
+// describes it from its own footer.
+//
+// A Parquet file has nothing to convert, but under a push it still has to
+// move: the platform runs where the data is and the table reads somewhere
+// else, so "already in the target format" decides that the bytes are copied
+// rather than rewritten — not that nothing happens.
+func passthroughParquet(src, dst string) (*Result, error) {
+	if abs, err := filepath.Abs(src); err == nil {
+		if dabs, derr := filepath.Abs(dst); derr == nil && abs == dabs {
+			// Already where it needs to be; describe it and leave it alone.
+			// Copying a file onto itself truncates it.
+			return describeParquet(src)
+		}
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return nil, err
+	}
+	out, err := os.Create(dst)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return nil, fmt.Errorf("copy %s: %w", filepath.Base(src), err)
+	}
+	if err := out.Close(); err != nil {
+		return nil, err
+	}
+	return describeParquet(dst)
+}
+
+func describeParquet(path string) (*Result, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-
-	dec, err := ocf.NewDecoder(f)
+	pf, err := file.NewParquetReader(f)
 	if err != nil {
-		return nil, fmt.Errorf("open avro: %w", err)
+		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
-
-	var w *writer
-	var cols []string
-	for dec.HasNext() {
-		var rec map[string]any
-		if err := dec.Decode(&rec); err != nil {
-			if w != nil {
-				w.close()
-			}
-			return nil, fmt.Errorf("decode avro: %w", err)
-		}
-		if w == nil {
-			// Avro carries its schema, so the first record settles the columns
-			// and every later one has the same shape by construction.
-			for k := range rec {
-				cols = append(cols, k)
-			}
-			sort.Strings(cols)
-			if w, err = newWriter(dst, cols); err != nil {
-				return nil, err
-			}
-		}
-		values := make([]string, len(cols))
-		present := make([]bool, len(cols))
-		for i, c := range cols {
-			if v, ok := rec[c]; ok && v != nil {
-				values[i] = scalar(v)
-				present[i] = true
-			}
-		}
-		if err := w.addPresent(values, present); err != nil {
-			w.close()
-			return nil, err
-		}
+	defer pf.Close()
+	sch := pf.MetaData().Schema
+	cols := make([]string, 0, sch.NumColumns())
+	for i := 0; i < sch.NumColumns(); i++ {
+		cols = append(cols, sch.Column(i).Name())
 	}
-	if err := dec.Error(); err != nil {
-		if w != nil {
-			w.close()
-		}
-		return nil, fmt.Errorf("avro: %w", err)
-	}
-	if w == nil {
-		return nil, fmt.Errorf("%s holds no records", filepath.Base(src))
-	}
-	if err := w.close(); err != nil {
-		return nil, err
-	}
-	return &Result{Rows: w.rows, Columns: cols}, nil
+	return &Result{Rows: pf.NumRows(), Columns: cols}, nil
 }

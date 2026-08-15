@@ -2,14 +2,14 @@
 // bulk path — server-side single-snapshot semantics instead of N wire
 // reads. v1 engines:
 //
-//   postgres   COPY (query) TO STDOUT (FORMAT binary) through pgx's
-//              protocol-level CopyTo, decoded to Parquet by pgcopy.
-//              One statement = one consistent snapshot.
-//   sqlserver  CETAS (CREATE EXTERNAL TABLE AS SELECT): the ENGINE
-//              exports Parquet server-side to object storage; snook-extract
-//              orchestrates the statement and manifests the result.
-//              Requires SQL Server 2022+/Synapse with PolyBase and a
-//              DBA-provisioned external DATA_SOURCE + Parquet FILE_FORMAT.
+//	postgres   COPY (query) TO STDOUT (FORMAT binary) through pgx's
+//	           protocol-level CopyTo, decoded to Parquet by pgcopy.
+//	           One statement = one consistent snapshot.
+//	sqlserver  CETAS (CREATE EXTERNAL TABLE AS SELECT): the ENGINE
+//	           exports Parquet server-side to object storage; snook-extract
+//	           orchestrates the statement and manifests the result.
+//	           Requires SQL Server 2022+/Synapse with PolyBase and a
+//	           DBA-provisioned external DATA_SOURCE + Parquet FILE_FORMAT.
 package main
 
 import (
@@ -27,6 +27,8 @@ import (
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 	"github.com/XogtaTech/snook-extract/internal/pgcopy"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
+	"github.com/XogtaTech/snook-tokstage"
 )
 
 func runSnapshot(args []string) int {
@@ -44,12 +46,27 @@ func runSnapshot(args []string) int {
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch (postgres)")
+	dqSpec := addDQFlag(fs)
+	tokSpec := addTokenizeFlag(fs)
 	_ = fs.Parse(args)
 
 	if *driver == "" || *dsn == "" {
 		fmt.Fprintln(os.Stderr, "snapshot requires -driver and -dsn")
 		return 2
 	}
+	// The same stages every other source runs. A snapshot is a faster way to
+	// read the same table, not a reason to protect fewer columns.
+	stage, err := buildStage(*tokSpec, *label)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
+		return 2
+	}
+	validate, err := buildValidate(*dqSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+		return 2
+	}
+	stages := assembleStages(validate, stage)
 	if (*query == "") == (*tableFlag == "") {
 		fmt.Fprintln(os.Stderr, "snapshot requires exactly one of -query or -from-table")
 		return 2
@@ -71,7 +88,8 @@ func runSnapshot(args []string) int {
 		if *manifestPath == "" {
 			*manifestPath = *out + ".manifest.json"
 		}
-		return snapshotPostgres(*dsn, q, *out, *label, *prev, *manifestPath, *batch)
+		return snapshotPostgres(*dsn, q, *out, *label, *prev, *manifestPath, *batch,
+			stages, validate, stage)
 	case "sqlserver", "mssql":
 		if *location == "" || *dataSource == "" || *fileFormat == "" {
 			fmt.Fprintln(os.Stderr, "sqlserver snapshot requires -location, -data-source and -file-format")
@@ -89,7 +107,8 @@ func runSnapshot(args []string) int {
 
 // ── Postgres: COPY binary → pgcopy → Parquet ──────────────────────────
 
-func snapshotPostgres(dsn, q, out, label, prev, manifestPath string, batch int) int {
+func snapshotPostgres(dsn, q, out, label, prev, manifestPath string, batch int,
+	stages []pipeline.Transform, validate *pipeline.Validate, stage *tokstage.Stage) int {
 	db, err := sql.Open("pgx", os.ExpandEnv(dsn))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "open:", err)
@@ -148,7 +167,7 @@ func snapshotPostgres(dsn, q, out, label, prev, manifestPath string, batch int) 
 		})
 	}()
 
-	rows, fields, derr := pgcopy.Decode(pr, cols, out, batch)
+	rows, fields, derr := pgcopy.Decode(pr, cols, out, batch, stages)
 	cerr := <-copyErr
 	if derr != nil {
 		fmt.Fprintln(os.Stderr, "decode:", derr)
@@ -161,6 +180,14 @@ func snapshotPostgres(dsn, q, out, label, prev, manifestPath string, batch int) 
 
 	m.Schema.Fields = fields
 	m.Schema.Fingerprint = manifest.Fingerprint(fields)
+	dqFailed := recordDQ(m, validate)
+	if stage != nil {
+		st := stage.Stats()
+		m.Tokenization = &manifest.TokenStats{
+			Mode: "fpe", Columns: st.FPEColumns,
+			ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
+		}
+	}
 	digest, size, err := manifest.FileSHA256(out)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hash output:", err)
@@ -172,6 +199,9 @@ func snapshotPostgres(dsn, q, out, label, prev, manifestPath string, batch int) 
 		return 1
 	}
 	fmt.Printf("snook-extract snapshot: %d rows -> %s (%d bytes)\nmanifest: %s\n", rows, out, size, manifestPath)
+	if dqFailed {
+		return 1
+	}
 	return 0
 }
 

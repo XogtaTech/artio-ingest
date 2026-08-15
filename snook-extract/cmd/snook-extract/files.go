@@ -33,6 +33,7 @@ func runFiles(args []string) int {
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...]")
 	dropSpec := fs.String("drop", "", "columns to leave out, comma separated")
 	dqSpec := addDQFlag(fs)
+	tokSpec := addTokenizeFlag(fs)
 	_ = fs.Parse(args)
 
 	if *src == "" {
@@ -68,7 +69,7 @@ func runFiles(args []string) int {
 		tmp.Close()
 		defer os.Remove(tmp.Name())
 
-		res, err := fileextract.Convert(*src, tmp.Name(), kind)
+		res, err := fileextract.Convert(*src, tmp.Name(), kind, nil)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "convert:", err)
 			return 1
@@ -102,7 +103,19 @@ func runFiles(args []string) int {
 	}
 	m.Source.DataPath = *src
 
-	res, err := fileextract.Convert(*src, *out, kind)
+	stage, err := buildStage(*tokSpec, *label)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
+		return 2
+	}
+	validate, err := buildValidate(*dqSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+		return 2
+	}
+	stages := assembleStages(validate, stage)
+
+	res, err := fileextract.Convert(*src, *out, kind, stages)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "convert:", err)
 		return 1
@@ -136,10 +149,13 @@ func runFiles(args []string) int {
 	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows =
 		*out, size, digest, int(res.Rows)
 
-	dqFailed, err := applyDQ(*dqSpec, m, *out)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
-		return 1
+	dqFailed := recordDQ(m, validate)
+	if stage != nil {
+		st := stage.Stats()
+		m.Tokenization = &manifest.TokenStats{
+			Mode: "fpe", Columns: st.FPEColumns,
+			ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
+		}
 	}
 	if err := m.Finalize(*manifestPath, *prev); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)

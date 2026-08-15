@@ -19,7 +19,7 @@ func TestParquetIsCopiedNotRewritten(t *testing.T) {
 
 	// Make a Parquet fixture with the package's own converter.
 	first := filepath.Join(dir, "first.parquet")
-	made, err := Convert(src, first, CSV)
+	made, err := Convert(src, first, CSV, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestParquetIsCopiedNotRewritten(t *testing.T) {
 	}
 
 	dst := filepath.Join(dir, "pushed.parquet")
-	got, err := Convert(first, dst, Parquet)
+	got, err := Convert(first, dst, Parquet, nil)
 	if err != nil {
 		t.Fatalf("Parquet passthrough refused: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestParquetPassthroughInPlaceIsNotDestructive(t *testing.T) {
 	dir := t.TempDir()
 	src := write(t, "in.csv", "id\n1\n2\n")
 	pq := filepath.Join(dir, "same.parquet")
-	if _, err := Convert(src, pq, CSV); err != nil {
+	if _, err := Convert(src, pq, CSV, nil); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(pq)
@@ -72,7 +72,7 @@ func TestParquetPassthroughInPlaceIsNotDestructive(t *testing.T) {
 
 	// Source and destination resolve to the same file: it is already where it
 	// needs to be. Copying a file onto itself truncates it first.
-	got, err := Convert(pq, pq, Parquet)
+	got, err := Convert(pq, pq, Parquet, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

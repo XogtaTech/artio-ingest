@@ -6,34 +6,30 @@
 // the subset of types snook-extract maps, and errors clearly on the rest.
 //
 // Type mapping (raw-extract conservative, matching sql mode's philosophy):
-//   INT2/INT4/INT8      -> int16/int32/int64
-//   FLOAT4/FLOAT8       -> float32/float64
-//   BOOL                -> bool
-//   TEXT/VARCHAR/BPCHAR -> string
-//   NUMERIC             -> exact string (base-10000 digits decoded)
-//   DATE/TIMESTAMP(TZ)  -> string (no timezone reinterpretation)
-//   UUID                -> canonical string
-//   BYTEA               -> binary
+//
+//	INT2/INT4/INT8      -> int16/int32/int64
+//	FLOAT4/FLOAT8       -> float32/float64
+//	BOOL                -> bool
+//	TEXT/VARCHAR/BPCHAR -> string
+//	NUMERIC             -> exact string (base-10000 digits decoded)
+//	DATE/TIMESTAMP(TZ)  -> string (no timezone reinterpretation)
+//	UUID                -> canonical string
+//	BYTEA               -> binary
 package pgcopy
 
 import (
-	"bufio"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
-	"github.com/apache/arrow-go/v18/arrow/memory"
-	"github.com/apache/arrow-go/v18/parquet"
-	"github.com/apache/arrow-go/v18/parquet/compress"
-	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
 
 // Column describes one result column: its name and PG type name (from the
@@ -120,108 +116,28 @@ func arrowType(k kind) arrow.DataType {
 
 // Decode consumes a binary COPY stream and writes Parquet to outPath.
 // Returns rows written and the manifest field list.
-func Decode(r io.Reader, cols []Column, outPath string, batchSize int) (int, []manifest.Field, error) {
-	if batchSize <= 0 {
-		batchSize = 10000
-	}
-	kinds := make([]kind, len(cols))
-	afields := make([]arrow.Field, len(cols))
-	mfields := make([]manifest.Field, len(cols))
-	for i, c := range cols {
-		k, err := classify(c.PGType)
-		if err != nil {
-			return 0, nil, fmt.Errorf("column %s: %w", c.Name, err)
-		}
-		kinds[i] = k
-		afields[i] = arrow.Field{Name: c.Name, Type: arrowType(k), Nullable: true}
-		mfields[i] = manifest.Field{Name: c.Name, Type: strings.ToLower(c.PGType), Nullable: true}
-	}
-	schema := arrow.NewSchema(afields, nil)
-
-	out, err := os.Create(outPath)
+// Decode reads a COPY BINARY stream, pushes it through the given stages and
+// writes Parquet to outPath.
+//
+// The decoding is in reader.go; this is the assembly. The stages are the
+// caller's, and they are the same ones the sql path uses — which is the point:
+// a snapshot extract and a plain one now protect the same columns, where
+// before this package had its own writer and quietly skipped both tokenization
+// and the column checks.
+func Decode(r io.Reader, cols []Column, outPath string, batchSize int,
+	stages []pipeline.Transform) (int, []manifest.Field, error) {
+	rdr, err := NewReader(r, cols, batchSize)
 	if err != nil {
 		return 0, nil, err
 	}
-	defer out.Close()
-	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
-	fw, err := pqarrow.NewFileWriter(schema, out, props, pqarrow.DefaultWriterProps())
+	defer rdr.Close()
+
+	w, err := pipeline.NewParquetWriter(outPath, rdr.Schema())
 	if err != nil {
-		return 0, nil, fmt.Errorf("parquet writer: %w", err)
+		return 0, rdr.Fields(), err
 	}
-	rb := array.NewRecordBuilder(memory.NewGoAllocator(), schema)
-	defer rb.Release()
-
-	br := bufio.NewReaderSize(r, 1<<20)
-	if err := readHeader(br); err != nil {
-		return 0, nil, err
-	}
-
-	total, pending := 0, 0
-	flush := func() error {
-		if pending == 0 {
-			return nil
-		}
-		rec := rb.NewRecord()
-		defer rec.Release()
-		pending = 0
-		return fw.Write(rec)
-	}
-
-	fieldBuf := make([]byte, 0, 64*1024)
-	for {
-		nf, err := readInt16(br)
-		if err != nil {
-			_ = fw.Close()
-			return total, mfields, fmt.Errorf("tuple header: %w", err)
-		}
-		if nf == -1 { // trailer
-			break
-		}
-		if int(nf) != len(cols) {
-			_ = fw.Close()
-			return total, mfields, fmt.Errorf("tuple has %d fields, expected %d", nf, len(cols))
-		}
-		for i := 0; i < len(cols); i++ {
-			ln, err := readInt32(br)
-			if err != nil {
-				_ = fw.Close()
-				return total, mfields, fmt.Errorf("field length: %w", err)
-			}
-			b := rb.Field(i)
-			if ln == -1 {
-				b.AppendNull()
-				continue
-			}
-			if cap(fieldBuf) < int(ln) {
-				fieldBuf = make([]byte, ln)
-			}
-			buf := fieldBuf[:ln]
-			if _, err := io.ReadFull(br, buf); err != nil {
-				_ = fw.Close()
-				return total, mfields, fmt.Errorf("field bytes: %w", err)
-			}
-			if err := appendValue(b, kinds[i], buf); err != nil {
-				_ = fw.Close()
-				return total, mfields, fmt.Errorf("row %d column %s: %w", total+1, cols[i].Name, err)
-			}
-		}
-		total++
-		pending++
-		if pending >= batchSize {
-			if err := flush(); err != nil {
-				_ = fw.Close()
-				return total, mfields, fmt.Errorf("write batch: %w", err)
-			}
-		}
-	}
-	if err := flush(); err != nil {
-		_ = fw.Close()
-		return total, mfields, fmt.Errorf("write final batch: %w", err)
-	}
-	if err := fw.Close(); err != nil {
-		return total, mfields, fmt.Errorf("close parquet: %w", err)
-	}
-	return total, mfields, nil
+	n, err := pipeline.Run(rdr, stages, w)
+	return int(n), rdr.Fields(), err
 }
 
 // ── protocol framing ──────────────────────────────────────────────────

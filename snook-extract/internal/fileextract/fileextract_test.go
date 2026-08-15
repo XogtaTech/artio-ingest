@@ -78,7 +78,7 @@ func TestCSVRoundTrip(t *testing.T) {
 	src := write(t, "p.csv", "id,name,email\n1,ANA,a@x.org\n2,BEN,b@x.org\n")
 	dst := filepath.Join(t.TempDir(), "out.parquet")
 
-	res, err := Convert(src, dst, CSV)
+	res, err := Convert(src, dst, CSV, nil)
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestCSVKeepsHeaderOrder(t *testing.T) {
 	// would make the fingerprint disagree with the file for no reason.
 	src := write(t, "p.csv", "zeta,alpha,mid\n1,2,3\n")
 	dst := filepath.Join(t.TempDir(), "out.parquet")
-	if _, err := Convert(src, dst, CSV); err != nil {
+	if _, err := Convert(src, dst, CSV, nil); err != nil {
 		t.Fatalf("convert: %v", err)
 	}
 	cols, _ := readBack(t, dst)
@@ -113,7 +113,7 @@ func TestCSVShortRowBecomesNullNotEmpty(t *testing.T) {
 	// them means the value was absent.
 	src := write(t, "p.csv", "a,b,c\n1,2\n")
 	dst := filepath.Join(t.TempDir(), "out.parquet")
-	if _, err := Convert(src, dst, CSV); err != nil {
+	if _, err := Convert(src, dst, CSV, nil); err != nil {
 		t.Fatalf("convert: %v", err)
 	}
 	_, rows := readBack(t, dst)
@@ -129,7 +129,7 @@ func TestJSONLTakesColumnsFromTheWholeFile(t *testing.T) {
 {"id":2,"name":"BEN","email":"b@x.org"}
 `)
 	dst := filepath.Join(t.TempDir(), "out.parquet")
-	if _, err := Convert(src, dst, JSONL); err != nil {
+	if _, err := Convert(src, dst, JSONL, nil); err != nil {
 		t.Fatalf("convert: %v", err)
 	}
 	cols, rows := readBack(t, dst)
@@ -149,7 +149,7 @@ func TestJSONLNumbersDoNotBecomeScientific(t *testing.T) {
 	// 1e+06 — which is not what the file said and not what anyone joins on.
 	src := write(t, "p.jsonl", `{"id":1000000,"amt":12.5}`+"\n")
 	dst := filepath.Join(t.TempDir(), "out.parquet")
-	if _, err := Convert(src, dst, JSONL); err != nil {
+	if _, err := Convert(src, dst, JSONL, nil); err != nil {
 		t.Fatalf("convert: %v", err)
 	}
 	_, rows := readBack(t, dst)
@@ -168,7 +168,7 @@ func TestJSONLColumnsAreStableAcrossRuns(t *testing.T) {
 	var first []string
 	for i := 0; i < 10; i++ {
 		dst := filepath.Join(t.TempDir(), "out.parquet")
-		if _, err := Convert(src, dst, JSONL); err != nil {
+		if _, err := Convert(src, dst, JSONL, nil); err != nil {
 			t.Fatalf("convert: %v", err)
 		}
 		cols, _ := readBack(t, dst)
@@ -216,7 +216,7 @@ func TestUnknownFileIsRefusedWithAdvice(t *testing.T) {
 // what a push needs. See passthrough_test.go. A missing source is still an
 // error, and should say which file it could not find.
 func TestParquetPassthroughReportsAMissingSource(t *testing.T) {
-	_, err := Convert("x.parquet", "out.parquet", Parquet)
+	_, err := Convert("x.parquet", "out.parquet", Parquet, nil)
 	if err == nil {
 		t.Fatal("a source that does not exist was accepted")
 	}

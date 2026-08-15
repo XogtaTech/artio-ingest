@@ -10,12 +10,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/xogtatech/gomainframe/copybook"
-	"github.com/xogtatech/gomainframe/db2"
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/convert"
 	"github.com/XogtaTech/snook-decode/parquetw"
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/xogtatech/gomainframe/copybook"
+	"github.com/xogtatech/gomainframe/db2"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 )

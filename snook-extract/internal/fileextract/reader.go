@@ -1,0 +1,355 @@
+package fileextract
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/memory"
+	"github.com/apache/arrow-go/v18/parquet/file"
+	"github.com/apache/arrow-go/v18/parquet/pqarrow"
+	"github.com/hamba/avro/v2/ocf"
+
+	"github.com/XogtaTech/snook-extract/internal/manifest"
+)
+
+// rowSource yields one row at a time as text, which is all a text file has.
+//
+// present distinguishes a key that was absent from one set to "". A JSONL
+// object that omits a field and one that sets it empty say different things,
+// and flattening them loses the only evidence that a field was never provided.
+type rowSource interface {
+	columns() []string
+	next() (values []string, present []bool, err error)
+	close() error
+}
+
+// Reader is the read stage for a file. Every column is text: a CSV has no
+// declared types, and inferring them from a sample means a column of digits
+// becomes an integer until the day a row arrives with a leading zero.
+type Reader struct {
+	src       rowSource
+	schema    *arrow.Schema
+	fields    []manifest.Field
+	rb        *array.RecordBuilder
+	batchSize int
+	row       int64
+	done      bool
+}
+
+// NewReader opens src and prepares to stream it as record batches.
+func NewReader(src string, format Format, batchSize int) (*Reader, error) {
+	if batchSize <= 0 {
+		batchSize = BatchSize
+	}
+	var rs rowSource
+	var err error
+	switch format {
+	case CSV:
+		rs, err = newCSVSource(src)
+	case JSONL:
+		rs, err = newJSONLSource(src)
+	case Avro:
+		rs, err = newAvroSource(src)
+	default:
+		return nil, fmt.Errorf("fileextract: %q has no row reader", format)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	cols := rs.columns()
+	afields := make([]arrow.Field, len(cols))
+	mfields := make([]manifest.Field, len(cols))
+	for i, c := range cols {
+		afields[i] = arrow.Field{Name: c, Type: arrow.BinaryTypes.String, Nullable: true}
+		mfields[i] = manifest.Field{Name: c, Type: "string", Nullable: true}
+	}
+	schema := arrow.NewSchema(afields, nil)
+	return &Reader{
+		src: rs, schema: schema, fields: mfields, batchSize: batchSize,
+		rb: array.NewRecordBuilder(memory.NewGoAllocator(), schema),
+	}, nil
+}
+
+func (r *Reader) Schema() *arrow.Schema    { return r.schema }
+func (r *Reader) Fields() []manifest.Field { return r.fields }
+func (r *Reader) Rows() int64              { return r.row }
+
+func (r *Reader) Next() (arrow.Record, error) {
+	if r.done {
+		return nil, io.EOF
+	}
+	held := 0
+	cols := r.src.columns()
+	for held < r.batchSize {
+		values, present, err := r.src.next()
+		if err == io.EOF {
+			r.done = true
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		for i := range cols {
+			b := r.rb.Field(i).(*array.StringBuilder)
+			switch {
+			case i >= len(values):
+				b.AppendNull()
+			case present != nil && !present[i]:
+				b.AppendNull()
+			default:
+				b.Append(values[i])
+			}
+		}
+		held++
+		r.row++
+	}
+	if held == 0 {
+		return nil, io.EOF
+	}
+	return r.rb.NewRecord(), nil
+}
+
+func (r *Reader) Close() error {
+	r.rb.Release()
+	return r.src.close()
+}
+
+// ── csv ───────────────────────────────────────────────────────────────
+
+type csvSource struct {
+	f    *os.File
+	r    *csv.Reader
+	cols []string
+	line int64
+}
+
+func newCSVSource(path string) (*csvSource, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	r := csv.NewReader(f)
+	r.ReuseRecord = true
+	r.FieldsPerRecord = -1 // ragged rows are handled per row, not refused up front
+	header, err := r.Read()
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("read header: %w", err)
+	}
+	return &csvSource{f: f, r: r, cols: append([]string(nil), header...)}, nil
+}
+
+func (c *csvSource) columns() []string { return c.cols }
+func (c *csvSource) close() error      { return c.f.Close() }
+
+func (c *csvSource) next() ([]string, []bool, error) {
+	rec, err := c.r.Read()
+	if err == io.EOF {
+		return nil, nil, io.EOF
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("row %d: %w", c.line+2, err)
+	}
+	c.line++
+	return rec, nil, nil
+}
+
+// ── jsonl ─────────────────────────────────────────────────────────────
+
+type jsonlSource struct {
+	f    *os.File
+	dec  *json.Decoder
+	cols []string
+	row  int64
+}
+
+func newJSONLSource(path string) (*jsonlSource, error) {
+	// Two passes. The first settles the column set, because a JSONL file is not
+	// obliged to give every object the same keys and a Parquet file is obliged
+	// to have one schema. Taking the columns from the first line alone would
+	// silently drop every field that appears later.
+	cols, err := jsonlColumns(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	return &jsonlSource{f: f, dec: json.NewDecoder(f), cols: cols}, nil
+}
+
+func (j *jsonlSource) columns() []string { return j.cols }
+func (j *jsonlSource) close() error      { return j.f.Close() }
+
+func (j *jsonlSource) next() ([]string, []bool, error) {
+	var obj map[string]any
+	if err := j.dec.Decode(&obj); err == io.EOF {
+		return nil, nil, io.EOF
+	} else if err != nil {
+		return nil, nil, fmt.Errorf("row %d: %w", j.row+1, err)
+	}
+	j.row++
+	values := make([]string, len(j.cols))
+	present := make([]bool, len(j.cols))
+	for i, c := range j.cols {
+		if v, ok := obj[c]; ok && v != nil {
+			values[i] = scalar(v)
+			present[i] = true
+		}
+	}
+	return values, present, nil
+}
+
+// ── avro ──────────────────────────────────────────────────────────────
+
+type avroSource struct {
+	f     *os.File
+	dec   *ocf.Decoder
+	cols  []string
+	first map[string]any
+}
+
+func newAvroSource(path string) (*avroSource, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	dec, err := ocf.NewDecoder(f)
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("open avro: %w", err)
+	}
+	a := &avroSource{f: f, dec: dec}
+	// Avro carries its schema, so the first record settles the columns and
+	// every later one has the same shape by construction. It has to be held
+	// rather than discarded, or the file would lose its first row.
+	if dec.HasNext() {
+		var rec map[string]any
+		if err := dec.Decode(&rec); err != nil {
+			f.Close()
+			return nil, fmt.Errorf("decode avro: %w", err)
+		}
+		for k := range rec {
+			a.cols = append(a.cols, k)
+		}
+		sort.Strings(a.cols)
+		a.first = rec
+	}
+	return a, nil
+}
+
+func (a *avroSource) columns() []string { return a.cols }
+func (a *avroSource) close() error      { return a.f.Close() }
+
+func (a *avroSource) next() ([]string, []bool, error) {
+	var rec map[string]any
+	if a.first != nil {
+		rec, a.first = a.first, nil
+	} else {
+		if !a.dec.HasNext() {
+			if err := a.dec.Error(); err != nil {
+				return nil, nil, fmt.Errorf("decode avro: %w", err)
+			}
+			return nil, nil, io.EOF
+		}
+		if err := a.dec.Decode(&rec); err != nil {
+			return nil, nil, fmt.Errorf("decode avro: %w", err)
+		}
+	}
+	values := make([]string, len(a.cols))
+	present := make([]bool, len(a.cols))
+	for i, c := range a.cols {
+		if v, ok := rec[c]; ok && v != nil {
+			values[i] = scalar(v)
+			present[i] = true
+		}
+	}
+	return values, present, nil
+}
+
+// ── parquet ───────────────────────────────────────────────────────────
+
+// ParquetReader streams an existing Parquet file's own batches, keeping its
+// types rather than flattening them to text.
+//
+// Used when a Parquet source has stages to run: the copy that passthrough
+// normally does would carry a protected column through untouched, so a
+// contract declaring protection has to be read and rewritten instead.
+type ParquetReader struct {
+	f      *os.File
+	pf     *file.Reader
+	rr     pqarrow.RecordReader
+	schema *arrow.Schema
+	fields []manifest.Field
+	rows   int64
+}
+
+func NewParquetReader(path string, batchSize int64) (*ParquetReader, error) {
+	if batchSize <= 0 {
+		batchSize = int64(BatchSize)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	pf, err := file.NewParquetReader(f)
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	rdr, err := pqarrow.NewFileReader(pf,
+		pqarrow.ArrowReadProperties{BatchSize: batchSize}, memory.DefaultAllocator)
+	if err != nil {
+		pf.Close()
+		f.Close()
+		return nil, err
+	}
+	schema, err := rdr.Schema()
+	if err != nil {
+		pf.Close()
+		f.Close()
+		return nil, err
+	}
+	rr, err := rdr.GetRecordReader(nil, nil, nil)
+	if err != nil {
+		pf.Close()
+		f.Close()
+		return nil, err
+	}
+	fields := make([]manifest.Field, 0, len(schema.Fields()))
+	for _, fl := range schema.Fields() {
+		fields = append(fields, manifest.Field{
+			Name: fl.Name, Type: fl.Type.String(), Nullable: fl.Nullable})
+	}
+	return &ParquetReader{f: f, pf: pf, rr: rr, schema: schema, fields: fields}, nil
+}
+
+func (p *ParquetReader) Schema() *arrow.Schema    { return p.schema }
+func (p *ParquetReader) Fields() []manifest.Field { return p.fields }
+func (p *ParquetReader) Rows() int64              { return p.rows }
+
+func (p *ParquetReader) Next() (arrow.Record, error) {
+	if !p.rr.Next() {
+		if err := p.rr.Err(); err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	}
+	rec := p.rr.Record()
+	p.rows += rec.NumRows()
+	return rec, nil
+}
+
+func (p *ParquetReader) Close() error {
+	p.rr.Release()
+	p.pf.Close()
+	return p.f.Close()
+}
