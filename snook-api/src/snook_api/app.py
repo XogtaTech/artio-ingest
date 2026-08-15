@@ -377,7 +377,7 @@ class DraftIn(BaseModel):
     not one sitting, and a draft is saved long before it is complete."""
     name: str
     connection: str | None = None
-    flow: str = "extract-ingest"
+    flow: str = "direct-ingest"
     fields: list[dict] = Field(default_factory=list)
     # Destination columns with no source column behind them: a process
     # timestamp, a batch date, a source-system label.

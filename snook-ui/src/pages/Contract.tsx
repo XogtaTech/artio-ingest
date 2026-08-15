@@ -115,16 +115,18 @@ export function ContractPage({
           <label>
             Flow
             <select value={draft.flow} onChange={(e) => onChange({ flow: e.target.value })}>
-              {/* Missing from this list entirely until now, so the flow the
-                  packaging analysis settled on could be run by the platform and
-                  not chosen in it. Staged extract-ingest writes the dataset
-                  twice — once to the run directory and once into the warehouse —
-                  to hand bytes between two processes on the same machine. */}
-              <option value="direct-ingest">direct-ingest</option>
-              <option value="extract-ingest">extract-ingest</option>
-              <option value="extract-transfer-ingest">extract-transfer-ingest</option>
-              <option value="transfer-ingest">transfer-ingest</option>
-              <option value="ingest-only">ingest-only</option>
+              {/* direct-ingest is the flow: the platform runs where the data
+                  is, writes Parquet at the destination prefix and commits it by
+                  reference. Every source works this way — a database is read, a
+                  CSV converted, a Parquet file copied — so there is no cluster
+                  and nothing deployed next to the warehouse. The rest are kept
+                  because existing contracts name them; they stage the dataset
+                  through an extra copy to get to the same place. */}
+              <option value="direct-ingest">direct-ingest — push from here (recommended)</option>
+              <option value="extract-ingest">extract-ingest (staged)</option>
+              <option value="extract-transfer-ingest">extract-transfer-ingest (staged)</option>
+              <option value="transfer-ingest">transfer-ingest (staged)</option>
+              <option value="ingest-only">ingest-only (staged)</option>
             </select>
           </label>
           <label>

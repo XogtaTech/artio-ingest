@@ -205,7 +205,7 @@ export type ContractResult = {
 };
 
 export const emptyDraft = (name: string): Draft => ({
-  name, connection: null, flow: "extract-ingest", fields: [], added_columns: [],
+  name, connection: null, flow: "direct-ingest", fields: [], added_columns: [],
   tokenization_columns: [], vault: "vault-prod", requires_seed: false,
   luhn_scan: "fail", dest_format: "iceberg", dest_table: null,
   catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,

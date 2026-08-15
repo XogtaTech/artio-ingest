@@ -49,12 +49,10 @@ func runFiles(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	if kind == fileextract.Parquet {
-		fmt.Fprintln(os.Stderr,
-			"this file is already Parquet. Use flow ingest-only, which commits it "+
-				"by reference instead of rewriting it.")
-		return 2
-	}
+	// A Parquet source is copied to -out rather than rewritten. Refusing it
+	// here assumed the file was already somewhere the table could read it,
+	// which is only true when the platform runs beside the warehouse. Pushing
+	// from where the data is means it still has to move.
 
 	// The schema is read by converting to a scratch file, because the only
 	// honest answer to "what columns will this produce" is the one the

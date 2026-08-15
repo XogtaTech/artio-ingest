@@ -38,28 +38,21 @@ def test_render_is_repeatable():
     assert draft.flow == "ingest-only"
 
 
-def test_a_convertible_file_is_never_corrected_to_direct_ingest():
-    """direct-ingest is refused for every file source by the engine.
+def test_direct_ingest_leads_every_source_kind():
+    """One flow. The platform writes Parquet at the destination prefix and
+    commits it by reference, whatever produced the bytes."""
+    for kind in ("postgres", "db2", "csv", "jsonl", "avro", "parquet", "copybook"):
+        assert flows_for(kind)[0] == "direct-ingest", kind
 
-    Offering it as the correction produced a contract that could not validate,
-    and blamed a flow the author had never chosen.
-    """
+
+def test_a_convertible_file_corrects_to_direct_ingest():
     for fmt in ("csv", "jsonl", "avro"):
-        allowed = flows_for(fmt)
-        assert "direct-ingest" not in allowed, fmt
-        assert allowed[0] == "extract-ingest", fmt
-        doc = render(file_draft("ingest-only", fmt, f"/data/claims.{fmt}"))
-        assert doc["run"]["flow"] == "extract-ingest", fmt
+        doc = render(file_draft("transfer-ingest", fmt, f"/data/claims.{fmt}"))
+        assert doc["run"]["flow"] == "direct-ingest", fmt
 
 
-def test_a_parquet_file_keeps_ingest_only():
-    """Already in the target format, so there is nothing to correct."""
-    draft = file_draft("ingest-only", "parquet", "/landed/claims.parquet")
-    assert render(draft)["run"]["flow"] == "ingest-only"
-
-
-def test_a_connected_source_still_prefers_direct_ingest():
-    """Only file sources changed. A database still corrects to direct-ingest,
-    which is valid for it: one write straight to the destination."""
-    allowed = flows_for("postgres")
-    assert allowed[0] == "direct-ingest"
+def test_a_parquet_file_keeps_a_flow_that_suits_it():
+    """Already in the target format, and both of these are valid for it."""
+    for chosen in ("ingest-only", "direct-ingest"):
+        draft = file_draft(chosen, "parquet", "/landed/claims.parquet")
+        assert render(draft)["run"]["flow"] == chosen

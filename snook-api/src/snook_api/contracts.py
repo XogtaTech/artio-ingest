@@ -71,26 +71,30 @@ SOURCE_KIND = {
     "csv": "files", "jsonl": "files", "parquet": "files", "avro": "files",
 }
 
-# contract.go couples flow to source kind, symmetrically:
+# contract.go couples the staged flows to source kind, symmetrically:
 #
 #   transfer-ingest / ingest-only            require source.kind files
-#   extract-ingest / extract-transfer-ingest require a connected kind
+#   extract-ingest / extract-transfer-ingest require something to convert
 #
-# The rule is right — a file already sitting in object storage has nothing to
-# extract, and a database table is not something you can ingest without reading
-# it first. Offering the impossible combination only produces a contract the
-# engine refuses, so the pairing is derived rather than chosen freely.
-FLOWS_FOR_FILES = ("ingest-only", "transfer-ingest")
-# Ordered so the first is the default when a flow has to be corrected:
-# one write straight to the destination rather than a staged copy.
+# Offering an impossible combination only produces a contract the engine
+# refuses, so the pairing is derived rather than chosen freely.
+#
+# direct-ingest is the flow. The platform runs where the data is, writes Parquet
+# at the destination prefix and commits it by reference: no cluster, no compute
+# deployed next to the warehouse, one hop from on-prem to cloud. Every source
+# kind supports it — a database is read, a CSV converted, a Parquet file copied
+# — so it leads every list and is what a corrected flow becomes.
+#
+# The rest are kept because contracts already reference them, and because a
+# staged copy through object storage is still a legitimate shape for anyone who
+# wants one. They are not the default for anything.
+FLOWS_FOR_FILES = ("direct-ingest", "ingest-only", "transfer-ingest")
 FLOWS_FOR_CONNECTED = ("direct-ingest", "extract-ingest",
                        "extract-transfer-ingest")
-# A CSV, JSONL or Avro file is extracted like a connected source — it has to be
-# converted before anything can reference it — but it is still a file, and
-# direct-ingest is refused for every file source: there is no connection to read
-# from. Leaving it first here meant a corrected flow produced a contract that
-# could never validate, blaming a flow the author had not chosen.
-FLOWS_FOR_CONVERTIBLE_FILES = ("extract-ingest", "extract-transfer-ingest")
+# A CSV, JSONL or Avro file has to be converted before anything can reference
+# it, so the flows that convert are the ones that apply.
+FLOWS_FOR_CONVERTIBLE_FILES = ("direct-ingest", "extract-ingest",
+                               "extract-transfer-ingest")
 
 
 def source_kind(conn_kind: str) -> str:
@@ -123,7 +127,7 @@ class Draft:
     """One contract being authored."""
     name: str
     connection: str | None = None
-    flow: str = "extract-ingest"
+    flow: str = "direct-ingest"
 
     # Schema, as discovered. Carried on the draft rather than re-read, so a
     # reopened draft describes the schema it was authored against — a silent

@@ -359,11 +359,12 @@ func (c *Contract) Validate() error {
 		}
 		switch c.Source.Format {
 		case "", "parquet":
-			// Already Parquet: committed by reference, nothing to convert.
+			// Already Parquet: copied to the destination prefix, never rewritten.
 			if c.Flow() == FlowExtractIngest || c.Flow() == FlowExtractTransferIngest {
 				return fmt.Errorf(
 					"flow %s on a files source needs source.format (csv|jsonl|avro) — "+
-						"a Parquet file has nothing to extract and wants ingest-only",
+						"a Parquet file has nothing to convert. Use direct-ingest, "+
+						"which copies it to destination.landed_prefix and commits it",
 					c.Flow())
 			}
 		case "csv", "jsonl", "avro":
@@ -531,7 +532,7 @@ func (c *Contract) Validate() error {
 		// extract, which is what this rule was written for.
 		return fmt.Errorf(
 			"run.flow %s on a files source requires source.format (csv|jsonl|avro); "+
-				"a Parquet file has nothing to extract and wants ingest-only", flow)
+				"a Parquet file has nothing to convert and wants direct-ingest", flow)
 	}
 	refs := []string{c.Source.DSNRef, c.Destination.Catalog.PropsRef}
 	if c.Transfer != nil {
@@ -800,17 +801,21 @@ func (c *Contract) validateDirect() error {
 				"extract writes, and committing by reference means the files have to " +
 				"already be somewhere the table can read them")
 	}
-	switch c.Source.Kind {
-	case "sql", "snapshot", "unload":
+	// Every source kind is welcome here. direct-ingest is the one flow: the
+	// platform runs where the data is, writes Parquet at the destination
+	// prefix, and commits it by reference. A database is read; a CSV is
+	// converted; a Parquet file is copied. What differs is how the bytes are
+	// produced, not what happens to them afterwards — and restricting this to
+	// the sources that "extract" left file sources with no append path at all.
+	switch c.Destination.Load.Mode {
+	case "append", "upsert":
+	case "scd2":
+		return fmt.Errorf(
+			"flow direct-ingest: load mode scd2 is designed but not built (snook-load " +
+				"has no scd2 mode)")
 	default:
 		return fmt.Errorf(
-			"flow direct-ingest needs a source something extracts from, got kind %q; "+
-				"file sources are already at rest and want ingest-only", c.Source.Kind)
-	}
-	if c.Destination.Load.Mode != "append" {
-		return fmt.Errorf(
-			"flow direct-ingest supports load mode append only, got %q: the files are "+
-				"committed by reference, and an upsert has to rewrite them",
+			"flow direct-ingest supports load modes append and upsert, got %q",
 			c.Destination.Load.Mode)
 	}
 	return nil

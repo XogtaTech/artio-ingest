@@ -212,14 +212,15 @@ func TestUnknownFileIsRefusedWithAdvice(t *testing.T) {
 	}
 }
 
-func TestParquetIsRefusedRatherThanRewritten(t *testing.T) {
-	// Converting Parquet to Parquet would rewrite a file that could have been
-	// committed by reference, which is slower and pointless.
+// Parquet is no longer refused — it is copied rather than rewritten, which is
+// what a push needs. See passthrough_test.go. A missing source is still an
+// error, and should say which file it could not find.
+func TestParquetPassthroughReportsAMissingSource(t *testing.T) {
 	_, err := Convert("x.parquet", "out.parquet", Parquet)
 	if err == nil {
-		t.Fatal("Parquet was accepted for conversion")
+		t.Fatal("a source that does not exist was accepted")
 	}
-	if !strings.Contains(err.Error(), "ingest-only") {
-		t.Fatalf("error does not name the flow to use: %v", err)
+	if !strings.Contains(err.Error(), "x.parquet") {
+		t.Fatalf("error does not name the file: %v", err)
 	}
 }

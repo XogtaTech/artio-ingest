@@ -31,6 +31,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/apache/arrow-go/v18/parquet"
 	"github.com/apache/arrow-go/v18/parquet/compress"
+	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 	"github.com/hamba/avro/v2/ocf"
 )
@@ -122,11 +123,65 @@ func Convert(src, dst string, format Format) (*Result, error) {
 	case Avro:
 		return convertAvro(src, dst)
 	case Parquet:
-		return nil, fmt.Errorf(
-			"%s is already Parquet — use flow ingest-only, which commits it "+
-				"without rewriting it", filepath.Base(src))
+		return passthroughParquet(src, dst)
 	}
 	return nil, fmt.Errorf("unsupported format %q", format)
+}
+
+// passthroughParquet copies an already-Parquet source to the destination and
+// describes it from its own footer.
+//
+// A Parquet file has nothing to convert, but under a push it still has to move:
+// the platform runs where the data is and the table reads somewhere else, so
+// "already in the target format" decides that the bytes are copied rather than
+// rewritten — not that nothing happens. Rewriting would also throw away the
+// source's types and its row-group layout for no gain.
+func passthroughParquet(src, dst string) (*Result, error) {
+	if abs, err := filepath.Abs(src); err == nil {
+		if dabs, derr := filepath.Abs(dst); derr == nil && abs == dabs {
+			// Already where it needs to be; describe it and leave it alone.
+			return describeParquet(src)
+		}
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return nil, err
+	}
+	out, err := os.Create(dst)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return nil, fmt.Errorf("copy %s: %w", filepath.Base(src), err)
+	}
+	if err := out.Close(); err != nil {
+		return nil, err
+	}
+	return describeParquet(dst)
+}
+
+func describeParquet(path string) (*Result, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	pf, err := file.NewParquetReader(f)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	}
+	defer pf.Close()
+	sch := pf.MetaData().Schema
+	cols := make([]string, 0, sch.NumColumns())
+	for i := 0; i < sch.NumColumns(); i++ {
+		cols = append(cols, sch.Column(i).Name())
+	}
+	return &Result{Rows: pf.NumRows(), Columns: cols}, nil
 }
 
 // writer accumulates rows and flushes them as row groups.
