@@ -86,7 +86,7 @@ func TestNoCleartextIsEverWritten(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"ssn"}}
 
-	rows, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
+	rows, _, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
 		stages(t, tok))
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestValidateSeesSourceValuesNotTokens(t *testing.T) {
 	}
 	st := []pipeline.Transform{v, pipeline.NewTokenize(tok)}
 
-	if _, _, err := Extract(db, "SELECT ssn FROM patient", out, 100, st); err != nil {
+	if _, _, _, err := Extract(db, "SELECT ssn FROM patient", out, 100, st); err != nil {
 		t.Fatal(err)
 	}
 	res := v.Results()
@@ -142,7 +142,7 @@ func TestARefusalStopsTheRun(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"ssn"}, failOn: "750-12-3203"}
 
-	_, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
+	_, _, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
 		stages(t, tok))
 	if err == nil {
 		t.Fatal("the write completed despite the stage refusing a value")
@@ -161,7 +161,7 @@ func TestAProtectedColumnMustBePresent(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"card_number"}}
 
-	_, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, stages(t, tok))
+	_, _, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, stages(t, tok))
 	if err == nil {
 		t.Fatal("a missing protected column was accepted")
 	}
@@ -177,7 +177,7 @@ func TestANonTextProtectedColumnIsRefused(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"id"}}
 
-	_, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, stages(t, tok))
+	_, _, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, stages(t, tok))
 	if err == nil {
 		t.Fatal("an integer column declared protected was accepted")
 	}
@@ -192,7 +192,7 @@ func TestProtectionMatchesColumnNamesCaseInsensitively(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"SSN"}}
 
-	if _, _, err := Extract(db, "SELECT ssn FROM patient", out, 100,
+	if _, _, _, err := Extract(db, "SELECT ssn FROM patient", out, 100,
 		stages(t, tok)); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestNoStagesLeavesEverythingAlone(t *testing.T) {
 	db := patientDB(t)
 	out := filepath.Join(t.TempDir(), "out.parquet")
 
-	if _, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
+	if _, _, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
 		nil); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestSmallBatchesPreserveEveryRow(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"ssn"}}
 
-	rows, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 1,
+	rows, _, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 1,
 		stages(t, tok))
 	if err != nil {
 		t.Fatal(err)

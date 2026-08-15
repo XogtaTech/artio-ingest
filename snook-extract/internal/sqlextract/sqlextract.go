@@ -52,13 +52,19 @@ type column struct {
 // The stages are the caller's: it knows what the contract asked for. This
 // package only knows how to read a result set.
 func Extract(db *sql.DB, query, outPath string, batchSize int,
-	stages []pipeline.Transform) (int, []manifest.Field, error) {
+	stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
+	return ExtractSharded(db, query, outPath, batchSize, 0, stages)
+}
+
+// ExtractSharded runs query and writes the result as bounded shards.
+func ExtractSharded(db *sql.DB, query, outPath string, batchSize int,
+	shardBytes int64, stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
 	rows, err := db.Query(query)
 	if err != nil {
-		return 0, nil, fmt.Errorf("query: %w", err)
+		return 0, nil, nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
-	return RunTo(rows, outPath, batchSize, stages)
+	return RunToSharded(rows, outPath, batchSize, shardBytes, stages)
 }
 
 // RunTo streams an opened result set through the stages into one Parquet file.
@@ -67,19 +73,32 @@ func Extract(db *sql.DB, query, outPath string, batchSize int,
 // rows and its output file, and the stages are shared and safe for concurrent
 // use.
 func RunTo(rows *sql.Rows, outPath string, batchSize int,
-	stages []pipeline.Transform) (int, []manifest.Field, error) {
+	stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
+	return RunToSharded(rows, outPath, batchSize, 0, stages)
+}
+
+// RunToSharded streams the result set to outPath as one or more bounded
+// shards, and reports what it wrote.
+//
+// outPath may be a local path or an object URL. When it is remote the shards
+// leave as they complete, so nothing accumulates on the source machine —
+// neither a full copy of the table nor, for a protected column, anything
+// recoverable from local disk.
+func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int64,
+	stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
 	r, err := NewReader(rows, batchSize)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	defer r.Close()
 
-	w, err := pipeline.NewParquetWriter(outPath, r.Schema())
+	sink, _, err := pipeline.SinkForOutput(outPath)
 	if err != nil {
-		return 0, r.Fields(), err
+		return 0, r.Fields(), nil, err
 	}
+	w := pipeline.NewShardedWriter(sink, r.Schema(), shardBytes)
 	n, err := pipeline.Run(r, stages, w)
-	return int(n), r.Fields(), err
+	return int(n), r.Fields(), w.Shards(), err
 }
 
 func arrowType(k colKind) arrow.DataType {

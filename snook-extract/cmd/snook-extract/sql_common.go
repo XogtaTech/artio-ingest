@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
 	"github.com/XogtaTech/snook-extract/internal/sqlextract"
 )
 
@@ -56,6 +57,10 @@ func runSQL(args []string) int {
 	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
 	listTables := fs.Bool("list-tables", false,
 		"print the readable tables as JSON and exit, for the authoring UI")
+	shardBytes := fs.Int64("shard-bytes", 0,
+		"roll to a new output file at about this many bytes (default 128MB). "+
+			"With a remote -out each shard leaves as it completes, so nothing "+
+			"accumulates locally")
 	bulk := fs.Bool("bulk", false,
 		"read through the engine's bulk path where it has one (Postgres COPY "+
 			"binary); same query, same rows, fewer conversions on the wire")
@@ -257,18 +262,41 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 
 	var rows int
 	var fields []manifest.Field
+	var shards []pipeline.Shard
 	if *bulk {
 		if err := bulkAvailable(drv); err != nil {
 			return 2
 		}
 		rows, fields, err = bulkRead(context.Background(), db, effQ, *out, *batch, stages)
 	} else {
-		rows, fields, err = sqlextract.Extract(db, effQ, *out, *batch, stages)
+		rows, fields, shards, err = sqlextract.ExtractSharded(
+			db, effQ, *out, *batch, *shardBytes, stages)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 		return 1
 	}
+	// The shards are already measured and digested: they were hashed on the way
+	// past, so nothing is read back — which for a remote shard would mean
+	// downloading what was just uploaded.
+	if len(shards) > 0 {
+		parts := make([]manifest.Part, 0, len(shards))
+		var total int64
+		for _, sh := range shards {
+			parts = append(parts, manifest.Part{
+				Path: sh.Name, Bytes: sh.Bytes, SHA256: sh.SHA256,
+				Rows: int(sh.Rows), Query: effQ,
+			})
+			total += sh.Bytes
+		}
+		if len(parts) == 1 {
+			// One shard is the ordinary case and should look exactly as it did
+			// before: a single output, no parts list.
+			return finish(rows, nil, fields, total, parts[0].SHA256)
+		}
+		return finish(rows, parts, fields, total, manifest.CombinedDigest(parts))
+	}
+
 	digest, size, err := manifest.FileSHA256(*out)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hash output: %v\n", err)

@@ -101,7 +101,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 				return
 			}
 			defer rows.Close()
-			n, f, err := RunTo(rows, partPath, batchSize, stages)
+			n, f, _, err := RunTo(rows, partPath, batchSize, stages)
 			if err != nil {
 				setErr(&mu, &firstErr, fmt.Errorf("part %d: %w", i, err))
 				return
