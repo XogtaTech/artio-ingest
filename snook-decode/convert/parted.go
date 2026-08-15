@@ -30,6 +30,7 @@ func codePageFor(cfg config.Config) string {
 // shared by the normal and parted writers).
 func behaviourFor(cfg config.Config) parquetw.Behaviour {
 	return parquetw.Behaviour{
+		Transform:            cfg.Transform,
 		NullDetection:        cfg.ImprovedNullDetection,
 		StrictDecimal:        cfg.StrictIntegralPrecision,
 		AddColumns:           addedFor(cfg),

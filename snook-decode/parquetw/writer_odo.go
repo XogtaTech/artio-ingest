@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/encoding"
-	"github.com/apache/arrow-go/v18/arrow/array"
 )
 
 // appendNodeDyn is the OCCURS DEPENDING ON counterpart of appendNode: it

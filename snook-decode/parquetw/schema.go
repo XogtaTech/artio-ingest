@@ -3,8 +3,8 @@ package parquetw
 import (
 	"strings"
 
-	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/xogtatech/gomainframe/copybook"
 )
 
 // BuildSchema maps the children of the root record node to an Arrow schema.

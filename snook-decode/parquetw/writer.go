@@ -7,10 +7,6 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/xogtatech/gomainframe/canon"
-	"github.com/xogtatech/gomainframe/copybook"
-	"github.com/xogtatech/gomainframe/decode"
-	"github.com/xogtatech/gomainframe/encoding"
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/decimal128"
@@ -18,6 +14,10 @@ import (
 	"github.com/apache/arrow-go/v18/parquet"
 	"github.com/apache/arrow-go/v18/parquet/compress"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
+	"github.com/xogtatech/gomainframe/canon"
+	"github.com/xogtatech/gomainframe/copybook"
+	"github.com/xogtatech/gomainframe/decode"
+	"github.com/xogtatech/gomainframe/encoding"
 )
 
 // Writer decodes fixed-layout records and streams them to a Parquet file in
@@ -44,6 +44,18 @@ type Behaviour struct {
 	NestChildren         bool              // nest level-1 children under level-0 roots
 	NestMode             string            // auto | struct | json (children representation)
 	FieldCodePages       map[string]string // field_code_page: sanitized name -> code page
+
+	// Transform rewrites each batch on its way to the file, and is how the
+	// ingestion pipeline applies its validate and tokenize stages to a
+	// mainframe extract. It is a hook rather than a rewrite of this writer
+	// because the alternative — decode to a temp file and re-read it through
+	// the stages — would put cleartext on disk, which is the one thing
+	// secure-ingestion-design.md §4.1 forbids: cleartext exists only in the
+	// in-flight window, never in a file and never in a spill.
+	//
+	// nil means write what was decoded, which is what every caller before this
+	// did and still does.
+	Transform func(arrow.Record) (arrow.Record, error)
 
 	fieldDec map[string]*encoding.Decoder // built by NewWriter
 	dbcs     *encoding.MixedDecoder       // set via Writer.SetDBCS for mixed host pages
@@ -390,7 +402,15 @@ func (w *Writer) flush() error {
 	}
 	rec := w.rb.NewRecord()
 	defer rec.Release()
-	if err := w.fw.Write(rec); err != nil {
+	out := rec
+	if w.bhv.Transform != nil {
+		t, err := w.bhv.Transform(rec)
+		if err != nil {
+			return err
+		}
+		out = t
+	}
+	if err := w.fw.Write(out); err != nil {
 		return err
 	}
 	w.pending = 0

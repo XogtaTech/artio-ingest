@@ -2,15 +2,25 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/apache/arrow-go/v18/arrow"
 
 	"github.com/XogtaTech/snook-dq"
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 	"github.com/XogtaTech/snook-extract/internal/pipeline"
 	"github.com/XogtaTech/snook-tokstage"
 )
+
+// addDQFlag registers -dq: the contract's dq.rules, verbatim JSON, so the rule
+// a user authored is the rule that runs.
+func addDQFlag(fs *flag.FlagSet) *string {
+	return fs.String("dq", "",
+		"contract dq.rules as JSON; column-scoped rules are evaluated in the stream")
+}
 
 // buildValidate makes the validate stage from the contract's rules, or nil
 // when none are column-scoped.
@@ -40,6 +50,44 @@ func assembleStages(v *pipeline.Validate, t *tokstage.Stage) []pipeline.Transfor
 		stages = append(stages, tk)
 	}
 	return stages
+}
+
+// asTransform turns the stage list into the single hook snook-decode takes.
+//
+// The unload path cannot use pipeline.Run: snook-decode owns the read loop and
+// the writer, and decoding EBCDIC to a temp file so it could be re-read through
+// the stages would put cleartext on disk — the one thing §4.1 forbids. So the
+// stages run inside its flush instead, on the batch, before it is written.
+//
+// The structural checks run once, against the first batch's schema, because
+// that is the earliest this side ever sees it.
+func asTransform(stages []pipeline.Transform) func(arrow.Record) (arrow.Record, error) {
+	if len(stages) == 0 {
+		return nil
+	}
+	checked := false
+	return func(rec arrow.Record) (arrow.Record, error) {
+		if !checked {
+			for _, s := range stages {
+				c, ok := s.(pipeline.Checker)
+				if !ok {
+					continue
+				}
+				if err := c.Check(rec.Schema()); err != nil {
+					return nil, fmt.Errorf("%s: %w", s.Name(), err)
+				}
+			}
+			checked = true
+		}
+		var err error
+		for _, s := range stages {
+			rec, err = s.Apply(rec)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", s.Name(), err)
+			}
+		}
+		return rec, nil
+	}
 }
 
 // recordDQ folds the validate stage's verdicts into the manifest and reports

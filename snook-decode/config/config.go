@@ -11,6 +11,8 @@
 package config
 
 import (
+	"github.com/apache/arrow-go/v18/arrow"
+
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -20,6 +22,12 @@ import (
 
 // Config is the resolved, validated configuration.
 type Config struct {
+	// Transform rewrites each decoded batch before it is written. The
+	// ingestion pipeline uses it to apply its validate and tokenize stages to a
+	// mainframe extract without cleartext ever reaching a file — see
+	// parquetw.Behaviour.Transform for why it is a hook and not a rewrite.
+	Transform func(arrow.Record) (arrow.Record, error)
+
 	// Rename maps a sanitised source column name to the name it should be
 	// written under. Empty means every column keeps its own name.
 	//
@@ -52,7 +60,7 @@ type Config struct {
 	IsBDWBigEndian          bool
 	RDWAdjustment           int
 	BDWAdjustment           int
-	IsRDWPartOfRecordLength  bool
+	IsRDWPartOfRecordLength bool
 	FileStartOffset         int
 	FileEndOffset           int
 	RecordStartOffset       int
@@ -61,29 +69,29 @@ type Config struct {
 	MaximumRecordLength     int
 
 	// --- encoding ---
-	Encoding          Encoding
-	EBCDICCodePage    string
-	StringTrimming    TrimPolicy
+	Encoding       Encoding
+	EBCDICCodePage string
+	StringTrimming TrimPolicy
 
 	// --- numeric / type handling (Build 3) ---
-	SegmentField          string
-	RedefineSegmentIdMap  map[string]string // upper(redefineName) -> segment-id value
-	GenerateRecordId      bool
-	GenerateRecordBytes   bool
-	SchemaKeepOriginal    bool
-	DropGroupFillers      bool
-	DropValueFillers      bool
-	SegmentIdLevel0       string
-	SegmentIdLevel1       string
-	SegmentIdPrefix       string
-	NonTerminals          []string
-	Debug                 string // "" | hex
-	NestChildren          bool
-	NestMode              string // auto (default) | struct | json
-	OnFieldError          string // fail (default) | null
-	OnShort               string // error (default) | null | pad: short-record handling
-	AsciiCharset          string // for encoding=ascii: ascii|latin1|windows-1252
-	CorruptFields         bool   // emit a _corrupt_fields list column
+	SegmentField            string
+	RedefineSegmentIdMap    map[string]string // upper(redefineName) -> segment-id value
+	GenerateRecordId        bool
+	GenerateRecordBytes     bool
+	SchemaKeepOriginal      bool
+	DropGroupFillers        bool
+	DropValueFillers        bool
+	SegmentIdLevel0         string
+	SegmentIdLevel1         string
+	SegmentIdPrefix         string
+	NonTerminals            []string
+	Debug                   string // "" | hex
+	NestChildren            bool
+	NestMode                string // auto (default) | struct | json
+	OnFieldError            string // fail (default) | null
+	OnShort                 string // error (default) | null | pad: short-record handling
+	AsciiCharset            string // for encoding=ascii: ascii|latin1|windows-1252
+	CorruptFields           bool   // emit a _corrupt_fields list column
 	ImprovedNullDetection   bool
 	StrictIntegralPrecision bool
 	FloatingPointIBM        bool
@@ -97,7 +105,7 @@ type Config struct {
 	BatchSize   int
 
 	// --- behaviour ---
-	Pedantic     bool
+	Pedantic      bool
 	OnRecordError string // halt (default) | skip
 	InputGzip     bool   // force gzip input (otherwise auto-detected)
 	TargetPartMB  int    // approximate part-file size for parted output (0=off)
@@ -110,17 +118,17 @@ type Config struct {
 type RecordFormat int
 
 const (
-	FormatFixed RecordFormat = iota // F / FB
-	FormatRDW                       // V
-	FormatBDW                       // VB
-	FormatASCIIText                 // D / D2 / T  (recognized, not implemented)
+	FormatFixed     RecordFormat = iota // F / FB
+	FormatRDW                           // V
+	FormatBDW                           // VB
+	FormatASCIIText                     // D / D2 / T  (recognized, not implemented)
 )
 
 type Encoding int
 
 const (
 	EncodingEBCDIC Encoding = iota
-	EncodingASCII                   // recognized, not implemented
+	EncodingASCII           // recognized, not implemented
 )
 
 type TrimPolicy int
@@ -159,7 +167,7 @@ var knownOptions = map[string]bool{
 	"is_rdw_big_endian": true, "is_bdw_big_endian": true,
 	"rdw_adjustment": true, "bdw_adjustment": true,
 	"is_rdw_part_of_record_length": true,
-	"file_start_offset": true, "file_end_offset": true,
+	"file_start_offset":            true, "file_end_offset": true,
 	"record_start_offset": true, "record_end_offset": true,
 	"minimum_record_length": true, "maximum_record_length": true,
 	"record_length_field": true, "record_length_map": true,

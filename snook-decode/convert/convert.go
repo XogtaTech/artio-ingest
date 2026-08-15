@@ -10,12 +10,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/apache/arrow-go/v18/parquet/compress"
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/db2"
 	"github.com/xogtatech/gomainframe/encoding"
 	"github.com/xogtatech/gomainframe/lenfield"
 	"github.com/xogtatech/gomainframe/reader"
-	"github.com/apache/arrow-go/v18/parquet/compress"
 
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/parquetw"

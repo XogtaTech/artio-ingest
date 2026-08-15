@@ -85,6 +85,7 @@ func runUnload(args []string) int {
 	dropSpec := fs.String("drop", "", "columns to leave out of the output, comma separated (contract schema.fields[].skip)")
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added)")
 	dqSpec := addDQFlag(fs)
+	tokSpec := addTokenizeFlag(fs)
 	_ = fs.Parse(args)
 
 	if (*loadcard == "") == (*copybookPath == "") {
@@ -219,7 +220,23 @@ func runUnload(args []string) int {
 		})
 	}
 
+	// The stages run inside snook-decode's flush, on each decoded batch, so a
+	// protected column is never written in the clear — not even to the file
+	// that stays on this machine.
+	stage, err := buildStage(*tokSpec, *table)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
+		return 2
+	}
+	validate, err := buildValidate(*dqSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+		return 2
+	}
+	stages := assembleStages(validate, stage)
+
 	cfg := cfgFor(*codePage)
+	cfg.Transform = asTransform(stages)
 	cfg.Rename = renames
 	cfg.Drop = dropped
 	cfg.AddColumns = added
@@ -242,10 +259,13 @@ func runUnload(args []string) int {
 	}
 	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows = *out, size, digest, rows
 
-	dqFailed, err := applyDQ(*dqSpec, m, *out)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
-		return 1
+	dqFailed := recordDQ(m, validate)
+	if stage != nil {
+		st := stage.Stats()
+		m.Tokenization = &manifest.TokenStats{
+			Mode: "fpe", Columns: st.FPEColumns,
+			ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
+		}
 	}
 	if err := m.Finalize(*manifestPath, *prev); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
