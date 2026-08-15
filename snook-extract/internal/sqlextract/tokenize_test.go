@@ -10,10 +10,16 @@ import (
 	"testing"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/XogtaTech/snook-dq"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
 
-// stubTok stands in for tokstage: enough to drive the write path, and able to
-// fail on demand.
+// These exercise the whole read → validate → tokenize → write chain against a
+// real result set, which is the part the pipeline package's own tests cannot
+// cover: they use an in-memory reader, and the thing most likely to break in a
+// port is the reader.
+
 type stubTok struct {
 	names   []string
 	failOn  string
@@ -37,6 +43,22 @@ func (s *stubTok) Apply(col, value string) (string, error) {
 	}
 	s.applied++
 	return "XX" + strings.Repeat("*", len(value)-2), nil
+}
+
+func stages(t *testing.T, tok *stubTok, rules ...dq.Rule) []pipeline.Transform {
+	t.Helper()
+	var out []pipeline.Transform
+	if len(rules) > 0 {
+		v, err := pipeline.NewValidate(rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, v)
+	}
+	if tok != nil {
+		out = append(out, pipeline.NewTokenize(tok))
+	}
+	return out
 }
 
 func patientDB(t *testing.T) *sql.DB {
@@ -64,7 +86,8 @@ func TestNoCleartextIsEverWritten(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"ssn"}}
 
-	rows, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100, tok)
+	rows, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
+		stages(t, tok))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,34 +102,55 @@ func TestNoCleartextIsEverWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Parquet is Snappy-compressed, but short strings survive verbatim in the
-	// data pages, so a literal scan is a real check rather than a gesture.
 	for _, secret := range []string{"962-75-2585", "750-12-3203"} {
 		if bytes.Contains(raw, []byte(secret)) {
 			t.Errorf("the source value %q is in the written file", secret)
 		}
 	}
-	// And the column that was not protected still is not, so the test would
-	// notice a stage that simply mangled everything.
 	if !bytes.Contains(raw, []byte("first")) {
 		t.Error("an unprotected column was altered")
 	}
 }
 
-// A refusal mid-stream must stop the run. Continuing would write the remaining
-// rows and leave a file that is partly protected and wholly trusted.
+// The order that matters: a rule about the source values only passes if
+// validate ran before tokenize.
+func TestValidateSeesSourceValuesNotTokens(t *testing.T) {
+	db := patientDB(t)
+	out := filepath.Join(t.TempDir(), "out.parquet")
+	tok := &stubTok{names: []string{"ssn"}}
+	v, err := pipeline.NewValidate([]dq.Rule{{
+		Check: "matches_pattern", Column: "ssn",
+		Pattern: `^\d{3}-\d{2}-\d{4}$`, OnFail: "fail",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := []pipeline.Transform{v, pipeline.NewTokenize(tok)}
 
+	if _, _, err := Extract(db, "SELECT ssn FROM patient", out, 100, st); err != nil {
+		t.Fatal(err)
+	}
+	res := v.Results()
+	if len(res) != 1 || res[0].Verdict != "pass" {
+		t.Fatalf("the rule was applied to the wrong values: %+v", res)
+	}
+}
+
+// A refusal mid-stream stops the run, and says which stage and which column.
 func TestARefusalStopsTheRun(t *testing.T) {
 	db := patientDB(t)
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"ssn"}, failOn: "750-12-3203"}
 
-	_, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100, tok)
+	_, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
+		stages(t, tok))
 	if err == nil {
 		t.Fatal("the write completed despite the stage refusing a value")
 	}
-	if !strings.Contains(err.Error(), "row 2") {
-		t.Errorf("the error should say which row: %v", err)
+	for _, want := range []string{"tokenize", "ssn"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should mention %q: %v", want, err)
+		}
 	}
 }
 
@@ -117,7 +161,7 @@ func TestAProtectedColumnMustBePresent(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"card_number"}}
 
-	_, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, tok)
+	_, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, stages(t, tok))
 	if err == nil {
 		t.Fatal("a missing protected column was accepted")
 	}
@@ -126,14 +170,14 @@ func TestAProtectedColumnMustBePresent(t *testing.T) {
 	}
 }
 
-// An integer column never passes the string branch, so it would be written
+// An integer column never becomes a string array, so it would be written
 // untouched while the contract claimed it was protected.
 func TestANonTextProtectedColumnIsRefused(t *testing.T) {
 	db := patientDB(t)
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"id"}}
 
-	_, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, tok)
+	_, _, err := Extract(db, "SELECT id, ssn FROM patient", out, 100, stages(t, tok))
 	if err == nil {
 		t.Fatal("an integer column declared protected was accepted")
 	}
@@ -148,7 +192,8 @@ func TestProtectionMatchesColumnNamesCaseInsensitively(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	tok := &stubTok{names: []string{"SSN"}}
 
-	if _, _, err := Extract(db, "SELECT ssn FROM patient", out, 100, tok); err != nil {
+	if _, _, err := Extract(db, "SELECT ssn FROM patient", out, 100,
+		stages(t, tok)); err != nil {
 		t.Fatal(err)
 	}
 	if tok.applied != 2 {
@@ -157,11 +202,12 @@ func TestProtectionMatchesColumnNamesCaseInsensitively(t *testing.T) {
 }
 
 // Nothing declared means nothing changes: the ordinary path must be untouched.
-func TestNoTokenizerLeavesEverythingAlone(t *testing.T) {
+func TestNoStagesLeavesEverythingAlone(t *testing.T) {
 	db := patientDB(t)
 	out := filepath.Join(t.TempDir(), "out.parquet")
 
-	if _, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100, nil); err != nil {
+	if _, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 100,
+		nil); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(out)
@@ -170,5 +216,25 @@ func TestNoTokenizerLeavesEverythingAlone(t *testing.T) {
 	}
 	if !bytes.Contains(raw, []byte("962-75-2585")) {
 		t.Error("a contract declaring no protection should write the source values")
+	}
+}
+
+// Batching is the reader's job now. Rows must not be lost or duplicated when a
+// result set spans several batches.
+func TestSmallBatchesPreserveEveryRow(t *testing.T) {
+	db := patientDB(t)
+	out := filepath.Join(t.TempDir(), "out.parquet")
+	tok := &stubTok{names: []string{"ssn"}}
+
+	rows, _, err := Extract(db, "SELECT id, ssn, note FROM patient", out, 1,
+		stages(t, tok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows != 3 {
+		t.Fatalf("rows = %d across single-row batches, want 3", rows)
+	}
+	if tok.applied != 2 {
+		t.Errorf("applied to %d values, want 2", tok.applied)
 	}
 }

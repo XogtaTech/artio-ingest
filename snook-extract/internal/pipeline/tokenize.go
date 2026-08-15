@@ -110,7 +110,12 @@ func (t *Tokenize) Apply(rec arrow.Record) (arrow.Record, error) {
 			out, err := t.tok.Apply(f.Name, src.Value(row))
 			if err != nil {
 				b.Release()
-				return nil, err
+				// Which column, and where in the batch. The per-row position
+				// was free when this lived inside the writer's row loop; it
+				// has to be carried deliberately now, and a failure that says
+				// only "a value was refused" is not worth much at 2am.
+				return nil, fmt.Errorf("column %s, row %d of this batch: %w",
+					f.Name, row+1, err)
 			}
 			b.Append(out)
 		}

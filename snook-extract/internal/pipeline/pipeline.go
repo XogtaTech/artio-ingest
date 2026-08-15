@@ -57,6 +57,17 @@ type Transform interface {
 	Apply(arrow.Record) (arrow.Record, error)
 }
 
+// Checker is an optional capability of a Transform: a stage that can reject a
+// schema before any row is read.
+//
+// Worth doing separately from Apply because the interesting refusals are
+// structural — a protected column the source does not produce, or one that is
+// not text — and finding those after reading a million rows, having already
+// touched the source, is finding them too late.
+type Checker interface {
+	Check(*arrow.Schema) error
+}
+
 // Writer consumes batches. One implementation, one Parquet file.
 type Writer interface {
 	Write(arrow.Record) error
@@ -72,6 +83,18 @@ type Writer interface {
 // no manifest describes — whereas a delete that itself fails would leave a
 // file nobody expects and no record of why.
 func Run(r Reader, transforms []Transform, w Writer) (int64, error) {
+	// Structural refusals first, before the source is touched.
+	for _, t := range transforms {
+		c, ok := t.(Checker)
+		if !ok {
+			continue
+		}
+		if err := c.Check(r.Schema()); err != nil {
+			_ = w.Close()
+			return 0, fmt.Errorf("%s: %w", t.Name(), err)
+		}
+	}
+
 	var rows int64
 	for {
 		batch, err := r.Next()

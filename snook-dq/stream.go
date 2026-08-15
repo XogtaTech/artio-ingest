@@ -1,6 +1,8 @@
 package dq
 
 import (
+	"sync"
+
 	"github.com/apache/arrow-go/v18/arrow"
 )
 
@@ -16,7 +18,12 @@ import (
 // Both share the evaluators below them, so "accepted_values" cannot come to
 // mean one thing on the way out and another on the way in. That divergence is
 // the reason this package is shared rather than copied.
+// Safe for concurrent use: a parallel extract runs one reader per partition
+// through one set of stages, so the running state is shared. The lock is held
+// across the fold because the evaluators accumulate — unlike the ciphers in
+// tokstage, there is no read-only fast path to keep outside it.
 type BatchEvaluator struct {
+	mu    sync.Mutex
 	evals []*evaluator
 	rows  int64
 }
@@ -42,6 +49,8 @@ func (b *BatchEvaluator) Batch(rec arrow.Record) error {
 	if b == nil {
 		return nil
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.rows += rec.NumRows()
 	for _, e := range b.evals {
 		e.batch(rec)
@@ -54,6 +63,8 @@ func (b *BatchEvaluator) Results() []Result {
 	if b == nil {
 		return nil
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	out := make([]Result, 0, len(b.evals))
 	for _, e := range b.evals {
 		out = append(out, e.result(b.rows))

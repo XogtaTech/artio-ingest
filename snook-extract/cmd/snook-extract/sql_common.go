@@ -182,6 +182,14 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2
 	}
+	// validate then tokenize: the checks describe what the source is supposed
+	// to contain, so they have to see it before anything alters it.
+	validate, err := buildValidate(*dqSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+		return 2
+	}
+	stages := assembleStages(validate, stage)
 
 	m := manifest.New("sql", *label)
 	m.Source.Driver = strings.ToLower(*driver)
@@ -203,11 +211,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 				ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
 			}
 		}
-		dqFailed, err := applyDQ(*dqSpec, m, *out)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "dq: %v\n", err)
-			return 1
-		}
+		dqFailed := recordDQ(m, validate)
 		if err := m.Finalize(*manifestPath, *prev); err != nil {
 			fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 			return 1
@@ -226,7 +230,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		}
 		total, parts, fields, err := sqlextract.ExtractParallel(
 			db, effQ, *partCol, *out, *parallel, *batch,
-			sqlextract.Strategy(*splitStrategy), tokenizerFor(stage))
+			sqlextract.Strategy(*splitStrategy), stages)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 			return 1
@@ -245,7 +249,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return finish(total, mparts, fields, sum, manifest.CombinedDigest(mparts))
 	}
 
-	rows, fields, err := sqlextract.Extract(db, effQ, *out, *batch, tokenizerFor(stage))
+	rows, fields, err := sqlextract.Extract(db, effQ, *out, *batch, stages)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 		return 1

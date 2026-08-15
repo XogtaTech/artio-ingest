@@ -9,7 +9,10 @@ import (
 // Coverage proof for CLAIM_ID-style range partitioning: no gaps, no
 // overlaps, NULL capture on part 0, inclusive last range.
 func TestRangePredicatesCoverage(t *testing.T) {
-	cases := []struct{ lo, hi int64; n int }{
+	cases := []struct {
+		lo, hi int64
+		n      int
+	}{
 		{100000, 999999, 8}, {1, 10, 16}, {-5000, 5000, 7}, {42, 42, 4},
 	}
 	for _, c := range cases {

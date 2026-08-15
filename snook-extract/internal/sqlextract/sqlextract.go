@@ -1,9 +1,11 @@
-// Package sqlextract is snook-extract's driver-agnostic SQL-to-Parquet engine:
-// given an opened *sql.DB and a query, it streams rows into Parquet in
-// bounded-memory batches and reports the result-set schema for the
-// manifest. Driver specifics (connection strings, driver import) live in
-// cmd; this engine works for any database/sql driver, which is how the
-// non-DB2 engines will slot in later.
+// Package sqlextract is snook-extract's driver-agnostic SQL reader: given an
+// opened *sql.DB and a query, it produces record batches and reports the
+// result-set schema for the manifest. Driver specifics (connection strings,
+// driver import) live in cmd; this works for any database/sql driver.
+//
+// It no longer writes anything. Validation, tokenization and the Parquet file
+// are the pipeline's stages, so this package holds only the part that is
+// genuinely specific to reading a SQL result set.
 //
 // Raw-extract philosophy: no transformations. Types map conservatively —
 // integers and floats to their Arrow equivalents; DECIMAL, DATE, TIME and
@@ -15,17 +17,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/apache/arrow-go/v18/arrow/array"
-	"github.com/apache/arrow-go/v18/arrow/memory"
-	"github.com/apache/arrow-go/v18/parquet"
-	"github.com/apache/arrow-go/v18/parquet/compress"
-	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
 
 // colKind routes scanning and appending per column.
@@ -48,212 +45,41 @@ type column struct {
 	null bool
 }
 
-// Extract runs query against db and writes the result to outPath as
-// Parquet (Snappy). Returns row count and the manifest field list.
-func Extract(db *sql.DB, query, outPath string, batchSize int, tok Tokenizer) (int, []manifest.Field, error) {
+// Extract runs query against db, pushes the rows through the given stages and
+// writes the result to outPath as Parquet. Returns row count and the manifest
+// field list.
+//
+// The stages are the caller's: it knows what the contract asked for. This
+// package only knows how to read a result set.
+func Extract(db *sql.DB, query, outPath string, batchSize int,
+	stages []pipeline.Transform) (int, []manifest.Field, error) {
 	rows, err := db.Query(query)
 	if err != nil {
 		return 0, nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
-	return writeRows(rows, outPath, batchSize, tok)
+	return RunTo(rows, outPath, batchSize, stages)
 }
 
-// Tokenizer protects values on their way past, before anything is written.
+// RunTo streams an opened result set through the stages into one Parquet file.
 //
-// It is an interface rather than the tokstage type so this package keeps its
-// dependencies, and so the write path can be tested against a stub that fails
-// on demand. nil means the contract declared nothing to protect.
-type Tokenizer interface {
-	// Names are the columns the contract says are protected.
-	Names() []string
-	// Protects reports whether this column's values are transformed.
-	Protects(column string) bool
-	// Apply returns the protected form of one value.
-	Apply(column, value string) (string, error)
-}
-
-// writeRows streams an opened result set to a Parquet file. Shared by the
-// serial path and every parallel worker (each worker owns its rows, its
-// builder and its part file; only the Tokenizer is shared, and it is safe for
-// concurrent use).
-func writeRows(rows *sql.Rows, outPath string, batchSize int, tok Tokenizer) (int, []manifest.Field, error) {
-	if batchSize <= 0 {
-		batchSize = 10000
-	}
-	cts, err := rows.ColumnTypes()
-	if err != nil {
-		return 0, nil, fmt.Errorf("column types: %w", err)
-	}
-	cols := make([]column, len(cts))
-	afields := make([]arrow.Field, len(cts))
-	mfields := make([]manifest.Field, len(cts))
-	for i, ct := range cts {
-		cols[i] = classify(ct)
-		afields[i] = arrow.Field{Name: cols[i].name, Type: arrowType(cols[i].kind), Nullable: true}
-		mfields[i] = manifest.Field{Name: cols[i].name, Type: cols[i].desc, Nullable: cols[i].null}
-	}
-	schema := arrow.NewSchema(afields, nil)
-
-	out, err := os.Create(outPath)
+// Shared by the serial path and every parallel worker: each worker owns its
+// rows and its output file, and the stages are shared and safe for concurrent
+// use.
+func RunTo(rows *sql.Rows, outPath string, batchSize int,
+	stages []pipeline.Transform) (int, []manifest.Field, error) {
+	r, err := NewReader(rows, batchSize)
 	if err != nil {
 		return 0, nil, err
 	}
-	defer out.Close()
-	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
-	fw, err := pqarrow.NewFileWriter(schema, out, props, pqarrow.DefaultWriterProps())
+	defer r.Close()
+
+	w, err := pipeline.NewParquetWriter(outPath, r.Schema())
 	if err != nil {
-		return 0, nil, fmt.Errorf("parquet writer: %w", err)
+		return 0, r.Fields(), err
 	}
-	rb := array.NewRecordBuilder(memory.NewGoAllocator(), schema)
-	defer rb.Release()
-
-	// One scan target per column, chosen by kind. Null-aware types so SQL
-	// NULL survives to Parquet null.
-	targets := make([]any, len(cols))
-	for i, c := range cols {
-		switch c.kind {
-		case kindInt16, kindInt32, kindInt64:
-			targets[i] = new(sql.NullInt64)
-		case kindFloat32, kindFloat64:
-			targets[i] = new(sql.NullFloat64)
-		default: // strings, decimals, temporals, binary — textual/byte fidelity
-			targets[i] = new(sql.NullString)
-		}
-	}
-
-	// Every column the contract says is protected has to be here, and has to be
-	// text. A protected column that is absent, or that arrives as an integer
-	// and so never passes the string branch below, would be written exactly as
-	// it was read while the contract and the catalog both say it was
-	// protected — which is the failure this whole stage exists to prevent.
-	if tok != nil {
-		present := make(map[string]colKind, len(cols))
-		for _, c := range cols {
-			present[strings.ToUpper(c.name)] = c.kind
-		}
-		for _, name := range tok.Names() {
-			kind, ok := present[strings.ToUpper(name)]
-			if !ok {
-				_ = fw.Close()
-				return 0, mfields, fmt.Errorf(
-					"tokenization names column %q, which this query does not return; "+
-						"refusing to write a file the contract claims is protected", name)
-			}
-			if kind != kindString {
-				_ = fw.Close()
-				return 0, mfields, fmt.Errorf(
-					"column %q is declared protected but does not arrive as text, and "+
-						"only text columns can be format-preserved; cast it in the "+
-						"query or set its mode to none", name)
-			}
-		}
-	}
-
-	total, pending := 0, 0
-	flush := func() error {
-		if pending == 0 {
-			return nil
-		}
-		rec := rb.NewRecord()
-		defer rec.Release()
-		pending = 0
-		return fw.Write(rec)
-	}
-
-	for rows.Next() {
-		if err := rows.Scan(targets...); err != nil {
-			_ = fw.Close()
-			return total, mfields, fmt.Errorf("scan row %d: %w", total+1, err)
-		}
-		for i, c := range cols {
-			b := rb.Field(i)
-			switch c.kind {
-			case kindInt16:
-				v := targets[i].(*sql.NullInt64)
-				if !v.Valid {
-					b.AppendNull()
-				} else {
-					b.(*array.Int16Builder).Append(int16(v.Int64))
-				}
-			case kindInt32:
-				v := targets[i].(*sql.NullInt64)
-				if !v.Valid {
-					b.AppendNull()
-				} else {
-					b.(*array.Int32Builder).Append(int32(v.Int64))
-				}
-			case kindInt64:
-				v := targets[i].(*sql.NullInt64)
-				if !v.Valid {
-					b.AppendNull()
-				} else {
-					b.(*array.Int64Builder).Append(v.Int64)
-				}
-			case kindFloat32:
-				v := targets[i].(*sql.NullFloat64)
-				if !v.Valid {
-					b.AppendNull()
-				} else {
-					b.(*array.Float32Builder).Append(float32(v.Float64))
-				}
-			case kindFloat64:
-				v := targets[i].(*sql.NullFloat64)
-				if !v.Valid {
-					b.AppendNull()
-				} else {
-					b.(*array.Float64Builder).Append(v.Float64)
-				}
-			case kindBinary:
-				v := targets[i].(*sql.NullString)
-				if !v.Valid {
-					b.AppendNull()
-				} else {
-					b.(*array.BinaryBuilder).Append([]byte(v.String))
-				}
-			default: // kindString
-				v := targets[i].(*sql.NullString)
-				if !v.Valid {
-					b.AppendNull()
-				} else {
-					s := v.String
-					if tok != nil && tok.Protects(c.name) {
-						// Here, and nowhere later. The value is protected
-						// between the driver and the builder, so the cleartext
-						// only ever exists in this row's scan target.
-						out, err := tok.Apply(c.name, s)
-						if err != nil {
-							_ = fw.Close()
-							return total, mfields, fmt.Errorf(
-								"row %d: %w", total+1, err)
-						}
-						s = out
-					}
-					b.(*array.StringBuilder).Append(s)
-				}
-			}
-		}
-		total++
-		pending++
-		if pending >= batchSize {
-			if err := flush(); err != nil {
-				_ = fw.Close()
-				return total, mfields, fmt.Errorf("write batch: %w", err)
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = fw.Close()
-		return total, mfields, fmt.Errorf("row iteration: %w", err)
-	}
-	if err := flush(); err != nil {
-		_ = fw.Close()
-		return total, mfields, fmt.Errorf("write final batch: %w", err)
-	}
-	if err := fw.Close(); err != nil {
-		return total, mfields, fmt.Errorf("close parquet: %w", err)
-	}
-	return total, mfields, nil
+	n, err := pipeline.Run(r, stages, w)
+	return int(n), r.Fields(), err
 }
 
 func arrowType(k colKind) arrow.DataType {

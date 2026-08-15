@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
 
 // PartResult is one worker's output, recorded per part in the manifest.
@@ -37,7 +38,8 @@ type PartResult struct {
 //
 // partCol must be a numeric (integer) column of the query's result. Rows
 // where partCol IS NULL are captured by worker 0's predicate.
-func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize int, forced Strategy, tok Tokenizer) (int, []PartResult, []manifest.Field, error) {
+func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize int, forced Strategy,
+	stages []pipeline.Transform) (int, []PartResult, []manifest.Field, error) {
 	if parts < 1 {
 		return 0, nil, nil, fmt.Errorf("parts must be >= 1")
 	}
@@ -99,7 +101,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 				return
 			}
 			defer rows.Close()
-			n, f, err := writeRows(rows, partPath, batchSize, tok)
+			n, f, err := RunTo(rows, partPath, batchSize, stages)
 			if err != nil {
 				setErr(&mu, &firstErr, fmt.Errorf("part %d: %w", i, err))
 				return
