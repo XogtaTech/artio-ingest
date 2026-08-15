@@ -57,10 +57,15 @@ class Connection:
     copybook: str | None = None    # copybook / fixed kinds
     code_page: str = "cp037"       # EBCDIC page; ignored when encoding is ascii
     encoding: str = "ebcdic"       # ebcdic | ascii — for copybook/fixed sources
+    # Bootstrap brokers for a stream source. An address rather than a
+    # credential, so it is stored as it is — the same call catalogs.py makes
+    # about a catalog URI.
+    brokers: str | None = None
 
     def to_dict(self) -> dict:
         d = {"name": self.name, "kind": self.kind, "environment": self.environment}
-        for k in ("table", "query", "path", "copybook", "code_page", "encoding"):
+        for k in ("table", "query", "path", "copybook", "code_page", "encoding",
+                  "brokers"):
             v = getattr(self, k)
             if v:
                 d[k] = v

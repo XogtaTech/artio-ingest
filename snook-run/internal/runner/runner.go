@@ -400,6 +400,20 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		} else {
 			argv = append(argv, "-loadcard", c.Source.Loadcard)
 		}
+	case "kafka":
+		// A topic. The columns come from the contract because a stream cannot
+		// be re-read to discover them, and -since-manifest carries the offsets
+		// that make the next run continue rather than repeat.
+		argv = []string{"kafka", "-brokers", c.Source.Brokers,
+			"-topic", c.Source.Topic, "-out", out,
+			"-columns", strings.Join(sourceColumnNames(c), ",")}
+		if opts.Incremental {
+			prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
+			if err != nil {
+				return nil, nil, fmt.Errorf("incremental: %w", err)
+			}
+			argv = append(argv, "-since-manifest", prev)
+		}
 	case "files":
 		// A file already at rest. The converter writes Parquet and the
 		// manifest together, which is what keeps the contract's fingerprint
@@ -528,6 +542,16 @@ func dqSpec(c *contract.Contract) string {
 		return ""
 	}
 	return string(b)
+}
+
+// sourceColumnNames are the contract's declared fields, in order. A stream has
+// no schema of its own to read, so this is the schema.
+func sourceColumnNames(c *contract.Contract) []string {
+	out := make([]string, 0, len(c.Schema.Fields))
+	for _, f := range c.Schema.Fields {
+		out = append(out, f.Name)
+	}
+	return out
 }
 
 // renameSpec renders schema.fields[].target as snook-extract's -rename flag.

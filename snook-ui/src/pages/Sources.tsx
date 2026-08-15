@@ -46,6 +46,7 @@ export function SourcesPage({
 
   const databases = kinds.filter((k) => k.category === "database");
   const files = kinds.filter((k) => k.category === "file");
+  const streams = kinds.filter((k) => k.category === "stream");
   const dbConnections = useMemo(
     () => connections.filter((c) => databases.some((k) => k.kind === c.kind)),
     [connections, databases]);
@@ -53,6 +54,10 @@ export function SourcesPage({
   const chosen = connections.find((c) => c.name === selected);
   const readingAFile = !!draft.source_format &&
     files.some((k) => k.kind === draft.source_format);
+  // A stream is connection-shaped: the brokers are shared between pipelines and
+  // the topic is per job, exactly as a DSN and a table are.
+  const readingAStream = !!draft.source_format &&
+    streams.some((k) => k.kind === draft.source_format);
   const needsCopybook = ["copybook", "fixed"].includes(draft.source_format ?? "");
 
   // Offer the tables the connection can actually see, so a pipeline can be
@@ -126,14 +131,18 @@ export function SourcesPage({
               onChange={(e) => {
                 const kind = e.target.value;
                 const isFile = files.some((k) => k.kind === kind);
+                const isStream = streams.some((k) => k.kind === kind);
                 onSourceChange({
                   source_format: kind || null,
-                  // Switching between a file and a database leaves the other
-                  // half behind, which would otherwise be rendered into the
-                  // contract as a source it no longer reads.
+                  // Switching between a file, a database and a stream leaves
+                  // the others behind, which would otherwise be rendered into
+                  // the contract as a source it no longer reads. A topic is
+                  // held in source_table: it is what the job reads from the
+                  // endpoint, which is the same role a table plays.
                   ...(isFile
                     ? { source_table: null, source_query: null }
                     : { source_path: null, copybook: null }),
+                  ...(isStream ? { source_query: null } : {}),
                 });
                 if (isFile) onSelect("");
               }}
@@ -145,6 +154,11 @@ export function SourcesPage({
               <optgroup label="Files">
                 {files.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
               </optgroup>
+              {streams.length > 0 && (
+                <optgroup label="Streams">
+                  {streams.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
+                </optgroup>
+              )}
             </select>
           </label>
 
@@ -153,7 +167,7 @@ export function SourcesPage({
               Connection
               <select value={selected} onChange={(e) => onSelect(e.target.value)}>
                 <option value="">— choose —</option>
-                {dbConnections
+                {connections
                   .filter((c) => c.kind === draft.source_format)
                   .map((c) => (
                     <option key={c.name} value={c.name}>
@@ -164,7 +178,23 @@ export function SourcesPage({
             </label>
           )}
 
-          {!readingAFile && selected && (
+          {readingAStream && selected && (
+            <label>
+              Topic
+              <input
+                placeholder="claims-stream"
+                value={draft.source_table ?? ""}
+                onChange={(e) => onSourceChange({ source_table: e.target.value || null })}
+              />
+              <small>
+                Columns come from the schema below. A topic cannot be re-read to
+                discover them, and inferring them per run would move the
+                contract fingerprint.
+              </small>
+            </label>
+          )}
+
+          {!readingAFile && !readingAStream && selected && (
             <label>
               Table
               {tables.length > 0 ? (

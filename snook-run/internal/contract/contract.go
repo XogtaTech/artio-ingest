@@ -95,6 +95,10 @@ type Source struct {
 	Data     string `yaml:"data"`      // unload kind
 	CodePage string `yaml:"code_page"` // unload kind
 	Path     string `yaml:"path"`      // files kind
+	// Stream sources. Brokers is an address, not a credential, so unlike
+	// dsn_ref it is written plainly; a topic is what a table is to a database.
+	Brokers string `yaml:"brokers"`
+	Topic   string `yaml:"topic"`
 
 	// Format is the layout of a files-kind source: csv, jsonl or avro.
 	//
@@ -353,6 +357,22 @@ func (c *Contract) Validate() error {
 		if c.Source.Data == "" {
 			return fmt.Errorf("source kind unload requires loadcard and data")
 		}
+	case "kafka":
+		if c.Source.Brokers == "" {
+			return fmt.Errorf("source kind kafka requires brokers")
+		}
+		if c.Source.Topic == "" {
+			return fmt.Errorf("source kind kafka requires topic")
+		}
+		// A topic cannot be re-read to discover its columns, and inferring them
+		// per run would move the fingerprint between runs — which is drift
+		// detection reporting drift in itself. The declared schema is the
+		// schema, so it has to be there.
+		if len(c.Schema.Fields) == 0 {
+			return fmt.Errorf(
+				"source kind kafka requires schema.fields: a topic has no columns " +
+					"to discover, so the contract's declared fields are the schema")
+		}
 	case "files":
 		if c.Source.Path == "" {
 			return fmt.Errorf("source kind files requires path")
@@ -379,7 +399,8 @@ func (c *Contract) Validate() error {
 				"source.format %q invalid (csv|jsonl|avro|parquet)", c.Source.Format)
 		}
 	default:
-		return fmt.Errorf("source.kind %q invalid (sql|snapshot|unload|files)", c.Source.Kind)
+		return fmt.Errorf(
+			"source.kind %q invalid (sql|snapshot|unload|files|kafka)", c.Source.Kind)
 	}
 	if len(c.Schema.Fields) == 0 {
 		return fmt.Errorf("schema.fields is required (scaffold generates it)")
@@ -521,6 +542,12 @@ func (c *Contract) Validate() error {
 		if c.Transfer.Provider == "" || c.Transfer.Bucket == "" || c.Transfer.DestPath == "" {
 			return fmt.Errorf("transfer requires provider, bucket and dest_path")
 		}
+	}
+	if c.Source.Kind == "kafka" && flow != FlowDirectIngest {
+		return fmt.Errorf(
+			"source kind kafka supports flow direct-ingest only, got %s: a topic "+
+				"is read and pushed, and staging it through object storage would "+
+				"add a copy for no gain", flow)
 	}
 	if (flow == FlowTransferIngest || flow == FlowIngestOnly) && c.Source.Kind != "files" {
 		return fmt.Errorf("run.flow %s requires source.kind files", flow)

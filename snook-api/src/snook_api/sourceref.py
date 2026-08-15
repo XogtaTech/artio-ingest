@@ -31,6 +31,11 @@ from dataclasses import dataclass
 # the picker without anyone editing the picker.
 DATABASE = "database"
 FILE = "file"
+# A stream is neither. It has no rows at rest to sample twice and no
+# connection string, but it does have an endpoint shared between jobs —
+# so the brokers live on a connection and the topic on the job, which is
+# the same division a database already uses.
+STREAM = "stream"
 
 KINDS: dict[str, dict] = {
     # kind: category, source_kind (what the contract calls it), what it needs
@@ -53,6 +58,8 @@ KINDS: dict[str, dict] = {
     # explains it. The layout is the only thing here that is ever shared.
     "copybook":  {"category": FILE, "source_kind": "unload", "needs_copybook": True},
     "fixed":     {"category": FILE, "source_kind": "unload", "needs_copybook": True},
+
+    "kafka":     {"category": STREAM, "source_kind": "kafka"},
 }
 
 
@@ -62,6 +69,10 @@ def is_database(kind: str) -> bool:
 
 def is_file(kind: str) -> bool:
     return KINDS.get(kind, {}).get("category") == FILE
+
+
+def is_stream(kind: str) -> bool:
+    return KINDS.get(kind, {}).get("category") == STREAM
 
 
 def needs_copybook(kind: str) -> bool:
@@ -79,13 +90,18 @@ def describe_kinds() -> list[dict]:
             # What has to be supplied, and by whom. A database needs a
             # credential on the connection and a table on the job; a file needs
             # only a path, on the job.
-            "connection_fields": ["dsn_env"] if spec["category"] == DATABASE else [],
+            "connection_fields": (
+                ["dsn_env"] if spec["category"] == DATABASE
+                else ["brokers"] if spec["category"] == STREAM
+                else []
+            ),
             "job_fields": (
                 ["source_table_or_query"] if spec["category"] == DATABASE
+                else ["source_topic"] if spec["category"] == STREAM
                 else ["source_path"] + (["copybook", "code_page", "encoding"]
                                         if spec.get("needs_copybook") else [])
             ),
-            "needs_connection": spec["category"] == DATABASE,
+            "needs_connection": spec["category"] in (DATABASE, STREAM),
         })
     return out
 

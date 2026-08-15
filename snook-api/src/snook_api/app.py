@@ -114,6 +114,10 @@ class ConnectionIn(BaseModel):
     path: str | None = None
     copybook: str | None = None
     code_page: str = "cp037"
+    brokers: str | None = Field(
+        default=None,
+        description="Bootstrap brokers for a stream source. An address, not a "
+                    "credential, so it is stored as it is.")
 
 
 def _with_state(conn: Connection) -> dict:
@@ -359,14 +363,44 @@ def classify(payload: ClassifyIn) -> ClassifyOut:
     clf = _classifier(",".join(sorted(r.upper() for r in payload.regions)))
     proposals = clf.classify_table(sample.rows, threshold=payload.threshold)
 
+    columns = [p.to_dict() for p in proposals]
+    warnings = list(sample.warnings)
+
+    # A Parquet source is data somebody else already produced, and nothing here
+    # can tell whether its values are raw. The class of a column is readable
+    # from the values; whether they have already been through a protection step
+    # is not. So a proposed mode would be a recommendation with nothing behind
+    # it, and the safe default is to propose none and let the author say.
+    #
+    # This is about the default, not about a hazard the run would hit: a
+    # contract that says none protects nothing, and one that says fpe protects
+    # what it is given. The point is that accepting an unexamined default should
+    # not be how a file of already-tokenized values gets tokenized again.
+    #
+    # The classification itself stands. What a column holds is a fact about the
+    # data and worth recording either way — §4.2's split between classifying and
+    # protecting exists for exactly this.
+    if (payload.source_format or "").lower() == "parquet":
+        proposed = [c["column"] for c in columns if c.get("mode")]
+        for c in columns:
+            if c.get("mode"):
+                c["mode"] = "none"
+        if proposed:
+            warnings.append(
+                f"This is a Parquet source, so protection is proposed as none for "
+                f"{', '.join(sorted(proposed))} — the classification stands. Nothing "
+                f"here can tell whether a file it did not produce already holds "
+                f"protected values, so the choice is yours to make rather than a "
+                f"default to accept. Set a mode per column if this source is raw.")
+
     return ClassifyOut(
         review_required=REVIEW_NOTICE,
         regions_used=sorted({"GLOBAL", *(r.upper() for r in payload.regions)}),
         recognizers_registered=len(clf.registered),
         rows_sampled=sample.row_count,
         decoder=sample.decoder,
-        warnings=sample.warnings,
-        columns=[p.to_dict() for p in proposals],
+        warnings=warnings,
+        columns=columns,
     )
 
 

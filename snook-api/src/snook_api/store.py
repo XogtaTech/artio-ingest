@@ -41,6 +41,10 @@ from .sources import Connection
 PERSISTED_FIELDS = (
     "name", "kind", "environment", "table", "query", "path",
     "copybook", "code_page", "dsn_env",
+    # An address, not a credential — the same call catalogs.py makes about a
+    # catalog URI. Leaving it out meant a stream connection came back from disk
+    # without the one thing it carries.
+    "brokers",
 )
 
 

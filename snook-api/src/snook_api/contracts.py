@@ -69,6 +69,7 @@ SOURCE_KIND = {
     "sqlserver": "sql", "oracle": "sql", "db2": "sql", "sybase": "sql",
     "copybook": "unload", "fixed": "unload",
     "csv": "files", "jsonl": "files", "parquet": "files", "avro": "files",
+    "kafka": "kafka",
 }
 
 # contract.go couples the staged flows to source kind, symmetrically:
@@ -95,6 +96,10 @@ FLOWS_FOR_CONNECTED = ("direct-ingest", "extract-ingest",
 # it, so the flows that convert are the ones that apply.
 FLOWS_FOR_CONVERTIBLE_FILES = ("direct-ingest", "extract-ingest",
                                "extract-transfer-ingest")
+# A topic is read and pushed. Staging it through object storage first would add
+# a hop and a second copy for no gain, and the offsets that make a run
+# repeatable are recorded either way.
+FLOWS_FOR_STREAM = ("direct-ingest",)
 
 
 def source_kind(conn_kind: str) -> str:
@@ -113,6 +118,8 @@ def source_kind(conn_kind: str) -> str:
 
 
 def flows_for(conn_kind: str) -> tuple[str, ...]:
+    if source_kind(conn_kind) == "kafka":
+        return FLOWS_FOR_STREAM
     if source_kind(conn_kind) != "files":
         return FLOWS_FOR_CONNECTED
     # A file that needs converting is extracted like any other source; only one
@@ -259,6 +266,15 @@ def render(draft: Draft) -> dict[str, Any]:
             source["table"] = ref.table
         if ref.query:
             source["query"] = ref.query
+    elif kind == "kafka":
+        # Brokers on the connection, topic on the job — the same division a
+        # database uses, and for the same reason: the endpoint is shared
+        # between pipelines and the thing being read is not.
+        source = {"kind": "kafka",
+                  "brokers": (conn.dsn if conn and conn.dsn else
+                              conn.brokers if conn and getattr(conn, "brokers", None)
+                              else "CHANGEME_BROKERS"),
+                  "topic": ref.table or ref.path or ""}
     elif kind == "unload":
         # A COBOL copybook is not a DB2 LOAD control card. Emitting one as the
         # other produced "parse loadcard: no INTO TABLE ( ... ) field list

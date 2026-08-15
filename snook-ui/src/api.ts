@@ -131,7 +131,7 @@ export type JobSource = {
  *  by it and not chosen in it. */
 export type SourceKind = {
   kind: string;
-  category: "database" | "file";
+  category: "database" | "file" | "stream";
   source_kind: string;
   connection_fields: string[];
   job_fields: string[];
