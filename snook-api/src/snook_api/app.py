@@ -605,6 +605,17 @@ def render_contract(name: str) -> dict:
     result = validate(doc)
     warnings = []
 
+    # The source kind can veto the chosen flow, and the contract is then
+    # rendered with a different one. That used to happen in silence: the draft
+    # still said what the author picked, the contract said something else, and
+    # nothing connected the two.
+    rendered_flow = (doc.get("run") or {}).get("flow")
+    if rendered_flow and rendered_flow != draft.flow:
+        warnings.append(
+            f"Flow {draft.flow!r} cannot be used with this source, so the "
+            f"contract was rendered as {rendered_flow!r}. Set the flow to "
+            f"{rendered_flow!r} on the draft if that is what you want.")
+
     # snook-run accepts a rule that carries no column. This does not: a gate that
     # enforces nothing is worse than no gate, because somebody is relying on it.
     shape_problems = validate_rules(draft.dq_rules,

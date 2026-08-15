@@ -85,6 +85,12 @@ FLOWS_FOR_FILES = ("ingest-only", "transfer-ingest")
 # one write straight to the destination rather than a staged copy.
 FLOWS_FOR_CONNECTED = ("direct-ingest", "extract-ingest",
                        "extract-transfer-ingest")
+# A CSV, JSONL or Avro file is extracted like a connected source — it has to be
+# converted before anything can reference it — but it is still a file, and
+# direct-ingest is refused for every file source: there is no connection to read
+# from. Leaving it first here meant a corrected flow produced a contract that
+# could never validate, blaming a flow the author had not chosen.
+FLOWS_FOR_CONVERTIBLE_FILES = ("extract-ingest", "extract-transfer-ingest")
 
 
 def source_kind(conn_kind: str) -> str:
@@ -108,7 +114,7 @@ def flows_for(conn_kind: str) -> tuple[str, ...]:
     # A file that needs converting is extracted like any other source; only one
     # already in the target format can be committed as it stands.
     if conn_kind in CONVERTIBLE_FORMATS:
-        return FLOWS_FOR_CONNECTED
+        return FLOWS_FOR_CONVERTIBLE_FILES
     return FLOWS_FOR_FILES
 
 
@@ -268,8 +274,16 @@ def render(draft: Draft) -> dict[str, Any]:
     # Flow and source kind are coupled by the engine. Correcting an impossible
     # pairing here beats emitting a contract that will be refused: the author
     # picked a source, and the source decides what can be done with it.
-    if draft.flow not in flows_for(ref.kind):
-        draft.flow = flows_for(ref.kind)[0]
+    #
+    # The correction is local to the rendered document. Assigning it back to
+    # draft.flow rewrote the caller's stored draft, so merely generating a
+    # contract — a read — changed what the author had saved, silently and
+    # permanently: save ingest-only, press Generate, and the draft now says
+    # something else with no record of who decided that.
+    flow = draft.flow
+    allowed = flows_for(ref.kind)
+    if flow not in allowed:
+        flow = allowed[0]
 
     # --- schema ---------------------------------------------------------
     if draft.fields:
@@ -289,7 +303,7 @@ def render(draft: Draft) -> dict[str, Any]:
         doc["extract"] = extract
 
     # --- transfer -------------------------------------------------------
-    if draft.flow in ("extract-transfer-ingest", "transfer-ingest"):
+    if flow in ("extract-transfer-ingest", "transfer-ingest"):
         doc["transfer"] = {
             "provider": draft.transfer_provider or "azure",
             "bucket": draft.transfer_bucket or "CHANGEME",
@@ -327,8 +341,8 @@ def render(draft: Draft) -> dict[str, Any]:
                      "on_drift": draft.policy_on_drift}
     if draft.dq_rules:
         doc["dq"] = {"rules": draft.dq_rules}
-    if draft.flow:
-        doc["run"] = {"flow": draft.flow}
+    if flow:
+        doc["run"] = {"flow": flow}
 
     # --- tokenization ---------------------------------------------------
     if draft.tokenization_columns:
