@@ -1,0 +1,199 @@
+package tokstage
+
+import (
+	"strings"
+	"testing"
+)
+
+var key = []byte("0123456789abcdef") // 16 bytes, AES-128
+
+func stage(t *testing.T, cols ...Column) *Stage {
+	t.Helper()
+	s, err := New("patients", cols, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestFormatIsPreserved(t *testing.T) {
+	s := stage(t, Column{Name: "ssn", Class: "pii", Mode: ModeFPE})
+	const in = "962-75-2585"
+	got, err := s.Apply("ssn", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == in {
+		t.Fatal("the value came back unchanged")
+	}
+	if len(got) != len(in) {
+		t.Errorf("length changed: %q -> %q", in, got)
+	}
+	for i := range in {
+		inDigit := in[i] >= '0' && in[i] <= '9'
+		outDigit := got[i] >= '0' && got[i] <= '9'
+		if inDigit != outDigit {
+			t.Errorf("character class changed at %d: %q -> %q", i, in, got)
+		}
+		if !inDigit && in[i] != got[i] {
+			t.Errorf("separator at %d was altered: %q -> %q", i, in, got)
+		}
+	}
+}
+
+func TestDeterministicWithinAColumn(t *testing.T) {
+	s := stage(t, Column{Name: "ssn", Mode: ModeFPE})
+	a, _ := s.Apply("ssn", "962-75-2585")
+	b, _ := s.Apply("ssn", "962-75-2585")
+	if a != b {
+		t.Fatalf("same value tokenized two ways: %q then %q", a, b)
+	}
+	c, _ := s.Apply("ssn", "750-12-3203")
+	if a == c {
+		t.Fatal("two different values collided")
+	}
+}
+
+// Linkage is meant to be an explicit opt-in (§4.2). Column scope is the default,
+// so the same value in two columns must not tokenize alike.
+func TestColumnScopeIsTheDefaultAndSeparatesColumns(t *testing.T) {
+	s := stage(t,
+		Column{Name: "ssn", Mode: ModeFPE},
+		Column{Name: "alt_id", Mode: ModeFPE})
+	a, err := s.Apply("ssn", "962-75-2585")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Apply("alt_id", "962-75-2585")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == b {
+		t.Fatal("the same value tokenized identically across two columns; " +
+			"linkage should require asking for it")
+	}
+}
+
+func TestSharedScopeLinks(t *testing.T) {
+	s := stage(t,
+		Column{Name: "ssn", Mode: ModeFPE, TweakScope: "shared"},
+		Column{Name: "alt_id", Mode: ModeFPE, TweakScope: "shared"})
+	a, _ := s.Apply("ssn", "962-75-2585")
+	b, _ := s.Apply("alt_id", "962-75-2585")
+	if a != b {
+		t.Fatalf("shared scope should link: %q vs %q", a, b)
+	}
+}
+
+func TestLettersKeepTheirCaseAndPunctuation(t *testing.T) {
+	s := stage(t, Column{Name: "email", Mode: ModeFPE})
+	const in = "Farid.Sato@example.org"
+	got, err := s.Apply("email", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == in {
+		t.Fatal("unchanged")
+	}
+	if len(got) != len(in) {
+		t.Fatalf("length changed: %q -> %q", in, got)
+	}
+	for i := range in {
+		switch in[i] {
+		case '.', '@':
+			if got[i] != in[i] {
+				t.Errorf("separator at %d altered: %q -> %q", i, in, got)
+			}
+		}
+	}
+	if !strings.ContainsAny(got, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		t.Errorf("uppercase positions were not preserved: %q", got)
+	}
+}
+
+// A value with too few encryptable characters cannot be encrypted safely, and
+// producing something that merely looks encrypted would be worse than failing.
+func TestTooShortToEncryptFailsLoudly(t *testing.T) {
+	s := stage(t, Column{Name: "initials", Mode: ModeFPE})
+	_, err := s.Apply("initials", "AB")
+	if err == nil {
+		t.Fatal("a two-character value was accepted")
+	}
+	for _, want := range []string{"minimum", "initials"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should mention %q: %v", want, err)
+		}
+	}
+}
+
+// The contract says this column is protected. If the stage cannot protect it,
+// the run must stop — never write it in the clear.
+func TestVaultTokenRefusesRatherThanPassingThrough(t *testing.T) {
+	_, err := New("patients", []Column{
+		{Name: "card_number", Class: "pci", Mode: ModeVaultToken}}, key)
+	if err == nil {
+		t.Fatal("vault-token was accepted without a vault")
+	}
+	if !strings.Contains(err.Error(), "card_number") {
+		t.Errorf("error should name the column: %v", err)
+	}
+}
+
+func TestModeNoneIsLeftAlone(t *testing.T) {
+	s := stage(t,
+		Column{Name: "last_name", Class: "pii", Mode: ModeNone},
+		Column{Name: "ssn", Mode: ModeFPE})
+	if s.Protects("last_name") {
+		t.Error("a column declared none should not be transformed")
+	}
+	got, _ := s.Apply("last_name", "Lovelace")
+	if got != "Lovelace" {
+		t.Errorf("value changed: %q", got)
+	}
+}
+
+func TestUnnamedColumnsPassThrough(t *testing.T) {
+	s := stage(t, Column{Name: "ssn", Mode: ModeFPE})
+	got, err := s.Apply("plan_code", "PLAN9")
+	if err != nil || got != "PLAN9" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestFPEWithoutAKeyIsRefused(t *testing.T) {
+	_, err := New("patients", []Column{{Name: "ssn", Mode: ModeFPE}}, nil)
+	if err == nil {
+		t.Fatal("fpe was accepted with no key")
+	}
+}
+
+func TestStatsRecordWhatHappened(t *testing.T) {
+	s := stage(t,
+		Column{Name: "ssn", Mode: ModeFPE},
+		Column{Name: "last_name", Mode: ModeNone})
+	if _, err := s.Apply("ssn", "962-75-2585"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Apply("ssn", ""); err != nil {
+		t.Fatal(err)
+	}
+	st := s.Stats()
+	if len(st.FPEColumns) != 1 || st.FPEColumns[0] != "ssn" {
+		t.Errorf("fpe columns = %v, want just ssn", st.FPEColumns)
+	}
+	if st.ValuesTokens != 1 {
+		t.Errorf("tokenized = %d, want 1", st.ValuesTokens)
+	}
+	if st.ValuesEmpty != 1 {
+		t.Errorf("empty = %d, want 1", st.ValuesEmpty)
+	}
+}
+
+// Case-insensitive, because the contract names source columns and engines
+// disagree about case.
+func TestColumnMatchIgnoresCase(t *testing.T) {
+	s := stage(t, Column{Name: "SSN", Mode: ModeFPE})
+	if !s.Protects("ssn") {
+		t.Fatal("SSN in the contract did not match ssn in the source")
+	}
+}
