@@ -50,19 +50,34 @@ type column struct {
 
 // Extract runs query against db and writes the result to outPath as
 // Parquet (Snappy). Returns row count and the manifest field list.
-func Extract(db *sql.DB, query, outPath string, batchSize int) (int, []manifest.Field, error) {
+func Extract(db *sql.DB, query, outPath string, batchSize int, tok Tokenizer) (int, []manifest.Field, error) {
 	rows, err := db.Query(query)
 	if err != nil {
 		return 0, nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
-	return writeRows(rows, outPath, batchSize)
+	return writeRows(rows, outPath, batchSize, tok)
+}
+
+// Tokenizer protects values on their way past, before anything is written.
+//
+// It is an interface rather than the tokstage type so this package keeps its
+// dependencies, and so the write path can be tested against a stub that fails
+// on demand. nil means the contract declared nothing to protect.
+type Tokenizer interface {
+	// Names are the columns the contract says are protected.
+	Names() []string
+	// Protects reports whether this column's values are transformed.
+	Protects(column string) bool
+	// Apply returns the protected form of one value.
+	Apply(column, value string) (string, error)
 }
 
 // writeRows streams an opened result set to a Parquet file. Shared by the
 // serial path and every parallel worker (each worker owns its rows, its
-// builder and its part file — no shared state).
-func writeRows(rows *sql.Rows, outPath string, batchSize int) (int, []manifest.Field, error) {
+// builder and its part file; only the Tokenizer is shared, and it is safe for
+// concurrent use).
+func writeRows(rows *sql.Rows, outPath string, batchSize int, tok Tokenizer) (int, []manifest.Field, error) {
 	if batchSize <= 0 {
 		batchSize = 10000
 	}
@@ -104,6 +119,34 @@ func writeRows(rows *sql.Rows, outPath string, batchSize int) (int, []manifest.F
 			targets[i] = new(sql.NullFloat64)
 		default: // strings, decimals, temporals, binary — textual/byte fidelity
 			targets[i] = new(sql.NullString)
+		}
+	}
+
+	// Every column the contract says is protected has to be here, and has to be
+	// text. A protected column that is absent, or that arrives as an integer
+	// and so never passes the string branch below, would be written exactly as
+	// it was read while the contract and the catalog both say it was
+	// protected — which is the failure this whole stage exists to prevent.
+	if tok != nil {
+		present := make(map[string]colKind, len(cols))
+		for _, c := range cols {
+			present[strings.ToUpper(c.name)] = c.kind
+		}
+		for _, name := range tok.Names() {
+			kind, ok := present[strings.ToUpper(name)]
+			if !ok {
+				_ = fw.Close()
+				return 0, mfields, fmt.Errorf(
+					"tokenization names column %q, which this query does not return; "+
+						"refusing to write a file the contract claims is protected", name)
+			}
+			if kind != kindString {
+				_ = fw.Close()
+				return 0, mfields, fmt.Errorf(
+					"column %q is declared protected but does not arrive as text, and "+
+						"only text columns can be format-preserved; cast it in the "+
+						"query or set its mode to none", name)
+			}
 		}
 	}
 
@@ -173,7 +216,20 @@ func writeRows(rows *sql.Rows, outPath string, batchSize int) (int, []manifest.F
 				if !v.Valid {
 					b.AppendNull()
 				} else {
-					b.(*array.StringBuilder).Append(v.String)
+					s := v.String
+					if tok != nil && tok.Protects(c.name) {
+						// Here, and nowhere later. The value is protected
+						// between the driver and the builder, so the cleartext
+						// only ever exists in this row's scan target.
+						out, err := tok.Apply(c.name, s)
+						if err != nil {
+							_ = fw.Close()
+							return total, mfields, fmt.Errorf(
+								"row %d: %w", total+1, err)
+						}
+						s = out
+					}
+					b.(*array.StringBuilder).Append(s)
 				}
 			}
 		}

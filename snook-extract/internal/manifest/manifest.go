@@ -134,6 +134,11 @@ type Manifest struct {
 	// none, so a manifest without rules is byte-identical to before.
 	DQ []DQResult `json:"dq,omitempty"`
 
+	// Tokenization records that protection was actually applied to these rows,
+	// and to which columns. Its presence is the difference between a contract
+	// declaring a column protected and the values in this file being so.
+	Tokenization *TokenStats `json:"tokenization,omitempty"`
+
 	StartedAt   string `json:"started_at"`
 	CompletedAt string `json:"completed_at"`
 
@@ -141,6 +146,14 @@ type Manifest struct {
 		PrevManifestSHA256 string `json:"prev_manifest_sha256,omitempty"`
 		SelfSHA256         string `json:"self_sha256"`
 	} `json:"chain"`
+}
+
+// TokenStats is what the tokenization stage did on this run.
+type TokenStats struct {
+	Mode            string   `json:"mode"` // fpe | vault-token
+	Columns         []string `json:"columns"`
+	ValuesTokenized int64    `json:"values_tokenized"`
+	ValuesEmpty     int64    `json:"values_empty"`
 }
 
 // DQResult is one data quality rule's verdict: pass, warn or fail.

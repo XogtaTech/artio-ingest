@@ -24,6 +24,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/XogtaTech/snook-tokstage/fpe"
@@ -57,14 +58,19 @@ type column struct {
 	scope  fpe.Scope
 	digits *fpe.FF1 // radix 10
 	alnum  *fpe.FF1 // radix 36
-	count  int64
 }
 
 // Stage applies a contract's tokenization block to values as they stream past.
+//
+// Safe for concurrent use: the parallel extract runs one writer per partition
+// against a single stage, so the counters and the per-column tallies are shared
+// state. The ciphers themselves are read-only after New.
 type Stage struct {
 	dataset string
 	cols    map[string]*column
-	stats   Stats
+
+	mu    sync.Mutex
+	stats Stats
 }
 
 // New builds a stage for one dataset. key is the FPE key material; it is
@@ -154,16 +160,30 @@ func (s *Stage) Apply(name, value string) (string, error) {
 		return value, nil
 	}
 	if value == "" {
+		s.mu.Lock()
 		s.stats.ValuesEmpty++
+		s.mu.Unlock()
 		return value, nil
 	}
+	// Outside the lock: encryption is the expensive part and the ciphers are
+	// read-only, so holding the mutex across it would serialise every
+	// partition of a parallel extract behind one column.
 	out, err := c.encrypt(value)
 	if err != nil {
 		return "", fmt.Errorf("tokstage: column %s: %w", name, err)
 	}
-	c.count++
+	s.mu.Lock()
 	s.stats.ValuesTokens++
+	s.mu.Unlock()
 	return out, nil
+}
+
+// Names are the columns this stage transforms.
+func (s *Stage) Names() []string {
+	if s == nil {
+		return nil
+	}
+	return append([]string(nil), s.stats.FPEColumns...)
 }
 
 // Stats returns what to record in the manifest.
@@ -171,7 +191,11 @@ func (s *Stage) Stats() Stats {
 	if s == nil {
 		return Stats{}
 	}
-	return s.stats
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.stats
+	out.FPEColumns = append([]string(nil), s.stats.FPEColumns...)
+	return out
 }
 
 // encrypt format-preserves: the alphanumeric characters are encrypted as one

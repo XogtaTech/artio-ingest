@@ -90,8 +90,9 @@ type protection struct {
 	// outcome is how a catalog comes to advertise protection that was never
 	// applied. tokstage sets this once it is wired into the extract; until
 	// then every run says false, out loud.
-	Applied bool   `json:"applied"`
-	Note    string `json:"note,omitempty"`
+	Applied         bool   `json:"applied"`
+	Note            string `json:"note,omitempty"`
+	ValuesTokenized int64  `json:"values_tokenized,omitempty"`
 
 	VaultToken     []string           `json:"vault_token,omitempty"`
 	FPE            []string           `json:"fpe,omitempty"`
@@ -162,6 +163,13 @@ type extractManifest struct {
 	// rows, so the run manifest records the whole picture in one place rather
 	// than half here and half in a step's stdout.
 	DQ []dqResult `json:"dq,omitempty"`
+	// Tokenization is present when the stage actually ran. Its absence is what
+	// makes the run manifest's `applied: false` true rather than assumed.
+	Tokenization *struct {
+		Mode            string   `json:"mode"`
+		Columns         []string `json:"columns"`
+		ValuesTokenized int64    `json:"values_tokenized"`
+	} `json:"tokenization,omitempty"`
 }
 
 // Run executes a contract.
@@ -232,6 +240,14 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		// Column-scoped DQ, decided by snook-extract over the written rows.
 		// A failure there already stopped the step; this records the verdicts.
 		rm.DQ = append(rm.DQ, extractM.DQ...)
+		// Protection is only "applied" if the stage says so, from its own
+		// manifest. Deriving it from the contract would be the contract
+		// vouching for itself.
+		if rm.Protection != nil && extractM.Tokenization != nil {
+			rm.Protection.Applied = true
+			rm.Protection.Note = ""
+			rm.Protection.ValuesTokenized = extractM.Tokenization.ValuesTokenized
+		}
 		// Drift detection: run evidence vs contract declaration.
 		if err := driftCheck(c, extractM); err != nil {
 			return fail(err)
@@ -412,6 +428,13 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		// that actually went into the file rather than the rule that produced it.
 		argv = append(argv, "-add", spec)
 	}
+	if spec := tokenizeSpec(c); spec != "" {
+		// The declaration travels as the contract wrote it. snook-extract
+		// applies it between the driver and the writer, so what lands on disk
+		// here — the copy that stays on the source system — is already
+		// protected, not only the copy that leaves.
+		argv = append(argv, "-tokenize", spec)
+	}
 	if spec := dqSpec(c); spec != "" {
 		// The column-scoped rules travel as the contract wrote them, so the
 		// rule that was authored is the rule that runs. snook-extract evaluates
@@ -427,6 +450,46 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 var columnScopedChecks = map[string]bool{
 	"not_null": true, "accepted_values": true, "accepted_range": true,
 	"matches_pattern": true, "max_length": true, "unique": true,
+}
+
+// tokColumn is the wire form of a tokenization column, for the same reason
+// dqRule exists: contract.TokenColumn carries yaml tags and its json tags
+// belong to a different consumer, so the wire shape is stated here rather than
+// inherited by accident.
+type tokColumn struct {
+	Name       string `json:"name"`
+	Class      string `json:"class,omitempty"`
+	Mode       string `json:"mode"`
+	TweakScope string `json:"tweak_scope,omitempty"`
+}
+
+// tokenizeSpec renders the columns snook-extract has to protect.
+//
+// Columns declared `none` are left out: they are classified and deliberately
+// in the clear, and sending them would make the stage report protecting
+// something it did not.
+func tokenizeSpec(c *contract.Contract) string {
+	if c.Tokenization == nil {
+		return ""
+	}
+	var cols []tokColumn
+	for _, col := range c.Tokenization.Columns {
+		if col.Mode == contract.ModeNone || col.Mode == "" {
+			continue
+		}
+		cols = append(cols, tokColumn{
+			Name: col.Name, Class: string(col.Class),
+			Mode: string(col.Mode), TweakScope: string(col.TweakScope),
+		})
+	}
+	if len(cols) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(cols)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // dqRule is the wire form of a rule. contract.Rule carries yaml tags only, and

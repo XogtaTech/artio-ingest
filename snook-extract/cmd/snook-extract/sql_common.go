@@ -57,6 +57,7 @@ func runSQL(args []string) int {
 	listTables := fs.Bool("list-tables", false,
 		"print the readable tables as JSON and exit, for the authoring UI")
 	dqSpec := addDQFlag(fs)
+	tokSpec := addTokenizeFlag(fs)
 	_ = fs.Parse(args)
 
 	if *schemaOnly || *sampleRows > 0 || *listTables {
@@ -173,6 +174,15 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		effQ = fmt.Sprintf("SELECT * FROM (%s) snook_extract_w WHERE %s", q, strings.Join(conds, " AND "))
 	}
 
+	// Built before a single row is read: a contract that declares protection
+	// this run cannot apply must fail before it touches the source, not after
+	// it has written a file somebody has to remember to delete.
+	stage, err := buildStage(*tokSpec, *label)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
+		return 2
+	}
+
 	m := manifest.New("sql", *label)
 	m.Source.Driver = strings.ToLower(*driver)
 	m.Source.DSN = sanitizeDSN(*dsn) // pre-expansion form, secrets masked
@@ -186,6 +196,13 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		m.Schema.Fingerprint = manifest.Fingerprint(fields)
 		m.Output.Path, m.Output.Bytes, m.Output.Rows, m.Output.SHA256 = *out, sumBytes, rows, combined
 		m.Output.Parts = parts
+		if stage != nil {
+			st := stage.Stats()
+			m.Tokenization = &manifest.TokenStats{
+				Mode: "fpe", Columns: st.FPEColumns,
+				ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
+			}
+		}
 		dqFailed, err := applyDQ(*dqSpec, m, *out)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "dq: %v\n", err)
@@ -209,7 +226,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		}
 		total, parts, fields, err := sqlextract.ExtractParallel(
 			db, effQ, *partCol, *out, *parallel, *batch,
-			sqlextract.Strategy(*splitStrategy))
+			sqlextract.Strategy(*splitStrategy), tokenizerFor(stage))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 			return 1
@@ -228,7 +245,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return finish(total, mparts, fields, sum, manifest.CombinedDigest(mparts))
 	}
 
-	rows, fields, err := sqlextract.Extract(db, effQ, *out, *batch)
+	rows, fields, err := sqlextract.Extract(db, effQ, *out, *batch, tokenizerFor(stage))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 		return 1
