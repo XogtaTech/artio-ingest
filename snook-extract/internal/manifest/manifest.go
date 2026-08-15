@@ -129,6 +129,11 @@ type Manifest struct {
 	// the next run passes this manifest via -since-manifest to continue.
 	Watermark *Watermark `json:"watermark,omitempty"`
 
+	// DQ carries the verdicts of the contract's column-scoped rules, evaluated
+	// over the rows this manifest describes. Omitted when the contract declares
+	// none, so a manifest without rules is byte-identical to before.
+	DQ []DQResult `json:"dq,omitempty"`
+
 	StartedAt   string `json:"started_at"`
 	CompletedAt string `json:"completed_at"`
 
@@ -136,6 +141,14 @@ type Manifest struct {
 		PrevManifestSHA256 string `json:"prev_manifest_sha256,omitempty"`
 		SelfSHA256         string `json:"self_sha256"`
 	} `json:"chain"`
+}
+
+// DQResult is one data quality rule's verdict: pass, warn or fail.
+type DQResult struct {
+	Check   string   `json:"check"`
+	Columns []string `json:"columns,omitempty"`
+	Verdict string   `json:"verdict"`
+	Detail  string   `json:"detail"`
 }
 
 // Watermark is the incremental-extraction cursor.

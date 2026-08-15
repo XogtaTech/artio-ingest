@@ -88,6 +88,10 @@ type extractManifest struct {
 		Column string `json:"column"`
 		Value  string `json:"value"`
 	} `json:"watermark"`
+	// DQ carries the column-scoped verdicts snook-extract reached over the
+	// rows, so the run manifest records the whole picture in one place rather
+	// than half here and half in a step's stdout.
+	DQ []dqResult `json:"dq,omitempty"`
 }
 
 // Run executes a contract.
@@ -154,6 +158,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		if extractM, err = loadExtractManifest(extractManifestPath, rm); err != nil {
 			return fail(err)
 		}
+		// Column-scoped DQ, decided by snook-extract over the written rows.
+		// A failure there already stopped the step; this records the verdicts.
+		rm.DQ = append(rm.DQ, extractM.DQ...)
 		// Drift detection: run evidence vs contract declaration.
 		if err := driftCheck(c, extractM); err != nil {
 			return fail(err)
@@ -324,8 +331,59 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		// that actually went into the file rather than the rule that produced it.
 		argv = append(argv, "-add", spec)
 	}
+	if spec := dqSpec(c); spec != "" {
+		// The column-scoped rules travel as the contract wrote them, so the
+		// rule that was authored is the rule that runs. snook-extract evaluates
+		// them over the output it just wrote; the row-count rules stay here,
+		// because only this side can see the previous run.
+		argv = append(argv, "-dq", spec)
+	}
 	argv = append(argv, "-table", c.Name, "-manifest", manifestOut)
 	return argv, env, nil
+}
+
+// columnScopedChecks are evaluated by snook-extract over the written rows.
+var columnScopedChecks = map[string]bool{
+	"not_null": true, "accepted_values": true, "accepted_range": true,
+	"matches_pattern": true, "max_length": true, "unique": true,
+}
+
+// dqRule is the wire form of a rule. contract.Rule carries yaml tags only, and
+// relying on encoding/json's case-insensitive fallback to bridge that would be
+// a silent dependency on a detail nobody would think to preserve.
+type dqRule struct {
+	Check   string   `json:"check"`
+	Column  string   `json:"column,omitempty"`
+	Columns []string `json:"columns,omitempty"`
+	Values  []string `json:"values,omitempty"`
+	Pattern string   `json:"pattern,omitempty"`
+	Min     *float64 `json:"min,omitempty"`
+	Max     *float64 `json:"max,omitempty"`
+	Value   *float64 `json:"value,omitempty"`
+	OnFail  string   `json:"on_fail,omitempty"`
+}
+
+// dqSpec renders the column-scoped rules as snook-extract's -dq JSON.
+func dqSpec(c *contract.Contract) string {
+	var rules []dqRule
+	for _, r := range c.DQ.Rules {
+		if !columnScopedChecks[r.Check] {
+			continue
+		}
+		rules = append(rules, dqRule{
+			Check: r.Check, Column: r.Column, Columns: r.Columns,
+			Values: r.Values, Pattern: r.Pattern,
+			Min: r.Min, Max: r.Max, Value: r.Value, OnFail: r.OnFail,
+		})
+	}
+	if len(rules) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(rules)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // renameSpec renders schema.fields[].target as snook-extract's -rename flag.
@@ -640,12 +698,15 @@ func fieldDiff(c *contract.Contract, m *extractManifest) string {
 // historyDQ evaluates the rules that can be answered from the extract manifest
 // alone: the row count of this run, and of the one before it.
 //
-// The column-scoped rules a contract may also carry — not_null, accepted_values,
-// accepted_range, matches_pattern, max_length, unique — are NOT evaluated here,
-// and are not evaluated anywhere else either: nothing passes them to
-// snook-extract or snook-load, and neither binary can read them. They are
-// authored, validated, rendered into the contract, and ignored. Until that is
-// built, do not read a passing run as evidence that they held.
+// The column-scoped rules — not_null, accepted_values, accepted_range,
+// matches_pattern, max_length, unique — need the rows, so snook-extract
+// evaluates them over the output it just wrote and returns the verdicts in its
+// manifest. The split is by what each side can see, not by preference: only
+// this side has the previous run, and only that side has the values.
+//
+// Flows with no extract step (ingest-only, transfer-ingest) receive files
+// somebody else produced, and get no column-scoped checks. That is the
+// remaining hole, and it is the case where the data is least trusted.
 func historyDQ(c *contract.Contract, m *extractManifest, latestLink string) ([]dqResult, error) {
 	var out []dqResult
 	for _, r := range c.DQ.Rules {

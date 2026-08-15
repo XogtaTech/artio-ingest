@@ -81,6 +81,7 @@ func runUnload(args []string) int {
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...] (contract schema.fields[].target)")
 	dropSpec := fs.String("drop", "", "columns to leave out of the output, comma separated (contract schema.fields[].skip)")
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added)")
+	dqSpec := addDQFlag(fs)
 	_ = fs.Parse(args)
 
 	if (*loadcard == "") == (*copybookPath == "") {
@@ -238,11 +239,20 @@ func runUnload(args []string) int {
 	}
 	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows = *out, size, digest, rows
 
+	dqFailed, err := applyDQ(*dqSpec, m, *out)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+		return 1
+	}
 	if err := m.Finalize(*manifestPath, *prev); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1
 	}
 	fmt.Printf("snook-extract: %d rows -> %s (%d bytes)\nmanifest: %s\n", rows, *out, size, *manifestPath)
+	if dqFailed {
+		fmt.Fprintln(os.Stderr, "snook-extract: data quality rules failed; nothing was handed on")
+		return 1
+	}
 	return 0
 }
 

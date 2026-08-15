@@ -32,6 +32,7 @@ func runFiles(args []string) int {
 	schemaOnly := fs.Bool("schema-only", false, "print the schema as JSON and exit")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...]")
 	dropSpec := fs.String("drop", "", "columns to leave out, comma separated")
+	dqSpec := addDQFlag(fs)
 	_ = fs.Parse(args)
 
 	if *src == "" {
@@ -137,12 +138,21 @@ func runFiles(args []string) int {
 	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows =
 		*out, size, digest, int(res.Rows)
 
+	dqFailed, err := applyDQ(*dqSpec, m, *out)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+		return 1
+	}
 	if err := m.Finalize(*manifestPath, *prev); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1
 	}
 	fmt.Printf("snook-extract: %s %d rows -> %s (%d bytes)\nmanifest: %s\n",
 		kind, res.Rows, *out, size, *manifestPath)
+	if dqFailed {
+		fmt.Fprintln(os.Stderr, "snook-extract: data quality rules failed; nothing was handed on")
+		return 1
+	}
 	return 0
 }
 

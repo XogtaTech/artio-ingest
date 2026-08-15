@@ -56,6 +56,7 @@ func runSQL(args []string) int {
 	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
 	listTables := fs.Bool("list-tables", false,
 		"print the readable tables as JSON and exit, for the authoring UI")
+	dqSpec := addDQFlag(fs)
 	_ = fs.Parse(args)
 
 	if *schemaOnly || *sampleRows > 0 || *listTables {
@@ -185,11 +186,20 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		m.Schema.Fingerprint = manifest.Fingerprint(fields)
 		m.Output.Path, m.Output.Bytes, m.Output.Rows, m.Output.SHA256 = *out, sumBytes, rows, combined
 		m.Output.Parts = parts
+		dqFailed, err := applyDQ(*dqSpec, m, *out)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+			return 1
+		}
 		if err := m.Finalize(*manifestPath, *prev); err != nil {
 			fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 			return 1
 		}
 		fmt.Printf("snook-extract: %d rows -> %s (%d bytes)\nmanifest: %s\n", rows, *out, sumBytes, *manifestPath)
+		if dqFailed {
+			fmt.Fprintln(os.Stderr, "snook-extract: data quality rules failed; nothing was handed on")
+			return 1
+		}
 		return 0
 	}
 
