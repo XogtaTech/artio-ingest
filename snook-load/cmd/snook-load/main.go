@@ -283,9 +283,14 @@ func runAppend(args []string) int {
 		return 1
 	}
 	prefix := strings.TrimRight(*objectPrefix, "/")
-	var paths, appendable []string
+	// sources are where the extract wrote; paths are where the table will read.
+	// They are the same location when the platform runs beside the warehouse,
+	// and different when it does not — which is the whole point: the extract
+	// runs on the source system and the destination is somewhere else.
+	var sources, paths, appendable, pushable []string
 	for _, p := range m.DataFiles() {
 		path := prefix + "/" + filepath.Base(p.Path)
+		sources = append(sources, p.Path)
 		paths = append(paths, path)
 		// An extract that found nothing still writes a Parquet file — header,
 		// schema, no row groups. Iceberg refuses to reference one ("record
@@ -294,8 +299,12 @@ func runAppend(args []string) int {
 		// is the ordinary case for incremental ingestion, not an error.
 		if p.Rows > 0 {
 			appendable = append(appendable, path)
+			pushable = append(pushable, p.Path)
 		}
 	}
+	// Whichever copy is readable here is the one to check and to create the
+	// table from: before a push the bytes exist only locally.
+	localSources := readableLocally(sources)
 
 	im, err := newIngestManifest("append", c)
 	if err != nil {
@@ -312,7 +321,13 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, "append:", err)
 			return 2
 		}
-		if err := ensureTable(ctx, c, catalogType, props, paths); err != nil {
+		// Create from whichever copy is readable: before a push the bytes are
+		// only on this machine.
+		createFrom := paths
+		if len(localSources) == len(sources) {
+			createFrom = localSources
+		}
+		if err := ensureTable(ctx, c, catalogType, props, createFrom); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
@@ -325,13 +340,28 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, "schema check:", err)
 			return 1
 		}
-		// After the table exists, because the FileIO that can reach these
-		// files comes from the table. With -create-if-absent that means a
-		// rejected batch can leave a new, empty table behind: right schema,
-		// no snapshot, no rows. The next run appends into it normally.
-		if err := checkDQ(c.dq, appendable, tableOpener(ctx, h)); err != nil {
+		// Check before pushing, not after. A batch that fails its rules should
+		// never leave the source system at all — that is most of the point of
+		// running here rather than in the cloud. Falling back to reading
+		// through the table only matters for files somebody else landed.
+		//
+		// With -create-if-absent a rejected batch can still leave a new, empty
+		// table behind: right schema, no snapshot, no rows.
+		dqPaths, dqOpener := appendable, tableOpener(ctx, h)
+		if localPushable := readableLocally(pushable); len(localPushable) == len(pushable) {
+			dqPaths, dqOpener = localPushable, dq.LocalOpener
+		}
+		if err := checkDQ(c.dq, dqPaths, dqOpener); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
+		}
+		pushed, err := pushFiles(ctx, h, prefix, pushable)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if pushed > 0 {
+			fmt.Printf("snook-load: pushed %d file(s) to %s\n", pushed, prefix)
 		}
 		if len(appendable) > 0 {
 			if err := h.AppendFiles(ctx, appendable, map[string]string{

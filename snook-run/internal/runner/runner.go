@@ -254,14 +254,22 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		out = filepath.Join(runDir, "extract") // directory in parallel mode
 	}
 	if c.Flow() == contract.FlowDirectIngest {
-		// Straight to the destination. The run id is in the name so two runs
-		// of the same contract cannot collide, and so a committed file can be
-		// traced back to the run that produced it.
-		out = filepath.Join(localPath(c.Destination.LandedPrefix),
-			fmt.Sprintf("%s-%s.parquet", c.Name, filepath.Base(runDir)))
+		// The run id is in the name so two runs of the same contract cannot
+		// collide, and so a committed file can be traced back to the run that
+		// produced it.
+		base := fmt.Sprintf("%s-%s", c.Name, filepath.Base(runDir))
+		// Straight to the destination when it is a path this machine can
+		// write. When it is object storage it is not: the extract writes here
+		// and snook-load pushes it outbound through the table's own FileIO,
+		// which is where the cloud credentials already are. Writing to a
+		// bucket from here would need a second set of them in a second binary.
+		dir := runDir
+		if !remotePrefix(c.Destination.LandedPrefix) {
+			dir = localPath(c.Destination.LandedPrefix)
+		}
+		out = filepath.Join(dir, base+".parquet")
 		if c.Extract.Parallel > 1 {
-			out = filepath.Join(localPath(c.Destination.LandedPrefix),
-				fmt.Sprintf("%s-%s", c.Name, filepath.Base(runDir)))
+			out = filepath.Join(dir, base)
 		}
 	}
 	var argv []string
@@ -468,6 +476,15 @@ func classificationSpec(c *contract.Contract) string {
 // producing a directory named after a URL.
 func localPath(prefix string) string {
 	return strings.TrimPrefix(prefix, "file://")
+}
+
+// remotePrefix reports whether a landed prefix names somewhere this machine
+// cannot simply write to — object storage rather than a filesystem path.
+func remotePrefix(prefix string) bool {
+	if strings.HasPrefix(prefix, "file://") {
+		return false
+	}
+	return strings.Contains(prefix, "://")
 }
 
 // dropSpec renders schema.fields[].skip as snook-extract's -drop flag.
