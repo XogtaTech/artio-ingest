@@ -54,6 +54,16 @@
 //
 // Not a substitute for the vault. FF1 output is reversible with the key. Nothing
 // that needs irreversibility — anything descoping-critical — may use it.
+//
+// # Cost
+//
+// A tokenized extract spends nearly all of its time in this package: measured
+// against an untokenized run of the same 400k rows, FF1 is roughly sixteen times
+// the cost of the extract around it, and the format-preserving wrapper in
+// tokstage accounts for about 4% of that. So the work here is arranged to keep
+// allocation off the per-value path — see round() — because at 179 allocations
+// per value the encryption contended on the allocator well before it contended
+// on cores, and parallelism cannot fix what the allocator is serialising.
 package fpe
 
 import (
@@ -62,7 +72,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
+	"sync"
 )
 
 // rounds is the Feistel round count. SP 800-38G fixes it at 10 for FF1; it is
@@ -95,12 +107,61 @@ var (
 )
 
 // FF1 is a configured cipher: one key, one radix. It is safe for concurrent use;
-// no state is carried between calls, and the tweak is supplied per call because
-// tweak scope is a per-column contract decision rather than a property of the
-// key. See tweak.go.
+// no cryptographic state is carried between calls, and the tweak is supplied per
+// call because tweak scope is a per-column contract decision rather than a
+// property of the key. See tweak.go.
+//
+// The scratch pool and the length cache are state, but neither is secret and
+// neither affects the output: they exist so that encrypting the second value
+// costs no allocations that encrypting the first one already paid for. Both are
+// concurrency-safe, and the big.Int values in the cache are written once and
+// only ever read afterwards — big.Int's arithmetic never mutates its operands.
 type FF1 struct {
 	block cipher.Block
 	radix uint32
+
+	rbig *big.Int // radix, for the modular arithmetic
+
+	// A numeral string converts to and from a big.Int a chunk at a time rather
+	// than a numeral at a time: chunk is the most numerals whose value still
+	// fits a uint64, so the inner loop is integer multiply-add and only the
+	// carry between chunks touches big.Int. At radix 10 that is 19 numerals,
+	// which covers every value this platform tokenizes in a single chunk.
+	chunk int
+	cpow  uint64   // radix^chunk
+	cbig  *big.Int // radix^chunk
+
+	lengths sync.Map  // int(n) -> *params
+	pool    sync.Pool // *work
+}
+
+// params are the round constants for one input length. They depend only on the
+// radix and n, so computing them per call meant four big.Int exponentiations
+// for every value in the column.
+type params struct {
+	u, v int
+	bLen int
+	d    int
+	modU *big.Int
+	modV *big.Int
+	err  error // domain check for this length, computed once
+}
+
+// work is the scratch for one call, rented from the pool and returned at the
+// end. Nothing in it survives the call, so the buffers may hold cleartext
+// numerals between uses; that is the same window the value itself occupies and
+// the pool never leaves the process.
+type work struct {
+	h1, h2 []uint16 // the two Feistel halves, swapped rather than reallocated
+	q      []byte
+	s      []byte
+	r      []byte // 16 bytes: the PRF output, then the keystream seed
+	tmp    []byte // 16 bytes: CBC-MAC scratch
+	blk    []byte // 16 bytes
+	enc    []byte // 16 bytes
+	ctr    []byte // 16 bytes
+
+	y, c, num, quo, rem *big.Int
 }
 
 // New returns an FF1 cipher over the given radix.
@@ -132,7 +193,36 @@ func newUnchecked(key []byte, radix int) (*FF1, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fpe: %w", err)
 	}
-	return &FF1{block: block, radix: uint32(radix)}, nil
+	f := &FF1{block: block, radix: uint32(radix), rbig: big.NewInt(int64(radix))}
+
+	// The largest k with radix^k <= MaxUint64, so a chunk never overflows.
+	f.chunk, f.cpow = 1, uint64(radix)
+	for {
+		next, ok := mulNoOverflow(f.cpow, uint64(radix))
+		if !ok {
+			break
+		}
+		f.chunk, f.cpow = f.chunk+1, next
+	}
+	f.cbig = new(big.Int).SetUint64(f.cpow)
+
+	f.pool.New = func() any {
+		return &work{
+			r: make([]byte, aes.BlockSize), tmp: make([]byte, aes.BlockSize),
+			blk: make([]byte, aes.BlockSize), enc: make([]byte, aes.BlockSize),
+			ctr: make([]byte, aes.BlockSize),
+			y:   new(big.Int), c: new(big.Int), num: new(big.Int),
+			quo: new(big.Int), rem: new(big.Int),
+		}
+	}
+	return f, nil
+}
+
+func mulNoOverflow(a, b uint64) (uint64, bool) {
+	if a > math.MaxUint64/b {
+		return 0, false
+	}
+	return a * b, true
 }
 
 // Radix reports the radix this cipher was constructed for.
@@ -153,55 +243,102 @@ func (f *FF1) Decrypt(tweak []byte, x []uint16) ([]uint16, error) {
 	return f.round(tweak, x, true)
 }
 
+// paramsFor returns the round constants for an input of length n, computing
+// them the first time that length is seen.
+func (f *FF1) paramsFor(n int) *params {
+	if v, ok := f.lengths.Load(n); ok {
+		return v.(*params)
+	}
+	p := &params{u: n / 2}
+	p.v = n - p.u
+
+	// bLen is the byte width of NUM_radix of a half. SP 800-38G writes this as
+	// ceil(ceil(v * log2(radix)) / 8); computing it through big.Int rather than
+	// floating-point log2 avoids a rounding error at exact powers of two, where
+	// the float form can land a byte wide.
+	maxHalf := new(big.Int).Exp(f.rbig, big.NewInt(int64(p.v)), nil)
+	p.bLen = (new(big.Int).Sub(maxHalf, big.NewInt(1)).BitLen() + 7) / 8
+	p.d = 4*((p.bLen+3)/4) + 4
+	p.modU = new(big.Int).Exp(f.rbig, big.NewInt(int64(p.u)), nil)
+	p.modV = new(big.Int).Exp(f.rbig, big.NewInt(int64(p.v)), nil)
+
+	// radix^n >= MinDomain, computed without overflowing for long inputs.
+	switch {
+	case n < 2:
+		p.err = ErrDomain
+	default:
+		domain := new(big.Int).Exp(f.rbig, big.NewInt(int64(n)), nil)
+		if domain.Cmp(big.NewInt(MinDomain)) < 0 {
+			p.err = fmt.Errorf("%w: %d^%d", ErrDomain, f.radix, n)
+		}
+	}
+
+	actual, _ := f.lengths.LoadOrStore(n, p)
+	return actual.(*params)
+}
+
 // round runs the Feistel network in either direction. Encryption and decryption
 // differ in three places — the round order, which half feeds Q, and the sign of
 // the modular step — and keeping them in one function keeps those three in view
 // of each other. Splitting them invites the classic bug where a change lands on
 // one side only.
+//
+// Everything the ten rounds touch is rented once from the pool: the two halves
+// swap buffers instead of being reallocated, Q is built once and only its last
+// bLen+1 bytes are rewritten per round, and the numeral conversions write into
+// big.Ints that keep their backing storage. Only the returned slice is fresh,
+// because the caller keeps it.
 func (f *FF1) round(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 	n := len(x)
-	if err := f.validate(x); err != nil {
-		return nil, err
+	p := f.paramsFor(n)
+	if p.err != nil {
+		return nil, p.err
+	}
+	for _, dg := range x {
+		if uint32(dg) >= f.radix {
+			return nil, fmt.Errorf("%w: %d >= %d", ErrNumeral, dg, f.radix)
+		}
 	}
 
 	t := len(tweak)
-	radix := big.NewInt(int64(f.radix))
+	u, v := p.u, p.v
 
-	u := n / 2
-	v := n - u
+	w := f.pool.Get().(*work)
+	defer f.pool.Put(w)
 
-	a := make([]uint16, u)
-	b := make([]uint16, v)
+	// Both halves get room for the longer one, so either can hold either half
+	// as they swap.
+	w.h1 = growU16(w.h1, v)
+	w.h2 = growU16(w.h2, v)
+	a, b := w.h1[:u], w.h2[:v]
 	copy(a, x[:u])
 	copy(b, x[u:])
 
-	// b_len is the byte width of NUM_radix of a half. SP 800-38G writes this as
-	// ceil(ceil(v * log2(radix)) / 8); computing it through big.Int rather than
-	// floating-point log2 avoids a rounding error at exact powers of two, where
-	// the float form can land a byte wide.
-	maxHalf := new(big.Int).Exp(radix, big.NewInt(int64(v)), nil)
-	bLen := (new(big.Int).Sub(maxHalf, big.NewInt(1)).BitLen() + 7) / 8
-	d := 4*((bLen+3)/4) + 4
-
-	p := make([]byte, 16)
-	p[0], p[1], p[2] = 1, 2, 1
-	p[3] = byte(f.radix >> 16) // [radix]^3, big-endian
-	p[4] = byte(f.radix >> 8)
-	p[5] = byte(f.radix)
-	p[6] = 10
-	p[7] = byte(u % 256)
-	binary.BigEndian.PutUint32(p[8:12], uint32(n))
-	binary.BigEndian.PutUint32(p[12:16], uint32(t))
-
-	modU := new(big.Int).Exp(radix, big.NewInt(int64(u)), nil)
-	modV := new(big.Int).Exp(radix, big.NewInt(int64(v)), nil)
+	// P is one block and fixed for the whole call.
+	var pblk [16]byte
+	pblk[0], pblk[1], pblk[2] = 1, 2, 1
+	pblk[3] = byte(f.radix >> 16) // [radix]^3, big-endian
+	pblk[4] = byte(f.radix >> 8)
+	pblk[5] = byte(f.radix)
+	pblk[6] = 10
+	pblk[7] = byte(u % 256)
+	binary.BigEndian.PutUint32(pblk[8:12], uint32(n))
+	binary.BigEndian.PutUint32(pblk[12:16], uint32(t))
 
 	// (-t - bLen - 1) mod 16, kept non-negative.
-	pad := ((-t-bLen-1)%16 + 16) % 16
+	pad := ((-t-p.bLen-1)%16 + 16) % 16
 
-	q := make([]byte, 0, t+pad+1+bLen)
-	y := new(big.Int)
-	c := new(big.Int)
+	// Q is tweak || 0^pad || [step] || NUM(src). Only the last bLen+1 bytes
+	// change between rounds, so the prefix is written once.
+	qLen := t + pad + 1 + p.bLen
+	w.q = growBytes(w.q, qLen)
+	q := w.q[:qLen]
+	copy(q, tweak)
+	for i := t; i < t+pad; i++ {
+		q[i] = 0
+	}
+	stepAt := t + pad
+	numAt := stepAt + 1
 
 	for i := 0; i < rounds; i++ {
 		step := i
@@ -217,129 +354,153 @@ func (f *FF1) round(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 			src = a
 		}
 
-		q = q[:0]
-		q = append(q, tweak...)
-		q = append(q, make([]byte, pad)...)
-		q = append(q, byte(step))
-		q = numAppend(q, src, f.radix, bLen)
+		q[stepAt] = byte(step)
+		f.numInto(w.num, src, w)
+		w.num.FillBytes(q[numAt:]) // panics if it does not fit; by construction it does
 
-		s := f.expand(p, q, d)
-		y.SetBytes(s)
+		w.y.SetBytes(f.expand(w, pblk[:], q, p.d))
 
 		m := v
-		mod := modV
+		mod := p.modV
 		if step%2 == 0 {
 			m = u
-			mod = modU
+			mod = p.modU
 		}
 
 		if invert {
-			c.Sub(numOf(b, f.radix), y)
+			w.c.Sub(f.numInto(w.c, b, w), w.y)
 		} else {
-			c.Add(numOf(a, f.radix), y)
+			w.c.Add(f.numInto(w.c, a, w), w.y)
 		}
-		c.Mod(c, mod) // big.Int.Mod is Euclidean, so this is non-negative.
+		w.c.Mod(w.c, mod) // big.Int.Mod is Euclidean, so this is non-negative.
 
-		out := strOf(c, f.radix, m)
+		// The half just consumed is dead, so the output is written into its
+		// buffer and the two are swapped. Encryption consumed A into c;
+		// decryption consumed B.
 		if invert {
-			b = a
-			a = out
+			out := b[:m]
+			f.strInto(out, w.c, w)
+			a, b = out, a
 		} else {
-			a = b
-			b = out
+			out := a[:m]
+			f.strInto(out, w.c, w)
+			a, b = b, out
 		}
 	}
 
-	return append(a, b...), nil
+	// Fresh, because the caller keeps it and the halves go back in the pool.
+	res := make([]uint16, 0, n)
+	res = append(res, a...)
+	return append(res, b...), nil
 }
 
 // expand builds S, the d-byte keystream for one round: PRF(P||Q) followed by as
 // many CIPH_K(R xor [j]^16) blocks as d requires.
-func (f *FF1) expand(p, q []byte, d int) []byte {
-	in := make([]byte, 0, len(p)+len(q))
-	in = append(in, p...)
-	in = append(in, q...)
-	r := f.prf(in)
-
-	s := make([]byte, 0, ((d+15)/16)*16)
-	s = append(s, r...)
-
-	blk := make([]byte, aes.BlockSize)
-	enc := make([]byte, aes.BlockSize)
-	for j := 1; len(s) < d; j++ {
-		var counter [aes.BlockSize]byte
-		binary.BigEndian.PutUint64(counter[8:], uint64(j))
-		for k := range blk {
-			blk[k] = r[k] ^ counter[k]
-		}
-		f.block.Encrypt(enc, blk)
-		s = append(s, enc...)
+//
+// P and Q are MACed in sequence rather than concatenated first. CBC-MAC is
+// sequential over blocks, so chaining the two gives the same result as MACing
+// the join, without building the joined buffer.
+func (f *FF1) expand(w *work, p, q []byte, d int) []byte {
+	for i := range w.r {
+		w.r[i] = 0
 	}
+	f.cbcmac(w.r, p, w.tmp)
+	f.cbcmac(w.r, q, w.tmp)
+
+	w.s = growBytes(w.s, ((d+15)/16)*16)
+	s := append(w.s[:0], w.r...)
+
+	for j := 1; len(s) < d; j++ {
+		binary.BigEndian.PutUint64(w.ctr[:8], 0)
+		binary.BigEndian.PutUint64(w.ctr[8:], uint64(j))
+		for k := range w.blk {
+			w.blk[k] = w.r[k] ^ w.ctr[k]
+		}
+		f.block.Encrypt(w.enc, w.blk)
+		s = append(s, w.enc...)
+	}
+	w.s = s
 	return s[:d]
 }
 
-// prf is CBC-MAC with a zero IV over a whole number of blocks, as SP 800-38G
-// defines PRF. The input is always block-aligned by construction: P is 16 bytes
-// and Q is padded to a multiple of 16.
-func (f *FF1) prf(x []byte) []byte {
-	y := make([]byte, aes.BlockSize)
-	tmp := make([]byte, aes.BlockSize)
+// cbcmac continues a CBC-MAC over x, carrying and updating the chaining value
+// y. With y zeroed beforehand this is PRF as SP 800-38G defines it. The input is
+// always block-aligned by construction: P is 16 bytes and Q is padded to a
+// multiple of 16.
+func (f *FF1) cbcmac(y, x, tmp []byte) {
 	for i := 0; i < len(x); i += aes.BlockSize {
 		for j := 0; j < aes.BlockSize; j++ {
 			tmp[j] = y[j] ^ x[i+j]
 		}
 		f.block.Encrypt(y, tmp)
 	}
-	return y
 }
 
-// validate checks the input against the constraints in SP 800-38G section 5.2.
-func (f *FF1) validate(x []uint16) error {
-	n := len(x)
-	if n < 2 {
-		return ErrDomain
+// numInto is NUM_radix: the numeral string read as a big-endian integer, into a
+// caller-supplied big.Int so the storage is reused.
+//
+// Numerals are folded into a uint64 a chunk at a time and only the carry
+// touches big.Int. The short leading chunk is taken first, which leaves every
+// later chunk exactly f.chunk wide and its multiplier a constant.
+func (f *FF1) numInto(z *big.Int, x []uint16, w *work) *big.Int {
+	z.SetInt64(0)
+	i := 0
+	if r := len(x) % f.chunk; r > 0 {
+		z.SetUint64(f.fold(x[:r]))
+		i = r
 	}
+	for ; i < len(x); i += f.chunk {
+		z.Mul(z, f.cbig)
+		z.Add(z, w.rem.SetUint64(f.fold(x[i:i+f.chunk])))
+	}
+	return z
+}
+
+// fold reads up to chunk numerals as a single uint64.
+func (f *FF1) fold(x []uint16) uint64 {
+	var acc uint64
 	for _, d := range x {
-		if uint32(d) >= f.radix {
-			return fmt.Errorf("%w: %d >= %d", ErrNumeral, d, f.radix)
+		acc = acc*uint64(f.radix) + uint64(d)
+	}
+	return acc
+}
+
+// strInto is STR^m_radix: an integer written as len(out) numerals, zero-padded
+// on the left, into a caller-supplied slice.
+//
+// The inverse of numInto and chunked the same way: one big.Int division yields
+// chunk numerals, which are then peeled off with integer arithmetic.
+func (f *FF1) strInto(out []uint16, v *big.Int, w *work) {
+	w.quo.Set(v)
+	i := len(out)
+	for i >= f.chunk {
+		w.quo.QuoRem(w.quo, f.cbig, w.rem)
+		acc := w.rem.Uint64()
+		for j := 0; j < f.chunk; j++ {
+			i--
+			out[i] = uint16(acc % uint64(f.radix))
+			acc /= uint64(f.radix)
 		}
 	}
-	// radix^n >= MinDomain, computed without overflowing for long inputs.
-	domain := new(big.Int).Exp(big.NewInt(int64(f.radix)), big.NewInt(int64(n)), nil)
-	if domain.Cmp(big.NewInt(MinDomain)) < 0 {
-		return fmt.Errorf("%w: %d^%d", ErrDomain, f.radix, n)
+	// What is left is below radix^i with i < chunk, so it fits a uint64.
+	acc := w.quo.Uint64()
+	for i > 0 {
+		i--
+		out[i] = uint16(acc % uint64(f.radix))
+		acc /= uint64(f.radix)
 	}
-	return nil
 }
 
-// numOf is NUM_radix: the numeral string read as a big-endian integer.
-func numOf(x []uint16, radix uint32) *big.Int {
-	r := big.NewInt(int64(radix))
-	v := new(big.Int)
-	for _, d := range x {
-		v.Mul(v, r)
-		v.Add(v, big.NewInt(int64(d)))
+func growBytes(b []byte, n int) []byte {
+	if cap(b) >= n {
+		return b[:cap(b)]
 	}
-	return v
+	return make([]byte, n)
 }
 
-// numAppend appends NUM_radix(x) to dst as exactly width bytes, big-endian.
-func numAppend(dst []byte, x []uint16, radix uint32, width int) []byte {
-	buf := make([]byte, width)
-	numOf(x, radix).FillBytes(buf) // panics if it does not fit; by construction it does
-	return append(dst, buf...)
-}
-
-// strOf is STR^m_radix: an integer written as m numerals, zero-padded on the
-// left.
-func strOf(v *big.Int, radix uint32, m int) []uint16 {
-	out := make([]uint16, m)
-	r := big.NewInt(int64(radix))
-	tmp := new(big.Int).Set(v)
-	rem := new(big.Int)
-	for i := m - 1; i >= 0; i-- {
-		tmp.QuoRem(tmp, r, rem)
-		out[i] = uint16(rem.Uint64())
+func growU16(b []uint16, n int) []uint16 {
+	if cap(b) >= n {
+		return b[:cap(b)]
 	}
-	return out
+	return make([]uint16, n)
 }

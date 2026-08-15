@@ -254,8 +254,9 @@ func (s *Stage) ApplyColumn(name string, values []string, present []bool) ([]str
 		return out, nil
 	}
 
+	sc := newScratch(len(raw[0]))
 	for k, i := range idx {
-		v, err := c.encrypt(raw[k])
+		v, err := c.encrypt(raw[k], sc)
 		if err != nil {
 			return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
 		}
@@ -279,6 +280,33 @@ func (s *Stage) Stats() Stats {
 	return out
 }
 
+// scratch is the per-value working space for encrypt, held by the caller and
+// reused down the column. Values in a column are all the same shape, so after
+// the first one these buffers stop growing and the format-preserving wrapper
+// stops allocating — which matters because it runs once per value and the
+// cipher underneath it has already been stripped down to almost nothing.
+//
+// Not shared between goroutines: each worker in a parallel column gets its own.
+type scratch struct {
+	runes []rune
+	pos   []int
+	vals  []uint16
+	upper []bool
+}
+
+// newScratch sizes the buffers from the first value in the column, which for a
+// column of SINs or card numbers is the size every later value wants too. A
+// byte length is an upper bound on the rune count, so nothing here grows again
+// unless a value is genuinely longer.
+func newScratch(n int) *scratch {
+	return &scratch{
+		runes: make([]rune, 0, n),
+		pos:   make([]int, 0, n),
+		vals:  make([]uint16, 0, n),
+		upper: make([]bool, 0, n),
+	}
+}
+
 // encrypt format-preserves: the alphanumeric characters are encrypted as one
 // string and everything else — the dashes in a SIN, the @ in an address — is
 // left exactly where it was, so downstream format validation keeps passing.
@@ -286,14 +314,15 @@ func (s *Stage) Stats() Stats {
 // The radix follows the payload: all digits stays in the digits, anything else
 // uses base 36. Mixing them would map a digit-only value into letters and break
 // the format this mode exists to preserve.
-func (c *column) encrypt(value string) (string, error) {
-	runes := []rune(value)
-	var (
-		pos   []int
-		vals  []uint16
-		upper []bool
-		radix = 10
-	)
+func (c *column) encrypt(value string, sc *scratch) (string, error) {
+	runes := sc.runes[:0]
+	for _, r := range value {
+		runes = append(runes, r)
+	}
+	sc.runes = runes
+
+	pos, vals, upper := sc.pos[:0], sc.vals[:0], sc.upper[:0]
+	radix := 10
 	for i, r := range runes {
 		switch {
 		case r >= '0' && r <= '9':
@@ -311,6 +340,7 @@ func (c *column) encrypt(value string) (string, error) {
 			radix = 36
 		}
 	}
+	sc.pos, sc.vals, sc.upper = pos, vals, upper
 	if len(vals) == 0 {
 		// Nothing encryptable — punctuation only. Left alone rather than
 		// failed: there is nothing here to disclose.
