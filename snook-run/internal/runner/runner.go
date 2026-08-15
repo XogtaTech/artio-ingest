@@ -60,6 +60,7 @@ type runManifest struct {
 	Fingerprint      string              `json:"contract_fingerprint"`
 	Steps            []stepRecord        `json:"steps"`
 	DQ               []dqResult          `json:"dq,omitempty"`
+	Protection       *protection         `json:"protection,omitempty"`
 	Outcome          string              `json:"outcome"`
 	StartedAt        string              `json:"started_at"`
 	CompletedAt      string              `json:"completed_at"`
@@ -72,6 +73,75 @@ type dqResult struct {
 	Check   string `json:"check"`
 	Verdict string `json:"verdict"` // pass | warn | fail
 	Detail  string `json:"detail,omitempty"`
+}
+
+// protection is the compliance posture of one run.
+//
+// ui-integration-design.md §4.4 point 5 asks for downgraded-PCI columns to be
+// flagged distinctly from chosen-FPE PII columns, on every run rather than once
+// at authoring: "the compliance posture is a standing fact". The two are
+// identical to a naive `mode: fpe` check and mean entirely different things to
+// an assessor — one is a PII column pseudonymised on purpose, the other is a
+// card column that is not descoped.
+type protection struct {
+	// Applied says whether anything transformed these values on this run, as
+	// distinct from the contract declaring that something should. They are not
+	// the same fact, and reporting the declaration as though it were the
+	// outcome is how a catalog comes to advertise protection that was never
+	// applied. tokstage sets this once it is wired into the extract; until
+	// then every run says false, out loud.
+	Applied bool   `json:"applied"`
+	Note    string `json:"note,omitempty"`
+
+	VaultToken     []string           `json:"vault_token,omitempty"`
+	FPE            []string           `json:"fpe,omitempty"`
+	DowngradedPCI  []downgradedColumn `json:"downgraded_pci,omitempty"`
+	InTheClear     []string           `json:"classified_unprotected,omitempty"`
+	NotPCIDescoped bool               `json:"not_pci_descoped,omitempty"`
+}
+
+type downgradedColumn struct {
+	Name           string `json:"name"`
+	DowngradedFrom string `json:"downgraded_from"`
+	Reason         string `json:"downgrade_reason"`
+	AcknowledgedBy string `json:"acknowledged_by"`
+	AcknowledgedAt string `json:"acknowledged_at"`
+}
+
+// summarizeProtection reads the contract, not the run: what a column was
+// declared as is the fact being reported.
+func summarizeProtection(c *contract.Contract) *protection {
+	if c.Tokenization == nil || len(c.Tokenization.Columns) == 0 {
+		return nil
+	}
+	p := &protection{}
+	for _, col := range c.Tokenization.Columns {
+		switch {
+		case col.Mode == contract.ModeVaultToken:
+			p.VaultToken = append(p.VaultToken, col.Name)
+		case col.Mode == contract.ModeFPE && col.Class == "pci":
+			p.DowngradedPCI = append(p.DowngradedPCI, downgradedColumn{
+				Name:           col.Name,
+				DowngradedFrom: string(col.DowngradedFrom),
+				Reason:         col.DowngradeReason,
+				AcknowledgedBy: col.AcknowledgedBy,
+				AcknowledgedAt: col.AcknowledgedAt,
+			})
+			p.NotPCIDescoped = true
+		case col.Mode == contract.ModeFPE:
+			p.FPE = append(p.FPE, col.Name)
+		default:
+			p.InTheClear = append(p.InTheClear, col.Name)
+		}
+	}
+	sort.Strings(p.VaultToken)
+	sort.Strings(p.FPE)
+	sort.Strings(p.InTheClear)
+	if !p.Applied && (len(p.VaultToken) > 0 || len(p.FPE) > 0 || len(p.DowngradedPCI) > 0) {
+		p.Note = "declared in the contract; no tokenization stage ran on this " +
+			"run, so these values were written as they were read"
+	}
+	return p
 }
 
 // extractManifest is the subset of a snook-extract manifest the runner reads.
@@ -122,6 +192,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		Contract: c.Name, ContractSHA256: cSHA,
 		Flow: c.Flow(), Fingerprint: c.Fingerprint(), Labels: c.Labels,
 		StartedAt: started.Format(time.RFC3339Nano), Raaga: opts.Raaga,
+		Protection: summarizeProtection(c),
 	}
 	opts.RunValues = contract.RunValues{
 		StartedAt: started, RunID: runID, ContractName: c.Name,

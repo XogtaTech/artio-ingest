@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from .browse import BrowseError, browse
 from .classifier import Classifier
+from . import licence
 from .mapping import build as build_mapping, live_table_columns
 from .regions import ENTITY_CLASS, catalogue
 from . import sourceref
@@ -622,6 +623,28 @@ def render_contract(name: str) -> dict:
                                     {f["name"] for f in draft.fields} or None)
     for prob in shape_problems:
         warnings.append(f"dq rule {prob.index} ({prob.check}): {prob.problem}")
+    # §4.4 point 4: snook-run refuses a pci column carrying mode fpe without the
+    # downgrade block. It is right to refuse, but "invalid contract" arrives
+    # after the author has left the screen where the decision was made, so say
+    # it here in terms of what to do about it.
+    lic = licence.state()
+    for col in draft.tokenization_columns:
+        if not licence.needs_downgrade(col):
+            continue
+        name_ = col.get("name")
+        if licence.downgrade_complete(col):
+            warnings.append(
+                f"{name_!r} is PCI protected by FPE, acknowledged by "
+                f"{col.get('acknowledged_by')} at {col.get('acknowledged_at')}. "
+                f"This column is NOT PCI-descoped — FPE is reversible with the "
+                f"key. Every run reports it.")
+            continue
+        missing = ", ".join(licence.missing_downgrade_fields(col))
+        warnings.append(
+            f"{name_!r} is classified PCI but has mode fpe, which does NOT "
+            f"provide PCI descoping. {lic.detail}. snook-run will refuse this "
+            f"contract until the downgrade is acknowledged per column "
+            f"(missing: {missing}). POST /v1/drafts/{name}/acknowledge-downgrade.")
     if draft.tokenization_columns and not draft.accepted_by:
         warnings.append(
             "Tokenization columns are present but nobody is recorded as having "
@@ -659,6 +682,67 @@ def render_contract(name: str) -> dict:
 
     return {"name": name, "yaml": to_yaml(doc), "contract": doc,
             "validation": result, "warnings": warnings}
+
+
+@app.get("/v1/licence", tags=["classification"])
+def licence_state() -> dict:
+    """Whether `vault-token` can be offered at all.
+
+    §8.1: the vault is the paid tier and activates when a licensed endpoint is
+    configured. The UI asks this to decide whether a PCI column can be given the
+    mode its class implies, or has to be downgraded loudly (§4.4).
+    """
+    return licence.state().to_dict()
+
+
+class AcknowledgeIn(BaseModel):
+    column: str = Field(description="the PCI column being protected by FPE instead")
+    acknowledged_by: str = Field(description="who is accepting that it is not descoped")
+
+
+@app.post("/v1/drafts/{name}/acknowledge-downgrade", tags=["classification"])
+def acknowledge_downgrade(name: str, payload: AcknowledgeIn) -> dict:
+    """Record that someone accepted an unlicensed PCI column being given FPE.
+
+    §4.4 asks for "a deliberate act, recorded with identity and timestamp" —
+    "not a dismissible toast, not a banner that scrolls away". So it is its own
+    endpoint rather than a few more fields riding along with a draft save: a
+    save is something the UI does constantly, and an acknowledgement that can
+    happen as a side effect of one is not an acknowledgement.
+
+    The timestamp is stamped here rather than accepted from the client, for the
+    same reason `updated_at` is: it is evidence, and evidence a caller can
+    choose the value of is not evidence.
+    """
+    draft = DRAFTS.get(name)
+    if draft is None:
+        raise HTTPException(404, f"no draft {name!r}")
+    who = payload.acknowledged_by.strip()
+    if not who:
+        raise HTTPException(
+            400, "acknowledged_by is required: §6.3's evidence rests on a person "
+                 "declaring this, and a downgrade nobody acknowledged is not a "
+                 "declaration")
+
+    for col in draft.tokenization_columns:
+        if col.get("name") != payload.column:
+            continue
+        if not licence.needs_downgrade(col):
+            raise HTTPException(
+                400,
+                f"{payload.column!r} is {col.get('class')!r}/{col.get('mode')!r}; "
+                f"only a pci column protected by fpe is a downgrade")
+        col["downgraded_from"] = licence.DOWNGRADE_FROM
+        col["downgrade_reason"] = licence.DOWNGRADE_REASON
+        col["descoping"] = licence.DOWNGRADE_DESCOPING
+        col["acknowledged_by"] = who
+        col["acknowledged_at"] = datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        DRAFTS.put(draft)
+        return {"name": name, "column": payload.column, "acknowledged": col}
+
+    raise HTTPException(404, f"draft {name!r} has no tokenization column "
+                             f"{payload.column!r}")
 
 
 @app.get("/v1/health", tags=["ops"])

@@ -204,6 +204,25 @@ export type ContractResult = {
   warnings: string[];
 };
 
+/** Whether `vault-token` can be offered at all (§8.1). */
+export type Licence = {
+  licensed: boolean;
+  vault_configured: boolean;
+  vault_uri: string | null;
+  detail: string;
+  vault_uri_env: string;
+  licence_env: string;
+};
+
+/** The record §4.4 requires on a PCI column protected by FPE instead. */
+export type Downgrade = {
+  downgraded_from: string;
+  downgrade_reason: string;
+  descoping: string;
+  acknowledged_by: string;
+  acknowledged_at: string;
+};
+
 export const emptyDraft = (name: string): Draft => ({
   name, connection: null, flow: "direct-ingest", fields: [], added_columns: [],
   tokenization_columns: [], vault: "vault-prod", requires_seed: false,
@@ -311,6 +330,15 @@ export const api = {
   classify: (regions: string[], src: JobSource, maxRows = 200) =>
     post("/v1/classifications", { regions, ...src, max_rows: maxRows })
       .then(json<ClassifyResult>),
+
+  licence: () => fetch("/v1/licence").then(json<Licence>),
+
+  /** §4.4: a deliberate act, recorded with identity. The timestamp is stamped
+   *  by the server — evidence a caller can choose the value of is not evidence. */
+  acknowledgeDowngrade: (draft: string, column: string, acknowledgedBy: string) =>
+    post(`/v1/drafts/${encodeURIComponent(draft)}/acknowledge-downgrade`,
+      { column, acknowledged_by: acknowledgedBy })
+      .then(json<{ column: string; acknowledged: Downgrade }>),
 
   drafts: () => fetch("/v1/drafts").then(json<Draft[]>),
 

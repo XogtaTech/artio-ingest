@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   api, emptyDraft,
   type ClassifyResult, type Connection, type ContractResult,
-  type Discovery, type Draft, type Region,
+  type Discovery, type Draft, type Licence, type Region,
 } from "./api";
 import { SourcesPage } from "./pages/Sources";
 import { ClassifyPage, type Decision } from "./pages/Classify";
@@ -35,6 +35,7 @@ export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   const [regions, setRegions] = useState<Region[]>([]);
+  const [licence, setLicence] = useState<Licence | null>(null);
   const [selectedRegions, setSelectedRegions] = useState<string[]>(["CA"]);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [connection, setConnection] = useState("");
@@ -111,6 +112,9 @@ export default function App() {
 
   useEffect(() => {
     api.regions().then(setRegions).catch((e) => setError(msg(e)));
+    // Whether the paid vault is available decides what the Classify screen may
+    // offer. Read once: it is a property of the deployment, not of a draft.
+    api.licence().then(setLicence).catch((e) => setError(msg(e)));
     api.health().then(() => setHealthy(true)).catch(() => setHealthy(false));
     loadConnections();
     loadDrafts();
@@ -217,10 +221,29 @@ export default function App() {
       .map(([name, d]) => ({
         name, class: d.dataClass, mode: d.mode,
         ...(d.mode === "fpe" ? { tweak_scope: d.tweakScope } : {}),
+        // Carried back out on every save. This rebuilds the whole block from
+        // the decisions, so anything written server-side and not held here is
+        // erased by the next save — and an acknowledgement that disappears
+        // when someone presses Save is worse than none.
+        ...(d.downgrade ?? {}),
         classified_by: result?.columns.find((c) => c.column === name)?.basis ?? undefined,
       })),
     [decisions, result],
   );
+
+  /** Record that a PCI column protected by FPE is knowingly not descoped.
+   *
+   *  The draft is saved first because the endpoint amends a stored column, and
+   *  the result is kept in the decision so the next save preserves it. */
+  async function acknowledgeDowngrade(column: string, acknowledgedBy: string) {
+    const saved = await saveDraft();
+    if (!saved) throw new Error("could not save the draft before acknowledging");
+    const res = await api.acknowledgeDowngrade(saved.name, column, acknowledgedBy);
+    setDecisions((prev) => ({
+      ...prev,
+      [column]: { ...prev[column], downgrade: res.acknowledged },
+    }));
+  }
 
   async function saveDraft(extra: Partial<Draft> = {}) {
     setSaving(true); setError(null);
@@ -356,8 +379,28 @@ export default function App() {
                 || (connection ? `${connection}` : "")}
               result={result}
               decisions={decisions}
+              licence={licence}
+              onAcknowledge={acknowledgeDowngrade}
               onDecide={(col, patch) =>
-                setDecisions((d) => ({ ...d, [col]: { ...d[col], ...patch } }))}
+                setDecisions((d) => {
+                  const next = { ...d[col], ...patch };
+                  // Without a licensed vault, PCI cannot mean vault-token. Say
+                  // what will happen rather than letting someone choose a mode
+                  // the contract will be refused for.
+                  if (next.dataClass === "pci" && !(licence?.licensed ?? false)
+                      && next.mode === "vault-token") {
+                    next.mode = "fpe";
+                    next.tweakScope = next.tweakScope || "column";
+                  }
+                  // A changed class or mode invalidates an acknowledgement that
+                  // was given about the previous pair.
+                  if (patch.dataClass !== undefined || patch.mode !== undefined) {
+                    if (!(next.dataClass === "pci" && next.mode === "fpe")) {
+                      delete next.downgrade;
+                    }
+                  }
+                  return { ...d, [col]: next };
+                })}
               onRun={classify}
               busy={busy}
             />

@@ -1,11 +1,91 @@
-import type { ClassifyResult, Proposal, Region } from "./../api";
+import { useState } from "react";
+import type { ClassifyResult, Downgrade, Licence, Proposal, Region } from "./../api";
 
 export type Decision = {
   accepted: boolean;
   dataClass: string;
   mode: string;
   tweakScope: string;
+  /** Present once someone has accepted that this PCI column is not descoped.
+   *  Held here as well as on the server because every save rebuilds
+   *  tokenization_columns from these decisions — without it, saving after
+   *  acknowledging would quietly erase the acknowledgement. */
+  downgrade?: Downgrade;
 };
+
+/** A PCI column can only be given the mode its class implies when a licensed
+ *  vault exists. Without one it gets FPE, which does not descope — §4.4. */
+export function isDowngrade(d: Decision, licensed: boolean): boolean {
+  return d.dataClass === "pci" && !licensed;
+}
+
+/** The loud half of the loud downgrade.
+ *
+ *  §4.4's trap: a user classifies a card column as PCI, has no vault licence,
+ *  gets FPE, and believes they are descoped. They are not. So this says what is
+ *  true in the words that matter, and takes a name — "a deliberate act,
+ *  recorded with identity and timestamp", not a dismissible toast.
+ */
+function DowngradeNotice({
+  column, decision, licence, onAcknowledge,
+}: {
+  column: string;
+  decision: Decision;
+  licence: Licence | null;
+  onAcknowledge: (column: string, acknowledgedBy: string) => Promise<void>;
+}) {
+  const [who, setWho] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const done = decision.downgrade;
+
+  if (done) {
+    return (
+      <div className="downgrade acknowledged">
+        <strong>{column}</strong> is classified PCI and protected with FPE, which
+        does <strong>not</strong> provide PCI descoping. Accepted by{" "}
+        <span className="mono">{done.acknowledged_by}</span> at{" "}
+        <span className="mono">{done.acknowledged_at}</span>. Reported on every run.
+      </div>
+    );
+  }
+
+  return (
+    <div className="downgrade">
+      <p>
+        <strong>{column}</strong> classified PCI. <span className="mono">vault-token</span>{" "}
+        requires a licensed vault — {licence?.detail ?? "none configured"}. This
+        contract will use FPE, which does <strong>not</strong> provide PCI
+        descoping: FPE is reversible with the key, so the protection leans on key
+        custody rather than on the value being absent.
+      </p>
+      <p className="muted">
+        snook-run refuses this contract until someone accepts that, by name. It is
+        recorded in the contract and reported on every run.
+      </p>
+      <div className="inline-actions">
+        <input
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+          placeholder="who is accepting this"
+          aria-label={`acknowledge ${column} as not descoped`}
+        />
+        <button
+          disabled={busy || !who.trim()}
+          onClick={async () => {
+            setBusy(true); setErr(null);
+            try { await onAcknowledge(column, who.trim()); }
+            catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+            finally { setBusy(false); }
+          }}
+        >
+          {busy ? "Recording…" : "Accept: not descoped"}
+        </button>
+      </div>
+      {err && <p className="status-text error">{err}</p>}
+    </div>
+  );
+}
 
 function verdict(p: Proposal): { cls: string; text: string } {
   if (p.free_text && p.name_entities.length === 0) return { cls: "dlp", text: "DLP rule" };
@@ -20,12 +100,15 @@ function verdict(p: Proposal): { cls: string; text: string } {
 
 export function ClassifyPage({
   regions, selectedRegions, onToggleRegion, connection, sourceLabel,
-  result, decisions, onDecide, onRun, busy,
+  result, decisions, onDecide, onRun, busy, licence, onAcknowledge,
 }: {
   regions: Region[];
   selectedRegions: string[];
   onToggleRegion: (code: string) => void;
   connection: string;
+  licence: Licence | null;
+  /** Records the acknowledgement and returns once it is stored. */
+  onAcknowledge: (column: string, acknowledgedBy: string) => Promise<void>;
   /** What is actually being read. A file source has no connection, so
    *  naming one as the prerequisite told people to go and do something
    *  that no longer applies. */
@@ -38,6 +121,7 @@ export function ClassifyPage({
 }) {
   const accepted = Object.values(decisions).filter((d) => d.accepted).length;
   const decidable = Object.keys(decisions).length;
+  const licensed = licence?.licensed ?? false;
 
   return (
     <div className="page-stack">
@@ -135,8 +219,10 @@ export function ClassifyPage({
                 {result.columns.map((p) => {
                   const v = verdict(p);
                   const d = decisions[p.column];
+                  const downgraded = d ? isDowngrade(d, licensed) : false;
                   return (
-                    <tr key={p.column}>
+                    <>
+                    <tr key={p.column} className={downgraded ? "row-warn" : undefined}>
                       <td className="mono"><strong>{p.column}</strong></td>
                       <td>
                         {p.entity ? (
@@ -170,7 +256,13 @@ export function ClassifyPage({
                               title="What is done to the value. Classification is
                                      recorded either way."
                             >
-                              <option value="vault-token">vault-token</option>
+                              {/* Offered only when it can actually be honoured.
+                                  Leaving it selectable without a vault produces
+                                  a contract snook-run refuses, and the author
+                                  finds out two screens later. */}
+                              <option value="vault-token" disabled={!licensed}>
+                                vault-token{licensed ? "" : " — needs a licensed vault"}
+                              </option>
                               <option value="fpe">fpe</option>
                               <option value="none">none — in the clear</option>
                             </select>
@@ -198,6 +290,19 @@ export function ClassifyPage({
                         ) : <span className="status-text muted">—</span>}
                       </td>
                     </tr>
+                    {downgraded && d && (
+                      <tr key={`${p.column}-downgrade`} className="row-warn">
+                        <td colSpan={6}>
+                          <DowngradeNotice
+                            column={p.column}
+                            decision={d}
+                            licence={licence}
+                            onAcknowledge={onAcknowledge}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                    </>
                   );
                 })}
               </tbody>
