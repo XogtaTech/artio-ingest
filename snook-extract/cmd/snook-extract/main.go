@@ -27,6 +27,7 @@ Usage:
   snook-extract unload (-loadcard <file.ctl> | -copybook <file.cpy>) -data <file.dat> -out <file.parquet> [options]
   snook-extract sql    -driver <postgres|mysql|sqlserver|oracle|db2> -dsn <dsn> -out <path> (-query <sql> | -from-table <t>)
   snook-extract snapshot -driver <postgres|sqlserver> -dsn <dsn> (-query <sql> | -from-table <t>) ...
+  snook-extract kafka -brokers <b1,b2> -topic <t> -columns <a,b,c> -out <f.parquet>
   snook-extract verify -manifest <file.manifest.json> [-prev-manifest <file>]
 
 unload options:
@@ -53,6 +54,8 @@ func main() {
 		os.Exit(runSQL(os.Args[2:]))
 	case "snapshot":
 		os.Exit(runSnapshot(os.Args[2:]))
+	case "kafka":
+		os.Exit(runKafka(os.Args[2:]))
 	case "files":
 		os.Exit(runFiles(os.Args[2:]))
 	case "verify":

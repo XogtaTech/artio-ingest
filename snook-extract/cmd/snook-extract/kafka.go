@@ -1,0 +1,170 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/XogtaTech/snook-extract/internal/kafkaread"
+	"github.com/XogtaTech/snook-extract/internal/manifest"
+	"github.com/XogtaTech/snook-extract/internal/pipeline"
+)
+
+// The kafka command: a bounded window of a topic, through the same stages as
+// every other source.
+//
+// Worth noticing how little is here. Read, validate, tokenize, write are
+// already assembled; a topic only had to answer "what are the rows" and "when
+// does this run stop". Nothing about protection or data quality is repeated,
+// and there is no writer — which is what it means for the pattern not to
+// change.
+func runKafka(args []string) int {
+	fs := flag.NewFlagSet("kafka", flag.ExitOnError)
+	brokers := fs.String("brokers", "", "comma-separated bootstrap brokers")
+	topic := fs.String("topic", "", "topic to read")
+	columns := fs.String("columns", "",
+		"comma-separated column names, in contract order; a topic cannot be "+
+			"re-read to discover them")
+	out := fs.String("out", "", "output Parquet path")
+	label := fs.String("table", "", "table label for the manifest")
+	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
+	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
+	since := fs.String("since-manifest", "",
+		"previous manifest whose recorded end offsets become this run's start")
+	maxMessages := fs.Int64("max-messages", 0, "stop after N messages (0: the whole window)")
+	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
+	dqSpec := addDQFlag(fs)
+	tokSpec := addTokenizeFlag(fs)
+	_ = fs.Parse(args)
+
+	if *brokers == "" || *topic == "" || *out == "" {
+		fmt.Fprintln(os.Stderr, "kafka requires -brokers, -topic and -out")
+		return 2
+	}
+	if *label == "" {
+		*label = *topic
+	}
+	if *manifestPath == "" {
+		*manifestPath = *out + ".manifest.json"
+	}
+
+	cols := parseList(*columns)
+	if len(cols) == 0 {
+		fmt.Fprintln(os.Stderr,
+			"kafka requires -columns: the contract's declared fields are the "+
+				"schema, because a topic cannot be re-read to infer one")
+		return 2
+	}
+
+	// Resume point. Recorded as the previous run's end offsets, so a rerun
+	// reads what arrived since rather than what it already has.
+	start := map[int]int64{}
+	if *since != "" {
+		pm, err := manifest.Load(*since)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "read since-manifest: %v\n", err)
+			return 1
+		}
+		if pm.Watermark == nil {
+			fmt.Fprintf(os.Stderr, "since-manifest %s records no offsets\n", *since)
+			return 1
+		}
+		var bounds []kafkaread.Bound
+		if err := json.Unmarshal([]byte(pm.Watermark.Value), &bounds); err != nil {
+			fmt.Fprintf(os.Stderr, "since-manifest offsets: %v\n", err)
+			return 1
+		}
+		for _, b := range bounds {
+			start[b.Partition] = b.Last
+		}
+	}
+
+	stage, err := buildStage(*tokSpec, *label)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
+		return 2
+	}
+	validate, err := buildValidate(*dqSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dq: %v\n", err)
+		return 2
+	}
+	stages := assembleStages(validate, stage)
+
+	ctx := context.Background()
+	r, err := kafkaread.New(ctx, kafkaread.Config{
+		Brokers: strings.Split(*brokers, ","), Topic: *topic, Columns: cols,
+		Since: start, MaxMessages: *maxMessages, BatchSize: *batch,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer r.Close()
+
+	w, err := pipeline.NewParquetWriter(*out, r.Schema())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open output: %v\n", err)
+		return 1
+	}
+	rows, err := pipeline.Run(r, stages, w)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	m := manifest.New("kafka", *label)
+	m.Source.Query = *topic
+	m.Schema.Fields = r.Fields()
+	m.Schema.Fingerprint = manifest.Fingerprint(r.Fields())
+
+	// The window, as the watermark. A topic's cursor is a set of offsets
+	// rather than one value, so it travels as JSON in the same field the SQL
+	// path uses for a MAX — one resume mechanism, not two.
+	bounds, _ := json.Marshal(r.Bounds())
+	m.Watermark = &manifest.Watermark{Column: "kafka.offsets", Value: string(bounds)}
+
+	digest, size, err := manifest.FileSHA256(*out)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hash output: %v\n", err)
+		return 1
+	}
+	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows =
+		*out, size, digest, int(rows)
+	if stage != nil {
+		st := stage.Stats()
+		m.Tokenization = &manifest.TokenStats{
+			Mode: "fpe", Columns: st.FPEColumns,
+			ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
+		}
+	}
+	dqFailed := recordDQ(m, validate)
+
+	if dropped := r.DroppedSummary(); dropped != "" {
+		// Not a failure: producers add fields. But a key nobody declared is a
+		// column nobody will see, and finding that out from a missing column
+		// months later is worse than a line here.
+		fmt.Fprintf(os.Stderr,
+			"snook-extract: kafka messages carried keys no column is declared "+
+				"for, dropped: %s\n", dropped)
+	}
+
+	if err := m.Finalize(*manifestPath, *prev); err != nil {
+		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
+		return 1
+	}
+	fmt.Printf("snook-extract: kafka %s %d messages -> %s (%d bytes)\nmanifest: %s\n",
+		*topic, rows, *out, size, *manifestPath)
+	for _, b := range r.Bounds() {
+		fmt.Printf("  partition %d: %s..%s\n", b.Partition,
+			strconv.FormatInt(b.First, 10), strconv.FormatInt(b.Last, 10))
+	}
+	if dqFailed {
+		return 1
+	}
+	return 0
+}

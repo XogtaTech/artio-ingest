@@ -15,6 +15,8 @@ require (
 	github.com/xogtatech/gomainframe v1.0.2
 )
 
+require github.com/segmentio/kafka-go v0.4.51 // indirect
+
 require (
 	filippo.io/edwards25519 v1.1.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.20.0 // indirect
