@@ -35,13 +35,24 @@ class PickerCancelled(Exception):
 def choose_folder(prompt: str = "Choose a folder for the contract") -> str:
     """Open the OS folder chooser and return the chosen path."""
     if sys.platform == "darwin":
-        # System Events owns the dialog so it comes to the front rather than
-        # opening behind the browser, which reads as the button doing nothing.
-        script = (
-            f'tell application "System Events" to POSIX path of '
-            f'(choose folder with prompt "{prompt}")'
-        )
-        return _run(["osascript", "-e", script])
+        # Finder owns the dialog, and is activated first.
+        #
+        # This is the part that has to be right. A dialog raised by a server
+        # process has no window and no focus, so it opens *behind* the browser
+        # and the button reads as doing nothing at all — which is exactly how
+        # this was first reported. Measured against the frontmost application:
+        # System Events leaves Safari in front, so does activating it, and so
+        # does "tell me to activate". Finder comes forward, and the dialog
+        # comes with it.
+        #
+        # The cost is that the desktop switches to Finder for the duration.
+        # A visible dialog somewhere unexpected beats an invisible one.
+        return _run([
+            "osascript",
+            "-e", 'tell application "Finder" to activate',
+            "-e", f'tell application "Finder" to POSIX path of '
+                  f'(choose folder with prompt "{prompt}")',
+        ])
 
     if sys.platform.startswith("linux"):
         if shutil.which("zenity"):
