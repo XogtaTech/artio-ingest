@@ -236,6 +236,20 @@ export function ContractPage({
             </label>
           )}
           <label>
+            Description
+            <input
+              value={draft.description ?? ""}
+              placeholder="what this pipeline is for, and who owns it"
+              onChange={(e) => onChange({ description: e.target.value || null })}
+            />
+            <small>
+              Travels into the contract and the run manifest, which is where
+              lineage reads it. Everything else recorded there is derived —
+              schemas, digests, counts — and none of it says why this table
+              exists.
+            </small>
+          </label>
+          <label>
             Accepted by
             <input
               value={draft.accepted_by ?? ""}

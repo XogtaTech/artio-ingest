@@ -31,6 +31,7 @@ func runKafka(args []string) int {
 			"re-read to discover them")
 	out := fs.String("out", "", "output Parquet path")
 	label := fs.String("table", "", "table label for the manifest")
+	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
 	since := fs.String("since-manifest", "",
@@ -123,6 +124,7 @@ func runKafka(args []string) int {
 	}
 
 	m := manifest.New("kafka", *label)
+	m.Description = *description
 	m.Source.Query = *topic
 	m.Schema.Fields = r.Fields()
 	m.Schema.Fingerprint = manifest.Fingerprint(r.Fields())

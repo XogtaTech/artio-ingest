@@ -116,7 +116,7 @@ type Result struct {
 // declared types; a text file does not, and inventing them here would put a
 // guess in the contract that drift detection would then enforce.
 func Convert(src, dst string, format Format, stages []pipeline.Transform) (*Result, error) {
-	return ConvertSharded(src, dst, format, 0, stages)
+	return ConvertSharded(src, dst, format, 0, stages, CSVOptions{})
 }
 
 // ConvertSharded writes the result as one or more bounded shards.
@@ -125,11 +125,11 @@ func Convert(src, dst string, format Format, stages []pipeline.Transform) (*Resu
 // as it completes, so a file larger than the source machine's spare disk is not
 // a special case.
 func ConvertSharded(src, dst string, format Format, shardBytes int64,
-	stages []pipeline.Transform) (*Result, error) {
+	stages []pipeline.Transform, csvOpts CSVOptions) (*Result, error) {
 	if format == Parquet {
 		return convertParquet(src, dst, shardBytes, stages)
 	}
-	r, err := NewReader(src, format, BatchSize)
+	r, err := NewReader(src, format, BatchSize, csvOpts)
 	if err != nil {
 		return nil, err
 	}

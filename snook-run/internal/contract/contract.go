@@ -100,6 +100,16 @@ type Source struct {
 	Brokers string `yaml:"brokers"`
 	Topic   string `yaml:"topic"`
 
+	// NoHeader says the first line of a delimited file is data rather than
+	// column names. The columns then arrive as c1, c2 and so on, and
+	// schema.fields renames them — the mapping that already exists to fix a
+	// badly named header, so a column gets its real name in one place rather
+	// than two.
+	NoHeader bool `yaml:"no_header,omitempty"`
+
+	// Delimiter overrides the comma. One character; empty means comma.
+	Delimiter string `yaml:"delimiter,omitempty"`
+
 	// Format is the layout of a files-kind source: csv, jsonl or avro.
 	//
 	// Its presence is what distinguishes a file that has to be converted from
@@ -285,8 +295,21 @@ type Schema struct {
 
 type Contract struct {
 	Version     int               `yaml:"contract"`
-	Name        string            `yaml:"name"`
-	Labels      map[string]string `yaml:"labels"`
+	Name string `yaml:"name"`
+
+	// Description is what this pipeline is for, in the author's words.
+	//
+	// It travels into the run manifest rather than staying in the authoring
+	// tool, because that is where lineage is read from. A catalog entry that
+	// can say "nightly claims feed from the AS/400, owned by payments ops" is
+	// worth more to whoever inherits this than the table name and a
+	// fingerprint, and there is nowhere else that sentence can come from — it
+	// is not derivable from the source, the schema, or the code.
+	//
+	// Optional and unvalidated. It is prose for people; nothing branches on it.
+	Description string `yaml:"description,omitempty"`
+
+	Labels map[string]string `yaml:"labels"`
 	Source      Source            `yaml:"source"`
 	Extract     Extract           `yaml:"extract"`
 	Schema      Schema            `yaml:"schema"`

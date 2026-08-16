@@ -43,7 +43,7 @@ type Reader struct {
 }
 
 // NewReader opens src and prepares to stream it as record batches.
-func NewReader(src string, format Format, batchSize int) (*Reader, error) {
+func NewReader(src string, format Format, batchSize int, csvOpts CSVOptions) (*Reader, error) {
 	if batchSize <= 0 {
 		batchSize = BatchSize
 	}
@@ -51,7 +51,7 @@ func NewReader(src string, format Format, batchSize int) (*Reader, error) {
 	var err error
 	switch format {
 	case CSV:
-		rs, err = newCSVSource(src)
+		rs, err = newCSVSource(src, csvOpts)
 	case JSONL:
 		rs, err = newJSONLSource(src)
 	case Avro:
@@ -128,9 +128,30 @@ type csvSource struct {
 	r    *csv.Reader
 	cols []string
 	line int64
+
+	// pending holds the first row when it turned out to be data rather than a
+	// header. It has to be read to learn the column count, and it cannot be
+	// unread.
+	pending []string
 }
 
-func newCSVSource(path string) (*csvSource, error) {
+// CSVOptions describe how to read a delimited file.
+//
+// Files of this kind come off systems that were never built to be read by
+// anything else — a nightly dump from a package with no export format worth
+// the name — where a header row is a convention rather than a rule.
+type CSVOptions struct {
+	// NoHeader reads the first line as data. Columns are then named c1, c2 and
+	// so on, positionally, and the contract's existing rename mapping is how
+	// they get real names — the same mechanism that already fixes a badly
+	// named header, rather than a second way of saying the same thing.
+	NoHeader bool
+
+	// Delimiter is the field separator. Zero means comma.
+	Delimiter rune
+}
+
+func newCSVSource(path string, opts CSVOptions) (*csvSource, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -138,18 +159,44 @@ func newCSVSource(path string) (*csvSource, error) {
 	r := csv.NewReader(f)
 	r.ReuseRecord = true
 	r.FieldsPerRecord = -1 // ragged rows are handled per row, not refused up front
-	header, err := r.Read()
+	if opts.Delimiter != 0 {
+		r.Comma = opts.Delimiter
+	}
+
+	first, err := r.Read()
 	if err != nil {
 		f.Close()
+		if opts.NoHeader {
+			return nil, fmt.Errorf("read first row: %w", err)
+		}
 		return nil, fmt.Errorf("read header: %w", err)
 	}
-	return &csvSource{f: f, r: r, cols: append([]string(nil), header...)}, nil
+
+	if !opts.NoHeader {
+		return &csvSource{f: f, r: r, cols: append([]string(nil), first...)}, nil
+	}
+
+	// The first row is data and must still be returned. ReuseRecord means the
+	// reader owns that slice and overwrites it on the next Read, so it is
+	// copied before being held.
+	cols := make([]string, len(first))
+	for i := range cols {
+		cols[i] = fmt.Sprintf("c%d", i+1)
+	}
+	return &csvSource{f: f, r: r, cols: cols,
+		pending: append([]string(nil), first...)}, nil
 }
 
 func (c *csvSource) columns() []string { return c.cols }
 func (c *csvSource) close() error      { return c.f.Close() }
 
 func (c *csvSource) next() ([]string, []bool, error) {
+	if c.pending != nil {
+		rec := c.pending
+		c.pending = nil
+		c.line++
+		return rec, nil, nil
+	}
 	rec, err := c.r.Read()
 	if err == io.EOF {
 		return nil, nil, io.EOF

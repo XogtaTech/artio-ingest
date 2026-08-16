@@ -261,6 +261,37 @@ export function SourcesPage({
               />
             </label>
           )}
+          {draft.source_format === "csv" && (
+            <label>
+              First line
+              <select
+                value={draft.source_no_header ? "data" : "header"}
+                onChange={(e) =>
+                  onSourceChange({ source_no_header: e.target.value === "data" })}
+              >
+                <option value="header">column names</option>
+                <option value="data">data — no header row</option>
+              </select>
+              <small>
+                Without a header the columns arrive as c1, c2 and so on. Rename
+                them in the column mapping, the same place a badly named header
+                gets fixed.
+              </small>
+            </label>
+          )}
+          {draft.source_format === "csv" && (
+            <label>
+              Delimiter
+              <input
+                maxLength={1}
+                placeholder=","
+                value={draft.source_delimiter ?? ""}
+                onChange={(e) =>
+                  onSourceChange({ source_delimiter: e.target.value || null })}
+              />
+              <small>One character. Empty means comma.</small>
+            </label>
+          )}
         </div>
 
         {tableNote && (

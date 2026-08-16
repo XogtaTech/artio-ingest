@@ -449,6 +449,18 @@ class DraftIn(BaseModel):
     # silently on save, and missed again until the run had already read the
     # whole source.
     landed_prefix: str | None = None
+    source_no_header: bool = Field(
+        default=False,
+        description="The first line of a delimited file is data, not column "
+                    "names. Columns arrive as c1, c2 … and are renamed by the "
+                    "column mapping.")
+    source_delimiter: str | None = Field(
+        default=None, max_length=1,
+        description="Field separator for a delimited file. Empty means comma.")
+    description: str | None = Field(
+        default=None,
+        description="What this pipeline is for. Carried into the contract and "
+                    "the run manifest, where lineage reads it.")
     load_keys: list[str] = Field(default_factory=list)
     watermark_column: str | None = None
     partition_column: str | None = None

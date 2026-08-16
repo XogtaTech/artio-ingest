@@ -44,6 +44,7 @@ func runSQL(args []string) int {
 	tableFlag := fs.String("from-table", "", "shorthand: SELECT * FROM <table>")
 	out := fs.String("out", "", "output Parquet path (a directory when -parallel > 1)")
 	label := fs.String("table", "", "table label for the manifest")
+	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
@@ -202,6 +203,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	stages := assembleStages(validate, stage)
 
 	m := manifest.New("sql", *label)
+	m.Description = *description
 	m.Source.Driver = strings.ToLower(*driver)
 	m.Source.DSN = sanitizeDSN(*dsn) // pre-expansion form, secrets masked
 	m.Source.Query = effQ

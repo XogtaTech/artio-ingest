@@ -99,6 +99,12 @@ type Manifest struct {
 	Mode  string `json:"mode"` // "db2-unload" | "sql"
 	Table string `json:"table,omitempty"`
 
+	// Description is the contract's own account of what this pipeline is for,
+	// carried through so lineage has something a person wrote. Everything else
+	// in this document is derived — schemas, digests, counts — and none of it
+	// answers "why does this table exist".
+	Description string `json:"description,omitempty"`
+
 	Source struct {
 		LoadcardPath   string `json:"loadcard_path,omitempty"`
 		LoadcardSHA256 string `json:"loadcard_sha256,omitempty"`

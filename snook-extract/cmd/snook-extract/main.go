@@ -81,6 +81,7 @@ func runUnload(args []string) int {
 	out := fs.String("out", "", "output Parquet path")
 	codePage := fs.String("code-page", "cp037", "EBCDIC code page")
 	table := fs.String("table", "", "table label for the manifest")
+	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...] (contract schema.fields[].target)")
@@ -108,6 +109,7 @@ func runUnload(args []string) int {
 	}
 
 	m := manifest.New("db2-unload", *table)
+	m.Description = *description
 
 	// Schema: parse the LOAD card once for the manifest's field list and
 	// fingerprint. (convert.RunDB2Files parses it again internally; a

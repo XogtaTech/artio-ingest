@@ -134,6 +134,10 @@ class Draft:
     """One contract being authored."""
     name: str
     connection: str | None = None
+    # What this pipeline is for, in the author's words. Travels into the
+    # contract and from there into the run manifest, because lineage is read
+    # from the manifest and nothing else in it says why the table exists.
+    description: str | None = None
     flow: str = "direct-ingest"
 
     # Schema, as discovered. Carried on the draft rather than re-read, so a
@@ -179,6 +183,10 @@ class Draft:
     source_query: str | None = None
     source_path: str | None = None
     source_format: str | None = None
+    # The first line of a delimited file is data, not column names.
+    source_no_header: bool = False
+    # Field separator; empty means comma.
+    source_delimiter: str | None = None
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
@@ -268,6 +276,8 @@ def render(draft: Draft) -> dict[str, Any]:
             f"a {ref.kind} source needs a connection for its credential")
 
     doc: dict[str, Any] = {"contract": 1, "name": draft.name}
+    if (draft.description or "").strip():
+        doc["description"] = draft.description.strip()
 
     # --- source ---------------------------------------------------------
     kind = ref.source_kind
@@ -303,6 +313,13 @@ def render(draft: Draft) -> dict[str, Any]:
         # unchanged, so anything that is not already Parquet had nowhere to go.
         if ref.kind in CONVERTIBLE_FORMATS:
             source["format"] = CONVERTIBLE_FORMATS[ref.kind]
+        # Only meaningful for delimited text. Emitting them for a Parquet or
+        # Avro source would put a setting in the contract that nothing reads.
+        if ref.kind == "csv":
+            if draft.source_no_header:
+                source["no_header"] = True
+            if (draft.source_delimiter or "").strip():
+                source["delimiter"] = draft.source_delimiter
     doc["source"] = source
 
     # Flow and source kind are coupled by the engine. Correcting an impossible

@@ -414,6 +414,12 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		// copies rather than rewrites, so one code path covers both and the
 		// destination always ends up with a manifest describing what landed.
 		argv = []string{"files", "-data", c.Source.Path, "-out", out}
+		if c.Source.NoHeader {
+			argv = append(argv, "-no-header")
+		}
+		if d := c.Source.Delimiter; d != "" {
+			argv = append(argv, "-delimiter", d)
+		}
 		if c.Source.Format != "" {
 			argv = append(argv, "-format", c.Source.Format)
 		}
@@ -462,6 +468,12 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		argv = append(argv, "-dq", spec)
 	}
 	argv = append(argv, "-table", c.Name, "-manifest", manifestOut)
+	if d := strings.TrimSpace(c.Description); d != "" {
+		// Into the manifest, because the manifest is what lineage reads. The
+		// authoring tool knowing why this pipeline exists is no use to whoever
+		// is looking at the table a year from now.
+		argv = append(argv, "-description", d)
+	}
 	return argv, env, nil
 }
 

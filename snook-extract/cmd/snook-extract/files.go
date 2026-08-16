@@ -27,6 +27,11 @@ func runFiles(args []string) int {
 	out := fs.String("out", "", "output Parquet path")
 	format := fs.String("format", "", "override detection: csv | jsonl | avro | parquet")
 	label := fs.String("table", "", "table label for the manifest")
+	noHeader := fs.Bool("no-header", false,
+		"the first line of a CSV is data, not column names; columns become c1, c2, …")
+	delimiter := fs.String("delimiter", "",
+		"CSV field separator (default comma); a single character")
+	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
 	schemaOnly := fs.Bool("schema-only", false, "print the schema as JSON and exit")
@@ -101,6 +106,7 @@ func runFiles(args []string) int {
 	}
 
 	m := manifest.New("files", *label)
+	m.Description = *description
 	if m.Source.DataSHA256, _, err = manifest.FileSHA256(*src); err != nil {
 		fmt.Fprintf(os.Stderr, "hash source: %v\n", err)
 		return 1
@@ -119,7 +125,21 @@ func runFiles(args []string) int {
 	}
 	stages := assembleStages(validate, stage)
 
-	res, err := fileextract.ConvertSharded(*src, *out, kind, *shardBytes, stages)
+	csvOpts := fileextract.CSVOptions{NoHeader: *noHeader}
+	if d := *delimiter; d != "" {
+		// One character, because a separator is one character. Anything longer
+		// is a typo or an escape somebody expected us to interpret, and
+		// guessing which would read the whole file wrong without failing.
+		runes := []rune(d)
+		if len(runes) != 1 {
+			fmt.Fprintf(os.Stderr,
+				"-delimiter must be a single character, got %q\n", d)
+			return 2
+		}
+		csvOpts.Delimiter = runes[0]
+	}
+
+	res, err := fileextract.ConvertSharded(*src, *out, kind, *shardBytes, stages, csvOpts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "convert:", err)
 		return 1
