@@ -8,6 +8,7 @@ import { SourcesPage } from "./pages/Sources";
 import { ClassifyPage, type Decision } from "./pages/Classify";
 import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
+import { FilePicker } from "./pages/FilePicker";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -267,6 +268,7 @@ export default function App() {
   const [contractDir, setContractDir] = useState<string>(
     () => window.localStorage.getItem("snook.contractDir") ?? "");
   const [wrote, setWrote] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   async function renderContract() {
     const saved = await saveDraft();
@@ -346,24 +348,7 @@ export default function App() {
               className="primary-button"
               disabled={saving}
               title="Render, validate and write the contract file snook-run executes"
-              onClick={async () => {
-                const start = contractDir || "";
-                const where = window.prompt(
-                  "Write the contract to which folder or .yaml file?", start);
-                if (where === null) return;
-                const target = where.trim();
-                if (!target) return;
-                try {
-                  const r = await writeContract(target);
-                  setContractDir(target);
-                  window.localStorage.setItem("snook.contractDir", target);
-                  setError(null);
-                  setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
-                } catch (e) {
-                  setWrote(null);
-                  setError(msg(e));
-                }
-              }}
+              onClick={() => { setWrote(null); setPicking(true); }}
             >
               Save contract to disk
             </button>
@@ -372,6 +357,54 @@ export default function App() {
 
         <div className="content">
           {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
+          {picking && (
+            <div className="authoring-panel" style={{ marginBottom: 18 }}>
+              <header>
+                <div>
+                  <span className="eyebrow">Save contract</span>
+                  <h3>Choose a folder for {draft.name}.yaml</h3>
+                </div>
+                <button className="secondary-button" onClick={() => setPicking(false)}>
+                  Cancel
+                </button>
+              </header>
+              <FilePicker
+                busy={saving}
+                onPick={() => {}}
+                pickDirLabel="Save here"
+                onPickDir={async (dir) => {
+                  try {
+                    const r = await writeContract(dir);
+                    setContractDir(dir);
+                    window.localStorage.setItem("snook.contractDir", dir);
+                    setError(null);
+                    setPicking(false);
+                    setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
+                  } catch (e) {
+                    setError(msg(e));
+                  }
+                }}
+              />
+              {contractDir && (
+                <p className="inline-notice" style={{ marginBottom: 0 }}>
+                  Last saved to {contractDir} —{" "}
+                  <button
+                    className="link-button"
+                    onClick={async () => {
+                      try {
+                        const r = await writeContract(contractDir);
+                        setError(null);
+                        setPicking(false);
+                        setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
+                      } catch (e) { setError(msg(e)); }
+                    }}
+                  >
+                    save there again
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
           {wrote && (
             <p className="inline-notice" style={{ marginTop: 0 }}>
               {wrote} — this is the file snook-run executes.{" "}

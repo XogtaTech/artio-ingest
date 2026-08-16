@@ -14,9 +14,18 @@ import { api, type BrowseListing } from "./../api";
 export function FilePicker({
   onPick,
   busy,
+  onPickDir,
+  pickDirLabel = "Save here",
 }: {
   onPick: (path: string) => void;
   busy: boolean;
+  /** Choose the directory currently open, rather than a file inside it.
+   *
+   *  Saving needs a folder — the file is named after the pipeline — and
+   *  navigating to a folder is the same act whether you are opening something
+   *  in it or writing something into it. One picker, two ways out. */
+  onPickDir?: (path: string) => void;
+  pickDirLabel?: string;
 }) {
   const [listing, setListing] = useState<BrowseListing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +78,16 @@ export function FilePicker({
         <button className="link-button" onClick={() => go(listing?.path)} disabled={loading}>
           {loading ? "…" : "Reload"}
         </button>
+        {onPickDir && (
+          <button
+            className="primary-button"
+            onClick={() => listing && onPickDir(listing.path)}
+            disabled={!listing || loading || busy}
+            title={listing ? `Write into ${listing.path}` : undefined}
+          >
+            {pickDirLabel}
+          </button>
+        )}
       </div>
 
       {error && <p className="form-error" style={{ margin: "8px 0 0" }}>{error}</p>}
@@ -86,7 +105,7 @@ export function FilePicker({
             key={f.path}
             className={`picker-row${f.contract ? " is-contract" : ""}`}
             onClick={() => onPick(f.path)}
-            disabled={busy}
+            disabled={busy || !!onPickDir}
           >
             <span className="picker-icon">{f.contract ? "◫" : "·"}</span>
             <span>{f.name}</span>
