@@ -211,6 +211,30 @@ export function ContractPage({
               </small>
             </label>
           )}
+          {(draft.tokenization_columns ?? []).some(
+            (c: any) => c.mode === "vault-token",
+          ) && (
+            <label>
+              Vault requests in flight
+              <input
+                type="number"
+                min={0}
+                max={64}
+                placeholder="4"
+                value={draft.vault_concurrency || ""}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({ vault_concurrency: n > 0 ? n : 0 });
+                }}
+              />
+              <small>
+                How many tokenize requests this job keeps open at once. Unlike
+                the setting above, this is load on the vault rather than on the
+                machine running the job — and the vault is shared with whatever
+                else is authorising card traffic. Empty uses 4.
+              </small>
+            </label>
+          )}
           <label>
             Accepted by
             <input

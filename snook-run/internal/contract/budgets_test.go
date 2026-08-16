@@ -23,6 +23,7 @@ source:
 extract:
   shard_bytes: 67108864
   tokenize_workers: 6
+  vault_concurrency: 8
 schema:
   fields:
     - name: CUSTOMER_ID
@@ -57,6 +58,10 @@ run:
 	if c.Extract.TokenizeWorkers != 6 {
 		t.Errorf("extract.tokenize_workers parsed as %d, want 6",
 			c.Extract.TokenizeWorkers)
+	}
+	if c.Extract.VaultConcurrency != 8 {
+		t.Errorf("extract.vault_concurrency parsed as %d, want 8",
+			c.Extract.VaultConcurrency)
 	}
 	if c.Extract.ShardBytes != 67108864 {
 		t.Errorf("extract.shard_bytes parsed as %d, want 67108864",

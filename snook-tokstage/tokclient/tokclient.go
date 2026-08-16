@@ -15,28 +15,66 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
-// Window is how many values go in one request. §4.1 suggests 10k.
+// Window is the most values that go in one request. §4.1 suggests 10k.
 const Window = 10_000
+
+// MinPerRequest is the least work worth its own round trip. A request costs
+// something fixed — a connection, a body, a response — and below this the trip
+// costs more than the tokens it fetches.
+const MinPerRequest = 1024
+
+// DefaultConcurrency is how many requests are in flight at once.
+//
+// Four rather than more for the same reason the tokenizer defaults to four
+// workers: this runs on the source system, and the vault is a shared service
+// that other callers are also using. It is a default to raise deliberately, not
+// a number to maximise.
+const DefaultConcurrency = 4
 
 // MaxAttempts bounds retries. A retry is safe because the engine assigns a
 // token once per value for life — asking twice returns the same token — but an
 // unbounded retry loop is a run that never fails and never finishes.
 const MaxAttempts = 3
 
-// Client is a connection to one vault endpoint.
+// Stats is what the vault reported doing, accumulated over a run.
+//
+// Assigned and Resolved are the two halves that matter: assignment mints a new
+// surrogate and writes it, resolution reads one that already existed, and they
+// differ by more than an order of magnitude. A manifest that collapses them
+// says nothing useful about what a load actually cost.
+//
+// Reported records whether the endpoint returned this accounting at all. The
+// gateway's interactive route does not, deliberately, so the alternative to
+// this flag is a manifest confidently stating that nothing was minted.
+type Stats struct {
+	Requests   int64
+	Rows       int64
+	UniquePANs int64
+	Assigned   int64
+	Resolved   int64
+	Reported   bool
+}
+
+// Client is a connection to one vault endpoint. Safe for concurrent use.
 type Client struct {
-	endpoint string
-	path     string
-	http     *http.Client
-	auth     string
+	endpoint    string
+	path        string
+	http        *http.Client
+	auth        string
+	concurrency int
+
+	mu       sync.Mutex
 	batchSeq int64
+	stats    Stats
 }
 
 // DefaultPath is the bulk endpoint §4.1 names.
@@ -60,6 +98,9 @@ type Options struct {
 	Timeout time.Duration
 	// Path overrides the endpoint path. Empty means DefaultPath.
 	Path string
+	// Concurrency is how many requests may be in flight at once. Zero means
+	// DefaultConcurrency.
+	Concurrency int
 	// HTTPClient overrides the transport, for tests and for mTLS.
 	HTTPClient *http.Client
 }
@@ -76,7 +117,15 @@ func New(o Options) (*Client, error) {
 		if timeout == 0 {
 			timeout = 60 * time.Second
 		}
-		hc = &http.Client{Timeout: timeout}
+		// The default transport keeps two idle connections per host, which
+		// would have concurrent requests reconnecting instead of running.
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		conc := o.Concurrency
+		if conc <= 0 {
+			conc = DefaultConcurrency
+		}
+		tr.MaxIdleConnsPerHost = conc
+		hc = &http.Client{Timeout: timeout, Transport: tr}
 	}
 	path := strings.TrimSpace(o.Path)
 	if path == "" {
@@ -85,8 +134,28 @@ func New(o Options) (*Client, error) {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
+	conc := o.Concurrency
+	if conc <= 0 {
+		conc = DefaultConcurrency
+	}
 	return &Client{endpoint: ep, path: path, http: hc,
-		auth: strings.TrimSpace(o.Auth)}, nil
+		auth: strings.TrimSpace(o.Auth), concurrency: conc}, nil
+}
+
+// Stats returns what the vault reported over this client's lifetime.
+func (c *Client) Stats() Stats {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stats
+}
+
+// VaultCounts is the run manifest's view of the same thing, in the shape
+// tokstage asks for so that package can stay free of this one. reported is
+// false when the endpoint returned no accounting, which the manifest must show
+// as unknown rather than as zero.
+func (c *Client) VaultCounts() (minted, lookedUp int64, reported bool) {
+	s := c.Stats()
+	return s.Assigned, s.Resolved, s.Reported
 }
 
 // batchRequest is both endpoints' body. batch_id is omitted when empty because
@@ -100,6 +169,48 @@ type batchRequest struct {
 
 type batchResponse struct {
 	Tokens []string `json:"tokens"`
+	Stats  *struct {
+		Rows       int `json:"rows"`
+		UniquePANs int `json:"unique_pans"`
+		Assigned   int `json:"assigned"`
+		Resolved   int `json:"resolved"`
+	} `json:"stats"`
+}
+
+// plan divides n distinct values into the requests that will carry them.
+//
+// Two rules, in order. No request may exceed Window, which is the endpoint's
+// contract. Then, if that leaves fewer requests than we are allowed to have in
+// flight, divide further — but only while each part still holds MinPerRequest,
+// because past that the round trip costs more than the work it carries.
+//
+// The second rule is what makes concurrency reach the callers that need it.
+// A reader handing over 8192 rows at a time is one window and would otherwise
+// never use more than a single connection, however much concurrency was
+// configured.
+func (c *Client) plan(n int) []int {
+	if n <= 0 {
+		return nil
+	}
+	parts := (n + Window - 1) / Window
+	if parts < c.concurrency {
+		if want := n / MinPerRequest; want > parts {
+			parts = want
+		}
+		if parts > c.concurrency {
+			parts = c.concurrency
+		}
+	}
+	if parts < 1 {
+		parts = 1
+	}
+	// Boundaries, front-loaded so the last part is never the largest.
+	size := (n + parts - 1) / parts
+	var bounds []int
+	for start := 0; start < n; start += size {
+		bounds = append(bounds, start)
+	}
+	return append(bounds, n)
 }
 
 // Tokenize returns a token for every value, in the order given.
@@ -124,31 +235,87 @@ func (c *Client) Tokenize(ctx context.Context, values []string) ([]string, error
 	}
 
 	tokens := make([]string, len(distinct))
-	for start := 0; start < len(distinct); start += Window {
-		end := start + Window
-		if end > len(distinct) {
-			end = len(distinct)
-		}
-		c.batchSeq++
+	bounds := c.plan(len(distinct))
+	parts := len(bounds) - 1
+
+	// Batch ids are taken up front so they stay dense and reproducible however
+	// the requests interleave, and under a lock because one stage is shared by
+	// every partition of a parallel extract.
+	c.mu.Lock()
+	first := c.batchSeq + 1
+	c.batchSeq += int64(parts)
+	c.mu.Unlock()
+
+	errs := make([]error, parts)
+	var wg sync.WaitGroup
+	// Cancel the rest as soon as one request fails: the run is over either way,
+	// and every request still in flight is minting tokens for a file that will
+	// not be written.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	sem := make(chan struct{}, c.concurrency)
+	for p := 0; p < parts; p++ {
+		start, end := bounds[p], bounds[p+1]
 		id := int64(0)
 		if c.path == DefaultPath {
-			id = c.batchSeq
+			id = first + int64(p)
 		}
-		got, err := c.batch(ctx, distinct[start:end], id)
-		if err != nil {
-			return nil, err
+		wg.Add(1)
+		go func(p, start, end int, id int64) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				errs[p] = ctx.Err()
+				return
+			}
+			got, err := c.batch(ctx, distinct[start:end], id)
+			if err != nil {
+				errs[p] = err
+				cancel()
+				return
+			}
+			if len(got) != end-start {
+				// Partial-batch ambiguity: §4.1 names this exactly, because a
+				// short response cannot be aligned with its request and guessing
+				// which value got which token would assign the wrong card the
+				// wrong token for life.
+				errs[p] = fmt.Errorf(
+					"tokclient: vault returned %d tokens for %d values; positional "+
+						"alignment is lost and the run cannot continue safely",
+					len(got), end-start)
+				cancel()
+				return
+			}
+			copy(tokens[start:end], got)
+		}(p, start, end, id)
+	}
+	wg.Wait()
+
+	// The first request's error, not the first to arrive, so the same bad batch
+	// reports itself the same way run to run.
+	//
+	// A cancellation is what the *other* requests saw when one of them failed,
+	// not the reason any of this happened, so it only stands if nothing else
+	// went wrong — otherwise a rejected card number surfaces to the operator as
+	// "context canceled" and the message naming the actual problem is thrown
+	// away in favour of the one describing the cleanup.
+	var cancelled error
+	for _, err := range errs {
+		if err == nil {
+			continue
 		}
-		if len(got) != end-start {
-			// Partial-batch ambiguity: §4.1 names this exactly, because a short
-			// response cannot be aligned with its request and guessing which
-			// value got which token would assign the wrong card the wrong token
-			// for life.
-			return nil, fmt.Errorf(
-				"tokclient: vault returned %d tokens for %d values; positional "+
-					"alignment is lost and the run cannot continue safely",
-				len(got), end-start)
+		if errors.Is(err, context.Canceled) {
+			if cancelled == nil {
+				cancelled = err
+			}
+			continue
 		}
-		copy(tokens[start:end], got)
+		return nil, err
+	}
+	if cancelled != nil {
+		return nil, cancelled
 	}
 
 	out := make([]string, len(values))
@@ -233,6 +400,18 @@ func (c *Client) post(ctx context.Context, body []byte) ([]string, bool, error) 
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, false, fmt.Errorf("tokclient: unreadable vault response: %w", err)
 	}
+
+	c.mu.Lock()
+	c.stats.Requests++
+	if s := out.Stats; s != nil {
+		c.stats.Reported = true
+		c.stats.Rows += int64(s.Rows)
+		c.stats.UniquePANs += int64(s.UniquePANs)
+		c.stats.Assigned += int64(s.Assigned)
+		c.stats.Resolved += int64(s.Resolved)
+	}
+	c.mu.Unlock()
+
 	return out.Tokens, false, nil
 }
 

@@ -52,12 +52,26 @@ func addTokenizeWorkersFlag(fs *flag.FlagSet) *int {
 			"the CPU budget on the source system")
 }
 
+// addVaultConcurrencyFlag registers -vault-concurrency: how many tokenize
+// requests may be in flight at once.
+//
+// Separate from -tokenize-workers because the two budgets constrain different
+// things. FPE is arithmetic on this machine and its limit is the host's CPU;
+// the vault is a round trip to a shared service, where the limit is that
+// service's capacity and the other callers using it. A number that is right for
+// one is not evidence about the other.
+func addVaultConcurrencyFlag(fs *flag.FlagSet) *int {
+	return fs.Int("vault-concurrency", 0,
+		"tokenize requests in flight at once (0 uses the default of 4); "+
+			"the load this run puts on the vault")
+}
+
 // buildStage returns the stage for this run, or nil when nothing is declared.
 //
 // dataset names the contract, which is what a `dataset`-scoped tweak is scoped
 // to — so the same value tokenizes alike across every column of one pipeline
 // and differently in another, unless the author asks for `shared`.
-func buildStage(spec, dataset string, workers int) (*tokstage.Stage, error) {
+func buildStage(spec, dataset string, workers, vaultConc int) (*tokstage.Stage, error) {
 	if strings.TrimSpace(spec) == "" {
 		return nil, nil
 	}
@@ -91,7 +105,7 @@ func buildStage(spec, dataset string, workers int) (*tokstage.Stage, error) {
 	if uri := strings.TrimSpace(os.Getenv(VaultURIEnv)); uri != "" {
 		v, err := tokclient.New(tokclient.Options{
 			Endpoint: uri, Auth: os.Getenv(VaultAuthEnv),
-			Path: os.Getenv(VaultPathEnv),
+			Path: os.Getenv(VaultPathEnv), Concurrency: vaultConc,
 		})
 		if err != nil {
 			return nil, err

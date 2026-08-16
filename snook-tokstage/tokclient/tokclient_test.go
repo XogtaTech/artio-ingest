@@ -6,15 +6,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
 type recorder struct {
+	mu       sync.Mutex
 	requests [][]string
 	batchIDs []int64
+	inFlight int
+	maxSeen  int
 	status   int
 	body     string
-	failures int // fail this many times before succeeding
+	failures int    // fail this many times before succeeding
+	stats    bool   // report engine accounting, as the bulk endpoint does
+	hold     func() // called while holding a request open, to observe overlap
 }
 
 func serve(t *testing.T, r *recorder) *Client {
@@ -25,15 +31,33 @@ func serve(t *testing.T, r *recorder) *Client {
 			w.WriteHeader(400)
 			return
 		}
+		r.mu.Lock()
 		r.requests = append(r.requests, in.PANs)
 		r.batchIDs = append(r.batchIDs, in.BatchID)
+		r.inFlight++
+		if r.inFlight > r.maxSeen {
+			r.maxSeen = r.inFlight
+		}
+		hold := r.hold
+		r.mu.Unlock()
+		if hold != nil {
+			hold()
+		}
+		defer func() {
+			r.mu.Lock()
+			r.inFlight--
+			r.mu.Unlock()
+		}()
 
+		r.mu.Lock()
 		if r.failures > 0 {
 			r.failures--
+			r.mu.Unlock()
 			w.WriteHeader(503)
 			_, _ = w.Write([]byte(`{"error":"no confirmed standby"}`))
 			return
 		}
+		r.mu.Unlock()
 		if r.status != 0 && r.status != 200 {
 			w.WriteHeader(r.status)
 			_, _ = w.Write([]byte(r.body))
@@ -43,7 +67,19 @@ func serve(t *testing.T, r *recorder) *Client {
 		for i, p := range in.PANs {
 			tokens[i] = "tok" + p[len(p)-4:]
 		}
-		_ = json.NewEncoder(w).Encode(batchResponse{Tokens: tokens})
+		resp := batchResponse{Tokens: tokens}
+		if r.stats {
+			// Half new, half already held, so the two are told apart.
+			assigned := len(in.PANs) / 2
+			resp.Stats = &struct {
+				Rows       int `json:"rows"`
+				UniquePANs int `json:"unique_pans"`
+				Assigned   int `json:"assigned"`
+				Resolved   int `json:"resolved"`
+			}{Rows: len(in.PANs), UniquePANs: len(in.PANs),
+				Assigned: assigned, Resolved: len(in.PANs) - assigned}
+		}
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	t.Cleanup(srv.Close)
 	c, err := New(Options{Endpoint: srv.URL})
@@ -146,11 +182,36 @@ func TestBatchIDsAreDistinctPerWindow(t *testing.T) {
 	if _, err := c.Tokenize(context.Background(), values); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.requests) != 2 {
-		t.Fatalf("%d requests for %d values, want 2 windows", len(r.requests), len(values))
+	// The split is planned rather than fixed, so what matters is not how many
+	// requests there were but that each is inside the endpoint's contract, that
+	// every value was carried exactly once, and that no two requests claimed the
+	// same batch id.
+	seen := map[string]int{}
+	for _, req := range r.requests {
+		if len(req) > Window {
+			t.Errorf("a request carried %d values, over the %d ceiling",
+				len(req), Window)
+		}
+		for _, v := range req {
+			seen[v]++
+		}
 	}
-	if r.batchIDs[0] == r.batchIDs[1] {
-		t.Errorf("windows shared a batch id: %v", r.batchIDs)
+	if len(seen) != len(values) {
+		t.Errorf("%d distinct values reached the vault, sent %d", len(seen), len(values))
+	}
+	for v, n := range seen {
+		if n != 1 {
+			t.Errorf("value %s was sent %d times", v, n)
+			break
+		}
+	}
+	ids := map[int64]bool{}
+	for _, id := range r.batchIDs {
+		if ids[id] {
+			t.Errorf("two requests shared batch id %d: %v", id, r.batchIDs)
+			break
+		}
+		ids[id] = true
 	}
 }
 

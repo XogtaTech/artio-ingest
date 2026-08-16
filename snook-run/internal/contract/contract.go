@@ -153,6 +153,21 @@ type Extract struct {
 	// one worker, 0.80s at four and 0.65s at six; past six the curve flattens
 	// because the read and the write are still serial.
 	TokenizeWorkers int `yaml:"tokenize_workers,omitempty"`
+
+	// VaultConcurrency is how many tokenize requests may be in flight at once.
+	// Zero means the engine's default of 4.
+	//
+	// The third budget, and the only one that is not about this machine.
+	// ShardBytes bounds our memory and TokenizeWorkers bounds our CPU; this
+	// bounds the load we put on somebody else's service. The vault is shared —
+	// an authorisation service with card traffic on it — so a bulk load that
+	// helps itself to all of it is a bulk load that takes down payments.
+	//
+	// It is a separate number from TokenizeWorkers because the two constrain
+	// different things: FPE is arithmetic here, bounded by cores, while this is
+	// a round trip, bounded by what the vault can absorb. A value that is right
+	// for one says nothing about the other.
+	VaultConcurrency int `yaml:"vault_concurrency,omitempty"`
 }
 
 type Transfer struct {
@@ -464,6 +479,13 @@ func (c *Contract) Validate() error {
 				"between 1 and 64, and 0 takes the default of 4. More is not "+
 				"better past about six, and this runs on the source system",
 			c.Extract.TokenizeWorkers)
+	}
+	if c.Extract.VaultConcurrency < 0 || c.Extract.VaultConcurrency > 64 {
+		return fmt.Errorf(
+			"extract.vault_concurrency is %d; it is a count of requests in "+
+				"flight between 1 and 64, and 0 takes the default of 4. This one "+
+				"is load on a shared service, not on this host",
+			c.Extract.VaultConcurrency)
 	}
 	switch c.Extract.SplitStrategy {
 	case "", "range", "ntile", "pagination":

@@ -204,6 +204,10 @@ class Draft:
     # source system, so how much of that host it takes is a choice the
     # contract should show.
     tokenize_workers: int = 0
+    # Requests in flight to the vault; 0 means the default of 4.
+    # The one budget that is load on somebody else: the vault is a
+    # shared service with card traffic on it.
+    vault_concurrency: int = 0
 
     # Transfer, only for flows that transfer
     transfer_provider: str | None = None
@@ -333,6 +337,8 @@ def render(draft: Draft) -> dict[str, Any]:
         extract["shard_bytes"] = draft.shard_bytes
     if draft.tokenize_workers:
         extract["tokenize_workers"] = draft.tokenize_workers
+    if draft.vault_concurrency:
+        extract["vault_concurrency"] = draft.vault_concurrency
     if extract:
         doc["extract"] = extract
 

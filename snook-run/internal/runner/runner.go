@@ -450,6 +450,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if n := c.Extract.TokenizeWorkers; n > 0 {
 			argv = append(argv, "-tokenize-workers", strconv.Itoa(n))
 		}
+		if n := c.Extract.VaultConcurrency; n > 0 {
+			argv = append(argv, "-vault-concurrency", strconv.Itoa(n))
+		}
 	}
 	if spec := dqSpec(c); spec != "" {
 		// The column-scoped rules travel as the contract wrote them, so the

@@ -27,10 +27,12 @@ def sql_draft(**kw):
 
 
 def test_budgets_reach_the_contract():
-    doc = render(sql_draft(tokenize_workers=6, shard_bytes=64 * 1024 * 1024))
+    doc = render(sql_draft(tokenize_workers=6, shard_bytes=64 * 1024 * 1024,
+                           vault_concurrency=8))
     extract = doc["extract"]
     assert extract["tokenize_workers"] == 6
     assert extract["shard_bytes"] == 64 * 1024 * 1024
+    assert extract["vault_concurrency"] == 8
 
 
 def test_unset_budgets_are_left_out():
@@ -39,3 +41,4 @@ def test_unset_budgets_are_left_out():
     extract = render(sql_draft()).get("extract", {})
     assert "tokenize_workers" not in extract
     assert "shard_bytes" not in extract
+    assert "vault_concurrency" not in extract

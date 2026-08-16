@@ -177,7 +177,13 @@ func TestBothModesInOneStage(t *testing.T) {
 	if len(st.FPEColumns) != 1 || st.FPEColumns[0] != "ssn" {
 		t.Errorf("fpe columns = %v", st.FPEColumns)
 	}
-	if st.Minted != 1 {
-		t.Errorf("minted = %d, want 1", st.Minted)
+	if st.ValuesSent != 1 {
+		t.Errorf("values sent to the vault = %d, want 1", st.ValuesSent)
+	}
+	// This stub reports no accounting, so the manifest must stay silent on the
+	// split rather than record zero mints as a fact.
+	if st.VaultMinted != 0 || st.VaultLookedUp != 0 {
+		t.Errorf("a vault that reported nothing produced minted=%d lookedUp=%d",
+			st.VaultMinted, st.VaultLookedUp)
 	}
 }

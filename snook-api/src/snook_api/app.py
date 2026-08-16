@@ -465,6 +465,11 @@ class DraftIn(BaseModel):
                     "expensive part of a run, so this is the knob that "
                     "shortens a tight window — but the gain flattens past "
                     "about six, and this runs on the source system.")
+    vault_concurrency: int = Field(
+        default=0, ge=0, le=64,
+        description="Tokenize requests in flight at once. 0 uses the engine "
+                    "default of 4. This is load on the vault, a shared service, "
+                    "rather than on the machine running the job.")
     transfer_provider: str | None = None
     transfer_bucket: str | None = None
     transfer_dest_path: str | None = None

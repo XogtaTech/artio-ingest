@@ -89,6 +89,7 @@ func runUnload(args []string) int {
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
+	vaultConc := addVaultConcurrencyFlag(fs)
 	_ = fs.Parse(args)
 
 	if (*loadcard == "") == (*copybookPath == "") {
@@ -226,7 +227,7 @@ func runUnload(args []string) int {
 	// The stages run inside snook-decode's flush, on each decoded batch, so a
 	// protected column is never written in the clear — not even to the file
 	// that stays on this machine.
-	stage, err := buildStage(*tokSpec, *table, *tokWorkers)
+	stage, err := buildStage(*tokSpec, *table, *tokWorkers, *vaultConc)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2

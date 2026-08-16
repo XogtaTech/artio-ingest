@@ -59,10 +59,39 @@ type Stats struct {
 	VaultColumns []string `json:"vault_columns,omitempty"`
 	ValuesTokens int64    `json:"values_tokenized"`
 	ValuesEmpty  int64    `json:"values_empty"`
-	// Minted counts values sent to the vault. Distinct from ValuesTokens
-	// because a vault round trip is the expensive part and worth reporting
-	// separately in the manifest.
-	Minted int64 `json:"values_minted,omitempty"`
+
+	// ValuesSent counts values put on the wire to the vault. Distinct from
+	// ValuesTokens because a vault round trip is the expensive part.
+	//
+	// This field used to be called values_minted, which was wrong in a way
+	// that mattered: on a 10M-row card file with a million distinct cards it
+	// reported ten million minted, when the vault assigned one million tokens
+	// and read nine million it already held. A manifest is evidence, and
+	// "minted" is a claim about what the vault did rather than about what we
+	// sent it.
+	ValuesSent int64 `json:"values_sent,omitempty"`
+
+	// VaultMinted and VaultLookedUp are the vault's own accounting: how many
+	// values got a newly assigned surrogate, and how many resolved to one that
+	// already existed. They differ by more than an order of magnitude in cost,
+	// so a first load and a reload of the same file are not the same event and
+	// the manifest should not describe them identically.
+	//
+	// Only meaningful when VaultReported is true. The gateway's interactive
+	// route deliberately reports nothing, and a reload of an already-loaded
+	// file legitimately mints zero — so the flag is what separates those two,
+	// which a zero on its own cannot.
+	VaultMinted   int64 `json:"values_minted,omitempty"`
+	VaultLookedUp int64 `json:"values_looked_up,omitempty"`
+	VaultReported bool  `json:"vault_reported,omitempty"`
+}
+
+// VaultReporter is a vault client that can say how much of its work was
+// assignment and how much was lookup. Optional: a client that cannot tell —
+// or an endpoint that will not say — leaves the manifest silent on the split
+// rather than guessing at it.
+type VaultReporter interface {
+	VaultCounts() (minted, lookedUp int64, reported bool)
 }
 
 type column struct {
@@ -296,7 +325,7 @@ func (s *Stage) ApplyColumn(name string, values []string, present []bool) ([]str
 		}
 		s.mu.Lock()
 		s.stats.ValuesTokens += int64(len(idx))
-		s.stats.Minted += int64(len(raw))
+		s.stats.ValuesSent += int64(len(raw))
 		s.mu.Unlock()
 		return out, nil
 	}
@@ -385,9 +414,35 @@ func (s *Stage) Stats() Stats {
 		return Stats{}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	out := s.stats
 	out.FPEColumns = append([]string(nil), s.stats.FPEColumns...)
+	cols := make([]*column, 0, len(s.cols))
+	for _, c := range s.cols {
+		cols = append(cols, c)
+	}
+	s.mu.Unlock()
+
+	// Asked once per distinct client, because several protected columns
+	// normally share one connection and counting it twice would double the
+	// run's headline number.
+	seen := map[Vault]bool{}
+	for _, c := range cols {
+		if c.vault == nil || seen[c.vault] {
+			continue
+		}
+		seen[c.vault] = true
+		r, ok := c.vault.(VaultReporter)
+		if !ok {
+			continue
+		}
+		minted, lookedUp, reported := r.VaultCounts()
+		if !reported {
+			continue
+		}
+		out.VaultReported = true
+		out.VaultMinted += minted
+		out.VaultLookedUp += lookedUp
+	}
 	return out
 }
 

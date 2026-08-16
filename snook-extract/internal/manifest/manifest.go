@@ -159,7 +159,25 @@ type TokenStats struct {
 	VaultColumns    []string `json:"vault_columns,omitempty"`
 	ValuesTokenized int64    `json:"values_tokenized"`
 	ValuesEmpty     int64    `json:"values_empty"`
-	ValuesMinted    int64    `json:"values_minted,omitempty"`
+
+	// ValuesSent counts values put on the wire to the vault. It used to be
+	// reported as values_minted, which was a claim about the vault rather than
+	// a count of what we handed it: a 10M-row card file with a million distinct
+	// cards read as ten million minted, when the vault assigned one million
+	// surrogates and looked up nine million it already had.
+	ValuesSent int64 `json:"values_sent,omitempty"`
+
+	// ValuesMinted and ValuesLookedUp are the vault's own accounting. They
+	// separate a first load from a reload of the same file, which cost very
+	// different things and are otherwise indistinguishable in the evidence.
+	//
+	// Pointers, because "the vault assigned nothing, every card was already
+	// held" and "the endpoint does not report this" are different facts and a
+	// plain int with omitempty renders both as an absent key. A reload of an
+	// already-loaded file is exactly the case that mints zero, so the
+	// indistinguishable case is the common one rather than a corner.
+	ValuesMinted   *int64 `json:"values_minted,omitempty"`
+	ValuesLookedUp *int64 `json:"values_looked_up,omitempty"`
 }
 
 // DQResult is one data quality rule's verdict: pass, warn or fail.

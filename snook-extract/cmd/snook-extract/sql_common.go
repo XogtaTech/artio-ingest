@@ -67,6 +67,7 @@ func runSQL(args []string) int {
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
+	vaultConc := addVaultConcurrencyFlag(fs)
 	_ = fs.Parse(args)
 
 	if *schemaOnly || *sampleRows > 0 || *listTables {
@@ -186,7 +187,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	// Built before a single row is read: a contract that declares protection
 	// this run cannot apply must fail before it touches the source, not after
 	// it has written a file somebody has to remember to delete.
-	stage, err := buildStage(*tokSpec, *label, *tokWorkers)
+	stage, err := buildStage(*tokSpec, *label, *tokWorkers, *vaultConc)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2
