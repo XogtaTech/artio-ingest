@@ -236,6 +236,24 @@ export function ContractPage({
             </label>
           )}
           <label>
+            Schema evolution
+            <select
+              value={draft.schema_evolution ?? "none"}
+              onChange={(e) => onChange({ schema_evolution: e.target.value })}
+            >
+              <option value="none">fail — the table must already have the columns</option>
+              <option value="add">add missing columns</option>
+              <option value="force">force — also allow incompatible changes</option>
+            </select>
+            <small>
+              What happens when the extract carries a column the destination
+              table does not have. Adding is safe: existing rows read the new
+              column as null. Force additionally permits changes that can
+              invalidate readers and existing data, so it is a decision rather
+              than a better default.
+            </small>
+          </label>
+          <label>
             Description
             <input
               value={draft.description ?? ""}

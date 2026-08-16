@@ -196,6 +196,10 @@ class Draft:
     # then refused by the loader for want of it.
     landed_prefix: str | None = None
     load_mode: str = "append"
+    # What a run may do when the file has columns the table lacks:
+    # none (refuse), add (append them), force (also permit incompatible ones).
+    schema_evolution: str = "none"
+
     load_keys: list[str] = field(default_factory=list)
 
     # Extract
@@ -392,6 +396,10 @@ def render(draft: Draft) -> dict[str, Any]:
         destination["landed_prefix"] = cat.landed_prefix
     if draft.create_if_absent:
         destination["create_if_absent"] = True
+    if (draft.schema_evolution or "none") != "none":
+        # Absent means the loader's default, which is to refuse. One place says
+        # what happens when the table is behind, rather than two that disagree.
+        destination["schema_evolution"] = draft.schema_evolution
     doc["destination"] = destination
 
     doc["policy"] = {"schema_check": draft.policy_schema_check,

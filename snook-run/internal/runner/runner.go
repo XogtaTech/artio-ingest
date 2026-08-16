@@ -753,6 +753,12 @@ func ingestArgv(c *contract.Contract, inputManifest, manifestOut string, extract
 		// The contract asked. Nothing else turns this on.
 		common = append(common, "-create-if-absent")
 	}
+	if e := strings.TrimSpace(c.Destination.SchemaEvolution); e != "" && e != "none" {
+		// Only when the contract asks. Absent means the loader's own default,
+		// which is to refuse — one place says what happens when the table is
+		// behind, rather than two that can disagree.
+		common = append(common, "-schema-evolution", e)
+	}
 	if spec := classificationSpec(c); spec != "" {
 		common = append(common, "-classification", spec, "-contract-name", c.Name)
 	}

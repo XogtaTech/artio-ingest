@@ -85,6 +85,9 @@ type commonFlags struct {
 	// Creating a table in a governed catalog is a decision, not a
 	// convenience the loader takes on its own.
 	createIfAbsent                       bool
+
+	// schemaEvolution: none | add | force. See ice.EvolveMode.
+	schemaEvolution string
 	table, inputManifest, ingestManifest string
 
 	// classification is the contract's classified columns, published to the
@@ -102,6 +105,9 @@ type commonFlags struct {
 func addCommon(fs *flag.FlagSet) *commonFlags {
 	c := &commonFlags{}
 	fs.StringVar(&c.tableFormat, "table-format", "iceberg", "table format")
+	fs.StringVar(&c.schemaEvolution, "schema-evolution", "none",
+		"what to do when the file has columns the table lacks: none (fail), "+
+			"add (append them), force (also permit incompatible changes)")
 	fs.StringVar(&c.catalogProvider, "catalog-provider", "", "catalog provider")
 	fs.StringVar(&c.catalogType, "catalog-type", "", "deprecated alias for catalog provider")
 	fs.StringVar(&c.catalogURI, "catalog-uri", "", "catalog endpoint")
@@ -137,6 +143,12 @@ func (c *commonFlags) validate() error {
 	}
 	if c.catalogProvider == "" {
 		c.catalogProvider = "rest"
+	}
+	// Up front, not when it is first needed. Evolution is only consulted on the
+	// day the table falls behind, so a typo here would sit dormant for months
+	// and then surface as a refusal on exactly the run that needed it to work.
+	if _, err := ice.ParseEvolveMode(c.schemaEvolution); err != nil {
+		return err
 	}
 	switch c.tableFormat {
 	case "iceberg":
@@ -337,8 +349,28 @@ func runAppend(args []string) int {
 			return 1
 		}
 		if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
-			fmt.Fprintln(os.Stderr, "schema check:", err)
-			return 1
+			added, eerr := evolveTable(ctx, c, catalogType, props, createFrom)
+			if eerr != nil {
+				fmt.Fprintln(os.Stderr, "evolve:", eerr)
+				return 1
+			}
+			if len(added) == 0 {
+				fmt.Fprintln(os.Stderr, "schema check:", err)
+				fmt.Fprintln(os.Stderr,
+					"  destination.schema_evolution: add would append them")
+				return 1
+			}
+			fmt.Printf("snook-load: added to %s: %s\n", c.table, strings.Join(added, ", "))
+			// Reopen: the handle carries the schema as it was before the change.
+			h, err = ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
+				fmt.Fprintln(os.Stderr, "schema check after evolving:", err)
+				return 1
+			}
 		}
 		// Check before pushing, not after. A batch that fails its rules should
 		// never leave the source system at all — that is most of the point of
@@ -481,8 +513,27 @@ func runUpsert(args []string) int {
 		return 1
 	}
 	if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
-		fmt.Fprintln(os.Stderr, "schema check:", err)
-		return 1
+		added, eerr := evolveTable(ctx, c, catalogType, props, batchLocal)
+		if eerr != nil {
+			fmt.Fprintln(os.Stderr, "evolve:", eerr)
+			return 1
+		}
+		if len(added) == 0 {
+			fmt.Fprintln(os.Stderr, "schema check:", err)
+			fmt.Fprintln(os.Stderr,
+				"  destination.schema_evolution: add would append them")
+			return 1
+		}
+		fmt.Printf("snook-load: added to %s: %s\n", c.table, strings.Join(added, ", "))
+		h, err = ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
+			fmt.Fprintln(os.Stderr, "schema check after evolving:", err)
+			return 1
+		}
 	}
 	// The incoming batch is still on local disk here, unlike append's.
 	if err := checkDQ(c.dq, batchLocal, dq.LocalOpener); err != nil {
@@ -930,6 +981,32 @@ func uploadBatch(ctx context.Context, h *ice.Handle, batchLocal []string) ([]str
 // by hand — and a table provisioned by hand is a second opinion about the
 // schema, which is how the contract and the run came to disagree three times.
 // Creating it from the file that is about to be written removes both problems.
+// evolveTable brings the destination up to the written file when the contract
+// allows it, and reports the columns it added.
+//
+// Reached only after a schema check has already failed, so the file has
+// columns the table does not. Whether that is a failure or a change to follow
+// is the contract's decision rather than this code's, which is why the default
+// refuses and names the setting that would permit it.
+func evolveTable(ctx context.Context, c *commonFlags, catalogType string,
+	props map[string]string, paths []string) ([]string, error) {
+	mode, err := ice.ParseEvolveMode(c.schemaEvolution)
+	if err != nil {
+		return nil, err
+	}
+	if mode == ice.EvolveNone {
+		return nil, nil
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("nothing to read the new columns' types from")
+	}
+	cat, err := ice.OpenCatalog(ctx, catalogType, c.catalogURI, props)
+	if err != nil {
+		return nil, err
+	}
+	return ice.AddMissingColumns(ctx, cat, c.table, paths[0], mode)
+}
+
 func ensureTable(ctx context.Context, c *commonFlags, catalogType string,
 	props map[string]string, paths []string) error {
 	if !c.createIfAbsent || len(paths) == 0 {

@@ -486,6 +486,11 @@ class DraftIn(BaseModel):
     transfer_bucket: str | None = None
     transfer_dest_path: str | None = None
     transfer_auth_ref: str | None = None
+    schema_evolution: str = Field(
+        default="none", pattern="^(none|add|force)$",
+        description="What a run may do when the written file has columns the "
+                    "table lacks. none refuses; add appends them; force also "
+                    "permits changes that can invalidate existing readers.")
     policy_schema_check: str = "fingerprint"
     policy_on_drift: str = "fail"
     dq_rules: list[dict] = Field(default_factory=list)

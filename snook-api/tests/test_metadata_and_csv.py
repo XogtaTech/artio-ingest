@@ -59,3 +59,14 @@ def test_options_are_not_emitted_for_formats_that_have_no_delimiter():
     source = render(d)["source"]
     assert "no_header" not in source
     assert "delimiter" not in source
+
+
+def test_schema_evolution_reaches_the_destination_block():
+    dest = render(csv_draft(schema_evolution="add"))["destination"]
+    assert dest["schema_evolution"] == "add"
+
+
+def test_evolution_off_is_omitted():
+    """Absent means the loader refuses, which is its own default. Emitting
+    "none" would put a second statement of the same rule in the contract."""
+    assert "schema_evolution" not in render(csv_draft())["destination"]

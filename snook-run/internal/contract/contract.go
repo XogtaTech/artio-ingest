@@ -227,6 +227,16 @@ type Destination struct {
 
 	Load         LoadSpec   `yaml:"load"`
 	LandedPrefix string     `yaml:"landed_prefix"`
+
+	// SchemaEvolution says what a run may do when the written file carries a
+	// column the table does not have: none (fail, the default), add (append
+	// them), or force (also permit changes Iceberg classes as incompatible).
+	//
+	// Separate from policy.on_drift, which is about the *source* changing
+	// shape. This is about the destination being behind, and they are
+	// different decisions — an operator may well want to be told the source
+	// changed and still have the table follow it.
+	SchemaEvolution string `yaml:"schema_evolution,omitempty"`
 	Lineage      LineageRef `yaml:"lineage"`
 }
 
@@ -509,6 +519,15 @@ func (c *Contract) Validate() error {
 				"flight between 1 and 64, and 0 takes the default of 4. This one "+
 				"is load on a shared service, not on this host",
 			c.Extract.VaultConcurrency)
+	}
+	switch c.Destination.SchemaEvolution {
+	case "", "none", "add", "force":
+	default:
+		return fmt.Errorf(
+			"destination.schema_evolution %q invalid (none|add|force). "+
+				"none refuses when the table is behind the file, add appends the "+
+				"missing columns, force also permits changes that can invalidate "+
+				"existing readers", c.Destination.SchemaEvolution)
 	}
 	switch c.Extract.SplitStrategy {
 	case "", "range", "ntile", "pagination":

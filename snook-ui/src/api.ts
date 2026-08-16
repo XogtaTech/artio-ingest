@@ -74,6 +74,7 @@ export type Draft = {
   /** Roll the output at about this many bytes; 0 means the 128MB default. */
   shard_bytes?: number;
   description?: string | null;
+  schema_evolution?: string;
   source_no_header?: boolean;
   source_delimiter?: string | null;
   tokenize_workers?: number;
@@ -240,7 +241,7 @@ export const emptyDraft = (name: string): Draft => ({
   source_format: null, copybook: null, code_page: null, encoding: null,
   load_mode: "append", load_keys: [], watermark_column: null,
   landed_prefix: null,
-  partition_column: null, parallel: 0, shard_bytes: 0, description: null,
+  partition_column: null, parallel: 0, shard_bytes: 0, description: null, schema_evolution: "none",
   source_no_header: false, source_delimiter: null, tokenize_workers: 0, vault_concurrency: 0, transfer_provider: null,
   transfer_bucket: null, transfer_dest_path: null, transfer_auth_ref: null,
   policy_schema_check: "fingerprint", policy_on_drift: "fail", dq_rules: [],
