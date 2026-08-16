@@ -100,7 +100,15 @@ export function FilePicker({
           </button>
         ))}
 
-        {listing?.files.map((f) => (
+        {onPickDir && !!listing?.files.length && (
+          // Which contracts are already here is the useful part; the list of
+          // them is not, when the act on offer is choosing the folder.
+          <p className="empty-inline" style={{ padding: "10px 12px", margin: 0 }}>
+            {listing.files.filter((f) => f.contract).length} contract
+            {listing.files.filter((f) => f.contract).length === 1 ? "" : "s"} already here
+          </p>
+        )}
+        {!onPickDir && listing?.files.map((f) => (
           <button
             key={f.path}
             className={`picker-row${f.contract ? " is-contract" : ""}`}

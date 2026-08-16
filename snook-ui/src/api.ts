@@ -386,6 +386,12 @@ export const api = {
   renderContract: (name: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/contract`).then(json<ContractResult>),
 
+  // The OS folder chooser, opened by the local API. The browser's own picker
+  // withholds the path, and the path is the whole point.
+  chooseFolder: () =>
+    fetch(`/v1/fs/choose-folder`, { method: "POST" })
+      .then(json<{ path: string | null; cancelled?: boolean }>),
+
   // Writes the contract to a file — the artifact snook-run executes, and the
   // one version control can hold. Rendering alone only put YAML on screen.
   writeContract: (name: string, path: string) =>

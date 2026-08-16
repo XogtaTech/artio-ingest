@@ -348,7 +348,23 @@ export default function App() {
               className="primary-button"
               disabled={saving}
               title="Render, validate and write the contract file snook-run executes"
-              onClick={() => { setWrote(null); setPicking(true); }}
+              onClick={async () => {
+                setWrote(null);
+                setError(null);
+                try {
+                  const chosen = await api.chooseFolder();
+                  if (chosen.cancelled || !chosen.path) return;
+                  const r = await writeContract(chosen.path);
+                  setContractDir(chosen.path);
+                  window.localStorage.setItem("snook.contractDir", chosen.path);
+                  setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
+                } catch (e) {
+                  // No desktop to open a dialog on, or the OS has no chooser.
+                  // The in-app browser is the way through, so offer it rather
+                  // than only reporting that something failed.
+                  setPicking(true);
+                }
+              }}
             >
               Save contract to disk
             </button>
@@ -363,6 +379,10 @@ export default function App() {
                 <div>
                   <span className="eyebrow">Save contract</span>
                   <h3>Choose a folder for {draft.name}.yaml</h3>
+                  <p>
+                    The system folder chooser is unavailable here, so browse to
+                    the folder and save into it.
+                  </p>
                 </div>
                 <button className="secondary-button" onClick={() => setPicking(false)}>
                   Cancel

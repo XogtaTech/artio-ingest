@@ -17,7 +17,7 @@ import pathlib
 import tempfile
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -26,6 +26,7 @@ from .classifier import Classifier
 from . import licence
 from .mapping import build as build_mapping, live_table_columns
 from .regions import ENTITY_CLASS, catalogue
+from . import nativepick
 from . import sourceref
 from .sources import Connection, SampleError, fetch_sample, list_tables
 from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
@@ -764,6 +765,32 @@ class WriteContractIn(BaseModel):
         description="Replace an existing file. Regenerating a contract is the "
                     "ordinary case, so this defaults to true; the response "
                     "always says whether a file was replaced.")
+
+
+@app.post("/v1/fs/choose-folder", tags=["contract"])
+def choose_folder(request: Request) -> dict:
+    """Open the operating system's folder chooser and return what was picked.
+
+    The in-app browser works and stays, but it is a list of names in a page and
+    the thing a person already knows how to use is the one their OS gives them —
+    with its sidebar, its recents, its search, and the folder they were in this
+    morning.
+
+    Only from loopback. The dialog opens wherever this process runs, so served
+    to another machine it would raise a window nobody is sitting at and hold the
+    request until it timed out.
+    """
+    host = request.client.host if request.client else ""
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(
+            400, "the native folder chooser only works when the authoring tool "
+                 "runs on the machine you are sitting at; use the in-app browser")
+    try:
+        return {"path": nativepick.choose_folder()}
+    except nativepick.PickerCancelled:
+        return {"path": None, "cancelled": True}
+    except nativepick.PickerUnavailable as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/v1/drafts/{name}/write", tags=["contract"])
