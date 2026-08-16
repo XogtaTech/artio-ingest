@@ -84,7 +84,6 @@ export function PipelinesPage({
             onChange={(e) => setFilter(e.target.value)}
           />
           <button className="secondary-button" onClick={onRefresh}>Refresh</button>
-          <button className="primary-button" onClick={onNew}>New pipeline</button>
         </div>
       </div>
 
@@ -99,7 +98,6 @@ export function PipelinesPage({
               {needle ? `${shownDrafts.length} of ${drafts.length}` : `${drafts.length} saved`}
             </h3>
           </div>
-          <button className="secondary-button" onClick={onNew}>New pipeline</button>
         </header>
         {drafts.length === 0 ? (
           <div className="empty">

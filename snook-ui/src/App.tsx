@@ -264,6 +264,10 @@ export default function App() {
     } catch (e) { setError(msg(e)); return null; } finally { setSaving(false); }
   }
 
+  const [contractDir, setContractDir] = useState<string>(
+    () => window.localStorage.getItem("snook.contractDir") ?? "");
+  const [wrote, setWrote] = useState<string | null>(null);
+
   async function renderContract() {
     const saved = await saveDraft();
     if (!saved) return;
@@ -336,13 +340,44 @@ export default function App() {
               <input value={draft.name} onChange={(e) => patchDraft({ name: e.target.value })} />
             </label>
             <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : "Save draft"}
+            </button>
+            <button
+              className="primary-button"
+              disabled={saving}
+              title="Render, validate and write the contract file snook-run executes"
+              onClick={async () => {
+                const start = contractDir || "";
+                const where = window.prompt(
+                  "Write the contract to which folder or .yaml file?", start);
+                if (where === null) return;
+                const target = where.trim();
+                if (!target) return;
+                try {
+                  const r = await writeContract(target);
+                  setContractDir(target);
+                  window.localStorage.setItem("snook.contractDir", target);
+                  setError(null);
+                  setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
+                } catch (e) {
+                  setWrote(null);
+                  setError(msg(e));
+                }
+              }}
+            >
+              Save contract to disk
             </button>
           </div>
         </div>
 
         <div className="content">
           {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
+          {wrote && (
+            <p className="inline-notice" style={{ marginTop: 0 }}>
+              {wrote} — this is the file snook-run executes.{" "}
+              <button className="link-button" onClick={() => setWrote(null)}>dismiss</button>
+            </p>
+          )}
 
           {page === "pipelines" && (
             <PipelinesPage
