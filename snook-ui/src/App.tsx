@@ -271,6 +271,19 @@ export default function App() {
     catch (e) { setError(msg(e)); }
   }
 
+  /** Write the contract to a file — the artifact snook-run executes.
+   *
+   *  Saves first, for the same reason renderContract does: the endpoint works
+   *  from the stored draft, so writing without saving would put the previously
+   *  stored version on disk while the screen showed something else. A new draft
+   *  has no stored version at all, which is why this used to fail with "no
+   *  draft 'new-contract'". */
+  async function writeContract(path: string) {
+    const saved = await saveDraft();
+    if (!saved) throw new Error("could not save the draft before writing it");
+    return api.writeContract(saved.name, path);
+  }
+
   return (
     <div className="app-shell">
       <aside className="rail">
@@ -414,6 +427,7 @@ export default function App() {
               acceptedCount={acceptedColumns.length}
               onChange={patchDraft}
               onRender={renderContract}
+              onWrite={writeContract}
               onRename={renameColumn}
               onSkip={skipColumn}
               onAddedChange={setAddedColumns}

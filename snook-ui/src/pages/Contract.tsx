@@ -4,7 +4,7 @@ import { DestinationPanel } from "./Destination";
 import { useEffect, useState } from "react";
 import {
   api, type ContractResult, type DQProblem, type DQSuggestion,
-  type Draft, type Field, type Proposal,
+  type Draft, type Field, type Proposal, type WriteResult,
 } from "./../api";
 
 type Rule = {
@@ -26,7 +26,7 @@ const needs = (c: string) => ({
 });
 
 export function ContractPage({
-  draft, fields, proposals, acceptedCount, onChange, onRender, rendered, saving,
+  draft, fields, proposals, acceptedCount, onChange, onRender, onWrite, rendered, saving,
   onRename, onSkip, onAddedChange, mappingKey, saved,
 }: {
   draft: Draft;
@@ -39,10 +39,14 @@ export function ContractPage({
   acceptedCount: number;
   onChange: (patch: Partial<Draft>) => void;
   onRender: () => void;
+  onWrite: (path: string) => Promise<WriteResult>;
   rendered: ContractResult | null;
   saving: boolean;
   saved: boolean;
 }) {
+  const [writePath, setWritePath] = useState("");
+  const [written, setWritten] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<DQSuggestion[]>([]);
   const [problems, setProblems] = useState<DQProblem[]>([]);
   const rules = (draft.dq_rules ?? []) as Rule[];
@@ -82,10 +86,41 @@ export function ContractPage({
             {fields.length} field{fields.length === 1 ? "" : "s"} · validated by snook-run
           </p>
         </div>
-        <button className="primary-button" onClick={onRender} disabled={saving}>
-          Generate and validate
-        </button>
+        <div className="contract-actions">
+          <button className="primary-button" onClick={onRender} disabled={saving}>
+            Generate and validate
+          </button>
+          <input
+            value={writePath}
+            placeholder="/path/to/contracts  or  …/claims.yaml"
+            onChange={(e) => setWritePath(e.target.value)}
+          />
+          <button
+            onClick={async () => {
+              setWritten(null);
+              setWriteError(null);
+              try {
+                const r = await onWrite(writePath);
+                setWritten(`${r.replaced ? "Replaced" : "Wrote"} ${r.path} (${r.bytes} bytes)`);
+              } catch (e: any) {
+                setWriteError(e?.message ?? String(e));
+              }
+            }}
+            disabled={saving || !writePath.trim()}
+          >
+            Write contract to disk
+          </button>
+        </div>
       </div>
+
+      {written && (
+        <p className="inline-notice">
+          {written} — this is the file snook-run executes, and the one to commit.
+        </p>
+      )}
+      {writeError && (
+        <p className="inline-notice error">Not written: {writeError}</p>
+      )}
 
       <MappingPanel
         draftName={draft.name}

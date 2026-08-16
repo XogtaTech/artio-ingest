@@ -11,7 +11,10 @@ path stays pure Go with no Python anywhere near it.
 from __future__ import annotations
 
 import functools
+import hashlib
+import os
 import pathlib
+import tempfile
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
@@ -750,6 +753,78 @@ def render_contract(name: str) -> dict:
 
     return {"name": name, "yaml": to_yaml(doc), "contract": doc,
             "validation": result, "warnings": warnings}
+
+
+class WriteContractIn(BaseModel):
+    path: str = Field(
+        description="Where to write the contract. A .yaml or .yml file, or a "
+                    "directory, in which case <name>.yaml is written inside it.")
+    overwrite: bool = Field(
+        default=True,
+        description="Replace an existing file. Regenerating a contract is the "
+                    "ordinary case, so this defaults to true; the response "
+                    "always says whether a file was replaced.")
+
+
+@app.post("/v1/drafts/{name}/write", tags=["contract"])
+def write_contract(name: str, payload: WriteContractIn) -> dict:
+    """Write the contract to a file, which is the artifact snook-run executes.
+
+    Rendering produced YAML on screen and nothing else, so the authoring tool
+    could not produce the thing it exists to produce — the contract had to be
+    copied off the screen by hand, and a file nobody wrote cannot be committed
+    to version control either.
+
+    An invalid contract is not written. A file that snook-run will refuse is
+    worse than no file: it looks like a finished pipeline and fails at the
+    moment somebody depends on it.
+    """
+    draft = DRAFTS.get(name)
+    if draft is None:
+        raise HTTPException(404, f"no draft {name!r}")
+    try:
+        doc = render(draft)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    result = validate(doc)
+    if not result.get("ok", False):
+        raise HTTPException(
+            400, {"error": "the contract does not validate, so it was not written",
+                  "validation": result})
+
+    target = pathlib.Path(payload.path).expanduser()
+    if target.is_dir() or not target.suffix:
+        target = target / f"{name}.yaml"
+    if target.suffix not in (".yaml", ".yml"):
+        raise HTTPException(
+            400, f"{target} is not a .yaml or .yml file. Refusing to write a "
+                 f"contract over something that is not one.")
+
+    existed = target.exists()
+    if existed and not payload.overwrite:
+        raise HTTPException(409, f"{target} exists and overwrite is false")
+
+    body = to_yaml(doc)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Written whole, through a temporary file in the same directory, so a
+        # reader never sees half a contract and a failure leaves the previous
+        # one intact.
+        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}-")
+        with os.fdopen(fd, "w") as f:
+            f.write(body)
+        os.replace(tmp, target)
+    except OSError as exc:
+        raise HTTPException(400, f"cannot write {target}: {exc}") from exc
+
+    return {
+        "name": name,
+        "path": str(target),
+        "bytes": len(body.encode()),
+        "sha256": hashlib.sha256(body.encode()).hexdigest(),
+        "replaced": existed,
+    }
 
 
 @app.get("/v1/licence", tags=["classification"])

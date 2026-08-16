@@ -48,3 +48,5 @@ main { min-width: 0; }.topbar { min-height: 82px; padding: 16px 32px; display: f
 .downgrade .inline-actions { gap: 8px; }
 .downgrade input { min-width: 22ch; }
 .downgrade.acknowledged { color: var(--text-secondary); }
+
+.contract-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }.contract-actions input { min-width: 300px; }.inline-notice.error { color: var(--error); }

@@ -385,4 +385,21 @@ export const api = {
 
   renderContract: (name: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/contract`).then(json<ContractResult>),
+
+  // Writes the contract to a file — the artifact snook-run executes, and the
+  // one version control can hold. Rendering alone only put YAML on screen.
+  writeContract: (name: string, path: string) =>
+    fetch(`/v1/drafts/${encodeURIComponent(name)}/write`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path }),
+    }).then(json<WriteResult>),
+};
+
+export type WriteResult = {
+  name: string;
+  path: string;
+  bytes: number;
+  sha256: string;
+  replaced: boolean;
 };
