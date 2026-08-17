@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,21 +51,54 @@ func samePlace(src, dst string) bool {
 	return false
 }
 
+// joinPrefix places name inside prefix, keeping prefix's query string where it
+// belongs.
+//
+// Concatenating the two is what this used to do, and it is wrong for any
+// object-store URL that carries configuration: the endpoint, region and
+// addressing style live in the query string, so
+//
+//	s3://bucket/landed?endpoint=http://host:9000  +  /part.parquet
+//
+// produces the key "landed?endpoint=http://host:9000/part.parquet" — the whole
+// query pushed inside the object name. The store then rejects it as an invalid
+// argument, or worse, accepts an object nobody will find again. snook-extract
+// hit this and fixed it; the same mistake was still here.
+func joinPrefix(prefix, name string) string {
+	if !strings.Contains(prefix, "://") || strings.HasPrefix(prefix, "file://") {
+		return strings.TrimRight(prefix, "/") + "/" + name
+	}
+	u, err := url.Parse(prefix)
+	if err != nil {
+		// Unparseable: fall back to the old behaviour rather than dropping the
+		// push, and let the store report what it makes of it.
+		return strings.TrimRight(prefix, "/") + "/" + name
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/" + name
+	return u.String()
+}
+
 // pushFiles copies local files to the landed prefix through the table's FileIO
 // and returns how many moved. Files already in place are left alone.
+//
+// The copy is streamed. Reading each file into memory first cost as much RAM as
+// the largest data file, which on an unsharded extract is the entire extract —
+// and the source system this runs on is somebody's database host, not a machine
+// sized for holding a copy of their table.
 func pushFiles(ctx context.Context, h *ice.Handle, prefix string, srcs []string) (int, error) {
 	pushed := 0
 	for _, src := range srcs {
-		dst := strings.TrimRight(prefix, "/") + "/" + filepath.Base(src)
+		dst := joinPrefix(prefix, filepath.Base(src))
 		if samePlace(src, dst) {
 			continue
 		}
-		local := stripFileScheme(src)
-		data, err := os.ReadFile(local)
+		f, err := os.Open(stripFileScheme(src))
 		if err != nil {
 			return pushed, fmt.Errorf("push %s: %w", filepath.Base(src), err)
 		}
-		if err := h.WriteFile(ctx, dst, data); err != nil {
+		_, err = h.WriteFrom(ctx, dst, f)
+		_ = f.Close()
+		if err != nil {
 			return pushed, fmt.Errorf("push %s to %s: %w", filepath.Base(src), dst, err)
 		}
 		pushed++

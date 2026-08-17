@@ -19,6 +19,7 @@ package ice
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/apache/iceberg-go"
@@ -350,6 +351,40 @@ func (h *Handle) WriteFile(ctx context.Context, path string, data []byte) error 
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return w.Close()
+}
+
+// WriteFrom streams a reader to a path under the table location through the
+// table's FileIO.
+//
+// The difference from WriteFile is the whole point: WriteFile takes the bytes
+// already in memory, so pushing a data file that way costs as much RAM as the
+// file is large. A 2.6GB extract needed 2.6GB here, on a source system that was
+// never sized for it, and the failure mode is an OOM at the very end of a run
+// that has already done all its work.
+func (h *Handle) WriteFrom(ctx context.Context, path string, r io.Reader) (int64, error) {
+	fs, err := h.Tbl.FS(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("table io: %w", err)
+	}
+	wfs, ok := fs.(iceio.WriteFileIO)
+	if !ok {
+		return 0, fmt.Errorf("table io does not support writes (%T)", fs)
+	}
+	w, err := wfs.Create(path)
+	if err != nil {
+		return 0, fmt.Errorf("create %s: %w", path, err)
+	}
+	n, err := io.Copy(w, r)
+	if err != nil {
+		_ = w.Close()
+		return n, fmt.Errorf("write %s: %w", path, err)
+	}
+	// Closed explicitly rather than deferred: for an object store this is the
+	// upload completing, so its error is the write's error.
+	if err := w.Close(); err != nil {
+		return n, fmt.Errorf("close %s: %w", path, err)
+	}
+	return n, nil
 }
 
 // DataLocation returns the directory new data files should be written

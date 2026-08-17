@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/XogtaTech/snook-load/internal/ice"
@@ -39,16 +38,7 @@ func runCatalog(args []string) int {
 	// Catalog credentials arrive the way they do everywhere else: by reference,
 	// through the environment, never on a command line where they would sit in
 	// a process listing and a shell history.
-	props := map[string]string{}
-	if raw := os.Getenv("PUSHPARQ_CATALOG_PROPS"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &props); err != nil {
-			for _, kv := range strings.Split(raw, ",") {
-				if k, v, ok := strings.Cut(kv, "="); ok {
-					props[strings.TrimSpace(k)] = strings.TrimSpace(v)
-				}
-			}
-		}
-	}
+	props := parseProps(os.Getenv("PUSHPARQ_CATALOG_PROPS"))
 
 	cat, err := ice.OpenCatalog(ctx, *provider, *uri, props)
 	if err != nil {

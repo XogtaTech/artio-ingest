@@ -194,13 +194,39 @@ func (c *commonFlags) deltaTableURI() (string, error) {
 }
 
 func (c *commonFlags) props() map[string]string {
+	return parseProps(c.catalogProps)
+}
+
+// parseProps reads catalog properties as JSON, falling back to comma-separated
+// key=value pairs.
+//
+// JSON first because a credential is not guaranteed to be comma-free. A GCP
+// service-account key is a JSON document, and splitting it on commas shreds it
+// into a dozen meaningless entries — silently, since every fragment still
+// parses as something. The comma form stays because it is what most properties
+// are written as and it is far easier to type.
+//
+// This used to be two parsers: the catalog subcommand read JSON, while append
+// and upsert only split on commas, so the same credential worked in one command
+// and was mangled in another.
+func parseProps(raw string) map[string]string {
 	out := map[string]string{}
-	if c.catalogProps == "" {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
 		return out
 	}
-	for _, kv := range strings.Split(c.catalogProps, ",") {
+	if strings.HasPrefix(raw, "{") {
+		if err := json.Unmarshal([]byte(raw), &out); err == nil {
+			return out
+		}
+		// Fall through: a malformed JSON object is not a list of pairs either,
+		// but the comma parser will simply find nothing, which reports itself
+		// as a missing property rather than as a parse error.
+		out = map[string]string{}
+	}
+	for _, kv := range strings.Split(raw, ",") {
 		if k, v, ok := strings.Cut(strings.TrimSpace(kv), "="); ok {
-			out[k] = v
+			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
 		}
 	}
 	return out
