@@ -387,7 +387,11 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		}
 	case "unload":
 		argv = []string{"unload", "-data", c.Source.Data, "-out", out,
-			"-code-page", c.Source.CodePage}
+			"-code-page", c.Source.CodePage,
+			"-encoding", c.Source.Encoding}
+		if c.Source.AsciiCharset != "" {
+			argv = append(argv, "-ascii-charset", c.Source.AsciiCharset)
+		}
 		if c.Source.Copybook != "" {
 			argv = append(argv, "-copybook", c.Source.Copybook)
 		} else {

@@ -94,6 +94,20 @@ type Source struct {
 	Copybook string `yaml:"copybook"`  // unload kind: COBOL copybook (alternative)
 	Data     string `yaml:"data"`      // unload kind
 	CodePage string `yaml:"code_page"` // unload kind
+
+	// Encoding is how the bytes are encoded: ebcdic (the default, and what a
+	// mainframe UNLOAD is) or ascii.
+	//
+	// A positional file is not necessarily a mainframe one, and there was no
+	// way to say so: code_page was the only setting and it was forced to cp037
+	// for every unload. An ASCII layout decoded as EBCDIC does not fail — it
+	// produces a table of plausible-looking rubbish, which is the worst way for
+	// this to be wrong.
+	Encoding string `yaml:"encoding,omitempty"`
+
+	// AsciiCharset selects the ASCII variant: ascii, latin1 or windows-1252.
+	// Meaningless under ebcdic, where code_page does that job.
+	AsciiCharset string `yaml:"ascii_charset,omitempty"`
 	Path     string `yaml:"path"`      // files kind
 	// Stream sources. Brokers is an address, not a credential, so unlike
 	// dsn_ref it is written plainly; a topic is what a table is to a database.
@@ -361,8 +375,16 @@ func (c *Contract) applyDefaults() {
 	if c.Destination.Load.Mode == "" {
 		c.Destination.Load.Mode = "append"
 	}
-	if c.Source.CodePage == "" && c.Source.Kind == "unload" {
-		c.Source.CodePage = "cp037"
+	if c.Source.Kind == "unload" {
+		if c.Source.Encoding == "" {
+			c.Source.Encoding = "ebcdic"
+		}
+		// Only under EBCDIC. Defaulting a code page for an ASCII file states a
+		// fact about it that is not true, and it used to be stated for every
+		// unload regardless.
+		if c.Source.Encoding == "ebcdic" && c.Source.CodePage == "" {
+			c.Source.CodePage = "cp037"
+		}
 	}
 	if c.Destination.Format == "" {
 		c.Destination.Format = "iceberg"
@@ -519,6 +541,17 @@ func (c *Contract) Validate() error {
 				"flight between 1 and 64, and 0 takes the default of 4. This one "+
 				"is load on a shared service, not on this host",
 			c.Extract.VaultConcurrency)
+	}
+	switch c.Source.Encoding {
+	case "", "ebcdic", "ascii":
+	default:
+		return fmt.Errorf("source.encoding %q invalid (ebcdic|ascii)", c.Source.Encoding)
+	}
+	switch c.Source.AsciiCharset {
+	case "", "ascii", "latin1", "windows-1252":
+	default:
+		return fmt.Errorf("source.ascii_charset %q invalid "+
+			"(ascii|latin1|windows-1252)", c.Source.AsciiCharset)
 	}
 	switch c.Destination.SchemaEvolution {
 	case "", "none", "add", "force":

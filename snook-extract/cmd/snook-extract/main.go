@@ -80,6 +80,10 @@ func runUnload(args []string) int {
 	data := fs.String("data", "", "UNLOAD dataset path")
 	out := fs.String("out", "", "output Parquet path")
 	codePage := fs.String("code-page", "cp037", "EBCDIC code page")
+	encoding := fs.String("encoding", "ebcdic",
+		"how the bytes are encoded: ebcdic or ascii. A positional file is not\n		necessarily a mainframe one, and decoding an ASCII layout as EBCDIC\n		produces a file of plausible-looking rubbish rather than an error")
+	asciiCharset := fs.String("ascii-charset", "ascii",
+		"for -encoding ascii: ascii, latin1 or windows-1252")
 	table := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
@@ -148,7 +152,12 @@ func runUnload(args []string) int {
 	// The types the writer will actually produce, taken from the writer's own
 	// schema builder. Deriving them from the descriptor string instead would be
 	// a second copy of a rule that already exists here.
-	annotateWrittenTypes(m.Schema.Fields, root, cfgFor(*codePage))
+	decodeCfg, err := cfgFor(*codePage, *encoding, *asciiCharset)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	annotateWrittenTypes(m.Schema.Fields, root, decodeCfg)
 
 	renames, err := parseRenames(*renameSpec)
 	if err != nil {
@@ -241,7 +250,7 @@ func runUnload(args []string) int {
 	}
 	stages := assembleStages(validate, stage)
 
-	cfg := cfgFor(*codePage)
+	cfg := decodeCfg
 	cfg.Transform = asTransform(stages)
 	cfg.Rename = renames
 	cfg.Drop = dropped
@@ -382,7 +391,8 @@ func unloadSchemaOnly(loadcard, copybookPath string) int {
 	// The authoring UI needs the destination type, and the source descriptor
 	// cannot answer that: display:cat0:x10 is what the copybook declared, not
 	// what the table will hold.
-	annotateWrittenTypes(fields, root, cfgFor(""))
+	schemaCfg, _ := cfgFor("", "", "")
+	annotateWrittenTypes(fields, root, schemaCfg)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(map[string]any{
@@ -440,8 +450,19 @@ func unmatchedRenames(fields []manifest.Field, renames map[string]string) []stri
 
 // cfgFor builds the decode config, in one place so the schema consulted for
 // types is built with the same options as the one used to write.
-func cfgFor(codePage string) config.Config {
-	return config.Config{EBCDICCodePage: codePage}
+func cfgFor(codePage, encoding, charset string) (config.Config, error) {
+	cfg := config.Config{EBCDICCodePage: codePage, AsciiCharset: charset}
+	switch strings.ToLower(strings.TrimSpace(encoding)) {
+	case "", "ebcdic":
+		cfg.Encoding = config.EncodingEBCDIC
+	case "ascii":
+		// The code page is an EBCDIC notion and means nothing here; the
+		// charset is what selects the ASCII variant.
+		cfg.Encoding = config.EncodingASCII
+	default:
+		return cfg, fmt.Errorf("encoding %q is not ebcdic or ascii", encoding)
+	}
+	return cfg, nil
 }
 
 // annotateWrittenTypes fills in the physical and Iceberg types from the schema
