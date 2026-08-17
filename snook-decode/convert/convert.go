@@ -75,84 +75,242 @@ func RunWithConfig(copybookText string, in io.Reader, out io.Writer, cfg config.
 	return runWithRoot(root, in, out, cfg)
 }
 
+// ShardOpener opens the nth output of a sharded run. n counts from zero, and
+// the opener is called for the first shard whether or not a second follows — a
+// run that fits in one shard must produce the same single output as an
+// unsharded one.
+type ShardOpener func(n int) (io.WriteCloser, error)
+
+// ShardStat is what one shard turned out to be. The caller needs both numbers
+// to describe the run: a manifest recording only a total cannot say which
+// object holds which rows.
+type ShardStat struct {
+	Rows  int
+	Bytes int64
+}
+
+// RunShardedWithConfig converts a copybook-described stream into one or more
+// Parquet outputs, rolling to the next when the current one reaches target
+// bytes. A target of zero writes a single output.
+//
+// Taking an opener rather than a writer is the point of the signature: rolling
+// means closing an output, and a caller writing to an object store needs that
+// close to be the upload — so it has to own creation.
+//
+// Sharding is a memory decision before it is a file-size one. The writer holds
+// a finished row group plus the batch being assembled, and on a large extract
+// with protected columns — where every value is also passing through
+// tokenization — that is the difference between a job that fits on the source
+// system and one that does not.
+func RunShardedWithConfig(copybookText string, in io.Reader, open ShardOpener,
+	target int64, cfg config.Config) ([]ShardStat, error) {
+	if err := cfg.RequireImplemented(); err != nil {
+		return nil, err
+	}
+	root, err := copybook.Parse(copybookText)
+	if err != nil {
+		return nil, err
+	}
+	if err := copybook.Layout(root); err != nil {
+		return nil, err
+	}
+	return runWithRootSharded(root, in, open, target, cfg)
+}
+
+// RunDB2Sharded is RunShardedWithConfig for a DB2 LOAD control card. It keeps
+// RunDB2's hexadecimal-floating-point default, so the two schema sources never
+// decode the same FLOAT column differently.
+func RunDB2Sharded(loadcard string, in io.Reader, open ShardOpener,
+	target int64, cfg config.Config) ([]ShardStat, error) {
+	if err := cfg.RequireImplemented(); err != nil {
+		return nil, err
+	}
+	root, err := db2.Parse(loadcard)
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.FloatingPointIBM {
+		cfg.FloatingPointIBM = true // DB2 z/OS FLOAT is HFP
+	}
+	return runWithRootSharded(root, in, open, target, cfg)
+}
+
+// nopWriteCloser adapts the single-output path onto the sharded one. Close is a
+// no-op because the caller of runWithRoot owns the writer it passed in and
+// closes it itself; closing here would finalize an output twice.
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }
+
 // runWithRoot drives the reader→writer pipeline for an already-laid-out schema
 // root — from a copybook (copybook.Parse+Layout) or a DB2 LOAD card (db2.Parse).
+//
+// One shard, expressed as the sharded run with no target, so there is a single
+// record loop rather than two that have to be kept in agreement.
 func runWithRoot(root *copybook.Node, in io.Reader, out io.Writer, cfg config.Config) (int, error) {
+	stats, err := runWithRootSharded(root, in,
+		func(int) (io.WriteCloser, error) { return nopWriteCloser{out}, nil }, 0, cfg)
+	rows := 0
+	for _, s := range stats {
+		rows += s.Rows
+	}
+	return rows, err
+}
+
+func runWithRootSharded(root *copybook.Node, in io.Reader, open ShardOpener,
+	target int64, cfg config.Config) ([]ShardStat, error) {
 	copybook.ResolveFillers(root, cfg.DropGroupFillers, cfg.DropValueFillers)
 	applyRename(root, cfg.Rename)
 	applyDrop(root, cfg.Drop)
 	if cfg.NestChildren {
 		if cfg.SegmentIdLevel0 == "" {
-			return 0, fmt.Errorf("convert: nest_children requires segment_id_level0 (the root marker)")
+			return nil, fmt.Errorf("convert: nest_children requires segment_id_level0 (the root marker)")
 		}
 		if cfg.SchemaKeepOriginal || cfg.Debug != "" || len(cfg.NonTerminals) > 0 {
-			return 0, fmt.Errorf("convert: nest_children can't be combined with keep_original, debug or non_terminals")
+			return nil, fmt.Errorf("convert: nest_children can't be combined with keep_original, debug or non_terminals")
+		}
+		// A nested record can span a flush, so a shard boundary could cut a
+		// parent from its children. Refused rather than rolled, the same way
+		// RunFilesParted refuses it.
+		if target > 0 {
+			return nil, fmt.Errorf("convert: nest_children can't be combined with sharding")
 		}
 	}
 
 	rcfg, err := readerConfig(cfg, root)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	dec, mixed, err := encoding.BuildDecoders(codePageFor(cfg), trimPolicy(cfg.StringTrimming))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	codec, err := parseCodec(cfg.Compression)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-
-	w, err := parquetw.NewWriter(out, root, dec, codec, cfg.BatchSize, behaviourFor(cfg))
-	if err != nil {
-		return 0, err
-	}
-	w.SetDBCS(mixed)
-
 	if cfg.RecordLengthField != "" {
 		prefix, resolver, err := lenfield.Build(root, cfg.RecordLengthField, cfg.RecordLengthMap, dec)
 		if err != nil {
-			_ = w.Close()
-			return 0, err
+			return nil, err
 		}
 		rcfg.LengthPrefixSize = prefix
 		rcfg.LengthResolver = resolver
 	}
-
 	in, err = wrapGzip(in, cfg.InputGzip)
 	if err != nil {
-		_ = w.Close()
-		return 0, err
+		return nil, err
 	}
+
+	var (
+		stats     []ShardStat
+		w         *parquetw.Writer
+		sink      io.WriteCloser
+		shardRows int
+	)
+	// openShard starts the next output. Both handles are replaced together;
+	// anything that leaves one live and the other closed leaks a file handle or
+	// finalizes an output nobody is writing to.
+	openShard := func() error {
+		s, err := open(len(stats))
+		if err != nil {
+			return err
+		}
+		nw, err := parquetw.NewWriter(s, root, dec, codec, cfg.BatchSize, behaviourFor(cfg))
+		if err != nil {
+			_ = s.Close()
+			return err
+		}
+		nw.SetDBCS(mixed)
+		sink, w, shardRows = s, nw, 0
+		return nil
+	}
+	// closeShard finalizes the current output and records what it turned out to
+	// be. The Parquet close writes the footer, so the byte count is only true
+	// afterwards.
+	closeShard := func() error {
+		if w == nil {
+			return nil
+		}
+		if err := w.Close(); err != nil {
+			_ = sink.Close()
+			return err
+		}
+		bytes := w.BytesWritten()
+		if err := sink.Close(); err != nil {
+			return err
+		}
+		stats = append(stats, ShardStat{Rows: shardRows, Bytes: bytes})
+		w, sink = nil, nil
+		return nil
+	}
+	abandon := func() {
+		if w != nil {
+			_ = w.Close()
+		}
+		if sink != nil {
+			_ = sink.Close()
+		}
+	}
+	if err := openShard(); err != nil {
+		return nil, err
+	}
+
 	rr := reader.NewWithConfig(in, rcfg)
 	skip := strings.EqualFold(cfg.OnRecordError, "skip")
 	count, skipped := 0, 0
+	// prevBytes and lastDelta track how much a row group costs, so the cut
+	// happens before one more would overshoot the target rather than after.
+	var prevBytes, lastDelta int64
 	for {
 		rec, err := rr.Next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			_ = w.Close()
-			return count, fmt.Errorf("reading record %d: %w", count+1, err)
+			abandon()
+			return stats, fmt.Errorf("reading record %d: %w", count+1, err)
 		}
 		if err := w.WriteRecord(rec); err != nil {
 			if skip {
 				skipped++
 				continue
 			}
-			_ = w.Close()
-			return count, fmt.Errorf("writing record %d: %w", count+1, err)
+			abandon()
+			return stats, fmt.Errorf("writing record %d: %w", count+1, err)
 		}
 		count++
+		shardRows++
+
+		if target <= 0 {
+			continue
+		}
+		// BytesWritten counts finalized row groups only, so this can only roll
+		// on a row-group boundary — which is exactly where a Parquet file may
+		// be cut.
+		if b := w.BytesWritten(); b > 0 {
+			if b > prevBytes {
+				lastDelta = b - prevBytes
+				prevBytes = b
+			}
+			if b+lastDelta >= target {
+				if err := closeShard(); err != nil {
+					return stats, err
+				}
+				if err := openShard(); err != nil {
+					return stats, err
+				}
+				prevBytes, lastDelta = 0, 0
+			}
+		}
 	}
 	if skipped > 0 {
 		fmt.Fprintf(os.Stderr, "warning: skipped %d unparseable record(s)\n", skipped)
 	}
-	if err := w.Close(); err != nil {
-		return count, err
+	if err := closeShard(); err != nil {
+		return stats, err
 	}
-	return count, nil
+	return stats, nil
 }
 
 // RunDB2 converts a DB2 (z/OS) UNLOAD stream described by a LOAD control card —

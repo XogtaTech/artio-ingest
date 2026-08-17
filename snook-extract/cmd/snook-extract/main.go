@@ -94,6 +94,8 @@ func runUnload(args []string) int {
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...] (contract schema.fields[].target)")
 	dropSpec := fs.String("drop", "", "columns to leave out of the output, comma separated (contract schema.fields[].skip)")
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added)")
+	shardBytes := fs.Int64("shard-bytes", 0,
+		"roll to a new output at about this size (0 writes one file); the memory\n		budget on the source system, and with an object-store destination the\n		point at which a completed shard leaves this machine")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
@@ -290,14 +292,18 @@ func runUnload(args []string) int {
 	cfg.Rename = renames
 	cfg.Drop = dropped
 	cfg.AddColumns = added
-	rows, size, digest, err := decodeTo(*out, *data, schemaText,
-		*copybookPath != "" || *layoutSpec != "", cfg)
+	rows, shards, err := decodeTo(*out, *data, schemaText,
+		*copybookPath != "" || *layoutSpec != "", *shardBytes, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1
 	}
 
-	m.Output.Path, m.Output.Bytes, m.Output.SHA256, m.Output.Rows = *out, size, digest, rows
+	// One shard collapses to the single-output manifest this command has always
+	// written; several add a parts list. Same function the other extractors use,
+	// so a mainframe run and a database run describe their output identically.
+	size, digest := recordShards(m, shards, *out, "")
+	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, rows
 
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)
@@ -305,7 +311,11 @@ func runUnload(args []string) int {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1
 	}
-	fmt.Printf("snook-extract: %d rows -> %s (%d bytes)\nmanifest: %s\n", rows, *out, size, *manifestPath)
+	where := *out
+	if len(shards) > 1 {
+		where = fmt.Sprintf("%s (%d shards)", *out, len(shards))
+	}
+	fmt.Printf("snook-extract: %d rows -> %s (%d bytes)\nmanifest: %s\n", rows, where, size, *manifestPath)
 	if dqFailed {
 		fmt.Fprintln(os.Stderr, "snook-extract: data quality rules failed; nothing was handed on")
 		return 1
@@ -323,47 +333,72 @@ func runUnload(args []string) int {
 // over: the dataset is usually the largest thing the platform reads, and it is
 // the most sensitive.
 //
-// It does not shard. snook-decode owns the decode loop and its Parquet writer,
-// so rolling would mean closing and reopening that writer mid-stream from
-// inside convert — a change in that package rather than a wiring choice here.
-// Until then a mainframe extract is one object however large it is.
+// It shards when asked to. convert owns the decode loop and its Parquet writer,
+// so the rolling lives there and this supplies the opener — which is what lets
+// a shard boundary be an upload completing rather than a file being renamed.
+// A target of zero writes a single object, byte for byte what it always did.
 func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
-	cfg config.Config) (rows int, written int64, digest string, err error) {
+	shardBytes int64, cfg config.Config) (rows int, shards []pipeline.Shard, err error) {
 	in, err := os.Open(dataPath)
 	if err != nil {
-		return 0, 0, "", err
+		return 0, nil, err
 	}
 	defer in.Close()
 
-	sink, name, err := pipeline.SinkForOutput(out)
+	sink, _, err := pipeline.SinkForOutput(out)
 	if err != nil {
-		return 0, 0, "", err
+		return 0, nil, err
 	}
-	_ = name
-	w, _, err := sink.Create(0)
-	if err != nil {
-		return 0, 0, "", err
+
+	// Each shard is measured and digested on the way past, so nothing is read
+	// back — for a remote shard that would mean downloading what was just
+	// uploaded. The counter has to be per shard: one digest spanning several
+	// objects describes none of them.
+	var (
+		names   []string
+		counted []*countingWriter
+	)
+	open := func(n int) (io.WriteCloser, error) {
+		w, name, err := sink.Create(n)
+		if err != nil {
+			return nil, err
+		}
+		c := &countingWriter{w: w, h: sha256.New(), c: w}
+		names = append(names, name)
+		counted = append(counted, c)
+		return c, nil
 	}
-	// Size and digest as the bytes pass. Reading the file back afterwards works
-	// for a local path and cannot work for a remote one — the manifest would be
-	// hashing a URL — and would mean downloading what was just uploaded.
-	h := sha256.New()
-	counted := &countingWriter{w: w, h: h}
-	rows, runErr := runDecode(string(schemaText), in, counted, isCopybook, cfg)
-	// Closed explicitly rather than deferred: for an object store the close is
-	// the upload completing, so its error is the write's error.
-	if closeErr := w.Close(); runErr == nil && closeErr != nil {
-		return rows, 0, "", fmt.Errorf("close output: %w", closeErr)
+
+	stats, runErr := runDecode(string(schemaText), in, open, isCopybook, shardBytes, cfg)
+	for _, s := range stats {
+		rows += s.Rows
 	}
 	if runErr != nil {
-		return rows, 0, "", runErr
+		return rows, nil, runErr
 	}
-	return rows, counted.n, "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+	// Trusting the counter over convert's own byte total: this one saw every
+	// byte that reached the sink, footer included.
+	for i, s := range stats {
+		if i >= len(counted) {
+			break
+		}
+		shards = append(shards, pipeline.Shard{
+			Name:   names[i],
+			Bytes:  counted[i].n,
+			SHA256: "sha256:" + hex.EncodeToString(counted[i].h.Sum(nil)),
+			Rows:   int64(s.Rows),
+		})
+	}
+	return rows, shards, nil
 }
 
-// countingWriter measures and digests on the way past.
+// countingWriter measures and digests on the way past, and closes what it wraps.
+//
+// Close is not deferred anywhere: for an object store it is the upload
+// completing, so its error is the write's error and has to reach the caller.
 type countingWriter struct {
 	w io.Writer
+	c io.Closer
 	h hash.Hash
 	n int64
 }
@@ -377,12 +412,19 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func runDecode(schemaText string, in io.Reader, out io.Writer, isCopybook bool,
-	cfg config.Config) (int, error) {
-	if isCopybook {
-		return convert.RunWithConfig(schemaText, in, out, cfg)
+func (c *countingWriter) Close() error {
+	if c.c == nil {
+		return nil
 	}
-	return convert.RunDB2(schemaText, in, out, cfg)
+	return c.c.Close()
+}
+
+func runDecode(schemaText string, in io.Reader, open convert.ShardOpener,
+	isCopybook bool, shardBytes int64, cfg config.Config) ([]convert.ShardStat, error) {
+	if isCopybook {
+		return convert.RunShardedWithConfig(schemaText, in, open, shardBytes, cfg)
+	}
+	return convert.RunDB2Sharded(schemaText, in, open, shardBytes, cfg)
 }
 
 // unloadSchemaOnly prints the schema exactly as the manifest will report it.

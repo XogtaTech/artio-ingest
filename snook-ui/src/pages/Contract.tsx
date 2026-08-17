@@ -26,7 +26,7 @@ const needs = (c: string) => ({
 });
 
 export function ContractPage({
-  draft, fields, proposals, acceptedCount, onChange, onRender, onWrite, rendered, saving,
+  draft, fields, proposals, accepted, onChange, onRender, onWrite, rendered, saving,
   onRename, onSkip, onAddedChange, mappingKey, saved,
 }: {
   draft: Draft;
@@ -36,7 +36,8 @@ export function ContractPage({
   onAddedChange: (next: AddedColumn[]) => void;
   mappingKey: number;
   proposals: Proposal[];
-  acceptedCount: number;
+  /** The decisions as they stand on the Classify step, saved or not. */
+  accepted: { name: string; class: string; mode: string }[];
   onChange: (patch: Partial<Draft>) => void;
   onRender: () => void;
   onWrite: (path: string) => Promise<WriteResult>;
@@ -67,7 +68,15 @@ export function ContractPage({
 
   // What the contract says, falling back to what has been accepted in this
   // session for a draft that has not been saved yet.
-  const tokenizedCount = draft.tokenization_columns?.length || acceptedCount;
+  // The decisions on the Classify step, which are the truth here, and the
+  // ones on the last save, which are all that survives a reload. Reading only
+  // the saved copy hid the two budgets below until after a save — which is
+  // exactly the moment somebody has stopped thinking about them.
+  const protectedCols = accepted.length
+    ? accepted
+    : ((draft.tokenization_columns ?? []) as unknown as
+        { name: string; class: string; mode: string }[]);
+  const tokenizedCount = protectedCols.length;
 
   const keyed = draft.load_mode === "upsert" || draft.load_mode === "scd2";
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
@@ -239,9 +248,7 @@ export function ContractPage({
               Empty uses 128MB.
             </small>
           </label>
-          {(draft.tokenization_columns ?? []).some(
-            (c: any) => c.mode && c.mode !== "none",
-          ) && (
+          {protectedCols.some((c) => c.mode && c.mode !== "none") && (
             <label>
               Tokenization workers
               <input
@@ -263,9 +270,7 @@ export function ContractPage({
               </small>
             </label>
           )}
-          {(draft.tokenization_columns ?? []).some(
-            (c: any) => c.mode === "vault-token",
-          ) && (
+          {protectedCols.some((c) => c.mode === "vault-token") && (
             <label>
               Vault requests in flight
               <input

@@ -536,7 +536,7 @@ export default function App() {
               draft={draft}
               fields={fields}
               proposals={result?.columns ?? []}
-              acceptedCount={acceptedColumns.length}
+              accepted={acceptedColumns}
               onChange={patchDraft}
               onRender={renderContract}
               onWrite={writeContract}
