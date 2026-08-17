@@ -59,7 +59,13 @@ export function SourcesPage({
   // the topic is per job, exactly as a DSN and a table are.
   const readingAStream = !!draft.source_format &&
     streams.some((k) => k.kind === draft.source_format);
-  const needsCopybook = ["copybook", "fixed"].includes(draft.source_format ?? "");
+  // A copybook describes a mainframe record, fixed or variable, in EBCDIC.
+  // A positional file is the other case: ASCII, described by the column
+  // positions the person holding it already has.
+  const needsCopybook = draft.source_format === "copybook";
+  const needsLayout = draft.source_format === "fixed";
+  const layout = draft.layout ?? [];
+  const encoding = draft.encoding ?? (needsLayout ? "ascii" : "ebcdic");
 
   // Offer the tables the connection can actually see, so a pipeline can be
   // pointed at one without anybody knowing its name in advance.
@@ -102,7 +108,9 @@ export function SourcesPage({
   );
 
   const ready = readingAFile
-    ? !!draft.source_path && (!needsCopybook || !!draft.copybook)
+    ? !!draft.source_path
+      && (!needsCopybook || !!draft.copybook)
+      && (!needsLayout || layout.length > 0)
     : !!selected && !!(draft.source_table || draft.source_query);
 
   return (
@@ -240,11 +248,11 @@ export function SourcesPage({
               onChange={(v) => onSourceChange({ copybook: v })}
             />
           )}
-          {needsCopybook && (
+          {(needsCopybook || needsLayout) && (
             <label>
               Encoding
               <select
-                value={draft.encoding ?? "ebcdic"}
+                value={encoding}
                 onChange={(e) => onSourceChange({ encoding: e.target.value })}
               >
                 <option value="ebcdic">ebcdic</option>
@@ -252,7 +260,7 @@ export function SourcesPage({
               </select>
             </label>
           )}
-          {needsCopybook && draft.encoding !== "ascii" && (
+          {needsCopybook && encoding !== "ascii" && (
             <label>
               Code page
               <input
@@ -262,6 +270,86 @@ export function SourcesPage({
               />
             </label>
           )}
+        </div>
+
+        {needsLayout && (
+          <div className="layout-editor">
+            <p className="eyebrow" style={{ marginBottom: 6 }}>Layout</p>
+            <p className="status-text" style={{ margin: "0 0 10px" }}>
+              Where each column sits in the record. Positions count from 1 and
+              include both ends, so 1&nbsp;to&nbsp;10 is ten characters. Bytes
+              nobody names are skipped; overlapping columns are refused.
+            </p>
+            <table className="layout-table">
+              <thead>
+                <tr><th>Column</th><th>From</th><th>To</th><th /></tr>
+              </thead>
+              <tbody>
+                {layout.map((f: any, i: number) => (
+                  <tr key={i}>
+                    <td>
+                      <input
+                        value={f.name ?? ""}
+                        placeholder="first_name"
+                        onChange={(e) => onSourceChange({
+                          layout: layout.map((x: any, j: number) =>
+                            j === i ? { ...x, name: e.target.value } : x),
+                        })}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="number" min={1} value={f.start ?? ""}
+                        onChange={(e) => onSourceChange({
+                          layout: layout.map((x: any, j: number) =>
+                            j === i ? { ...x, start: Number(e.target.value) } : x),
+                        })}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="number" min={1} value={f.end ?? ""}
+                        onChange={(e) => onSourceChange({
+                          layout: layout.map((x: any, j: number) =>
+                            j === i ? { ...x, end: Number(e.target.value) } : x),
+                        })}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        className="link-button"
+                        onClick={() => onSourceChange({
+                          layout: layout.filter((_: any, j: number) => j !== i),
+                        })}
+                      >
+                        remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button
+              className="secondary-button"
+              onClick={() => {
+                // The next column usually starts where the last one ended,
+                // which is the whole point of a positional file.
+                const last = layout[layout.length - 1];
+                const start = last ? Number(last.end) + 1 : 1;
+                onSourceChange({ layout: [...layout, { name: "", start, end: start }] });
+              }}
+            >
+              Add column
+            </button>
+            {layout.length === 0 && (
+              <p className="status-text" style={{ marginBottom: 0 }}>
+                A positional file cannot be read without this.
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="form-grid">
           {draft.source_format === "csv" && (
             <label>
               First line

@@ -465,8 +465,32 @@ func (c *Contract) Validate() error {
 			return fmt.Errorf("source requires exactly one of table or query")
 		}
 	case "unload":
-		if (c.Source.Loadcard == "") == (c.Source.Copybook == "") {
-			return fmt.Errorf("source kind unload requires exactly one of loadcard or copybook")
+		// Three ways to describe the record, and exactly one of them applies:
+		// a DB2 LOAD card, a COBOL copybook, or the column positions of a
+		// positional file. Two would be two opinions about the same bytes.
+		described := 0
+		for _, described_by := range []bool{
+			c.Source.Loadcard != "", c.Source.Copybook != "", len(c.Source.Layout) > 0,
+		} {
+			if described_by {
+				described++
+			}
+		}
+		if described != 1 {
+			return fmt.Errorf("source kind unload requires exactly one of " +
+				"loadcard, copybook or layout")
+		}
+		for i, f := range c.Source.Layout {
+			switch {
+			case strings.TrimSpace(f.Name) == "":
+				return fmt.Errorf("source.layout[%d] has no name", i)
+			case f.Start < 1:
+				return fmt.Errorf("source.layout %s starts at %d; positions are "+
+					"1-based", f.Name, f.Start)
+			case f.End < f.Start:
+				return fmt.Errorf("source.layout %s ends at %d before it starts "+
+					"at %d", f.Name, f.End, f.Start)
+			}
 		}
 		if c.Source.Data == "" {
 			return fmt.Errorf("source kind unload requires loadcard and data")

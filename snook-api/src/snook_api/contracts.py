@@ -190,6 +190,9 @@ class Draft:
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    # Column positions for a positional file: [{name, start, end}],
+    # 1-based and inclusive, as a layout is written down.
+    layout: list[dict] = field(default_factory=list)
     # Where append lands files before they are committed. Required for
     # append, meaningless for upsert, and absent from this model entirely
     # until a pipeline authored in the UI read its whole source and was
@@ -307,8 +310,23 @@ def render(draft: Draft) -> dict[str, Any]:
         # A COBOL copybook is not a DB2 LOAD control card. Emitting one as the
         # other produced "parse loadcard: no INTO TABLE ( ... ) field list
         # found" at run time — a schema source the parser could not read.
-        source = {"kind": "unload", "copybook": ref.copybook,
-                  "data": ref.path, "code_page": ref.code_page}
+        source = {"kind": "unload", "data": ref.path}
+        # Three ways to describe the record, and only one of them applies.
+        if ref.copybook:
+            source["copybook"] = ref.copybook
+        if ref.layout:
+            source["layout"] = [
+                {"name": f["name"], "start": int(f["start"]), "end": int(f["end"])}
+                for f in ref.layout
+            ]
+        # Rendered, at last. This was a draft field the UI offered and nothing
+        # read, so an ASCII positional file was decoded as EBCDIC and produced
+        # a table of rubbish without failing.
+        source["encoding"] = ref.encoding or "ebcdic"
+        if source["encoding"] == "ebcdic":
+            # A code page is an EBCDIC notion; stating one for an ASCII file
+            # asserts something untrue about it.
+            source["code_page"] = ref.code_page or "cp037"
     else:
         source = {"kind": "files", "path": ref.path}
         # csv, jsonl and avro have to be converted before anything can commit
@@ -571,6 +589,8 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
     source_path = source.get("path") or source.get("data")
     copybook = source.get("copybook")
     code_page = source.get("code_page")
+    layout = source.get("layout") or []
+    encoding = source.get("encoding")
 
     if src_kind == "sql":
         source_format = engine
@@ -597,7 +617,16 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
                 f"knows which table it reads; it needs a connection for the "
                 f"credential before it can run.")
     elif src_kind == "unload":
-        source_format = "copybook" if copybook else "fixed"
+        # Positions mean positional; a copybook means a copybook. Deciding by
+        # the presence of a copybook alone made every unload a "copybook",
+        # which then defaulted to EBCDIC and silently changed how an ASCII file
+        # was decoded.
+        if layout:
+            source_format = "fixed"
+        elif copybook:
+            source_format = "fixed" if encoding == "ascii" else "copybook"
+        else:
+            source_format = "fixed" if encoding == "ascii" else "copybook"
     else:
         # csv, jsonl and avro record their format; parquet is itself.
         fmt = source.get("format")
@@ -617,6 +646,8 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         source_format=source_format,
         copybook=copybook,
         code_page=code_page,
+        layout=layout,
+        encoding=encoding,
         flow=(doc.get("run") or {}).get("flow", "extract-ingest"),
         fields=(doc.get("schema") or {}).get("fields", []),
         added_columns=(doc.get("schema") or {}).get("added", []) or [],

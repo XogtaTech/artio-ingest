@@ -21,7 +21,7 @@ existing drafts relies on.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Every kind the engine can read, with what it needs supplied.
 #
@@ -56,8 +56,15 @@ KINDS: dict[str, dict] = {
     "avro":      {"category": FILE, "source_kind": "files"},
     # Record-oriented mainframe extracts: a data file plus the layout that
     # explains it. The layout is the only thing here that is ever shared.
-    "copybook":  {"category": FILE, "source_kind": "unload", "needs_copybook": True},
-    "fixed":     {"category": FILE, "source_kind": "unload", "needs_copybook": True},
+    # A copybook describes a mainframe record, fixed or variable, in EBCDIC.
+    "copybook":  {"category": FILE, "source_kind": "unload", "needs_copybook": True,
+                  "encoding": "ebcdic"},
+    # fixed is the other case entirely: a positional ASCII file, described by
+    # the column positions the person holding it already has. Asking for a
+    # copybook asked them to learn a mainframe notation for a file that has
+    # nothing to do with a mainframe.
+    "fixed":     {"category": FILE, "source_kind": "unload", "needs_layout": True,
+                  "encoding": "ascii"},
 
     "kafka":     {"category": STREAM, "source_kind": "kafka"},
 }
@@ -79,6 +86,20 @@ def needs_copybook(kind: str) -> bool:
     return bool(KINDS.get(kind, {}).get("needs_copybook"))
 
 
+def needs_layout(kind: str) -> bool:
+    """Described by column positions rather than a copybook."""
+    return bool(KINDS.get(kind, {}).get("needs_layout"))
+
+
+def default_encoding(kind: str) -> str:
+    """What this kind is, unless the job says otherwise.
+
+    A copybook source is EBCDIC and a positional one is ASCII; defaulting both
+    to EBCDIC decoded ASCII files into rubbish without failing.
+    """
+    return KINDS.get(kind, {}).get("encoding", "ebcdic")
+
+
 def describe_kinds() -> list[dict]:
     """The catalogue, for a UI that should not be keeping its own copy."""
     out = []
@@ -98,8 +119,10 @@ def describe_kinds() -> list[dict]:
             "job_fields": (
                 ["source_table_or_query"] if spec["category"] == DATABASE
                 else ["source_topic"] if spec["category"] == STREAM
-                else ["source_path"] + (["copybook", "code_page", "encoding"]
-                                        if spec.get("needs_copybook") else [])
+                else ["source_path"]
+                + (["copybook", "code_page", "encoding"]
+                   if spec.get("needs_copybook") else [])
+                + (["layout", "encoding"] if spec.get("needs_layout") else [])
             ),
             "needs_connection": spec["category"] in (DATABASE, STREAM),
         })
@@ -121,6 +144,8 @@ class SourceRef:
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    # Column positions for a positional file: [{name, start, end}].
+    layout: list[dict] = field(default_factory=list)
 
     @property
     def category(self) -> str:
@@ -158,8 +183,9 @@ def as_connection(ref: SourceRef, base=None):
         query=ref.query,
         path=ref.path,
         copybook=ref.copybook,
-        code_page=ref.code_page or "cp037",
-        encoding=ref.encoding or "ebcdic",
+        code_page=ref.code_page,
+        encoding=ref.encoding,
+        layout=ref.layout,
     )
 
 
@@ -196,9 +222,15 @@ def resolve(draft, conn=None) -> SourceRef:
     # Only meaningful for the record-oriented kinds. Carrying cp037 on a
     # Postgres connection was how the flat model showed: a field that had to
     # exist on every record whether or not it meant anything.
-    if needs_copybook(kind):
-        ref.code_page = _first(d.get("code_page"), getattr(conn, "code_page", None), "cp037")
-        ref.encoding = _first(d.get("encoding"), getattr(conn, "encoding", None), "ebcdic")
+    if needs_copybook(kind) or needs_layout(kind):
+        ref.encoding = _first(d.get("encoding"), getattr(conn, "encoding", None),
+                              default_encoding(kind))
+        if ref.encoding == "ebcdic":
+            # An EBCDIC notion. Carrying cp037 on an ASCII file states something
+            # about it that is not true.
+            ref.code_page = _first(d.get("code_page"),
+                                   getattr(conn, "code_page", None), "cp037")
+        ref.layout = d.get("layout") or getattr(conn, "layout", None) or []
 
     if ref.category == DATABASE and not (ref.table or ref.query):
         raise SourceError(
@@ -208,4 +240,8 @@ def resolve(draft, conn=None) -> SourceRef:
         raise SourceError(f"job reads {kind} but names no file")
     if needs_copybook(kind) and not ref.copybook:
         raise SourceError(f"a {kind} source needs a copybook to explain its layout")
+    if needs_layout(kind) and not ref.layout:
+        raise SourceError(
+            f"a {kind} source needs a layout: the column positions, like "
+            f"1-10 for the first name and 11-30 for the last")
     return ref

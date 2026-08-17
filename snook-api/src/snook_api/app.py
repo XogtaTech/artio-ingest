@@ -270,6 +270,7 @@ class JobSource(BaseModel):
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    layout: list[dict] = Field(default_factory=list)
 
 
 def _resolve_job_source(spec: JobSource):
@@ -331,6 +332,7 @@ class ClassifyIn(BaseModel):
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    layout: list[dict] = Field(default_factory=list)
     max_rows: int = Field(default=200, ge=1, le=5000)
     threshold: float = Field(default=0.4, ge=0.0, le=1.0)
 
@@ -453,6 +455,15 @@ class DraftIn(BaseModel):
     # silently on save, and missed again until the run had already read the
     # whole source.
     landed_prefix: str | None = None
+    layout: list[dict] = Field(
+        default_factory=list,
+        description="Column positions for a positional file: "
+                    "[{name, start, end}], 1-based and inclusive.")
+    encoding: str | None = Field(
+        default=None,
+        description="ebcdic or ascii. A copybook source is EBCDIC; a positional "
+                    "one is ASCII, and decoding one as the other succeeds while "
+                    "producing rubbish.")
     source_no_header: bool = Field(
         default=False,
         description="The first line of a delimited file is data, not column "

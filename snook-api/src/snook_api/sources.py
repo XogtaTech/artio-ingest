@@ -57,6 +57,9 @@ class Connection:
     copybook: str | None = None    # copybook / fixed kinds
     code_page: str = "cp037"       # EBCDIC page; ignored when encoding is ascii
     encoding: str = "ebcdic"       # ebcdic | ascii — for copybook/fixed sources
+    # Column positions for a positional file: [{name, start, end}]. A file
+    # described this way has no copybook to point at.
+    layout: list[dict] = field(default_factory=list)
     # Bootstrap brokers for a stream source. An address rather than a
     # credential, so it is stored as it is — the same call catalogs.py makes
     # about a catalog URI.
@@ -551,6 +554,47 @@ def _unload_schema(conn: Connection) -> list[Field]:
             for f in payload.get("fields", [])]
 
 
+def _sample_layout(conn: Connection, limit: int) -> Sample:
+    """Read a positional file using the positions themselves.
+
+    No decoder and no copybook. The record layout is the whole description of
+    the file — 1 to 10 is the first name — so slicing the line is the decoding,
+    and there is nothing a copybook would add that the positions do not already
+    say.
+
+    Every value is text, for the reason the CSV reader gives: a positional file
+    declares no types, and a guess here becomes a contract that drift detection
+    then enforces.
+    """
+    fields = sorted(conn.layout, key=lambda f: int(f["start"]))
+    names = [str(f["name"]) for f in fields]
+    encoding = "ascii" if conn.encoding == "ascii" else "cp037"
+
+    rows: list[dict] = []
+    try:
+        with open(conn.path, "rb") as fh:
+            width = max(int(f["end"]) for f in fields)
+            while len(rows) < limit:
+                raw = fh.read(width)
+                if not raw or len(raw) < width:
+                    break
+                line = raw.decode(encoding, errors="replace")
+                rows.append({
+                    str(f["name"]): line[int(f["start"]) - 1:int(f["end"])].strip()
+                    for f in fields
+                })
+    except OSError as exc:
+        raise SampleError(f"cannot read {conn.path}: {exc}") from exc
+
+    if not rows:
+        raise SampleError(
+            f"{conn.path} holds no complete record of "
+            f"{max(int(f['end']) for f in fields)} characters — check the "
+            f"positions against the file")
+    return Sample(columns=names, rows=rows, row_count=len(rows),
+                  decoder=f"positions ({encoding})")
+
+
 def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     limit = max(1, min(int(limit), MAX_SAMPLE_ROWS))
     if conn.kind in RELATIONAL_KINDS or conn.kind == "sqlite":
@@ -558,7 +602,8 @@ def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     elif conn.kind in ("csv", "jsonl", "parquet", "avro"):
         sample = _sample_file(conn, limit)
     elif conn.kind in ("copybook", "fixed"):
-        sample = _sample_copybook(conn, limit)
+        sample = (_sample_layout(conn, limit) if conn.layout
+                  else _sample_copybook(conn, limit))
     else:
         raise SampleError(f"unknown connection kind {conn.kind!r}")
 
