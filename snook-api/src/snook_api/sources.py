@@ -539,7 +539,12 @@ def _unload_schema(conn: Connection) -> list[Field]:
             "engine compares against; deriving one here instead would fail drift "
             "detection on the first run. Build it: cd snook-extract && go build "
             "-o ~/.snook/bin/snook-extract ./cmd/snook-extract")
-    cmd = [binary, "unload", "-schema-only", "-copybook", conn.copybook]
+    if conn.layout:
+        cmd = [binary, "unload", "-schema-only", "-layout", json.dumps(
+            [{"name": f["name"], "start": int(f["start"]), "end": int(f["end"])}
+             for f in conn.layout])]
+    else:
+        cmd = [binary, "unload", "-schema-only", "-copybook", conn.copybook]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=True)
         payload = json.loads(out.stdout or "{}")
@@ -591,8 +596,13 @@ def _sample_layout(conn: Connection, limit: int) -> Sample:
             f"{conn.path} holds no complete record of "
             f"{max(int(f['end']) for f in fields)} characters — check the "
             f"positions against the file")
+    # The schema comes from snook-extract, for the reason the copybook path
+    # gives: the engine's descriptors are what a run produces and what drift is
+    # compared against. Reporting plain strings here authored a contract that
+    # failed on its first run with every column both new and missing.
     return Sample(columns=names, rows=rows, row_count=len(rows),
-                  decoder=f"positions ({encoding})")
+                  decoder=f"positions ({encoding})",
+                  fields=_unload_schema(conn))
 
 
 def fetch_sample(conn: Connection, limit: int = 200) -> Sample:

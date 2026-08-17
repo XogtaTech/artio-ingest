@@ -112,7 +112,7 @@ func runUnload(args []string) int {
 		return 2
 	}
 	if *schemaOnly {
-		return unloadSchemaOnly(*loadcard, *copybookPath)
+		return unloadSchemaOnly(*loadcard, *copybookPath, *layoutSpec)
 	}
 	if *data == "" || *out == "" {
 		fmt.Fprintln(os.Stderr, "unload requires -data and -out")
@@ -399,7 +399,25 @@ func runDecode(schemaText string, in io.Reader, out io.Writer, isCopybook bool,
 // deriving its own — one representation, not two that must be kept in step.
 //
 // No data is read: the schema comes from the copybook or the load card alone.
-func unloadSchemaOnly(loadcard, copybookPath string) int {
+func unloadSchemaOnly(loadcard, copybookPath, layoutSpec string) int {
+	// A layout describes the record without a file to read it from, and the
+	// schema it yields has to be the one the run will produce — this is what
+	// the authoring tool asks for, and a different answer here fails drift
+	// detection on the first run.
+	if layoutSpec != "" {
+		fields, lerr := layout.Parse(layoutSpec)
+		if lerr != nil {
+			fmt.Fprintln(os.Stderr, lerr)
+			return 2
+		}
+		root, perr := copybook.Parse(layout.Copybook(fields, "LAYOUT-RECORD"))
+		if perr != nil {
+			fmt.Fprintf(os.Stderr, "parse layout: %v\n", perr)
+			return 1
+		}
+		return emitSchema(root)
+	}
+
 	schemaPath := loadcard
 	if copybookPath != "" {
 		schemaPath = copybookPath
@@ -419,6 +437,16 @@ func unloadSchemaOnly(loadcard, copybookPath string) int {
 		fmt.Fprintf(os.Stderr, "parse schema source: %v\n", err)
 		return 1
 	}
+	return emitSchema(root)
+}
+
+// emitSchema prints the field list and fingerprint for a parsed record.
+//
+// Shared by every way of describing one — a LOAD card, a copybook, a layout —
+// so that the same record cannot be reported differently depending on how it
+// was described. The authoring tool compares what it stores against what a run
+// produces, and a difference here is drift on the first run.
+func emitSchema(root *copybook.Node) int {
 	fields := manifest.FieldsFromNode(root)
 	// The authoring UI needs the destination type, and the source descriptor
 	// cannot answer that: display:cat0:x10 is what the copybook declared, not
