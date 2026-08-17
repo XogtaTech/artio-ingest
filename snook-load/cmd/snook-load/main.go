@@ -986,12 +986,17 @@ func uploadBatch(ctx context.Context, h *ice.Handle, batchLocal []string) ([]str
 	dataDir := h.DataLocation()
 	out := make([]string, 0, len(batchLocal))
 	for _, lp := range batchLocal {
-		data, err := os.ReadFile(lp)
+		f, err := os.Open(lp)
 		if err != nil {
 			return nil, err
 		}
 		np := fmt.Sprintf("%s/snook-load-in-%s.parquet", dataDir, randHex(12))
-		if err := h.WriteFile(ctx, np, data); err != nil {
+		// Streamed for the same reason pushFiles is: reading the file in first
+		// costs as much memory as the file is large, on a host that was sized
+		// for a database rather than for a copy of one of its tables.
+		_, err = h.WriteFrom(ctx, np, f)
+		_ = f.Close()
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, np)
