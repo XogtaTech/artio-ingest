@@ -77,6 +77,40 @@ def choose_folder(prompt: str = "Choose a folder for the contract") -> str:
     raise PickerUnavailable(f"no native folder chooser for {sys.platform}")
 
 
+def choose_file(prompt: str = "Choose a file") -> str:
+    """Open the OS file chooser and return the chosen path.
+
+    Same hosting as choose_folder and for the same reason: raised by a server
+    process, a dialog opens behind the browser unless Finder brings it forward.
+    """
+    if sys.platform == "darwin":
+        return _run([
+            "osascript",
+            "-e", 'tell application "Finder" to activate',
+            "-e", f'tell application "Finder" to POSIX path of '
+                  f'(choose file with prompt "{prompt}")',
+        ])
+
+    if sys.platform.startswith("linux"):
+        if shutil.which("zenity"):
+            return _run(["zenity", "--file-selection", f"--title={prompt}"])
+        if shutil.which("kdialog"):
+            return _run(["kdialog", "--getopenfilename", "."])
+        raise PickerUnavailable(
+            "no native file chooser found (install zenity or kdialog)")
+
+    if sys.platform == "win32":
+        ps = (
+            "Add-Type -AssemblyName System.Windows.Forms;"
+            "$d = New-Object System.Windows.Forms.OpenFileDialog;"
+            f"$d.Title = '{prompt}';"
+            "if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }} else {{ exit 1 }}"
+        )
+        return _run(["powershell", "-NoProfile", "-Command", ps])
+
+    raise PickerUnavailable(f"no native file chooser for {sys.platform}")
+
+
 def _run(argv: list[str]) -> str:
     try:
         proc = subprocess.run(argv, capture_output=True, text=True,
@@ -117,13 +151,19 @@ _PICKS: dict[str, dict] = {}
 _LOCK = threading.Lock()
 
 
-def start_choose_folder(prompt: str = "Choose a folder for the contract") -> str:
-    """Open the chooser and return a ticket to collect the answer with."""
+def start_choose(kind: str = "folder", prompt: str | None = None) -> str:
+    """Open a chooser and return a ticket to collect the answer with."""
+    if kind not in ("folder", "file"):
+        raise PickerUnavailable(f"no chooser for {kind!r}")
+    if prompt is None:
+        prompt = ("Choose a folder for the contract" if kind == "folder"
+                  else "Choose the file to read")
+    pick = choose_folder if kind == "folder" else choose_file
     ticket = uuid.uuid4().hex
 
     def work() -> None:
         try:
-            outcome = {"status": "done", "path": choose_folder(prompt)}
+            outcome = {"status": "done", "path": pick(prompt)}
         except PickerCancelled:
             outcome = {"status": "cancelled"}
         except PickerUnavailable as exc:

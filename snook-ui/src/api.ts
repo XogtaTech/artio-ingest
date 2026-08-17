@@ -394,6 +394,15 @@ export const api = {
   startChooseFolder: () =>
     fetch(`/v1/fs/choose-folder`, { method: "POST" }).then(json<{ ticket: string }>),
 
+  startChoose: (kind: "file" | "folder", prompt?: string) =>
+    fetch(`/v1/fs/choose-folder?kind=${kind}${prompt ? `&prompt=${encodeURIComponent(prompt)}` : ""}`,
+      { method: "POST" }).then(json<{ ticket: string }>),
+
+  chooseResult: (ticket: string) =>
+    fetch(`/v1/fs/choose-folder/${encodeURIComponent(ticket)}`)
+      .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";
+                   path?: string; detail?: string }>),
+
   chooseFolderResult: (ticket: string) =>
     fetch(`/v1/fs/choose-folder/${encodeURIComponent(ticket)}`)
       .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";

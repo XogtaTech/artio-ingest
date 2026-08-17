@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   api, type Connection, type Discovery, type Draft, type SourceKind, type TableRef,
 } from "./../api";
+import { PathField } from "./PathField";
 import { FilePicker } from "./FilePicker";
 
 /** What this pipeline reads.
@@ -220,24 +221,24 @@ export function SourcesPage({
           )}
 
           {readingAFile && (
-            <label>
-              File
-              <input
-                placeholder="/data/customers.csv"
-                value={draft.source_path ?? ""}
-                onChange={(e) => onSourceChange({ source_path: e.target.value || null })}
-              />
-            </label>
+            <PathField
+              label="File"
+              kind="file"
+              prompt="Choose the file this pipeline reads"
+              placeholder="/data/customers.csv"
+              value={draft.source_path}
+              onChange={(v) => onSourceChange({ source_path: v })}
+            />
           )}
           {needsCopybook && (
-            <label>
-              Copybook
-              <input
-                placeholder="/data/customers.cpy"
-                value={draft.copybook ?? ""}
-                onChange={(e) => onSourceChange({ copybook: e.target.value || null })}
-              />
-            </label>
+            <PathField
+              label="Copybook"
+              kind="file"
+              prompt="Choose the COBOL copybook"
+              placeholder="/data/customers.cpy"
+              value={draft.copybook}
+              onChange={(v) => onSourceChange({ copybook: v })}
+            />
           )}
           {needsCopybook && (
             <label>
@@ -301,19 +302,7 @@ export function SourcesPage({
           </p>
         )}
 
-        {readingAFile && (
-          <div style={{ marginTop: 14 }}>
-            <button className="secondary-button" onClick={() => setBrowsing((b) => !b)}>
-              {browsing ? "Close browser" : "Browse…"}
-            </button>
-            {browsing && (
-              <FilePicker
-                busy={busy}
-                onPick={(p) => { onSourceChange({ source_path: p }); setBrowsing(false); }}
-              />
-            )}
-          </div>
-        )}
+
 
         <details className="disclosure">
           <summary>Why a file has no connection</summary>

@@ -768,8 +768,14 @@ class WriteContractIn(BaseModel):
 
 
 @app.post("/v1/fs/choose-folder", tags=["contract"])
-def choose_folder(request: Request) -> dict:
-    """Open the operating system's folder chooser and return what was picked.
+def choose_folder(request: Request, kind: str = "folder",
+                  prompt: str | None = None) -> dict:
+    """Open the operating system's file or folder chooser.
+
+    kind is "folder" (where to write a contract) or "file" (what to read).
+    Both exist because every path in this tool was typed, and a path typed from
+    memory is how a pipeline comes to name a file that is not there.
+
 
     The in-app browser works and stays, but it is a list of names in a page and
     the thing a person already knows how to use is the one their OS gives them —
@@ -785,7 +791,10 @@ def choose_folder(request: Request) -> dict:
         raise HTTPException(
             400, "the native folder chooser only works when the authoring tool "
                  "runs on the machine you are sitting at; use the in-app browser")
-    return {"ticket": nativepick.start_choose_folder()}
+    try:
+        return {"ticket": nativepick.start_choose(kind, prompt)}
+    except nativepick.PickerUnavailable as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/v1/fs/choose-folder/{ticket}", tags=["contract"])
