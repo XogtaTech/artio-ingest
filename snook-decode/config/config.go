@@ -74,9 +74,12 @@ type Config struct {
 	StringTrimming TrimPolicy
 
 	// --- numeric / type handling (Build 3) ---
-	SegmentField            string
-	RedefineSegmentIdMap    map[string]string // upper(redefineName) -> segment-id value
-	GenerateRecordId        bool
+	SegmentField         string
+	RedefineSegmentIdMap map[string]string // upper(redefineName) -> segment-id value
+	GenerateRecordId     bool
+	// IcebergFieldIDs stamps Iceberg field IDs into the written Parquet, so a
+	// reader does not have to fall back to matching columns by name.
+	IcebergFieldIDs         bool
 	GenerateRecordBytes     bool
 	SchemaKeepOriginal      bool
 	DropGroupFillers        bool

@@ -41,6 +41,7 @@ func behaviourFor(cfg config.Config) parquetw.Behaviour {
 		SegmentIdLevel0:      cfg.SegmentIdLevel0,
 		RedefineSegmentIdMap: cfg.RedefineSegmentIdMap,
 		GenerateRecordId:     cfg.GenerateRecordId,
+		IcebergFieldIDs:      cfg.IcebergFieldIDs,
 		GenerateRecordBytes:  cfg.GenerateRecordBytes,
 		OnFieldErrorNull:     cfg.OnFieldError == "null",
 		OnShort:              cfg.OnShort,

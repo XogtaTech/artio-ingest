@@ -45,6 +45,14 @@ type Behaviour struct {
 	NestMode             string            // auto | struct | json (children representation)
 	FieldCodePages       map[string]string // field_code_page: sanitized name -> code page
 
+	// IcebergFieldIDs writes Iceberg field IDs into the Parquet schema.
+	//
+	// Off by default because it is only correct when the destination table's
+	// schema is the one this file describes — this package decodes mainframe
+	// records and knows nothing about any table. The caller that does know,
+	// and that commits the file, is the one that turns it on.
+	IcebergFieldIDs bool
+
 	// Transform rewrites each batch on its way to the file, and is how the
 	// ingestion pipeline applies its validate and tokenize stages to a
 	// mainframe extract. It is a hook rather than a rewrite of this writer
@@ -188,6 +196,11 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 	}
 	for _, a := range added {
 		fields = append(fields, a.field)
+	}
+	// Last, so every column the file will actually contain is numbered —
+	// source, generated and constant alike — in the order they are written.
+	if bhv.IcebergFieldIDs {
+		fields = AssignFieldIDs(fields)
 	}
 	schema := arrow.NewSchema(fields, nil)
 	cw := &countWriter{w: w}

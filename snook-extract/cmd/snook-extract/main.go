@@ -635,6 +635,11 @@ func unmatchedRenames(fields []manifest.Field, renames map[string]string) []stri
 // types is built with the same options as the one used to write.
 func cfgFor(codePage, encoding, charset string) (config.Config, error) {
 	cfg := config.Config{EBCDICCodePage: codePage, AsciiCharset: charset}
+	// Everything this command writes is destined for an Iceberg table, so the
+	// files carry their own field IDs. Without them a reader has to fall back
+	// to matching columns by name — a corner of the spec engines skip, and one
+	// Databricks' own Iceberg converter refuses outright.
+	cfg.IcebergFieldIDs = true
 	switch strings.ToLower(strings.TrimSpace(encoding)) {
 	case "", "ebcdic":
 		cfg.Encoding = config.EncodingEBCDIC
