@@ -238,6 +238,29 @@ export function SourcesPage({
             </label>
           )}
 
+          {!readingAFile && !readingAStream && selected && (
+            <label className="span-two">
+              Or a query
+              <textarea
+                rows={3}
+                placeholder="select id, updated_at from public.customers where region = 'CA'"
+                value={draft.source_query ?? ""}
+                onChange={(e) => onSourceChange({
+                  source_query: e.target.value || null,
+                  // One or the other. A contract carrying both says two things
+                  // about what it reads, and the engine takes the query.
+                  ...(e.target.value ? { source_table: null } : {}),
+                })}
+              />
+              <small>
+                Read the result of a query instead of a whole table — to filter
+                rows, join, or leave a column at the source rather than
+                extracting it and dropping it later. The engine has always
+                accepted this; there was nowhere to write it.
+              </small>
+            </label>
+          )}
+
           {readingAFile && (
             <PathField
               label="File"
