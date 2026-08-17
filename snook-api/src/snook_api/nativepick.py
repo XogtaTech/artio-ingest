@@ -19,6 +19,8 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import threading
+import uuid
 
 # Long enough to find a folder, short enough that a mistake is not a hang.
 TIMEOUT_SECONDS = 180
@@ -98,3 +100,55 @@ def _run(argv: list[str]) -> str:
         raise PickerCancelled()
     # macOS returns a trailing slash; every consumer here wants it without.
     return path.rstrip("/") or "/"
+
+
+# ── asking without holding the line ──────────────────────────────────────
+#
+# The dialog waits for a person, and an HTTP request must not. Holding the
+# response open until a folder was chosen looked fine locally and failed in
+# use: the browser gave up long before the person had decided, the UI took
+# that for "no chooser here" and showed its fallback while the real dialog was
+# still on screen, and the folder eventually chosen arrived to a client that
+# had stopped listening. Nothing was written and two pickers were open at once.
+#
+# So the dialog runs on its own and the answer is collected afterwards.
+
+_PICKS: dict[str, dict] = {}
+_LOCK = threading.Lock()
+
+
+def start_choose_folder(prompt: str = "Choose a folder for the contract") -> str:
+    """Open the chooser and return a ticket to collect the answer with."""
+    ticket = uuid.uuid4().hex
+
+    def work() -> None:
+        try:
+            outcome = {"status": "done", "path": choose_folder(prompt)}
+        except PickerCancelled:
+            outcome = {"status": "cancelled"}
+        except PickerUnavailable as exc:
+            outcome = {"status": "unavailable", "detail": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - a stuck ticket is worse
+            outcome = {"status": "unavailable", "detail": str(exc)}
+        with _LOCK:
+            _PICKS[ticket] = outcome
+
+    with _LOCK:
+        _PICKS[ticket] = {"status": "pending"}
+    threading.Thread(target=work, daemon=True).start()
+    return ticket
+
+
+def poll_choose_folder(ticket: str) -> dict | None:
+    """What happened, or None for a ticket nobody issued.
+
+    A finished answer is handed over once and forgotten, so a reload cannot
+    re-apply a choice somebody made a minute ago.
+    """
+    with _LOCK:
+        outcome = _PICKS.get(ticket)
+        if outcome is None:
+            return None
+        if outcome["status"] != "pending":
+            del _PICKS[ticket]
+        return outcome

@@ -785,12 +785,23 @@ def choose_folder(request: Request) -> dict:
         raise HTTPException(
             400, "the native folder chooser only works when the authoring tool "
                  "runs on the machine you are sitting at; use the in-app browser")
-    try:
-        return {"path": nativepick.choose_folder()}
-    except nativepick.PickerCancelled:
-        return {"path": None, "cancelled": True}
-    except nativepick.PickerUnavailable as exc:
-        raise HTTPException(400, str(exc)) from exc
+    return {"ticket": nativepick.start_choose_folder()}
+
+
+@app.get("/v1/fs/choose-folder/{ticket}", tags=["contract"])
+def choose_folder_result(ticket: str) -> dict:
+    """Collect the answer to a chooser opened earlier.
+
+    status is pending, done, cancelled or unavailable. Only "done" carries a
+    path, and only "unavailable" means the in-app browser should take over —
+    pending emphatically does not, which is the distinction that was missing
+    when the fallback appeared on top of a working dialog.
+    """
+    outcome = nativepick.poll_choose_folder(ticket)
+    if outcome is None:
+        raise HTTPException(404, "no such folder chooser; it may already have "
+                                 "been collected")
+    return outcome
 
 
 @app.post("/v1/drafts/{name}/write", tags=["contract"])

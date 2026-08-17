@@ -388,9 +388,16 @@ export const api = {
 
   // The OS folder chooser, opened by the local API. The browser's own picker
   // withholds the path, and the path is the whole point.
-  chooseFolder: () =>
-    fetch(`/v1/fs/choose-folder`, { method: "POST" })
-      .then(json<{ path: string | null; cancelled?: boolean }>),
+  // Opened as a job rather than awaited: the dialog waits for a person, and a
+  // request that waits with it is abandoned by the browser long before the
+  // person has decided.
+  startChooseFolder: () =>
+    fetch(`/v1/fs/choose-folder`, { method: "POST" }).then(json<{ ticket: string }>),
+
+  chooseFolderResult: (ticket: string) =>
+    fetch(`/v1/fs/choose-folder/${encodeURIComponent(ticket)}`)
+      .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";
+                   path?: string; detail?: string }>),
 
   // Writes the contract to a file — the artifact snook-run executes, and the
   // one version control can hold. Rendering alone only put YAML on screen.
