@@ -79,6 +79,19 @@ type Part struct {
 	Query  string `json:"query"`
 }
 
+// Pending is a shard held on the machine that ran the extract because the
+// destination would not take it.
+//
+// It records where the bytes are and where they were going, so a later sync
+// needs no guesswork, and why the write failed, because "connection refused"
+// and "access denied" are fixed by different people.
+type Pending struct {
+	Local  string `json:"local"`
+	Name   string `json:"name"`
+	Bytes  int64  `json:"bytes"`
+	Reason string `json:"reason"`
+}
+
 // CombinedDigest hashes the ordered part digests into one set-level
 // digest, so the manifest pins the exact set of parts, not just each part.
 func CombinedDigest(parts []Part) string {
@@ -124,6 +137,12 @@ type Manifest struct {
 		Rows             int    `json:"rows"`
 		Parts            []Part `json:"parts,omitempty"`             // parallel extraction: per-part identity
 		ExternalLocation string `json:"external_location,omitempty"` // engine-side exports (CETAS): files written server-side
+
+		// PendingSync lists shards that were written on this machine and did
+		// not reach the destination. Their presence means the extract is not
+		// where the contract says it is, so nothing downstream may treat this
+		// run as loaded until they have been pushed and this list is empty.
+		PendingSync []Pending `json:"pending_sync,omitempty"`
 	} `json:"output"`
 
 	Schema struct {

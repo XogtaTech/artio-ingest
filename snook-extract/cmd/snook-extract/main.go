@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -63,6 +64,8 @@ func main() {
 		os.Exit(runFiles(os.Args[2:]))
 	case "verify":
 		os.Exit(runVerify(os.Args[2:]))
+	case "resync":
+		os.Exit(runResync(os.Args[2:]))
 	case "-h", "--help", "help":
 		usage()
 		os.Exit(0)
@@ -96,6 +99,8 @@ func runUnload(args []string) int {
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added)")
 	shardBytes := fs.Int64("shard-bytes", 0,
 		"roll to a new output at about this size (0 writes one file); the memory\n		budget on the source system, and with an object-store destination the\n		point at which a completed shard leaves this machine")
+	spillDir := fs.String("spill-dir", "",
+		"keep a local copy of each shard while it uploads, and retain it if the\n		upload fails, so a run against an unreachable destination does not lose\n		what it read")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
@@ -292,11 +297,16 @@ func runUnload(args []string) int {
 	cfg.Rename = renames
 	cfg.Drop = dropped
 	cfg.AddColumns = added
-	rows, shards, err := decodeTo(*out, *data, schemaText,
-		*copybookPath != "" || *layoutSpec != "", *shardBytes, cfg)
+	rows, shards, pending, err := decodeTo(*out, *data, schemaText,
+		*copybookPath != "" || *layoutSpec != "", *shardBytes, *spillDir, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1
+	}
+	for _, p := range pending {
+		m.Output.PendingSync = append(m.Output.PendingSync, manifest.Pending{
+			Local: p.Local, Name: p.Name, Bytes: p.Bytes, Reason: p.Reason,
+		})
 	}
 
 	// One shard collapses to the single-output manifest this command has always
@@ -315,9 +325,36 @@ func runUnload(args []string) int {
 	if len(shards) > 1 {
 		where = fmt.Sprintf("%s (%d shards)", *out, len(shards))
 	}
-	fmt.Printf("snook-extract: %d rows -> %s (%d bytes)\nmanifest: %s\n", rows, where, size, *manifestPath)
+	if len(pending) > 0 {
+		// An arrow to the destination would be a lie about where the bytes are.
+		fmt.Printf("snook-extract: %d rows read; %d shard(s) delivered to %s (%d bytes)\nmanifest: %s\n",
+			rows, len(shards), *out, size, *manifestPath)
+	} else {
+		fmt.Printf("snook-extract: %d rows -> %s (%d bytes)\nmanifest: %s\n", rows, where, size, *manifestPath)
+	}
 	if dqFailed {
 		fmt.Fprintln(os.Stderr, "snook-extract: data quality rules failed; nothing was handed on")
+		return 1
+	}
+	// Held data is not loaded data. The rows were read and are safe, which is
+	// the whole point of spilling, but the destination does not have them — so
+	// this exits non-zero and says where they are, rather than letting a green
+	// run stand for an extract that never arrived.
+	if len(pending) > 0 {
+		var held int64
+		for _, p := range pending {
+			held += p.Bytes
+		}
+		fmt.Fprintf(os.Stderr,
+			"snook-extract: %d of %d shard(s) did not reach %s and are held locally (%d bytes)\n",
+			len(pending), len(shards)+len(pending), *out, held)
+		for _, p := range pending {
+			fmt.Fprintf(os.Stderr, "  %s\n    was for: %s\n    because: %s\n",
+				p.Local, p.Name, p.Reason)
+		}
+		fmt.Fprintf(os.Stderr,
+			"snook-extract: the source was read successfully; push these with\n"+
+				"  snook-extract resync -manifest %s\n", *manifestPath)
 		return 1
 	}
 	return 0
@@ -338,16 +375,27 @@ func runUnload(args []string) int {
 // a shard boundary be an upload completing rather than a file being renamed.
 // A target of zero writes a single object, byte for byte what it always did.
 func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
-	shardBytes int64, cfg config.Config) (rows int, shards []pipeline.Shard, err error) {
+	shardBytes int64, spillDir string, cfg config.Config) (
+	rows int, shards []pipeline.Shard, pending []pipeline.Spilled, err error) {
 	in, err := os.Open(dataPath)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	defer in.Close()
 
-	sink, _, err := pipeline.SinkForOutput(out)
+	sink, base, err := pipeline.SinkForOutput(out)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
+	}
+	// Insurance on the read, when asked for. A shard whose upload fails stays
+	// on this machine instead of being discarded.
+	var spill *pipeline.SpillSink
+	if spillDir != "" {
+		spill, err = pipeline.NewSpillSink(sink, spillDir, base)
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		sink = spill
 	}
 
 	// Each shard is measured and digested on the way past, so nothing is read
@@ -373,14 +421,37 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	for _, s := range stats {
 		rows += s.Rows
 	}
+	if spill != nil {
+		pending = spill.Pending()
+		// The sink reports a shard's destination as scheme://host/key, which is
+		// where it was going but not how to get there: an S3-compatible store
+		// carries its endpoint, region and addressing style in the query string
+		// of the output URL. Dropped, a resync of a MinIO extract would go to
+		// real AWS and fail on credentials — or worse, not fail.
+		if q := queryOf(out); q != "" {
+			for i := range pending {
+				if !strings.Contains(pending[i].Name, "?") {
+					pending[i].Name += "?" + q
+				}
+			}
+		}
+	}
 	if runErr != nil {
-		return rows, nil, runErr
+		return rows, nil, pending, runErr
+	}
+	// A held shard is not a written shard. It was counted and digested like any
+	// other, but the bytes are on this machine rather than at the destination,
+	// and putting it in the parts list would be the manifest asserting the
+	// opposite.
+	held := make(map[int]bool, len(pending))
+	for _, p := range pending {
+		held[p.N] = true
 	}
 	// Trusting the counter over convert's own byte total: this one saw every
 	// byte that reached the sink, footer included.
 	for i, s := range stats {
-		if i >= len(counted) {
-			break
+		if i >= len(counted) || held[i] {
+			continue
 		}
 		shards = append(shards, pipeline.Shard{
 			Name:   names[i],
@@ -389,7 +460,17 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 			Rows:   int64(s.Rows),
 		})
 	}
-	return rows, shards, nil
+	return rows, shards, pending, nil
+}
+
+// queryOf returns the store-configuration query from an output URL, if it has
+// one. A local path never does.
+func queryOf(out string) string {
+	u, err := url.Parse(out)
+	if err != nil {
+		return ""
+	}
+	return u.RawQuery
 }
 
 // countingWriter measures and digests on the way past, and closes what it wraps.
