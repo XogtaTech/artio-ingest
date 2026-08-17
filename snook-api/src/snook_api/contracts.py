@@ -204,6 +204,12 @@ class Draft:
     schema_evolution: str = "none"
 
     load_keys: list[str] = field(default_factory=list)
+    # SCD2 keeps history: which timestamp orders the versions, and which
+    # columns changing means a new version rather than an update in place.
+    # The engine refuses scd2 without effective_from, so a load mode offered
+    # without these is a mode that cannot be completed.
+    scd2_effective_from: str | None = None
+    scd2_track_columns: list[str] = field(default_factory=list)
 
     # Extract
     watermark_column: str | None = None
@@ -410,6 +416,17 @@ def render(draft: Draft) -> dict[str, Any]:
     }
     if draft.load_mode in ("upsert", "scd2") and draft.load_keys:
         destination["load"]["keys"] = draft.load_keys
+    # Not only under mode scd2. A history block on an upsert is a shape the
+    # engine accepts and the corpus uses, and rendering it only for the mode of
+    # the same name silently dropped it on every round trip.
+    if draft.load_mode in ("upsert", "scd2"):
+        scd2: dict[str, Any] = {}
+        if (draft.scd2_effective_from or "").strip():
+            scd2["effective_from"] = draft.scd2_effective_from
+        if draft.scd2_track_columns:
+            scd2["track_columns"] = list(draft.scd2_track_columns)
+        if scd2:
+            destination["load"]["scd2"] = scd2
     if cat.landed_prefix:
         destination["landed_prefix"] = cat.landed_prefix
     if draft.create_if_absent:
@@ -664,6 +681,8 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         create_if_absent=bool(dest.get("create_if_absent", False)),
         load_mode=load.get("mode", "append"),
         load_keys=load.get("keys", []) or [],
+        scd2_effective_from=(load.get("scd2") or {}).get("effective_from"),
+        scd2_track_columns=(load.get("scd2") or {}).get("track_columns", []) or [],
         watermark_column=(doc.get("extract") or {}).get("watermark_column"),
         partition_column=(doc.get("extract") or {}).get("partition_column"),
         parallel=(doc.get("extract") or {}).get("parallel", 0) or 0,

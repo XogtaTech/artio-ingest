@@ -477,6 +477,14 @@ class DraftIn(BaseModel):
         description="What this pipeline is for. Carried into the contract and "
                     "the run manifest, where lineage reads it.")
     load_keys: list[str] = Field(default_factory=list)
+    scd2_effective_from: str | None = Field(
+        default=None,
+        description="The timestamp column that orders an SCD2 history. The "
+                    "engine refuses scd2 without it.")
+    scd2_track_columns: list[str] = Field(
+        default_factory=list,
+        description="Columns whose change opens a new SCD2 version rather than "
+                    "updating the current one.")
     watermark_column: str | None = None
     partition_column: str | None = None
     parallel: int = 0

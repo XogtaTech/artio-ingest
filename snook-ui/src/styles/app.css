@@ -54,3 +54,5 @@ main { min-width: 0; }.topbar { min-height: 82px; padding: 16px 32px; display: f
 .path-field { display: flex; gap: 6px; align-items: center; }.path-field input { flex: 1; min-width: 0; }
 
 .layout-editor { margin: 14px 0; padding: 14px; border: 1px solid var(--hairline); border-radius: 10px; }.layout-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }.layout-table th { text-align: left; font-size: var(--label-size); color: var(--text-tertiary); padding: 4px 6px; }.layout-table td { padding: 3px 6px; }.layout-table input { width: 100%; }.layout-table td:nth-child(2) input, .layout-table td:nth-child(3) input { width: 90px; }
+
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }.chip { padding: 5px 10px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; cursor: pointer; font-size: 13px; }.chip.is-on { background: var(--accent, #2563eb); color: #fff; border-color: transparent; }

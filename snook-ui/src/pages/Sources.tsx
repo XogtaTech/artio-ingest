@@ -66,6 +66,16 @@ export function SourcesPage({
   const needsLayout = draft.source_format === "fixed";
   const layout = draft.layout ?? [];
   const encoding = draft.encoding ?? (needsLayout ? "ascii" : "ebcdic");
+  // An example of the right sort of file. Every kind offered a .csv, including
+  // the ones that cannot be one.
+  const fileExample = ({
+    csv: "/data/customers.csv",
+    jsonl: "/data/customers.jsonl",
+    parquet: "/data/customers.parquet",
+    avro: "/data/customers.avro",
+    copybook: "/data/CUSTOMER.EBCDIC",
+    fixed: "/data/customers.txt",
+  } as Record<string, string>)[draft.source_format ?? ""] ?? "/data/customers.dat";
 
   // Offer the tables the connection can actually see, so a pipeline can be
   // pointed at one without anybody knowing its name in advance.
@@ -233,7 +243,7 @@ export function SourcesPage({
               label="File"
               kind="file"
               prompt="Choose the file this pipeline reads"
-              placeholder="/data/customers.csv"
+              placeholder={fileExample}
               value={draft.source_path}
               onChange={(v) => onSourceChange({ source_path: v })}
             />

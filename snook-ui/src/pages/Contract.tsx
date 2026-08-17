@@ -344,6 +344,65 @@ export function ContractPage({
           </div>
         )}
 
+        {draft.load_mode === "scd2" && (
+          <div className="repeat-list">
+            <header>
+              <div>
+                <span className="eyebrow">History</span>
+                <p>
+                  scd2 keeps old versions instead of overwriting them. The engine
+                  refuses the contract without a column to order them by.
+                </p>
+              </div>
+            </header>
+            <div className="form-grid">
+              <label>
+                Effective from
+                <select
+                  value={draft.scd2_effective_from ?? ""}
+                  onChange={(e) =>
+                    onChange({ scd2_effective_from: e.target.value || null })}
+                >
+                  <option value="">— choose a timestamp column —</option>
+                  {fields.map((f) => (
+                    <option key={f.name} value={f.name}>{f.target || f.name}</option>
+                  ))}
+                </select>
+                <small>Which column says when a version started.</small>
+              </label>
+            </div>
+            <p className="eyebrow" style={{ margin: "10px 0 6px" }}>Track columns</p>
+            <p className="status-text" style={{ margin: "0 0 8px" }}>
+              A change in one of these opens a new version. Everything else is
+              updated in place. Choosing none tracks every column.
+            </p>
+            <div className="chip-row">
+              {fields.map((f) => {
+                const on = (draft.scd2_track_columns ?? []).includes(f.name);
+                return (
+                  <button
+                    key={f.name}
+                    className={`chip${on ? " is-on" : ""}`}
+                    aria-pressed={on}
+                    onClick={() => onChange({
+                      scd2_track_columns: on
+                        ? (draft.scd2_track_columns ?? []).filter((k) => k !== f.name)
+                        : [...(draft.scd2_track_columns ?? []), f.name],
+                    })}
+                  >
+                    {f.target || f.name}
+                  </button>
+                );
+              })}
+            </div>
+            {!draft.scd2_effective_from && (
+              <p className="inline-notice" style={{ margin: "10px 0 0" }}>
+                Without this the contract will not validate.
+              </p>
+            )}
+          </div>
+        )}
+
         {transfers && (
           <div className="repeat-list">
             <header>
