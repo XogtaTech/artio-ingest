@@ -92,6 +92,13 @@ type Source struct {
 	Query    string `yaml:"query"`
 	Loadcard string `yaml:"loadcard"`  // unload kind: DB2 LOAD control card
 	Copybook string `yaml:"copybook"`  // unload kind: COBOL copybook (alternative)
+
+	// Layout describes a positional ASCII file by column positions, for a flat
+	// file that is not from a mainframe. The person who has such a file has the
+	// positions — 1 to 10 is the first name — not a COBOL copybook, and asking
+	// for one asks them to learn a mainframe notation to read a file that has
+	// nothing to do with one.
+	Layout []LayoutField `yaml:"layout,omitempty"`
 	Data     string `yaml:"data"`      // unload kind
 	CodePage string `yaml:"code_page"` // unload kind
 
@@ -133,6 +140,15 @@ type Source struct {
 	// already Parquet had nowhere to go.
 	Format  string     `yaml:"format,omitempty"`
 	Lineage LineageRef `yaml:"lineage"`
+}
+
+// LayoutField is one column of a positional file. Start and End are 1-based
+// and inclusive, which is how a layout is written down and how somebody
+// reading the file counts.
+type LayoutField struct {
+	Name  string `yaml:"name" json:"name"`
+	Start int    `yaml:"start" json:"start"`
+	End   int    `yaml:"end" json:"end"`
 }
 
 type Extract struct {

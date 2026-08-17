@@ -21,6 +21,7 @@ import (
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/db2"
 
+	"github.com/XogtaTech/snook-extract/internal/layout"
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
@@ -76,6 +77,8 @@ func runUnload(args []string) int {
 	fs := flag.NewFlagSet("unload", flag.ExitOnError)
 	loadcard := fs.String("loadcard", "", "LOAD control card path")
 	copybookPath := fs.String("copybook", "", "COBOL copybook path (alternative schema source)")
+	layoutSpec := fs.String("layout", "",
+		"positional layout as JSON: [{\"name\":\"first_name\",\"start\":1,\"end\":10},…].\n		For an ASCII flat file, where the person who has the file has the\n		positions rather than a copybook")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (no data read)")
 	data := fs.String("data", "", "UNLOAD dataset path")
 	out := fs.String("out", "", "output Parquet path")
@@ -97,8 +100,15 @@ func runUnload(args []string) int {
 	vaultConc := addVaultConcurrencyFlag(fs)
 	_ = fs.Parse(args)
 
-	if (*loadcard == "") == (*copybookPath == "") {
-		fmt.Fprintln(os.Stderr, "unload requires exactly one of -loadcard or -copybook")
+	given := 0
+	for _, v := range []string{*loadcard, *copybookPath, *layoutSpec} {
+		if v != "" {
+			given++
+		}
+	}
+	if given != 1 {
+		fmt.Fprintln(os.Stderr,
+			"unload requires exactly one of -loadcard, -copybook or -layout")
 		return 2
 	}
 	if *schemaOnly {
@@ -122,19 +132,38 @@ func runUnload(args []string) int {
 	// control card, or the COBOL copybook itself. snook-decode has always
 	// handled both; only the loadcard reached this far, so a copybook-described
 	// mainframe file could not be run through a contract at all.
+	// Three ways to describe the same record, all producing one node: a DB2
+	// LOAD card, a COBOL copybook, or a positional layout. A layout becomes a
+	// copybook rather than a second decoder, so the decoding, the types and
+	// the record framing are the ones already in use.
 	schemaPath := *loadcard
 	if *copybookPath != "" {
 		schemaPath = *copybookPath
 	}
-	schemaText, err := os.ReadFile(schemaPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "read schema source: %v\n", err)
-		return 1
+	var schemaText []byte
+	var err error
+	if *layoutSpec == "" {
+		schemaText, err = os.ReadFile(schemaPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "read schema source: %v\n", err)
+			return 1
+		}
 	}
 	var root *copybook.Node
-	if *copybookPath != "" {
+	switch {
+	case *layoutSpec != "":
+		fields, lerr := layout.Parse(*layoutSpec)
+		if lerr != nil {
+			fmt.Fprintln(os.Stderr, lerr)
+			return 2
+		}
+		generated := layout.Copybook(fields, *table)
+		schemaText = []byte(generated)
+		schemaPath = "(layout)"
+		root, err = copybook.Parse(generated)
+	case *copybookPath != "":
 		root, err = copybook.Parse(string(schemaText))
-	} else {
+	default:
 		root, err = db2.Parse(string(schemaText))
 	}
 	if err != nil {
@@ -210,7 +239,13 @@ func runUnload(args []string) int {
 
 	// Source identity (hash inputs BEFORE conversion so the manifest
 	// records exactly what was consumed).
-	if m.Source.LoadcardSHA256, _, err = manifest.FileSHA256(schemaPath); err != nil {
+	if *layoutSpec != "" {
+		// There is no schema file to hash. What was consumed is the layout, so
+		// that is what the manifest records — a run described by positions
+		// should be reproducible from the positions.
+		sum := sha256.Sum256([]byte(*layoutSpec))
+		m.Source.LoadcardSHA256 = "sha256:" + hex.EncodeToString(sum[:])
+	} else if m.Source.LoadcardSHA256, _, err = manifest.FileSHA256(schemaPath); err != nil {
 		fmt.Fprintf(os.Stderr, "hash schema source: %v\n", err)
 		return 1
 	}
@@ -255,7 +290,8 @@ func runUnload(args []string) int {
 	cfg.Rename = renames
 	cfg.Drop = dropped
 	cfg.AddColumns = added
-	rows, size, digest, err := decodeTo(*out, *data, schemaPath, *copybookPath != "", cfg)
+	rows, size, digest, err := decodeTo(*out, *data, schemaText,
+		*copybookPath != "" || *layoutSpec != "", cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1
@@ -291,12 +327,8 @@ func runUnload(args []string) int {
 // so rolling would mean closing and reopening that writer mid-stream from
 // inside convert — a change in that package rather than a wiring choice here.
 // Until then a mainframe extract is one object however large it is.
-func decodeTo(out, dataPath, schemaPath string, isCopybook bool,
+func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	cfg config.Config) (rows int, written int64, digest string, err error) {
-	schemaText, err := os.ReadFile(schemaPath)
-	if err != nil {
-		return 0, 0, "", err
-	}
 	in, err := os.Open(dataPath)
 	if err != nil {
 		return 0, 0, "", err

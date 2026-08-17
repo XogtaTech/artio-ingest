@@ -392,7 +392,13 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Source.AsciiCharset != "" {
 			argv = append(argv, "-ascii-charset", c.Source.AsciiCharset)
 		}
-		if c.Source.Copybook != "" {
+		if len(c.Source.Layout) > 0 {
+			spec, jerr := json.Marshal(c.Source.Layout)
+			if jerr != nil {
+				return nil, nil, fmt.Errorf("layout: %w", jerr)
+			}
+			argv = append(argv, "-layout", string(spec))
+		} else if c.Source.Copybook != "" {
 			argv = append(argv, "-copybook", c.Source.Copybook)
 		} else {
 			argv = append(argv, "-loadcard", c.Source.Loadcard)
