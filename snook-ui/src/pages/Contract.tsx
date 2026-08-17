@@ -204,6 +204,23 @@ export function ContractPage({
             </select>
           </label>
           <label>
+            Split strategy
+            <select
+              value={draft.split_strategy ?? ""}
+              onChange={(e) => onChange({ split_strategy: e.target.value || null })}
+            >
+              <option value="">let the extractor choose</option>
+              <option value="range">range</option>
+              <option value="ntile">ntile</option>
+              <option value="pagination">pagination</option>
+            </select>
+            <small>
+              How a parallel read is divided. The extractor picks from what the
+              partition column actually looks like, which is right nearly
+              always — this is for the times it is not.
+            </small>
+          </label>
+          <label>
             Shard size (MB)
             <input
               type="number"
@@ -369,6 +386,39 @@ export function ContractPage({
                   ))}
                 </select>
                 <small>Which column says when a version started.</small>
+              </label>
+              <label>
+                Effective to
+                <input
+                  placeholder="EFFECTIVE_TO"
+                  value={draft.scd2_effective_to_column ?? ""}
+                  onChange={(e) =>
+                    onChange({ scd2_effective_to_column: e.target.value || null })}
+                />
+                <small>
+                  Where a version's end is written. Empty uses EFFECTIVE_TO,
+                  which has to match the table — and the table is not ours to
+                  rename.
+                </small>
+              </label>
+              <label>
+                Current flag
+                <input
+                  placeholder="optional"
+                  value={draft.scd2_current_flag_column ?? ""}
+                  onChange={(e) =>
+                    onChange({ scd2_current_flag_column: e.target.value || null })}
+                />
+                <small>Optional column marking the live version.</small>
+              </label>
+              <label>
+                Still current means
+                <input
+                  placeholder="9999-12-31T00:00:00"
+                  value={draft.scd2_end_of_time ?? ""}
+                  onChange={(e) => onChange({ scd2_end_of_time: e.target.value || null })}
+                />
+                <small>The value an open-ended version carries.</small>
               </label>
             </div>
             <p className="eyebrow" style={{ margin: "10px 0 6px" }}>Track columns</p>

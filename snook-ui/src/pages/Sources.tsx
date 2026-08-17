@@ -281,6 +281,23 @@ export function SourcesPage({
               onChange={(v) => onSourceChange({ copybook: v })}
             />
           )}
+          {(needsCopybook || needsLayout) && encoding === "ascii" && (
+            <label>
+              Character set
+              <select
+                value={draft.ascii_charset ?? "ascii"}
+                onChange={(e) => onSourceChange({ ascii_charset: e.target.value })}
+              >
+                <option value="ascii">ascii</option>
+                <option value="latin1">latin1</option>
+                <option value="windows-1252">windows-1252</option>
+              </select>
+              <small>
+                What a code page is to EBCDIC. Accented characters read as
+                rubbish under the wrong one.
+              </small>
+            </label>
+          )}
           {(needsCopybook || needsLayout) && (
             <label>
               Encoding

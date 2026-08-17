@@ -187,6 +187,9 @@ class Draft:
     source_no_header: bool = False
     # Field separator; empty means comma.
     source_delimiter: str | None = None
+    # Which ASCII variant a positional file uses. Only meaningful
+    # under encoding=ascii, where the code page means nothing.
+    ascii_charset: str | None = None
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
@@ -210,11 +213,21 @@ class Draft:
     # without these is a mode that cannot be completed.
     scd2_effective_from: str | None = None
     scd2_track_columns: list[str] = field(default_factory=list)
+    # The history columns themselves. The engine defaults two of them, but an
+    # SCD2 load writes into a table somebody else already owns, and its columns
+    # are not ours to rename.
+    scd2_effective_to_column: str | None = None
+    scd2_current_flag_column: str | None = None
+    scd2_end_of_time: str | None = None
 
     # Extract
     watermark_column: str | None = None
     partition_column: str | None = None
     parallel: int = 0
+    # How a parallel read is divided. Empty lets the extractor
+    # choose from what the column looks like, which is right
+    # nearly always.
+    split_strategy: str | None = None
     # Roll the output to a new file at about this many bytes; 0 means the
     # engine's 128MB default. A memory decision as much as a file-size
     # one, so it belongs to the pipeline rather than to a machine.
@@ -329,6 +342,8 @@ def render(draft: Draft) -> dict[str, Any]:
         # read, so an ASCII positional file was decoded as EBCDIC and produced
         # a table of rubbish without failing.
         source["encoding"] = ref.encoding or "ebcdic"
+        if source["encoding"] == "ascii" and (draft.ascii_charset or "").strip():
+            source["ascii_charset"] = draft.ascii_charset
         if source["encoding"] == "ebcdic":
             # A code page is an EBCDIC notion; stating one for an ASCII file
             # asserts something untrue about it.
@@ -378,6 +393,8 @@ def render(draft: Draft) -> dict[str, Any]:
         extract["partition_column"] = draft.partition_column
     if draft.parallel:
         extract["parallel"] = draft.parallel
+    if (draft.split_strategy or "").strip():
+        extract["split_strategy"] = draft.split_strategy
     if draft.shard_bytes:
         extract["shard_bytes"] = draft.shard_bytes
     if draft.tokenize_workers:
@@ -425,6 +442,11 @@ def render(draft: Draft) -> dict[str, Any]:
             scd2["effective_from"] = draft.scd2_effective_from
         if draft.scd2_track_columns:
             scd2["track_columns"] = list(draft.scd2_track_columns)
+        for key, value in (("effective_to_column", draft.scd2_effective_to_column),
+                           ("current_flag_column", draft.scd2_current_flag_column),
+                           ("end_of_time", draft.scd2_end_of_time)):
+            if (value or "").strip():
+                scd2[key] = value.strip()
         if scd2:
             destination["load"]["scd2"] = scd2
     if cat.landed_prefix:
@@ -665,6 +687,8 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         code_page=code_page,
         layout=layout,
         encoding=encoding,
+        ascii_charset=source.get("ascii_charset"),
+        split_strategy=(doc.get("extract") or {}).get("split_strategy"),
         flow=(doc.get("run") or {}).get("flow", "extract-ingest"),
         fields=(doc.get("schema") or {}).get("fields", []),
         added_columns=(doc.get("schema") or {}).get("added", []) or [],
@@ -683,6 +707,9 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         load_keys=load.get("keys", []) or [],
         scd2_effective_from=(load.get("scd2") or {}).get("effective_from"),
         scd2_track_columns=(load.get("scd2") or {}).get("track_columns", []) or [],
+        scd2_effective_to_column=(load.get("scd2") or {}).get("effective_to_column"),
+        scd2_current_flag_column=(load.get("scd2") or {}).get("current_flag_column"),
+        scd2_end_of_time=(load.get("scd2") or {}).get("end_of_time"),
         watermark_column=(doc.get("extract") or {}).get("watermark_column"),
         partition_column=(doc.get("extract") or {}).get("partition_column"),
         parallel=(doc.get("extract") or {}).get("parallel", 0) or 0,

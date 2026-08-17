@@ -70,6 +70,9 @@ export type Draft = {
   load_keys: string[];
   scd2_effective_from?: string | null;
   scd2_track_columns?: string[];
+  scd2_effective_to_column?: string | null;
+  scd2_current_flag_column?: string | null;
+  scd2_end_of_time?: string | null;
   watermark_column: string | null;
   partition_column: string | null;
   parallel: number;
@@ -80,6 +83,8 @@ export type Draft = {
   layout?: { name: string; start: number; end: number }[];
   source_no_header?: boolean;
   source_delimiter?: string | null;
+  ascii_charset?: string | null;
+  split_strategy?: string | null;
   tokenize_workers?: number;
   vault_concurrency?: number;
   transfer_provider: string | null;

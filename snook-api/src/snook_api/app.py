@@ -469,6 +469,13 @@ class DraftIn(BaseModel):
         description="The first line of a delimited file is data, not column "
                     "names. Columns arrive as c1, c2 … and are renamed by the "
                     "column mapping.")
+    ascii_charset: str | None = Field(
+        default=None, pattern="^(ascii|latin1|windows-1252)$",
+        description="Which ASCII variant a positional file uses.")
+    split_strategy: str | None = Field(
+        default=None, pattern="^(range|ntile|pagination)$",
+        description="How a parallel read is divided. Empty lets the extractor "
+                    "choose from what the column looks like.")
     source_delimiter: str | None = Field(
         default=None, max_length=1,
         description="Field separator for a delimited file. Empty means comma.")
@@ -481,6 +488,14 @@ class DraftIn(BaseModel):
         default=None,
         description="The timestamp column that orders an SCD2 history. The "
                     "engine refuses scd2 without it.")
+    scd2_effective_to_column: str | None = Field(
+        default=None, description="Column holding the end of a version's life. "
+                                  "The engine defaults it to EFFECTIVE_TO.")
+    scd2_current_flag_column: str | None = Field(
+        default=None, description="Optional column marking the current version.")
+    scd2_end_of_time: str | None = Field(
+        default=None, description="Value meaning 'still current'. The engine "
+                                  "defaults it to 9999-12-31T00:00:00.")
     scd2_track_columns: list[str] = Field(
         default_factory=list,
         description="Columns whose change opens a new SCD2 version rather than "
