@@ -101,6 +101,8 @@ func runUnload(args []string) int {
 		"roll to a new output at about this size (0 writes one file); the memory\n		budget on the source system, and with an object-store destination the\n		point at which a completed shard leaves this machine")
 	spillDir := fs.String("spill-dir", "",
 		"keep a local copy of each shard while it uploads, and retain it if the\n		upload fails, so a run against an unreachable destination does not lose\n		what it read")
+	decodeWorkers := fs.Int("decode-workers", 0,
+		"decode this many record ranges at the same time, one output per range\n		(0 or 1 reads on a single core). Fixed-length records only, where a\n		record boundary is arithmetic and nothing has to be scanned to find it")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
@@ -298,7 +300,7 @@ func runUnload(args []string) int {
 	cfg.Drop = dropped
 	cfg.AddColumns = added
 	rows, shards, pending, err := decodeTo(*out, *data, schemaText,
-		*copybookPath != "" || *layoutSpec != "", *shardBytes, *spillDir, cfg)
+		*copybookPath != "" || *layoutSpec != "", *shardBytes, *spillDir, *decodeWorkers, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1
@@ -375,7 +377,7 @@ func runUnload(args []string) int {
 // a shard boundary be an upload completing rather than a file being renamed.
 // A target of zero writes a single object, byte for byte what it always did.
 func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
-	shardBytes int64, spillDir string, cfg config.Config) (
+	shardBytes int64, spillDir string, workers int, cfg config.Config) (
 	rows int, shards []pipeline.Shard, pending []pipeline.Spilled, err error) {
 	in, err := os.Open(dataPath)
 	if err != nil {
@@ -417,7 +419,23 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 		return c, nil
 	}
 
-	stats, runErr := runDecode(string(schemaText), in, open, isCopybook, shardBytes, cfg)
+	// Decoding on several cores produces one output per record range, so it and
+	// -shard-bytes are two answers to the same question. Refusing rather than
+	// letting one quietly win: both were asked for on purpose.
+	if workers > 1 && shardBytes > 0 {
+		return 0, nil, nil, fmt.Errorf(
+			"-decode-workers and -shard-bytes both divide the output; " +
+				"a parallel decode already writes one file per range")
+	}
+	var (
+		stats  []convert.ShardStat
+		runErr error
+	)
+	if workers > 1 {
+		stats, runErr = runDecodeParallel(string(schemaText), dataPath, open, isCopybook, workers, cfg)
+	} else {
+		stats, runErr = runDecode(string(schemaText), in, open, isCopybook, shardBytes, cfg)
+	}
 	for _, s := range stats {
 		rows += s.Rows
 	}
