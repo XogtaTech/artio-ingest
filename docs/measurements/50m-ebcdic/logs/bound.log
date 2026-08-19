@@ -1,0 +1,4 @@
+[18:33:08] rows=5000000  wall 24.47s  peakRSS 407 MiB  parts 19  rows_written 5000000
+[18:34:51] rows=10000000  wall 48.45s  peakRSS 416 MiB  parts 37  rows_written 10000000
+[18:38:16] rows=20000000  wall 96.83s  peakRSS 421 MiB  parts 73  rows_written 20000000
+[18:38:16] DONE

@@ -1,0 +1,6 @@
+[18:24:29] generated 10M rows
+[18:25:20] 8 workers, one output      : wall 51.07s  peakRSS 633 MiB  parts 8  rows 10000000
+[18:29:02] 1 worker,  256MiB shards   : wall 222.54s  peakRSS 103 MiB  parts 23  rows 10000000
+[18:29:54] 8 workers, 256MiB shards   : wall 51.93s  peakRSS 524 MiB  parts 19  rows 10000000
+[18:30:44] 8 workers, 128MiB shards   : wall 49.54s  peakRSS 440 MiB  parts 37  rows 10000000
+[18:30:44] DONE

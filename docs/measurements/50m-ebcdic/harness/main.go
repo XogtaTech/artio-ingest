@@ -114,6 +114,11 @@ func copybook(fs []field) string {
 // every row a different card would measure a case no card file has ever been.
 var cards int64 = 1_000_000
 
+// cardBase shifts the card range, so two generated files can hold card numbers
+// that have never been seen before and neither benefits from the other having
+// been loaded first.
+var cardBase int64
+
 // writeField lays one field into buf, which is exactly its width.
 func writeField(buf []byte, f field, seq int64) {
 	switch f.k {
@@ -121,7 +126,7 @@ func writeField(buf []byte, f field, seq int64) {
 		var s string
 		switch f.name {
 		case "CARD-NUMBER":
-			s = fmt.Sprintf("%016d", 4111111111110000+seq%cards)
+			s = fmt.Sprintf("%016d", 4111111111110000+cardBase+seq%cards)
 		case "SSN":
 			s = fmt.Sprintf("%09d", 100000000+seq%800000000)
 		case "PHONE":
@@ -186,6 +191,7 @@ func main() {
 	dataPath := flag.String("data", "", "EBCDIC output path")
 	cbPath := flag.String("copybook", "", "copybook output path")
 	flag.Int64Var(&cards, "cards", 1000000, "distinct card numbers in the file")
+	flag.Int64Var(&cardBase, "card-base", 0, "shift the card range by this much")
 	flag.Parse()
 
 	fs := layout()

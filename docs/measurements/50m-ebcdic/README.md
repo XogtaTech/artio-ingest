@@ -108,6 +108,40 @@ that only kept the correct guesses would suggest the cause was obvious.
 
 3.1x less memory at no cost in time. 256MiB is where it stops paying.
 
+### Both at once
+
+`-decode-workers` and `-shard-bytes` were mutually exclusive, so the speed and
+the bounded memory could not be had together. Ranges are now sized from the
+shard target and run through a pool, so only `workers` outputs are ever open
+however many parts there are (`logs/both.log`, 10M rows):
+
+| config | wall | peak rss | parts |
+|---|---|---|---|
+| 8 workers, one output | 51.1s | 633 MiB | 8 |
+| 1 worker, 256MiB shards | 222.5s | 103 MiB | 23 |
+| 8 workers, 256MiB shards | 51.9s | 524 MiB | 19 |
+| **8 workers, 128MiB shards** | **49.5s** | **440 MiB** | 37 |
+
+440 MiB rather than 103 MiB because eight writers are open instead of one —
+about 55 MiB each, which is arithmetic rather than a defect.
+
+**And it is now bounded, not merely smaller** (`logs/bound.log`), which was the
+claim worth proving:
+
+| rows | before | 8 workers, 128MiB shards |
+|---|---|---|
+| 5M | 489 MiB | 407 MiB |
+| 10M | 709 MiB | 416 MiB |
+| 20M | 1031 MiB | 421 MiB |
+
+14 MiB across a file four times the size, against 542 MiB before. The largest
+file the pipeline can take is no longer a function of the host.
+
+Range boundaries depend only on the file size and the shard target, never on
+the worker count, so the output does not depend on how much of the machine it
+was given: at 200k rows, 4 workers and 8 produce the same 24 parts with the
+same digests and the same row counts.
+
 ### The stall
 
 A batch-path run spent **68% of its elapsed time in three stalls**, the longest
@@ -127,12 +161,98 @@ commit blocked until it returned — the 255-second stall ended one second after
 that rejoin. The engine's own `duration=` metric starts after the wait, so it
 reported 1.5s for batches the client waited 255s for.
 
+## The synchronous commit, and which wait is being paid
+
+DR is not negotiable: a token handed to a file before its assignment is durable
+off the box is an orphan waiting for a failover, and a PAN that can never be
+detokenized is not recoverable by backfill because the mapping never existed
+anywhere else. So a commit that blocks while the standby is absent is the
+system refusing to create that orphan, and must not be "fixed" by removing the
+block.
+
+What can be examined is which wait is being paid. Sampled every 500ms through a
+half-minting run (`logs/repl_samples.csv`):
+
+| lag | median | p95 | max |
+|---|---|---|---|
+| write_lag — standby's OS has it | 7.3 ms | 56.6 ms | 209 ms |
+| flush_lag — standby has fsynced it (`on`) | 12.1 ms | 100.7 ms | 209 ms |
+| replay_lag — standby has replayed it (`remote_apply`) | 44.3 ms | 182.5 ms | 349 ms |
+
+Replay is 3.7x the flush latency, and nothing in this system reads the standby
+— both service DSNs point at the primary and the standby exists to be promoted.
+`on` waits for the standby's fsync, which is what makes promotion safe;
+`remote_apply` additionally waits for replay, which matters only to queries on
+the standby. Replay is single-threaded there, so under bulk insert with three
+B-tree indexes per `pan_index` partition it is the slowest link, and
+`remote_apply` couples every client commit to it.
+`pgstore.ReplicationStatus.Enforcing()` already accepts `on`, so this is a
+configuration change and not a code one.
+
+**One level in the accepted list does not meet the requirement.** `Enforcing()`
+accepts `remote_write`, and the design recommends it at line 387.
+`remote_write` guarantees only that the standby's *OS buffers* hold the WAL; a
+standby OS crash loses it, which is exactly the orphaned-token case section 9
+exists to prevent. `on` is the correct floor.
+
+**But it is not the lever that makes minting fast, and the end-to-end A/B could
+not measure it at all.** Four runs of 1M never-before-seen cards, in order
+(`logs/ab.log`, `logs/ab2.log`):
+
+| # | synchronous_commit | wall |
+|---|---|---|
+| 1 | remote_apply | 169.5s |
+| 2 | remote_apply | 187.2s |
+| 3 | **on** | 187.6s |
+| 4 | remote_apply | 264.1s |
+
+Taken naively, run 3 against run 4 says `on` is 29% faster. It says nothing of
+the kind: **every run is slower than the one before it whatever the setting
+was**, because each arm adds a million rows to an index that grew from about
+29M to 33M over the sequence, and the service restart between arms clears its
+in-memory shard state. Runs 2 and 3 are adjacent and differ by 0.2%.
+
+The arithmetic agrees rather than contradicting the lag data: at 2048 rows per
+commit, 1M rows is 488 commits, and 488 x (44.3 - 12.1) ms is about 16s of a
+180s run — 9%, under a drift larger than the effect. Measuring this properly
+needs a restored database per arm and several repeats, which is worth doing
+before anyone claims a number for it.
+
+`on` is worth taking because it is free, safe, and removes the coupling to
+single-threaded replay under stress. It is not where the minting time goes.
+
+**Where the minting time actually goes.** Batches reaching the vault are **2048
+rows**, set by gomainframe's 1MiB record-reader buffer (`bufio.NewReaderSize(r,
+1<<20)` at 489 bytes a record), not by the configured `BatchSize` of 8192 and
+nowhere near the design's "commits amortized once per batch, 100k+ rows" at
+line 387. That is a synchronous replication round trip every 2048 rows, ~50x
+more often than the design assumes.
+
+And the decode parallelism that helps everywhere else hurts here: with 8
+workers there are 8 concurrent assign transactions against one synchronously
+replicated primary, and per-batch server duration went from 0.7-1.4s to
+9-13.5s. 1M assigns took ~180s, about 5,500 rows/s, against 210,000 rows/s on
+the resolve path.
+
+Measured against a vault already holding ~32.9M tokens in 5.7GB, so index depth
+is part of these numbers.
+
 ## Still to do
 
-- **Let each decode worker roll its own shards.** `-decode-workers` and
-  `-shard-bytes` are currently exclusive, so today you get the 4.6x speed or the
-  3x smaller footprint, not both. The fix needs the manifest's per-shard digest
-  bookkeeping to become index-addressable rather than append-ordered.
+- **Raise the commit batch.** The largest gap between the design and what runs:
+  2048 rows per synchronous commit against the design's stated 100k+. Fixing it
+  means either a larger record-reader buffer or accumulating several reader
+  batches before the vault call.
+- **Do not fan out the assign path.** `-decode-workers` is worth 4.6x on decode
+  and costs an order of magnitude on minting. The two paths want opposite
+  settings, and nothing currently says so.
+- **`synchronous_commit = on`** — free, safe, and decouples commits from
+  single-threaded replay. Not for the wall clock; the effect is below noise.
+- **Drop `remote_write` from `Enforcing()`'s accepted list.** A safety change.
+- **Quorum, `ANY 1 (standby1, standby2)`.** Keeps the guarantee while removing
+  the single point that turns a standby blip into a 255-second stall.
+- **`wal_compression` is off**, with `full_page_writes` on and three B-tree
+  indexes per partition.
 - **Report total latency from the engine**, not only the part after the queue.
 - **Tune the checkpoint.** 290 seconds writing three-quarters of shared buffers
   is what pushed the standby out.
