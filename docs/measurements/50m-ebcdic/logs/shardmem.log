@@ -1,0 +1,5 @@
+[17:27:16] generated 10M rows
+[17:30:56] one file          : wall 219.80s  peakRSS 331 MiB  files 1
+[17:34:38] shard-bytes 256MiB: wall 222.04s  peakRSS 108 MiB  files 23
+[17:38:19] shard-bytes 64MiB : wall 221.02s  peakRSS 101 MiB  files 94
+[17:38:19] DONE

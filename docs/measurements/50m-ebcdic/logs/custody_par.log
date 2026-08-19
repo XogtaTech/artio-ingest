@@ -1,0 +1,18 @@
+[16:56:51] generated 5M rows
+[16:58:36] stage1 single:  105.36 real 177.42 user 6.12 sys
+[17:02:42] stage1 sharded:  245.95 real 181.45 user 6.64 sys
+[17:02:42] === custody hop, one process over one file ===
+tokenized in=c_one/f.parquet out=c_one_tok.parquet format=parquet rows=5000000 batches=500 duration=29.188s
+       29.30 real        23.49 user         2.41 sys
+          4093952000  maximum resident set size
+[17:03:12] === custody hop, eight processes over eight shards ===
+[17:03:12] eight in parallel: 0s wall
+filetokenize: input is parquet but output "c_eight/f-00001.tok" is not
+filetokenize: input is parquet but output "c_eight/f-00002.tok" is not
+filetokenize: input is parquet but output "c_eight/f-00003.tok" is not
+filetokenize: input is parquet but output "c_eight/f-00004.tok" is not
+filetokenize: input is parquet but output "c_eight/f-00005.tok" is not
+filetokenize: input is parquet but output "c_eight/f-00006.tok" is not
+filetokenize: input is parquet but output "c_eight/f-00007.tok" is not
+filetokenize: input is parquet but output "c_eight/f.tok" is not
+[17:03:12] DONE

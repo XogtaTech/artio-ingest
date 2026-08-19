@@ -1,0 +1,6 @@
+[17:13:48] generated 5M rows
+[17:15:39] default_dw1: wall 110.41s  peakRSS 221 MiB  output 2897 MiB
+[17:17:31] bounded_dw1: wall 112.04s  peakRSS 216 MiB  output 2897 MiB
+[17:17:56] default_dw8: wall 24.71s  peakRSS 505 MiB  output 2947 MiB
+[17:18:22] bounded_dw8: wall 26.24s  peakRSS 514 MiB  output 2946 MiB
+[17:18:22] DONE
