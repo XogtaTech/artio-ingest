@@ -221,12 +221,43 @@ before anyone claims a number for it.
 `on` is worth taking because it is free, safe, and removes the coupling to
 single-threaded replay under stress. It is not where the minting time goes.
 
-**Where the minting time actually goes.** Batches reaching the vault are **2048
-rows**, set by gomainframe's 1MiB record-reader buffer (`bufio.NewReaderSize(r,
-1<<20)` at 489 bytes a record), not by the configured `BatchSize` of 8192 and
-nowhere near the design's "commits amortized once per batch, 100k+ rows" at
-line 387. That is a synchronous replication round trip every 2048 rows, ~50x
-more often than the design assumes.
+**Where the minting time actually goes — and it is not replication.** Sampling
+`pg_stat_activity` 360 times through a default-configuration minting run:
+
+| wait | samples | share |
+|---|---|---|
+| IO/DataFileRead | 291 | **81%** |
+| running | 67 | 19% |
+| IPC/SyncRep | 1 | 0.3% |
+| IO/DataFileExtend | 1 | 0.3% |
+
+The assign path is **four-fifths blocked on reading data pages** — index
+lookups against a `pan_index` of 5.7GB with `shared_buffers` at 3GB, so a
+lookup misses cache and goes to disk. Synchronous replication is one sample in
+three hundred and sixty. That is the honest answer to "speed the sync up": on
+this workload the sync is not what anybody is waiting for, and the earlier A/B
+failing to find a difference was not a measurement problem.
+
+It also corrects an earlier guess in this document. The 2048-row batches are
+not the record reader's 1MiB buffer: `tokclient.plan()` divides a batch to use
+the configured concurrency, so 8192 rows at concurrency 4 becomes four requests
+of 2048. The number was right and the cause was wrong.
+
+**Batches reaching the vault are 2048 rows**, against the "commits amortized
+once per batch, 100k+ rows" that design line 387 rests its "costs effectively
+nothing" on — a synchronous commit every 2048 rows, ~50x more often than the
+design assumes. `-batch-rows` and `-vault-window` now set it; verified at the
+engine as `rows=100000 assigned=100000` per request.
+
+**And the concurrency budget was not bounding anything.** `tokclient`'s
+in-flight gate was created inside `Tokenize`, one per call. With one goroutine
+feeding the stage that is the same as a client-wide gate; with eight decode
+workers it is eight gates, and a run told `-vault-concurrency 4` put **32
+requests** on the vault. The contract calls this "the load we put on somebody
+else's service… a bulk load that helps itself to all of it is a bulk load that
+takes down payments", so this is a safety bug rather than a tuning one. The
+gate is now on the client, and a test fails without the fix with "32 requests
+were in flight at once against a budget of 4".
 
 And the decode parallelism that helps everywhere else hurts here: with 8
 workers there are 8 concurrent assign transactions against one synchronously
@@ -237,12 +268,83 @@ the resolve path.
 Measured against a vault already holding ~32.9M tokens in 5.7GB, so index depth
 is part of these numbers.
 
+## The 100k batch, and why the minting path could not measure it
+
+`-batch-rows` and `-vault-window` now set the commit granularity, and the
+engine confirms it: `rows=100000 assigned=100000` per request instead of
+`rows=2048`. What they are worth on the minting path is unknown, and this
+database can no longer answer it.
+
+The sweep ran four arms of 1M never-before-seen cards, with the baseline
+repeated at the end precisely to catch drift (`logs/batch.log`):
+
+| arm | configuration | wall | peak rss |
+|---|---|---|---|
+| A | default (commit every 2048) | 220.1s | 287 MiB |
+| B | batch 100k, window 100k, conc 1, 8 workers | 183.9s | 1794 MiB |
+| C | batch 100k, window 100k, conc 1, 1 worker | 291.5s | 425 MiB |
+| A' | default again | **abandoned** | — |
+
+A' is the result. Running the *same configuration as A*, twenty-five minutes
+and 3.6M tokens later, it managed **417,792 rows in 17 minutes — 410 rows/s
+against A's 4,545**. Eleven times slower, same flags, same data shape. It was
+killed rather than left to finish.
+
+So A, B and C are not comparable to each other and nothing should be concluded
+from B being 36s faster than A. What the arms do show, because they are
+internal to a single run rather than across runs:
+
+- **The memory cost is real and large.** A 100k-row Arrow batch of a hundred
+  columns, times eight decode workers, is 1794 MiB against 287 MiB — 6.3x, and
+  it undoes the bounded-memory work in the same tree.
+- **The design's own shape is the slow one here.** Arm C is exactly line 387's
+  arrangement, one commit per 100k rows, ten requests for a million rows. It
+  was the slowest of the three, because a single vault request in flight costs
+  the decode parallelism and buys nothing the bottleneck cares about.
+
+Measuring this properly needs a database restored to a known size between arms.
+Until then, no number for the minting path should be quoted from here.
+
+## Where the batch size could be measured
+
+The resolve path does not drift: every card is already in the vault, so these
+runs insert nothing, grow no index and leave the database as they found it. It
+is also the steady state — every reload after the first is this path. Two full
+sweeps of 5M rows, all with the concurrency gate fixed (`logs/resolve1.log`,
+`logs/resolve2.log`):
+
+| configuration | run 1 | run 2 | mean | peak rss |
+|---|---|---|---|---|
+| default (8192) | 24.68s | 24.76s / 25.03s | **24.8s** | 415 MiB |
+| batch 32k, window 32k | 21.35s | 21.94s | **21.6s** | 872 MiB |
+| batch 100k, window 100k | 21.67s | 22.92s | 22.3s | **2535 MiB** |
+
+The three warm default arms agree within 1.4%, so this resolves a 13% effect
+comfortably. (A fourth default arm, the very first of run 1, came in at 29.60s
+on a cold cache and is excluded for that reason rather than quietly averaged
+in.)
+
+**100k is the wrong number.** The benefit saturates by 32k, 100k is fractionally
+slower than 32k, and it costs 2.9x 32k's memory and 6.1x the default's. A
+hundred thousand rows of a hundred columns is 2.5GB resident across eight decode
+workers, which undoes the bounded-memory work in the same tree for a gain that
+was already collected at a third of the size.
+
+**32k is worth having and is not the default.** 13% for 2.1x memory is a trade
+an operator should make deliberately — the same argument the contract makes for
+every other budget here — so both settings exist and neither default moves.
+
 ## Still to do
 
-- **Raise the commit batch.** The largest gap between the design and what runs:
-  2048 rows per synchronous commit against the design's stated 100k+. Fixing it
-  means either a larger record-reader buffer or accumulating several reader
-  batches before the vault call.
+- **Use `-batch-rows 32768 -vault-window 32768`** where the memory is
+  affordable: 13% on the resolve path, measured twice against a control that
+  agrees within 1.4%. Not 100k — that is slower and costs three times as much.
+- **Give the minting path its own settings.** `-decode-workers 8` is worth
+  4.6x on decode and costs an order of magnitude on minting, and nothing in the
+  tool says so.
+- **Fix the working set before anything else.** 81% of the minting run is
+  `IO/DataFileRead` against a 5.7GB index with 3GB of `shared_buffers`. Every
+  other number on this page is second order to that one.
 - **Do not fan out the assign path.** `-decode-workers` is worth 4.6x on decode
   and costs an order of magnitude on minting. The two paths want opposite
   settings, and nothing currently says so.

@@ -1,0 +1,6 @@
+[19:51:49] generated 5M rows over 1M cards the vault already holds
+[19:52:19] default 8192          : wall 29.60s  peakRSS 412 MiB  rows 5000000
+[19:52:41] batch 32k, window 32k : wall 21.35s  peakRSS 865 MiB  rows 5000000
+[19:53:02] batch 100k, window100k: wall 21.67s  peakRSS 2590 MiB  rows 5000000
+[19:53:27] default again (drift?): wall 24.68s  peakRSS 413 MiB  rows 5000000
+[19:53:27] DONE
