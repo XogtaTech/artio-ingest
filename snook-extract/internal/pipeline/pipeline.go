@@ -74,15 +74,21 @@ type Writer interface {
 	Close() error
 }
 
-// Run drives one source through the stages into one output, and reports how
-// many rows arrived.
+// RunSerial is the straight-line pipeline: each batch read, transformed and
+// written before the next one is asked for.
+//
+// Run replaced it and overlaps the three stages instead. This is kept because
+// it is the reference the overlapped path is checked against —
+// TestOverlappedWritesExactlyWhatSerialWrites asserts the two produce identical
+// shards, digest for digest, and a concurrency bug that quietly reordered or
+// dropped a batch would have nothing to fail against without it.
 //
 // A failure anywhere stops immediately and closes the writer. A partially
 // written file is left behind on purpose rather than deleted: the run failed,
 // the manifest is not finalized, and nothing downstream will reference a file
 // no manifest describes — whereas a delete that itself fails would leave a
 // file nobody expects and no record of why.
-func Run(r Reader, transforms []Transform, w Writer) (int64, error) {
+func RunSerial(r Reader, transforms []Transform, w Writer) (int64, error) {
 	// Structural refusals first, before the source is touched.
 	for _, t := range transforms {
 		c, ok := t.(Checker)
