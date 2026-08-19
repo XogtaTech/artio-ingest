@@ -146,16 +146,51 @@ func recordSpans(size, recLen int64, workers int) []span {
 	return spans
 }
 
-// runDecodeParallel decodes contiguous record ranges at the same time, one part
-// file per worker, and returns their stats in worker order.
+// rangeCount is how many pieces the file is cut into.
 //
-// The outputs are opened before any worker starts, so part n holds the nth
-// range of the file and the manifest's parts list is in the order the records
-// were in. Doing it lazily would make the mapping depend on which goroutine got
-// there first, and a rerun of the same contract would name the same rows
-// differently.
+// Without a shard target that is one piece per worker, which is the fewest
+// cuts that still uses every core. With one it is however many pieces of that
+// size the file holds, which is usually many more than there are workers — and
+// that is the point: residency is a function of how much one Parquet writer has
+// accumulated, so the way to bound it is to close writers more often, not to
+// run fewer of them.
+//
+// Measured: 10M rows through one writer peaked at 331MiB, and the same rows
+// rolled at 256MiB peaked at 108MiB with no change in wall clock. Cutting by
+// input size rather than output size is approximate — this file's Parquet comes
+// out about 1.2x its EBCDIC — which is why -shard-bytes has always said "about".
+func rangeCount(size, shardBytes int64, workers int) int {
+	if workers < 1 {
+		workers = 1
+	}
+	if shardBytes <= 0 {
+		return workers
+	}
+	n := int((size + shardBytes - 1) / shardBytes)
+	if n < workers {
+		// Never fewer pieces than workers: a shard target larger than the file
+		// should not quietly turn off the parallelism.
+		return workers
+	}
+	return n
+}
+
+// runDecodeParallel decodes contiguous record ranges, several at a time, and
+// returns their stats in range order.
+//
+// Ranges are numbered by position in the file and a range's number is its part
+// number, so the parts list runs from the file's first row to its last whatever
+// order the ranges actually finished in. That is the only order a reader can
+// use, and it is what makes a rerun of the same contract name the same rows the
+// same way.
+//
+// At most `workers` ranges are in flight, and a range's output is opened when
+// it starts and closed when it ends. That is what bounds the memory: the
+// accumulating thing is the Parquet writer, so the number of open writers is
+// the number that matters, not the number of parts. With a shard target there
+// are many more parts than workers and still only `workers` writers.
 func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpener,
-	isCopybook bool, workers int, cfg config.Config) ([]convert.ShardStat, error) {
+	isCopybook bool, workers int, shardBytes int64, cfg config.Config) ([]convert.ShardStat, error) {
 
 	root, recLen, err := recordWidth(schemaText, isCopybook, cfg)
 	if err != nil {
@@ -177,55 +212,69 @@ func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpe
 		return nil, fmt.Errorf("this extract cannot be split: %s", why)
 	}
 
-	spans := recordSpans(size, int64(recLen), workers)
-
-	// Opened in order, before anything runs.
-	outs := make([]io.WriteCloser, len(spans))
-	for i := range spans {
-		w, err := open(i)
-		if err != nil {
-			for _, o := range outs[:i] {
-				_ = o.Close()
-			}
-			return nil, err
-		}
-		outs[i] = w
-	}
-
+	spans := recordSpans(size, int64(recLen), rangeCount(size, shardBytes, workers))
 	stats := make([]convert.ShardStat, len(spans))
 	errs := make([]error, len(spans))
+
+	// A queue of range numbers rather than a goroutine each: with a shard
+	// target there can be hundreds of ranges, and starting them all at once
+	// would open hundreds of writers and undo the thing this is for.
+	next := make(chan int)
+	go func() {
+		defer close(next)
+		for i := range spans {
+			next <- i
+		}
+	}()
+
+	pool := workers
+	if pool > len(spans) {
+		pool = len(spans)
+	}
 	var wg sync.WaitGroup
-	for i, s := range spans {
+	for w := 0; w < pool; w++ {
 		wg.Add(1)
-		go func(i int, s span) {
+		go func() {
 			defer wg.Done()
-			// SectionReader reads through ReadAt, which is safe to use from
-			// several goroutines against one file.
-			sr := io.NewSectionReader(f, s.start, s.end-s.start)
-			var n int
-			var err error
-			if isCopybook {
-				n, err = convert.RunWithConfig(schemaText, sr, outs[i], cfg)
-			} else {
-				n, err = convert.RunDB2(schemaText, sr, outs[i], cfg)
+			for i := range next {
+				stats[i], errs[i] = decodeRange(f, spans[i], i, schemaText, isCopybook, open, cfg)
 			}
-			stats[i] = convert.ShardStat{Rows: n}
-			errs[i] = err
-		}(i, s)
+		}()
 	}
 	wg.Wait()
 
-	// Close every output whatever happened: a part left open is a Parquet file
-	// with no footer, which no reader will touch.
-	for _, o := range outs {
-		if cerr := o.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-	}
 	for i, e := range errs {
 		if e != nil {
 			return stats, fmt.Errorf("shard %d: %w", i, e)
 		}
 	}
-	return stats, err
+	return stats, nil
+}
+
+// decodeRange decodes one range into its own part file.
+//
+// The output is closed here rather than by the caller, and on the failure path
+// as well as the success one: a part left open is a Parquet file with no
+// footer, which no reader will touch, and with hundreds of ranges a leaked
+// handle per failure is its own problem.
+func decodeRange(f *os.File, s span, n int, schemaText string, isCopybook bool,
+	open convert.ShardOpener, cfg config.Config) (convert.ShardStat, error) {
+
+	out, err := open(n)
+	if err != nil {
+		return convert.ShardStat{}, err
+	}
+	// SectionReader reads through ReadAt, which is safe to use from several
+	// goroutines against one file.
+	sr := io.NewSectionReader(f, s.start, s.end-s.start)
+	var rows int
+	if isCopybook {
+		rows, err = convert.RunWithConfig(schemaText, sr, out, cfg)
+	} else {
+		rows, err = convert.RunDB2(schemaText, sr, out, cfg)
+	}
+	if cerr := out.Close(); cerr != nil && err == nil {
+		err = cerr
+	}
+	return convert.ShardStat{Rows: rows}, err
 }

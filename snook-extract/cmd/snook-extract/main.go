@@ -14,6 +14,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/convert"
@@ -102,7 +103,7 @@ func runUnload(args []string) int {
 	spillDir := fs.String("spill-dir", "",
 		"keep a local copy of each shard while it uploads, and retain it if the\n		upload fails, so a run against an unreachable destination does not lose\n		what it read")
 	decodeWorkers := fs.Int("decode-workers", 0,
-		"decode this many record ranges at the same time, one output per range\n		(0 or 1 reads on a single core). Fixed-length records only, where a\n		record boundary is arithmetic and nothing has to be scanned to find it")
+		"decode this many record ranges at the same time (0 or 1 reads on a\n		single core). Fixed-length records only, where a record boundary is\n		arithmetic and nothing has to be scanned to find it. Combines with\n		-shard-bytes: that sets how large a piece is, this sets how many are\n		decoded at once, and only that many outputs are ever open")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
@@ -404,9 +405,15 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	// back — for a remote shard that would mean downloading what was just
 	// uploaded. The counter has to be per shard: one digest spanning several
 	// objects describes none of them.
+	// Keyed by the shard's own index rather than by the order the opener happened
+	// to be called in. A serial run calls it 0, 1, 2 and the two are the same
+	// thing; a parallel run has several ranges in flight and finishes them in
+	// whatever order they finish, so position stops meaning anything and a
+	// digest recorded against the wrong shard is a manifest that lies.
 	var (
-		names   []string
-		counted []*countingWriter
+		mu      sync.Mutex
+		names   = map[int]string{}
+		counted = map[int]*countingWriter{}
 	)
 	open := func(n int) (io.WriteCloser, error) {
 		w, name, err := sink.Create(n)
@@ -414,25 +421,19 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 			return nil, err
 		}
 		c := &countingWriter{w: w, h: sha256.New(), c: w}
-		names = append(names, name)
-		counted = append(counted, c)
+		mu.Lock()
+		names[n] = name
+		counted[n] = c
+		mu.Unlock()
 		return c, nil
 	}
 
-	// Decoding on several cores produces one output per record range, so it and
-	// -shard-bytes are two answers to the same question. Refusing rather than
-	// letting one quietly win: both were asked for on purpose.
-	if workers > 1 && shardBytes > 0 {
-		return 0, nil, nil, fmt.Errorf(
-			"-decode-workers and -shard-bytes both divide the output; " +
-				"a parallel decode already writes one file per range")
-	}
 	var (
 		stats  []convert.ShardStat
 		runErr error
 	)
 	if workers > 1 {
-		stats, runErr = runDecodeParallel(string(schemaText), dataPath, open, isCopybook, workers, cfg)
+		stats, runErr = runDecodeParallel(string(schemaText), dataPath, open, isCopybook, workers, shardBytes, cfg)
 	} else {
 		stats, runErr = runDecode(string(schemaText), in, open, isCopybook, shardBytes, cfg)
 	}
@@ -467,14 +468,19 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	}
 	// Trusting the counter over convert's own byte total: this one saw every
 	// byte that reached the sink, footer included.
+	//
+	// stats is in shard order and so is this list, whichever order the shards
+	// were actually written in — the parts list describes the file from its
+	// first row to its last, which is the only order a reader can use.
 	for i, s := range stats {
-		if i >= len(counted) || held[i] {
+		c, ok := counted[i]
+		if !ok || held[i] {
 			continue
 		}
 		shards = append(shards, pipeline.Shard{
 			Name:   names[i],
-			Bytes:  counted[i].n,
-			SHA256: "sha256:" + hex.EncodeToString(counted[i].h.Sum(nil)),
+			Bytes:  c.n,
+			SHA256: "sha256:" + hex.EncodeToString(c.h.Sum(nil)),
 			Rows:   int64(s.Rows),
 		})
 	}
