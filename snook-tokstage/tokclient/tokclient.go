@@ -71,6 +71,9 @@ type Client struct {
 	http        *http.Client
 	auth        string
 	concurrency int
+	window      int
+	// sem bounds requests in flight across the whole client, not per call.
+	sem chan struct{}
 
 	mu       sync.Mutex
 	batchSeq int64
@@ -101,6 +104,16 @@ type Options struct {
 	// Concurrency is how many requests may be in flight at once. Zero means
 	// DefaultConcurrency.
 	Concurrency int
+	// Window overrides the most values carried by one request. Zero means
+	// Window.
+	//
+	// It is a setting because the endpoint bounds a body by bytes rather than
+	// by count — MaxBatchRequestBytes is 64MiB against a PAN of about twenty —
+	// while one request is one transaction, and one transaction is one
+	// synchronous replication round trip. So this is the knob that decides how
+	// often the primary waits for the standby, and 10k is a suggestion in §4.1
+	// rather than a limit the engine enforces.
+	Window int
 	// HTTPClient overrides the transport, for tests and for mTLS.
 	HTTPClient *http.Client
 }
@@ -138,8 +151,13 @@ func New(o Options) (*Client, error) {
 	if conc <= 0 {
 		conc = DefaultConcurrency
 	}
+	win := o.Window
+	if win <= 0 {
+		win = Window
+	}
 	return &Client{endpoint: ep, path: path, http: hc,
-		auth: strings.TrimSpace(o.Auth), concurrency: conc}, nil
+		auth: strings.TrimSpace(o.Auth), concurrency: conc, window: win,
+		sem: make(chan struct{}, conc)}, nil
 }
 
 // Stats returns what the vault reported over this client's lifetime.
@@ -192,7 +210,11 @@ func (c *Client) plan(n int) []int {
 	if n <= 0 {
 		return nil
 	}
-	parts := (n + Window - 1) / Window
+	window := c.window
+	if window <= 0 {
+		window = Window
+	}
+	parts := (n + window - 1) / window
 	if parts < c.concurrency {
 		if want := n / MinPerRequest; want > parts {
 			parts = want
@@ -254,7 +276,24 @@ func (c *Client) Tokenize(ctx context.Context, values []string) ([]string, error
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	sem := make(chan struct{}, c.concurrency)
+	// The gate belongs to the client, not to this call.
+	//
+	// It used to be made here, one per call, which was the same thing while a
+	// single goroutine fed the stage. It stopped being the same thing when the
+	// decode learned to run several ranges at once: every range calls this
+	// concurrently, each got its own gate of Concurrency, and a run with eight
+	// decode workers put thirty-two requests on a vault that was told four.
+	//
+	// That is the one budget here that is not about this machine. The vault is
+	// shared — an authorisation service with card traffic on it — so exceeding
+	// it eightfold is not a throughput bug, it is the bulk load taking capacity
+	// from payments.
+	sem := c.sem
+	if sem == nil {
+		// A Client assembled without New — only tests do this. Falling back
+		// keeps them working; a nil channel would block forever.
+		sem = make(chan struct{}, c.concurrency)
+	}
 	for p := 0; p < parts; p++ {
 		start, end := bounds[p], bounds[p+1]
 		id := int64(0)

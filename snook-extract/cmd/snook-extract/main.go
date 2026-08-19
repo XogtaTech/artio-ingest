@@ -104,10 +104,13 @@ func runUnload(args []string) int {
 		"keep a local copy of each shard while it uploads, and retain it if the\n		upload fails, so a run against an unreachable destination does not lose\n		what it read")
 	decodeWorkers := fs.Int("decode-workers", 0,
 		"decode this many record ranges at the same time (0 or 1 reads on a\n		single core). Fixed-length records only, where a record boundary is\n		arithmetic and nothing has to be scanned to find it. Combines with\n		-shard-bytes: that sets how large a piece is, this sets how many are\n		decoded at once, and only that many outputs are ever open")
+	batchRows := fs.Int("batch-rows", 0,
+		"records decoded before the batch is handed on (0 uses the default of\n		8192). It is the unit every later stage works in: the tokenize stage\n		protects one batch at a time, and a vault-token column turns each batch\n		into requests, so this decides how much work one round trip carries")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
 	vaultConc := addVaultConcurrencyFlag(fs)
+	vaultWindow := addVaultWindowFlag(fs)
 	_ = fs.Parse(args)
 
 	given := 0
@@ -192,6 +195,9 @@ func runUnload(args []string) int {
 	// schema builder. Deriving them from the descriptor string instead would be
 	// a second copy of a rule that already exists here.
 	decodeCfg, err := cfgFor(*codePage, *encoding, *asciiCharset)
+	if *batchRows > 0 {
+		decodeCfg.BatchSize = *batchRows
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -283,7 +289,7 @@ func runUnload(args []string) int {
 	// The stages run inside snook-decode's flush, on each decoded batch, so a
 	// protected column is never written in the clear — not even to the file
 	// that stays on this machine.
-	stage, err := buildStage(*tokSpec, *table, *tokWorkers, *vaultConc)
+	stage, err := buildStage(*tokSpec, *table, *tokWorkers, *vaultConc, *vaultWindow)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2
