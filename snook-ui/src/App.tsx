@@ -227,6 +227,10 @@ export default function App() {
       setDiscovery(d);
       patchDraft({ fields: d.fields, connection: connection || null });
       setResult(null); setRendered(null);
+      // Reading the schema is what finishes Sources, and classifying it is the
+      // reason to have read it. A failure stays put, because what needs fixing
+      // is on this page.
+      setPage("classify");
     } catch (e) {
       setError(msg(e)); setDiscovery(null);
     } finally { setBusy(false); }
@@ -543,9 +547,15 @@ export default function App() {
                 setResult(null);
               }}
               connection={connection}
+              // The copybook counts as naming the source. Without it a
+              // copybook-only pipeline arrived here told to go and choose what
+              // it reads, having just done exactly that, with the run button
+              // disabled behind the message.
               sourceLabel={draft.source_path
                 || draft.source_table
                 || (draft.source_query ? "a query" : "")
+                || draft.copybook
+                || ((draft.layout ?? []).length ? "a positional layout" : "")
                 || (connection ? `${connection}` : "")}
               result={result}
               decisions={decisions}

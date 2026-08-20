@@ -333,6 +333,8 @@ class ClassifyIn(BaseModel):
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    record_format: str | None = None
+    ascii_charset: str | None = None
     layout: list[dict] = Field(default_factory=list)
     max_rows: int = Field(default=200, ge=1, le=5000)
     threshold: float = Field(default=0.4, ge=0.0, le=1.0)
@@ -355,11 +357,16 @@ def classify(payload: ClassifyIn) -> ClassifyOut:
     Takes a *connection*, not data. A sample pasted into a form is somebody's
     idea of the data; the point of classification is to look at the data.
     """
+    # Framing and layout were dropped on the way in, so a variable-length file
+    # was sampled as fixed and a positional file lost its positions. This path
+    # reads values to decide what is protected, which makes decoding it the
+    # wrong way worse here than anywhere else.
     conn = _resolve_job_source(JobSource(
         connection=payload.connection, source_table=payload.source_table,
         source_query=payload.source_query, source_path=payload.source_path,
         source_format=payload.source_format, copybook=payload.copybook,
-        code_page=payload.code_page, encoding=payload.encoding))
+        code_page=payload.code_page, encoding=payload.encoding,
+        record_format=payload.record_format, layout=payload.layout))
     try:
         sample = fetch_sample(conn, payload.max_rows)
     except SampleError as exc:
