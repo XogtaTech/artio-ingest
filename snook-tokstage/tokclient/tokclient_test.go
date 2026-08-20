@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type recorder struct {
@@ -86,6 +87,11 @@ func serve(t *testing.T, r *recorder) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The shipped ladder waits about thirty seconds before giving up, which is
+	// the whole point of it: an engine restart takes eight. A test that walks
+	// the ladder should still finish in milliseconds, so the waits are the only
+	// thing shortened here — the number of attempts is not.
+	c.retryBase, c.retryMax = time.Millisecond, 2*time.Millisecond
 	return c
 }
 

@@ -43,7 +43,29 @@ const DefaultConcurrency = 4
 // MaxAttempts bounds retries. A retry is safe because the engine assigns a
 // token once per value for life — asking twice returns the same token — but an
 // unbounded retry loop is a run that never fails and never finishes.
-const MaxAttempts = 3
+//
+// Six rather than three, and the wait doubles rather than climbing by 250ms,
+// because the old budget could not survive the engine restarting. Measured: the
+// tokenize service spends 7.3s rebuilding its delta before it listens again,
+// and it refuses to start at all until a synchronous standby is back. Three
+// attempts at 250ms and 500ms is a window of 0.75s — an order of magnitude
+// short — so an eight-second blip aborted the whole run, and because the stage
+// fails closed rather than write cleartext, aborting is all it can do. On a
+// 50M-row extract that is hours of work lost to a service coming back up.
+//
+// The ceiling matters as much as the count: a wait that doubled forever would
+// turn a dead vault into a run that never finishes, which is what the sentence
+// above is guarding against.
+const MaxAttempts = 6
+
+// RetryBase is the first wait after a retryable failure and RetryMax the
+// longest. Six attempts doubling from 500ms, capped at 8s, is about 30s of
+// patience — enough for a restart, and still failing inside a minute when the
+// vault is genuinely gone.
+const (
+	RetryBase = 500 * time.Millisecond
+	RetryMax  = 8 * time.Second
+)
 
 // Stats is what the vault reported doing, accumulated over a run.
 //
@@ -74,6 +96,10 @@ type Client struct {
 	window      int
 	// sem bounds requests in flight across the whole client, not per call.
 	sem chan struct{}
+	// retryBase and retryMax bound the wait between attempts. Fields rather
+	// than the constants directly so a test can walk the whole ladder without
+	// sleeping through thirty seconds of it.
+	retryBase, retryMax time.Duration
 
 	mu       sync.Mutex
 	batchSeq int64
@@ -157,7 +183,8 @@ func New(o Options) (*Client, error) {
 	}
 	return &Client{endpoint: ep, path: path, http: hc,
 		auth: strings.TrimSpace(o.Auth), concurrency: conc, window: win,
-		sem: make(chan struct{}, conc)}, nil
+		sem:       make(chan struct{}, conc),
+		retryBase: RetryBase, retryMax: RetryMax}, nil
 }
 
 // Stats returns what the vault reported over this client's lifetime.
@@ -370,6 +397,10 @@ func (c *Client) batch(ctx context.Context, values []string, id int64) ([]string
 		return nil, err
 	}
 	var lastErr error
+	wait, ceiling := c.retryBase, c.retryMax
+	if wait <= 0 {
+		wait, ceiling = RetryBase, RetryMax
+	}
 	for attempt := 1; attempt <= MaxAttempts; attempt++ {
 		tokens, retryable, err := c.post(ctx, body)
 		if err == nil {
@@ -382,7 +413,10 @@ func (c *Client) batch(ctx context.Context, values []string, id int64) ([]string
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(time.Duration(attempt) * 250 * time.Millisecond):
+		case <-time.After(wait):
+		}
+		if wait *= 2; wait > ceiling {
+			wait = ceiling
 		}
 	}
 	return nil, fmt.Errorf("tokclient: %d attempts: %w", MaxAttempts, lastErr)
