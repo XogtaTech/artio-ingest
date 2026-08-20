@@ -7,6 +7,64 @@ Machine: 12-core Apple Silicon, 24GiB, macOS. Every figure carries CPU time and
 parallelism beside wall clock, because wall clock alone cannot tell a change
 that used more of the machine from a machine that was busy with something else.
 
+## Finalized: what to do
+
+Settled by measurement, in the order the numbers justify.
+
+| do | why | measured |
+|---|---|---|
+| `decode_workers: 8` on fixed-length sources | the decode was one core of twelve | 1056s → 258s, **4.1x** |
+| `shard_bytes: 134217728` with it | bounds residency; the two compose now | 1031 MiB → 421 MiB at 20M rows, and flat as the file grows |
+| `batch_rows: 32768` where memory allows | fewer, larger vault round trips | 13% on resolve, for 2.1x memory |
+| overlap the extract stages | read, tokenize and write were serial | 1180ms → 697ms, CPU flat |
+| leave `vault_concurrency` at 4 | raising it spends CPU for nothing | 16 and 32 no better than 4 |
+| leave `batch_rows` below 100k | benefit saturates by 32k | 100k slower than 32k at 2.9x its memory |
+| leave `shared_buffers` at 3GB | nothing to cache that is not cached; 7GB drops the standby | 19% slower on resolve, vault refuses writes at 7GB |
+| do not fan out the assign path | 8 workers = 8 concurrent assigns | per-batch 0.7-1.4s → 9-13.5s |
+| do not build parallel sync streams | the standby is idle | 60/60 samples waiting for WAL, 0ms lag |
+
+Fixed on the way, each with a test:
+
+- **`vault_concurrency` was not a budget.** The in-flight gate was per call, so
+  eight decode workers put 32 requests on a vault told 4. It is the one budget
+  that is load on somebody else's service.
+- **The retry budget could not survive a restart.** 3 attempts over 0.75s
+  against a service that takes 7.3s to come back. Now ~30s of patience.
+- **A run that transmitted no lineage reported success.** Now says so.
+
+Still open, and deliberately not guessed at:
+
+- **Caching the working set needs a bigger host.** 10.9GB against a 15.58GiB VM
+  that also holds the standby and everything else.
+- **The minting path cannot be A/B'd on this database.** An identical run was
+  11x slower 25 minutes later; it needs a restore between arms.
+- **A contract cannot say that lineage is expected.** Tokenization fails closed
+  without its vault; lineage has no equivalent declaration.
+
+## Can the UI author this pipeline?
+
+Yes, now. Audited field by field against what this 50M run actually used:
+
+| what the pipeline needs | where |
+|---|---|
+| copybook, code page, encoding, ASCII charset, positional layout | Sources |
+| 100 discovered fields, renames, skips, added constants | Mapping |
+| `card_number` → vault-token, `ssn`/`phone` → FF1 with tweak scope | Classify |
+| PCI without a licence → downgrade, acknowledged and reported | Classify |
+| shard size, tokenize workers, vault requests in flight | Contract |
+| **decode workers, batch size, values per vault request** | Contract — added here |
+| destination catalog, table, load mode, landed prefix | Destination |
+| DQ rules, schema-check and drift policy | Contract |
+
+The three budgets in bold were CLI-only: the settings with the largest measured
+effect on a run were the three a contract could not express and nobody could
+review. They now travel UI → API → contract → runner → extract, with validation
+that names the setting and the range.
+
+The one thing still not authorable anywhere is the **OpenLineage collector**,
+which is environment-only. That is why 113 runs emitted nothing and said they
+had worked.
+
 ## The file
 
 A hundred fields, 489 bytes a record, cp037, fixed framing:
