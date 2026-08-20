@@ -82,6 +82,16 @@ func TestAnUnreachableCatalogIsRefusedEarly(t *testing.T) {
 	}
 }
 
+// Exit 2 is snook-load saying it did not understand the request, which is what
+// a binary older than the catalog verb does. Not being able to ask is not the
+// same as being told no, and failing every run against a version skew would be
+// worse than the gap this check closes.
+func TestABinaryThatCannotAnswerIsNotTreatedAsARefusal(t *testing.T) {
+	if err := preflightDestination(catalogContract(), fakeLoad(t, "", 2)); err != nil {
+		t.Fatalf("an old snook-load failed the run instead of being skipped: %v", err)
+	}
+}
+
 // A files destination is a prefix, and a prefix that does not exist is created
 // by writing to it. There is nothing to ask and no binary to ask it with.
 func TestAFilesDestinationIsNotAsked(t *testing.T) {

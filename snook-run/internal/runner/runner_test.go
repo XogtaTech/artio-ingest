@@ -265,6 +265,12 @@ func TestToolProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	case "snook-load":
+		// The runner asks the catalog whether the destination exists before
+		// extracting anything, so the fake has to be able to answer that too.
+		if len(args) > 0 && args[0] == "catalog" {
+			fmt.Printf(`{"table":%q,"exists":true,"columns":[]}`, flagValue(args, "-table"))
+			os.Exit(0)
+		}
 		if err := os.WriteFile(flagValue(args, "-ingest-manifest"), []byte("{}\n"), 0o640); err != nil {
 			t.Fatal(err)
 		}

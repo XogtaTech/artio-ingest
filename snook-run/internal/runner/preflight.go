@@ -62,6 +62,14 @@ func preflightDestination(c *contract.Contract, opts Options) error {
 	}
 	out, err := cmd.Output()
 	if err != nil {
+		// Exit 2 is snook-load saying it did not understand the request, which
+		// is what an older binary without the catalog verb does. Not being able
+		// to ask is not the same as being told no, and failing every run
+		// against a version skew would be worse than the gap this closes.
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ee.ExitCode() == 2 {
+			return nil
+		}
 		// A catalog that cannot be reached is the other precondition worth
 		// knowing before the extract runs, and for the same reason.
 		detail := strings.TrimSpace(string(exitStderr(err)))
