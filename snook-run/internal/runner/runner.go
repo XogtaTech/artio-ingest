@@ -220,6 +220,15 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 	}
 
 	flow := c.Flow()
+
+	// Ask the destination before doing the work, not after. A missing table is
+	// answered in milliseconds and used to be discovered at the ingest step,
+	// which on a 50M-row run meant 196 seconds and 24GB of Parquet written
+	// against a table that was never going to accept it.
+	if err := preflightDestination(c, opts); err != nil {
+		return fail(err)
+	}
+
 	var extractM *extractManifest
 	extractManifestPath := filepath.Join(runDir, "extract.manifest.json")
 
