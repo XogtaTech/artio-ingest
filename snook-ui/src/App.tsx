@@ -308,6 +308,8 @@ export default function App() {
       });
       setDraft(saved);
       setDirty(false);
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2000);
       loadDrafts();
       setMappingKey((k) => k + 1);
       return saved;
@@ -317,6 +319,9 @@ export default function App() {
   const [contractDir, setContractDir] = useState<string>(
     () => window.localStorage.getItem("snook.contractDir") ?? "");
   const [wrote, setWrote] = useState<string | null>(null);
+  // The button went back to reading "Save draft", which is what it said before
+  // the click too.
+  const [justSaved, setJustSaved] = useState(false);
   const [picking, setPicking] = useState(false);
   const [choosing, setChoosing] = useState(false);
 
@@ -395,7 +400,7 @@ export default function App() {
               <input value={draft.name} onChange={(e) => patchDraft({ name: e.target.value })} />
             </label>
             <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
-              {saving ? "Saving…" : "Save draft"}
+              {saving ? "Saving…" : justSaved ? "Saved" : "Save draft"}
             </button>
             <button
               className={listing ? "secondary-button" : "primary-button"}

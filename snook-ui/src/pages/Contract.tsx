@@ -51,6 +51,9 @@ export function ContractPage({
   const [suggestions, setSuggestions] = useState<DQSuggestion[]>([]);
   const [problems, setProblems] = useState<DQProblem[]>([]);
   const [dqError, setDqError] = useState<string | null>(null);
+  // A copy that worked and a clipboard the browser refused looked identical:
+  // nothing happened, and the rejected promise went nowhere.
+  const [copied, setCopied] = useState<string | null>(null);
   const rules = (draft.dq_rules ?? []) as Rule[];
 
   useEffect(() => {
@@ -753,9 +756,19 @@ export function ContractPage({
               <h3>{rendered.validation.ok === null ? "Validator unavailable"
                 : rendered.validation.ok ? "Valid" : "Invalid"}</h3>
             </div>
-            <button className="secondary-button"
-                    onClick={() => navigator.clipboard?.writeText(rendered.yaml)}>
-              Copy YAML
+            <button
+              className="secondary-button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(rendered.yaml);
+                  setCopied("Copied");
+                } catch {
+                  setCopied("Blocked — select the text below");
+                }
+                setTimeout(() => setCopied(null), 2500);
+              }}
+            >
+              {copied ?? "Copy YAML"}
             </button>
           </header>
           <div className="panel-body">
