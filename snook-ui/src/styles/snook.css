@@ -125,3 +125,22 @@
 .disclosure-body label {
   align-content: start;
 }
+
+/* A button and the reason it cannot be pressed yet. */
+.action-with-hint {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+.action-with-hint .hint-inline {
+  margin: 0;
+  max-width: 34ch;
+  text-align: right;
+}
+
+/* A disabled primary showed cursor: wait, which says "working, hold on" about
+   a button that is not working and never will until something else is filled
+   in. The busy case says so in the label instead. */
+.primary-button:disabled {
+  cursor: not-allowed;
+}

@@ -612,6 +612,16 @@ def _sample_layout(conn: Connection, limit: int) -> Sample:
                   fields=_unload_schema(conn))
 
 
+def _schema_only_sample(conn: Connection) -> Sample:
+    """The schema without a file. No rows, and the reason said plainly."""
+    fields = _unload_schema(conn)
+    return Sample(
+        columns=[f.name for f in fields], rows=[], row_count=0,
+        decoder="snook-extract (schema only)", fields=fields,
+        warnings=["No data file named, so this is the schema the copybook "
+                  "declares and nothing was decoded."])
+
+
 def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     limit = max(1, min(int(limit), MAX_SAMPLE_ROWS))
     if conn.kind in RELATIONAL_KINDS or conn.kind == "sqlite":
@@ -619,8 +629,14 @@ def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     elif conn.kind in ("csv", "jsonl", "parquet", "avro"):
         sample = _sample_file(conn, limit)
     elif conn.kind in ("copybook", "fixed"):
-        sample = (_sample_layout(conn, limit) if conn.layout
-                  else _sample_copybook(conn, limit))
+        # A copybook or a layout is the schema — names, types and positions are
+        # all in it, and the data file only adds example values. Demanding both
+        # meant a source already fully described could not be read at all.
+        if not conn.path and (conn.copybook or conn.layout):
+            sample = _schema_only_sample(conn)
+        else:
+            sample = (_sample_layout(conn, limit) if conn.layout
+                      else _sample_copybook(conn, limit))
     else:
         raise SampleError(f"unknown connection kind {conn.kind!r}")
 

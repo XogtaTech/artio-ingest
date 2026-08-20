@@ -117,11 +117,28 @@ export function SourcesPage({
     </label>
   );
 
-  const ready = readingAFile
-    ? !!draft.source_path
-      && (!needsCopybook || !!draft.copybook)
-      && (!needsLayout || layout.length > 0)
-    : !!selected && !!(draft.source_table || draft.source_query);
+  // What is still missing, rather than merely whether anything is. The button
+  // was disabled with no reason given, so pressing it did nothing and said
+  // nothing — a copybook on its own looks complete until you know a file is
+  // wanted too.
+  const missing = readingAFile
+    ? needsCopybook
+      ? !draft.copybook
+        ? "a copybook"
+        : null
+      : needsLayout
+        ? layout.length === 0
+          ? "a column layout"
+          : null
+        : !draft.source_path
+          ? "the file it reads"
+          : null
+    : !selected
+      ? "a connection"
+      : !(draft.source_table || draft.source_query)
+        ? "a table or a query"
+        : null;
+  const ready = missing === null;
 
   return (
     <div className="page-stack">
@@ -130,9 +147,12 @@ export function SourcesPage({
           <h2>Source</h2>
           <p>What this pipeline reads. Samples are decoded the way the pipeline will decode them.</p>
         </div>
-        <button className="primary-button" onClick={onDiscover} disabled={!ready || busy}>
-          {busy ? "Reading…" : "Read schema"}
-        </button>
+        <div className="action-with-hint">
+          <button className="primary-button" onClick={onDiscover} disabled={!ready || busy}>
+            {busy ? "Reading…" : "Read schema"}
+          </button>
+          {missing && <small className="hint-inline">Needs {missing}.</small>}
+        </div>
       </div>
 
       <div className="authoring-panel">

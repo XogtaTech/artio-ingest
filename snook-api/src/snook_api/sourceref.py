@@ -242,7 +242,10 @@ def resolve(draft, conn=None) -> SourceRef:
         raise SourceError(
             f"job reads {kind} but names no table or query — pick one from the "
             f"database, or write a query")
-    if ref.category == FILE and not ref.path:
+    # A copybook or a layout describes the record without the record being
+    # present, which is enough to read a schema from. Every other file kind has
+    # nothing to read until there is a file.
+    if ref.category == FILE and not ref.path and not (ref.copybook or ref.layout):
         raise SourceError(f"job reads {kind} but names no file")
     if needs_copybook(kind) and not ref.copybook:
         raise SourceError(f"a {kind} source needs a copybook to explain its layout")
