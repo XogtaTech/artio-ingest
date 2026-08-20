@@ -214,8 +214,14 @@ type Extract struct {
 	//
 	// Fixed-length records only, where a boundary is arithmetic and nothing has
 	// to be scanned to find it. Measured on 50M records of a hundred-field
-	// copybook: one worker took 1056s at 1.96 cores of twelve, eight took 258s
-	// at 9.33 — 4.1x. Twelve was no better than eight and spent 12% more CPU.
+	// copybook, on twelve cores: one worker took 1056s at 1.96 cores of twelve,
+	// eight took 258s at 9.33 — 4.1x. Twelve was no better than eight and spent
+	// 12% more CPU.
+	//
+	// Eight is where it stopped paying on twelve cores, which is a fact about
+	// that machine rather than about this setting. On a host with more cores the
+	// right number is higher; what carries over is that the curve has a knee
+	// short of the core count, not where the knee was.
 	//
 	// It belongs beside ShardBytes rather than in an environment variable for
 	// the same reason: the job runs on somebody else's mainframe LPAR or
@@ -240,6 +246,11 @@ type Extract struct {
 	// resident memory, and 100000 was no faster than 32768 for 6.1x. A hundred
 	// thousand rows of a hundred columns is 2.5GB across eight decode workers,
 	// which spends the whole of what ShardBytes was set to save.
+	//
+	// That 100k lost on a host with little headroom to spend. A batch is held
+	// once per decode worker, so what this costs is set by the memory available
+	// and what it buys is fewer round trips — a curve with a knee. Where the
+	// knee sits moves with the machine; that there is one does not.
 	BatchRows int `yaml:"batch_rows,omitempty"`
 
 	// VaultWindow is the most values carried by one tokenize request. Zero

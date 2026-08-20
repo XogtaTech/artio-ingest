@@ -9,7 +9,11 @@ that used more of the machine from a machine that was busy with something else.
 
 ## Finalized: what to do
 
-Settled by measurement, in the order the numbers justify.
+Settled by measurement, in the order the numbers justify — **on this machine**:
+12 cores, 24GiB, NVMe, with the whole stack including both Postgres nodes inside
+a 15.58GiB Docker VM. Every number below is a reading taken there, not a
+constant. On a bigger server the settings move; the section after this one says
+which ones and which findings do not.
 
 | do | why | measured |
 |---|---|---|
@@ -40,6 +44,48 @@ Still open, and deliberately not guessed at:
   11x slower 25 minutes later; it needs a restore between arms.
 - **A contract cannot say that lineage is expected.** Tokenization fails closed
   without its vault; lineage has no equivalent declaration.
+
+## What travels to a bigger server, and what does not
+
+The settings above are readings on a 12-core laptop whose Docker VM holds the
+whole stack. Move to a real server and some of them are wrong. The distinction
+worth keeping is between a *number*, which is a property of the machine, and a
+*shape*, which is a property of the system.
+
+**Re-measure these. They are numbers.**
+
+| setting | scales with | what changes on a bigger box |
+|---|---|---|
+| `decode_workers: 8` | core count | 8 saturated 12 cores. More cores should take more workers; the curve flattened at 8 here only because there were 12 |
+| `batch_rows: 32768` | memory per worker | a batch is held once per worker, so headroom decides this. 100k lost on *this* host because 2.5GB across 8 workers was most of what was free |
+| `shard_bytes: 128MiB` | memory, and object-store preference | unchanged as a default, but a host with room can afford larger shards and fewer objects |
+| `shared_buffers: 3GB` | host RAM vs working set | the finding here was "do not raise it", and that is entirely about a 15.58GiB VM holding a 10.9GB working set plus both Postgres nodes. On a server with real memory, caching the working set is exactly the right move and this reverses |
+| `vault_concurrency: 4` | the **vault's** capacity | the one number that is not about this host at all. It moves when the vault moves, not when the client does |
+
+**These hold. They are shapes.**
+
+- **The decode is the run**, and it is divisible arithmetically for fixed-length
+  records. That is a property of the file format, not of the CPU.
+- **The benefit of a larger batch saturates well before 100k**, because what it
+  buys is fewer round trips and that is a curve with a knee, not a slope. Where
+  the knee sits will move; that there is one will not.
+- **The assign path does not want fan-out.** Concurrent assigns contend on one
+  synchronously replicated primary. More client cores make that worse, not
+  better.
+- **Partitions are not replication streams.** One WAL per cluster is a Postgres
+  fact, and the three couplings that block sharding the vault — independent
+  partition keys, the global `UNIQUE(token)` on the vault primary key, and the
+  single `token_id` sequence — are design, not sizing.
+- **Everything found by reading rather than timing.** The concurrency budget
+  that was per call, the retry window shorter than a restart, the run that
+  reported success for transmitting nothing, the destination checked after the
+  work, scd2 that could never run. None of those are measurements; they are the
+  same on any hardware.
+
+**And the method transfers even where the numbers do not.** Record CPU time
+beside wall clock, keep a control arm, and distrust a comparison whose control
+drifted — that is what caught the 11x degradation that made the minting numbers
+meaningless, and it will catch the equivalent on a bigger box.
 
 ## Can the UI author this pipeline?
 
