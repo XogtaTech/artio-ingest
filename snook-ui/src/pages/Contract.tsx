@@ -78,11 +78,14 @@ export function ContractPage({
         { name: string; class: string; mode: string }[]);
   const tokenizedCount = protectedCols.length;
 
-  // Only meaningful for fixed-width records, where the file divides without
-  // being read first. A copybook or positional layout says so.
-  const fixedLengthSource = Boolean(
+  // The framing, not the encoding and not whether a copybook exists — a
+  // copybook describes RDW and BDW files too. Only fixed-width records divide
+  // without being read first.
+  const describedSource = Boolean(
     (draft.copybook ?? "").trim() || (draft.layout ?? []).length,
   );
+  const fixedLengthSource =
+    describedSource && (draft.record_format ?? "fixed") === "fixed";
 
   const keyed = draft.load_mode === "upsert";
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";

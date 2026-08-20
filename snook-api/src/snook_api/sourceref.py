@@ -120,9 +120,10 @@ def describe_kinds() -> list[dict]:
                 ["source_table_or_query"] if spec["category"] == DATABASE
                 else ["source_topic"] if spec["category"] == STREAM
                 else ["source_path"]
-                + (["copybook", "code_page", "encoding"]
+                + (["copybook", "code_page", "encoding", "record_format"]
                    if spec.get("needs_copybook") else [])
-                + (["layout", "encoding"] if spec.get("needs_layout") else [])
+                + (["layout", "encoding", "record_format"]
+                   if spec.get("needs_layout") else [])
             ),
             "needs_connection": spec["category"] in (DATABASE, STREAM),
         })
@@ -144,6 +145,8 @@ class SourceRef:
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    # fixed | rdw | bdw. Independent of encoding.
+    record_format: str | None = None
     # Column positions for a positional file: [{name, start, end}].
     layout: list[dict] = field(default_factory=list)
 
@@ -185,6 +188,7 @@ def as_connection(ref: SourceRef, base=None):
         copybook=ref.copybook,
         code_page=ref.code_page,
         encoding=ref.encoding,
+        record_format=ref.record_format or "fixed",
         layout=ref.layout,
     )
 
@@ -225,6 +229,8 @@ def resolve(draft, conn=None) -> SourceRef:
     if needs_copybook(kind) or needs_layout(kind):
         ref.encoding = _first(d.get("encoding"), getattr(conn, "encoding", None),
                               default_encoding(kind))
+        ref.record_format = _first(d.get("record_format"),
+                                   getattr(conn, "record_format", None), "fixed")
         if ref.encoding == "ebcdic":
             # An EBCDIC notion. Carrying cp037 on an ASCII file states something
             # about it that is not true.

@@ -270,6 +270,7 @@ class JobSource(BaseModel):
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    record_format: str | None = None
     layout: list[dict] = Field(default_factory=list)
 
 
@@ -469,6 +470,11 @@ class DraftIn(BaseModel):
         description="The first line of a delimited file is data, not column "
                     "names. Columns arrive as c1, c2 … and are renamed by the "
                     "column mapping.")
+    record_format: str | None = Field(
+        default=None,
+        description="How records are framed: fixed, rdw or bdw. Separate from "
+                    "encoding — an EBCDIC file may be any of the three. Empty "
+                    "means fixed.")
     ascii_charset: str | None = Field(
         default=None, pattern="^(ascii|latin1|windows-1252)$",
         description="Which ASCII variant a positional file uses.")

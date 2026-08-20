@@ -310,6 +310,25 @@ export function SourcesPage({
               </select>
             </label>
           )}
+          {(needsCopybook || needsLayout) && (
+            <label>
+              Record format
+              <select
+                value={draft.record_format ?? "fixed"}
+                onChange={(e) => onSourceChange({ record_format: e.target.value })}
+              >
+                <option value="fixed">fixed (F/FB)</option>
+                <option value="rdw">variable, record descriptor (V)</option>
+                <option value="bdw">variable, blocked (VB)</option>
+              </select>
+              <small>
+                How records are framed, which is a separate question from the
+                encoding above — an EBCDIC file may be any of the three. Fixed
+                is the common case; the wrong answer here decodes to rubbish
+                rather than failing.
+              </small>
+            </label>
+          )}
           {needsCopybook && encoding !== "ascii" && (
             <label>
               Code page

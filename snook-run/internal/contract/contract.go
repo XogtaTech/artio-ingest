@@ -115,6 +115,14 @@ type Source struct {
 	// AsciiCharset selects the ASCII variant: ascii, latin1 or windows-1252.
 	// Meaningless under ebcdic, where code_page does that job.
 	AsciiCharset string `yaml:"ascii_charset,omitempty"`
+
+	// RecordFormat is how records are framed: fixed, rdw or bdw. Empty means
+	// fixed.
+	//
+	// Independent of Encoding — an EBCDIC file may be any of the three. It had
+	// no setting, so every contract decoded as fixed and a variable-length file
+	// produced plausible rubbish rather than an error.
+	RecordFormat string `yaml:"record_format,omitempty"`
 	Path         string `yaml:"path"` // files kind
 	// Stream sources. Brokers is an address, not a credential, so unlike
 	// dsn_ref it is written plainly; a topic is what a table is to a database.
@@ -210,7 +218,10 @@ type Extract struct {
 	VaultConcurrency int `yaml:"vault_concurrency,omitempty"`
 
 	// DecodeWorkers is how many record ranges are decoded at once. Zero or one
-	// reads on a single core. Fixed-length records only.
+	// reads on a single core.
+	//
+	// record_format fixed only — not an EBCDIC limit but an arithmetic one:
+	// RDW and BDW need a boundary index before anything can be split.
 	//
 	//   - Composes with ShardBytes: that sets piece size, this sets how many
 	//     are open, and together they hold residency flat.
@@ -424,6 +435,9 @@ func (c *Contract) applyDefaults() {
 		// unload regardless.
 		if c.Source.Encoding == "ebcdic" && c.Source.CodePage == "" {
 			c.Source.CodePage = "cp037"
+		}
+		if c.Source.RecordFormat == "" {
+			c.Source.RecordFormat = "fixed"
 		}
 	}
 	if c.Destination.Format == "" {
@@ -641,6 +655,22 @@ func (c *Contract) Validate() error {
 	case "", "ebcdic", "ascii":
 	default:
 		return fmt.Errorf("source.encoding %q invalid (ebcdic|ascii)", c.Source.Encoding)
+	}
+	switch c.Source.RecordFormat {
+	case "", "fixed", "rdw", "bdw":
+	default:
+		return fmt.Errorf(
+			"source.record_format %q invalid (fixed|rdw|bdw). It is how records "+
+				"are framed, independent of source.encoding", c.Source.RecordFormat)
+	}
+	// Splitting needs arithmetic boundaries. RDW and BDW carry their length in
+	// the record, so a range cannot be found without scanning for it.
+	if c.Extract.DecodeWorkers > 1 && c.Source.RecordFormat != "" &&
+		c.Source.RecordFormat != "fixed" {
+		return fmt.Errorf(
+			"extract.decode_workers needs source.record_format fixed, got %q: a "+
+				"variable-length record has to be found before it can be split",
+			c.Source.RecordFormat)
 	}
 	switch c.Source.AsciiCharset {
 	case "", "ascii", "latin1", "windows-1252":

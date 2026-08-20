@@ -399,6 +399,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Source.AsciiCharset != "" {
 			argv = append(argv, "-ascii-charset", c.Source.AsciiCharset)
 		}
+		if c.Source.RecordFormat != "" {
+			argv = append(argv, "-record-format", c.Source.RecordFormat)
+		}
 		if len(c.Source.Layout) > 0 {
 			spec, jerr := json.Marshal(c.Source.Layout)
 			if jerr != nil {

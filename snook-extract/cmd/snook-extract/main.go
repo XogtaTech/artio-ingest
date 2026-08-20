@@ -91,6 +91,8 @@ func runUnload(args []string) int {
 		"how the bytes are encoded: ebcdic or ascii. A positional file is not\n		necessarily a mainframe one, and decoding an ASCII layout as EBCDIC\n		produces a file of plausible-looking rubbish rather than an error")
 	asciiCharset := fs.String("ascii-charset", "ascii",
 		"for -encoding ascii: ascii, latin1 or windows-1252")
+	recordFormat := fs.String("record-format", "fixed",
+		"how records are framed: fixed, rdw or bdw. Independent of -encoding: an\n		EBCDIC file may be any of the three, and decoding a variable-length file\n		as fixed produces plausible rubbish rather than an error")
 	table := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
@@ -103,7 +105,7 @@ func runUnload(args []string) int {
 	spillDir := fs.String("spill-dir", "",
 		"keep a local copy of each shard while it uploads, and retain it if the\n		upload fails, so a run against an unreachable destination does not lose\n		what it read")
 	decodeWorkers := fs.Int("decode-workers", 0,
-		"decode this many record ranges at the same time (0 or 1 reads on a\n		single core). Fixed-length records only, where a record boundary is\n		arithmetic and nothing has to be scanned to find it. Combines with\n		-shard-bytes: that sets how large a piece is, this sets how many are\n		decoded at once, and only that many outputs are ever open")
+		"decode this many record ranges at the same time (0 or 1 reads on a\n		single core). Needs -record-format fixed, where a record boundary is\n		arithmetic and nothing has to be scanned to find it. Not an EBCDIC\n		limit: an EBCDIC file may be fixed, rdw or bdw. Combines with\n		-shard-bytes: that sets how large a piece is, this sets how many are\n		decoded at once, and only that many outputs are ever open")
 	batchRows := fs.Int("batch-rows", 0,
 		"records decoded before the batch is handed on (0 uses the default of\n		8192). It is the unit every later stage works in: the tokenize stage\n		protects one batch at a time, and a vault-token column turns each batch\n		into requests, so this decides how much work one round trip carries")
 	dqSpec := addDQFlag(fs)
@@ -194,7 +196,7 @@ func runUnload(args []string) int {
 	// The types the writer will actually produce, taken from the writer's own
 	// schema builder. Deriving them from the descriptor string instead would be
 	// a second copy of a rule that already exists here.
-	decodeCfg, err := cfgFor(*codePage, *encoding, *asciiCharset)
+	decodeCfg, err := cfgFor(*codePage, *encoding, *asciiCharset, *recordFormat)
 	if *batchRows > 0 {
 		decodeCfg.BatchSize = *batchRows
 	}
@@ -604,7 +606,7 @@ func emitSchema(root *copybook.Node) int {
 	// The authoring UI needs the destination type, and the source descriptor
 	// cannot answer that: display:cat0:x10 is what the copybook declared, not
 	// what the table will hold.
-	schemaCfg, _ := cfgFor("", "", "")
+	schemaCfg, _ := cfgFor("", "", "", "")
 	annotateWrittenTypes(fields, root, schemaCfg)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -663,8 +665,22 @@ func unmatchedRenames(fields []manifest.Field, renames map[string]string) []stri
 
 // cfgFor builds the decode config, in one place so the schema consulted for
 // types is built with the same options as the one used to write.
-func cfgFor(codePage, encoding, charset string) (config.Config, error) {
+func cfgFor(codePage, encoding, charset, recordFormat string) (config.Config, error) {
 	cfg := config.Config{EBCDICCodePage: codePage, AsciiCharset: charset}
+	// Framing is orthogonal to encoding: an EBCDIC file may be fixed, RDW or
+	// BDW. Left unset it is the zero value, which is FormatFixed — so a
+	// variable-length file was decoded as fixed and produced plausible rubbish.
+	switch strings.ToLower(strings.TrimSpace(recordFormat)) {
+	case "", "fixed", "f", "fb":
+		cfg.RecordFormat = config.FormatFixed
+	case "rdw", "v":
+		cfg.RecordFormat = config.FormatRDW
+	case "bdw", "vb":
+		cfg.RecordFormat = config.FormatBDW
+	default:
+		return cfg, fmt.Errorf(
+			"record-format %q is not fixed, rdw or bdw", recordFormat)
+	}
 	// Everything this command writes is destined for an Iceberg table, so the
 	// files carry their own field IDs. Without them a reader has to fall back
 	// to matching columns by name — a corner of the spec engines skip, and one

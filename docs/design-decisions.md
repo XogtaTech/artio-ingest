@@ -27,7 +27,31 @@ otherwise have nothing to fail against.
 
 ---
 
-## Fixed-length records decode in parallel (`decode_workers`)
+## Framing is a separate question from encoding (`record_format`)
+
+An EBCDIC file may be fixed (F/FB), RDW (V) or BDW (VB). The contract had no
+field for framing, so `cfgFor` built a decode config with `RecordFormat` at its
+zero value — `FormatFixed`. Every contract-driven unload decoded as fixed.
+
+That is the failure mode `encoding` was added to prevent, one field over: a
+variable-length file read as fixed does not error. It produces a Parquet file
+that opens cleanly and is wrong from the first record. The UI had the same
+conflation in a smaller form, gating parallel decode on "has a copybook or
+layout" — a copybook describes V and VB files too.
+
+Now `source.record_format` is authored, defaulted to `fixed` at load, validated
+against `fixed|rdw|bdw`, passed as `-record-format`, and threaded into the
+sample path as `snook-decode -format` so a preview decodes the way the run will.
+
+`decode_workers > 1` is refused at author time on non-fixed framing. The reason
+is arithmetic, not EBCDIC: a variable-length record carries its length in its
+own bytes, so a range boundary cannot be computed without scanning to find it.
+The non-fixed path builds a boundary index by reading the whole file into
+memory, which is not available at 24GB.
+
+---
+
+## Fixed framing decodes in parallel (`decode_workers`)
 
 Every record is the same width, so boundaries are arithmetic — no index, no
 scan, no bounds query — and a range decodes without reference to any record

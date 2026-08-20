@@ -190,6 +190,9 @@ class Draft:
     # Which ASCII variant a positional file uses. Only meaningful
     # under encoding=ascii, where the code page means nothing.
     ascii_charset: str | None = None
+    # How records are framed: fixed, rdw or bdw. Independent of encoding —
+    # an EBCDIC file may be any of the three.
+    record_format: str | None = None
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
@@ -352,6 +355,10 @@ def render(draft: Draft) -> dict[str, Any]:
         # read, so an ASCII positional file was decoded as EBCDIC and produced
         # a table of rubbish without failing.
         source["encoding"] = ref.encoding or "ebcdic"
+        # Framing, separate from encoding. Unrendered it defaulted to fixed on
+        # the far side, so a variable-length file decoded to rubbish.
+        if (draft.record_format or "").strip():
+            source["record_format"] = draft.record_format
         if source["encoding"] == "ascii" and (draft.ascii_charset or "").strip():
             source["ascii_charset"] = draft.ascii_charset
         if source["encoding"] == "ebcdic":
@@ -704,6 +711,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         layout=layout,
         encoding=encoding,
         ascii_charset=source.get("ascii_charset"),
+        record_format=source.get("record_format"),
         split_strategy=(doc.get("extract") or {}).get("split_strategy"),
         flow=(doc.get("run") or {}).get("flow", "extract-ingest"),
         fields=(doc.get("schema") or {}).get("fields", []),

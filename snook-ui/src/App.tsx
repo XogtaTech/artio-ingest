@@ -135,6 +135,7 @@ export default function App() {
     copybook: draft.copybook ?? null,
     code_page: draft.code_page ?? null,
     encoding: draft.encoding ?? null,
+    record_format: draft.record_format ?? null,
     // Without this, reading the schema of a positional file refuses a source
     // the form had fully described.
     layout: draft.layout ?? [],
