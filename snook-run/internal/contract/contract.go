@@ -751,9 +751,14 @@ func (c *Contract) Validate() error {
 	// writes to the run directory, so the loader looks in an empty place and
 	// the run dies after reading the whole source.
 	//
-	// This is the pair the authoring UI offers by default, and every contract
-	// in the 234-pipeline matrix used upsert, so nothing had ever run it.
-	if c.Destination.Load.Mode == "append" && c.Run.Flow == FlowExtractIngest {
+	// Checked against the effective flow rather than the declared one, which is
+	// the difference between catching this and not. The field is empty whenever
+	// a contract does not name a flow, so a scaffolded contract that inferred
+	// extract-ingest and asked for append walked straight past the guard that
+	// exists to stop it — and then read 50M rows before the loader looked in an
+	// empty directory. Staging is opt-in now, so reaching this means somebody
+	// asked for both.
+	if c.Destination.Load.Mode == "append" && c.Flow() == FlowExtractIngest {
 		return fmt.Errorf(
 			"load mode append cannot be used with flow extract-ingest: append " +
 				"commits files already landed at destination.landed_prefix, and " +
@@ -767,14 +772,31 @@ func (c *Contract) Validate() error {
 			return fmt.Errorf("load mode upsert requires keys")
 		}
 	case "scd2":
-		if len(c.Destination.Load.Keys) == 0 {
-			return fmt.Errorf("load mode scd2 requires keys")
-		}
-		if c.Destination.Load.SCD2 == nil || c.Destination.Load.SCD2.EffectiveFrom == "" {
-			return fmt.Errorf("load mode scd2 requires scd2.effective_from")
-		}
+		// Refused here rather than at the ingest step, which is where it used
+		// to be refused — after the extract had read the whole source. An scd2
+		// contract validated, ran for as long as the source took, and then
+		// stopped on "designed but not yet built". It could not have succeeded
+		// for any input, so every second of that was spent to reach a refusal
+		// that was knowable while the contract was being written.
+		//
+		// And it is not a small gap to close. SCD2 needs the history: either
+		// the run reads the target to find what changed, or the target computes
+		// the delta itself. Both are a second pass over data this platform
+		// deliberately reads once — the whole shape here is decode, protect,
+		// write, commit by reference, with the hash taken on the way past.
+		//
+		// So it is refused as unbuilt rather than left authorable. The fields
+		// still parse, so an existing contract loads and says why it cannot
+		// run, instead of failing to load at all.
+		return fmt.Errorf(
+			"load mode scd2 is not implemented: snook-load has no scd2 mode, so " +
+				"this contract would extract the whole source and then stop at " +
+				"the ingest step. SCD2 needs the target's history — read back or " +
+				"computed there — which is a second pass this platform does not " +
+				"make. Use upsert for current state, or append for an immutable " +
+				"log")
 	default:
-		return fmt.Errorf("load.mode %q invalid (append|upsert|scd2)", m)
+		return fmt.Errorf("load.mode %q invalid (append|upsert)", m)
 	}
 	if c.Destination.Format == "delta" && c.Destination.Load.Mode != "append" {
 		return fmt.Errorf("delta currently supports append load mode only")
@@ -858,6 +880,18 @@ func (c *Contract) Flow() string {
 		FlowIngestOnly, FlowDirectIngest:
 		return c.Run.Flow
 	}
+	// Nothing declared: write straight to the destination.
+	//
+	// The staged shape used to be the default because it was once the only
+	// shape, from when the stages ran on different machines. On one host it is
+	// a full write and a full read of the whole dataset, plus a second hash
+	// pass, to hand bytes between two processes that could have shared them —
+	// and it pairs badly with append, since append commits files already at
+	// landed_prefix and extract-ingest never puts them there.
+	//
+	// So staging is something a contract asks for now rather than something it
+	// gets by omission. Everything the manifest buys is unchanged either way.
+	//
 	if c.Source.Kind == "files" {
 		// A file with a declared format needs converting, which is an extract.
 		switch c.Source.Format {
@@ -865,15 +899,18 @@ func (c *Contract) Flow() string {
 			if c.Transfer != nil {
 				return FlowExtractTransferIngest
 			}
-			return FlowExtractIngest
+			return FlowDirectIngest
 		}
 		if c.Transfer != nil {
 			return FlowTransferIngest
 		}
 		return FlowIngestOnly
 	}
+	// A transfer means the bytes go somewhere else before they are committed,
+	// which is the opposite of writing them at the destination, so a contract
+	// that declares one keeps the staged shape.
 	if c.Transfer == nil {
-		return FlowExtractIngest
+		return FlowDirectIngest
 	}
 	return FlowExtractTransferIngest
 }
@@ -1089,10 +1126,18 @@ func (c *Contract) validateDirect() error {
 		return nil
 	}
 	if c.Destination.LandedPrefix == "" {
+		// Say why a contract that never mentioned a flow is being told about
+		// one. direct-ingest is what a contract gets by omission now, and an
+		// author upgrading has no other way to know that.
+		hint := ""
+		if c.Run.Flow == "" {
+			hint = " (direct-ingest is the default; set run.flow: extract-ingest " +
+				"to keep staging through the run directory)"
+		}
 		return fmt.Errorf(
-			"flow direct-ingest requires destination.landed_prefix: it is where the " +
-				"extract writes, and committing by reference means the files have to " +
-				"already be somewhere the table can read them")
+			"flow direct-ingest requires destination.landed_prefix: it is where the "+
+				"extract writes, and committing by reference means the files have to "+
+				"already be somewhere the table can read them%s", hint)
 	}
 	// Every source kind is welcome here. direct-ingest is the one flow: the
 	// platform runs where the data is, writes Parquet at the destination
@@ -1100,16 +1145,10 @@ func (c *Contract) validateDirect() error {
 	// converted; a Parquet file is copied. What differs is how the bytes are
 	// produced, not what happens to them afterwards — and restricting this to
 	// the sources that "extract" left file sources with no append path at all.
-	switch c.Destination.Load.Mode {
-	case "append", "upsert":
-	case "scd2":
-		return fmt.Errorf(
-			"flow direct-ingest: load mode scd2 is designed but not built (snook-load " +
-				"has no scd2 mode)")
-	default:
-		return fmt.Errorf(
-			"flow direct-ingest supports load modes append and upsert, got %q",
-			c.Destination.Load.Mode)
-	}
+	// No mode switch here any more. Load modes are append and upsert for every
+	// flow now, checked in one place, so repeating it here could only produce a
+	// second refusal saying less than the first — which is what happened: this
+	// one fired earlier and reported "designed but not built" instead of what
+	// to use instead.
 	return nil
 }

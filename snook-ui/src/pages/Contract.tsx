@@ -87,7 +87,7 @@ export function ContractPage({
     (draft.copybook ?? "").trim() || (draft.layout ?? []).length,
   );
 
-  const keyed = draft.load_mode === "upsert" || draft.load_mode === "scd2";
+  const keyed = draft.load_mode === "upsert";
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
 
   return (
@@ -194,7 +194,6 @@ export function ContractPage({
             <select value={draft.load_mode} onChange={(e) => onChange({ load_mode: e.target.value })}>
               <option value="append">append</option>
               <option value="upsert">upsert</option>
-              <option value="scd2">scd2</option>
             </select>
           </label>
           {(draft.load_mode === "append" || draft.flow === "direct-ingest") && (

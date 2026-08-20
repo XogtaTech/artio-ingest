@@ -25,10 +25,10 @@ func patientContract() *Contract {
 			{Name: "UPDATED_TS", Type: "timestamp", Nullable: true},
 		}},
 		Destination: Destination{
-			Catalog: Catalog{Type: "rest", URI: "https://cat", PropsRef: "env:P"},
-			Table:   "raw.patient",
-			Load: LoadSpec{Mode: "scd2", Keys: []string{"PATIENT_ID"},
-				SCD2: &SCD2{EffectiveFrom: "UPDATED_TS", TrackColumns: []string{"PLAN_CODE", "LAST_NAME"}}},
+			Catalog:      Catalog{Type: "rest", URI: "https://cat", PropsRef: "env:P"},
+			Table:        "raw.patient",
+			LandedPrefix: "s3://landing/patient",
+			Load:         LoadSpec{Mode: "upsert", Keys: []string{"PATIENT_ID"}},
 		},
 	}
 	c.applyDefaults()
@@ -41,7 +41,7 @@ func TestFingerprintGoldenParity(t *testing.T) {
 	}
 }
 
-func TestValidScd2Contract(t *testing.T) {
+func TestValidContract(t *testing.T) {
 	if err := patientContract().Validate(); err != nil {
 		t.Fatalf("valid contract rejected: %v", err)
 	}
@@ -77,12 +77,7 @@ func TestInvalidContracts(t *testing.T) {
 	c := patientContract()
 	c.Destination.Load.Keys = nil
 	if c.Validate() == nil {
-		t.Fatal("scd2 without keys accepted")
-	}
-	c = patientContract()
-	c.Destination.Load.SCD2.EffectiveFrom = ""
-	if c.Validate() == nil {
-		t.Fatal("scd2 without effective_from accepted")
+		t.Fatal("upsert without keys accepted")
 	}
 	c = patientContract()
 	c.Source.DSNRef = "plaintext"
@@ -133,9 +128,10 @@ func TestInvalidContracts(t *testing.T) {
 }
 
 func TestFlowMatrix(t *testing.T) {
+	// Nothing declared: the extract writes straight to the destination.
 	c := patientContract()
-	if c.Flow() != FlowExtractIngest {
-		t.Fatalf("want %s, got %s", FlowExtractIngest, c.Flow())
+	if c.Flow() != FlowDirectIngest {
+		t.Fatalf("want %s, got %s", FlowDirectIngest, c.Flow())
 	}
 	c.Transfer = &Transfer{Provider: "azure"}
 	if c.Flow() != FlowExtractTransferIngest {
@@ -176,6 +172,7 @@ schema:
 destination:
   catalog: {uri: https://cat}
   table: raw.claim
+  landed_prefix: s3://landing/claim
   load:
     mode: upsert
     keys: [CLAIM_ID]
@@ -191,7 +188,9 @@ destination:
 		c.Destination.Catalog.Provider != "rest" || c.Destination.Catalog.Type != "rest" {
 		t.Fatal("defaults not applied")
 	}
-	if c.Flow() != FlowExtractIngest {
-		t.Fatal("flow inference from YAML failed")
+	// A contract that says nothing about flows writes straight to the
+	// destination. Staging is what somebody asks for, not what they get.
+	if c.Flow() != FlowDirectIngest {
+		t.Fatalf("flow inferred as %q, want %q", c.Flow(), FlowDirectIngest)
 	}
 }
