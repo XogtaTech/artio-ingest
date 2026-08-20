@@ -87,6 +87,18 @@ export type Draft = {
   split_strategy?: string | null;
   tokenize_workers?: number;
   vault_concurrency?: number;
+  /** Record ranges decoded at once; 0 or 1 reads on a single core. Composes
+   *  with shard_bytes: that sets how large a piece is, this how many are
+   *  decoded at the same time, and only that many outputs are ever open. */
+  decode_workers?: number;
+  /** Records decoded before the batch is handed on; 0 means 8192. The unit
+   *  every later stage works in, so it sets how much work one vault round
+   *  trip carries — and every decode worker holds one. */
+  batch_rows?: number;
+  /** Values carried by one tokenize request; 0 means 10000. One request is
+   *  one transaction at the vault, so this is how often its primary waits
+   *  for its standby. */
+  vault_window?: number;
   transfer_provider: string | null;
   transfer_bucket: string | null;
   transfer_dest_path: string | null;
@@ -251,7 +263,8 @@ export const emptyDraft = (name: string): Draft => ({
   load_mode: "append", load_keys: [], scd2_effective_from: null, scd2_track_columns: [], watermark_column: null,
   landed_prefix: null,
   partition_column: null, parallel: 0, shard_bytes: 0, description: null, schema_evolution: "none",
-  layout: [], source_no_header: false, source_delimiter: null, tokenize_workers: 0, vault_concurrency: 0, transfer_provider: null,
+  layout: [], source_no_header: false, source_delimiter: null, tokenize_workers: 0, vault_concurrency: 0,
+  decode_workers: 0, batch_rows: 0, vault_window: 0, transfer_provider: null,
   transfer_bucket: null, transfer_dest_path: null, transfer_auth_ref: null,
   policy_schema_check: "fingerprint", policy_on_drift: "fail", dq_rules: [],
   accepted_by: null,

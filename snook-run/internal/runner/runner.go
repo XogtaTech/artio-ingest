@@ -454,6 +454,15 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if c.Extract.ShardBytes > 0 {
 		argv = append(argv, "-shard-bytes", strconv.FormatInt(c.Extract.ShardBytes, 10))
 	}
+	// These two travel whether or not anything is tokenized: they govern the
+	// decode and the batch, which every run does. Only the vault-facing budgets
+	// below are conditional on a declaration.
+	if n := c.Extract.DecodeWorkers; n > 0 {
+		argv = append(argv, "-decode-workers", strconv.Itoa(n))
+	}
+	if n := c.Extract.BatchRows; n > 0 {
+		argv = append(argv, "-batch-rows", strconv.Itoa(n))
+	}
 	if spec := tokenizeSpec(c); spec != "" {
 		// The declaration travels as the contract wrote it. snook-extract
 		// applies it between the driver and the writer, so what lands on disk
@@ -468,6 +477,11 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		}
 		if n := c.Extract.VaultConcurrency; n > 0 {
 			argv = append(argv, "-vault-concurrency", strconv.Itoa(n))
+		}
+		// The commit granularity of the assign path, so it belongs with the
+		// other vault-facing budget rather than with the decode ones.
+		if n := c.Extract.VaultWindow; n > 0 {
+			argv = append(argv, "-vault-window", strconv.Itoa(n))
 		}
 	}
 	if spec := dqSpec(c); spec != "" {

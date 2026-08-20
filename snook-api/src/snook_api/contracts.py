@@ -242,6 +242,25 @@ class Draft:
     # The one budget that is load on somebody else: the vault is a
     # shared service with card traffic on it.
     vault_concurrency: int = 0
+    # Record ranges decoded at the same time; 0 or 1 reads on a single
+    # core. Fixed-length records only, where a record boundary is
+    # arithmetic. Measured on 50M records of a hundred-field copybook:
+    # one worker 1056s at 1.96 cores of twelve, eight 258s at 9.33. It
+    # composes with shard_bytes rather than competing — that sets how
+    # large a piece is, this how many are decoded at once — and together
+    # they hold residency flat as the file grows.
+    decode_workers: int = 0
+    # Records decoded before the batch is handed on; 0 means 8192. The
+    # unit every later stage works in, so it decides how much work one
+    # vault round trip carries. A memory trade, and not a linear one:
+    # 32768 measured 13% faster for 2.1x the resident memory, and 100000
+    # no faster than 32768 for 6.1x.
+    batch_rows: int = 0
+    # Values carried by one tokenize request; 0 means 10000. One request
+    # is one transaction at the vault and one transaction is one
+    # synchronous replication round trip, so this is the commit
+    # granularity of the whole assign path.
+    vault_window: int = 0
 
     # Transfer, only for flows that transfer
     transfer_provider: str | None = None
@@ -401,6 +420,12 @@ def render(draft: Draft) -> dict[str, Any]:
         extract["tokenize_workers"] = draft.tokenize_workers
     if draft.vault_concurrency:
         extract["vault_concurrency"] = draft.vault_concurrency
+    if draft.decode_workers:
+        extract["decode_workers"] = draft.decode_workers
+    if draft.batch_rows:
+        extract["batch_rows"] = draft.batch_rows
+    if draft.vault_window:
+        extract["vault_window"] = draft.vault_window
     if extract:
         doc["extract"] = extract
 

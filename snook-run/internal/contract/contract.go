@@ -90,17 +90,17 @@ type Source struct {
 	DSNRef   string `yaml:"dsn_ref"`
 	Table    string `yaml:"table"`
 	Query    string `yaml:"query"`
-	Loadcard string `yaml:"loadcard"`  // unload kind: DB2 LOAD control card
-	Copybook string `yaml:"copybook"`  // unload kind: COBOL copybook (alternative)
+	Loadcard string `yaml:"loadcard"` // unload kind: DB2 LOAD control card
+	Copybook string `yaml:"copybook"` // unload kind: COBOL copybook (alternative)
 
 	// Layout describes a positional ASCII file by column positions, for a flat
 	// file that is not from a mainframe. The person who has such a file has the
 	// positions — 1 to 10 is the first name — not a COBOL copybook, and asking
 	// for one asks them to learn a mainframe notation to read a file that has
 	// nothing to do with one.
-	Layout []LayoutField `yaml:"layout,omitempty"`
-	Data     string `yaml:"data"`      // unload kind
-	CodePage string `yaml:"code_page"` // unload kind
+	Layout   []LayoutField `yaml:"layout,omitempty"`
+	Data     string        `yaml:"data"`      // unload kind
+	CodePage string        `yaml:"code_page"` // unload kind
 
 	// Encoding is how the bytes are encoded: ebcdic (the default, and what a
 	// mainframe UNLOAD is) or ascii.
@@ -115,7 +115,7 @@ type Source struct {
 	// AsciiCharset selects the ASCII variant: ascii, latin1 or windows-1252.
 	// Meaningless under ebcdic, where code_page does that job.
 	AsciiCharset string `yaml:"ascii_charset,omitempty"`
-	Path     string `yaml:"path"`      // files kind
+	Path         string `yaml:"path"` // files kind
 	// Stream sources. Brokers is an address, not a credential, so unlike
 	// dsn_ref it is written plainly; a topic is what a table is to a database.
 	Brokers string `yaml:"brokers"`
@@ -208,6 +208,56 @@ type Extract struct {
 	// a round trip, bounded by what the vault can absorb. A value that is right
 	// for one says nothing about the other.
 	VaultConcurrency int `yaml:"vault_concurrency,omitempty"`
+
+	// DecodeWorkers is how many record ranges are decoded at the same time.
+	// Zero or one reads the file on a single core.
+	//
+	// Fixed-length records only, where a boundary is arithmetic and nothing has
+	// to be scanned to find it. Measured on 50M records of a hundred-field
+	// copybook: one worker took 1056s at 1.96 cores of twelve, eight took 258s
+	// at 9.33 — 4.1x. Twelve was no better than eight and spent 12% more CPU.
+	//
+	// It belongs beside ShardBytes rather than in an environment variable for
+	// the same reason: the job runs on somebody else's mainframe LPAR or
+	// database host, so how many of its cores we take is the operator's
+	// decision and has to be visible to whoever reviews the contract.
+	//
+	// It composes with ShardBytes rather than competing: that one sets how
+	// large a piece is, this one how many are decoded at once, and only this
+	// many outputs are ever open. Together they hold residency flat — 5M, 10M
+	// and 20M rows all peak within 14MiB of each other.
+	DecodeWorkers int `yaml:"decode_workers,omitempty"`
+
+	// BatchRows is how many records are decoded before the batch is handed on.
+	// Zero means the engine's default of 8192.
+	//
+	// It is the unit every later stage works in. The tokenize stage protects a
+	// batch at a time, and a vault-token column turns each batch into requests,
+	// so this decides how much work one round trip carries.
+	//
+	// Raising it is a memory trade and the numbers are not linear: measured on
+	// the resolve path, 32768 was 13% faster than the default for 2.1x the
+	// resident memory, and 100000 was no faster than 32768 for 6.1x. A hundred
+	// thousand rows of a hundred columns is 2.5GB across eight decode workers,
+	// which spends the whole of what ShardBytes was set to save.
+	BatchRows int `yaml:"batch_rows,omitempty"`
+
+	// VaultWindow is the most values carried by one tokenize request. Zero
+	// means the engine's default of 10000.
+	//
+	// The fourth budget, and the one that had no name. One request is one
+	// transaction at the vault, and one transaction is one synchronous
+	// replication round trip, so this is the commit granularity of the whole
+	// assign path — how often the vault's primary stops to wait for its
+	// standby.
+	//
+	// The default is 10000 because §4.1 suggests it, not because the engine
+	// enforces it: the endpoint bounds a request body by bytes, 64MiB against a
+	// PAN of about twenty characters. Note that the client divides a batch to
+	// use VaultConcurrency, so the request that actually arrives is the smaller
+	// of this and the batch split — 8192 rows at concurrency 4 is four requests
+	// of 2048, not one of 8192.
+	VaultWindow int `yaml:"vault_window,omitempty"`
 }
 
 type Transfer struct {
@@ -255,8 +305,8 @@ type Destination struct {
 	// quietly inventing something.
 	CreateIfAbsent bool `yaml:"create_if_absent,omitempty"`
 
-	Load         LoadSpec   `yaml:"load"`
-	LandedPrefix string     `yaml:"landed_prefix"`
+	Load         LoadSpec `yaml:"load"`
+	LandedPrefix string   `yaml:"landed_prefix"`
 
 	// SchemaEvolution says what a run may do when the written file carries a
 	// column the table does not have: none (fail, the default), add (append
@@ -266,8 +316,8 @@ type Destination struct {
 	// shape. This is about the destination being behind, and they are
 	// different decisions — an operator may well want to be told the source
 	// changed and still have the table follow it.
-	SchemaEvolution string `yaml:"schema_evolution,omitempty"`
-	Lineage      LineageRef `yaml:"lineage"`
+	SchemaEvolution string     `yaml:"schema_evolution,omitempty"`
+	Lineage         LineageRef `yaml:"lineage"`
 }
 
 type Policy struct {
@@ -334,8 +384,8 @@ type Schema struct {
 }
 
 type Contract struct {
-	Version     int               `yaml:"contract"`
-	Name string `yaml:"name"`
+	Version int    `yaml:"contract"`
+	Name    string `yaml:"name"`
 
 	// Description is what this pipeline is for, in the author's words.
 	//
@@ -349,7 +399,7 @@ type Contract struct {
 	// Optional and unvalidated. It is prose for people; nothing branches on it.
 	Description string `yaml:"description,omitempty"`
 
-	Labels map[string]string `yaml:"labels"`
+	Labels      map[string]string `yaml:"labels"`
 	Source      Source            `yaml:"source"`
 	Extract     Extract           `yaml:"extract"`
 	Schema      Schema            `yaml:"schema"`
@@ -581,6 +631,37 @@ func (c *Contract) Validate() error {
 				"flight between 1 and 64, and 0 takes the default of 4. This one "+
 				"is load on a shared service, not on this host",
 			c.Extract.VaultConcurrency)
+	}
+	// Past the core count the ranges queue rather than run, and each one that
+	// is running holds an open Parquet writer. Twelve measured no better than
+	// eight on a twelve-core host.
+	if c.Extract.DecodeWorkers < 0 || c.Extract.DecodeWorkers > 64 {
+		return fmt.Errorf(
+			"extract.decode_workers is %d; it is a count of record ranges "+
+				"decoded at once, between 1 and 64, and 0 reads on a single "+
+				"core. Past the host's core count they queue rather than run",
+			c.Extract.DecodeWorkers)
+	}
+	// The floor is where a batch stops being worth its overhead; the ceiling is
+	// memory. A batch is held whole, once per decode worker, so a large value
+	// here multiplies by decode_workers before it is resident.
+	if c.Extract.BatchRows < 0 || (c.Extract.BatchRows > 0 && c.Extract.BatchRows < 256) ||
+		c.Extract.BatchRows > 1_000_000 {
+		return fmt.Errorf(
+			"extract.batch_rows is %d; it is a row count between 256 and "+
+				"1000000, and 0 takes the default of 8192. Every decode worker "+
+				"holds one batch, so this multiplies by decode_workers before "+
+				"it is resident", c.Extract.BatchRows)
+	}
+	// The ceiling is the endpoint's body limit rather than a round number:
+	// MaxBatchRequestBytes is 64MiB against a PAN of about twenty characters.
+	if c.Extract.VaultWindow < 0 || (c.Extract.VaultWindow > 0 && c.Extract.VaultWindow < 256) ||
+		c.Extract.VaultWindow > 1_000_000 {
+		return fmt.Errorf(
+			"extract.vault_window is %d; it is a value count between 256 and "+
+				"1000000, and 0 takes the default of 10000. One request is one "+
+				"transaction at the vault, so this is how often its primary "+
+				"waits for its standby", c.Extract.VaultWindow)
 	}
 	switch c.Source.Encoding {
 	case "", "ebcdic", "ascii":

@@ -78,6 +78,15 @@ export function ContractPage({
         { name: string; class: string; mode: string }[]);
   const tokenizedCount = protectedCols.length;
 
+  // Decode workers only mean something when every record is the same width: the
+  // file is divided arithmetically, without reading it to find the boundaries.
+  // A copybook or a positional layout says so; a delimited or streamed source
+  // does not, and offering the setting there would be offering a lever that
+  // does nothing.
+  const fixedLengthSource = Boolean(
+    (draft.copybook ?? "").trim() || (draft.layout ?? []).length,
+  );
+
   const keyed = draft.load_mode === "upsert" || draft.load_mode === "scd2";
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
 
@@ -248,6 +257,53 @@ export function ContractPage({
               Empty uses 128MB.
             </small>
           </label>
+          {fixedLengthSource && (
+            <label>
+              Decode workers
+              <input
+                type="number"
+                min={0}
+                max={64}
+                placeholder="1"
+                value={draft.decode_workers || ""}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({ decode_workers: n > 0 ? n : 0 });
+                }}
+              />
+              <small>
+                How many stretches of the file are decoded at the same time.
+                Every record here is the same width, so the file divides without
+                being read first. Measured on 50 million records: one worker
+                took 17.6 minutes, eight took 4.3, and past eight it stops
+                paying. Works with the shard size above rather than against it —
+                that sets how large a piece is, this how many are open at once.
+                Empty reads on a single core.
+              </small>
+            </label>
+          )}
+          <label>
+            Batch size (rows)
+            <input
+              type="number"
+              min={0}
+              max={1000000}
+              placeholder="8192"
+              value={draft.batch_rows || ""}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                onChange({ batch_rows: n > 0 ? n : 0 });
+              }}
+            />
+            <small>
+              How many records are decoded before the batch moves on. It is the
+              unit every later step works in, so it also sets how much work one
+              vault round trip carries. Bigger is not free: every decode worker
+              holds a batch, so this multiplies by the setting above before it
+              becomes memory. 32768 measured 13% faster for twice the memory,
+              and 100000 was no faster than that for six times. Empty uses 8192.
+            </small>
+          </label>
           {protectedCols.some((c) => c.mode && c.mode !== "none") && (
             <label>
               Tokenization workers
@@ -289,6 +345,31 @@ export function ContractPage({
                 the setting above, this is load on the vault rather than on the
                 machine running the job — and the vault is shared with whatever
                 else is authorising card traffic. Empty uses 4.
+              </small>
+            </label>
+          )}
+          {protectedCols.some((c) => c.mode === "vault-token") && (
+            <label>
+              Values per vault request
+              <input
+                type="number"
+                min={0}
+                max={1000000}
+                placeholder="10000"
+                value={draft.vault_window || ""}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({ vault_window: n > 0 ? n : 0 });
+                }}
+              />
+              <small>
+                How many card numbers travel in one request. Each request is a
+                single transaction at the vault, and each transaction waits for
+                the vault's standby to confirm before it returns — so this is
+                how often that wait is paid. Note it works with the setting
+                above: a batch is split to fill the requests in flight, so 8192
+                rows at 4 in flight arrive as four requests of 2048, not one of
+                8192. Empty uses 10000.
               </small>
             </label>
           )}
