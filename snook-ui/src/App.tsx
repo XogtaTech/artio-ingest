@@ -31,9 +31,31 @@ const PAGES: { id: Page; label: string; icon: string }[] = [
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const THEME_KEY = "snook-theme";
+
+function storedTheme(): "light" | "dark" | null {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === "light" || v === "dark" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function systemTheme(): "light" | "dark" {
+  return (
+    storedTheme() ??
+    (window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light")
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>("pipelines");
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  // Hardcoded light, so a Mac in dark mode opened a white window. The OS
+  // answers until someone chooses, and after that their choice is the answer.
+  const [theme, setTheme] = useState<"light" | "dark">(systemTheme);
 
   const [regions, setRegions] = useState<Region[]>([]);
   const [licence, setLicence] = useState<Licence | null>(null);
@@ -56,7 +78,22 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Private browsing refuses the write; the theme still applies.
+    }
   }, [theme]);
+
+  // Follow the OS only while it is still the one deciding.
+  useEffect(() => {
+    if (storedTheme()) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) =>
+      setTheme(e.matches ? "dark" : "light");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   const loadDrafts = () =>
     api.drafts().then(setDrafts).catch((e) =>
