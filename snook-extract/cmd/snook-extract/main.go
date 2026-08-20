@@ -204,6 +204,18 @@ func runUnload(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+	// ODO means the record's length varies, so fixed framing contradicts the
+	// copybook. Left to run it misaligns and panics inside the Arrow builder
+	// with a row-count mismatch, which names neither the file nor the cause.
+	if decodeCfg.RecordFormat == config.FormatFixed &&
+		copybook.HasODO(root) && decodeCfg.VariableSizeOccurs {
+		fmt.Fprintln(os.Stderr,
+			"the copybook has OCCURS DEPENDING ON, so records vary in length, "+
+				"but -record-format is fixed. Pass -record-format rdw or bdw, "+
+				"or -O variable_size_occurs=false if the records really are "+
+				"padded to their maximum width")
+		return 2
+	}
 	annotateWrittenTypes(m.Schema.Fields, root, decodeCfg)
 
 	renames, err := parseRenames(*renameSpec)
@@ -666,7 +678,16 @@ func unmatchedRenames(fields []manifest.Field, renames map[string]string) []stri
 // cfgFor builds the decode config, in one place so the schema consulted for
 // types is built with the same options as the one used to write.
 func cfgFor(codePage, encoding, charset, recordFormat string) (config.Config, error) {
-	cfg := config.Config{EBCDICCodePage: codePage, AsciiCharset: charset}
+	// Default() rather than a bare literal: the RDW/BDW descriptors are
+	// big-endian and count themselves, and a zero-valued struct says the
+	// opposite of both. Harmless while fixed was the only reachable framing.
+	cfg := config.Default()
+	if codePage != "" {
+		cfg.EBCDICCodePage = codePage
+	}
+	if charset != "" {
+		cfg.AsciiCharset = charset
+	}
 	// Framing is orthogonal to encoding: an EBCDIC file may be fixed, RDW or
 	// BDW. Left unset it is the zero value, which is FormatFixed — so a
 	// variable-length file was decoded as fixed and produced plausible rubbish.

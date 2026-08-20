@@ -51,6 +51,32 @@ memory, which is not available at 24GB.
 
 ---
 
+## What the variable-length test found
+
+Two defects the field alone did not fix, both found by running a real V-format
+file rather than by reading the code.
+
+`cfgFor` built a bare `config.Config` literal instead of starting from
+`config.Default()`. The RDW and BDW descriptors are big-endian and count
+themselves; a zero-valued struct says the opposite of both, so the first RDW
+read failed with `short RDW record`. `VariableSizeOccurs` was false too, which
+silently disabled the ODO refusal in `parallelSafe`.
+
+A copybook with ODO read as fixed panicked inside the Arrow builder with a
+row-count mismatch, naming neither the file nor the cause. ODO means the record
+length varies, so fixed framing contradicts the copybook; it is now refused
+before the source is opened.
+
+**The silent case, measured.** 1008 records, V-format, 48-byte bodies. Read as
+fixed the file divides evenly, so nothing catches it: exit 0, no warning, 1092
+rows. Every field is shifted by the 4-byte RDW. 252 of those rows carried six or
+more consecutive PAN digits in `merchant` and `txn_date` — columns the
+tokenization config does not protect, because the PAN is supposed to be in
+`card_number`. A run in that state reports success and writes cleartext card
+data to the destination, which is §4.1 broken by a defaulted field.
+
+---
+
 ## Fixed framing decodes in parallel (`decode_workers`)
 
 Every record is the same width, so boundaries are arithmetic — no index, no
