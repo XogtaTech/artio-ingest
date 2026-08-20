@@ -50,16 +50,22 @@ export function ContractPage({
   const [writeError, setWriteError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<DQSuggestion[]>([]);
   const [problems, setProblems] = useState<DQProblem[]>([]);
+  const [dqError, setDqError] = useState<string | null>(null);
   const rules = (draft.dq_rules ?? []) as Rule[];
 
   useEffect(() => {
     if (!fields.length) return;
-    api.dqSuggest(fields, proposals).then((r) => setSuggestions(r.suggestions)).catch(() => {});
+    api.dqSuggest(fields, proposals).then((r) => setSuggestions(r.suggestions))
+      .catch((e) => setDqError(`suggestions unavailable: ${e instanceof Error ? e.message : String(e)}`));
   }, [fields, proposals]);
 
   useEffect(() => {
     if (!rules.length) { setProblems([]); return; }
-    api.dqValidate(rules, fields).then((r) => setProblems(r.problems)).catch(() => {});
+    // No problems reported and no check performed look the same, and the
+    // second must never read as the first.
+    api.dqValidate(rules, fields)
+      .then((r) => { setProblems(r.problems); setDqError(null); })
+      .catch((e) => setDqError(`rules could not be checked: ${e instanceof Error ? e.message : String(e)}`));
   }, [draft.dq_rules, fields]);
 
   const setRules = (r: Rule[]) => onChange({ dq_rules: r as never[] });
@@ -605,6 +611,9 @@ export function ContractPage({
           </div>
         </header>
 
+        {dqError && (
+          <p className="inline-notice error" style={{ margin: 0 }}>{dqError}</p>
+        )}
         {suggestions.length > 0 && (
           <div className="repeat-list" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
             {suggestions.map((s, i) => {

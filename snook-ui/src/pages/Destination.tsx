@@ -33,7 +33,12 @@ export function DestinationPanel({
 
   const chosen = draft.catalog ?? "";
 
-  useEffect(() => { api.catalogs().then(setCatalogs).catch(() => {}); }, []);
+  // An empty dropdown and an unreachable API look identical on screen, so
+  // every one of these says which it was.
+  useEffect(() => {
+    api.catalogs().then(setCatalogs)
+      .catch((e) => setNote(`could not list catalogs: ${e instanceof Error ? e.message : String(e)}`));
+  }, []);
 
   useEffect(() => {
     if (!chosen) { setNamespaces([]); setNote(null); return; }
@@ -50,8 +55,11 @@ export function DestinationPanel({
   useEffect(() => {
     if (!chosen || !namespace) { setTables([]); return; }
     api.browseCatalog(chosen, { namespace })
-      .then((r) => setTables(r.tables))
-      .catch(() => setTables([]));
+      .then((r) => { setTables(r.tables); })
+      .catch((e) => {
+        setTables([]);
+        setNote(`could not list tables: ${e instanceof Error ? e.message : String(e)}`);
+      });
   }, [chosen, namespace]);
 
   // What the chosen table actually holds, if it holds anything yet.
@@ -65,7 +73,12 @@ export function DestinationPanel({
         setColumns(r.columns);
         setExists(r.exists);
       })
-      .catch(() => { if (live) { setColumns([]); setExists(null); } });
+      .catch((e) => {
+        if (!live) return;
+        setColumns([]);
+        setExists(null);
+        setNote(`could not read ${t}: ${e instanceof Error ? e.message : String(e)}`);
+      });
     return () => { live = false; };
   }, [chosen, draft.dest_table]);
 

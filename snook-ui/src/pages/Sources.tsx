@@ -43,7 +43,11 @@ export function SourcesPage({
 
   // The catalogue comes from the API. Holding a copy here is what left five
   // engines and three file formats unusable from the UI that supports them.
-  useEffect(() => { api.sourceKinds().then(setKinds).catch(() => {}); }, []);
+  const [kindsError, setKindsError] = useState<string | null>(null);
+  useEffect(() => {
+    api.sourceKinds().then(setKinds)
+      .catch((e) => setKindsError(e instanceof Error ? e.message : String(e)));
+  }, []);
 
   const databases = kinds.filter((k) => k.category === "database");
   const files = kinds.filter((k) => k.category === "file");
@@ -154,6 +158,13 @@ export function SourcesPage({
           {missing && <small className="hint-inline">Needs {missing}.</small>}
         </div>
       </div>
+
+      {kindsError && (
+        <p className="inline-notice error" style={{ margin: 0 }}>
+          Could not load the source types: {kindsError}. The list below is empty
+          because of that, not because there are none.
+        </p>
+      )}
 
       <div className="authoring-panel">
         <header>
