@@ -281,6 +281,36 @@ export function SourcesPage({
               onChange={(v) => onSourceChange({ copybook: v })}
             />
           )}
+          {(needsCopybook || needsLayout) && (
+            <label>
+              Encoding
+              <select
+                value={encoding}
+                onChange={(e) => onSourceChange({ encoding: e.target.value })}
+              >
+                <option value="ebcdic">ebcdic</option>
+                <option value="ascii">ascii</option>
+              </select>
+              <small>
+                What the bytes are. Reading one as the other succeeds and
+                produces rubbish, so nothing downstream catches it.
+              </small>
+            </label>
+          )}
+          {needsCopybook && encoding !== "ascii" && (
+            <label>
+              Code page
+              <input
+                placeholder="cp037"
+                value={draft.code_page ?? "cp037"}
+                onChange={(e) => onSourceChange({ code_page: e.target.value })}
+              />
+              <small>
+                Which EBCDIC. Accented characters read as rubbish under the
+                wrong one.
+              </small>
+            </label>
+          )}
           {(needsCopybook || needsLayout) && encoding === "ascii" && (
             <label>
               Character set
@@ -293,21 +323,9 @@ export function SourcesPage({
                 <option value="windows-1252">windows-1252</option>
               </select>
               <small>
-                What a code page is to EBCDIC. Accented characters read as
-                rubbish under the wrong one.
+                Which ASCII. Accented characters read as rubbish under the
+                wrong one.
               </small>
-            </label>
-          )}
-          {(needsCopybook || needsLayout) && (
-            <label>
-              Encoding
-              <select
-                value={encoding}
-                onChange={(e) => onSourceChange({ encoding: e.target.value })}
-              >
-                <option value="ebcdic">ebcdic</option>
-                <option value="ascii">ascii</option>
-              </select>
             </label>
           )}
           {(needsCopybook || needsLayout) && (
@@ -322,20 +340,9 @@ export function SourcesPage({
                 <option value="bdw">variable, blocked (VB)</option>
               </select>
               <small>
-                Separate from the encoding above: an EBCDIC file may be any of
-                the three. The wrong answer decodes to rubbish rather than
-                failing.
+                Separate from the encoding: an EBCDIC file may be any of the
+                three. The wrong answer decodes to rubbish rather than failing.
               </small>
-            </label>
-          )}
-          {needsCopybook && encoding !== "ascii" && (
-            <label>
-              Code page
-              <input
-                placeholder="cp037"
-                value={draft.code_page ?? "cp037"}
-                onChange={(e) => onSourceChange({ code_page: e.target.value })}
-              />
             </label>
           )}
         </div>
