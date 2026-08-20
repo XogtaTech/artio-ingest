@@ -100,3 +100,28 @@
    but reads as inactive so the written set is scannable at a glance. */
 .is-skipped > td { opacity: .5; }
 .is-skipped > td:first-child { opacity: 1; }
+
+/* Corrections to Raaga, kept here rather than in its files.
+ *
+ * A label is uppercase, letter-spaced and 11px, and the reset back to sentence
+ * case covers input/select/textarea only. Help text is a <small> inside the
+ * label, so every hint in the product was shouting in 11px capitals. */
+.form-grid label > small,
+.repeat-row label > small,
+.disclosure-body label > small,
+.weekday-field label > small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+
+/* The label is a grid and its rows stretch, so a field with no help text let
+   its control absorb the leftover height and sink below its neighbours. Rows
+   pack to the top instead, and every control in a row lines up. */
+.form-grid label,
+.disclosure-body label {
+  align-content: start;
+}

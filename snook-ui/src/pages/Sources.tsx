@@ -322,10 +322,9 @@ export function SourcesPage({
                 <option value="bdw">variable, blocked (VB)</option>
               </select>
               <small>
-                How records are framed, which is a separate question from the
-                encoding above — an EBCDIC file may be any of the three. Fixed
-                is the common case; the wrong answer here decodes to rubbish
-                rather than failing.
+                Separate from the encoding above: an EBCDIC file may be any of
+                the three. The wrong answer decodes to rubbish rather than
+                failing.
               </small>
             </label>
           )}
