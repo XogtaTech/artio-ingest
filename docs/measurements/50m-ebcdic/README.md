@@ -334,6 +334,86 @@ was already collected at a third of the size.
 an operator should make deliberately — the same argument the contract makes for
 every other budget here — so both settings exist and neither default moves.
 
+## shared_buffers: do not raise it on this host
+
+The reasoning was sound and the measurement disagreed twice.
+
+**On the resolve path it is 19% slower** (`logs/sb.log`), and the counter says
+why: physical index reads stayed at exactly 7,195,735 across every arm, before
+and after. The resolve path touches a million hot cards that already fit in
+3GB, so it reads nothing from disk and there is no miss for a bigger cache to
+fix — only 4GB less memory for everything else on a 15.58GiB VM that also hosts
+the extract process and every other container.
+
+| shared_buffers | wall (5M rows, resolve) | physical index reads |
+|---|---|---|
+| 3GB | 25.07s, 25.40s | 0 added |
+| 7GB | 29.92s, 30.31s | 0 added |
+
+**On the minting path it breaks the stack.** That is where the misses are — one
+valid arm at 3GB cost **1,026,218 physical block reads per million rows minted**,
+which is the 81% `IO/DataFileRead` in another form. But at 7GB every arm failed:
+
+```
+vault error 500: batch assignment refused, replication not enforced:
+no standby is connected
+```
+
+7GB on the primary plus 3GB on the standby plus ~6.5GiB of other containers
+does not fit in a 15.58GiB VM. The standby loses its replication connection,
+and because assignment is correctly gated on a live standby the vault refuses
+every write. The DR guarantee turns a memory misconfiguration into a hard stop —
+which is right, and makes the setting actively dangerous here rather than merely
+unhelpful.
+
+The working set is 10.9GB (pan_index 6.5, vault 4.4). It cannot be cached on a
+VM this size while the standby and the rest of the stack live in it too.
+**Caching the working set is a bigger-host problem, not a settings problem.**
+
+Two harness bugs of mine are worth recording, because the first one produced
+four clean-looking arms that had measured nothing: the script read a row count
+out of a stale manifest from a different experiment instead of checking the exit
+status, and it decided the service was healthy by grepping the log tail for
+"listening" — a line the *previous* start had left there. Both fixed; the second
+attempt reports failures as failures.
+
+## Streaming or parallel sync: there is nothing to speed up
+
+The idea was N parallel replication streams, one per shard. Two facts settle it.
+
+**Partitions are not streams.** Postgres has one WAL per cluster. `pan_index`
+and `vault` already have 64 partitions each and they all share one WAL, one
+walsender, one synchronous wait and one checkpointer, so partitioning buys
+exactly zero replication parallelism. Real parallel sync needs N Postgres
+clusters, and three deliberate couplings block that: the two tables are
+partitioned on *independent* keys (`pan_hmac` and `token`, unlinkable on
+purpose, so no shard key makes a transaction local); the global `UNIQUE(token)`
+backstop lives on the vault primary key *because* token is that table's
+partition key; and `token_id` "must come from a single sequence" for the delta
+watermark.
+
+**And the standby is not busy.** Sampled under a real minting load:
+
+| measurement | result |
+|---|---|
+| startup process wait event | `Activity/RecoveryWalStream` — **60 of 60 samples** |
+| flush_lag / replay_lag | 0.0 ms median and max, 25 samples |
+| bytes behind | 0.00 MiB median and max |
+
+`Activity/RecoveryWalStream` is the recovery process **idle, waiting for WAL to
+arrive**. It is not I/O bound and not CPU bound; it has nothing to do. So
+parallel apply, logical replication with a publication per shard, or tuning
+`recovery_prefetch` — which is already `try` — would all be optimising a process
+that is already waiting.
+
+The earlier replay_lag of 44.3 ms was measured while the client had 32 requests
+in flight against a budget of 4, which was the concurrency bug. With the gate
+fixed the lag is zero.
+
+If the goal is a shorter synchronous wait, the lever remains
+`synchronous_commit = on` — stop waiting for *apply*, keep waiting for the
+standby's *fsync*, which is what makes promotion safe. Not more apply streams.
+
 ## Still to do
 
 - **Use `-batch-rows 32768 -vault-window 32768`** where the memory is
@@ -342,9 +422,15 @@ every other budget here — so both settings exist and neither default moves.
 - **Give the minting path its own settings.** `-decode-workers 8` is worth
   4.6x on decode and costs an order of magnitude on minting, and nothing in the
   tool says so.
-- **Fix the working set before anything else.** 81% of the minting run is
-  `IO/DataFileRead` against a 5.7GB index with 3GB of `shared_buffers`. Every
-  other number on this page is second order to that one.
+- **Fix the working set before anything else — on a bigger host.** 81% of the
+  minting run is `IO/DataFileRead` against a 10.9GB working set with 3GB of
+  `shared_buffers`. Raising `shared_buffers` on *this* host is measurably worse
+  and destabilises the standby; the fix is memory the VM does not have.
+- **The inline retry budget cannot survive an engine restart.** `tokclient` had
+  3 attempts over 0.75s against a service that takes 7.3s to rebuild its delta
+  and refuses to start before a standby returns. Raised to 6 attempts doubling
+  to a 8s ceiling, ~30s of patience. Reproduced by accident twice while
+  measuring.
 - **Do not fan out the assign path.** `-decode-workers` is worth 4.6x on decode
   and costs an order of magnitude on minting. The two paths want opposite
   settings, and nothing currently says so.

@@ -1,0 +1,14 @@
+[08:12:11] generated 5M rows over cards the vault already holds
+[08:12:11] === shared_buffers 3GB (as configured) ===
+[08:12:37]   warm-up          : wall 26.19s  rows 5000000  [98.01% idx hit, 7195735 idx reads]
+[08:13:02]   baseline 1       : wall 25.07s  rows 5000000  [98.01% idx hit, 7195735 idx reads]
+[08:13:28]   baseline 2       : wall 25.40s  rows 5000000  [98.01% idx hit, 7195735 idx reads]
+[08:13:28] === raising to 7GB, effective_io_concurrency 200 ===
+[08:13:43] now: shared_buffers=7GB eic=200
+[08:13:43] standby still sync
+[08:14:13]   warm-up          : wall 30.19s  rows 5000000  [98.01% idx hit, 7195735 idx reads]
+[08:14:43]   raised 1         : wall 29.92s  rows 5000000  [98.01% idx hit, 7195735 idx reads]
+[08:15:14]   raised 2         : wall 30.31s  rows 5000000  [98.01% idx hit, 7195735 idx reads]
+[08:15:14] DONE
+[08:15:14] restoring primary settings
+[08:15:23] restored: shared_buffers=3GB
