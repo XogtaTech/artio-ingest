@@ -1,0 +1,208 @@
+# Design decisions
+
+Why the code looks the way it does. Code comments say *what* and point here;
+this file holds the *why*. Measurements are in `docs/measurements/`.
+
+---
+
+## Extract stages run concurrently
+
+`pipeline.Run` did read → transform → write for one batch before starting the
+next, so while a batch was enciphered nothing was read or written. Three
+goroutines with one batch buffered at each seam; order preserved, no interface
+change.
+
+`Reader.Next` documents that a batch is the caller's only until `Next` is called
+again, and the Parquet source means it — it returns the record reader's current
+record. Serial `Run` was safe by construction; overlapping is exactly that case,
+so batches are retained on the way in and released after the write. A transform
+may return its input unchanged, so the output is released only when it is a
+different record.
+
+`RunSerial` is kept as the oracle: a test asserts both produce identical shards,
+digest for digest. A concurrency bug that reordered or dropped a batch would
+otherwise have nothing to fail against.
+
+**Measured:** 1180 ms → 697 ms, CPU flat, +2.2% resident.
+
+---
+
+## Fixed-length records decode in parallel (`decode_workers`)
+
+Every record is the same width, so boundaries are arithmetic — no index, no
+scan, no bounds query — and a range decodes without reference to any record
+outside it. The decode was using 1.96 cores of twelve.
+
+`convert.RunFilesSharded` already existed but opens its own output files, so it
+bypasses the sink, digests, spill and manifest a contract run must produce. This
+is the same idea wired through them.
+
+Refused rather than degraded when a file cannot be split: variable framing, a
+length in the record's own bytes, ODO, a global record-id counter, hierarchical
+segment ids. Gzip is sniffed from the magic number, not trusted from the flag —
+a file that is gzip without anybody saying so would be cut at offsets that are
+not record boundaries and are not anything else either.
+
+`recordSpans` is separated and tested directly because it is the whole
+correctness argument: a gap drops records, an overlap duplicates them, and
+neither fails — both produce a Parquet file that reads perfectly and is wrong.
+
+**Measured:** 50M records, 1056s → 258s (4.1x). Twelve workers no better than
+eight, 12% more CPU.
+
+---
+
+## `decode_workers` and `shard_bytes` compose
+
+They answer different questions — how many pieces are decoded at once, and how
+large a piece is — but both divided the output, so they were mutually exclusive
+and you had to choose between the speed and the memory.
+
+Ranges are sized from the shard target and run through a pool, so however many
+parts there are, only `workers` outputs are open. Residency belongs to the open
+writers, not to the parts.
+
+The shard opener recorded names and digests by call order, which equals the
+shard index only while one goroutine calls it. It is keyed by index now: a
+digest recorded against the wrong shard is a manifest that lies about which
+bytes are where.
+
+Range boundaries depend only on file size and shard target, never on worker
+count, so output does not depend on how much of the machine it was given.
+
+**Measured:** 10M rows, 49.5s at 440 MiB. Residency flat from 5M to 20M rows.
+
+---
+
+## Commit granularity (`batch_rows`, `vault_window`)
+
+One tokenize request is one transaction, and one transaction is one synchronous
+replication round trip — so request size is the commit granularity of the assign
+path. Nothing could set it.
+
+`tokclient.plan()` divides a batch to use the configured concurrency, so 8192
+rows at concurrency 4 became four requests of 2048. Design line 387 assumes
+100k+ rows per commit.
+
+`Window` defaults to 10k because §4.1 suggests it, not because the engine
+enforces it — the endpoint bounds a body by bytes (64MiB against a ~20-byte
+PAN).
+
+**Measured:** the benefit saturates by 32k. 100k is fractionally slower and
+costs 2.9x 32k's memory, which undoes the bounded-memory work above.
+
+---
+
+## `vault_concurrency` is a budget on someone else
+
+The in-flight gate was created inside `Tokenize`, one per call —
+indistinguishable from a client-wide gate while one goroutine fed the stage.
+Parallel decode broke that: eight workers meant eight gates, so a run told 4 put
+32 requests on the vault.
+
+Not a throughput bug. The contract says why: the vault is shared, an
+authorisation service with card traffic on it, so a bulk load that helps itself
+to all of it is a bulk load that takes down payments.
+
+---
+
+## The retry budget must outlast a restart
+
+3 attempts over 0.75s, against a tokenize service that spends 7.3s rebuilding
+its delta and refuses to start until a synchronous standby returns.
+
+Because the stage fails closed rather than writing cleartext, exhausting the
+attempts aborts the run — hours of work for an eight-second blip. Retrying is
+safe: the engine assigns a token once per value for life.
+
+Six attempts doubling to an 8s ceiling, ~30s. The ceiling matters as much as the
+count: doubling forever turns a dead vault into a run that never finishes.
+
+---
+
+## The destination is checked before the extract
+
+A 50M-row run extracted for 196s, wrote 24GB across 183 shards, then failed with
+`NoSuchTableException`. The same question through the same binary answers in
+69ms.
+
+Refusal, not warning: there is nothing useful to do with output staged against a
+table that will not accept it. Skipped when `create_if_absent` is set, and not
+asked at all for a files destination — a prefix that does not exist is created
+by writing to it.
+
+Exit 2 from `snook-load` means it did not understand the request, which is what
+a binary older than the `catalog` verb does. Not being able to ask is not being
+told no.
+
+**Measured:** 196.59s → 0.297s for the same misconfigured contract.
+
+---
+
+## `direct-ingest` is the default; staging is opt-in
+
+The staged shape was the default because it was once the only shape, from when
+the stages ran on different machines. On one host it is a full write and a full
+read of the whole dataset, plus a second hash pass, to hand bytes between two
+processes that could have shared them.
+
+A declared `transfer` keeps the staged shape — a transfer means the bytes go
+elsewhere before being committed, which is the opposite of writing them at the
+destination.
+
+The legacy `"direct"` alias still means extract-ingest. Renaming it would
+quietly change what existing contracts do.
+
+The append guard tests the effective flow now, not the declared field. `Run.Flow`
+is empty whenever a contract does not name a flow, so a scaffolded contract that
+inferred extract-ingest and asked for append walked past the guard written to
+stop exactly that pairing.
+
+**Migration:** direct-ingest needs `landed_prefix`, which append already required
+and upsert did not. Those contracts fail at validate rather than at run, and the
+message names both remedies.
+
+---
+
+## scd2 is refused at author time
+
+It could never run: `snook-load` has no scd2 mode, and the runner refused it in
+`ingestArgv` — after the extract had read the whole source.
+
+Closing the gap is not small. SCD2 needs the target's history: either the run
+reads it back to find what changed, or the target computes the delta. Both are a
+second pass over data this platform deliberately reads once.
+
+Refused with what to use instead. The fields still parse, so an existing
+contract loads and is told why rather than failing to load. Removed from the UI
+selector and the scaffold, because offering a mode the contract refuses is
+offering a trap.
+
+---
+
+## A run that transmitted no lineage says so
+
+`governance.Emit` takes an empty URL as "no collector configured" and returns
+nil. Right behaviour, wrong report: 113 runs across six catalogs wrote a valid
+document beside every manifest, sent none of it, and reported success.
+
+Not fatal and the events are on disk either way. A run that emitted nothing only
+needs to be distinguishable from one that did.
+
+**Open:** the collector is environment-only, so a contract cannot declare that
+lineage is expected. Tokenization has the equivalent and fails closed.
+
+---
+
+## These numbers belong to this machine
+
+12 cores, 24GiB, NVMe, whole stack inside a 15.58GiB Docker VM.
+
+Re-measure on a bigger box: `decode_workers` (cores), `batch_rows` (memory per
+worker), `shard_bytes` (memory), `shared_buffers` (RAM vs working set — this one
+*reverses*), `vault_concurrency` (the vault's capacity, not this host's).
+
+What holds: the decode divides arithmetically; batch benefit is a curve with a
+knee; the assign path does not want fan-out; one WAL per cluster means
+partitions are not replication streams. So does everything found by reading
+rather than timing.

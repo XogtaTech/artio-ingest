@@ -221,10 +221,8 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 
 	flow := c.Flow()
 
-	// Ask the destination before doing the work, not after. A missing table is
-	// answered in milliseconds and used to be discovered at the ingest step,
-	// which on a 50M-row run meant 196 seconds and 24GB of Parquet written
-	// against a table that was never going to accept it.
+	// Ask the destination before doing the work: a missing table used to cost a
+	// full extract to discover.
 	if err := preflightDestination(c, opts); err != nil {
 		return fail(err)
 	}
@@ -463,9 +461,7 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if c.Extract.ShardBytes > 0 {
 		argv = append(argv, "-shard-bytes", strconv.FormatInt(c.Extract.ShardBytes, 10))
 	}
-	// These two travel whether or not anything is tokenized: they govern the
-	// decode and the batch, which every run does. Only the vault-facing budgets
-	// below are conditional on a declaration.
+	// These govern the decode and the batch, which every run does.
 	if n := c.Extract.DecodeWorkers; n > 0 {
 		argv = append(argv, "-decode-workers", strconv.Itoa(n))
 	}
@@ -487,8 +483,7 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if n := c.Extract.VaultConcurrency; n > 0 {
 			argv = append(argv, "-vault-concurrency", strconv.Itoa(n))
 		}
-		// The commit granularity of the assign path, so it belongs with the
-		// other vault-facing budget rather than with the decode ones.
+		// Commit granularity of the assign path.
 		if n := c.Extract.VaultWindow; n > 0 {
 			argv = append(argv, "-vault-window", strconv.Itoa(n))
 		}
@@ -1082,18 +1077,8 @@ func emitLineage(c *contract.Contract, rm *runManifest, opts Options, runDir str
 	if err := governance.WriteEvents(path, events); err != nil {
 		return err
 	}
-	// Say when nothing was sent, rather than returning success for having sent
-	// nothing.
-	//
-	// Emit takes an empty URL as "no collector configured" and returns nil,
-	// which is the right behaviour and was the wrong report: 113 runs across
-	// six catalogs wrote a complete, valid document beside every manifest and
-	// transmitted none of it, and every one of them reported success. The gap
-	// was found weeks later by reading Marquez rather than by reading a run.
-	//
-	// Not fatal, and the events are on disk either way — the caller prints this
-	// and carries on. The point is only that a run which emitted nothing should
-	// be distinguishable from a run which emitted.
+	// A run that sent nothing should not report success for it. Not fatal: the
+	// caller prints this and carries on, and the events are on disk either way.
 	if len(events) > 0 && opts.LineageURL == "" {
 		return fmt.Errorf(
 			"lineage: %d events written to %s but not transmitted: no collector "+

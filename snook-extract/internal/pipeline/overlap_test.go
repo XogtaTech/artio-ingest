@@ -13,11 +13,8 @@ import (
 	"github.com/XogtaTech/snook-extract/internal/pipeline"
 )
 
-// A faster pipeline that writes different bytes is not a faster pipeline, it is
-// a bug with a benchmark attached. The shard limit here is small enough that
-// the writer rolls several times, so the comparison covers the ordering too:
-// batches reaching the writer out of order would put the same rows in different
-// files and every digest below would differ.
+// A faster pipeline that writes different bytes is a bug with a benchmark
+// attached. The shard limit rolls several files, so ordering is covered too.
 func TestOverlappedWritesExactlyWhatSerialWrites(t *testing.T) {
 	schema, _, recs := buildBatches(t)
 	tok := benchTokenizer(t)
@@ -72,10 +69,8 @@ func TestOverlappedWritesExactlyWhatSerialWrites(t *testing.T) {
 	}
 }
 
-// Each stage's failure has to survive the move off the straight line: the error
-// still names the stage that refused, the run still stops, and the writer is
-// still closed. Serial Run closes it on every path, and a half-written file
-// nobody closed is worse than a failure.
+// Each stage's failure must survive the move off the straight line: named
+// stage, run stopped, writer closed exactly once.
 func TestOverlappedPropagatesEachStagesFailure(t *testing.T) {
 	schema, _, recs := buildBatches(t)
 
@@ -153,8 +148,8 @@ func (f *failTransform) Apply(rec arrow.Record) (arrow.Record, error) {
 	return rec, nil
 }
 
-// countingWriter fails on demand and counts its closes, because closing twice
-// and closing never are both defects and neither shows up as a wrong answer.
+// Counts closes: closing twice and never are both defects that look like
+// success.
 type countingWriter struct {
 	failAt, n, closed int
 }

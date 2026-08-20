@@ -9,8 +9,7 @@ import (
 	"github.com/XogtaTech/snook-run/internal/contract"
 )
 
-// fakeLoad puts a snook-load on the path that answers the catalog question the
-// way the test wants, so the preflight is exercised without a live catalog.
+// fakeLoad answers the catalog question without a live catalog.
 func fakeLoad(t *testing.T, stdout string, exitCode int) Options {
 	t.Helper()
 	dir := t.TempDir()
@@ -36,9 +35,8 @@ func catalogContract() *contract.Contract {
 	return c
 }
 
-// The run that made this necessary spent 196 seconds and wrote 24GB across 183
-// shards before failing with "Table does not exist". The same question, asked
-// of the same catalog through the same binary, takes 69ms.
+// The run that made this necessary spent 196s and 24GB before failing with
+// "Table does not exist". The same question answers in 69ms.
 func TestAMissingTableIsRefusedBeforeTheExtract(t *testing.T) {
 	c := catalogContract()
 	err := preflightDestination(c, fakeLoad(t, `{"table":"raw.card_txn","exists":false}`, 0))
@@ -52,8 +50,7 @@ func TestAMissingTableIsRefusedBeforeTheExtract(t *testing.T) {
 	}
 }
 
-// The contract said the table may be created, so its absence is not a problem
-// and there is nothing to ask.
+// create_if_absent means its absence is not a problem.
 func TestCreateIfAbsentSkipsTheQuestion(t *testing.T) {
 	c := catalogContract()
 	c.Destination.CreateIfAbsent = true
@@ -70,8 +67,7 @@ func TestAnExistingTablePasses(t *testing.T) {
 	}
 }
 
-// A catalog that cannot be reached is the other precondition worth knowing
-// before the extract runs, and for the same reason.
+// An unreachable catalog is the other precondition worth knowing early.
 func TestAnUnreachableCatalogIsRefusedEarly(t *testing.T) {
 	err := preflightDestination(catalogContract(), fakeLoad(t, "", 1))
 	if err == nil {
@@ -82,18 +78,15 @@ func TestAnUnreachableCatalogIsRefusedEarly(t *testing.T) {
 	}
 }
 
-// Exit 2 is snook-load saying it did not understand the request, which is what
-// a binary older than the catalog verb does. Not being able to ask is not the
-// same as being told no, and failing every run against a version skew would be
-// worse than the gap this check closes.
+// Exit 2 means snook-load predates the verb. Not being able to ask is not
+// being told no.
 func TestABinaryThatCannotAnswerIsNotTreatedAsARefusal(t *testing.T) {
 	if err := preflightDestination(catalogContract(), fakeLoad(t, "", 2)); err != nil {
 		t.Fatalf("an old snook-load failed the run instead of being skipped: %v", err)
 	}
 }
 
-// A files destination is a prefix, and a prefix that does not exist is created
-// by writing to it. There is nothing to ask and no binary to ask it with.
+// A files destination is a prefix; writing to it creates it.
 func TestAFilesDestinationIsNotAsked(t *testing.T) {
 	c := &contract.Contract{Name: "snap"}
 	c.Destination.LandedPrefix = "file:///tmp/landed"

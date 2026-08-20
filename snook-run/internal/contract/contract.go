@@ -209,65 +209,28 @@ type Extract struct {
 	// for one says nothing about the other.
 	VaultConcurrency int `yaml:"vault_concurrency,omitempty"`
 
-	// DecodeWorkers is how many record ranges are decoded at the same time.
-	// Zero or one reads the file on a single core.
+	// DecodeWorkers is how many record ranges are decoded at once. Zero or one
+	// reads on a single core. Fixed-length records only.
 	//
-	// Fixed-length records only, where a boundary is arithmetic and nothing has
-	// to be scanned to find it. Measured on 50M records of a hundred-field
-	// copybook, on twelve cores: one worker took 1056s at 1.96 cores of twelve,
-	// eight took 258s at 9.33 — 4.1x. Twelve was no better than eight and spent
-	// 12% more CPU.
-	//
-	// Eight is where it stopped paying on twelve cores, which is a fact about
-	// that machine rather than about this setting. On a host with more cores the
-	// right number is higher; what carries over is that the curve has a knee
-	// short of the core count, not where the knee was.
-	//
-	// It belongs beside ShardBytes rather than in an environment variable for
-	// the same reason: the job runs on somebody else's mainframe LPAR or
-	// database host, so how many of its cores we take is the operator's
-	// decision and has to be visible to whoever reviews the contract.
-	//
-	// It composes with ShardBytes rather than competing: that one sets how
-	// large a piece is, this one how many are decoded at once, and only this
-	// many outputs are ever open. Together they hold residency flat — 5M, 10M
-	// and 20M rows all peak within 14MiB of each other.
+	//   - Composes with ShardBytes: that sets piece size, this sets how many
+	//     are open, and together they hold residency flat.
+	//   - 8 saturated 12 cores (1056s -> 258s at 50M). Re-measure per host.
 	DecodeWorkers int `yaml:"decode_workers,omitempty"`
 
 	// BatchRows is how many records are decoded before the batch is handed on.
-	// Zero means the engine's default of 8192.
+	// Zero means 8192. It is the unit every later stage works in, so it also
+	// sets how much work one vault round trip carries.
 	//
-	// It is the unit every later stage works in. The tokenize stage protects a
-	// batch at a time, and a vault-token column turns each batch into requests,
-	// so this decides how much work one round trip carries.
-	//
-	// Raising it is a memory trade and the numbers are not linear: measured on
-	// the resolve path, 32768 was 13% faster than the default for 2.1x the
-	// resident memory, and 100000 was no faster than 32768 for 6.1x. A hundred
-	// thousand rows of a hundred columns is 2.5GB across eight decode workers,
-	// which spends the whole of what ShardBytes was set to save.
-	//
-	// That 100k lost on a host with little headroom to spend. A batch is held
-	// once per decode worker, so what this costs is set by the memory available
-	// and what it buys is fewer round trips — a curve with a knee. Where the
-	// knee sits moves with the machine; that there is one does not.
+	// A memory trade: one batch is held per decode worker. 32768 measured 13%
+	// faster for 2.1x memory; 100000 was no faster for 6.1x.
 	BatchRows int `yaml:"batch_rows,omitempty"`
 
-	// VaultWindow is the most values carried by one tokenize request. Zero
-	// means the engine's default of 10000.
+	// VaultWindow is the most values in one tokenize request. Zero means 10000.
+	// One request is one transaction, so this is the commit granularity of the
+	// assign path.
 	//
-	// The fourth budget, and the one that had no name. One request is one
-	// transaction at the vault, and one transaction is one synchronous
-	// replication round trip, so this is the commit granularity of the whole
-	// assign path — how often the vault's primary stops to wait for its
-	// standby.
-	//
-	// The default is 10000 because §4.1 suggests it, not because the engine
-	// enforces it: the endpoint bounds a request body by bytes, 64MiB against a
-	// PAN of about twenty characters. Note that the client divides a batch to
-	// use VaultConcurrency, so the request that actually arrives is the smaller
-	// of this and the batch split — 8192 rows at concurrency 4 is four requests
-	// of 2048, not one of 8192.
+	// Note the client also splits a batch across VaultConcurrency, so the
+	// request that arrives is the smaller of the two.
 	VaultWindow int `yaml:"vault_window,omitempty"`
 }
 
@@ -762,13 +725,8 @@ func (c *Contract) Validate() error {
 	// writes to the run directory, so the loader looks in an empty place and
 	// the run dies after reading the whole source.
 	//
-	// Checked against the effective flow rather than the declared one, which is
-	// the difference between catching this and not. The field is empty whenever
-	// a contract does not name a flow, so a scaffolded contract that inferred
-	// extract-ingest and asked for append walked straight past the guard that
-	// exists to stop it — and then read 50M rows before the loader looked in an
-	// empty directory. Staging is opt-in now, so reaching this means somebody
-	// asked for both.
+	// Effective flow, not the declared field: Run.Flow is empty whenever a
+	// contract does not name one, which is how this pairing used to slip past.
 	if c.Destination.Load.Mode == "append" && c.Flow() == FlowExtractIngest {
 		return fmt.Errorf(
 			"load mode append cannot be used with flow extract-ingest: append " +
@@ -783,22 +741,9 @@ func (c *Contract) Validate() error {
 			return fmt.Errorf("load mode upsert requires keys")
 		}
 	case "scd2":
-		// Refused here rather than at the ingest step, which is where it used
-		// to be refused — after the extract had read the whole source. An scd2
-		// contract validated, ran for as long as the source took, and then
-		// stopped on "designed but not yet built". It could not have succeeded
-		// for any input, so every second of that was spent to reach a refusal
-		// that was knowable while the contract was being written.
-		//
-		// And it is not a small gap to close. SCD2 needs the history: either
-		// the run reads the target to find what changed, or the target computes
-		// the delta itself. Both are a second pass over data this platform
-		// deliberately reads once — the whole shape here is decode, protect,
-		// write, commit by reference, with the hash taken on the way past.
-		//
-		// So it is refused as unbuilt rather than left authorable. The fields
-		// still parse, so an existing contract loads and says why it cannot
-		// run, instead of failing to load at all.
+		// Refused at author time, not at the ingest step after a full extract.
+		// snook-load has no scd2 mode, and closing that gap needs the target's
+		// history — a second pass. See docs/design-decisions.md.
 		return fmt.Errorf(
 			"load mode scd2 is not implemented: snook-load has no scd2 mode, so " +
 				"this contract would extract the whole source and then stop at " +
@@ -891,18 +836,9 @@ func (c *Contract) Flow() string {
 		FlowIngestOnly, FlowDirectIngest:
 		return c.Run.Flow
 	}
-	// Nothing declared: write straight to the destination.
-	//
-	// The staged shape used to be the default because it was once the only
-	// shape, from when the stages ran on different machines. On one host it is
-	// a full write and a full read of the whole dataset, plus a second hash
-	// pass, to hand bytes between two processes that could have shared them —
-	// and it pairs badly with append, since append commits files already at
-	// landed_prefix and extract-ingest never puts them there.
-	//
-	// So staging is something a contract asks for now rather than something it
-	// gets by omission. Everything the manifest buys is unchanged either way.
-	//
+	// Nothing declared: write straight to the destination. Staging is opt-in —
+	// on one host it is a full extra write and read to hand bytes between two
+	// processes. See docs/design-decisions.md.
 	if c.Source.Kind == "files" {
 		// A file with a declared format needs converting, which is an extract.
 		switch c.Source.Format {
@@ -917,9 +853,7 @@ func (c *Contract) Flow() string {
 		}
 		return FlowIngestOnly
 	}
-	// A transfer means the bytes go somewhere else before they are committed,
-	// which is the opposite of writing them at the destination, so a contract
-	// that declares one keeps the staged shape.
+	// A transfer moves the bytes elsewhere first, so it keeps the staged shape.
 	if c.Transfer == nil {
 		return FlowDirectIngest
 	}
@@ -1137,9 +1071,7 @@ func (c *Contract) validateDirect() error {
 		return nil
 	}
 	if c.Destination.LandedPrefix == "" {
-		// Say why a contract that never mentioned a flow is being told about
-		// one. direct-ingest is what a contract gets by omission now, and an
-		// author upgrading has no other way to know that.
+		// An author upgrading has no other way to know the default moved.
 		hint := ""
 		if c.Run.Flow == "" {
 			hint = " (direct-ingest is the default; set run.flow: extract-ingest " +
@@ -1156,10 +1088,7 @@ func (c *Contract) validateDirect() error {
 	// converted; a Parquet file is copied. What differs is how the bytes are
 	// produced, not what happens to them afterwards — and restricting this to
 	// the sources that "extract" left file sources with no append path at all.
-	// No mode switch here any more. Load modes are append and upsert for every
-	// flow now, checked in one place, so repeating it here could only produce a
-	// second refusal saying less than the first — which is what happened: this
-	// one fired earlier and reported "designed but not built" instead of what
-	// to use instead.
+	// Load modes are checked in one place, for every flow. A second check here
+	// only ever produced an earlier refusal that said less.
 	return nil
 }

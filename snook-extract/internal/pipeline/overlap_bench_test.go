@@ -19,24 +19,11 @@ import (
 )
 
 // What the three stages cost, and whether running them at once is worth
-// anything.
+// anything. Real cipher, real Parquet writer; only the source is synthetic,
+// since a database read is mostly waiting on a socket.
 //
-// The read, the tokenize and the write are separate stages that today run one
-// after another in a single goroutine, so while a batch is being enciphered
-// nothing is being read and nothing is being written. Whether that idleness is
-// worth removing depends entirely on how the time divides between the three,
-// which nothing here has ever measured.
-//
-// The pipeline is assembled from the real parts — the real Tokenize stage over
-// real FF1, and the real sharded Parquet writer onto a real filesystem — so
-// that the proportions are the product's and not a model's. Only the source is
-// synthetic, and it is the one stage whose real cost cannot be reproduced on
-// this machine: a database read is mostly waiting on a socket. `-sourcedelay`
-// puts that wait back.
-//
-// Every measurement reports CPU time beside wall clock. A wall-clock figure
-// alone cannot distinguish a change that did more work at once from a machine
-// that was busy with something else, and both turn up.
+// CPU time is reported beside wall clock: wall alone cannot tell a change that
+// used more of the machine from a machine that was busy with something else.
 
 const (
 	benchRows    = 10_000 // rows per batch
@@ -46,9 +33,8 @@ const (
 
 var benchProtected = []string{"card_number", "ssn", "phone"}
 
-// sourceDelay models a source that is waited on rather than computed. A JDBC
-// read spends most of its time on a socket, and that is precisely the time a
-// serial pipeline cannot use for anything else.
+// A source that is waited on rather than computed — the time a serial pipeline
+// cannot use for anything else.
 var sourceDelay = func() time.Duration {
 	if v := os.Getenv("SNOOK_BENCH_SOURCE_DELAY"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -59,10 +45,8 @@ var sourceDelay = func() time.Duration {
 	return 0
 }()
 
-// benchReader hands out pre-built batches. Building them is deliberately not
-// counted: a real reader's cost is its driver and its socket, and including a
-// synthetic builder's cost would make the read stage look like whatever this
-// file happens to do.
+// Pre-built batches: a real reader's cost is its driver and socket, not a
+// synthetic builder.
 type benchReader struct {
 	schema *arrow.Schema
 	fields []manifest.Field
@@ -87,9 +71,8 @@ func (r *benchReader) Next() (arrow.Record, error) {
 	return rec, nil
 }
 
-// buildBatches makes the records once, so every run of the pipeline reads the
-// same bytes and the comparison is between pipelines rather than between two
-// different piles of data.
+// Built once, so the comparison is between pipelines, not between two piles of
+// data.
 func buildBatches(tb testing.TB) (*arrow.Schema, []manifest.Field, []arrow.Record) {
 	tb.Helper()
 	alloc := memory.NewGoAllocator()
@@ -159,8 +142,7 @@ func buildBatches(tb testing.TB) (*arrow.Schema, []manifest.Field, []arrow.Recor
 	return schema, mfields, recs
 }
 
-// benchTokenizer is the real stage over real FF1: three enciphered columns and
-// no vault, so nothing here waits on a network.
+// Real FF1 over three columns, no vault, so nothing waits on a network.
 func benchTokenizer(tb testing.TB) pipeline.Tokenizer {
 	tb.Helper()
 	cols := []tokstage.Column{
@@ -182,10 +164,6 @@ func benchTokenizer(tb testing.TB) pipeline.Tokenizer {
 }
 
 // rusage returns CPU time charged to this process, user plus system.
-//
-// Reporting it beside wall clock is what distinguishes a run that used more of
-// the machine from a run that merely took longer — a distinction wall clock
-// alone cannot make, and one that decides whether a result is a result.
 func rusage() time.Duration {
 	var ru syscall.Rusage
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
@@ -224,8 +202,8 @@ func runOnce(tb testing.TB, recs []arrow.Record, schema *arrow.Schema, tok pipel
 	return rows
 }
 
-// report prints wall, cpu and parallelism as one line, which is the form that
-// makes a suspended or thermally throttled machine visible at a glance.
+// wall, cpu and parallelism in one line: a throttled machine is visible at a
+// glance.
 func report(b *testing.B, wall, cpu time.Duration, rows int64) {
 	b.ReportMetric(float64(rows)/wall.Seconds(), "rows/s")
 	b.ReportMetric(cpu.Seconds()/wall.Seconds(), "par")
@@ -237,8 +215,7 @@ func benchPipeline(b *testing.B, overlap bool) {
 	tok := benchTokenizer(b)
 	dir := b.TempDir()
 
-	// One untimed run, so the first iteration does not also pay for the page
-	// cache and the allocator warming up.
+	// Untimed warm-up: page cache and allocator.
 	_ = runOnce(b, recs, schema, tok, filepath.Join(dir, "warm"), overlap)
 
 	var rows int64

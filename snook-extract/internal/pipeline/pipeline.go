@@ -74,14 +74,8 @@ type Writer interface {
 	Close() error
 }
 
-// RunSerial is the straight-line pipeline: each batch read, transformed and
-// written before the next one is asked for.
-//
-// Run replaced it and overlaps the three stages instead. This is kept because
-// it is the reference the overlapped path is checked against —
-// TestOverlappedWritesExactlyWhatSerialWrites asserts the two produce identical
-// shards, digest for digest, and a concurrency bug that quietly reordered or
-// dropped a batch would have nothing to fail against without it.
+// RunSerial is the straight-line pipeline, kept as the oracle Run is checked
+// against: a test asserts the two produce identical shards, digest for digest.
 //
 // A failure anywhere stops immediately and closes the writer. A partially
 // written file is left behind on purpose rather than deleted: the run failed,

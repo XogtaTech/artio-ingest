@@ -143,7 +143,7 @@ func recordTokenization(m *manifest.Manifest, s *tokstage.Stage) {
 	m.Tokenization = &manifest.TokenStats{
 		Mode: mode, Columns: st.FPEColumns, VaultColumns: st.VaultColumns,
 		ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
-		ValuesSent:      st.ValuesSent,
+		ValuesSent: st.ValuesSent,
 	}
 	// Recorded only when the vault said so, so that a zero in the manifest is
 	// the vault reporting nothing new rather than nobody having been asked.

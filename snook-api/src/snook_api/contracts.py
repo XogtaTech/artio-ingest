@@ -242,24 +242,15 @@ class Draft:
     # The one budget that is load on somebody else: the vault is a
     # shared service with card traffic on it.
     vault_concurrency: int = 0
-    # Record ranges decoded at the same time; 0 or 1 reads on a single
-    # core. Fixed-length records only, where a record boundary is
-    # arithmetic. Measured on 50M records of a hundred-field copybook:
-    # one worker 1056s at 1.96 cores of twelve, eight 258s at 9.33. It
-    # composes with shard_bytes rather than competing — that sets how
-    # large a piece is, this how many are decoded at once — and together
-    # they hold residency flat as the file grows.
+    # Record ranges decoded at once; 0 or 1 reads on a single core.
+    # Fixed-length records only. Composes with shard_bytes.
     decode_workers: int = 0
-    # Records decoded before the batch is handed on; 0 means 8192. The
-    # unit every later stage works in, so it decides how much work one
-    # vault round trip carries. A memory trade, and not a linear one:
-    # 32768 measured 13% faster for 2.1x the resident memory, and 100000
-    # no faster than 32768 for 6.1x.
+    # Records per batch handed to later stages; 0 means 8192. Also sets how
+    # much work one vault round trip carries. A memory trade: one batch per
+    # decode worker.
     batch_rows: int = 0
-    # Values carried by one tokenize request; 0 means 10000. One request
-    # is one transaction at the vault and one transaction is one
-    # synchronous replication round trip, so this is the commit
-    # granularity of the whole assign path.
+    # Values in one tokenize request; 0 means 10000. One request is one
+    # transaction, so this is the commit granularity of the assign path.
     vault_window: int = 0
 
     # Transfer, only for flows that transfer

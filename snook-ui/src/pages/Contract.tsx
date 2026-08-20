@@ -78,11 +78,8 @@ export function ContractPage({
         { name: string; class: string; mode: string }[]);
   const tokenizedCount = protectedCols.length;
 
-  // Decode workers only mean something when every record is the same width: the
-  // file is divided arithmetically, without reading it to find the boundaries.
-  // A copybook or a positional layout says so; a delimited or streamed source
-  // does not, and offering the setting there would be offering a lever that
-  // does nothing.
+  // Only meaningful for fixed-width records, where the file divides without
+  // being read first. A copybook or positional layout says so.
   const fixedLengthSource = Boolean(
     (draft.copybook ?? "").trim() || (draft.layout ?? []).length,
   );

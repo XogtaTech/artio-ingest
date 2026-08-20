@@ -13,34 +13,13 @@ import (
 	"github.com/XogtaTech/snook-decode/convert"
 )
 
-// Decoding a mainframe extract on more than one core.
-//
-// The decode is the run. Measured on 1M records of a hundred-field copybook —
-// text, display numerics and packed decimal — the whole pipeline took 20.6s of
-// which tokenizing three columns with FF1 was 1.2s. The other 19.4s is decoding
-// EBCDIC and encoding Parquet, and both were happening on one goroutine: the
-// process averaged 1.6 cores of the twelve it had.
-//
-// A fixed-length record file is the easiest thing in this system to divide.
-// Every record is the same width, so the boundary between one and the next is
-// arithmetic — no index, no scan, no bounds query — and a range of records
-// decodes without reference to any record outside it.
-//
-// snook-decode has had this for its own file-to-directory entry point
-// (convert.RunFilesSharded) and the contract path could not reach it: that
-// function opens its own output files, so it bypasses the sink, the digests,
-// the spill and the manifest that a contract run is required to produce. This
-// is the same idea wired through them instead.
+// Parallel decode of fixed-length mainframe records, wired through the sink,
+// digests, spill and manifest a contract run must produce. snook-decode's own
+// RunFilesSharded bypasses those. See docs/design-decisions.md.
 
-// parallelSafe reports whether this run may be split, and says why not when it
-// may not.
-//
-// Every condition is a case where a record cannot be decoded without knowing
-// something about the records before it, so a worker starting in the middle of
-// the file would be starting without it. These are the conditions
-// convert.RunFilesSharded already refuses on, plus fixed framing: RDW and BDW
-// can be sharded, but only after a pass that finds the record boundaries, and
-// that pass reads the whole file to save reading the whole file.
+// parallelSafe reports whether this run may be split, and why not when it may
+// not. Each case is one where a record cannot be decoded without knowing
+// something about the records before it.
 func parallelSafe(cfg config.Config, root *copybook.Node, gz bool) (string, bool) {
 	switch {
 	case cfg.RecordFormat != config.FormatFixed:
@@ -59,11 +38,8 @@ func parallelSafe(cfg config.Config, root *copybook.Node, gz bool) (string, bool
 	return "", true
 }
 
-// isGzip sniffs the magic number rather than trusting the flag.
-//
-// cfg.InputGzip forces gzip on; the decoder also detects it. A file that is
-// gzip without anybody having said so would be split into ranges that are not
-// record boundaries and are not anything else either.
+// isGzip sniffs the magic number rather than trusting cfg.InputGzip: an
+// undeclared gzip would be cut at offsets that are not record boundaries.
 func isGzip(f *os.File) bool {
 	var magic [2]byte
 	if _, err := f.ReadAt(magic[:], 0); err != nil {
@@ -72,12 +48,9 @@ func isGzip(f *os.File) bool {
 	return magic[0] == 0x1f && magic[1] == 0x8b
 }
 
-// recordWidth is the physical width of one record, from the schema.
-//
-// Taken from a freshly parsed copybook rather than from the tree the run
-// mutates: renames, drops and filler resolution change what is written out,
-// never how wide the thing on disk is. This is the same derivation
-// convert.buildOffsets makes.
+// recordWidth is the physical width of one record, from a freshly parsed
+// copybook. Renames, drops and filler resolution change what is written out,
+// never how wide the thing on disk is.
 func recordWidth(schemaText string, isCopybook bool, cfg config.Config) (*copybook.Node, int, error) {
 	var root *copybook.Node
 	var err error
@@ -102,22 +75,14 @@ func recordWidth(schemaText string, isCopybook bool, cfg config.Config) (*copybo
 	return root, rl, nil
 }
 
-// span is a half-open byte range of the data file, aligned to record
-// boundaries.
+// span is a half-open byte range of the data file, record-aligned.
 type span struct{ start, end int64 }
 
 // recordSpans divides a file of fixed-width records into contiguous ranges.
 //
-// This is the whole of the correctness argument for a parallel decode, so it is
-// separated from the plumbing and tested directly. The properties that matter
-// are that the ranges are contiguous, disjoint, and together cover every byte:
-// a gap silently drops records and an overlap silently duplicates them, and
-// neither shows up as an error — only as a row count somebody has to notice.
-//
-// The last range runs to the end of the file rather than to the last whole
-// record, so a trailing partial record is still handed to the reader. Deciding
-// whether a short final record is an error belongs to the reader, which has the
-// framing rules; dropping it here would be this function inventing a policy.
+// The whole correctness argument, so it is tested directly: ranges must be
+// contiguous, disjoint and cover every byte. A gap drops records and an overlap
+// duplicates them, and neither shows up as an error.
 func recordSpans(size, recLen int64, workers int) []span {
 	if recLen <= 0 || size <= 0 {
 		return nil
@@ -127,14 +92,14 @@ func recordSpans(size, recLen int64, workers int) []span {
 		workers = int(records)
 	}
 	if workers < 1 {
-		// Fewer bytes than one record, or no workers: one range over the lot,
-		// which is what a serial decode would have read anyway.
 		return []span{{0, size}}
 	}
 	spans := make([]span, 0, workers)
 	for i := 0; i < workers; i++ {
 		lo := int64(i) * records / int64(workers) * recLen
 		hi := int64(i+1) * records / int64(workers) * recLen
+		// The last range runs to EOF, so a trailing partial record reaches the
+		// reader, which owns the framing rules and the decision.
 		if i == workers-1 {
 			hi = size
 		}
@@ -146,19 +111,9 @@ func recordSpans(size, recLen int64, workers int) []span {
 	return spans
 }
 
-// rangeCount is how many pieces the file is cut into.
-//
-// Without a shard target that is one piece per worker, which is the fewest
-// cuts that still uses every core. With one it is however many pieces of that
-// size the file holds, which is usually many more than there are workers — and
-// that is the point: residency is a function of how much one Parquet writer has
-// accumulated, so the way to bound it is to close writers more often, not to
-// run fewer of them.
-//
-// Measured: 10M rows through one writer peaked at 331MiB, and the same rows
-// rolled at 256MiB peaked at 108MiB with no change in wall clock. Cutting by
-// input size rather than output size is approximate — this file's Parquet comes
-// out about 1.2x its EBCDIC — which is why -shard-bytes has always said "about".
+// rangeCount is how many pieces the file is cut into: one per worker without a
+// shard target, otherwise however many of that size the file holds. Cutting by
+// input size is approximate, which is why -shard-bytes says "about".
 func rangeCount(size, shardBytes int64, workers int) int {
 	if workers < 1 {
 		workers = 1
@@ -167,28 +122,17 @@ func rangeCount(size, shardBytes int64, workers int) int {
 		return workers
 	}
 	n := int((size + shardBytes - 1) / shardBytes)
+	// Never fewer pieces than workers: an oversized target must not quietly
+	// turn off the parallelism.
 	if n < workers {
-		// Never fewer pieces than workers: a shard target larger than the file
-		// should not quietly turn off the parallelism.
 		return workers
 	}
 	return n
 }
 
-// runDecodeParallel decodes contiguous record ranges, several at a time, and
-// returns their stats in range order.
-//
-// Ranges are numbered by position in the file and a range's number is its part
-// number, so the parts list runs from the file's first row to its last whatever
-// order the ranges actually finished in. That is the only order a reader can
-// use, and it is what makes a rerun of the same contract name the same rows the
-// same way.
-//
-// At most `workers` ranges are in flight, and a range's output is opened when
-// it starts and closed when it ends. That is what bounds the memory: the
-// accumulating thing is the Parquet writer, so the number of open writers is
-// the number that matters, not the number of parts. With a shard target there
-// are many more parts than workers and still only `workers` writers.
+// runDecodeParallel decodes contiguous record ranges, at most `workers` at a
+// time, and returns their stats in range order. A range's number is its part
+// number, so the parts list runs from the file's first row to its last.
 func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpener,
 	isCopybook bool, workers int, shardBytes int64, cfg config.Config) ([]convert.ShardStat, error) {
 
@@ -216,9 +160,9 @@ func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpe
 	stats := make([]convert.ShardStat, len(spans))
 	errs := make([]error, len(spans))
 
-	// A queue of range numbers rather than a goroutine each: with a shard
-	// target there can be hundreds of ranges, and starting them all at once
-	// would open hundreds of writers and undo the thing this is for.
+	// A queue rather than a goroutine each: with a shard target there can be
+	// hundreds of ranges, and one open Parquet writer apiece is the memory this
+	// exists to bound.
 	next := make(chan int)
 	go func() {
 		defer close(next)
@@ -251,12 +195,8 @@ func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpe
 	return stats, nil
 }
 
-// decodeRange decodes one range into its own part file.
-//
-// The output is closed here rather than by the caller, and on the failure path
-// as well as the success one: a part left open is a Parquet file with no
-// footer, which no reader will touch, and with hundreds of ranges a leaked
-// handle per failure is its own problem.
+// decodeRange decodes one range into its own part file, closing the output on
+// both paths: a part left open is a Parquet file with no footer.
 func decodeRange(f *os.File, s span, n int, schemaText string, isCopybook bool,
 	open convert.ShardOpener, cfg config.Config) (convert.ShardStat, error) {
 
@@ -264,8 +204,7 @@ func decodeRange(f *os.File, s span, n int, schemaText string, isCopybook bool,
 	if err != nil {
 		return convert.ShardStat{}, err
 	}
-	// SectionReader reads through ReadAt, which is safe to use from several
-	// goroutines against one file.
+	// SectionReader reads through ReadAt, safe from several goroutines.
 	sr := io.NewSectionReader(f, s.start, s.end-s.start)
 	var rows int
 	if isCopybook {

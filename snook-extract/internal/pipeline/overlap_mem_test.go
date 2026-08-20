@@ -7,18 +7,9 @@ import (
 	"time"
 )
 
-// What running three stages at once costs in memory.
-//
-// Overlapping means more than one batch is resident: the reader may be filling
-// one while the tokenizer holds another and the writer a third. ShardBytes is a
-// budget somebody set deliberately, so the speed is only worth having if the
-// residency it buys is bounded and small.
-//
-// Peak HeapInuse is sampled rather than total allocation, for the reason
-// snook-load's own harness gives: `-benchmem` reports what a run allocated over
-// its whole life, which a streaming implementation racks up just as happily as
-// a buffering one. The claim here is about how much is resident at once, so
-// that is what is measured.
+// What running three stages at once costs in memory. Peak HeapInuse is sampled
+// rather than total allocation: the claim is about what is resident at once,
+// and a streaming implementation racks up total allocation just as happily.
 func TestOverlapMemoryCost(t *testing.T) {
 	schema, _, recs := buildBatches(t)
 	tok := benchTokenizer(t)

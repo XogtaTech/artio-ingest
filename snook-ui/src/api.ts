@@ -87,17 +87,11 @@ export type Draft = {
   split_strategy?: string | null;
   tokenize_workers?: number;
   vault_concurrency?: number;
-  /** Record ranges decoded at once; 0 or 1 reads on a single core. Composes
-   *  with shard_bytes: that sets how large a piece is, this how many are
-   *  decoded at the same time, and only that many outputs are ever open. */
+  /** Record ranges decoded at once; 0 or 1 reads on a single core. */
   decode_workers?: number;
-  /** Records decoded before the batch is handed on; 0 means 8192. The unit
-   *  every later stage works in, so it sets how much work one vault round
-   *  trip carries — and every decode worker holds one. */
+  /** Records per batch; 0 means 8192. Every decode worker holds one. */
   batch_rows?: number;
-  /** Values carried by one tokenize request; 0 means 10000. One request is
-   *  one transaction at the vault, so this is how often its primary waits
-   *  for its standby. */
+  /** Values in one tokenize request; 0 means 10000. One request, one txn. */
   vault_window?: number;
   transfer_provider: string | null;
   transfer_bucket: string | null;

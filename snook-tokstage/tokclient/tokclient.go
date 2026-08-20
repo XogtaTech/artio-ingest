@@ -40,28 +40,15 @@ const MinPerRequest = 1024
 // a number to maximise.
 const DefaultConcurrency = 4
 
-// MaxAttempts bounds retries. A retry is safe because the engine assigns a
-// token once per value for life — asking twice returns the same token — but an
-// unbounded retry loop is a run that never fails and never finishes.
-//
-// Six rather than three, and the wait doubles rather than climbing by 250ms,
-// because the old budget could not survive the engine restarting. Measured: the
-// tokenize service spends 7.3s rebuilding its delta before it listens again,
-// and it refuses to start at all until a synchronous standby is back. Three
-// attempts at 250ms and 500ms is a window of 0.75s — an order of magnitude
-// short — so an eight-second blip aborted the whole run, and because the stage
-// fails closed rather than write cleartext, aborting is all it can do. On a
-// 50M-row extract that is hours of work lost to a service coming back up.
-//
-// The ceiling matters as much as the count: a wait that doubled forever would
-// turn a dead vault into a run that never finishes, which is what the sentence
-// above is guarding against.
+// MaxAttempts bounds retries. Retrying is safe — the engine assigns a token
+// once per value for life — but an unbounded loop never fails and never
+// finishes. Six, because the engine takes 7.3s to restart and the stage fails
+// closed. See docs/design-decisions.md.
 const MaxAttempts = 6
 
-// RetryBase is the first wait after a retryable failure and RetryMax the
-// longest. Six attempts doubling from 500ms, capped at 8s, is about 30s of
-// patience — enough for a restart, and still failing inside a minute when the
-// vault is genuinely gone.
+// RetryBase and RetryMax bound the wait. Doubling from 500ms to 8s is ~30s of
+// patience: enough for a restart, still failing inside a minute if the vault is
+// gone.
 const (
 	RetryBase = 500 * time.Millisecond
 	RetryMax  = 8 * time.Second
@@ -94,11 +81,9 @@ type Client struct {
 	auth        string
 	concurrency int
 	window      int
-	// sem bounds requests in flight across the whole client, not per call.
+	// sem bounds requests in flight across the client, not per call.
 	sem chan struct{}
-	// retryBase and retryMax bound the wait between attempts. Fields rather
-	// than the constants directly so a test can walk the whole ladder without
-	// sleeping through thirty seconds of it.
+	// Fields rather than the constants, so a test can walk the ladder fast.
 	retryBase, retryMax time.Duration
 
 	mu       sync.Mutex
@@ -130,15 +115,9 @@ type Options struct {
 	// Concurrency is how many requests may be in flight at once. Zero means
 	// DefaultConcurrency.
 	Concurrency int
-	// Window overrides the most values carried by one request. Zero means
-	// Window.
-	//
-	// It is a setting because the endpoint bounds a body by bytes rather than
-	// by count — MaxBatchRequestBytes is 64MiB against a PAN of about twenty —
-	// while one request is one transaction, and one transaction is one
-	// synchronous replication round trip. So this is the knob that decides how
-	// often the primary waits for the standby, and 10k is a suggestion in §4.1
-	// rather than a limit the engine enforces.
+	// Window overrides the values carried by one request; zero means Window.
+	// One request is one transaction, so this sets how often the vault's
+	// primary waits for its standby.
 	Window int
 	// HTTPClient overrides the transport, for tests and for mTLS.
 	HTTPClient *http.Client
@@ -303,18 +282,8 @@ func (c *Client) Tokenize(ctx context.Context, values []string) ([]string, error
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// The gate belongs to the client, not to this call.
-	//
-	// It used to be made here, one per call, which was the same thing while a
-	// single goroutine fed the stage. It stopped being the same thing when the
-	// decode learned to run several ranges at once: every range calls this
-	// concurrently, each got its own gate of Concurrency, and a run with eight
-	// decode workers put thirty-two requests on a vault that was told four.
-	//
-	// That is the one budget here that is not about this machine. The vault is
-	// shared — an authorisation service with card traffic on it — so exceeding
-	// it eightfold is not a throughput bug, it is the bulk load taking capacity
-	// from payments.
+	// Client-wide, not per call: parallel decode calls this concurrently, and a
+	// gate per call meant eight workers put 32 requests on a vault told four.
 	sem := c.sem
 	if sem == nil {
 		// A Client assembled without New — only tests do this. Falling back

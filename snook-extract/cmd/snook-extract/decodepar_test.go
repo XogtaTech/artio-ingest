@@ -7,10 +7,8 @@ import (
 	"github.com/xogtatech/gomainframe/copybook"
 )
 
-// Dividing a file wrongly does not fail, it returns a different number of rows.
-// A gap drops records, an overlap duplicates them, and both produce a Parquet
-// file that reads perfectly well and is wrong. So the division is checked for
-// the three properties that make it safe, over a spread of awkward sizes.
+// A wrong division does not fail: a gap drops records, an overlap duplicates
+// them, and both produce a Parquet file that reads fine and is wrong.
 func TestRecordSpansCoverEveryByteExactlyOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -56,9 +54,8 @@ func TestRecordSpansCoverEveryByteExactlyOnce(t *testing.T) {
 	}
 }
 
-// The two flags answer different questions and have to compose: -shard-bytes
-// says how large a piece is, -decode-workers says how many are decoded at once.
-// Conflating them is what forced a choice between the speed and the memory.
+// The flags answer different questions and must compose: piece size versus how
+// many are decoded at once.
 func TestRangeCountTakesItsSizeFromTheShardTarget(t *testing.T) {
 	const gib = int64(1) << 30
 
@@ -85,10 +82,8 @@ func TestRangeCountTakesItsSizeFromTheShardTarget(t *testing.T) {
 	}
 }
 
-// However many ranges there are and in whatever order they finish, range n
-// holds the nth piece of the file. The parts list has to run from the file's
-// first row to its last, because that is the only order a reader can use, and a
-// rerun of the same contract has to name the same rows the same way.
+// Range n holds the nth piece whatever order they finish in, so the parts list
+// runs from the file's first row to its last.
 func TestRangesStayInFileOrderHoweverManyThereAre(t *testing.T) {
 	const recLen = 489
 	spans := recordSpans(recLen*1000, recLen, rangeCount(recLen*1000, recLen*70, 4))
@@ -117,10 +112,8 @@ func TestRecordSpansDegradeToASingleRange(t *testing.T) {
 	}
 }
 
-// Every refusal is a case where a record cannot be decoded without knowing
-// something about the records before it. Splitting such a file does not fail —
-// it writes a file of plausible rubbish — so each guard is stated as a test
-// rather than left to the reader of the switch.
+// Each case is one where a record needs the records before it. Splitting such
+// a file writes plausible rubbish rather than failing.
 func TestParallelSafeRefusesWhatCannotBeSplit(t *testing.T) {
 	root, err := copybook.Parse("       01  R.\n           05  A  PIC X(4).\n")
 	if err != nil {

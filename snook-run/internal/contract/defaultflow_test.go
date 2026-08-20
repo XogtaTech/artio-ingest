@@ -6,25 +6,18 @@ import (
 )
 
 // A contract that says nothing about flows writes straight to the destination.
-//
-// The staged shape was the default because it was once the only shape, from
-// when the stages ran on different machines. On one host it is a full write and
-// a full read of the whole dataset, plus a second hash pass, to hand bytes
-// between two processes that could have shared them. Staging is asked for now.
 func TestStagingIsAskedForRatherThanInherited(t *testing.T) {
 	c := patientContract()
 	if got := c.Flow(); got != FlowDirectIngest {
 		t.Fatalf("a contract with no run.flow inferred %q, want %q", got, FlowDirectIngest)
 	}
-	// And it is still available to anybody who wants it.
 	c.Run.Flow = FlowExtractIngest
 	if got := c.Flow(); got != FlowExtractIngest {
 		t.Fatalf("an explicit extract-ingest became %q", got)
 	}
 }
 
-// A transfer means the bytes go somewhere else before they are committed, which
-// is the opposite of writing them at the destination.
+// A transfer moves the bytes elsewhere first, so it keeps the staged shape.
 func TestATransferKeepsTheStagedShape(t *testing.T) {
 	c := patientContract()
 	c.Transfer = &Transfer{Provider: "aws", Bucket: "landing", DestPath: "p", AuthRef: "env:T"}
@@ -33,8 +26,7 @@ func TestATransferKeepsTheStagedShape(t *testing.T) {
 	}
 }
 
-// The legacy alias is left alone on purpose: it has always meant extract-ingest,
-// and renaming it would quietly change what existing contracts do.
+// Left alone on purpose: renaming it would change what existing contracts do.
 func TestTheLegacyDirectAliasStillMeansExtractIngest(t *testing.T) {
 	c := patientContract()
 	c.Run.Flow = "direct"
@@ -43,12 +35,8 @@ func TestTheLegacyDirectAliasStillMeansExtractIngest(t *testing.T) {
 	}
 }
 
-// scd2 is refused while the contract is being written, not after the extract
-// has read the whole source.
-//
-// It used to validate, run for as long as the source took, and stop at the
-// ingest step on "designed but not yet built" — a refusal that no input could
-// have avoided, reached only after paying for the run.
+// scd2 used to validate, run the whole extract, then stop at the ingest step on
+// a refusal no input could have avoided.
 func TestScd2IsRefusedAtAuthorTime(t *testing.T) {
 	c := patientContract()
 	c.Destination.Load = LoadSpec{Mode: "scd2", Keys: []string{"PATIENT_ID"},
@@ -64,13 +52,12 @@ func TestScd2IsRefusedAtAuthorTime(t *testing.T) {
 	}
 }
 
-// The fields still parse, so an existing scd2 contract loads and is told why it
-// cannot run rather than failing to load at all.
+// The fields still parse, so an old contract loads and is told why.
 func TestAnScd2ContractStillParses(t *testing.T) {
 	c := patientContract()
 	c.Destination.Load = LoadSpec{Mode: "scd2", Keys: []string{"PATIENT_ID"},
 		SCD2: &SCD2{EffectiveFrom: "UPDATED_TS", TrackColumns: []string{"PLAN_CODE"}}}
 	if c.Destination.Load.SCD2.EffectiveFrom != "UPDATED_TS" {
-		t.Fatal("scd2 fields no longer parse, so an old contract cannot even be read")
+		t.Fatal("scd2 fields no longer parse, so an old contract cannot be read")
 	}
 }

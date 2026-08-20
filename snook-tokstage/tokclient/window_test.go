@@ -2,14 +2,8 @@ package tokclient
 
 import "testing"
 
-// The window is the commit granularity of the whole assign path.
-//
-// One request is one transaction at the engine, and one transaction is one
-// synchronous replication round trip, so how many values a request carries
-// decides how often the vault's primary stops to wait for its standby. The
-// default of 10k is §4.1's suggestion; the endpoint itself bounds a body by
-// bytes, 64MiB against a PAN of about twenty characters, so a caller with a
-// different trade to make is allowed to make it.
+// The window is the commit granularity of the assign path. 10k is §4.1's
+// suggestion, not a limit the engine enforces — it bounds bodies by bytes.
 func TestTheWindowIsConfigurable(t *testing.T) {
 	c, err := New(Options{Endpoint: "http://vault", Window: 100_000, Concurrency: 1})
 	if err != nil {
@@ -39,9 +33,8 @@ func TestAnUnsetWindowIsTheDefault(t *testing.T) {
 	}
 }
 
-// Whatever the window, the requests still carry every value exactly once and
-// none of them exceeds it. A gap loses PANs and an overlap tokenizes one twice,
-// and neither shows up as an error.
+// Every value carried exactly once, none over the window: a gap loses PANs and
+// an overlap tokenizes one twice, and neither shows up as an error.
 func TestAConfiguredWindowIsStillRespected(t *testing.T) {
 	for _, win := range []int{1024, 10_000, 100_000, 250_000} {
 		for _, conc := range []int{1, 4, 16} {

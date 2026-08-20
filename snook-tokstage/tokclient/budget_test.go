@@ -12,19 +12,9 @@ import (
 	"time"
 )
 
-// Concurrency is a budget on somebody else's service, and it has to hold when
-// more than one caller is using the client.
-//
-// It did not. The gate was made inside Tokenize, one per call, which was
-// indistinguishable from a client-wide gate while a single goroutine fed the
-// stage. Parallel decode broke that: every range calls Tokenize concurrently,
-// each got its own gate of Concurrency, and a run with eight decode workers
-// put thirty-two requests on a vault that had been told four.
-//
-// The failure is not slowness. The vault is shared — an authorisation service
-// with card traffic on it — so exceeding its budget eightfold is the bulk load
-// taking capacity from payments, which is the one thing this number exists to
-// prevent.
+// Concurrency is a budget on a shared service, so it must hold across callers.
+// The gate was per call: eight decode workers put 32 requests on a vault told
+// four. See docs/design-decisions.md.
 func TestConcurrencyIsABudgetAcrossCallers(t *testing.T) {
 	const (
 		conc    = 4
@@ -39,8 +29,7 @@ func TestConcurrencyIsABudgetAcrossCallers(t *testing.T) {
 				break
 			}
 		}
-		// Long enough that concurrent callers genuinely overlap.
-		time.Sleep(25 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond) // long enough to overlap
 		inFlight.Add(-1)
 
 		var req batchRequest
@@ -59,7 +48,7 @@ func TestConcurrencyIsABudgetAcrossCallers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Eight callers at once, which is what -decode-workers 8 produces.
+	// Eight at once, which is what -decode-workers 8 produces.
 	var wg sync.WaitGroup
 	for w := 0; w < callers; w++ {
 		wg.Add(1)
