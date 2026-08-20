@@ -76,6 +76,10 @@ export default function App() {
   // difference between switching pipelines freely and losing work.
   const [dirty, setDirty] = useState(false);
 
+  // Nothing is being authored on the list page, so the next step there is to
+  // start something, not to write out what is not yet written.
+  const listing = page === "pipelines";
+
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     try {
@@ -376,7 +380,10 @@ export default function App() {
             <h1>{PAGES.find((p) => p.id === page)!.label}</h1>
           </div>
           <div className="topbar-actions">
-            <button className="secondary-button" onClick={newPipeline}>
+            <button
+              className={listing ? "primary-button" : "secondary-button"}
+              onClick={newPipeline}
+            >
               New pipeline
             </button>
             <label className="project-form">
@@ -387,7 +394,7 @@ export default function App() {
               {saving ? "Saving…" : "Save draft"}
             </button>
             <button
-              className="primary-button"
+              className={listing ? "secondary-button" : "primary-button"}
               disabled={saving || choosing}
               title="Render, validate and write the contract file snook-run executes"
               onClick={async () => {
