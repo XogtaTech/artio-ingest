@@ -1069,8 +1069,27 @@ func emitLineage(c *contract.Contract, rm *runManifest, opts Options, runDir str
 		Inputs:            []governance.LineageDataset{lineageDataset(sourceLineageRef(c), c.Schema.Fields)},
 		Outputs:           []governance.LineageDataset{outputDataset(c, destinationLineageRef(c))},
 	})
-	if err := governance.WriteEvents(filepath.Join(runDir, "openlineage.json"), events); err != nil {
+	path := filepath.Join(runDir, "openlineage.json")
+	if err := governance.WriteEvents(path, events); err != nil {
 		return err
+	}
+	// Say when nothing was sent, rather than returning success for having sent
+	// nothing.
+	//
+	// Emit takes an empty URL as "no collector configured" and returns nil,
+	// which is the right behaviour and was the wrong report: 113 runs across
+	// six catalogs wrote a complete, valid document beside every manifest and
+	// transmitted none of it, and every one of them reported success. The gap
+	// was found weeks later by reading Marquez rather than by reading a run.
+	//
+	// Not fatal, and the events are on disk either way — the caller prints this
+	// and carries on. The point is only that a run which emitted nothing should
+	// be distinguishable from a run which emitted.
+	if len(events) > 0 && opts.LineageURL == "" {
+		return fmt.Errorf(
+			"lineage: %d events written to %s but not transmitted: no collector "+
+				"configured (set -openlineage-url or OPENLINEAGE_URL). They can "+
+				"be replayed from that file", len(events), path)
 	}
 	return governance.Emit(opts.LineageURL, events)
 }
