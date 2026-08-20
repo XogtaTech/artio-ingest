@@ -93,6 +93,8 @@ func runUnload(args []string) int {
 		"for -encoding ascii: ascii, latin1 or windows-1252")
 	recordFormat := fs.String("record-format", "fixed",
 		"how records are framed: fixed, rdw or bdw. Independent of -encoding: an\n		EBCDIC file may be any of the three, and decoding a variable-length file\n		as fixed produces plausible rubbish rather than an error")
+	skipFramingCheck := fs.Bool("skip-framing-check", false,
+		"do not refuse a -record-format the file's own descriptors contradict")
 	table := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
@@ -203,6 +205,14 @@ func runUnload(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
+	}
+	// A wrong framing is not self-announcing: a blocked file read as rdw
+	// returns one row per block and exit 0, dropping the rest.
+	if !*skipFramingCheck {
+		if err := checkFraming(*data, decodeCfg, false); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
 	}
 	// ODO means the record's length varies, so fixed framing contradicts the
 	// copybook. Left to run it misaligns and panics inside the Arrow builder

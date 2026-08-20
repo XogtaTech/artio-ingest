@@ -116,6 +116,13 @@ type Source struct {
 	// Meaningless under ebcdic, where code_page does that job.
 	AsciiCharset string `yaml:"ascii_charset,omitempty"`
 
+	// SkipFramingCheck stops the extract refusing a record_format the file's
+	// own descriptors contradict.
+	//
+	// The check reads the head of the file and only contradicts a confident
+	// reading. This is the way out if it is ever confidently wrong.
+	SkipFramingCheck bool `yaml:"skip_framing_check,omitempty"`
+
 	// RecordFormat is how records are framed: fixed, rdw or bdw. Empty means
 	// fixed.
 	//

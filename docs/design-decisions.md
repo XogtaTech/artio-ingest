@@ -77,6 +77,35 @@ data to the destination, which is §4.1 broken by a defaulted field.
 
 ---
 
+## The file is asked what its framing is (`skip_framing_check`)
+
+Declaring the framing is not enough, because a wrong declaration mostly does not
+fail. Measured on a 1000-record VB file with 158 blocks:
+
+| declared | rows | exit | what happened |
+|---|---|---|---|
+| `bdw` | 1000 | 0 | correct, 0 field mismatches |
+| `rdw` | 158 | 0 | one row per block; 842 records dropped, nothing said |
+| `fixed` | — | 2 | refused by the ODO check |
+
+The `rdw` row is the dangerous one: a plausible row count, exit 0, and the last
+four PAN digits shifted into `merchant` again. The other direction (a V file
+read as `bdw`) fails on its own with `short blocked record`.
+
+So the head of the file is sniffed and a declared framing it contradicts is
+refused. The discriminator is not a heuristic: both V and VB tile at the outer
+level, and what separates them is that a VB block's payload tiles *again* into
+records while a V record's payload does not. Descriptors must also carry two
+zero bytes after the length and land exactly on the next one, which is what
+keeps text records from reading as descriptors.
+
+Only a confident reading contradicts anything — three tiling frames minimum,
+64KB read, `unknown` otherwise. Checked against all 28 decode fixtures: zero
+false refusals. `skip_framing_check` is the way out if it is ever confidently
+wrong, because a check with no override is its own outage.
+
+---
+
 ## Fixed framing decodes in parallel (`decode_workers`)
 
 Every record is the same width, so boundaries are arithmetic — no index, no

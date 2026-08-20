@@ -402,6 +402,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Source.RecordFormat != "" {
 			argv = append(argv, "-record-format", c.Source.RecordFormat)
 		}
+		if c.Source.SkipFramingCheck {
+			argv = append(argv, "-skip-framing-check")
+		}
 		if len(c.Source.Layout) > 0 {
 			spec, jerr := json.Marshal(c.Source.Layout)
 			if jerr != nil {
