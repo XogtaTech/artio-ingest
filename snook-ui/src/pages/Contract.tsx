@@ -129,6 +129,7 @@ export function ContractPage({
             Generate and validate
           </button>
           <input
+            aria-label="Where to write the contract file"
             value={writePath}
             placeholder="/path/to/contracts  or  …/claims.yaml"
             onChange={(e) => setWritePath(e.target.value)}
@@ -685,7 +686,8 @@ export function ContractPage({
               const base: Rule = { check: e.target.value, on_fail: "fail" };
               if (needs(e.target.value).columns) base.columns = [];
               setRules([...rules, base]);
-            }}>
+            }}
+            aria-label="Add a column check">
               <option value="">Add column check…</option>
               {COLUMN_CHECKS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -694,7 +696,8 @@ export function ContractPage({
               const base: Rule = { check: e.target.value, on_fail: "fail" };
               if (needs(e.target.value).columns) base.columns = [];
               setRules([...rules, base]);
-            }}>
+            }}
+            aria-label="Add a aggregate check">
               <option value="">Add aggregate check…</option>
               {AGGREGATE_CHECKS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>

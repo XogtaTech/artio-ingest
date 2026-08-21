@@ -106,6 +106,50 @@ try {
   ok("Contract: Add location produces an input to type into",
     await page.getByPlaceholder("gs://dr/customer").isVisible());
 
+  // --- what a sweep of every page found worth keeping ---------------------
+  //
+  // The page must never scroll sideways. A panel holding a wide table was
+  // sized by the table, so the Contract page scrolled 286px at 700px wide and
+  // the table's own overflow-x never applied.
+  for (const nav of ["Pipelines", "Sources", "Classify", "Contract"]) {
+    await page.locator(".nav-item", { hasText: nav }).first().click();
+    await page.waitForTimeout(300);
+    for (const w of [1440, 1100, 900, 700]) {
+      await page.setViewportSize({ width: w, height: 1000 });
+      await page.waitForTimeout(150);
+      const over = await page.evaluate(() =>
+        document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      ok(`${nav}: no sideways scroll at ${w}px`, over <= 2, `${over}px`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+
+    // A placeholder is not a label: it goes away as soon as anything is typed,
+    // and a screen reader never had it.
+    const unlabelled = await page.$$eval("input, select, textarea", (els) =>
+      els.filter((e) => e.type !== "checkbox" && e.type !== "radio" &&
+                        !e.getAttribute("aria-label") && !e.id &&
+                        !e.closest("label"))
+        .map((e) => (e.getAttribute("placeholder") || e.tagName)));
+    ok(`${nav}: every field is named`, unlabelled.length === 0,
+      unlabelled.slice(0, 3).join(", "));
+
+    const unnamed = await page.$$eval("button", (bs) =>
+      bs.filter((b) => !(b.textContent || "").trim() && !b.getAttribute("aria-label")
+                       && !b.getAttribute("title")).length);
+    ok(`${nav}: every button is named`, unnamed === 0, String(unnamed));
+  }
+
+  // --- the theme actually swaps the ground --------------------------------
+  const ground = () =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await ground();
+  await page.getByRole("button", { name: /theme/i }).first().click();
+  await page.waitForTimeout(400);
+  const dark = await ground();
+  ok("the theme toggle changes the page ground", light !== dark, `${light} both`);
+  await page.screenshot({ path: path.join(SHOTS, "dark.png"), fullPage: true });
+  await page.getByRole("button", { name: /theme/i }).first().click();
+
   console.log(`\n  screenshots: ${SHOTS}`);
   console.log(`  last: ${contractShot}`);
 } catch (e) {

@@ -144,3 +144,19 @@
 .primary-button:disabled {
   cursor: not-allowed;
 }
+
+/* A grid item is min-width:auto, so a panel holding a wide table was sized by
+   the table and pushed the whole page sideways — the table's own overflow-x
+   never got the chance to apply. Measured on Contract: 286px of sideways
+   scroll in a 700px window. */
+.page-stack > *,
+.stack > * {
+  min-width: 0;
+}
+
+/* Inline code in prose has no break opportunities of its own. */
+p code,
+.disclosure-body code,
+.panel-body code {
+  overflow-wrap: anywhere;
+}
