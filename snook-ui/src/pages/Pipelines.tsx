@@ -58,6 +58,7 @@ export function PipelinesPage({
     try {
       const r = await api.importContract(p);
       setNotes(r.notes);
+      setBrowsing(false);
       onRefresh();
       onImported(r.draft, r.notes);
     } catch (e) {
@@ -83,9 +84,36 @@ export function PipelinesPage({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
+          <button
+            className="secondary-button"
+            onClick={() => setBrowsing((b) => !b)}
+          >
+            {browsing ? "Close browser" : "Open existing…"}
+          </button>
           <button className="secondary-button" onClick={onRefresh}>Refresh</button>
         </div>
       </div>
+
+      {browsing && (
+        <div className="panel">
+          <header>
+            <div>
+              <span className="eyebrow">Open existing</span>
+              <h3>Browse for a contract</h3>
+              <p>
+                Anywhere on disk, whether or not it was found below. Discovery
+                only looks where this platform writes.
+              </p>
+            </div>
+            <button className="secondary-button" onClick={() => setBrowsing(false)}>
+              Close
+            </button>
+          </header>
+          <div className="panel-body">
+            <FilePicker onPick={load} busy={busy} />
+          </div>
+        </div>
+      )}
 
       {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
       {notes.map((n) => <p className="inline-notice" style={{ margin: 0 }} key={n}>{n}</p>)}
@@ -185,7 +213,12 @@ export function PipelinesPage({
           </button>
         </header>
         <div className="panel-body">
-          {browsing && <FilePicker onPick={load} busy={busy} />}
+          {found.length === 0 && (
+            <p className="empty-inline" style={{ marginBottom: 10 }}>
+              Nothing found in the places this platform writes. A contract kept
+              anywhere else opens through Open existing above.
+            </p>
+          )}
           <details className="disclosure">
             <summary>Load by path</summary>
             <div className="inline-actions" style={{ marginTop: 10 }}>

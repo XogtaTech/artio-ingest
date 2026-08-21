@@ -132,9 +132,14 @@ export function FilePicker({
           </button>
         ))}
 
-        {listing && !listing.dirs.length && !listing.files.length && (
+        {/* A folder of folders and no files looked like a broken listing: the
+            filter is invisible, so "my contract is not here" and "only YAML is
+            shown" are the same picture. Said either way now. */}
+        {listing && !listing.files.length && (
           <p className="empty-inline" style={{ padding: "14px 12px" }}>
-            Nothing here. Contract files are YAML; other file types are not listed.
+            {listing.dirs.length
+              ? "No contract files in this folder — only .yaml and .yml are listed."
+              : "Nothing here. Contract files are YAML; other file types are not listed."}
           </p>
         )}
       </div>

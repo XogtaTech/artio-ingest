@@ -98,6 +98,24 @@ export function SourcesPage({
       .catch((e) => { setTables([]); setTableNote(e instanceof Error ? e.message : String(e)); });
   }, [selected, chosen?.kind, databases.length]);
 
+  // Connections could be made from here and never removed, so a typo or a
+  // dead host stayed in the list for good. Guarded like the draft delete: a
+  // connection is shared by every pipeline that names it.
+  async function removeConnection(name: string) {
+    if (!confirm(
+      `Delete the connection “${name}”?\n\n` +
+      `Any pipeline that names it will not run until it is pointed somewhere ` +
+      `else. This cannot be undone.`)) return;
+    setError(null);
+    try {
+      await api.deleteConnection(name);
+      if (selected === name) onSelect("");
+      onCreated();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function saveConnection() {
     setError(null);
     try {
@@ -612,16 +630,24 @@ export function SourcesPage({
                       </span>
                     </td>
                     <td>
-                      <button
-                        className="link-button"
-                        onClick={() => {
-                          onSelect(c.name);
-                          onSourceChange({ source_format: c.kind });
-                        }}
-                        disabled={selected === c.name}
-                      >
-                        {selected === c.name ? "Selected" : "Use"}
-                      </button>
+                      <div className="inline-actions">
+                        <button
+                          className="link-button"
+                          onClick={() => {
+                            onSelect(c.name);
+                            onSourceChange({ source_format: c.kind });
+                          }}
+                          disabled={selected === c.name}
+                        >
+                          {selected === c.name ? "Selected" : "Use"}
+                        </button>
+                        <button
+                          className="danger-button"
+                          onClick={() => removeConnection(c.name)}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
