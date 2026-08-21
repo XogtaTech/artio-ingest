@@ -207,6 +207,11 @@ class Draft:
     # Further locations every shard is written to, in the same pass as the
     # primary. One read of the source, and any location failing fails the run.
     mirrors: list[str] = field(default_factory=list)
+    # Where locations differ from the machine this was authored on, keyed by
+    # environment: {"prod": {"data": "/mnt/...", "landed_prefix": "s3://..."}}.
+    # The authored paths are the default and what every environment uses;
+    # anything beyond that is optional.
+    env_paths: dict[str, dict] = field(default_factory=dict)
     load_mode: str = "append"
     # What a run may do when the file has columns the table lacks:
     # none (refuse), add (append them), force (also permit incompatible ones).
@@ -487,6 +492,11 @@ def render(draft: Draft) -> dict[str, Any]:
         # what happens when the table is behind, rather than two that disagree.
         destination["schema_evolution"] = draft.schema_evolution
     doc["destination"] = destination
+    # Beside source and destination because it overrides both. Absent unless an
+    # environment states something, which is the ordinary case.
+    env_paths = _env_paths(draft)
+    if env_paths:
+        doc["paths"] = env_paths
 
     doc["policy"] = {"schema_check": draft.policy_schema_check,
                      "on_drift": draft.policy_on_drift}
@@ -506,6 +516,31 @@ def render(draft: Draft) -> dict[str, Any]:
         doc["tokenization"] = block
 
     return doc
+
+
+PATH_KEYS = ("data", "copybook", "loadcard", "path", "dest_path",
+             "landed_prefix", "mirrors")
+
+
+def _env_paths(draft: Draft) -> dict:
+    """Only the environments that state something, and only what they state."""
+    out: dict[str, dict] = {}
+    for env, over in (draft.env_paths or {}).items():
+        env = (env or "").strip()
+        if not env:
+            continue
+        kept: dict = {}
+        for k in PATH_KEYS:
+            v = (over or {}).get(k)
+            if k == "mirrors":
+                v = [m.strip() for m in (v or []) if (m or "").strip()]
+                if v:
+                    kept[k] = v
+            elif (v or "").strip():
+                kept[k] = v.strip()
+        if kept:
+            out[env] = kept
+    return out
 
 
 def to_yaml(doc: dict) -> str:
@@ -733,6 +768,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         catalog_props_ref=catalog.get("props_ref"),
         landed_prefix=dest.get("landed_prefix"),
         mirrors=list(dest.get("mirrors") or []),
+        env_paths=dict(doc.get("paths") or {}),
         create_if_absent=bool(dest.get("create_if_absent", False)),
         load_mode=load.get("mode", "append"),
         load_keys=load.get("keys", []) or [],

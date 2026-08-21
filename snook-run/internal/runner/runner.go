@@ -51,22 +51,26 @@ type stepRecord struct {
 
 // runManifest is the chain-of-custody root document for one run.
 type runManifest struct {
-	Tool             string              `json:"tool"`
-	NativeRunID      string              `json:"native_run_id"`
-	OpenLineageRunID string              `json:"openlineage_run_id"`
-	Contract         string              `json:"contract"`
-	ContractSHA256   string              `json:"contract_sha256"`
-	Flow             string              `json:"flow"`
-	Fingerprint      string              `json:"contract_fingerprint"`
-	Steps            []stepRecord        `json:"steps"`
-	DQ               []dqResult          `json:"dq,omitempty"`
-	Protection       *protection         `json:"protection,omitempty"`
-	Outcome          string              `json:"outcome"`
-	StartedAt        string              `json:"started_at"`
-	CompletedAt      string              `json:"completed_at"`
-	SelfSHA256       string              `json:"self_sha256"`
-	Labels           map[string]string   `json:"labels,omitempty"`
-	Raaga            *governance.Context `json:"raaga,omitempty"`
+	Tool             string `json:"tool"`
+	NativeRunID      string `json:"native_run_id"`
+	OpenLineageRunID string `json:"openlineage_run_id"`
+	Contract         string `json:"contract"`
+	ContractSHA256   string `json:"contract_sha256"`
+	Flow             string `json:"flow"`
+
+	// Environment is which paths this run used. A run that read somewhere
+	// other than what the contract says on its face has to say so.
+	Environment string              `json:"environment,omitempty"`
+	Fingerprint string              `json:"contract_fingerprint"`
+	Steps       []stepRecord        `json:"steps"`
+	DQ          []dqResult          `json:"dq,omitempty"`
+	Protection  *protection         `json:"protection,omitempty"`
+	Outcome     string              `json:"outcome"`
+	StartedAt   string              `json:"started_at"`
+	CompletedAt string              `json:"completed_at"`
+	SelfSHA256  string              `json:"self_sha256"`
+	Labels      map[string]string   `json:"labels,omitempty"`
+	Raaga       *governance.Context `json:"raaga,omitempty"`
 }
 
 type dqResult struct {
@@ -199,7 +203,8 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		Tool: "snook-run", NativeRunID: runID, OpenLineageRunID: openLineageRunID,
 		Contract: c.Name, ContractSHA256: cSHA,
 		Flow: c.Flow(), Fingerprint: c.Fingerprint(), Labels: c.Labels,
-		StartedAt: started.Format(time.RFC3339Nano), Raaga: opts.Raaga,
+		Environment: c.Environment,
+		StartedAt:   started.Format(time.RFC3339Nano), Raaga: opts.Raaga,
 		Protection: summarizeProtection(c),
 	}
 	opts.RunValues = contract.RunValues{

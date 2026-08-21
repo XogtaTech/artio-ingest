@@ -463,6 +463,11 @@ class DraftIn(BaseModel):
     # silently on save, and missed again until the run had already read the
     # whole source.
     landed_prefix: str | None = None
+    env_paths: dict[str, dict] = Field(
+        default_factory=dict,
+        description="Locations that differ from the authoring machine, keyed by "
+                    "environment. The authored paths are the default for every "
+                    "environment; this states only what differs.")
     mirrors: list[str] = Field(
         default_factory=list,
         description="Further locations every shard is written to, at the same "

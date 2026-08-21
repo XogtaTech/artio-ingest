@@ -281,6 +281,19 @@ type Catalog struct {
 	PropsRef string `yaml:"props_ref"`
 }
 
+// PathsFor is where a location differs from the machine it was authored on.
+//
+// Every field is optional: what an environment does not state, it inherits.
+type PathsFor struct {
+	Data         string   `yaml:"data,omitempty"`
+	Copybook     string   `yaml:"copybook,omitempty"`
+	Loadcard     string   `yaml:"loadcard,omitempty"`
+	Path         string   `yaml:"path,omitempty"`
+	DestPath     string   `yaml:"dest_path,omitempty"`
+	LandedPrefix string   `yaml:"landed_prefix,omitempty"`
+	Mirrors      []string `yaml:"mirrors,omitempty"`
+}
+
 type Destination struct {
 	Format  string  `yaml:"format"`
 	Catalog Catalog `yaml:"catalog"`
@@ -387,6 +400,18 @@ type Contract struct {
 	Version int    `yaml:"contract"`
 	Name    string `yaml:"name"`
 
+	// Paths is where locations differ from the machine this was authored on,
+	// keyed by environment.
+	//
+	// The authored paths are the default and are what every environment uses.
+	// An environment states only what it does differently, and stating nothing
+	// at all is the ordinary case.
+	Paths map[string]PathsFor `yaml:"paths,omitempty"`
+
+	// Environment is which of those was selected for this run. Not read from
+	// the document; set by LoadFor so the manifest can record what was used.
+	Environment string `yaml:"-"`
+
 	// Description is what this pipeline is for, in the author's words.
 	//
 	// It travels into the run manifest rather than staying in the authoring
@@ -414,7 +439,15 @@ type Contract struct {
 }
 
 // Load reads, defaults, and validates a contract file.
-func Load(path string) (*Contract, error) {
+func Load(path string) (*Contract, error) { return LoadFor(path, "") }
+
+// LoadFor reads a contract as the named environment sees it.
+//
+// The authored paths are the default and are what every environment uses;
+// paths[env] overrides only what that one states differently. Overrides are
+// applied before validation, so they are checked exactly like authored values
+// rather than slipping in behind them.
+func LoadFor(path, env string) (*Contract, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -423,11 +456,62 @@ func Load(path string) (*Contract, error) {
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("parse contract %s: %w", path, err)
 	}
+	if err := c.applyEnvironment(env); err != nil {
+		return nil, fmt.Errorf("contract %s: %w", path, err)
+	}
 	c.applyDefaults()
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("contract %s: %w", path, err)
 	}
 	return &c, nil
+}
+
+// applyEnvironment overwrites the locations this environment states
+// differently. Nothing declared, or nothing declared for this one, leaves the
+// contract exactly as authored.
+func (c *Contract) applyEnvironment(env string) error {
+	c.Environment = env
+	if len(c.Paths) == 0 || env == "" {
+		return nil
+	}
+	p, ok := c.Paths[env]
+	if !ok {
+		// Silently using the authoring machine's paths in an environment the
+		// contract went to the trouble of describing is how a laptop path ends
+		// up in production. A name that does not match is a typo until proven
+		// otherwise.
+		known := make([]string, 0, len(c.Paths))
+		for k := range c.Paths {
+			known = append(known, k)
+		}
+		sort.Strings(known)
+		return fmt.Errorf(
+			"paths: no entry for environment %q; this contract describes %s. "+
+				"Remove -env to use the authored paths",
+			env, strings.Join(known, ", "))
+	}
+	if p.Data != "" {
+		c.Source.Data = p.Data
+	}
+	if p.Copybook != "" {
+		c.Source.Copybook = p.Copybook
+	}
+	if p.Loadcard != "" {
+		c.Source.Loadcard = p.Loadcard
+	}
+	if p.Path != "" {
+		c.Source.Path = p.Path
+	}
+	if p.DestPath != "" && c.Transfer != nil {
+		c.Transfer.DestPath = p.DestPath
+	}
+	if p.LandedPrefix != "" {
+		c.Destination.LandedPrefix = p.LandedPrefix
+	}
+	if p.Mirrors != nil {
+		c.Destination.Mirrors = p.Mirrors
+	}
+	return nil
 }
 
 func (c *Contract) applyDefaults() {

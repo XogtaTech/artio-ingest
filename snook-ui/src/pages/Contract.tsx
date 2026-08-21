@@ -25,6 +25,15 @@ const needs = (c: string) => ({
   bounds: c === "accepted_range",
 });
 
+// The locations a deployed run reads and writes. Anything not listed here is
+// the same everywhere by definition.
+const PATH_FIELDS: [string, string, string][] = [
+  ["data", "Data", "/mnt/mainframe/drop/CUSTOMER.EBCDIC"],
+  ["copybook", "Copybook", "/mnt/mainframe/copybooks/customer.cpy"],
+  ["path", "File", "/mnt/landing/customer.parquet"],
+  ["landed_prefix", "Landed prefix", "s3://prod-landing/customer"],
+];
+
 export function ContractPage({
   draft, fields, proposals, accepted, onChange, onRender, onWrite, rendered, saving,
   onRename, onSkip, onAddedChange, mappingKey, saved,
@@ -97,6 +106,8 @@ export function ContractPage({
     describedSource && (draft.record_format ?? "fixed") === "fixed";
 
   const keyed = draft.load_mode === "upsert";
+  const envPaths = draft.env_paths ?? {};
+  const envNames = Object.keys(envPaths).sort();
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
 
   return (
@@ -734,6 +745,75 @@ export function ContractPage({
             })}
           </div>
         )}
+
+        <div className="repeat-list">
+          <header>
+            <div>
+              <p className="eyebrow" style={{ margin: 0 }}>Paths elsewhere</p>
+              <p>
+                The paths above are where these files are on this machine, and
+                they are what every environment uses. An environment that keeps
+                them somewhere else states only what differs — leave this empty
+                and the pipeline runs the same everywhere.
+              </p>
+            </div>
+            <button
+              className="secondary-button"
+              onClick={() => {
+                const name = (prompt("Environment name, e.g. prod") ?? "").trim();
+                if (!name) return;
+                if (envPaths[name]) return;
+                onChange({ env_paths: { ...envPaths, [name]: {} } });
+              }}
+            >
+              Add environment
+            </button>
+          </header>
+
+          {envNames.length === 0 ? (
+            <p className="empty-inline">
+              Same paths everywhere. Add an environment only where they differ.
+            </p>
+          ) : (
+            envNames.map((env) => (
+              <div className="repeat-row" key={env}
+                   style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+                <div className="inline-actions" style={{ justifyContent: "space-between" }}>
+                  <strong className="mono">{env}</strong>
+                  <button
+                    className="danger-button"
+                    onClick={() => {
+                      const next = { ...envPaths };
+                      delete next[env];
+                      onChange({ env_paths: next });
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <div className="form-grid" style={{ marginTop: 10 }}>
+                  {PATH_FIELDS.map(([key, label, hint]) => (
+                    <label key={key}>
+                      {label}
+                      <input
+                        placeholder={hint}
+                        value={envPaths[env]?.[key] ?? ""}
+                        onChange={(e) =>
+                          onChange({
+                            env_paths: {
+                              ...envPaths,
+                              [env]: { ...envPaths[env], [key]: e.target.value },
+                            },
+                          })}
+                      />
+                      <small>Empty inherits what is authored above.</small>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
 
         <details className="disclosure">
           <summary>Why shape is checked here</summary>

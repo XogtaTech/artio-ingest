@@ -301,6 +301,41 @@ unrecorded copy is one nobody can be held to.
 
 ---
 
+## Authoring paths are dev's paths, and dev's are everyone's
+
+A pipeline is authored against files on somebody's laptop, because that is what
+the sampler has to read to show a schema. Deployed, none of those paths exist.
+
+The default is that they do. Authored paths are used by every environment, and
+an environment that keeps things elsewhere states only what differs:
+
+    source:
+      data: /Users/someone/Desktop/CUSTOMER.EBCDIC   # dev, and the default
+    paths:
+      prod:
+        data: /mnt/mainframe/drop/CUSTOMER.EBCDIC
+        landed_prefix: s3://prod-landing/customer
+
+Omit `paths` and nothing changes anywhere — which is what every contract written
+before this says, so they all keep working untouched. What an environment does
+not mention it inherits, so a `prod` that only moves the data file keeps the
+authored copybook.
+
+`snook-run run c.yaml -env prod` selects it; no `-env` uses what was authored.
+Overrides are applied *before* validation, so they are checked exactly like
+authored values rather than slipping in behind them.
+
+**A name that does not match is refused** when the contract describes any
+environment at all. `-env prd` against a contract that knows `prod` stops and
+says so, because the alternative is silently reading a laptop path in
+production. A contract with no `paths` block accepts any `-env`, since there is
+nothing to be wrong about.
+
+The run manifest records which environment was used. A run that read somewhere
+other than what the contract says on its face has to say so.
+
+---
+
 ## These numbers belong to this machine
 
 12 cores, 24GiB, NVMe, whole stack inside a 15.58GiB Docker VM.
