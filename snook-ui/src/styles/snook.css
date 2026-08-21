@@ -221,3 +221,18 @@ p code,
 .repeat-row label {
   min-width: 0;
 }
+
+/* A label is a grid, and its single column is auto — which floors at the
+   content's min-content width. min-width:0 on the control does not lift that
+   floor, because the floor belongs to the column. Naming the column
+   minmax(0, 1fr) does.
+
+   This is what made Contract 7px wide of its viewport when reached from another
+   page and not when opened directly: the select's longest option set the column,
+   and only a first paint happened to escape it. */
+.form-grid label,
+.repeat-row label,
+.disclosure-body label {
+  grid-template-columns: minmax(0, 1fr);
+}
+

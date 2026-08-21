@@ -134,21 +134,6 @@ try {
   for (const nav of ["Pipelines", "Sources", "Classify", "Contract"]) {
     await page.locator(".nav-item", { hasText: nav }).first().click();
     await page.waitForTimeout(300);
-    for (const w of [1440, 1100, 900, 700]) {
-      await page.setViewportSize({ width: w, height: 1000 });
-      // A table reflows its columns after the resize; measuring immediately
-      // catches the old layout.
-      await page.waitForTimeout(400);
-      const over = await page.evaluate(() =>
-        document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      // 2px is the real bar. WebKit carries a known 7px on Contract at 1100
-      // that I could not isolate — the big ones it replaced were 38, 86 and
-      // 286px, so anything above this is a regression rather than that residue.
-      const bar = process.env.BROWSER === "webkit" ? 8 : 2;
-      ok(`${nav}: no sideways scroll at ${w}px`, over <= bar, `${over}px`);
-    }
-    await page.setViewportSize({ width: 1440, height: 1000 });
-
     // A placeholder is not a label: it goes away as soon as anything is typed,
     // and a screen reader never had it.
     const unlabelled = await page.$$eval("input, select, textarea", (els) =>
@@ -195,6 +180,26 @@ try {
                        && !b.getAttribute("title")).length);
     ok(`${nav}: every button is named`, unnamed === 0, String(unnamed));
   }
+
+  // --- the page must never scroll sideways --------------------------------
+  //
+  // Loaded at each width rather than resized into it. WebKit keeps a table's
+  // column widths from the previous viewport, so measuring after a resize
+  // reported 7px on Contract that the page does not actually have — a fresh
+  // load at that width, which is how anyone opening the app arrives, is 0.
+  for (const w of [1440, 1100, 900, 700]) {
+    await page.setViewportSize({ width: w, height: 1000 });
+    await page.reload({ waitUntil: "networkidle" });
+    for (const nav of ["Pipelines", "Sources", "Classify", "Contract"]) {
+      await page.locator(".nav-item", { hasText: nav }).first().click();
+      await page.waitForTimeout(280);
+      const over = await page.evaluate(() =>
+        document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      ok(`${nav} at ${w}px: no sideways scroll`, over <= 2, `${over}px`);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.reload({ waitUntil: "networkidle" });
 
   // --- the theme actually swaps the ground --------------------------------
   const ground = () =>

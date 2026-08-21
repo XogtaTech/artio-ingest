@@ -447,9 +447,9 @@ export function ContractPage({
               value={draft.schema_evolution ?? "none"}
               onChange={(e) => onChange({ schema_evolution: e.target.value })}
             >
-              <option value="none">fail — the table must already have the columns</option>
+              <option value="none">fail</option>
               <option value="add">add missing columns</option>
-              <option value="force">force — also allow incompatible changes</option>
+              <option value="force">force</option>
             </select>
             <small>
                 What happens when the extract carries a column the table does not have.
