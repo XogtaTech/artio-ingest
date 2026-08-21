@@ -104,8 +104,9 @@ export function SourcesPage({
   async function removeConnection(name: string) {
     if (!confirm(
       `Delete the connection “${name}”?\n\n` +
-      `Any pipeline that names it will not run until it is pointed somewhere ` +
-      `else. This cannot be undone.`)) return;
+      `Contracts already written are unaffected — they carry the DSN ` +
+      `reference, not this name — so nothing running changes. Drafts here ` +
+      `that name it cannot be rendered until they point somewhere else.`)) return;
     setError(null);
     try {
       await api.deleteConnection(name);

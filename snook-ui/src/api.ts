@@ -312,6 +312,25 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** For DELETE, which answers 204 with no body.
+ *
+ * fetch only rejects on a network failure, so a refused delete resolved like a
+ * successful one: the row stayed, the list refreshed, and nothing was said. */
+async function noContent(res: Response): Promise<void> {
+  if (!res.ok) {
+    let detail = await res.text();
+    try {
+      detail = JSON.parse(detail).detail ?? detail;
+    } catch {
+      /* plain text body */
+    }
+    const err = new Error(detail || `${res.status} ${res.statusText}`) as Error
+      & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+}
+
 const post = (url: string, body: unknown) =>
   fetch(url, {
     method: "POST",
@@ -330,7 +349,8 @@ export const api = {
     post("/v1/connections", c).then(json<Connection>),
 
   deleteConnection: (name: string) =>
-    fetch(`/v1/connections/${encodeURIComponent(name)}`, { method: "DELETE" }),
+    fetch(`/v1/connections/${encodeURIComponent(name)}`, { method: "DELETE" })
+      .then(noContent),
 
   discover: (src: JobSource, limit = 200) =>
     post(`/v1/discoveries?limit=${limit}`, src).then(json<Discovery>),
@@ -400,7 +420,8 @@ export const api = {
       .then(json<{ draft: Draft; notes: string[] }>),
 
   deleteDraft: (name: string) =>
-    fetch(`/v1/drafts/${encodeURIComponent(name)}`, { method: "DELETE" }),
+    fetch(`/v1/drafts/${encodeURIComponent(name)}`, { method: "DELETE" })
+      .then(noContent),
 
   renderContract: (name: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/contract`).then(json<ContractResult>),
