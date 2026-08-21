@@ -116,15 +116,47 @@ func TestUnstatedPathsAreInherited(t *testing.T) {
 	}
 }
 
-// Running an environment the contract went to the trouble of describing, but
-// misspelling it, would otherwise put a laptop path into production.
-func TestAnUnknownEnvironmentIsRefusedWhenOthersAreDescribed(t *testing.T) {
-	_, err := loadEnvDoc(t, prodPaths, "prd")
-	if err == nil {
-		t.Fatal("a misspelled environment was accepted")
+// An environment with nothing of its own inherits everything, which is the
+// point: only what differs is written down.
+func TestAnUnknownEnvironmentInheritsTheAuthoredPaths(t *testing.T) {
+	c, err := loadEnvDoc(t, prodPaths, "stage")
+	if err != nil {
+		t.Fatalf("an environment stating nothing was refused: %v", err)
 	}
-	if !strings.Contains(err.Error(), "prod") {
-		t.Fatalf("refusal does not say what the contract describes: %v", err)
+	if c.Source.Data != "/Users/someone/Desktop/cust.dat" {
+		t.Errorf("data is %q, want the authored path", c.Source.Data)
+	}
+	if c.Environment != "stage" {
+		t.Errorf("environment recorded as %q", c.Environment)
+	}
+}
+
+// Inheriting is right; inheriting quietly is not. A name with nothing to say
+// and a misspelt one look the same from here, so the run says which paths it
+// ended up using and what the contract does describe.
+func TestInheritingSaysSoAndNamesWhatIsDescribed(t *testing.T) {
+	c, err := loadEnvDoc(t, prodPaths, "prd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EnvironmentNotice == "" {
+		t.Fatal("fell back to the authored paths without saying so")
+	}
+	for _, want := range []string{"prd", "prod"} {
+		if !strings.Contains(c.EnvironmentNotice, want) {
+			t.Errorf("notice %q does not mention %q", c.EnvironmentNotice, want)
+		}
+	}
+}
+
+// Nothing to fall back from, so nothing to say.
+func TestNoPathsBlockSaysNothing(t *testing.T) {
+	c, err := loadEnvDoc(t, "", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EnvironmentNotice != "" {
+		t.Fatalf("notice on a contract with no paths block: %q", c.EnvironmentNotice)
 	}
 }
 

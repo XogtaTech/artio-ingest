@@ -325,11 +325,13 @@ authored copybook.
 Overrides are applied *before* validation, so they are checked exactly like
 authored values rather than slipping in behind them.
 
-**A name that does not match is refused** when the contract describes any
-environment at all. `-env prd` against a contract that knows `prod` stops and
-says so, because the alternative is silently reading a laptop path in
-production. A contract with no `paths` block accepts any `-env`, since there is
-nothing to be wrong about.
+**A name with no entry inherits**, which is the same rule one level up: only
+what differs is written down, so an environment with nothing of its own has
+nothing to say. It is said out loud rather than silently — `-env prd` against a
+contract that knows `prod` runs on the authored paths and prints which paths it
+used and what the contract describes. An environment with nothing to say and a
+misspelt one are indistinguishable from inside the loader, so the log is where
+that gets resolved.
 
 The run manifest records which environment was used. A run that read somewhere
 other than what the contract says on its face has to say so.

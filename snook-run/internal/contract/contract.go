@@ -412,6 +412,11 @@ type Contract struct {
 	// the document; set by LoadFor so the manifest can record what was used.
 	Environment string `yaml:"-"`
 
+	// EnvironmentNotice is set when the selected environment had no entry, so
+	// the authored paths were inherited. Worth saying: a name with nothing to
+	// say and a misspelt one look the same from here.
+	EnvironmentNotice string `yaml:"-"`
+
 	// Description is what this pipeline is for, in the author's words.
 	//
 	// It travels into the run manifest rather than staying in the authoring
@@ -476,19 +481,20 @@ func (c *Contract) applyEnvironment(env string) error {
 	}
 	p, ok := c.Paths[env]
 	if !ok {
-		// Silently using the authoring machine's paths in an environment the
-		// contract went to the trouble of describing is how a laptop path ends
-		// up in production. A name that does not match is a typo until proven
-		// otherwise.
+		// An environment with nothing to say inherits everything, which is the
+		// point: only what differs is written down. Said out loud rather than
+		// silently, because this is also what a misspelt name looks like, and
+		// the two are indistinguishable from here.
 		known := make([]string, 0, len(c.Paths))
 		for k := range c.Paths {
 			known = append(known, k)
 		}
 		sort.Strings(known)
-		return fmt.Errorf(
-			"paths: no entry for environment %q; this contract describes %s. "+
-				"Remove -env to use the authored paths",
+		c.EnvironmentNotice = fmt.Sprintf(
+			"environment %q states no paths of its own, so the authored paths "+
+				"are being used; this contract describes %s",
 			env, strings.Join(known, ", "))
+		return nil
 	}
 	if p.Data != "" {
 		c.Source.Data = p.Data

@@ -118,7 +118,7 @@ func runRun(args []string) int {
 		"OpenLineage collector, e.g. http://localhost:5051 (default $OPENLINEAGE_URL)")
 	evidenceOut := fs.String("evidence-out", "", "Raaga evidence bundle path (default: run directory)")
 	env := fs.String("env", os.Getenv("SNOOK_ENV"),
-		"environment whose paths to use, from the contract's paths block (default $SNOOK_ENV; empty uses the authored paths)")
+		"environment whose paths to use, from the contract's paths block (default $SNOOK_ENV; a name with no entry uses the authored paths)")
 	_ = fs.Parse(args)
 	rest := fs.Args()
 	if len(rest) < 1 {
@@ -139,6 +139,9 @@ func runRun(args []string) int {
 		}
 	}
 	c, err := contract.LoadFor(contractPath, *env)
+	if err == nil && c.EnvironmentNotice != "" {
+		fmt.Fprintln(os.Stderr, "snook-run:", c.EnvironmentNotice)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
