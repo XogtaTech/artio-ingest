@@ -67,6 +67,8 @@ export type Draft = {
   /** Where append lands files before they are committed. Required for
    *  append, unused by upsert. */
   landed_prefix?: string | null;
+  /** Further locations every shard is written to, in the same pass. */
+  mirrors?: string[];
   load_keys: string[];
   scd2_effective_from?: string | null;
   scd2_track_columns?: string[];
@@ -260,7 +262,7 @@ export const emptyDraft = (name: string): Draft => ({
   load_mode: "append", load_keys: [], scd2_effective_from: null, scd2_track_columns: [], watermark_column: null,
   landed_prefix: null,
   partition_column: null, parallel: 0, shard_bytes: 0, description: null, schema_evolution: "none",
-  layout: [], source_no_header: false, source_delimiter: null, record_format: null, tokenize_workers: 0, vault_concurrency: 0,
+  mirrors: [], layout: [], source_no_header: false, source_delimiter: null, record_format: null, tokenize_workers: 0, vault_concurrency: 0,
   decode_workers: 0, batch_rows: 0, vault_window: 0, transfer_provider: null,
   transfer_bucket: null, transfer_dest_path: null, transfer_auth_ref: null,
   policy_schema_check: "fingerprint", policy_on_drift: "fail", dq_rules: [],

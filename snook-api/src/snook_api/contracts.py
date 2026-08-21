@@ -204,6 +204,9 @@ class Draft:
     # until a pipeline authored in the UI read its whole source and was
     # then refused by the loader for want of it.
     landed_prefix: str | None = None
+    # Further locations every shard is written to, in the same pass as the
+    # primary. One read of the source, and any location failing fails the run.
+    mirrors: list[str] = field(default_factory=list)
     load_mode: str = "append"
     # What a run may do when the file has columns the table lacks:
     # none (refuse), add (append them), force (also permit incompatible ones).
@@ -474,6 +477,9 @@ def render(draft: Draft) -> dict[str, Any]:
             destination["load"]["scd2"] = scd2
     if cat.landed_prefix:
         destination["landed_prefix"] = cat.landed_prefix
+    mirrors = [m.strip() for m in (draft.mirrors or []) if (m or "").strip()]
+    if mirrors:
+        destination["mirrors"] = mirrors
     if draft.create_if_absent:
         destination["create_if_absent"] = True
     if (draft.schema_evolution or "none") != "none":
@@ -726,6 +732,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         catalog_uri=catalog.get("uri"),
         catalog_props_ref=catalog.get("props_ref"),
         landed_prefix=dest.get("landed_prefix"),
+        mirrors=list(dest.get("mirrors") or []),
         create_if_absent=bool(dest.get("create_if_absent", False)),
         load_mode=load.get("mode", "append"),
         load_keys=load.get("keys", []) or [],

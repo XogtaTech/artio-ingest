@@ -463,6 +463,11 @@ class DraftIn(BaseModel):
     # silently on save, and missed again until the run had already read the
     # whole source.
     landed_prefix: str | None = None
+    mirrors: list[str] = Field(
+        default_factory=list,
+        description="Further locations every shard is written to, at the same "
+                    "time as the primary. One read of the source; any location "
+                    "failing fails the run.")
     layout: list[dict] = Field(
         default_factory=list,
         description="Column positions for a positional file: "
