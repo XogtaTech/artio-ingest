@@ -133,6 +133,19 @@ try {
     ok(`${nav}: every field is named`, unlabelled.length === 0,
       unlabelled.slice(0, 3).join(", "));
 
+    // A note is a caption on a control, not an essay above it. The batch-size
+    // note stood 122px over a 38px control before this was measured.
+    const towering = await page.$$eval(".form-grid label", (ls) =>
+      ls.map((l) => {
+        const s = l.querySelector("small");
+        return s && s.getBoundingClientRect().height > 40
+          ? `${(l.childNodes[0]?.textContent || "").trim().slice(0, 20)}: ` +
+            `${Math.round(s.getBoundingClientRect().height)}px`
+          : null;
+      }).filter(Boolean));
+    ok(`${nav}: no note towers over its control`, towering.length === 0,
+      towering.slice(0, 3).join(", "));
+
     const unnamed = await page.$$eval("button", (bs) =>
       bs.filter((b) => !(b.textContent || "").trim() && !b.getAttribute("aria-label")
                        && !b.getAttribute("title")).length);

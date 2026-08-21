@@ -256,9 +256,7 @@ export function SourcesPage({
                 onChange={(e) => onSourceChange({ source_table: e.target.value || null })}
               />
               <small>
-                Columns come from the schema below. A topic cannot be re-read to
-                discover them, and inferring them per run would move the
-                contract fingerprint.
+                Columns come from the schema below; a topic cannot be re-read to find them.
               </small>
             </label>
           )}
@@ -303,10 +301,7 @@ export function SourcesPage({
                 })}
               />
               <small>
-                Read the result of a query instead of a whole table — to filter
-                rows, join, or leave a column at the source rather than
-                extracting it and dropping it later. The engine has always
-                accepted this; there was nowhere to write it.
+                Read a query's result instead of a whole table.
               </small>
             </label>
           )}
@@ -342,8 +337,7 @@ export function SourcesPage({
                 <option value="ascii">ascii</option>
               </select>
               <small>
-                What the bytes are. Reading one as the other succeeds and
-                produces rubbish, so nothing downstream catches it.
+                What the bytes are. The wrong one produces rubbish, silently.
               </small>
             </label>
           )}
@@ -356,8 +350,7 @@ export function SourcesPage({
                 onChange={(e) => onSourceChange({ code_page: e.target.value })}
               />
               <small>
-                Which EBCDIC. Accented characters read as rubbish under the
-                wrong one.
+                Which EBCDIC — it decides accented characters.
               </small>
             </label>
           )}
@@ -390,8 +383,7 @@ export function SourcesPage({
                 <option value="bdw">variable, blocked (VB)</option>
               </select>
               <small>
-                Separate from the encoding: an EBCDIC file may be any of the
-                three. The wrong answer decodes to rubbish rather than failing.
+                How records are framed — separate from the encoding.
               </small>
             </label>
           )}
@@ -487,9 +479,7 @@ export function SourcesPage({
                 <option value="data">data — no header row</option>
               </select>
               <small>
-                Without a header the columns arrive as c1, c2 and so on. Rename
-                them in the column mapping, the same place a badly named header
-                gets fixed.
+                Without a header, columns arrive as c1, c2… Rename them in the column mapping.
               </small>
             </label>
           )}
@@ -516,6 +506,31 @@ export function SourcesPage({
         )}
 
 
+
+        <details className="disclosure">
+          <summary>How the bytes are read</summary>
+          <div className="disclosure-body">
+            <p>
+              Three separate questions, and getting any of them wrong produces a
+              table that reads perfectly and is wrong from the first record.
+            </p>
+            <p>
+              <strong>Encoding</strong> is what the bytes are. Reading EBCDIC as
+              ASCII, or the reverse, succeeds and yields rubbish — nothing
+              downstream catches it.
+            </p>
+            <p>
+              <strong>Code page</strong> is which EBCDIC. It decides how accented
+              characters come out, and only applies when the encoding is EBCDIC.
+            </p>
+            <p>
+              <strong>Record format</strong> is how records are framed, which the
+              encoding does not say: an EBCDIC file may be fixed, RDW or BDW. A
+              variable-length file read as fixed divides evenly often enough to
+              report success while every field is shifted.
+            </p>
+          </div>
+        </details>
 
         <details className="disclosure">
           <summary>Why a file has no connection</summary>

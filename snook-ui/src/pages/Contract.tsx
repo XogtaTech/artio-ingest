@@ -329,10 +329,8 @@ export function ContractPage({
               <option value="pagination">pagination</option>
             </select>
             <small>
-              How a parallel read is divided. The extractor picks from what the
-              partition column actually looks like, which is right nearly
-              always — this is for the times it is not.
-            </small>
+                How a parallel read is divided. The extractor's own choice is right nearly always.
+              </small>
           </label>
           <label>
             Shard size (MB)
@@ -347,11 +345,8 @@ export function ContractPage({
               }}
             />
             <small>
-              The output rolls to a new file at about this size, and with a
-              cloud destination each one leaves as it completes. Smaller shards
-              need less memory while writing; larger ones make fewer objects.
-              Empty uses 128MB.
-            </small>
+                The output rolls to a new file at about this size. Empty uses 128MB.
+              </small>
           </label>
           {fixedLengthSource && (
             <label>
@@ -368,13 +363,7 @@ export function ContractPage({
                 }}
               />
               <small>
-                How many stretches of the file are decoded at the same time.
-                Every record here is the same width, so the file divides without
-                being read first. Measured on 50 million records: one worker
-                took 17.6 minutes, eight took 4.3, and past eight it stops
-                paying. Works with the shard size above rather than against it —
-                that sets how large a piece is, this how many are open at once.
-                Empty reads on a single core.
+                How many stretches of the file are decoded at once. Empty reads on one core.
               </small>
             </label>
           )}
@@ -392,13 +381,8 @@ export function ContractPage({
               }}
             />
             <small>
-              How many records are decoded before the batch moves on. It is the
-              unit every later step works in, so it also sets how much work one
-              vault round trip carries. Bigger is not free: every decode worker
-              holds a batch, so this multiplies by the setting above before it
-              becomes memory. 32768 measured 13% faster for twice the memory,
-              and 100000 was no faster than that for six times. Empty uses 8192.
-            </small>
+                How many records are decoded before the batch moves on. Empty uses 8192.
+              </small>
           </label>
           {protectedCols.some((c) => c.mode && c.mode !== "none") && (
             <label>
@@ -415,10 +399,7 @@ export function ContractPage({
                 }}
               />
               <small>
-                Tokenizing is the most expensive part of a run, and this is how
-                much of the source system's CPU it may use. The job runs on that
-                host, so more is not always better — the gain flattens past
-                about six. Empty uses 4.
+                How much of the source host's CPU tokenizing may use. Empty uses 4.
               </small>
             </label>
           )}
@@ -437,10 +418,7 @@ export function ContractPage({
                 }}
               />
               <small>
-                How many tokenize requests this job keeps open at once. Unlike
-                the setting above, this is load on the vault rather than on the
-                machine running the job — and the vault is shared with whatever
-                else is authorising card traffic. Empty uses 4.
+                How many tokenize requests stay open at once — load on the vault, not this host. Empty uses 4.
               </small>
             </label>
           )}
@@ -459,13 +437,7 @@ export function ContractPage({
                 }}
               />
               <small>
-                How many card numbers travel in one request. Each request is a
-                single transaction at the vault, and each transaction waits for
-                the vault's standby to confirm before it returns — so this is
-                how often that wait is paid. Note it works with the setting
-                above: a batch is split to fill the requests in flight, so 8192
-                rows at 4 in flight arrive as four requests of 2048, not one of
-                8192. Empty uses 10000.
+                How many card numbers ride in one request, and so one vault transaction. Empty uses 10000.
               </small>
             </label>
           )}
@@ -480,12 +452,8 @@ export function ContractPage({
               <option value="force">force — also allow incompatible changes</option>
             </select>
             <small>
-              What happens when the extract carries a column the destination
-              table does not have. Adding is safe: existing rows read the new
-              column as null. Force additionally permits changes that can
-              invalidate readers and existing data, so it is a decision rather
-              than a better default.
-            </small>
+                What happens when the extract carries a column the table does not have.
+              </small>
           </label>
           <label>
             Description
@@ -495,11 +463,8 @@ export function ContractPage({
               onChange={(e) => onChange({ description: e.target.value || null })}
             />
             <small>
-              Travels into the contract and the run manifest, which is where
-              lineage reads it. Everything else recorded there is derived —
-              schemas, digests, counts — and none of it says why this table
-              exists.
-            </small>
+                Travels into the contract and the run manifest, where lineage reads it.
+              </small>
           </label>
           <label>
             Accepted by
@@ -510,6 +475,46 @@ export function ContractPage({
             />
           </label>
         </div>
+
+        <details className="disclosure">
+          <summary>What these settings cost</summary>
+          <div className="disclosure-body">
+            <p>
+              Measured on 50 million records of wide EBCDIC on a 12-core laptop.
+              Another machine will differ; the shape of the curves will not.
+            </p>
+            <p>
+              <strong>Decode workers</strong> divides the file by arithmetic, so
+              it needs fixed-length records. One worker took 17.6 minutes, eight
+              took 4.3, and past eight it stopped paying.
+            </p>
+            <p>
+              <strong>Batch size</strong> is the unit every later stage works in,
+              so it also sets how much work one vault round trip carries. It is
+              not free: every decode worker holds a batch, so it multiplies by
+              the workers before it becomes memory. 32768 measured 13% faster for
+              twice the memory; 100000 was no faster for six times.
+            </p>
+            <p>
+              <strong>Shard size</strong> decides memory while writing against
+              the number of objects created. With a cloud destination each shard
+              leaves as it completes, so nothing accumulates locally.
+            </p>
+            <p>
+              <strong>Vault window</strong> and <strong>vault concurrency</strong>{" "}
+              work together: a batch is split to fill the requests in flight, so
+              8192 rows at 4 in flight arrive as four requests of 2048, not one
+              of 8192. Each request is one transaction at the vault, and each
+              waits for the standby to confirm before returning.
+            </p>
+            <p>
+              <strong>Tokenize workers</strong> is CPU on the host running the
+              job; <strong>vault concurrency</strong> is load on the vault, which
+              is shared with whatever else is authorising card traffic. The gain
+              from more workers flattens past about six.
+            </p>
+          </div>
+        </details>
 
         {keyed && (
           <div className="repeat-list">
@@ -578,10 +583,8 @@ export function ContractPage({
                     onChange({ scd2_effective_to_column: e.target.value || null })}
                 />
                 <small>
-                  Where a version's end is written. Empty uses EFFECTIVE_TO,
-                  which has to match the table — and the table is not ours to
-                  rename.
-                </small>
+                Where a version's end is written. Empty uses EFFECTIVE_TO.
+              </small>
               </label>
               <label>
                 Current flag
