@@ -177,7 +177,12 @@ export function DestinationPanel({
       <div className="repeat-list">
         <header>
           <div>
-            <p className="eyebrow" style={{ margin: 0 }}>Also write to</p>
+            <span className="eyebrow">Also write to</span>
+            <h3>
+              {mirrors.length === 0
+                ? "One destination"
+                : `${mirrors.length} more location${mirrors.length === 1 ? "" : "s"}`}
+            </h3>
             <p>
               Every shard goes to these at the same time as the primary, from one
               read of the source — not a second run, which would read twice and
@@ -196,8 +201,7 @@ export function DestinationPanel({
 
         {mirrors.length === 0 ? (
           <p className="empty-inline">
-            One destination. Add a location to keep a second copy written in the
-            same pass.
+            Add a location to keep a second copy written in the same pass.
           </p>
         ) : (
           mirrors.map((m, i) => (

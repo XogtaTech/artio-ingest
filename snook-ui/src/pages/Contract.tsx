@@ -181,7 +181,12 @@ export function ContractPage({
       <div className="repeat-list">
         <header>
           <div>
-            <p className="eyebrow" style={{ margin: 0 }}>Paths elsewhere</p>
+            <span className="eyebrow">Paths elsewhere</span>
+            <h3>
+              {envNames.length === 0
+                ? "Same everywhere"
+                : `${envNames.length} environment${envNames.length === 1 ? "" : "s"}`}
+            </h3>
             <p>
               The paths above are where these files are on this machine, and
               they are what every environment uses. An environment that keeps
@@ -204,7 +209,7 @@ export function ContractPage({
 
         {envNames.length === 0 ? (
           <p className="empty-inline">
-            Same paths everywhere. Add an environment only where they differ.
+            Add an environment only where the paths differ.
           </p>
         ) : (
           envNames.map((env) => (
