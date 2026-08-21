@@ -298,11 +298,38 @@ export type ClassifyResult = {
   columns: Proposal[];
 };
 
+/** The readable part of a refusal.
+ *
+ * detail is not always a string. The write endpoint answers with the reason
+ * nested inside a validation result, and passing that object to Error() put
+ * "[object Object]" on screen in place of a message that named the column, the
+ * class it was given and what was missing. */
+function readable(d: unknown): string {
+  if (typeof d === "string") return d;
+  if (d && typeof d === "object") {
+    const o = d as Record<string, unknown>;
+    const head = typeof o.error === "string" ? o.error : "";
+    const nested = o.validation && typeof o.validation === "object"
+      ? (o.validation as Record<string, unknown>).detail
+      : undefined;
+    const tail = typeof nested === "string" ? nested : "";
+    if (head || tail) return [head, tail].filter(Boolean).join(" — ");
+    if (Array.isArray(o)) return o.map(readable).join("; ");
+    try {
+      return JSON.stringify(d);
+    } catch {
+      /* fall through */
+    }
+  }
+  return String(d);
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let detail = await res.text();
     try {
-      detail = JSON.parse(detail).detail ?? detail;
+      const parsed = JSON.parse(detail);
+      detail = readable(parsed.detail ?? parsed);
     } catch {
       /* plain text body */
     }

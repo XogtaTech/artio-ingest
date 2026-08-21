@@ -3,3 +3,8 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2
 pytest>=8
+# The file kinds the UI offers as sources. Without these the source type is
+# listed, chosen, and then refuses at Read schema — which is how avro was
+# discovered: offered in the dropdown, unreadable by the running API.
+pyarrow>=15
+fastavro>=1.9

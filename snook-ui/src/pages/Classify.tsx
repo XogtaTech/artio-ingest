@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ClassifyResult, Downgrade, Licence, Proposal, Region } from "./../api";
 
 export type Decision = {
@@ -221,8 +221,11 @@ export function ClassifyPage({
                   const d = decisions[p.column];
                   const downgraded = d ? isDowngrade(d, licensed) : false;
                   return (
-                    <>
-                    <tr key={p.column} className={downgraded ? "row-warn" : undefined}>
+                    // Keyed on the fragment, not on the row inside it: a key on
+                    // a child of the returned element is not the key React
+                    // asked for, and it warned about every classified column.
+                    <Fragment key={p.column}>
+                    <tr className={downgraded ? "row-warn" : undefined}>
                       <td className="mono"><strong>{p.column}</strong></td>
                       <td>
                         {p.entity ? (
@@ -291,7 +294,7 @@ export function ClassifyPage({
                       </td>
                     </tr>
                     {downgraded && d && (
-                      <tr key={`${p.column}-downgrade`} className="row-warn">
+                      <tr className="row-warn">
                         <td colSpan={6}>
                           <DowngradeNotice
                             column={p.column}
@@ -302,7 +305,7 @@ export function ClassifyPage({
                         </td>
                       </tr>
                     )}
-                    </>
+                    </Fragment>
                   );
                 })}
               </tbody>

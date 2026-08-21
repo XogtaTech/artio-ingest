@@ -47,9 +47,17 @@ export function PipelinesPage({
   const match = (...parts: (string | null | undefined)[]) =>
     !needle || parts.some((p) => (p ?? "").toLowerCase().includes(needle));
 
-  const shownDrafts = drafts.filter((d) => match(d.name, d.connection, d.dest_table, d.flow));
-  const shownFound = found.filter((f) =>
+  const allDrafts = drafts.filter((d) => match(d.name, d.connection, d.dest_table, d.flow));
+  const allFound = found.filter((f) =>
     match(f.name, f.source_kind, f.table, f.flow, f.path));
+
+  // Measured on this machine: 270 drafts and 399 contracts rendered 669 rows,
+  // 951 buttons and a page 42 screens tall. Nobody scrolls that; they filter.
+  // What is cut is said out loud rather than the list quietly stopping.
+  const PAGE = 50;
+  const shownDrafts = allDrafts.slice(0, PAGE);
+  const shownFound = allFound.slice(0, PAGE);
+  const hidden = (all: unknown[], shown: unknown[]) => all.length - shown.length;
 
   async function load(p: string) {
     setBusy(true);
@@ -123,7 +131,7 @@ export function PipelinesPage({
           <div>
             <span className="eyebrow">Drafts</span>
             <h3>
-              {needle ? `${shownDrafts.length} of ${drafts.length}` : `${drafts.length} saved`}
+              {needle ? `${allDrafts.length} of ${drafts.length}` : `${drafts.length} saved`}
             </h3>
           </div>
         </header>
@@ -133,7 +141,7 @@ export function PipelinesPage({
             <p>No drafts yet.</p>
             <button className="primary-button" onClick={onNew}>New pipeline</button>
           </div>
-        ) : shownDrafts.length === 0 ? (
+        ) : allDrafts.length === 0 ? (
           <div className="empty"><span>⌕</span><p>Nothing matches “{filter}”.</p></div>
         ) : (
           <div className="table-scroll">
@@ -190,6 +198,12 @@ export function PipelinesPage({
                 ))}
               </tbody>
             </table>
+            {hidden(allDrafts, shownDrafts) > 0 && (
+              <p className="empty-inline" style={{ padding: "12px 18px", margin: 0 }}>
+                {hidden(allDrafts, shownDrafts)} more not shown. Filter above to
+                find one.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -200,7 +214,7 @@ export function PipelinesPage({
             <span className="eyebrow">On disk</span>
             <h3>
               {needle
-                ? `${shownFound.length} of ${found.length} contract files`
+                ? `${allFound.length} of ${found.length} contract files`
                 : `${found.length} contract file${found.length === 1 ? "" : "s"}`}
             </h3>
             <p>
@@ -237,7 +251,7 @@ export function PipelinesPage({
             </div>
           </details>
         </div>
-        {shownFound.length > 0 && (
+        {allFound.length > 0 && (
           <div className="table-scroll">
             <table>
               <thead>
@@ -261,6 +275,12 @@ export function PipelinesPage({
                 ))}
               </tbody>
             </table>
+            {hidden(allFound, shownFound) > 0 && (
+              <p className="empty-inline" style={{ padding: "12px 18px", margin: 0 }}>
+                {hidden(allFound, shownFound)} more not shown. Filter above, or
+                open one by browsing.
+              </p>
+            )}
           </div>
         )}
       </div>
