@@ -80,6 +80,24 @@ try {
   ok("Sources: a disabled Read schema says what it needs",
     !readDisabled || (await shown("Needs")), "no hint beside the button");
 
+  // With nothing chosen, the next step is choosing what this reads. It used to
+  // say "Needs a connection", which is the answer to a later question.
+  const hint = (await page.locator(".action-with-hint .hint-inline").first()
+    .textContent().catch(() => ""))?.trim() ?? "";
+  ok("Sources: the empty state asks for a source type first",
+    /source type/i.test(hint), hint || "(no hint)");
+
+  // Two full-width panels explaining a file, stacked under a dropdown a third
+  // as wide, before any file exists.
+  const openBefore = await page.locator(".authoring-panel details").count();
+  ok("Sources: nothing is explained before there is anything to explain",
+    openBefore === 0, `${openBefore} disclosures with no source type chosen`);
+
+  await page.locator(".form-grid select").first().selectOption("copybook");
+  await page.waitForTimeout(400);
+  ok("Sources: choosing a copybook brings its explanation with it",
+    (await page.locator(".authoring-panel details").count()) > 0);
+
   // --- Classify ------------------------------------------------------------
   await go("Classify");
   ok("Classify: the run button is present",

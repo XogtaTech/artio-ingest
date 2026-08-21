@@ -144,7 +144,9 @@ export function SourcesPage({
   // was disabled with no reason given, so pressing it did nothing and said
   // nothing — a copybook on its own looks complete until you know a file is
   // wanted too.
-  const missing = readingAFile
+  const missing = !draft.source_format && !selected
+    ? "a source type"
+    : readingAFile
     ? needsCopybook
       ? !draft.copybook
         ? "a copybook"
@@ -507,6 +509,7 @@ export function SourcesPage({
 
 
 
+        {(needsCopybook || needsLayout) && (
         <details className="disclosure">
           <summary>How the bytes are read</summary>
           <div className="disclosure-body">
@@ -532,6 +535,9 @@ export function SourcesPage({
           </div>
         </details>
 
+        )}
+
+        {readingAFile && (
         <details className="disclosure">
           <summary>Why a file has no connection</summary>
           <div className="disclosure-body">
@@ -548,6 +554,7 @@ export function SourcesPage({
             </p>
           </div>
         </details>
+        )}
       </div>
 
       <div className="panel">
