@@ -131,11 +131,18 @@ type Manifest struct {
 	} `json:"source"`
 
 	Output struct {
-		Path             string `json:"path"`
-		Bytes            int64  `json:"bytes"`
-		SHA256           string `json:"sha256"` // single file digest, or combined digest over parts
-		Rows             int    `json:"rows"`
-		Parts            []Part `json:"parts,omitempty"`             // parallel extraction: per-part identity
+		Path   string `json:"path"`
+		Bytes  int64  `json:"bytes"`
+		SHA256 string `json:"sha256"` // single file digest, or combined digest over parts
+		Rows   int    `json:"rows"`
+		Parts  []Part `json:"parts,omitempty"` // parallel extraction: per-part identity
+
+		// Mirrors are the other locations this same output was written to, in
+		// the same pass. The digest above covers all of them: the bytes were
+		// hashed once, above the fan-out. Recorded because an unrecorded copy
+		// is one nobody can be held to.
+		Mirrors []string `json:"mirrors,omitempty"`
+
 		ExternalLocation string `json:"external_location,omitempty"` // engine-side exports (CETAS): files written server-side
 
 		// PendingSync lists shards that were written on this machine and did

@@ -300,6 +300,14 @@ type Destination struct {
 	Load         LoadSpec `yaml:"load"`
 	LandedPrefix string   `yaml:"landed_prefix"`
 
+	// Mirrors are further locations every shard is written to, in the same
+	// pass as the primary.
+	//
+	// One read of the source, so the copies cannot disagree, and any location
+	// failing fails the run — a copy believed to exist and absent is worse
+	// than no copy at all.
+	Mirrors []string `yaml:"mirrors,omitempty"`
+
 	// SchemaEvolution says what a run may do when the written file carries a
 	// column the table does not have: none (fail, the default), add (append
 	// them), or force (also permit changes Iceberg classes as incompatible).
@@ -662,6 +670,23 @@ func (c *Contract) Validate() error {
 	case "", "ebcdic", "ascii":
 	default:
 		return fmt.Errorf("source.encoding %q invalid (ebcdic|ascii)", c.Source.Encoding)
+	}
+	seenMirror := map[string]bool{}
+	for i, m := range c.Destination.Mirrors {
+		m = strings.TrimSpace(m)
+		if m == "" {
+			return fmt.Errorf("destination.mirrors[%d] is empty", i)
+		}
+		key := strings.TrimSuffix(m, "/")
+		if key == strings.TrimSuffix(strings.TrimSpace(c.Destination.LandedPrefix), "/") {
+			return fmt.Errorf(
+				"destination.mirrors[%d] %q is the landed prefix: two writers "+
+					"would race for one object", i, m)
+		}
+		if seenMirror[key] {
+			return fmt.Errorf("destination.mirrors[%d] %q is named twice", i, m)
+		}
+		seenMirror[key] = true
 	}
 	switch c.Source.RecordFormat {
 	case "", "fixed", "rdw", "bdw":

@@ -95,6 +95,9 @@ func runUnload(args []string) int {
 		"how records are framed: fixed, rdw or bdw. Independent of -encoding: an\n		EBCDIC file may be any of the three, and decoding a variable-length file\n		as fixed produces plausible rubbish rather than an error")
 	skipFramingCheck := fs.Bool("skip-framing-check", false,
 		"do not refuse a -record-format the file's own descriptors contradict")
+	var mirrors repeatable
+	fs.Var(&mirrors, "mirror",
+		"also write every shard here, at the same time as -out. Repeatable. One\n\t\tread of the source, so the copies cannot disagree; any location failing\n\t\tfails the run")
 	table := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
@@ -330,7 +333,7 @@ func runUnload(args []string) int {
 	cfg.Rename = renames
 	cfg.Drop = dropped
 	cfg.AddColumns = added
-	rows, shards, pending, err := decodeTo(*out, *data, schemaText,
+	rows, shards, pending, err := decodeTo(append([]string{*out}, mirrors...), *data, schemaText,
 		*copybookPath != "" || *layoutSpec != "", *shardBytes, *spillDir, *decodeWorkers, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
@@ -347,6 +350,7 @@ func runUnload(args []string) int {
 	// so a mainframe run and a database run describe their output identically.
 	size, digest := recordShards(m, shards, *out, "")
 	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, rows
+	m.Output.Mirrors = mirrors
 
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)
@@ -407,7 +411,7 @@ func runUnload(args []string) int {
 // so the rolling lives there and this supplies the opener — which is what lets
 // a shard boundary be an upload completing rather than a file being renamed.
 // A target of zero writes a single object, byte for byte what it always did.
-func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
+func decodeTo(outs []string, dataPath string, schemaText []byte, isCopybook bool,
 	shardBytes int64, spillDir string, workers int, cfg config.Config) (
 	rows int, shards []pipeline.Shard, pending []pipeline.Spilled, err error) {
 	in, err := os.Open(dataPath)
@@ -416,10 +420,11 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	}
 	defer in.Close()
 
-	sink, base, err := pipeline.SinkForOutput(out)
+	sink, base, err := pipeline.NewMirrorSink(outs)
 	if err != nil {
 		return 0, nil, nil, err
 	}
+	out := outs[0]
 	// Insurance on the read, when asked for. A shard whose upload fails stays
 	// on this machine instead of being discarded.
 	var spill *pipeline.SpillSink
@@ -687,6 +692,19 @@ func unmatchedRenames(fields []manifest.Field, renames map[string]string) []stri
 
 // cfgFor builds the decode config, in one place so the schema consulted for
 // types is built with the same options as the one used to write.
+// repeatable collects a flag given more than once.
+type repeatable []string
+
+func (r *repeatable) String() string { return strings.Join(*r, ",") }
+func (r *repeatable) Set(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return fmt.Errorf("empty destination")
+	}
+	*r = append(*r, v)
+	return nil
+}
+
 func cfgFor(codePage, encoding, charset, recordFormat string) (config.Config, error) {
 	// Default() rather than a bare literal: the RDW/BDW descriptors are
 	// big-endian and count themselves, and a zero-valued struct says the

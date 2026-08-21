@@ -405,6 +405,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Source.SkipFramingCheck {
 			argv = append(argv, "-skip-framing-check")
 		}
+		for _, m := range c.Destination.Mirrors {
+			argv = append(argv, "-mirror", m)
+		}
 		if len(c.Source.Layout) > 0 {
 			spec, jerr := json.Marshal(c.Source.Layout)
 			if jerr != nil {

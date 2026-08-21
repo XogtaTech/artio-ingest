@@ -273,6 +273,34 @@ lineage is expected. Tokenization has the equivalent and fails closed.
 
 ---
 
+## One read, several destinations (`mirrors`)
+
+`Sink` is two lines — `Create(n) (io.WriteCloser, name, error)` — so writing to
+more than one place is a sink that wraps sinks. Each shard opens a writer at
+every location and the writes and closes run concurrently, which is the whole
+point: for an object store the upload completes on `Close`, so doing them in
+turn would cost the sum rather than the slowest.
+
+The alternative is running the extract once per destination. That reads the
+source twice, costs twice, and can return two different answers if the source
+moved in between — which for a DR copy is the one thing it must not do.
+
+The digest is taken above the fan-out, so the copies are byte-identical by
+construction rather than by comparison afterwards. Verified on a 1000-record
+blocked file to three locations: same size, same SHA256, one read.
+
+**Fails closed.** Any location failing fails the shard and the run, and the
+error names which. A mirror that quietly did not receive the bytes is believed
+to exist until the day it is needed, which is worse than not having asked for
+one. The same reasoning refuses a location named twice, and a mirror equal to
+the landed prefix: two writers racing for one object, with the run reporting a
+copy it does not have.
+
+The manifest records the mirrors beside the digest that covers them, because an
+unrecorded copy is one nobody can be held to.
+
+---
+
 ## These numbers belong to this machine
 
 12 cores, 24GiB, NVMe, whole stack inside a 15.58GiB Docker VM.
