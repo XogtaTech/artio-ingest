@@ -272,7 +272,7 @@ export function ContractPage({
                   and nothing deployed next to the warehouse. The rest are kept
                   because existing contracts name them; they stage the dataset
                   through an extra copy to get to the same place. */}
-              <option value="direct-ingest">direct-ingest — push from here (recommended)</option>
+              <option value="direct-ingest">direct-ingest (recommended)</option>
               <option value="extract-ingest">extract-ingest (staged)</option>
               <option value="extract-transfer-ingest">extract-transfer-ingest (staged)</option>
               <option value="transfer-ingest">transfer-ingest (staged)</option>

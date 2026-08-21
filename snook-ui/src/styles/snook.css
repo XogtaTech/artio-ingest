@@ -160,3 +160,64 @@ p code,
 .panel-body code {
   overflow-wrap: anywhere;
 }
+
+/* A select drawn by the OS is not the same shape as an input drawn by the
+   stylesheet. Safari gives a native select its own metrics — shorter, its own
+   type, its own chevron — so a dropdown and a text box side by side in the same
+   row disagreed about how tall a control is. Chromium normalises this, which is
+   why it looked right in the checks and wrong on screen.
+
+   Drawing the arrow ourselves is what makes the two the same object. */
+.form-grid select,
+.repeat-row select,
+.disclosure-body select,
+.topbar select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236e6e73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  padding-right: 30px;
+}
+
+/* Values were rendering at the label's 11px, inherited from the <label> that
+   wraps them. That is a caption size, not an entry size. */
+.form-grid input,
+.form-grid select,
+.form-grid textarea,
+.repeat-row input,
+.repeat-row select,
+.disclosure-body input,
+.disclosure-body select {
+  font-size: 13px;
+}
+
+/* WebKit needed this said on the scroller itself, not only on its ancestors:
+   min-width on the grid item let the panel shrink, but the scroll container
+   still took its width from the table inside it. Chromium did not need it,
+   which is exactly why the check runs in both. */
+.table-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.panel,
+.authoring-panel,
+.environment-card,
+.airflow-child {
+  min-width: 0;
+}
+
+/* A select's intrinsic minimum is its longest option, and in WebKit that wins
+   over width:100% — so "direct-ingest — push from here (recommended)" made its
+   own column, and the page scrolled sideways by the difference. The control
+   truncates instead; the full text is still there when it is open. */
+.form-grid input,
+.form-grid select,
+.form-grid textarea,
+.repeat-row input,
+.repeat-row select,
+.form-grid label,
+.repeat-row label {
+  min-width: 0;
+}
