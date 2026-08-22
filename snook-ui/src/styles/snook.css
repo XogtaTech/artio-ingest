@@ -171,7 +171,8 @@ p code,
 .form-grid select,
 .repeat-row select,
 .disclosure-body select,
-.topbar select {
+.topbar select,
+td select {
   appearance: none;
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236e6e73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -293,4 +294,40 @@ p code,
   outline: none;
   border-color: var(--accent);
   box-shadow: var(--ring);
+}
+
+/* The classification table's selects were the only ones the OS still drew:
+   21px, its own border, its own arrow, sitting beside styled controls
+   everywhere else in the product. A control looks the same wherever it is; a
+   table is only denser, so they are 30px rather than 34. */
+td select {
+  min-height: 30px;
+  padding: 4px 28px 4px 9px;
+  color: var(--text);
+  background-color: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  font-size: 13px;
+  background-position: right 9px center;
+}
+
+td select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+
+/* Three of them share one cell; without a ceiling the widest took the row and
+   pushed the third onto a line of its own. */
+td .inline-actions select {
+  max-width: 172px;
+}
+
+/* The only text in the product below the design system's smallest step. It is
+   a wordmark rather than body text, so it keeps its line: at 11px the default
+   tracking broke "contract authoring" across two. */
+.brand small {
+  font-size: 11px;
+  letter-spacing: .04em;
+  white-space: nowrap;
 }

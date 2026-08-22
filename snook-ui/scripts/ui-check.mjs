@@ -199,12 +199,19 @@ try {
       ".topbar-actions, .inline-actions, .contract-actions", (rows) => {
         const bad = [];
         for (const row of rows) {
-          const edges = new Set();
+          // Compared within a line, not across the row: these wrap on purpose
+          // — a narrow window, or a sub-choice that will not fit beside its
+          // parent — and a wrapped item sitting lower is the wrap working.
+          const lines = {};
           for (const el of row.querySelectorAll("button, input, select")) {
             const r = el.getBoundingClientRect();
-            if (r.height) edges.add(Math.round(r.bottom));
+            if (!r.height) continue;
+            const line = Math.round(r.top / 8);
+            (lines[line] ||= new Set()).add(Math.round(r.bottom));
           }
-          if (edges.size > 1) bad.push([...edges].join("/"));
+          for (const [, edges] of Object.entries(lines)) {
+            if (edges.size > 1) bad.push([...edges].join("/"));
+          }
         }
         return bad;
       });

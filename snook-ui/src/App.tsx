@@ -395,10 +395,19 @@ export default function App() {
             >
               New pipeline
             </button>
-            <label className="project-form">
-              Contract
-              <input value={draft.name} onChange={(e) => patchDraft({ name: e.target.value })} />
-            </label>
+            {/* The value is the contract's name, and the two buttons beside it
+                say Save draft and Save contract to disk. A caption over it said
+                a third time what those already say, and it was the only stacked
+                control in a row of flat ones — which is what made the row 51px
+                tall against 34px buttons. */}
+            <input
+              className="text"
+              aria-label="Contract name"
+              placeholder="contract name"
+              style={{ width: 150 }}
+              value={draft.name}
+              onChange={(e) => patchDraft({ name: e.target.value })}
+            />
             <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
               {saving ? "Saving…" : justSaved ? "Saved" : "Save draft"}
             </button>
