@@ -32,7 +32,12 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 // that renders while shouting in the console is not a page that works.
 const noise = [];
 page.on("console", (m) => {
-  if (m.type() === "error") noise.push(`console: ${m.text().slice(0, 160)}`);
+  // The browser logs every 4xx as a console error. Refusals are a tested path
+  // here — several checks provoke one deliberately and then read what the page
+  // said about it — and a failed request is caught on its own below.
+  const text = m.text();
+  if (m.type() === "error" && !/Failed to load resource/i.test(text))
+    noise.push(`console: ${text.slice(0, 160)}`);
 });
 page.on("pageerror", (e) => noise.push(`threw: ${e.message.slice(0, 160)}`));
 page.on("requestfailed", (r) => {
@@ -343,6 +348,49 @@ try {
   const ground = () =>
     page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const light = await ground();
+  // --- Publishing ----------------------------------------------------------
+  // Set up once and forgotten about, so it lives at the foot of the rail with
+  // the theme and the field notes.
+  const gitLink = page.getByRole("button", { name: /Git remote|Remote ·/ });
+  ok("Rail: publishing is set up from the foot of the rail",
+    await gitLink.isVisible());
+  await gitLink.click();
+  await page.waitForTimeout(400);
+  ok("Remote: the panel opens on the page you are on",
+    await page.getByRole("heading", { name: "Git remote" }).isVisible());
+
+  // The one thing this panel must never grow is a box to paste a token into.
+  const fields = await page.locator(".panel input, .panel select")
+    .evaluateAll((els) => els.map((e) => ({
+      label: e.getAttribute("aria-label")
+        // Fall back to the label's own words, not the help note inside it.
+        ?? (e.closest("label")?.firstChild?.textContent ?? "").trim(),
+      type: e.getAttribute("type") ?? e.tagName.toLowerCase(),
+    })));
+  // A field that points at a token is the whole design; a field that holds
+  // one is the thing being ruled out.
+  const secret = fields.filter((f) => f.type === "password"
+    || (/\b(token|api key|secret|password)\b/i.test(f.label)
+        && !/\b(variable|file|env)\b/i.test(f.label)));
+  ok("Remote: nothing asks for the token itself", secret.length === 0,
+    secret.map((f) => f.label).join(", ") || "none");
+  ok("Remote: it points at a variable",
+    await page.getByLabel("Token variable").isVisible());
+  ok("Remote: or at a file on this machine",
+    await page.getByLabel("or token file").isVisible());
+
+  // A repository that is not owner/name is refused by the API, and the panel
+  // has to say so rather than looking saved.
+  await page.getByLabel("Repository", { exact: true }).fill("not-a-repo");
+  await page.getByRole("button", { name: "Save remote" }).click();
+  await page.waitForTimeout(600);
+  const said = (await page.locator(".panel .form-error").first().textContent()
+    .catch(() => ""))?.trim() ?? "";
+  ok("Remote: a repository that is not owner/name is refused",
+    /owner\/name|workspace/i.test(said), said || "(nothing said)");
+  await page.getByRole("button", { name: "Close" }).first().click();
+  await page.waitForTimeout(300);
+
   await page.getByRole("button", { name: /theme/i }).first().click();
   await page.waitForTimeout(400);
   const dark = await ground();

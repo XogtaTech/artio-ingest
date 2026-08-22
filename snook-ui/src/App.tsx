@@ -12,6 +12,7 @@ import { FilePicker } from "./pages/FilePicker";
 import { BrandMark } from "./brand/BrandMark";
 import { missingForSource } from "./pages/sourceReady";
 import { chooseLocal } from "./pages/choose";
+import { RemotePanel } from "./pages/Remote";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -80,6 +81,11 @@ export default function App() {
   const nameRef = useRef<HTMLInputElement>(null);
   const [notices, setNotices] = useState<string[]>([]);
   const [browseFallback, setBrowseFallback] = useState(false);
+  const [remote, setRemote] = useState<import("./api").Remote | null>(null);
+  const [remoteOpen, setRemoteOpen] = useState(false);
+  const [publishing, setPublishing] = useState<"push" | "pr" | null>(null);
+  const [published, setPublished] =
+    useState<import("./api").Published | null>(null);
   const [kinds, setKinds] = useState<import("./api").SourceKind[]>([]);
   const [kindsError, setKindsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -203,6 +209,7 @@ export default function App() {
     // offer. Read once: it is a property of the deployment, not of a draft.
     api.licence().then(setLicence).catch((e) => setError(msg(e)));
     api.health().then(() => setHealthy(true)).catch(() => setHealthy(false));
+    api.remote().then(setRemote).catch(() => setRemote({ configured: false }));
     api.sourceKinds().then(setKinds)
       .catch((e) => setKindsError(e instanceof Error ? e.message : String(e)));
     loadConnections();
@@ -436,6 +443,28 @@ export default function App() {
     }
   }
 
+  /** Send the contract to the repository, as a commit or a pull request.
+   *
+   *  Only offered once it has validated and been written: what lands in
+   *  version control has already been refused if it was wrong, and a bad
+   *  contract in a repository is one somebody else deploys.
+   */
+  async function publish(mode: "push" | "pr") {
+    setError(null);
+    setPublished(null);
+    setPublishing(mode);
+    try {
+      setPublished(await api.publish(draft.name, {
+        mode,
+        message: `Contract ${draft.name}`,
+      }));
+    } catch (e) {
+      setError(msg(e));
+    } finally {
+      setPublishing(null);
+    }
+  }
+
   /** The system folder chooser, or the in-app one where there is no desktop. */
   async function chooseContractDir(): Promise<string | null> {
     setChoosing(true);
@@ -552,6 +581,20 @@ export default function App() {
           >
             {help ? "Hide" : "Show"} field notes
           </button>
+          {/* Publishing is set up once and then forgotten about, which is what
+              the foot of the rail is for. It says which repository it will
+              land in, so nobody has to open it to find out. */}
+          <button
+            className="link-button"
+            style={{ textAlign: "left", padding: 0 }}
+            aria-pressed={remoteOpen}
+            onClick={() => setRemoteOpen((o) => !o)}
+          >
+            {remote?.configured ? `Remote · ${remote.repo}` : "Git remote"}
+            {remote?.configured && remote.credential === "env-missing" && (
+              <small className="status-text warning"> no token</small>
+            )}
+          </button>
         </div>
       </aside>
 
@@ -657,9 +700,55 @@ export default function App() {
               )}
             </div>
           )}
+          {remoteOpen && (
+            <div style={{ marginBottom: 18 }}>
+              <RemotePanel
+                remote={remote}
+                onSaved={setRemote}
+                onClose={() => setRemoteOpen(false)}
+              />
+            </div>
+          )}
+          {published && (
+            <p className="inline-notice" style={{ marginTop: 0 }}>
+              {published.mode === "pr" ? "Opened on" : "Committed to"}{" "}
+              <strong>{published.branch}</strong> in {published.repo} as{" "}
+              {published.path}.{" "}
+              {published.pull_request && (
+                <a href={published.pull_request} target="_blank"
+                   rel="noreferrer">Open the pull request</a>
+              )}
+              {published.mode === "pr" && !published.pull_request
+                && "The commit landed; the pull request link could not be read."}
+              {" "}
+              <button className="link-button" onClick={() => setPublished(null)}>
+                dismiss
+              </button>
+            </p>
+          )}
           {wrote && (
             <p className="inline-notice" style={{ marginTop: 0 }}>
               {wrote} — this is the file snook-run executes.{" "}
+              {remote?.configured ? (
+                <>
+                  <button className="link-button" disabled={!!publishing}
+                          onClick={() => publish("pr")}>
+                    {publishing === "pr" ? "Opening…" : "Open a pull request"}
+                  </button>{" · "}
+                  <button className="link-button" disabled={!!publishing}
+                          onClick={() => publish("push")}>
+                    {publishing === "push"
+                      ? "Pushing…" : `Push to ${remote.branch}`}
+                  </button>{" · "}
+                </>
+              ) : (
+                <>
+                  <button className="link-button"
+                          onClick={() => setRemoteOpen(true)}>
+                    Publish it to git
+                  </button>{" · "}
+                </>
+              )}
               <button className="link-button" onClick={() => setWrote(null)}>dismiss</button>
             </p>
           )}

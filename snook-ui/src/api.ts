@@ -116,6 +116,36 @@ export type Draft = {
 export type DQProblem = { index: number; check: string; problem: string };
 export type DQSuggestion = { rule: Record<string, unknown>; why: string };
 
+/** Where contracts are published. The token is not here because it is not
+ *  held anywhere — token_env names an environment variable the API reads at
+ *  the moment it publishes, and `credential` reports whether it is set. */
+export type Remote = {
+  configured: boolean;
+  provider?: "github" | "bitbucket";
+  repo?: string;
+  branch?: string;
+  directory?: string;
+  token_env?: string;
+  token_file?: string;
+  username?: string;
+  api_base?: string;
+  credential?: "resolved" | "env-missing";
+  credential_note?: string;
+};
+
+export type Published = {
+  name: string;
+  repo: string;
+  provider: string;
+  path: string;
+  branch: string;
+  mode: "push" | "pr";
+  url: string;
+  commit: string;
+  replaced: boolean | null;
+  pull_request?: string;
+};
+
 export type DiscoveredContract = {
   path: string;
   name: string;
@@ -315,7 +345,13 @@ function readable(d: unknown): string {
       ? (o.validation as Record<string, unknown>).detail
       : undefined;
     const tail = typeof nested === "string" ? nested : "";
-    if (head || tail) return [head, tail].filter(Boolean).join(" — ");
+    // A refusal that lists what is wrong is throwing the list away without
+    // this: "the remote is not usable" told nobody which field to fix.
+    const problems = Array.isArray(o.problems)
+      ? o.problems.filter((x): x is string => typeof x === "string").join("; ")
+      : "";
+    if (head || tail || problems)
+      return [head, tail, problems].filter(Boolean).join(" — ");
     if (Array.isArray(o)) return o.map(readable).join("; ");
     try {
       return JSON.stringify(d);
@@ -448,6 +484,23 @@ export const api = {
 
   discoverContracts: () =>
     fetch("/v1/contracts/discover").then(json<DiscoveredContract[]>),
+
+  remote: () => fetch("/v1/remote").then(json<Remote>),
+
+  saveRemote: (r: Omit<Remote, "configured" | "credential">) =>
+    fetch("/v1/remote", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(r),
+    }).then(json<Remote>),
+
+  forgetRemote: () =>
+    fetch("/v1/remote", { method: "DELETE" }).then(noContent),
+
+  publish: (name: string, body: { mode: "push" | "pr"; message?: string;
+                                  branch?: string }) =>
+    post(`/v1/drafts/${encodeURIComponent(name)}/publish`, body)
+      .then(json<Published>),
 
   importContract: (path: string, name?: string) =>
     post("/v1/drafts/import", { path, name })
