@@ -664,11 +664,26 @@ td .inline-actions select {
 /* The mark and the name were sized around a caption underneath them. The
    caption went to About and nothing grew into the space it left: 26px of
    artwork and 16px of name in a 224px rail, adrift at the top of it. */
-.brand { gap: 12px; padding-bottom: 22px; }
+.brand { gap: 10px; padding-bottom: 20px; }
 
+/* The name in the mark's own colour: the fish body is drawn on var(--accent)
+   and so is this, so they read as one thing in both themes rather than a blue
+   drawing beside a black word. */
 .brand strong {
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.1;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--accent);
 }
+
+/* At 26px the name and the mark come to 191px in a 192px rail, which fits
+   here and on nothing else: this font stack resolves to a different face on
+   Windows and Linux, and a wider one overflows or wraps the name. So the name
+   never wraps and never shrinks — it is the identity — and the mark gives way
+   by however much it has to. */
+.brand strong { white-space: nowrap; }
+.brand > span:last-child { flex: none; }
+.brand-mark { min-width: 0; }
+.brand-mark svg,
+.brand-mark img { max-width: 100%; height: auto; }

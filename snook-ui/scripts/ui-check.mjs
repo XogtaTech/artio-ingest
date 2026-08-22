@@ -361,6 +361,36 @@ try {
   ok("Rail: the mark carries the name and nothing else", brand === "Snook",
     brand || "(empty)");
 
+  // The name is drawn in the mark's own colour, so the two read as one thing.
+  const wordmark = await page.locator(".brand strong").evaluate((el) => ({
+    colour: getComputedStyle(el).color,
+    accent: getComputedStyle(document.documentElement)
+      .getPropertyValue("--accent").trim(),
+    weight: getComputedStyle(el).fontWeight,
+  }));
+  const asRgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgb(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255})`;
+  };
+  ok("Rail: the name is the mark's colour",
+    wordmark.colour === asRgb(wordmark.accent),
+    `${wordmark.colour} vs ${wordmark.accent}`);
+  ok("Rail: and it is bold", Number(wordmark.weight) >= 700, wordmark.weight);
+
+  // It fills the rail almost exactly here, which is a fit that holds on this
+  // machine's font and nothing else. The name must never wrap or overflow —
+  // the mark gives way instead.
+  const fit = await page.locator(".brand").evaluate((el) => {
+    const name = el.querySelector("strong");
+    return {
+      over: el.scrollWidth - Math.round(el.getBoundingClientRect().width),
+      lines: Math.round(name.getBoundingClientRect().height
+        / parseFloat(getComputedStyle(name).lineHeight)),
+    };
+  });
+  ok("Rail: the brand fits without overflowing", fit.over <= 0, `${fit.over}px over`);
+  ok("Rail: and the name stays on one line", fit.lines === 1, `${fit.lines} lines`);
+
   // About and Help are pages, not panels over the work.
   await page.getByRole("button", { name: "About", exact: true }).click();
   await page.waitForTimeout(400);

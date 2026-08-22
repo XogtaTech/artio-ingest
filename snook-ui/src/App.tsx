@@ -550,7 +550,7 @@ export default function App() {
         <a className="brand" href="#" onClick={(e) => e.preventDefault()}>
           {/* The mark and the name. What it is belongs in About, not under
               the logo on every screen. */}
-          <span className="brand-mark"><BrandMark height={38} /></span>
+          <span className="brand-mark"><BrandMark height={46} /></span>
           <span><strong>Snook</strong></span>
         </a>
         {/* One line of ambient things: whether the thing behind all of this
