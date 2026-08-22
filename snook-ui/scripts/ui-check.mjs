@@ -175,6 +175,23 @@ try {
     ok(`${nav}: every field box is the same shape`, kinds.length <= 1,
       kinds.join(" vs "));
 
+    // A row of buttons should be a row. Measured before this: primary and
+    // secondary 34px, danger 30, one with no class at all 23, and the four rail
+    // items 38/39/40 because their icon glyphs drove the line box.
+    const boxes = await page.$$eval(
+      ".primary-button, .secondary-button, .danger-button, .icon-button, .nav-item",
+      (bs) => {
+        const seen = {};
+        for (const b of bs) {
+          const h = Math.round(b.getBoundingClientRect().height);
+          const f = getComputedStyle(b).fontSize;
+          if (h) seen[`${h}px/${f}`] = (seen[`${h}px/${f}`] || 0) + 1;
+        }
+        return Object.keys(seen);
+      });
+    // Two shapes at most: the rail item and everything else.
+    ok(`${nav}: buttons share their sizes`, boxes.length <= 2, boxes.join(" vs "));
+
     const unnamed = await page.$$eval("button", (bs) =>
       bs.filter((b) => !(b.textContent || "").trim() && !b.getAttribute("aria-label")
                        && !b.getAttribute("title")).length);

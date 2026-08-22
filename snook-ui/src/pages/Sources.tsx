@@ -742,7 +742,7 @@ export function SourcesPage({
                           {selected === c.name ? "Selected" : "Use"}
                         </button>
                         <button
-                          className="danger-button"
+                          className="link-button link-danger"
                           onClick={() => removeConnection(c.name)}
                         >
                           Delete

@@ -173,11 +173,10 @@ export function PipelinesPage({
                       <div className="table-actions">
                         <button className="link-button" onClick={() => onOpen(d)}
                                 disabled={d.name === current}>
-                          {d.name === current ? "Open" : "Open"}
+                          Open
                         </button>
                         <button
-                          className="link-button"
-                          style={{ color: "var(--error)" }}
+                          className="link-button link-danger"
                           // A draft is somebody's accepted classification —
                           // which columns are personal data and what is done
                           // about them. It sat one unguarded click away from

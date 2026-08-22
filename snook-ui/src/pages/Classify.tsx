@@ -274,9 +274,23 @@ export function ClassifyPage({
                               {/* Offered only when it can actually be honoured.
                                   Leaving it selectable without a vault produces
                                   a contract snook-run refuses, and the author
-                                  finds out two screens later. */}
-                              <option value="vault-token" disabled={!licensed}>
-                                vault-token{licensed ? "" : " — needs a licensed vault"}
+                                  finds out two screens later.
+
+                                  The vault mints a surrogate for a card number
+                                  and nothing else: an email sent to it comes
+                                  back "malformed PAN at index 0" from the
+                                  vault, at run time, with the contract already
+                                  written and validated. */}
+                              <option
+                                value="vault-token"
+                                disabled={!licensed || d.dataClass !== "pci"}
+                              >
+                                vault-token
+                                {!licensed
+                                  ? " — needs a licensed vault"
+                                  : d.dataClass !== "pci"
+                                    ? " — card numbers only"
+                                    : ""}
                               </option>
                               <option value="fpe">fpe</option>
                               <option value="none">none — in the clear</option>

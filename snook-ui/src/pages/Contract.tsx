@@ -135,6 +135,7 @@ export function ContractPage({
             onChange={(e) => setWritePath(e.target.value)}
           />
           <button
+            className="secondary-button"
             onClick={async () => {
               setWritten(null);
               setWriteError(null);

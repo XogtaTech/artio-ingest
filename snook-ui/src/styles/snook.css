@@ -236,3 +236,34 @@ p code,
   grid-template-columns: minmax(0, 1fr);
 }
 
+
+/* Measured across the four pages: primary and secondary stood 34px, danger 30,
+   and one button carried no class at all and came out 23. A row of buttons
+   should be a row. Type size was inherited too, so a button inside a label came
+   out at the label's 11px. */
+.primary-button,
+.secondary-button,
+.danger-button,
+.icon-button {
+  min-height: 34px;
+  font-size: 14px;
+}
+
+/* A destructive action inside a table row is still a text action: bordering it
+   put a 30px box next to a 19px link and the row stopped reading as a row. */
+.link-danger {
+  color: var(--error);
+}
+.link-danger:hover {
+  color: color-mix(in srgb, black 12%, var(--error));
+}
+
+/* The four rail items came out 38, 39 and 40px tall: their icon glyphs have
+   different metrics and the glyph was driving the line box. A nav is a column
+   of identical rows. */
+.nav-item {
+  min-height: 38px;
+}
+.nav-item span {
+  line-height: 1;
+}
