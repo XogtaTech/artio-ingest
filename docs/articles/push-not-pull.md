@@ -103,47 +103,61 @@ security conversation, because now there is a cleartext CSV.
 
 ---
 
-## 3. Authoring it
+## 3. The 842 records that vanished
+
+Before the walkthrough, the thing that makes this data different from a CSV.
+
+Here is a 1000-record file, correctly declared and then incorrectly declared,
+one flag apart:
+
+| declared | rows out | exit code | what happened |
+|---|---|---|---|
+| `bdw` | 1000 | 0 | correct |
+| `rdw` | **158** | **0** | one row per block — 842 records dropped |
+| `fixed` | — | 2 | refused |
+
+Exit zero. No warning. 842 records gone, and a downstream table that looks
+perfectly healthy.
+
+It gets worse than missing rows. A 1008-record V-format file read as fixed
+happens to divide evenly, so nothing catches it at all: exit 0, 1092 rows, every
+field shifted by the 4-byte record descriptor that was never skipped.
+**252 of those rows carried six or more consecutive PAN digits in `merchant` and
+`txn_date`** — columns the tokenization config does not protect, because the
+card number is supposed to be in `card_number`. That run reports success and
+writes cleartext card data to the destination.
+
+The cause is a distinction most tools collapse. **Encoding** is how bytes become
+characters: EBCDIC with a code page, or ASCII. **Record format** is how the file
+says where one record ends: fixed-length, RDW for variable-length records, BDW
+for blocked ones. They are independent — an EBCDIC file can be fixed *or*
+variable — and treating "EBCDIC" as a synonym for "fixed" gets half of them
+wrong.
+
+So the file is asked rather than trusted. Before a read, the first 64 KB is
+sniffed for frame boundaries, and a declaration that disagrees with the bytes is
+reported instead of obeyed. It is a cheap check that exists because the failure
+it prevents is silent, and because the silent version of it writes card numbers
+into a column nobody is watching.
+
+---
+
+## 4. Authoring it
 
 Before the numbers, the thing that produces them. A pipeline here is **one YAML
 contract**: what it reads, the schema, which columns hold personal data and what
 is done about them, where it lands, and what has to be true for the run to be
 allowed.
 
-### The source: encoding and framing are different questions
+### The source
 
 ![Choosing a copybook source](images/02-source-empty.png)
 
-This is the first place most tools get mainframe data wrong. **Encoding** is how
-bytes become characters — EBCDIC with a code page, or ASCII. **Record format**
-is how the file says where one record ends — fixed, RDW for variable-length
-records, BDW for blocked ones. They are independent. An EBCDIC file can be
-fixed *or* variable, and a tool that treats "EBCDIC" as a synonym for "fixed"
-will read half of them wrong.
+Point it at the copybook and the file. Everything else about how to read the
+bytes — the code page, the record format — comes with the source type, and
+nothing is explained before there is something to explain.
 
 ![The source, filled in](images/03-source-filled.png)
-
-Wrong here is not loud. Measured on a 1000-record VB file with 158 blocks:
-
-| declared framing | rows out | exit code | what happened |
-|---|---|---|---|
-| `bdw` | 1000 | 0 | correct |
-| `rdw` | **158** | **0** | one row per block — 842 records silently dropped |
-| `fixed` | — | 2 | refused |
-
-Exit zero. No warning. 842 records gone.
-
-It gets worse. A 1008-record V-format file read as fixed happens to divide
-evenly, so nothing catches it: exit 0, 1092 rows, every field shifted by the
-4-byte record descriptor. **252 of those rows carried six or more consecutive
-PAN digits in `merchant` and `txn_date`** — columns the tokenization config does
-not protect, because the card number is supposed to be in `card_number`. A run
-in that state reports success and writes cleartext card data to the destination.
-
-That is why the file is *sniffed* before it is read, and why a declaration that
-disagrees with the bytes is reported rather than trusted.
-
-### Reading the schema
 
 **6.0 seconds** to read 100 fields from the copybook. Not typed in, not
 inferred from a sample — read from the COBOL that defines the record.
@@ -264,7 +278,7 @@ secret.
 
 ---
 
-## 4. The numbers
+## 5. The numbers
 
 The run: decode 100M EBCDIC records, apply FF1 format-preserving encryption to
 `ssn` and `phone`, write Parquet.
@@ -365,7 +379,7 @@ say that than invent a mechanism. **Take the 4.1× as the defensible figure and
 
 ---
 
-## 5. The destination is whichever cloud you have
+## 6. The destination is whichever cloud you have
 
 Nothing above is specific to a local Iceberg catalog. The run writes Parquet and
 commits it to a catalog by reference, and the catalog is configuration. The same
@@ -408,7 +422,7 @@ on-prem, and committed into BigQuery without BigQuery ever reaching in.
 
 ---
 
-## 6. What actually protects the data
+## 7. What actually protects the data
 
 Two different mechanisms, and the difference matters more than the marketing
 usually admits:
@@ -460,7 +474,7 @@ every output shard, and a hash chain linking the manifest to the run before it.
 
 ---
 
-## 7. OpenLineage, and the cadence question
+## 8. OpenLineage, and the cadence question
 
 Every run emits OpenLineage. The cadence is worth stating precisely, because it
 is where lineage systems usually get expensive:
@@ -547,7 +561,7 @@ namespaces, this is an argument for a scheme without colons in it.
 
 ---
 
-## 8. Four refusals, in the order I hit them
+## 9. Four refusals, in the order I hit them
 
 Writing this article meant running the thing cold, and I hit four refusals on
 the way. I am including them because a tool's error messages are a better guide
@@ -574,7 +588,7 @@ Fail early, at the cheap end.
 
 ---
 
-## 9. The manifest, and why it is hash-chained
+## 10. The manifest, and why it is hash-chained
 
 Every extract writes a manifest. For this run:
 
@@ -614,7 +628,7 @@ question has an answer that does not depend on anybody's memory.
 
 ---
 
-## 10. What I am not going to claim
+## 11. What I am not going to claim
 
 The measurements above are on a 12-core laptop. Some of what they show is a
 property of the machine and some is a property of the system, and mixing those
@@ -672,7 +686,7 @@ the test suite, not just by the page.
 
 ---
 
-## 11. Reproducing it
+## 12. Reproducing it
 
 Everything above is in the repository:
 

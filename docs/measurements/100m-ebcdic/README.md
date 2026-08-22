@@ -26,7 +26,7 @@ nothing.
 | total | 48,900,000,000 bytes (45.54 GiB) |
 | encoding | EBCDIC, cp037 |
 | fields | 100 — 30 × `PIC X(6)`, 40 × `PIC 9(4)`, 26 × `PIC S9(5)V9(2) COMP-3`, plus id, card, ssn, phone |
-| distinct cards | 2,000,000 |
+| distinct cards | 1,000,000 — issuer-shaped, so each card recurs ~100× |
 
 ## Results
 
@@ -34,8 +34,28 @@ Decode + FF1 on `ssn` and `phone`, straight to Parquet (`logs/bench100.log`):
 
 | decode workers | wall | cpu | parallelism | rows/s | peak rss | parquet out |
 |---|---|---|---|---|---|---|
+| 1 | 4,609.6 s | 4,329 s | 0.94× | 21,694 | 2.55 GB | 55.2 GiB, 1 file |
 | 8 | **525.4 s** | 4,828 s | **9.19×** | **190,341** | 3.44 GB | 55.2 GiB, 8 shards |
-| 1 | *(see logs/serial.time)* | | | | | |
+
+**8.77×**, and both arms wrote exactly 100,000,000 rows — outputs agreeing to
+within 1.6 MB on 55 GiB.
+
+Two things keep that ratio from being the headline. The single-worker arm shared
+the machine with other work (the lineage runs and screenshot captures for the
+article); the eight-worker arm was measured with nothing else running. And the
+same comparison at 50M gave **4.1×**, not 8.8×.
+
+The parallelism column says what differs. At 50M the single-worker arm ran at
+1.96× — its write and tokenize stages overlapped the decode. At 100M it sat at
+0.94×, one core's worth, no overlap. CPU time scaled almost exactly (2,069 s →
+4,329 s, 4.6% over linear); wall clock did not, so ~280 s went somewhere that is
+not CPU.
+
+**Not established:** why the stage overlap disappeared at 100M. Candidates not
+separated here — the single-worker arm writes one file rather than eight, and
+arrow-go's default `MaxRowGroupLength` of 67,108,864 rows puts 100M into two row
+groups where 50M fits in one. Neither was tested. Take 4.1× as the defensible
+figure.
 
 Exactly 100,000,000 rows, in 8 shards of exactly 12,500,000 each. A
 fixed-length file divides by arithmetic — record *n* begins at byte *n × 489* —
@@ -77,7 +97,7 @@ nothing, are in the 50M document.
 
 ```bash
 go build -o gen ./harness/gen.go
-./gen -rows 100000000 -cards 2000000 -data big100.dat -copybook cust100.cpy
+./gen -rows 100000000 -cards 1000000 -data big100.dat -copybook cust100.cpy
 
 export SNOOK_FPE_KEY=$(openssl rand -hex 16)
 ./harness/bench100.sh
