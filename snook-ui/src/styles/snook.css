@@ -376,3 +376,38 @@ td .inline-actions select {
 :root:not([data-help="on"]) .hint-inline {
   display: revert;
 }
+
+/* The mark takes the theme's accent for the fish and a cooler relative of it
+   for the stream, so the logo is the same object in light and dark rather than
+   two exported files that drift apart. */
+:root {
+  --brand-body: var(--accent);
+  --brand-stream: color-mix(in srgb, var(--accent) 45%, #17b2c9);
+}
+
+.snook-mark .snook-body path {
+  fill: var(--brand-body);
+}
+.snook-mark .snook-fin {
+  fill: color-mix(in srgb, var(--brand-body) 72%, var(--brand-stream));
+}
+.snook-mark .snook-packets rect {
+  fill: var(--brand-stream);
+}
+.snook-mark .snook-eye {
+  fill: var(--canvas);
+}
+.snook-mark .snook-stream path {
+  stroke: var(--brand-stream);
+}
+.snook-mark .snook-stream rect {
+  fill: var(--brand-stream);
+}
+
+/* The mark is the mark; it does not need a tile behind it. */
+.brand-mark {
+  width: auto;
+  height: auto;
+  background: none;
+  border-radius: 0;
+}

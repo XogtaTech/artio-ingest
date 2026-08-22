@@ -9,6 +9,7 @@ import { ClassifyPage, type Decision } from "./pages/Classify";
 import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
 import { FilePicker } from "./pages/FilePicker";
+import { SnookMark } from "./brand/SnookMark";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -369,7 +370,7 @@ export default function App() {
     <div className="app-shell">
       <aside className="rail">
         <a className="brand" href="#" onClick={(e) => e.preventDefault()}>
-          <span className="brand-mark">S</span>
+          <span className="brand-mark"><SnookMark height={24} /></span>
           <span>
             <strong>Snook</strong>
             <small>contract authoring</small>
