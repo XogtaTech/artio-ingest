@@ -465,3 +465,65 @@ td .inline-actions select {
   padding: 0 12px;
 }
 .contract-actions .write-by-path input { min-width: 320px; }
+
+/* --- Paging ------------------------------------------------------------
+   Under the table, on the hairline that closes it: what you are looking at,
+   how to walk the rest, and how many at a time. */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 9px 18px;
+  border-top: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.pager-count { font-variant-numeric: tabular-nums; }
+
+.pager-pages { display: flex; align-items: center; gap: 2px; }
+
+.pager-pages button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pager-pages button:hover:not(:disabled) {
+  background: var(--rail);
+  color: var(--text);
+}
+
+/* The page you are on, in the one accent this product uses. */
+.pager-pages button[aria-current="page"] {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+.pager-pages button:disabled { opacity: 0.35; cursor: default; }
+
+.pager-gap { padding: 0 3px; color: var(--text-tertiary); }
+
+.pager-size {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.pager-size select {
+  height: 28px;
+  padding: 0 26px 0 9px;
+  font-size: 12px;
+  background-position: right 9px center;
+}

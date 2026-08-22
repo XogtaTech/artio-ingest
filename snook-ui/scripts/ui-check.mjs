@@ -75,6 +75,42 @@ try {
     !(await page.getByRole("button", { name: /Save progress/ })
       .isVisible().catch(() => false)));
 
+  // The list showed 50 and said the rest were not shown. Ten of the most
+  // recent, and a pager to walk the rest.
+  const drafts = page.locator(".panel").first();
+  const rows = drafts.locator("tbody tr");
+  const total = await rows.count();
+  ok("Pipelines: ten drafts to a page", total === 10, `${total} rows`);
+
+  const stamps = await drafts.locator("tbody tr td:nth-child(6)")
+    .allTextContents();
+  const times = stamps.map((t) => Date.parse(t.trim())).filter((n) => !isNaN(n));
+  ok("Pipelines: the most recently updated come first",
+    times.length > 1 && times.every((t, i) => i === 0 || times[i - 1] >= t),
+    stamps.slice(0, 2).join(" then "));
+
+  const firstName = (await rows.first().textContent()) ?? "";
+  await drafts.getByRole("button", { name: "Next page" }).click();
+  await page.waitForTimeout(200);
+  const secondName = (await rows.first().textContent()) ?? "";
+  ok("Pipelines: the next arrow turns the page", firstName !== secondName);
+  ok("Pipelines: and the page it lands on is the one marked",
+    await drafts.getByRole("button", { name: "Page 2", exact: true })
+      .evaluate((el) => el.getAttribute("aria-current") === "page"));
+
+  await drafts.getByRole("button", { name: "Previous page" }).click();
+  await page.waitForTimeout(200);
+  ok("Pipelines: and the back arrow returns to where it was",
+    ((await rows.first().textContent()) ?? "") === firstName);
+
+  await drafts.getByLabel("Per page").selectOption("25");
+  await page.waitForTimeout(250);
+  const at25 = await rows.count();
+  ok("Pipelines: per page changes how many are listed", at25 === 25,
+    `${at25} rows`);
+  await drafts.getByLabel("Per page").selectOption("10");
+  await page.waitForTimeout(200);
+
   // --- Sources -------------------------------------------------------------
   await go("Sources");
   ok("Sources: the source type list is populated",

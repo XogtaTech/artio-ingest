@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Draft, type DiscoveredContract } from "./../api";
 import { FilePicker } from "./FilePicker";
+import { Pager, usePaging } from "./Pager";
 
 /** Existing pipelines: saved drafts, and contracts found on disk.
  *
@@ -47,17 +48,21 @@ export function PipelinesPage({
   const match = (...parts: (string | null | undefined)[]) =>
     !needle || parts.some((p) => (p ?? "").toLowerCase().includes(needle));
 
-  const allDrafts = drafts.filter((d) => match(d.name, d.connection, d.dest_table, d.flow));
+  const when = (t?: string | null) => (t ? new Date(t).getTime() || 0 : 0);
+  const allDrafts = drafts
+    .filter((d) => match(d.name, d.connection, d.dest_table, d.flow))
+    .sort((a, b) => when(b.updated_at) - when(a.updated_at));
   const allFound = found.filter((f) =>
     match(f.name, f.source_kind, f.table, f.flow, f.path));
 
   // Measured on this machine: 270 drafts and 399 contracts rendered 669 rows,
-  // 951 buttons and a page 42 screens tall. Nobody scrolls that; they filter.
-  // What is cut is said out loud rather than the list quietly stopping.
-  const PAGE = 50;
-  const shownDrafts = allDrafts.slice(0, PAGE);
-  const shownFound = allFound.slice(0, PAGE);
-  const hidden = (all: unknown[], shown: unknown[]) => all.length - shown.length;
+  // 951 buttons and a page 42 screens tall. Nobody scrolls that. Ten at a
+  // time, and the ten you get first are the ten you touched last — the one
+  // you want is nearly always the one you were just working on.
+  const draftPage = usePaging(allDrafts.length, needle);
+  const foundPage = usePaging(allFound.length, needle);
+  const shownDrafts = allDrafts.slice(draftPage.from, draftPage.to);
+  const shownFound = allFound.slice(foundPage.from, foundPage.to);
 
   async function load(p: string) {
     setBusy(true);
@@ -197,12 +202,7 @@ export function PipelinesPage({
                 ))}
               </tbody>
             </table>
-            {hidden(allDrafts, shownDrafts) > 0 && (
-              <p className="empty-inline" style={{ padding: "12px 18px", margin: 0 }}>
-                {hidden(allDrafts, shownDrafts)} more not shown. Filter above to
-                find one.
-              </p>
-            )}
+            <Pager {...draftPage} total={allDrafts.length} unit="drafts" />
           </div>
         )}
       </div>
@@ -274,12 +274,7 @@ export function PipelinesPage({
                 ))}
               </tbody>
             </table>
-            {hidden(allFound, shownFound) > 0 && (
-              <p className="empty-inline" style={{ padding: "12px 18px", margin: 0 }}>
-                {hidden(allFound, shownFound)} more not shown. Filter above, or
-                open one by browsing.
-              </p>
-            )}
+            <Pager {...foundPage} total={allFound.length} unit="files" />
           </div>
         )}
       </div>
