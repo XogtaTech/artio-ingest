@@ -411,3 +411,11 @@ td .inline-actions select {
   background: none;
   border-radius: 0;
 }
+
+/* The artwork keeps its aspect and never outgrows the rail. */
+.brand-art {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
