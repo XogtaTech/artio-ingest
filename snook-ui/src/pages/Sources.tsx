@@ -52,9 +52,15 @@ export function SourcesPage({
   const databases = kinds.filter((k) => k.category === "database");
   const files = kinds.filter((k) => k.category === "file");
   const streams = kinds.filter((k) => k.category === "stream");
+  // Kafka is offered as a source and needs a connection, so a connection has to
+  // be makeable for it. Listing only the database kinds meant the engine could
+  // never be chosen, the brokers had nowhere to go, and the topic field — which
+  // waits for a connection — never appeared. The source type was a dead end.
+  const connectable = useMemo(() => [...databases, ...streams], [databases, streams]);
   const dbConnections = useMemo(
-    () => connections.filter((c) => databases.some((k) => k.kind === c.kind)),
-    [connections, databases]);
+    () => connections.filter((c) => connectable.some((k) => k.kind === c.kind)),
+    [connections, connectable]);
+  const newConnIsStream = streams.some((k) => k.kind === newConn.kind);
 
   const chosen = connections.find((c) => c.name === selected);
   const readingAFile = !!draft.source_format &&
@@ -146,7 +152,15 @@ export function SourcesPage({
   // wanted too.
   const missing = !draft.source_format && !selected
     ? "a source type"
-    : readingAFile
+    : readingAStream
+      ? !selected
+        ? "a connection"
+        : !draft.source_table
+          ? "a topic"
+          : !(draft.fields ?? []).length || (draft.fields ?? []).some((f) => !f.name)
+            ? "its columns named below"
+            : null
+      : readingAFile
     ? needsCopybook
       ? !draft.copybook
         ? "a copybook"
@@ -391,6 +405,61 @@ export function SourcesPage({
           )}
         </div>
 
+        {readingAStream && (
+          <div className="layout-editor">
+            <p className="eyebrow" style={{ marginBottom: 6 }}>Columns</p>
+            <p className="status-text" style={{ margin: "0 0 10px", fontWeight: 400 }}>
+              A topic cannot be re-read to discover its columns, so they are
+              declared here, in the order the contract carries them. Read schema
+              has nothing to read for a stream; this is the schema.
+            </p>
+            <table className="layout-table">
+              <thead><tr><th>Column</th><th /></tr></thead>
+              <tbody>
+                {(draft.fields ?? []).map((f: any, i: number) => (
+                  <tr key={i}>
+                    <td>
+                      <input
+                        value={f.name ?? ""}
+                        placeholder="card_number"
+                        aria-label={`column ${i + 1}`}
+                        onChange={(e) => onSourceChange({
+                          fields: (draft.fields ?? []).map((x: any, j: number) =>
+                            j === i ? { ...x, name: e.target.value } : x),
+                        } as never)}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        className="link-button"
+                        onClick={() => onSourceChange({
+                          fields: (draft.fields ?? []).filter((_: any, j: number) => j !== i),
+                        } as never)}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button
+              className="secondary-button"
+              onClick={() => onSourceChange({
+                fields: [...(draft.fields ?? []),
+                         { name: "", type: "string", nullable: true }],
+              } as never)}
+            >
+              Add column
+            </button>
+            {(draft.fields ?? []).length === 0 && (
+              <p className="status-text" style={{ marginBottom: 0 }}>
+                No columns yet. A stream contract needs them named.
+              </p>
+            )}
+          </div>
+        )}
+
         {needsLayout && (
           <div className="layout-editor">
             <p className="eyebrow" style={{ marginBottom: 6 }}>Layout</p>
@@ -580,7 +649,9 @@ export function SourcesPage({
                   value={newConn.kind}
                   onChange={(e) => setNewConn({ ...newConn, kind: e.target.value })}
                 >
-                  {databases.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
+                  {connectable.map((k) => (
+                    <option key={k.kind} value={k.kind}>{k.kind}</option>
+                  ))}
                 </select>
               </label>
               <label>
@@ -593,8 +664,14 @@ export function SourcesPage({
                   <option value="prod">prod</option>
                 </select>
               </label>
-              {connField("dsn_env", "DSN env var", "SNOOK_DSN_WAREHOUSE")}
-              {connField("dsn", "Literal DSN", "this session only")}
+              {newConnIsStream
+                ? connField("brokers", "Brokers", "localhost:9092")
+                : (
+                  <>
+                    {connField("dsn_env", "DSN env var", "SNOOK_DSN_WAREHOUSE")}
+                    {connField("dsn", "Literal DSN", "this session only")}
+                  </>
+                )}
             </div>
 
             {newConn.environment === "prod" && (

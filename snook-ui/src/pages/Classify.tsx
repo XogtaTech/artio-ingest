@@ -16,7 +16,18 @@ export type Decision = {
 /** A PCI column can only be given the mode its class implies when a licensed
  *  vault exists. Without one it gets FPE, which does not descope — §4.4. */
 export function isDowngrade(d: Decision, licensed: boolean): boolean {
-  return d.dataClass === "pci" && !licensed;
+  return d.dataClass === "pci" && !licensed && d.mode !== "none";
+}
+
+/** PCI in the clear, which no acknowledgement can rescue.
+ *
+ *  snook-run refuses a pci column with no protection outright — unlike fpe,
+ *  which is a downgrade someone may accept by name. It was being offered the
+ *  acknowledgement flow anyway, so the refusal arrived three screens later at
+ *  validate, after the classification had been accepted and the destination
+ *  filled in. */
+export function isUnprotectedPci(d: Decision): boolean {
+  return d.dataClass === "pci" && (!d.mode || d.mode === "none");
 }
 
 /** The loud half of the loud downgrade.
@@ -220,12 +231,13 @@ export function ClassifyPage({
                   const v = verdict(p);
                   const d = decisions[p.column];
                   const downgraded = d ? isDowngrade(d, licensed) : false;
+                  const bare = d ? isUnprotectedPci(d) : false;
                   return (
                     // Keyed on the fragment, not on the row inside it: a key on
                     // a child of the returned element is not the key React
                     // asked for, and it warned about every classified column.
                     <Fragment key={p.column}>
-                    <tr className={downgraded ? "row-warn" : undefined}>
+                    <tr className={downgraded || bare ? "row-warn" : undefined}>
                       <td className="mono"><strong>{p.column}</strong></td>
                       <td>
                         {p.entity ? (
@@ -293,6 +305,19 @@ export function ClassifyPage({
                         ) : <span className="status-text muted">—</span>}
                       </td>
                     </tr>
+                    {bare && (
+                      <tr className="row-warn">
+                        <td colSpan={6}>
+                          <p className="form-error" style={{ margin: 0 }}>
+                            <strong>{p.column}</strong> is classified PCI and
+                            carries no protection. snook-run refuses that — it is
+                            not a downgrade somebody can accept, it is a card
+                            number written to the warehouse in the clear. Choose
+                            fpe, or vault-token with a licensed vault.
+                          </p>
+                        </td>
+                      </tr>
+                    )}
                     {downgraded && d && (
                       <tr className="row-warn">
                         <td colSpan={6}>

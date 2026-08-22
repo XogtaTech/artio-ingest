@@ -17,6 +17,8 @@ export type Connection = {
   code_page?: string;
   dsn?: string;
   dsn_env?: string;
+  /** Bootstrap brokers for a stream. An address, not a credential. */
+  brokers?: string;
   credential?: "resolved" | "env-missing" | "runtime" | "missing" | "not-required";
 };
 
