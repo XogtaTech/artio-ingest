@@ -69,6 +69,11 @@ try {
   await go("Pipelines");
   ok("Pipelines: opening by browsing is offered at the top level",
     await page.getByRole("button", { name: /Open existing/ }).isVisible());
+  ok("Pipelines: the list page carries no pipeline name of its own",
+    (await page.locator(".title-field").count()) === 0);
+  ok("Pipelines: and offers no save for a pipeline it is not showing",
+    !(await page.getByRole("button", { name: /Save progress/ })
+      .isVisible().catch(() => false)));
 
   // --- Sources -------------------------------------------------------------
   await go("Sources");
@@ -82,6 +87,20 @@ try {
   const read = page.getByRole("button", { name: /Read schema/ });
   ok("Sources: Read schema is pressable before anything is set",
     !(await read.isDisabled()));
+
+  // A pipeline starts nameless, and the name is the file it is committed
+  // under, so that is the first thing anything asks for.
+  await read.click();
+  await page.waitForTimeout(400);
+  const noName = (await page.locator(".form-error").first().textContent()
+    .catch(() => ""))?.trim() ?? "";
+  ok("Sources: an unnamed pipeline is asked for its name first",
+    /needs a name/i.test(noName), noName || "(nothing said)");
+  const title = page.getByLabel("Pipeline name");
+  ok("Sources: and the cursor is put in the name to answer it",
+    await title.evaluate((el) => el === document.activeElement));
+
+  await title.fill("check-run");
   await read.click();
   await page.waitForTimeout(500);
   const readWhy = (await page.locator(".form-error").first().textContent()

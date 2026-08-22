@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, emptyDraft,
   type ClassifyResult, type Connection, type ContractResult,
@@ -68,12 +68,15 @@ export default function App() {
   const [discovery, setDiscovery] = useState<Discovery | null>(null);
   const [result, setResult] = useState<ClassifyResult | null>(null);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [draft, setDraft] = useState<Draft>(emptyDraft("new-contract"));
+  // Nameless at boot for the same reason a new one is: "new-contract" was a
+  // name nobody chose, on the file the contract is committed under.
+  const [draft, setDraft] = useState<Draft>(emptyDraft(""));
   const [rendered, setRendered] = useState<ContractResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
   const [kinds, setKinds] = useState<import("./api").SourceKind[]>([]);
   const [kindsError, setKindsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -118,13 +121,19 @@ export default function App() {
    * route back to a blank one went through retyping the contract name, which
    * silently re-points Save at a different file — so the way to get a new
    * pipeline was a gesture that looks exactly like renaming the open one. */
+  /** Start one, and ask for its name by putting the cursor in it.
+   *
+   *  It used to name itself "untitled" and mean it: drafts accumulated under
+   *  names nobody chose, and the name is the filename the contract is
+   *  committed under. So a new pipeline starts nameless with the cursor in
+   *  the title, and nothing else it can do will run until it is called
+   *  something.
+   */
   function newPipeline() {
     if (!leaveGuard()) return;
     setDirty(false);
-    const taken = new Set(drafts.map((d) => d.name));
-    let name = "untitled";
-    for (let i = 2; taken.has(name); i++) name = `untitled-${i}`;
-    setDraft(emptyDraft(name));
+    setDraft(emptyDraft(""));
+    setTimeout(() => nameRef.current?.focus(), 0);
     setConnection("");
     setDiscovery(null);
     setResult(null);
@@ -304,6 +313,13 @@ export default function App() {
   }
 
   async function saveDraft(extra: Partial<Draft> = {}) {
+    const named = (extra.name ?? draft.name).trim();
+    if (!named) {
+      setError("This pipeline needs a name first. It is the name it is saved "
+        + "and committed under.");
+      nameRef.current?.focus();
+      return null;
+    }
     setSaving(true); setError(null);
     try {
       const saved = await api.saveDraft({
@@ -468,6 +484,12 @@ export default function App() {
    *  in the same place every other refusal in this product appears.
    */
   function runPrimary() {
+    if (page !== "pipelines" && !draft.name.trim()) {
+      setError("This pipeline needs a name first. It is the name it is saved "
+        + "and committed under.");
+      nameRef.current?.focus();
+      return;
+    }
     if (primary.why) {
       setError(primary.why);
       return;
@@ -524,19 +546,21 @@ export default function App() {
       <main>
         <div className="topbar">
           <div className="topbar-title">
-            <span className="eyebrow">
-              Draft · {PAGES.find((p) => p.id === page)!.label}
-            </span>
-            {/* The contract's name is the title, and the title is where you
-                rename it. A separate box for it, on the far right, was a
-                second place to look for the identity of the thing on screen. */}
-            <input
-              className="title-field"
-              aria-label="Contract name"
-              placeholder="name this contract"
-              value={draft.name}
-              onChange={(e) => patchDraft({ name: e.target.value })}
-            />
+            {/* The name is the title, and the title is where you rename it.
+                The line above it said "Draft · Sources", which repeated the
+                page the nav already has highlighted and labelled every
+                pipeline in the product identically. The list page is not
+                authoring anything, so it holds no name at all. */}
+            {!listing && (
+              <input
+                ref={nameRef}
+                className="title-field"
+                aria-label="Pipeline name"
+                placeholder="name this pipeline"
+                value={draft.name}
+                onChange={(e) => patchDraft({ name: e.target.value })}
+              />
+            )}
           </div>
           <div className="topbar-actions">
             {/* Just the button. It is only grey while it is working. */}
@@ -547,9 +571,15 @@ export default function App() {
             >
               {primary.label}
             </button>
-            <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
-              {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
-            </button>
+            {/* Nothing is open on the list page, so there is no progress to
+                save there — it would have asked to name a pipeline you are
+                not looking at. */}
+            {!listing && (
+              <button className="secondary-button" onClick={() => saveDraft()}
+                      disabled={saving}>
+                {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
+              </button>
+            )}
           </div>
         </div>
 
