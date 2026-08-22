@@ -168,11 +168,10 @@ p code,
    why it looked right in the checks and wrong on screen.
 
    Drawing the arrow ourselves is what makes the two the same object. */
-.form-grid select,
-.repeat-row select,
-.disclosure-body select,
-.topbar select,
-td select {
+/* Every select, not a list of the places I had noticed. Enumerating them left
+   the two in the data-quality header drawn by the OS at 21px, which is the
+   third time this was found by looking rather than by the rule. */
+select {
   appearance: none;
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236e6e73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -330,4 +329,27 @@ td .inline-actions select {
   font-size: 11px;
   letter-spacing: .04em;
   white-space: nowrap;
+}
+
+/* A select that was never in the enumerated list: the two in a panel header. */
+.panel > header select,
+.authoring-panel > header select {
+  min-height: 30px;
+  padding: 4px 28px 4px 9px;
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  font-size: 13px;
+  background-position: right 9px center;
+}
+
+/* A repeat list carries a rule and a gap above it, for when it follows the
+   fields it extends. Alone in a panel it drew a divider under nothing and left
+   34px of empty strip above its own title. */
+.authoring-panel > .repeat-list:first-child,
+.panel > .repeat-list:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
