@@ -32,6 +32,7 @@ const PAGES: { id: Page; label: string; icon: string }[] = [
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const THEME_KEY = "snook-theme";
+const HELP_KEY = "snook-help";
 
 function storedTheme(): "light" | "dark" | null {
   try {
@@ -322,6 +323,25 @@ export default function App() {
   // The button went back to reading "Save draft", which is what it said before
   // the click too.
   const [justSaved, setJustSaved] = useState(false);
+
+  // The notes under the fields, which are 15% of the Contract page. They are
+  // worth reading once and in the way, forever after. A warning is not a note
+  // and is never hidden — the CSS says which is which.
+  const [help, setHelp] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(HELP_KEY) === "on";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    document.documentElement.setAttribute("data-help", help ? "on" : "off");
+    try {
+      localStorage.setItem(HELP_KEY, help ? "on" : "off");
+    } catch {
+      // Private browsing refuses the write; the setting still applies.
+    }
+  }, [help]);
   const [picking, setPicking] = useState(false);
   const [choosing, setChoosing] = useState(false);
 
@@ -378,6 +398,14 @@ export default function App() {
             onClick={() => setTheme(theme === "light" ? "dark" : "light")}
           >
             {theme === "light" ? "Dark" : "Light"} theme
+          </button>
+          <button
+            className="link-button"
+            style={{ textAlign: "left", padding: 0 }}
+            aria-pressed={help}
+            onClick={() => setHelp((h) => !h)}
+          >
+            {help ? "Hide" : "Show"} field notes
           </button>
         </div>
       </aside>

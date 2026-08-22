@@ -218,6 +218,16 @@ try {
     ok(`${nav}: controls in a row share a baseline`, ragged.length === 0,
       ragged.slice(0, 3).join(", "));
 
+    // Field notes are off by default and warnings are not notes. The existing
+    // "a disabled Read schema says what it needs" assertion is the other half:
+    // it passes with the notes hidden, which is the point.
+    const help = await page.evaluate(() =>
+      document.documentElement.getAttribute("data-help"));
+    ok(`${nav}: field notes are off until asked for`, help !== "on", String(help));
+    const shownNotes = await page.$$eval(".form-grid label > small",
+      (ns) => ns.filter((n) => n.offsetParent !== null).length);
+    ok(`${nav}: no field note is showing`, shownNotes === 0, String(shownNotes));
+
     const unnamed = await page.$$eval("button", (bs) =>
       bs.filter((b) => !(b.textContent || "").trim() && !b.getAttribute("aria-label")
                        && !b.getAttribute("title")).length);

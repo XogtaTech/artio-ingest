@@ -353,3 +353,26 @@ td .inline-actions select {
   padding-top: 0;
   border-top: 0;
 }
+
+/* Field notes are off by default: on the Contract page they were 173 words and
+   311px, 15% of what you scroll past every time, and they say the same thing on
+   the hundredth pipeline as on the first.
+
+   Only explanations hide. A warning, a refusal, a caution and anything the
+   engine will reject for are not notes and stay where they are — hiding those
+   would be the mistake this session has fixed twice: telling somebody at
+   validate what they needed at the moment of the choice. */
+:root:not([data-help="on"]) .form-grid label > small,
+:root:not([data-help="on"]) .repeat-row label > small,
+:root:not([data-help="on"]) .repeat-list > header p,
+:root:not([data-help="on"]) .layout-editor > .status-text {
+  display: none;
+}
+
+:root:not([data-help="on"]) .form-error,
+:root:not([data-help="on"]) .inline-notice,
+:root:not([data-help="on"]) .caution,
+:root:not([data-help="on"]) .status-text.warning,
+:root:not([data-help="on"]) .hint-inline {
+  display: revert;
+}
