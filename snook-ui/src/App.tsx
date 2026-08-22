@@ -78,6 +78,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const [notices, setNotices] = useState<string[]>([]);
+  const [browseFallback, setBrowseFallback] = useState(false);
   const [kinds, setKinds] = useState<import("./api").SourceKind[]>([]);
   const [kindsError, setKindsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -152,6 +154,33 @@ export default function App() {
     if (!dirty) return true;
     return confirm(
       `“${draft.name}” has unsaved changes.\n\nLeaving loses them.`);
+  }
+
+  /** Open one that already exists on disk.
+   *
+   *  Starting one and opening one are the two ways in, so they sit together
+   *  in the one place actions live rather than one at the top and one in the
+   *  page heading below it.
+   */
+  async function openExisting() {
+    setError(null);
+    setNotices([]);
+    const res = await chooseLocal("file", "Choose a contract to open");
+    if (res.status === "unavailable") {
+      setPage("pipelines");
+      setBrowseFallback(true);
+      return;
+    }
+    if (res.status !== "done") return;
+    try {
+      const r = await api.importContract(res.path);
+      loadDrafts();
+      // The notes are about the file just read — what was inferred, what was
+      // ignored — so they belong on the page it lands you on, not the one you
+      // are leaving.
+      setNotices(r.notes);
+      if (leaveGuard()) openDraft(r.draft);
+    } catch (e) { setError(msg(e)); }
   }
 
   function openDraft(d: Draft) {
@@ -554,6 +583,11 @@ export default function App() {
             >
               {primary.label}
             </button>
+            {listing && (
+              <button className="secondary-button" onClick={openExisting}>
+                Open existing…
+              </button>
+            )}
             {/* Nothing is open on the list page, so there is no progress to
                 save there — it would have asked to name a pipeline you are
                 not looking at. */}
@@ -568,6 +602,9 @@ export default function App() {
 
         <div className="content">
           {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
+          {notices.map((n) => (
+            <p className="inline-notice" style={{ margin: 0 }} key={n}>{n}</p>
+          ))}
           {picking && (
             <div className="authoring-panel" style={{ marginBottom: 18 }}>
               <header>
@@ -636,7 +673,12 @@ export default function App() {
                 await api.deleteDraft(name);
                 loadDrafts();
               }}
-              onImported={(d) => { if (leaveGuard()) openDraft(d); }}
+              onImported={(d, notes) => {
+                setNotices(notes);
+                if (leaveGuard()) openDraft(d);
+              }}
+              fallback={browseFallback}
+              onFallbackShown={() => setBrowseFallback(false)}
               onRefresh={loadDrafts}
               onNew={newPipeline}
             />

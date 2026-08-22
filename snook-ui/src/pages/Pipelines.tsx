@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api, type Draft, type DiscoveredContract } from "./../api";
 import { FilePicker } from "./FilePicker";
 import { Pager, usePaging } from "./Pager";
-import { chooseLocal } from "./choose";
 
 /** Existing pipelines: saved drafts, and contracts found on disk.
  *
@@ -18,6 +17,8 @@ export function PipelinesPage({
   onImported,
   onRefresh,
   onNew,
+  fallback,
+  onFallbackShown,
 }: {
   drafts: Draft[];
   current: string;
@@ -26,60 +27,64 @@ export function PipelinesPage({
   onImported: (d: Draft, notes: string[]) => void;
   onRefresh: () => void;
   onNew: () => void;
+  fallback: boolean;
+  onFallbackShown: () => void;
 }) {
   const [found, setFound] = useState<DiscoveredContract[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [browsing, setBrowsing] = useState(false);
-  const [filter, setFilter] = useState("");
+  // One filter box above two tables matched in both and refreshed neither
+  // in particular. Each list owns the controls that act on it.
+  const [draftFilter, setDraftFilter] = useState("");
+  const [foundFilter, setFoundFilter] = useState("");
+  const [rescanning, setRescanning] = useState(false);
 
+  useEffect(() => { rescan(); }, []);
+
+  // The topbar's chooser found no desktop to open a window on, so the in-app
+  // browser is what is left.
   useEffect(() => {
-    api.discoverContracts().then(setFound).catch((e) =>
-      setError(e instanceof Error ? e.message : String(e)));
-  }, []);
+    if (fallback) { setBrowsing(true); onFallbackShown(); }
+  }, [fallback]);
+
+  async function rescan() {
+    setRescanning(true);
+    try { setFound(await api.discoverContracts()); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setRescanning(false); }
+  }
 
   // A real installation has hundreds of these — one run of the scale matrix
   // left 241 drafts and 399 files on disk, which renders as a table nine
   // screens tall with no way to find anything in it. Matching on the fields
   // someone actually remembers: what it was called, where it came from, where
   // it lands.
-  const needle = filter.trim().toLowerCase();
-  const match = (...parts: (string | null | undefined)[]) =>
-    !needle || parts.some((p) => (p ?? "").toLowerCase().includes(needle));
+  const matches = (needle: string) =>
+    (...parts: (string | null | undefined)[]) =>
+      !needle || parts.some((x) => (x ?? "").toLowerCase().includes(needle));
+
+  const draftNeedle = draftFilter.trim().toLowerCase();
+  const foundNeedle = foundFilter.trim().toLowerCase();
+  const matchDraft = matches(draftNeedle);
+  const matchFound = matches(foundNeedle);
 
   const when = (t?: string | null) => (t ? new Date(t).getTime() || 0 : 0);
   const allDrafts = drafts
-    .filter((d) => match(d.name, d.connection, d.dest_table, d.flow))
+    .filter((d) => matchDraft(d.name, d.connection, d.dest_table, d.flow))
     .sort((a, b) => when(b.updated_at) - when(a.updated_at));
   const allFound = found.filter((f) =>
-    match(f.name, f.source_kind, f.table, f.flow, f.path));
+    matchFound(f.name, f.source_kind, f.table, f.flow, f.path));
 
   // Measured on this machine: 270 drafts and 399 contracts rendered 669 rows,
   // 951 buttons and a page 42 screens tall. Nobody scrolls that. Ten at a
   // time, and the ten you get first are the ten you touched last — the one
   // you want is nearly always the one you were just working on.
-  const draftPage = usePaging(allDrafts.length, needle);
-  const foundPage = usePaging(allFound.length, needle);
+  const draftPage = usePaging(allDrafts.length, draftNeedle);
+  const foundPage = usePaging(allFound.length, foundNeedle);
   const shownDrafts = allDrafts.slice(draftPage.from, draftPage.to);
   const shownFound = allFound.slice(foundPage.from, foundPage.to);
-
-  /** Open one from anywhere on disk.
-   *
-   *  There were three ways in and they all ended here: an "Open existing"
-   *  button and a "Browse" button that opened the same in-app list, and a box
-   *  to type a path into. The system's own browser is the one people already
-   *  know, and it is what the Source page has always popped up — the in-app
-   *  list is now only what you get when the API is not on this machine and
-   *  there is no desktop to open a window on.
-   */
-  async function browse() {
-    setError(null);
-    setNotes([]);
-    const res = await chooseLocal("file", "Choose a contract to open");
-    if (res.status === "done") await load(res.path);
-    if (res.status === "unavailable") setBrowsing(true);
-  }
 
   async function load(p: string) {
     setBusy(true);
@@ -104,20 +109,6 @@ export function PipelinesPage({
         <div>
           <h2>Pipelines</h2>
           <p>Saved drafts, and contract files found on disk.</p>
-        </div>
-        <div className="inline-actions">
-          <input
-            className="text"
-            style={{ minWidth: 260 }}
-            aria-label="Filter pipelines by name, source or target"
-            placeholder="Filter by name, source, target…"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <button className="secondary-button" onClick={browse} disabled={busy}>
-            Open existing…
-          </button>
-          <button className="secondary-button" onClick={onRefresh}>Refresh</button>
         </div>
       </div>
 
@@ -150,8 +141,23 @@ export function PipelinesPage({
           <div>
             <span className="eyebrow">Drafts</span>
             <h3>
-              {needle ? `${allDrafts.length} of ${drafts.length}` : `${drafts.length} saved`}
+              {draftNeedle
+                ? `${allDrafts.length} of ${drafts.length}`
+                : `${drafts.length} saved`}
             </h3>
+          </div>
+          <div className="inline-actions">
+            <input
+              className="text"
+              style={{ minWidth: 220 }}
+              aria-label="Filter drafts"
+              placeholder="Filter drafts…"
+              value={draftFilter}
+              onChange={(e) => setDraftFilter(e.target.value)}
+            />
+            <button className="secondary-button" onClick={onRefresh}>
+              Refresh
+            </button>
           </div>
         </header>
         {drafts.length === 0 ? (
@@ -161,7 +167,9 @@ export function PipelinesPage({
             <button className="primary-button" onClick={onNew}>New pipeline</button>
           </div>
         ) : allDrafts.length === 0 ? (
-          <div className="empty"><span>⌕</span><p>Nothing matches “{filter}”.</p></div>
+          <div className="empty">
+            <span>⌕</span><p>Nothing matches “{draftFilter}”.</p>
+          </div>
         ) : (
           <div className="table-scroll">
             <table>
@@ -226,7 +234,7 @@ export function PipelinesPage({
           <div>
             <span className="eyebrow">On disk</span>
             <h3>
-              {needle
+              {foundNeedle
                 ? `${allFound.length} of ${found.length} contract files`
                 : `${found.length} contract file${found.length === 1 ? "" : "s"}`}
             </h3>
@@ -234,6 +242,21 @@ export function PipelinesPage({
               Found in the places this platform writes them. Anything elsewhere
               can be browsed to.
             </p>
+          </div>
+          <div className="inline-actions">
+            <input
+              className="text"
+              style={{ minWidth: 220 }}
+              aria-label="Filter contract files"
+              placeholder="Filter files…"
+              value={foundFilter}
+              onChange={(e) => setFoundFilter(e.target.value)}
+            />
+            {/* This one walks the disk again rather than re-reading drafts. */}
+            <button className="secondary-button" onClick={rescan}
+                    disabled={rescanning}>
+              {rescanning ? "Scanning…" : "Rescan"}
+            </button>
           </div>
         </header>
         {/* Only when there is something to say. With the path box gone this

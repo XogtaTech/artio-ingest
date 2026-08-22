@@ -78,6 +78,22 @@ try {
     `${doors} browse controls`);
   ok("Pipelines: and no box asking for a path typed from memory",
     (await page.getByText(/Load by path/i).count()) === 0);
+
+  // One filter over two tables matched in both and refreshed neither in
+  // particular. Each list carries the controls that act on it.
+  ok("Pipelines: the drafts list filters itself",
+    await page.getByLabel("Filter drafts").isVisible());
+  ok("Pipelines: the files list filters itself",
+    await page.getByLabel("Filter contract files").isVisible());
+  await page.getByLabel("Filter drafts").fill("ui-kafka");
+  await page.waitForTimeout(300);
+  const left = await page.locator(".panel").first().locator("tbody tr").count();
+  const untouched = await page.locator(".panel").nth(1)
+    .locator("tbody tr").count();
+  ok("Pipelines: filtering one list leaves the other alone",
+    left === 1 && untouched === 10, `${left} drafts, ${untouched} files`);
+  await page.getByLabel("Filter drafts").fill("");
+  await page.waitForTimeout(250);
   ok("Pipelines: the list page carries no pipeline name of its own",
     (await page.locator(".title-field").count()) === 0);
   ok("Pipelines: and offers no save for a pipeline it is not showing",
