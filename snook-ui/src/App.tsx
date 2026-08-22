@@ -27,7 +27,7 @@ import { HelpPage } from "./pages/Help";
  * system provides for exactly this: there when someone wants to know why, folded
  * away when they already do. */
 type Page = "pipelines" | "sources" | "classify" | "contract"
-  | "about" | "help";
+  | "remote" | "about" | "help";
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: "pipelines", label: "Pipelines", icon: "⎘" },
@@ -85,7 +85,6 @@ export default function App() {
   const [notices, setNotices] = useState<string[]>([]);
   const [browseFallback, setBrowseFallback] = useState(false);
   const [remote, setRemote] = useState<import("./api").Remote | null>(null);
-  const [remoteOpen, setRemoteOpen] = useState(false);
   const [publishing, setPublishing] = useState<"push" | "pr" | null>(null);
   const [published, setPublished] =
     useState<import("./api").Published | null>(null);
@@ -100,6 +99,7 @@ export default function App() {
   // start something, not to write out what is not yet written.
   const listing = page !== "sources" && page !== "classify"
     && page !== "contract";
+  const railTheme = theme === "light" ? "dark" : "light";
 
 
   useEffect(() => {
@@ -552,6 +552,13 @@ export default function App() {
           <span className="brand-mark"><BrandMark height={26} /></span>
           <span><strong>Snook</strong></span>
         </a>
+        {/* Whether the thing behind all of this is answering. It sat at the
+            foot under everything else, which is where you look last. */}
+        <span className="health">
+          <i style={healthy === false ? { background: "var(--error)" } : undefined} />
+          {healthy === false ? "api unreachable" : "api ready"}
+        </span>
+
         <nav>
           {PAGES.map((p) => (
             <button
@@ -563,41 +570,48 @@ export default function App() {
               {p.label}
             </button>
           ))}
-        </nav>
-        <div className="rail-footer">
-          <span className="health">
-            <i style={healthy === false ? { background: "var(--error)" } : undefined} />
-            {healthy === false ? "api unreachable" : "api ready"}
-          </span>
+          {/* Publishing is where a contract goes after it is written, so it
+              belongs after the page that writes it — not buried under the
+              status line where nobody found it. */}
+          <span className="nav-rule" />
           <button
-            className="link-button"
-            style={{ textAlign: "left", padding: 0 }}
-            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            className={`nav-item after-rule${page === "remote" ? " active" : ""}`}
+            onClick={() => setPage("remote")}
           >
-            {theme === "light" ? "Dark" : "Light"} theme
-          </button>
-          <button
-            className="link-button"
-            style={{ textAlign: "left", padding: 0 }}
-            aria-pressed={help}
-            onClick={() => setHelp((h) => !h)}
-          >
-            {help ? "Hide" : "Show"} field notes
-          </button>
-          {/* Publishing is set up once and then forgotten about, which is what
-              the foot of the rail is for. It says which repository it will
-              land in, so nobody has to open it to find out. */}
-          <button
-            className="link-button"
-            style={{ textAlign: "left", padding: 0 }}
-            aria-pressed={remoteOpen}
-            onClick={() => setRemoteOpen((o) => !o)}
-          >
-            {remote?.configured ? `Remote · ${remote.repo}` : "Git remote"}
+            <span>⇧</span>
+            {remote?.configured ? remote.repo : "Git remote"}
             {remote?.configured && remote.credential === "env-missing" && (
-              <small className="status-text warning"> no token</small>
+              <small className="status-text warning">no token</small>
             )}
           </button>
+        </nav>
+
+        {/* Two settings, and a switch says what a link cannot: which way it
+            is set, without reading the label to work it out. */}
+        <div className="rail-switches">
+          <button
+            className="switch"
+            role="switch"
+            aria-checked={theme === "dark"}
+            aria-label="Dark theme"
+            onClick={() => setTheme(railTheme)}
+          >
+            <span>Dark theme</span>
+            <i />
+          </button>
+          <button
+            className="switch"
+            role="switch"
+            aria-checked={help}
+            aria-label="Field notes"
+            onClick={() => setHelp((h) => !h)}
+          >
+            <span>Field notes</span>
+            <i />
+          </button>
+        </div>
+
+        <div className="rail-footer">
           {/* Reading material is somewhere you go, not something that opens
               on top of what you were doing. */}
           <button
@@ -614,7 +628,7 @@ export default function App() {
             aria-current={page === "about" ? "page" : undefined}
             onClick={() => setPage("about")}
           >
-            About Snook
+            About
           </button>
         </div>
       </aside>
@@ -721,15 +735,6 @@ export default function App() {
               )}
             </div>
           )}
-          {remoteOpen && (
-            <div style={{ marginBottom: 18 }}>
-              <RemotePanel
-                remote={remote}
-                onSaved={setRemote}
-                onClose={() => setRemoteOpen(false)}
-              />
-            </div>
-          )}
           {published && (
             <p className="inline-notice" style={{ marginTop: 0 }}>
               {published.mode === "pr" ? "Opened on" : "Committed to"}{" "}
@@ -765,7 +770,7 @@ export default function App() {
               ) : (
                 <>
                   <button className="link-button"
-                          onClick={() => setRemoteOpen(true)}>
+                          onClick={() => setPage("remote")}>
                     Publish it to git
                   </button>{" · "}
                 </>
@@ -774,6 +779,11 @@ export default function App() {
             </p>
           )}
 
+          {page === "remote" && (
+            <div className="page-stack">
+              <RemotePanel remote={remote} onSaved={setRemote} />
+            </div>
+          )}
           {page === "about" && <AboutPage version={__APP_VERSION__} />}
           {page === "help" && <HelpPage />}
 

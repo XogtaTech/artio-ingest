@@ -571,3 +571,95 @@ td .inline-actions select {
   font-size: 13px;
   font-weight: 550;
 }
+
+/* --- The rail, from the top down ---------------------------------------
+   Identity, then whether the thing behind it is answering, then the work,
+   then two settings, then the two pages you read rather than operate. */
+.rail > .health {
+  margin: -6px 8px 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* Publishing is not an authoring step, so it sits apart from the four that
+   are. The rule is its own element: drawn on the item, its border and padding
+   made that one nav item 41px against the others' 38, which is exactly the
+   kind of drift the button-size check exists to catch. */
+.nav-rule {
+  height: 1px;
+  margin: 12px 8px;
+  background: var(--hairline);
+}
+
+.nav-item.after-rule small {
+  margin-left: auto;
+  font-size: 10px;
+}
+
+/* A switch says which way it is set without reading the label to work it
+   out. The links it replaces said "Dark theme" whether or not you were in
+   one, and you had to know the label meant the other state. */
+.rail-switches {
+  margin-top: auto;
+  padding: 14px 8px;
+  display: grid;
+  gap: 10px;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.switch:hover { color: var(--text); }
+
+.switch i {
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--hairline);
+  border: 1px solid transparent;
+  position: relative;
+  transition: background 140ms ease;
+}
+
+.switch i::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transition: transform 140ms ease;
+}
+
+.switch[aria-checked="true"] i { background: var(--accent); }
+.switch[aria-checked="true"] i::after { transform: translateX(12px); }
+
+.switch:focus-visible i {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch i, .switch i::after { transition: none; }
+}
+
+/* Only the two reading pages remain here. The switches above already claim
+   the slack with margin-top:auto; a second auto margin here split the gap
+   between them and left the two groups floating apart. */
+.rail-footer { margin-top: 0; display: flex; gap: 16px; }

@@ -16,7 +16,8 @@ export function RemotePanel({
 }: {
   remote: Remote | null;
   onSaved: (r: Remote) => void;
-  onClose: () => void;
+  /** Absent when this is the page rather than something opened over one. */
+  onClose?: () => void;
 }) {
   const [form, setForm] = useState({
     provider: "github" as "github" | "bitbucket",
@@ -25,6 +26,7 @@ export function RemotePanel({
     api_base: "",
   });
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -61,7 +63,8 @@ export function RemotePanel({
     setError(null);
     try {
       onSaved(await api.saveRemote(form));
-      onClose();
+      if (onClose) onClose();
+      else { setSaved(true); setTimeout(() => setSaved(false), 2000); }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -75,7 +78,7 @@ export function RemotePanel({
     try {
       await api.forgetRemote();
       onSaved({ configured: false });
-      onClose();
+      onClose?.();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
 
@@ -92,7 +95,9 @@ export function RemotePanel({
             or a pull request.
           </p>
         </div>
-        <button className="secondary-button" onClick={onClose}>Close</button>
+        {onClose && (
+          <button className="secondary-button" onClick={onClose}>Close</button>
+        )}
       </header>
       <div className="panel-body">
         {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
@@ -210,7 +215,7 @@ export function RemotePanel({
         </div>
         <div className="inline-actions" style={{ marginTop: 14 }}>
           <button className="primary-button" onClick={save} disabled={busy}>
-            {busy ? "Saving…" : "Save remote"}
+            {busy ? "Saving…" : saved ? "Saved" : "Save remote"}
           </button>
           {remote?.configured && (
             <button className="link-button link-danger" onClick={forget}>

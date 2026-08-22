@@ -356,7 +356,7 @@ try {
     brand || "(empty)");
 
   // About and Help are pages, not panels over the work.
-  await page.getByRole("button", { name: "About Snook" }).click();
+  await page.getByRole("button", { name: "About", exact: true }).click();
   await page.waitForTimeout(400);
   ok("About: it is a page of its own",
     await page.getByRole("heading", { name: /About Snook/ }).isVisible());
@@ -391,12 +391,14 @@ try {
   // --- Publishing ----------------------------------------------------------
   // Set up once and forgotten about, so it lives at the foot of the rail with
   // the theme and the field notes.
-  const gitLink = page.getByRole("button", { name: /Git remote|Remote ·/ });
-  ok("Rail: publishing is set up from the foot of the rail",
+  // It sits with the work, after the page that writes the contract — not
+  // under the status line where nobody found it.
+  const gitLink = page.locator("nav .nav-item.after-rule");
+  ok("Rail: publishing sits in the nav, after the authoring pages",
     await gitLink.isVisible());
   await gitLink.click();
   await page.waitForTimeout(400);
-  ok("Remote: the panel opens on the page you are on",
+  ok("Remote: it is a page of its own",
     await page.getByRole("heading", { name: "Git remote" }).isVisible());
 
   // The one thing this panel must never grow is a box to paste a token into.
@@ -428,15 +430,27 @@ try {
     .catch(() => ""))?.trim() ?? "";
   ok("Remote: a repository that is not owner/name is refused",
     /owner\/name|workspace/i.test(said), said || "(nothing said)");
-  await page.getByRole("button", { name: "Close" }).first().click();
-  await page.waitForTimeout(300);
+  // --- The rail's two settings ---------------------------------------------
+  // A link said "Dark theme" whether or not you were in one. A switch shows
+  // which way it is set without reading the label to work it out.
+  const themeSwitch = page.getByRole("switch", { name: "Dark theme" });
+  ok("Rail: the theme is a switch", await themeSwitch.isVisible());
+  ok("Rail: and it shows which way it is set",
+    (await themeSwitch.getAttribute("aria-checked")) === "false");
+  ok("Rail: field notes is a switch too",
+    await page.getByRole("switch", { name: "Field notes" }).isVisible());
+  ok("Rail: the foot carries only the two pages you read",
+    (await page.locator(".rail-footer button").allTextContents())
+      .join("|") === "Help|About");
 
-  await page.getByRole("button", { name: /theme/i }).first().click();
+  await themeSwitch.click();
   await page.waitForTimeout(400);
   const dark = await ground();
   ok("the theme toggle changes the page ground", light !== dark, `${light} both`);
+  ok("and the switch now reads as on",
+    (await themeSwitch.getAttribute("aria-checked")) === "true");
   await page.screenshot({ path: path.join(SHOTS, "dark.png"), fullPage: true });
-  await page.getByRole("button", { name: /theme/i }).first().click();
+  await themeSwitch.click();
 
   console.log(`\n  screenshots: ${SHOTS}`);
   console.log(`  last: ${contractShot}`);
