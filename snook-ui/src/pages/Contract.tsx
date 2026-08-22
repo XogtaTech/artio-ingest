@@ -126,14 +126,15 @@ export function ContractPage({
         </div>
         <div className="contract-actions">
           <button className="primary-button" onClick={onRender} disabled={saving}>
-            Generate and validate
+            Validate and save
           </button>
           <details className="disclosure write-by-path">
             <summary>Write to a path instead</summary>
             <div className="disclosure-body">
               <p>
-                Save contract, at the top, asks where and is the way through.
-                This is for when there is no desktop to raise a dialog on.
+                Validate and save asks for a folder the first time and
+                remembers it. This is for when there is no desktop to raise a
+                dialog on, or for a one-off somewhere else.
               </p>
               <div className="inline-actions">
                 <input

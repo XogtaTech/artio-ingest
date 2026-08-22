@@ -346,11 +346,69 @@ export default function App() {
   const [picking, setPicking] = useState(false);
   const [choosing, setChoosing] = useState(false);
 
+  /** Validate, and save it when it validates.
+   *
+   *  These were two buttons and there was no second decision between them: the
+   *  contract's home is a repository, and what the tool owes you is a valid
+   *  file in a folder you picked once. An invalid one is not written — there is
+   *  nothing to commit and the verdict says why.
+   *
+   *  The folder is asked for the first time and remembered after, so this is
+   *  one click from the second contract onwards.
+   */
   async function renderContract() {
+    setWrote(null);
+    setError(null);
     const saved = await saveDraft();
     if (!saved) return;
-    try { setRendered(await api.renderContract(saved.name)); }
-    catch (e) { setError(msg(e)); }
+
+    let result;
+    try {
+      result = await api.renderContract(saved.name);
+      setRendered(result);
+    } catch (e) {
+      setError(msg(e));
+      return;
+    }
+    if (result.validation && result.validation.ok === false) return;
+
+    const dir = contractDir || (await chooseContractDir());
+    if (!dir) return;
+    try {
+      const r = await writeContract(dir);
+      setContractDir(dir);
+      window.localStorage.setItem("snook.contractDir", dir);
+      setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
+    } catch (e) {
+      setError(msg(e));
+    }
+  }
+
+  /** The system folder chooser, or the in-app one where there is no desktop. */
+  async function chooseContractDir(): Promise<string | null> {
+    let ticket: string;
+    try {
+      ticket = (await api.startChooseFolder()).ticket;
+    } catch {
+      setPicking(true);
+      return null;
+    }
+    setChoosing(true);
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 400));
+        const res = await api.chooseFolderResult(ticket);
+        if (res.status === "pending") continue;
+        if (res.status === "cancelled") return null;
+        if (res.status === "unavailable") { setPicking(true); return null; }
+        return res.path!;
+      }
+    } catch (e) {
+      setError(msg(e));
+      return null;
+    } finally {
+      setChoosing(false);
+    }
   }
 
   /** Write the contract to a file — the artifact snook-run executes.
@@ -437,50 +495,6 @@ export default function App() {
             </button>
             <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
               {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
-            </button>
-            <button
-              className={listing ? "secondary-button" : "primary-button"}
-              disabled={saving || choosing}
-              title="Render, validate and write the contract file snook-run executes"
-              onClick={async () => {
-                setWrote(null);
-                setError(null);
-                let ticket: string;
-                try {
-                  ticket = (await api.startChooseFolder()).ticket;
-                } catch {
-                  // No desktop to raise a dialog on. The in-app browser is the
-                  // way through.
-                  setPicking(true);
-                  return;
-                }
-                // Wait for the person, not for the request. Polling ends when
-                // the chooser says so; a pending chooser is never mistaken for
-                // a missing one, which is what put the fallback on screen on
-                // top of a dialog that was working.
-                setChoosing(true);
-                try {
-                  for (;;) {
-                    await new Promise((r) => setTimeout(r, 400));
-                    const res = await api.chooseFolderResult(ticket);
-                    if (res.status === "pending") continue;
-                    if (res.status === "cancelled") return;
-                    if (res.status === "unavailable") { setPicking(true); return; }
-                    const dir = res.path!;
-                    const r = await writeContract(dir);
-                    setContractDir(dir);
-                    window.localStorage.setItem("snook.contractDir", dir);
-                    setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
-                    return;
-                  }
-                } catch (e) {
-                  setError(msg(e));
-                } finally {
-                  setChoosing(false);
-                }
-              }}
-            >
-              {choosing ? "Choosing…" : "Save contract…"}
             </button>
           </div>
         </div>
