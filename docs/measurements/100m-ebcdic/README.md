@@ -37,6 +37,19 @@ Decode + FF1 on `ssn` and `phone`, straight to Parquet (`logs/bench100.log`):
 | 1 | 4,609.6 s | 4,329 s | 0.94× | 21,694 | 2.55 GB | 55.2 GiB, 1 file |
 | 8 | **525.4 s** | 4,828 s | **9.19×** | **190,341** | 3.44 GB | 55.2 GiB, 8 shards |
 
+Run twice, over files differing only in card cardinality:
+
+| distinct cards | wall | cpu | parallelism | rows/s | peak rss | output bytes |
+|---|---|---|---|---|---|---|
+| 2,000,000 | 525.4 s | 4,828 s | 9.19× | 190,341 | 3.44 GB | 59,261,641,334 |
+| 1,000,000 | 532.4 s | 4,926 s | 9.25× | 187,844 | 3.49 GB | 59,261,696,570 |
+
+**1.3% apart on wall clock, 55 KB apart on 55 GiB of output.** Card cardinality
+does not touch the decode path — FF1 here is applied to `ssn` and `phone`, and
+the decode reads bytes — which is what you would expect and is worth having
+measured. Two independent readings that close together also say the figure is
+the configuration's rather than one lucky run's.
+
 **8.77×**, and both arms wrote exactly 100,000,000 rows — outputs agreeing to
 within 1.6 MB on 55 GiB.
 

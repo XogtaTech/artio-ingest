@@ -315,12 +315,20 @@ it belongs to the file format rather than to any clever code.
 
 The same harness was run at 50M previously. Same machine, same shape:
 
-| rows | workers | wall | rows/s | peak RSS |
-|---|---|---|---|---|
-| 50,000,000 | 8 | 258 s | 194,079 | 2.11 GB |
-| **100,000,000** | **8** | **525.4 s** | **190,341** | **3.44 GB** |
+| rows | workers | distinct cards | wall | rows/s | peak RSS |
+|---|---|---|---|---|---|
+| 50,000,000 | 8 | 1,000,000 | 258 s | 194,079 | 2.11 GB |
+| **100,000,000** | **8** | **1,000,000** | **532.4 s** | **187,844** | **3.49 GB** |
+| 100,000,000 | 8 | 2,000,000 | 525.4 s | 190,341 | 3.44 GB |
 
-**2.04× the wall clock for 2× the rows.** Throughput within 2%. Linear, and
+The last two rows are the same configuration run twice over files that differ
+only in card cardinality — **1.3% apart on wall clock, and their outputs differ
+by 55 KB in 55 GiB.** Cardinality does not touch the decode path, which is what
+you would expect and is worth having measured rather than assumed. Two
+independent readings that close together also say the 525–532 s figure is real
+rather than a lucky run.
+
+**2.06× the wall clock for 2× the rows.** Throughput within 3%. Linear, and
 linear is the only interesting answer — a tool that is fast at 10M and quadratic
 at 100M is a demo.
 
@@ -381,8 +389,15 @@ say that than invent a mechanism. **Take the 4.1× as the defensible figure and
 ## 6. The destination is whichever cloud you have
 
 Nothing above is specific to a local Iceberg catalog. The run writes Parquet and
-commits it to a catalog by reference, and the catalog is configuration. The same
-pipelines have been run against four:
+commits it to a catalog by reference, and the catalog is configuration.
+
+For Iceberg the providers are REST, Polaris, Unity Catalog, Glue, SQL and Hive —
+Polaris and Unity's Iceberg interfaces are normalised onto the Iceberg REST
+protocol, with their provider identity kept in the manifest so the audit trail
+still knows which one it was. Delta is supported for append against a direct
+`file` or `s3` path, or Unity with a resolved table URI.
+
+The same pipelines have been run against four clouds:
 
 | Destination | How it lands | Tables still in the local lineage |
 |---|---|---|
@@ -397,8 +412,13 @@ the collector this machine happens to keep.)
 Three of the four are **direct writes**: the on-prem process writes the data
 files to the cloud's object storage and commits them to that cloud's catalog
 itself. There is no cluster in the middle and nothing running in the tenancy.
-Databricks is the exception — that one goes through a hop rather than
-committing directly.
+
+Databricks is the exception, and the reason is specific rather than
+architectural. The Unity Delta path needs the table's location and a temporary
+storage credential resolved before the commit, so a trusted catalog adapter does
+that first and hands the location over as `delta.table-uri`; the Unity endpoint
+stays the catalog URI for identity and audit. That is the hop. Unity's *Iceberg*
+interface does not need it — it normalises onto REST like the others.
 
 Note what stays constant across all four. The direction of travel is still
 outbound-only, the protection still happens before the bytes leave, and the
@@ -424,7 +444,81 @@ on-prem, and committed into BigQuery without BigQuery ever reaching in.
 
 ---
 
-## 7. What actually protects the data
+## 7. The classification lands in the catalog, not just the lineage
+
+One line of the run output deserves more than it got:
+
+```
+snook-load: classification published for 3 column(s)
+```
+
+Lineage records what happened. It is evidence, and an assessor can read it. But
+no access policy binds to a lineage event — and the whole point of knowing which
+column is PCI is that something downstream should *act* on it.
+
+So after the rows commit, the contract's classification is written into the
+destination's own metadata, in whatever form that destination's governance
+actually binds to:
+
+**Table properties**, on every Iceberg catalog. One entry per column under
+`snook.classification.`, plus the column list, the contract name, and the list
+of columns deliberately left unprotected. Idempotent, so an unchanged
+classification commits nothing and the table history keeps meaning something.
+A column the contract stops classifying is tombstoned as `declassified` rather
+than deleted — better history, and iceberg-go cannot remove a property through
+a transaction anyway.
+
+**Unity Catalog column tags**, when configured — because properties are portable
+but they are not what Databricks governance binds to. A Unity column mask or row
+filter attaches to a column *tag*; a policy written against a property matches
+nothing. Three keys per column, not one packed string:
+
+```
+snook_class      = pci
+snook_protection = vault_token
+snook_contract   = card-txn-100m
+```
+
+Three rather than one because a policy binds to a key and a value, so
+`snook_class = 'pci'` is a rule somebody can write, while `pci:vault-token` is a
+rule they have to parse. Protection is tagged even when it is `none` — a mask
+policy over PII wants to skip already-tokenized columns, and a reviewer hunting
+exposure wants exactly the opposite.
+
+Two details there are the kind you only find by shipping it. Unity forbids
+`. , - = / :` in tag values, so `vault-token` is normalised to `vault_token`;
+without that, the obvious value is rejected outright. And a column is identified
+by its four-part name, so a two-part `destination.table` is **refused rather than
+having a catalog guessed for it** — guessing would tag a same-named table in a
+different catalog, and the policy binding to it would protect the wrong data
+while appearing to work.
+
+**Glue column Parameters**, on the `glue` provider — genuine column-level
+metadata rather than a table property that leaves the reader to work out which
+column it meant. Glue takes values verbatim, so `vault-token` survives unmangled
+and what is in the catalog matches what is in the contract.
+
+The care there is in the write. Glue has no "update this column" call; the only
+way in is `UpdateTable`, which **replaces the whole table definition**. Every
+write is therefore a read-modify-write, and anything dropped on the way through
+is deleted from the catalog. Two consequences are handled explicitly: parameters
+belonging to other tools are preserved rather than overwritten, and the table's
+own `Parameters` are carried across intact — losing `metadata_location` would
+detach the Glue entry from the Iceberg table it describes. Partition keys get
+classified too, since a partition column can perfectly well be personal data.
+
+A tagging failure does not fail the run. The rows are committed and correct, so
+pretending otherwise would be worse; it is reported, and the next run retries,
+because the tags are derived from the contract rather than accumulated.
+
+> The open-source Unity Catalog (unitycatalog.io) has no tag support at all —
+> its API defines no tag paths and its column model has no tag field. That is a
+> fact about that product rather than a gap here, and it is the sort of thing
+> worth knowing before you plan around it.
+
+---
+
+## 8. What actually protects the data
 
 Two different mechanisms, and the difference matters more than the marketing
 usually admits:
@@ -476,7 +570,7 @@ every output shard, and a hash chain linking the manifest to the run before it.
 
 ---
 
-## 8. OpenLineage, and the cadence question
+## 9. OpenLineage, and the cadence question
 
 Every run emits OpenLineage. The cadence is worth stating precisely, because it
 is where lineage systems usually get expensive:
@@ -563,7 +657,7 @@ namespaces, this is an argument for a scheme without colons in it.
 
 ---
 
-## 9. Four refusals, in the order I hit them
+## 10. Four refusals, in the order I hit them
 
 Writing this article meant running the thing cold, and I hit four refusals on
 the way. I am including them because a tool's error messages are a better guide
@@ -590,7 +684,7 @@ Fail early, at the cheap end.
 
 ---
 
-## 10. The manifest, and why it is hash-chained
+## 11. The manifest, and why it is hash-chained
 
 Every extract writes a manifest. For this run:
 
@@ -630,7 +724,7 @@ question has an answer that does not depend on anybody's memory.
 
 ---
 
-## 11. What I am not going to claim
+## 12. What I am not going to claim
 
 The measurements above are on a 12-core laptop. Some of what they show is a
 property of the machine and some is a property of the system, and mixing those
@@ -688,7 +782,7 @@ the test suite, not just by the page.
 
 ---
 
-## 12. Reproducing it
+## 13. Reproducing it
 
 Everything above is in the repository:
 
