@@ -10,6 +10,7 @@ import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
 import { FilePicker } from "./pages/FilePicker";
 import { BrandMark } from "./brand/BrandMark";
+import { InfoIcon, MoonIcon, SunIcon } from "./brand/Icons";
 import { missingForSource } from "./pages/sourceReady";
 import { chooseLocal } from "./pages/choose";
 import { RemotePanel } from "./pages/Remote";
@@ -586,28 +587,30 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Two settings, and a switch says what a link cannot: which way it
-            is set, without reading the label to work it out. */}
-        <div className="rail-switches">
+        {/* Two settings, drawn rather than spelled. The moon and the sun are
+            settled enough not to need a caption, and the words are still
+            there for anyone who wants them — as the accessible name, and on
+            hover. */}
+        <div className="rail-toggles">
           <button
-            className="switch"
+            className="icon-toggle"
             role="switch"
             aria-checked={theme === "dark"}
             aria-label="Dark theme"
+            title={theme === "dark" ? "Light theme" : "Dark theme"}
             onClick={() => setTheme(railTheme)}
           >
-            <span>Dark theme</span>
-            <i />
+            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
           </button>
           <button
-            className="switch"
+            className="icon-toggle"
             role="switch"
             aria-checked={help}
             aria-label="Field notes"
+            title={help ? "Hide field notes" : "Show field notes"}
             onClick={() => setHelp((h) => !h)}
           >
-            <span>Field notes</span>
-            <i />
+            <InfoIcon />
           </button>
         </div>
 

@@ -596,70 +596,49 @@ td .inline-actions select {
   font-size: 10px;
 }
 
-/* A switch says which way it is set without reading the label to work it
-   out. The links it replaces said "Dark theme" whether or not you were in
-   one, and you had to know the label meant the other state. */
-.rail-switches {
+/* Two icons, centred, above the two words that are also centred. Labels
+   here were a column of left-aligned text competing with the nav above it
+   for the same reading order; the pair reads as one small control group. */
+.rail-toggles {
   margin-top: auto;
   padding: 14px 8px;
-  display: grid;
-  gap: 10px;
-}
-
-.switch {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Deliberately not .icon-button: that class is measured against the page's
+   buttons, and a 32px rail control would read as a third button size. */
+.icon-toggle {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.switch:hover { color: var(--text); }
-
-.switch i {
-  flex: none;
-  width: 30px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--hairline);
   border: 1px solid transparent;
-  position: relative;
-  transition: background 140ms ease;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
 }
 
-.switch i::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  transition: transform 140ms ease;
+.icon-toggle:hover { background: var(--surface); color: var(--text); }
+
+/* On is the accent, the way the page it is on is the accent in the nav. */
+.icon-toggle[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
 }
 
-.switch[aria-checked="true"] i { background: var(--accent); }
-.switch[aria-checked="true"] i::after { transform: translateX(12px); }
-
-.switch:focus-visible i {
+.icon-toggle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .switch i, .switch i::after { transition: none; }
-}
+@media (prefers-reduced-motion: reduce) { .icon-toggle { transition: none; } }
 
 /* Only the two reading pages remain here. The switches above already claim
    the slack with margin-top:auto; a second auto margin here split the gap
    between them and left the two groups floating apart. */
-.rail-footer { margin-top: 0; display: flex; gap: 16px; }
+.rail-footer { margin-top: 0; display: flex; justify-content: center; gap: 18px; }

@@ -439,9 +439,28 @@ try {
     (await themeSwitch.getAttribute("aria-checked")) === "false");
   ok("Rail: field notes is a switch too",
     await page.getByRole("switch", { name: "Field notes" }).isVisible());
+
+  // Drawn, not spelled — and the words survive where they cost nothing.
+  const toggles = await page.locator(".rail-toggles .icon-toggle")
+    .evaluateAll((bs) => bs.map((b) => ({
+      words: (b.textContent ?? "").trim(),
+      drawn: !!b.querySelector("svg"),
+      title: b.getAttribute("title") ?? "",
+      name: b.getAttribute("aria-label") ?? "",
+    })));
+  ok("Rail: both toggles are an icon and no words", toggles.length === 2
+    && toggles.every((t) => t.drawn && t.words === ""),
+    toggles.map((t) => t.words || "(icon)").join(", "));
+  ok("Rail: and each still says what it is on hover",
+    toggles.every((t) => t.title && t.name), toggles.map((t) => t.title).join(", "));
+  ok("Rail: the moon offers the dark theme while the page is light",
+    /Dark theme/.test(toggles[0].title), toggles[0].title);
   ok("Rail: the foot carries only the two pages you read",
     (await page.locator(".rail-footer button").allTextContents())
       .join("|") === "Help|About");
+  ok("Rail: and they are centred under it",
+    (await page.locator(".rail-footer")
+      .evaluate((el) => getComputedStyle(el).justifyContent)) === "center");
 
   await themeSwitch.click();
   await page.waitForTimeout(400);
@@ -449,6 +468,9 @@ try {
   ok("the theme toggle changes the page ground", light !== dark, `${light} both`);
   ok("and the switch now reads as on",
     (await themeSwitch.getAttribute("aria-checked")) === "true");
+  // In the dark it offers the way back, which is the whole point of the pair.
+  ok("and the icon now offers the way back",
+    /Light theme/.test((await themeSwitch.getAttribute("title")) ?? ""));
   await page.screenshot({ path: path.join(SHOTS, "dark.png"), fullPage: true });
   await themeSwitch.click();
 
