@@ -1,5 +1,15 @@
 # Cloud test plan — Databricks, Snowflake, Glue, BigQuery
 
+> **Status, August 2026: the tests below were run.** Glue, BigQuery via BigLake
+> and Snowflake landed as direct writes; Databricks went through a hop. Lineage
+> for three of them is in the local Marquez — `snook.glue_protected`,
+> `guide.customers_ebcdic` and `snook.gcp_protected`, `default.dbx_protected`
+> and `ingest.dbx_protected` — dated 17–18 August.
+>
+> The plan is kept as written because the reasoning is still the record of why
+> each test was worth its cost. Read the sentences below about code that "has
+> never touched a real service" as describing the position *before* those runs.
+
 Budget: under $100. Realistic estimate below is **$28–41 on paid accounts, or
 $0–8 using free trials**, and the largest single risk is not a test — it is a
 warehouse left running overnight.

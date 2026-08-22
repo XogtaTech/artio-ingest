@@ -144,8 +144,7 @@ into a column nobody is watching.
 
 ## 4. Authoring it
 
-Before the numbers, the thing that produces them. A pipeline here is **one YAML
-contract**: what it reads, the schema, which columns hold personal data and what
+A pipeline here is **one YAML contract**: what it reads, the schema, which columns hold personal data and what
 is done about them, where it lands, and what has to be true for the run to be
 allowed.
 
