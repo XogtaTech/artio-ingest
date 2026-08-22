@@ -7,3 +7,9 @@ manifest: article/par8.manifest.json
           3439247360  maximum resident set size
 [13:23:53] output: 56580 MiB in 8 file(s)
 [13:23:53] === serial: decode-workers=1 ===
+snook-extract: 100000000 rows -> out_serial/part.parquet (59263257039 bytes)
+manifest: article/serial.manifest.json
+     4609.57 real      4267.15 user        62.20 sys
+          2552397824  maximum resident set size
+[14:40:43] output: 56518 MiB in 1 file(s)
+[14:40:43] DONE

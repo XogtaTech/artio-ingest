@@ -90,6 +90,11 @@ real thing:
   - 26 × `PIC S9(5)V9(2) COMP-3` — packed decimal, sign nibble and all
   - plus `CUST-ID PIC 9(10)`, `CARD-NUMBER PIC X(16)`, `SSN PIC X(9)`,
     `PHONE PIC X(10)`
+- **1,000,000 distinct card numbers** across the 100M rows — an issuer-shaped
+  cardinality, so each card recurs about a hundred times. That matters for
+  tokenization: a vault that has seen a card returns the surrogate it already
+  minted, so the number of *distinct* values is what sizes the vault, not the
+  row count
 
 COMP-3 matters here. Packed decimal is not a string you can read; it is two
 digits per byte with a sign nibble, and it is the format that makes people give
@@ -168,14 +173,35 @@ present it with a confidence score.
 
 And `card_number`:
 
-![card_number classified PCI](images/06-col-card_number.png)
+![card_number classified PCI and vault-tokenized](images/06-col-card_number.png)
 
 `CREDIT_CARD`, confidence 1.00, matched in 10% of sampled values, name agrees.
-Class PCI. The protection dropdown offers `vault-token` but this installation
-has no licensed vault, so it says so in the option itself rather than failing
-later.
+Class PCI, protection **`vault-token`**.
 
-And `phone`, where both halves agree and nothing needs deciding:
+That is the only answer for a PCI column here, and it is worth being blunt about
+why. The dropdown also offers `fpe`, and FF1 is a perfectly good algorithm — but
+it is *reversible with the key*. A card number under FF1 is still cardholder
+data to anyone who holds the key, so it is pseudonymisation, not descoping.
+**PCI does not get downgraded to FF1 in this article and should not in yours.**
+
+An installation without a licensed vault does not get to pretend otherwise. It
+sees the option greyed with its own reason — `vault-token — needs a licensed
+vault` — and if somebody chooses FPE anyway the contract records it as a
+downgrade, with the reason, the descoping position, and the name of the person
+who accepted it:
+
+```yaml
+downgraded_from: vault-token
+downgrade_reason: no_licensed_vault
+descoping: none
+acknowledged_by: <a person, by name>
+```
+
+That block exists so the compromise is legible, not so it is convenient. The
+run in this article does not use it.
+
+And `phone`, an ordinary PII column where both halves agree and nothing needs
+deciding:
 
 ![phone classified PII](images/06-col-phone.png)
 
@@ -183,23 +209,29 @@ And `phone`, where both halves agree and nothing needs deciding:
 rate that a real phone column produces, against the 10% that a card column
 produces because most sampled rows have to match the Luhn check to count.
 
-That downgrade is not silent. It is written into the contract:
+So the contract for this pipeline protects three columns two different ways —
+and the card number is the one that leaves no reversible copy behind:
 
 ```yaml
-- name: card_number
-  class: pci
-  mode: fpe
-  downgraded_from: vault-token
-  downgrade_reason: no_licensed_vault
-  descoping: none
-  acknowledged_by: Rajesh (100M benchmark)
-  acknowledged_at: '2026-08-22T13:00:00Z'
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: card_number
+    class: pci
+    mode: vault-token      # a surrogate; the mapping lives in the vault
+  - name: ssn
+    class: pii
+    mode: fpe              # reversible with the key, which is fine for PII
+  - name: phone
+    class: pii
+    mode: fpe
+  dlp:
+    luhn_scan: fail
 ```
 
-FPE is reversible with the key. It is pseudonymisation, not descoping, and a
-contract that quietly used it where a vault token was intended would be lying
-about the compliance position. So someone accepts it by name, and every run
-reports it.
+`fail_policy: closed` is doing real work there. If the vault cannot be reached,
+the run fails rather than writing the column in the clear.
 
 ### The contract
 
@@ -307,15 +339,76 @@ magnitude. Unpacking COMP-3 and building Arrow arrays is the bottleneck.
 ### One core versus the machine
 
 The comparison that matters for the "small machine" claim is what happens when
-you do *not* divide the work. At 50M: **1056 s on one decode worker versus 258 s
-on eight — 4.1×.**
+you do *not* divide the work:
 
-*(The 100M single-worker arm was still running when this was written; I will add
-the row rather than estimate it.)*
+| decode workers | wall | cpu | parallelism | rows/s | peak rss |
+|---|---|---|---|---|---|
+| 1 | 4,609.6 s (76 min) | 4,329 s | 0.94× | 21,694 | 2.55 GB |
+| 8 | **525.4 s** | 4,828 s | **9.19×** | **190,341** | 3.44 GB |
+
+**8.77×.** Both arms wrote exactly 100,000,000 rows and their outputs agree to
+within 1.6 MB on 55 GiB.
+
+Two honest caveats on that ratio. First, the single-worker arm ran while other
+work was on the machine — the lineage runs and screenshot captures for this
+article — so it is a *worse* case than a quiet machine would give; the
+eight-worker arm was measured with nothing else running. Second, the same
+comparison at 50M gave 4.1×, not 8.8×, and the reason is visible in the
+parallelism column: the 50M single-worker arm managed 1.96×, meaning its write
+and tokenize stages overlapped the decode, while the 100M one sat at 0.94× — one
+core's worth, no overlap. CPU time scaled almost perfectly (2,069 s at 50M →
+4,329 s at 100M, +4.6% over linear); wall clock did not.
+
+I have not established why the overlap disappeared at 100M, and I would rather
+say that than invent a mechanism. **Take the 4.1× as the defensible figure and
+8.77× as this run's measurement.**
 
 ---
 
-## 5. What actually protects the data
+## 5. The destination is whichever cloud you have
+
+Nothing above is specific to a local Iceberg catalog. The run writes Parquet and
+commits it to a catalog by reference, and the catalog is configuration. The same
+pipelines have been run against four:
+
+| Destination | How it lands | Evidence on this machine |
+|---|---|---|
+| **AWS Glue** | direct write | `snook.glue_protected` |
+| **BigQuery** (via BigLake) | direct write | `guide.customers_ebcdic`, `snook.gcp_protected` |
+| **Snowflake** | direct write | — |
+| **Databricks** (Unity Catalog) | **via a hop** | `default.dbx_protected`, `ingest.dbx_protected` |
+
+Three of the four are **direct writes**: the on-prem process writes the data
+files to the cloud's object storage and commits them to that cloud's catalog
+itself. There is no cluster in the middle and nothing running in the tenancy.
+Databricks is the exception — that one goes through a hop rather than
+committing directly.
+
+Note what stays constant across all four. The direction of travel is still
+outbound-only, the protection still happens before the bytes leave, and the
+contract does not change — only the `destination.catalog` block does:
+
+```yaml
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: https://glue.us-east-2.amazonaws.com/iceberg   # or BigLake, or...
+  table: snook.glue_protected
+```
+
+That is the part worth taking away: **the same on-prem process, protecting the
+same columns, can land in whichever cloud the business has bought this year.**
+The tokenization is not a property of the destination, so changing clouds does
+not reopen the security review.
+
+One of those BigLake tables is called `customers_ebcdic`, which is the same
+shape of mainframe data this article benchmarks — decoded on-prem, protected
+on-prem, and committed into BigQuery without BigQuery ever reaching in.
+
+---
+
+## 6. What actually protects the data
 
 Two different mechanisms, and the difference matters more than the marketing
 usually admits:
@@ -325,25 +418,49 @@ number with a different 16-digit number. Nothing else needs to exist for it to
 work, and it is **reversible with the key**. It is pseudonymisation. It does not
 descope you for PCI, because the data is still card data to anyone with the key.
 
-**Vault tokenization** replaces the value with a surrogate that means nothing on
-its own; the mapping lives in a vault. Stronger — and it brings an operational
-obligation people underestimate: **the vault must be backed up and recoverable,
-without exception**, because a lost mapping is a permanently lost value. Orphaned
-or missing tokens are not a degraded state, they are data loss.
+**Vault tokenization** replaces the value with a random 8-byte surrogate that
+means nothing on its own; the mapping lives in a vault. Irreversible without it,
+so the value downstream is **not cardholder data** — which is the whole point,
+and the reason this is what a PCI column gets.
+
+It brings an operational obligation people underestimate: **the vault must be
+backed up and recoverable, without exception**, because a lost mapping is a
+permanently lost value. Orphaned or missing tokens are not a degraded state,
+they are data loss. If you are not prepared to run the vault properly, the
+honest answer is that you are not descoped — not that FF1 will do.
 
 The property that ties this to the push architecture: **extraction, encryption
 and tokenization are a single stream.** There is no intermediate file of
 cleartext PANs between the reader and the protector. Not "a temp file we delete"
 — no file. Nothing to find, nothing to forget, nothing to protect.
 
-For this run: `values_tokenized: 200000000, values_empty: 0`, recorded in the
-manifest alongside the SHA-256 of the copybook, the SHA-256 of the 45 GiB input,
-the SHA-256 of every output shard, and a hash chain linking the manifest to the
-run before it.
+The contract run records both mechanisms separately, because they are not the
+same claim:
+
+```json
+"tokenization": {
+  "mode": "fpe+vault-token",
+  "columns": ["phone", "ssn"],
+  "vault_columns": ["card_number"],
+  "values_tokenized": 600000,
+  "values_sent": 200000,
+  "values_looked_up": 200000,
+  "values_minted": 0,
+  "values_empty": 0
+}
+```
+
+`values_sent` and `values_looked_up` agreeing at 200,000 says every card number
+went to the vault and every one came back with a surrogate that already existed
+— this run re-tokenized cards the vault had seen before. `values_minted: 0` is
+how you tell a re-run from a first load.
+
+All of it sits alongside the SHA-256 of the copybook, of the 45 GiB input, of
+every output shard, and a hash chain linking the manifest to the run before it.
 
 ---
 
-## 6. OpenLineage, and the cadence question
+## 7. OpenLineage, and the cadence question
 
 Every run emits OpenLineage. The cadence is worth stating precisely, because it
 is where lineage systems usually get expensive:
@@ -387,7 +504,7 @@ byte left the premises, and a per-run artifact naming exactly which output
 column came from which input column — and what was done to it — is that claim in
 a form a machine can check and an assessor can read.
 
-The run facet:
+The run facet names every column that was protected, whichever way:
 
 ```json
 {
@@ -402,12 +519,18 @@ And on the `card_number` column edge itself, from the column-lineage API
 (`/api/v1/column-lineage`, which returned **200 field nodes** for this
 pipeline — 100 in, 100 out):
 
-> `transformationDescription`: "format-preserving encryption (FF1, NIST SP
-> 800-38G): format and length retained, reversible only with the key, which is
-> not downstream. **Pseudonymised, not anonymised.**"
+> `transformationDescription`: "tokenized by snook-custody: replaced with a
+> random 8-byte token, irreversible without the vault. **Not cardholder data
+> downstream.**"
 
-That sentence is in the lineage graph, attached to the column, on every run. It
-is a much harder thing to be vague about later than a slide that says
+And on `ssn`, which is FF1, the sentence is deliberately different:
+
+> "format-preserving encryption (FF1, NIST SP 800-38G): format and length
+> retained, reversible only with the key, which is not downstream.
+> **Pseudonymised, not anonymised.**"
+
+Two columns, two mechanisms, two claims — and the lineage will not let you
+confuse them. That is much harder to be vague about later than a slide saying
 "card_number is protected".
 
 ### An interop wrinkle, since this is a dev article
@@ -424,7 +547,7 @@ namespaces, this is an argument for a scheme without colons in it.
 
 ---
 
-## 7. Four refusals, in the order I hit them
+## 8. Four refusals, in the order I hit them
 
 Writing this article meant running the thing cold, and I hit four refusals on
 the way. I am including them because a tool's error messages are a better guide
@@ -451,7 +574,7 @@ Fail early, at the cheap end.
 
 ---
 
-## 8. The manifest, and why it is hash-chained
+## 9. The manifest, and why it is hash-chained
 
 Every extract writes a manifest. For this run:
 
@@ -491,7 +614,7 @@ question has an answer that does not depend on anybody's memory.
 
 ---
 
-## 9. What I am not going to claim
+## 10. What I am not going to claim
 
 The measurements above are on a 12-core laptop. Some of what they show is a
 property of the machine and some is a property of the system, and mixing those
@@ -525,8 +648,10 @@ up is how benchmarks become marketing.
   implementation holds a whole file rather than streaming row groups. Append is
   a metadata commit and is not close; upsert is where a cluster still wins on a
   large table.
-- **The single-worker 100M arm was still running when this was published.** The
-  4.1× figure is from the 50M run.
+- **The 8.77× one-core-versus-eight figure is this run's, not a controlled one.**
+  The single-worker arm shared the machine with other work, and the equivalent
+  50M comparison under quiet conditions gave 4.1×. Why the stage overlap
+  vanished at 100M is unexplained.
 
 ---
 
@@ -547,7 +672,7 @@ the test suite, not just by the page.
 
 ---
 
-## 10. Reproducing it
+## 11. Reproducing it
 
 Everything above is in the repository:
 

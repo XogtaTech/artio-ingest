@@ -533,14 +533,8 @@ tokenization:
   columns:
   - name: card_number
     class: pci
-    mode: fpe
-    tweak_scope: column
+    mode: vault-token
     classified_by: both
-    downgraded_from: vault-token
-    downgrade_reason: no_licensed_vault
-    descoping: none
-    acknowledged_by: Rajesh (100M benchmark)
-    acknowledged_at: '2026-08-22T13:00:00Z'
   - name: ssn
     class: pii
     mode: fpe
