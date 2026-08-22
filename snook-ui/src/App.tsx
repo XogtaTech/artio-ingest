@@ -518,15 +518,17 @@ export default function App() {
             />
           </div>
           <div className="topbar-actions">
-            <div className="action-with-hint">
-              <button className="primary-button" onClick={primary.run}
-                      disabled={primary.off}>
-                {primary.label}
-              </button>
-              {primary.off && primary.why && (
-                <small className="hint-inline">{primary.why}</small>
-              )}
-            </div>
+            {/* Just the button. The reason it is grey rides on it rather than
+                sitting under it — the page below is where the missing thing
+                actually is, and Classify says so in its own words. */}
+            <button
+              className="primary-button"
+              onClick={primary.run}
+              disabled={primary.off}
+              title={primary.off && primary.why ? primary.why : undefined}
+            >
+              {primary.label}
+            </button>
             <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
               {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
             </button>

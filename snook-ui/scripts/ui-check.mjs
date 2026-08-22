@@ -76,18 +76,19 @@ try {
     (await page.locator("select").first().locator("option").count()) > 1);
   ok("Sources: Read schema is present",
     await page.getByRole("button", { name: /Read schema/ }).isVisible());
-  // It is disabled until a source is described, and it has to say why.
-  const readDisabled = await page.getByRole("button", { name: /Read schema/ })
-    .isDisabled();
+  // It is disabled until a source is described, and it still has to say why —
+  // on the button now rather than under it, since the missing thing is on the
+  // page below and a caption in the corner was not where anyone looked.
+  const read = page.getByRole("button", { name: /Read schema/ });
+  const readDisabled = await read.isDisabled();
+  const readWhy = (await read.getAttribute("title")) ?? "";
   ok("Sources: a disabled Read schema says what it needs",
-    !readDisabled || (await shown("Needs")), "no hint beside the button");
+    !readDisabled || /needs/i.test(readWhy), readWhy || "no reason on the button");
 
   // With nothing chosen, the next step is choosing what this reads. It used to
   // say "Needs a connection", which is the answer to a later question.
-  const hint = (await page.locator(".action-with-hint .hint-inline").first()
-    .textContent().catch(() => ""))?.trim() ?? "";
   ok("Sources: the empty state asks for a source type first",
-    /source type/i.test(hint), hint || "(no hint)");
+    /source type/i.test(readWhy), readWhy || "(no reason)");
 
   // Two full-width panels explaining a file, stacked under a dropdown a third
   // as wide, before any file exists.
