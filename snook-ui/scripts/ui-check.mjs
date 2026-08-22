@@ -76,19 +76,23 @@ try {
     (await page.locator("select").first().locator("option").count()) > 1);
   ok("Sources: Read schema is present",
     await page.getByRole("button", { name: /Read schema/ }).isVisible());
-  // It is disabled until a source is described, and it still has to say why —
-  // on the button now rather than under it, since the missing thing is on the
-  // page below and a caption in the corner was not where anyone looked.
+  // The button stays live with nothing configured, and pressing it answers
+  // with what is missing. A greyed control that will neither act nor explain
+  // is the dead end this replaced.
   const read = page.getByRole("button", { name: /Read schema/ });
-  const readDisabled = await read.isDisabled();
-  const readWhy = (await read.getAttribute("title")) ?? "";
-  ok("Sources: a disabled Read schema says what it needs",
-    !readDisabled || /needs/i.test(readWhy), readWhy || "no reason on the button");
+  ok("Sources: Read schema is pressable before anything is set",
+    !(await read.isDisabled()));
+  await read.click();
+  await page.waitForTimeout(500);
+  const readWhy = (await page.locator(".form-error").first().textContent()
+    .catch(() => ""))?.trim() ?? "";
+  ok("Sources: pressing it says what is missing", /needs/i.test(readWhy),
+    readWhy || "nothing said");
 
   // With nothing chosen, the next step is choosing what this reads. It used to
   // say "Needs a connection", which is the answer to a later question.
-  ok("Sources: the empty state asks for a source type first",
-    /source type/i.test(readWhy), readWhy || "(no reason)");
+  ok("Sources: and names the source type as the first thing needed",
+    /source type/i.test(readWhy), readWhy || "(nothing said)");
 
   // Two full-width panels explaining a file, stacked under a dropdown a third
   // as wide, before any file exists.

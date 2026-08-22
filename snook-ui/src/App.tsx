@@ -444,16 +444,37 @@ export default function App() {
     || (connection ? connection : "");
   const primary: { label: string; run: () => void; off: boolean; why: string } =
     page === "sources"
-      ? { label: busy ? "Reading…" : "Read schema", run: readSchema,
-          off: busy || !!sourceMissing, why: sourceMissing ? `Needs ${sourceMissing}.` : "" }
+      ? { label: busy ? "Reading…" : "Read schema", run: readSchema, off: busy,
+          why: sourceMissing
+            ? `This needs ${sourceMissing} before its schema can be read.`
+            : "" }
       : page === "classify"
         ? { label: busy ? "Classifying…" : "Run classification", run: classify,
-            off: busy || !sourceLabelForRun,
-            why: sourceLabelForRun ? "" : "Choose what this pipeline reads first." }
+            off: busy,
+            why: sourceLabelForRun
+              ? ""
+              : "There is nothing to classify yet. Choose what this pipeline "
+                + "reads on the Source page, then read its schema." }
         : page === "contract"
           ? { label: saving ? "Saving…" : choosing ? "Choosing…" : "Validate and save",
               run: renderContract, off: saving || choosing, why: "" }
           : { label: "New pipeline", run: newPipeline, off: false, why: "" };
+
+  /** Press it and find out.
+   *
+   *  A greyed button is a dead end: it will not act and it will not say why,
+   *  and the reason was reduced to a tooltip nobody hovers. So the button
+   *  stays live, and a press it cannot honour answers with what is missing —
+   *  in the same place every other refusal in this product appears.
+   */
+  function runPrimary() {
+    if (primary.why) {
+      setError(primary.why);
+      return;
+    }
+    setError(null);
+    primary.run();
+  }
 
   return (
     <div className="app-shell">
@@ -518,14 +539,11 @@ export default function App() {
             />
           </div>
           <div className="topbar-actions">
-            {/* Just the button. The reason it is grey rides on it rather than
-                sitting under it — the page below is where the missing thing
-                actually is, and Classify says so in its own words. */}
+            {/* Just the button. It is only grey while it is working. */}
             <button
               className="primary-button"
-              onClick={primary.run}
+              onClick={runPrimary}
               disabled={primary.off}
-              title={primary.off && primary.why ? primary.why : undefined}
             >
               {primary.label}
             </button>
