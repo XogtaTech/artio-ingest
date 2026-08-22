@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { missingForSource } from "./sourceReady";
 import {
   api, type Connection, type Discovery, type Draft, type SourceKind, type TableRef,
 } from "./../api";
@@ -18,9 +19,13 @@ import { FilePicker } from "./FilePicker";
  * anyway. So files have no connection here at all.
  */
 export function SourcesPage({
+  kinds,
+  kindsError,
   connections, selected, onSelect, onCreated, discovery, onDiscover, busy,
   draft, onSourceChange,
 }: {
+  kinds: SourceKind[];
+  kindsError: string | null;
   connections: Connection[];
   selected: string;
   onSelect: (name: string) => void;
@@ -36,18 +41,13 @@ export function SourcesPage({
     kind: "postgres", environment: "dev",
   });
   const [error, setError] = useState<string | null>(null);
-  const [kinds, setKinds] = useState<SourceKind[]>([]);
+
   const [tables, setTables] = useState<TableRef[]>([]);
   const [tableNote, setTableNote] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
 
   // The catalogue comes from the API. Holding a copy here is what left five
   // engines and three file formats unusable from the UI that supports them.
-  const [kindsError, setKindsError] = useState<string | null>(null);
-  useEffect(() => {
-    api.sourceKinds().then(setKinds)
-      .catch((e) => setKindsError(e instanceof Error ? e.message : String(e)));
-  }, []);
 
   const databases = kinds.filter((k) => k.category === "database");
   const files = kinds.filter((k) => k.category === "file");
@@ -150,34 +150,7 @@ export function SourcesPage({
   // was disabled with no reason given, so pressing it did nothing and said
   // nothing — a copybook on its own looks complete until you know a file is
   // wanted too.
-  const missing = !draft.source_format && !selected
-    ? "a source type"
-    : readingAStream
-      ? !selected
-        ? "a connection"
-        : !draft.source_table
-          ? "a topic"
-          : !(draft.fields ?? []).length || (draft.fields ?? []).some((f) => !f.name)
-            ? "its columns named below"
-            : null
-      : readingAFile
-    ? needsCopybook
-      ? !draft.copybook
-        ? "a copybook"
-        : null
-      : needsLayout
-        ? layout.length === 0
-          ? "a column layout"
-          : null
-        : !draft.source_path
-          ? "the file it reads"
-          : null
-    : !selected
-      ? "a connection"
-      : !(draft.source_table || draft.source_query)
-        ? "a table or a query"
-        : null;
-  const ready = missing === null;
+  const missing = missingForSource(draft, selected, kinds);
 
   return (
     <div className="page-stack">
@@ -185,12 +158,6 @@ export function SourcesPage({
         <div>
           <h2>Source</h2>
           <p>What this pipeline reads. Samples are decoded the way the pipeline will decode them.</p>
-        </div>
-        <div className="action-with-hint">
-          <button className="primary-button" onClick={onDiscover} disabled={!ready || busy}>
-            {busy ? "Reading…" : "Read schema"}
-          </button>
-          {missing && <small className="hint-inline">Needs {missing}.</small>}
         </div>
       </div>
 

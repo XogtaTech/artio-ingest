@@ -124,45 +124,7 @@ export function ContractPage({
             {fields.length} field{fields.length === 1 ? "" : "s"} · validated by snook-run
           </p>
         </div>
-        <div className="contract-actions">
-          <button className="primary-button" onClick={onRender} disabled={saving}>
-            Validate and save
-          </button>
-          <details className="disclosure write-by-path">
-            <summary>Write to a path instead</summary>
-            <div className="disclosure-body">
-              <p>
-                Validate and save asks for a folder the first time and
-                remembers it. This is for when there is no desktop to raise a
-                dialog on, or for a one-off somewhere else.
-              </p>
-              <div className="inline-actions">
-                <input
-                  aria-label="Where to write the contract file"
-                  value={writePath}
-                  placeholder="/path/to/contracts  or  …/claims.yaml"
-                  onChange={(e) => setWritePath(e.target.value)}
-                />
-                <button
-                  className="secondary-button"
-                  onClick={async () => {
-                    setWritten(null);
-                    setWriteError(null);
-                    try {
-                      const r = await onWrite(writePath);
-                      setWritten(`${r.replaced ? "Replaced" : "Wrote"} ${r.path} (${r.bytes} bytes)`);
-                    } catch (e: any) {
-                      setWriteError(e?.message ?? String(e));
-                    }
-                  }}
-                  disabled={saving || !writePath.trim()}
-                >
-                  Write
-                </button>
-              </div>
-            </div>
-          </details>
-        </div>
+
       </div>
 
       {written && (

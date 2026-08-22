@@ -10,6 +10,7 @@ import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
 import { FilePicker } from "./pages/FilePicker";
 import { BrandMark } from "./brand/BrandMark";
+import { missingForSource } from "./pages/sourceReady";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -73,6 +74,8 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean | null>(null);
+  const [kinds, setKinds] = useState<import("./api").SourceKind[]>([]);
+  const [kindsError, setKindsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   // Edits live in the draft until Save. Whether there are any is the
   // difference between switching pipelines freely and losing work.
@@ -81,6 +84,7 @@ export default function App() {
   // Nothing is being authored on the list page, so the next step there is to
   // start something, not to write out what is not yet written.
   const listing = page === "pipelines";
+
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -160,6 +164,8 @@ export default function App() {
     // offer. Read once: it is a property of the deployment, not of a draft.
     api.licence().then(setLicence).catch((e) => setError(msg(e)));
     api.health().then(() => setHealthy(true)).catch(() => setHealthy(false));
+    api.sourceKinds().then(setKinds)
+      .catch((e) => setKindsError(e instanceof Error ? e.message : String(e)));
     loadConnections();
     loadDrafts();
   }, []);
@@ -424,6 +430,31 @@ export default function App() {
     return api.writeContract(saved.name, path);
   }
 
+  /** The one thing this page is for, in the one place an action lives.
+   *
+   *  Each page used to carry its own button in its own header, so the primary
+   *  action moved as you walked through the product and the topbar showed the
+   *  same two saves whatever you were doing. The topbar carries it now: start
+   *  one, read it, classify it, save it.
+   */
+  const sourceMissing = missingForSource(draft, connection, kinds);
+  const sourceLabelForRun = draft.source_path || draft.source_table
+    || (draft.source_query ? "a query" : "") || draft.copybook
+    || ((draft.layout ?? []).length ? "a positional layout" : "")
+    || (connection ? connection : "");
+  const primary: { label: string; run: () => void; off: boolean; why: string } =
+    page === "sources"
+      ? { label: busy ? "Reading…" : "Read schema", run: readSchema,
+          off: busy || !!sourceMissing, why: sourceMissing ? `Needs ${sourceMissing}.` : "" }
+      : page === "classify"
+        ? { label: busy ? "Classifying…" : "Run classification", run: classify,
+            off: busy || !sourceLabelForRun,
+            why: sourceLabelForRun ? "" : "Choose what this pipeline reads first." }
+        : page === "contract"
+          ? { label: saving ? "Saving…" : choosing ? "Choosing…" : "Validate and save",
+              run: renderContract, off: saving || choosing, why: "" }
+          : { label: "New pipeline", run: newPipeline, off: false, why: "" };
+
   return (
     <div className="app-shell">
       <aside className="rail">
@@ -487,12 +518,15 @@ export default function App() {
             />
           </div>
           <div className="topbar-actions">
-            <button
-              className={listing ? "primary-button" : "secondary-button"}
-              onClick={newPipeline}
-            >
-              New pipeline
-            </button>
+            <div className="action-with-hint">
+              <button className="primary-button" onClick={primary.run}
+                      disabled={primary.off}>
+                {primary.label}
+              </button>
+              {primary.off && primary.why && (
+                <small className="hint-inline">{primary.why}</small>
+              )}
+            </div>
             <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
               {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
             </button>
@@ -588,6 +622,8 @@ export default function App() {
               busy={busy}
               draft={draft}
               onSourceChange={patchDraft}
+              kinds={kinds}
+              kindsError={kindsError}
             />
           )}
 

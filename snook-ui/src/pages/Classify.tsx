@@ -144,9 +144,7 @@ export function ClassifyPage({
             holds — a classifier sees shapes, not meaning.
           </p>
         </div>
-        <button className="primary-button" onClick={onRun} disabled={busy || !sourceLabel}>
-          {busy ? "Classifying…" : "Run classification"}
-        </button>
+
       </div>
 
       {!sourceLabel ? (
