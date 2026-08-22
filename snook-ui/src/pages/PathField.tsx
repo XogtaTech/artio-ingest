@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "./../api";
+import { chooseLocal } from "./choose";
 import { FilePicker } from "./FilePicker";
 
 /** A path you can type or choose.
@@ -37,23 +37,10 @@ export function PathField({
   async function choose() {
     setNote(null);
     setChoosing(true);
-    try {
-      const { ticket } = await api.startChoose(kind, prompt);
-      // Poll rather than wait: the dialog waits for a person, and a request
-      // that waits with it is abandoned by the browser first.
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 400));
-        const res = await api.chooseResult(ticket);
-        if (res.status === "pending") continue;
-        if (res.status === "done" && res.path) onChange(res.path);
-        if (res.status === "unavailable") setFallback(true);
-        return;
-      }
-    } catch {
-      setFallback(true);
-    } finally {
-      setChoosing(false);
-    }
+    const res = await chooseLocal(kind, prompt);
+    setChoosing(false);
+    if (res.status === "done") onChange(res.path);
+    if (res.status === "unavailable") setFallback(true);
   }
 
   return (

@@ -69,6 +69,15 @@ try {
   await go("Pipelines");
   ok("Pipelines: opening by browsing is offered at the top level",
     await page.getByRole("button", { name: /Open existing/ }).isVisible());
+
+  // One door. It is not clicked here: it opens a real system dialog, which
+  // waits for a person and would hold this run open until one arrived.
+  const doors = await page.getByRole("button", { name: /Open existing|Browse/ })
+    .count();
+  ok("Pipelines: there is exactly one way to open one from disk", doors === 1,
+    `${doors} browse controls`);
+  ok("Pipelines: and no box asking for a path typed from memory",
+    (await page.getByText(/Load by path/i).count()) === 0);
   ok("Pipelines: the list page carries no pipeline name of its own",
     (await page.locator(".title-field").count()) === 0);
   ok("Pipelines: and offers no save for a pipeline it is not showing",

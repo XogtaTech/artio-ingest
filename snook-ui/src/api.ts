@@ -465,19 +465,11 @@ export const api = {
   // Opened as a job rather than awaited: the dialog waits for a person, and a
   // request that waits with it is abandoned by the browser long before the
   // person has decided.
-  startChooseFolder: () =>
-    fetch(`/v1/fs/choose-folder`, { method: "POST" }).then(json<{ ticket: string }>),
-
   startChoose: (kind: "file" | "folder", prompt?: string) =>
     fetch(`/v1/fs/choose-folder?kind=${kind}${prompt ? `&prompt=${encodeURIComponent(prompt)}` : ""}`,
       { method: "POST" }).then(json<{ ticket: string }>),
 
   chooseResult: (ticket: string) =>
-    fetch(`/v1/fs/choose-folder/${encodeURIComponent(ticket)}`)
-      .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";
-                   path?: string; detail?: string }>),
-
-  chooseFolderResult: (ticket: string) =>
     fetch(`/v1/fs/choose-folder/${encodeURIComponent(ticket)}`)
       .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";
                    path?: string; detail?: string }>),

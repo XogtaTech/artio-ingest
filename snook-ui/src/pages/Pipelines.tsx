@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Draft, type DiscoveredContract } from "./../api";
 import { FilePicker } from "./FilePicker";
 import { Pager, usePaging } from "./Pager";
+import { chooseLocal } from "./choose";
 
 /** Existing pipelines: saved drafts, and contracts found on disk.
  *
@@ -27,7 +28,6 @@ export function PipelinesPage({
   onNew: () => void;
 }) {
   const [found, setFound] = useState<DiscoveredContract[]>([]);
-  const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -64,6 +64,23 @@ export function PipelinesPage({
   const shownDrafts = allDrafts.slice(draftPage.from, draftPage.to);
   const shownFound = allFound.slice(foundPage.from, foundPage.to);
 
+  /** Open one from anywhere on disk.
+   *
+   *  There were three ways in and they all ended here: an "Open existing"
+   *  button and a "Browse" button that opened the same in-app list, and a box
+   *  to type a path into. The system's own browser is the one people already
+   *  know, and it is what the Source page has always popped up — the in-app
+   *  list is now only what you get when the API is not on this machine and
+   *  there is no desktop to open a window on.
+   */
+  async function browse() {
+    setError(null);
+    setNotes([]);
+    const res = await chooseLocal("file", "Choose a contract to open");
+    if (res.status === "done") await load(res.path);
+    if (res.status === "unavailable") setBrowsing(true);
+  }
+
   async function load(p: string) {
     setBusy(true);
     setError(null);
@@ -97,11 +114,8 @@ export function PipelinesPage({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
-          <button
-            className="secondary-button"
-            onClick={() => setBrowsing((b) => !b)}
-          >
-            {browsing ? "Close browser" : "Open existing…"}
+          <button className="secondary-button" onClick={browse} disabled={busy}>
+            Open existing…
           </button>
           <button className="secondary-button" onClick={onRefresh}>Refresh</button>
         </div>
@@ -114,8 +128,8 @@ export function PipelinesPage({
               <span className="eyebrow">Open existing</span>
               <h3>Browse for a contract</h3>
               <p>
-                Anywhere on disk, whether or not it was found below. Discovery
-                only looks where this platform writes.
+                No system chooser here — the authoring API is not running on
+                this machine, so browse from the list below.
               </p>
             </div>
             <button className="secondary-button" onClick={() => setBrowsing(false)}>
@@ -221,35 +235,17 @@ export function PipelinesPage({
               can be browsed to.
             </p>
           </div>
-          <button className="secondary-button" onClick={() => setBrowsing((b) => !b)}>
-            {browsing ? "Close browser" : "Browse…"}
-          </button>
         </header>
-        <div className="panel-body">
-          {found.length === 0 && (
-            <p className="empty-inline" style={{ marginBottom: 10 }}>
+        {/* Only when there is something to say. With the path box gone this
+            was an empty band of padding between the header and the table. */}
+        {found.length === 0 && (
+          <div className="panel-body">
+            <p className="empty-inline" style={{ margin: 0 }}>
               Nothing found in the places this platform writes. A contract kept
               anywhere else opens through Open existing above.
             </p>
-          )}
-          <details className="disclosure">
-            <summary>Load by path</summary>
-            <div className="inline-actions" style={{ marginTop: 10 }}>
-              <input
-                className="text"
-                style={{ minWidth: 420 }}
-                aria-label="Path to a contract file to load"
-                placeholder="/path/to/contract.yaml"
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-              />
-              <button className="secondary-button" onClick={() => load(path)}
-                      disabled={!path.trim() || busy}>
-                {busy ? "Loading…" : "Load"}
-              </button>
-            </div>
-          </details>
-        </div>
+          </div>
+        )}
         {allFound.length > 0 && (
           <div className="table-scroll">
             <table>

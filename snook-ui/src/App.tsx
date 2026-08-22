@@ -11,6 +11,7 @@ import { PipelinesPage } from "./pages/Pipelines";
 import { FilePicker } from "./pages/FilePicker";
 import { BrandMark } from "./brand/BrandMark";
 import { missingForSource } from "./pages/sourceReady";
+import { chooseLocal } from "./pages/choose";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -408,29 +409,11 @@ export default function App() {
 
   /** The system folder chooser, or the in-app one where there is no desktop. */
   async function chooseContractDir(): Promise<string | null> {
-    let ticket: string;
-    try {
-      ticket = (await api.startChooseFolder()).ticket;
-    } catch {
-      setPicking(true);
-      return null;
-    }
     setChoosing(true);
-    try {
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 400));
-        const res = await api.chooseFolderResult(ticket);
-        if (res.status === "pending") continue;
-        if (res.status === "cancelled") return null;
-        if (res.status === "unavailable") { setPicking(true); return null; }
-        return res.path!;
-      }
-    } catch (e) {
-      setError(msg(e));
-      return null;
-    } finally {
-      setChoosing(false);
-    }
+    const res = await chooseLocal("folder", "Choose where contracts are written");
+    setChoosing(false);
+    if (res.status === "unavailable") setPicking(true);
+    return res.status === "done" ? res.path : null;
   }
 
   /** Write the contract to a file — the artifact snook-run executes.
