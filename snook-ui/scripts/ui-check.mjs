@@ -355,12 +355,12 @@ try {
   ok("Rail: the mark carries the name and nothing else", brand === "Snook",
     brand || "(empty)");
 
+  // About and Help are pages, not panels over the work.
   await page.getByRole("button", { name: "About Snook" }).click();
   await page.waitForTimeout(400);
-  const about = page.locator(".panel").first();
-  ok("About: it opens", await about.getByRole("heading", { name: /Snook/ })
-    .isVisible());
-  const aboutText = (await about.textContent()) ?? "";
+  ok("About: it is a page of its own",
+    await page.getByRole("heading", { name: /About Snook/ }).isVisible());
+  const aboutText = (await page.locator(".content").textContent()) ?? "";
   ok("About: it carries the trademark and copyright",
     /trademarks of XogtaTech/.test(aboutText) && /©\s*2026/.test(aboutText));
   ok("About: it states the version it was built as",
@@ -369,8 +369,24 @@ try {
     /does not run anything/i.test(aboutText));
   ok("About: and that no credential is stored",
     /No credential is stored/i.test(aboutText));
-  await about.getByRole("button", { name: "Close" }).click();
-  await page.waitForTimeout(250);
+  ok("About: it does not sit on top of an authoring page",
+    (await page.locator(".title-field").count()) === 0);
+
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await page.waitForTimeout(400);
+  ok("Help: it is a page of its own",
+    await page.getByRole("heading", { name: "Help" }).isVisible());
+  const faqs = await page.locator(".disclosure summary").count();
+  ok("Help: it answers the questions people arrive with", faqs >= 8,
+    `${faqs} answers`);
+  const first = page.locator(".disclosure").first();
+  await first.locator("summary").click();
+  await page.waitForTimeout(200);
+  ok("Help: an answer opens where the question is",
+    await first.evaluate((el) => el.hasAttribute("open")));
+
+  await page.getByRole("button", { name: "Pipelines" }).click();
+  await page.waitForTimeout(300);
 
   // --- Publishing ----------------------------------------------------------
   // Set up once and forgotten about, so it lives at the foot of the rail with

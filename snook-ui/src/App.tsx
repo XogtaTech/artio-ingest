@@ -13,7 +13,8 @@ import { BrandMark } from "./brand/BrandMark";
 import { missingForSource } from "./pages/sourceReady";
 import { chooseLocal } from "./pages/choose";
 import { RemotePanel } from "./pages/Remote";
-import { AboutPanel } from "./pages/About";
+import { AboutPage } from "./pages/About";
+import { HelpPage } from "./pages/Help";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -25,7 +26,8 @@ import { AboutPanel } from "./pages/About";
  * Explanation lives in <details class="disclosure">, which is what the design
  * system provides for exactly this: there when someone wants to know why, folded
  * away when they already do. */
-type Page = "pipelines" | "sources" | "classify" | "contract";
+type Page = "pipelines" | "sources" | "classify" | "contract"
+  | "about" | "help";
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: "pipelines", label: "Pipelines", icon: "⎘" },
@@ -84,7 +86,6 @@ export default function App() {
   const [browseFallback, setBrowseFallback] = useState(false);
   const [remote, setRemote] = useState<import("./api").Remote | null>(null);
   const [remoteOpen, setRemoteOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
   const [publishing, setPublishing] = useState<"push" | "pr" | null>(null);
   const [published, setPublished] =
     useState<import("./api").Published | null>(null);
@@ -97,7 +98,8 @@ export default function App() {
 
   // Nothing is being authored on the list page, so the next step there is to
   // start something, not to write out what is not yet written.
-  const listing = page === "pipelines";
+  const listing = page !== "sources" && page !== "classify"
+    && page !== "contract";
 
 
   useEffect(() => {
@@ -596,11 +598,21 @@ export default function App() {
               <small className="status-text warning"> no token</small>
             )}
           </button>
+          {/* Reading material is somewhere you go, not something that opens
+              on top of what you were doing. */}
           <button
             className="link-button"
             style={{ textAlign: "left", padding: 0 }}
-            aria-pressed={aboutOpen}
-            onClick={() => setAboutOpen((o) => !o)}
+            aria-current={page === "help" ? "page" : undefined}
+            onClick={() => setPage("help")}
+          >
+            Help
+          </button>
+          <button
+            className="link-button"
+            style={{ textAlign: "left", padding: 0 }}
+            aria-current={page === "about" ? "page" : undefined}
+            onClick={() => setPage("about")}
           >
             About Snook
           </button>
@@ -709,12 +721,6 @@ export default function App() {
               )}
             </div>
           )}
-          {aboutOpen && (
-            <div style={{ marginBottom: 18 }}>
-              <AboutPanel version={__APP_VERSION__}
-                          onClose={() => setAboutOpen(false)} />
-            </div>
-          )}
           {remoteOpen && (
             <div style={{ marginBottom: 18 }}>
               <RemotePanel
@@ -767,6 +773,9 @@ export default function App() {
               <button className="link-button" onClick={() => setWrote(null)}>dismiss</button>
             </p>
           )}
+
+          {page === "about" && <AboutPage version={__APP_VERSION__} />}
+          {page === "help" && <HelpPage />}
 
           {page === "pipelines" && (
             <PipelinesPage
