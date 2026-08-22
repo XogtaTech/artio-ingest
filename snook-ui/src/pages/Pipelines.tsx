@@ -41,7 +41,15 @@ export function PipelinesPage({
   const [foundFilter, setFoundFilter] = useState("");
   const [rescanning, setRescanning] = useState(false);
 
-  useEffect(() => { rescan(); }, []);
+  // The scan walks the disk, and leaving the page while it is walking used to
+  // reject into setError — an error raised about a page you are no longer on.
+  // It is abandoned on the way out instead, and an abandoned scan is not a
+  // failure to report.
+  useEffect(() => {
+    const stop = new AbortController();
+    rescan(stop.signal);
+    return () => stop.abort();
+  }, []);
 
   // The topbar's chooser found no desktop to open a window on, so the in-app
   // browser is what is left.
@@ -49,11 +57,16 @@ export function PipelinesPage({
     if (fallback) { setBrowsing(true); onFallbackShown(); }
   }, [fallback]);
 
-  async function rescan() {
+  async function rescan(signal?: AbortSignal) {
     setRescanning(true);
-    try { setFound(await api.discoverContracts()); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setRescanning(false); }
+    try {
+      setFound(await api.discoverContracts(signal));
+    } catch (e) {
+      if ((e as Error)?.name !== "AbortError")
+        setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (!signal?.aborted) setRescanning(false);
+    }
   }
 
   // A real installation has hundreds of these — one run of the scale matrix
@@ -253,7 +266,7 @@ export function PipelinesPage({
               onChange={(e) => setFoundFilter(e.target.value)}
             />
             {/* This one walks the disk again rather than re-reading drafts. */}
-            <button className="secondary-button" onClick={rescan}
+            <button className="secondary-button" onClick={() => rescan()}
                     disabled={rescanning}>
               {rescanning ? "Scanning…" : "Rescan"}
             </button>

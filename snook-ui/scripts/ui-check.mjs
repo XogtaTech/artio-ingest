@@ -41,6 +41,12 @@ page.on("console", (m) => {
 });
 page.on("pageerror", (e) => noise.push(`threw: ${e.message.slice(0, 160)}`));
 page.on("requestfailed", (r) => {
+  // A request the page cancelled on purpose is not a failure. Leaving the
+  // Pipelines page abandons its disk scan, which is the correct thing to do
+  // with a walk you no longer need — WebKit reports the cancellation here,
+  // Chromium does not, and only one of them can be right about it being noise.
+  const why = r.failure()?.errorText ?? "";
+  if (/abort|cancel/i.test(why)) return;
   const u = r.url();
   if (u.startsWith(BASE)) noise.push(`request failed: ${u.slice(BASE.length)}`);
 });
@@ -441,7 +447,7 @@ try {
     await page.getByRole("switch", { name: "Field notes" }).isVisible());
 
   // Drawn, not spelled — and the words survive where they cost nothing.
-  const toggles = await page.locator(".rail-toggles .icon-toggle")
+  const toggles = await page.locator(".rail-settings .icon-toggle")
     .evaluateAll((bs) => bs.map((b) => ({
       words: (b.textContent ?? "").trim(),
       drawn: !!b.querySelector("svg"),

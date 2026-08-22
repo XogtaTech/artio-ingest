@@ -575,9 +575,13 @@ td .inline-actions select {
 /* --- The rail, from the top down ---------------------------------------
    Identity, then whether the thing behind it is answering, then the work,
    then two settings, then the two pages you read rather than operate. */
-.rail > .health {
-  margin: -6px 8px 14px;
-  padding-bottom: 14px;
+.rail-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -8px 4px 12px;
+  padding: 0 4px 10px;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -599,21 +603,15 @@ td .inline-actions select {
 /* Two icons, centred, above the two words that are also centred. Labels
    here were a column of left-aligned text competing with the nav above it
    for the same reading order; the pair reads as one small control group. */
-.rail-toggles {
-  margin-top: auto;
-  padding: 14px 8px;
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-}
+.rail-settings { display: flex; gap: 2px; }
 
 /* Deliberately not .icon-button: that class is measured against the page's
    buttons, and a 32px rail control would read as a third button size. */
 .icon-toggle {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -641,4 +639,36 @@ td .inline-actions select {
 /* Only the two reading pages remain here. The switches above already claim
    the slack with margin-top:auto; a second auto margin here split the gap
    between them and left the two groups floating apart. */
-.rail-footer { margin-top: 0; display: flex; justify-content: center; gap: 18px; }
+.rail-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+}
+
+/* The rail collapses to 72px and the nav labels go with it. The status line
+   cannot hold a sentence and two controls in that, so the words go and the
+   controls stay — the dot still reports the API, and hovering still names
+   each toggle. */
+@media (max-width: 980px) {
+  .rail-status {
+    flex-direction: column;
+    gap: 6px;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .rail-status .health { font-size: 0; }
+  .rail-status .health i { margin-right: 0; }
+}
+
+/* The mark and the name were sized around a caption underneath them. The
+   caption went to About and nothing grew into the space it left: 26px of
+   artwork and 16px of name in a 224px rail, adrift at the top of it. */
+.brand { gap: 12px; padding-bottom: 22px; }
+
+.brand strong {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}

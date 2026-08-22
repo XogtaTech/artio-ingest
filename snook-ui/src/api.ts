@@ -482,8 +482,9 @@ export const api = {
     fetch(`/v1/fs/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`)
       .then(json<BrowseListing>),
 
-  discoverContracts: () =>
-    fetch("/v1/contracts/discover").then(json<DiscoveredContract[]>),
+  discoverContracts: (signal?: AbortSignal) =>
+    fetch("/v1/contracts/discover", { signal })
+      .then(json<DiscoveredContract[]>),
 
   remote: () => fetch("/v1/remote").then(json<Remote>),
 

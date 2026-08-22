@@ -550,15 +550,42 @@ export default function App() {
         <a className="brand" href="#" onClick={(e) => e.preventDefault()}>
           {/* The mark and the name. What it is belongs in About, not under
               the logo on every screen. */}
-          <span className="brand-mark"><BrandMark height={26} /></span>
+          <span className="brand-mark"><BrandMark height={38} /></span>
           <span><strong>Snook</strong></span>
         </a>
-        {/* Whether the thing behind all of this is answering. It sat at the
-            foot under everything else, which is where you look last. */}
-        <span className="health">
-          <i style={healthy === false ? { background: "var(--error)" } : undefined} />
-          {healthy === false ? "api unreachable" : "api ready"}
-        </span>
+        {/* One line of ambient things: whether the thing behind all of this
+            is answering, and the two settings that change how it looks and
+            how much it explains. None of them is navigation, and none of them
+            is the work — they were a floating pair in the empty middle of the
+            rail, which reads as something left over. */}
+        <div className="rail-status">
+          <span className="health">
+            <i style={healthy === false ? { background: "var(--error)" } : undefined} />
+            {healthy === false ? "api unreachable" : "api ready"}
+          </span>
+  <div className="rail-settings">
+            <button
+              className="icon-toggle"
+              role="switch"
+              aria-checked={theme === "dark"}
+              aria-label="Dark theme"
+              title={theme === "dark" ? "Light theme" : "Dark theme"}
+              onClick={() => setTheme(railTheme)}
+            >
+              {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+            </button>
+            <button
+              className="icon-toggle"
+              role="switch"
+              aria-checked={help}
+              aria-label="Field notes"
+              title={help ? "Hide field notes" : "Show field notes"}
+              onClick={() => setHelp((h) => !h)}
+            >
+              <InfoIcon />
+            </button>
+          </div>
+        </div>
 
         <nav>
           {PAGES.map((p) => (
@@ -586,33 +613,6 @@ export default function App() {
             )}
           </button>
         </nav>
-
-        {/* Two settings, drawn rather than spelled. The moon and the sun are
-            settled enough not to need a caption, and the words are still
-            there for anyone who wants them — as the accessible name, and on
-            hover. */}
-        <div className="rail-toggles">
-          <button
-            className="icon-toggle"
-            role="switch"
-            aria-checked={theme === "dark"}
-            aria-label="Dark theme"
-            title={theme === "dark" ? "Light theme" : "Dark theme"}
-            onClick={() => setTheme(railTheme)}
-          >
-            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-          </button>
-          <button
-            className="icon-toggle"
-            role="switch"
-            aria-checked={help}
-            aria-label="Field notes"
-            title={help ? "Hide field notes" : "Show field notes"}
-            onClick={() => setHelp((h) => !h)}
-          >
-            <InfoIcon />
-          </button>
-        </div>
 
         <div className="rail-footer">
           {/* Reading material is somewhere you go, not something that opens
