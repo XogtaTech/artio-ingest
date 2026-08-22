@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> out_par8/part.parquet (8 shards) (59261641334 bytes)
+manifest: article/par8.manifest.json
