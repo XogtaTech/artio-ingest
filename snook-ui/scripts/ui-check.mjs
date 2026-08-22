@@ -192,6 +192,25 @@ try {
     // Two shapes at most: the rail item and everything else.
     ok(`${nav}: buttons share their sizes`, boxes.length <= 2, boxes.join(" vs "));
 
+    // A control sharing a row with buttons sits on the same baseline. The
+    // filter box was 23px against a 34px button because .text is used in three
+    // places and no stylesheet defines it.
+    const ragged = await page.$$eval(
+      ".topbar-actions, .inline-actions, .contract-actions", (rows) => {
+        const bad = [];
+        for (const row of rows) {
+          const edges = new Set();
+          for (const el of row.querySelectorAll("button, input, select")) {
+            const r = el.getBoundingClientRect();
+            if (r.height) edges.add(Math.round(r.bottom));
+          }
+          if (edges.size > 1) bad.push([...edges].join("/"));
+        }
+        return bad;
+      });
+    ok(`${nav}: controls in a row share a baseline`, ragged.length === 0,
+      ragged.slice(0, 3).join(", "));
+
     const unnamed = await page.$$eval("button", (bs) =>
       bs.filter((b) => !(b.textContent || "").trim() && !b.getAttribute("aria-label")
                        && !b.getAttribute("title")).length);

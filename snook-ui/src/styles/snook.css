@@ -267,3 +267,30 @@ p code,
 .nav-item span {
   line-height: 1;
 }
+
+/* Three inputs carry className="text" and no stylesheet defines .text, so they
+   came out as bare browser fields — 23px beside a 34px button, sitting 5px
+   above its baseline. An input sharing a row with buttons is the same height as
+   the buttons; the 38px field belongs to the form grid, which has its own
+   rhythm. */
+.text,
+.project-form input,
+.operator-field input,
+.contract-actions input {
+  min-height: 34px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+
+.text:focus,
+.project-form input:focus,
+.operator-field input:focus,
+.contract-actions input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
