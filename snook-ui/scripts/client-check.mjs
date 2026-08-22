@@ -74,7 +74,7 @@ const refused = await rejects("delete of a missing connection rejects",
   () => api.deleteConnection("zz-absent"));
 ok("refusal carries its status", refused?.status === 404, String(refused?.status));
 
-// --- drafts: Save draft, contract preview, Delete ------------------------
+// --- drafts: Save progress, contract preview, Delete ------------------------
 await api.saveDraft({
   name: DRAFT, flow: "direct-ingest", source_format: "copybook",
   copybook: "/dev/null", source_path: "/dev/null",

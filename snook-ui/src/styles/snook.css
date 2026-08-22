@@ -419,3 +419,37 @@ td .inline-actions select {
   max-width: 100%;
   object-fit: contain;
 }
+
+/* The contract's name, wearing the page title's clothes. It is an input, so it
+   is editable where it is read, and it only looks like a field when you are
+   about to change it. */
+.topbar-title { display: grid; gap: 2px; min-width: 0; }
+
+.title-field {
+  width: min(420px, 42vw);
+  padding: 2px 6px;
+  margin-left: -6px;
+  color: var(--text);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+
+.title-field:hover {
+  border-color: var(--hairline);
+}
+
+.title-field:focus {
+  outline: none;
+  background: var(--canvas);
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+
+.title-field::placeholder {
+  color: var(--text-tertiary);
+  font-weight: 600;
+}

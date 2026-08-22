@@ -413,9 +413,20 @@ export default function App() {
 
       <main>
         <div className="topbar">
-          <div>
-            <span className="eyebrow">Draft</span>
-            <h1>{PAGES.find((p) => p.id === page)!.label}</h1>
+          <div className="topbar-title">
+            <span className="eyebrow">
+              Draft · {PAGES.find((p) => p.id === page)!.label}
+            </span>
+            {/* The contract's name is the title, and the title is where you
+                rename it. A separate box for it, on the far right, was a
+                second place to look for the identity of the thing on screen. */}
+            <input
+              className="title-field"
+              aria-label="Contract name"
+              placeholder="name this contract"
+              value={draft.name}
+              onChange={(e) => patchDraft({ name: e.target.value })}
+            />
           </div>
           <div className="topbar-actions">
             <button
@@ -424,21 +435,8 @@ export default function App() {
             >
               New pipeline
             </button>
-            {/* The value is the contract's name, and the two buttons beside it
-                say Save draft and Save contract to disk. A caption over it said
-                a third time what those already say, and it was the only stacked
-                control in a row of flat ones — which is what made the row 51px
-                tall against 34px buttons. */}
-            <input
-              className="text"
-              aria-label="Contract name"
-              placeholder="contract name"
-              style={{ width: 150 }}
-              value={draft.name}
-              onChange={(e) => patchDraft({ name: e.target.value })}
-            />
             <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
-              {saving ? "Saving…" : justSaved ? "Saved" : "Save draft"}
+              {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
             </button>
             <button
               className={listing ? "secondary-button" : "primary-button"}
@@ -482,7 +480,7 @@ export default function App() {
                 }
               }}
             >
-              {choosing ? "Choosing…" : "Save contract to disk"}
+              {choosing ? "Choosing…" : "Save contract…"}
             </button>
           </div>
         </div>
