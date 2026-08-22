@@ -128,28 +128,39 @@ export function ContractPage({
           <button className="primary-button" onClick={onRender} disabled={saving}>
             Generate and validate
           </button>
-          <input
-            aria-label="Where to write the contract file"
-            value={writePath}
-            placeholder="/path/to/contracts  or  …/claims.yaml"
-            onChange={(e) => setWritePath(e.target.value)}
-          />
-          <button
-            className="secondary-button"
-            onClick={async () => {
-              setWritten(null);
-              setWriteError(null);
-              try {
-                const r = await onWrite(writePath);
-                setWritten(`${r.replaced ? "Replaced" : "Wrote"} ${r.path} (${r.bytes} bytes)`);
-              } catch (e: any) {
-                setWriteError(e?.message ?? String(e));
-              }
-            }}
-            disabled={saving || !writePath.trim()}
-          >
-            Write contract to disk
-          </button>
+          <details className="disclosure write-by-path">
+            <summary>Write to a path instead</summary>
+            <div className="disclosure-body">
+              <p>
+                Save contract, at the top, asks where and is the way through.
+                This is for when there is no desktop to raise a dialog on.
+              </p>
+              <div className="inline-actions">
+                <input
+                  aria-label="Where to write the contract file"
+                  value={writePath}
+                  placeholder="/path/to/contracts  or  …/claims.yaml"
+                  onChange={(e) => setWritePath(e.target.value)}
+                />
+                <button
+                  className="secondary-button"
+                  onClick={async () => {
+                    setWritten(null);
+                    setWriteError(null);
+                    try {
+                      const r = await onWrite(writePath);
+                      setWritten(`${r.replaced ? "Replaced" : "Wrote"} ${r.path} (${r.bytes} bytes)`);
+                    } catch (e: any) {
+                      setWriteError(e?.message ?? String(e));
+                    }
+                  }}
+                  disabled={saving || !writePath.trim()}
+                >
+                  Write
+                </button>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
 

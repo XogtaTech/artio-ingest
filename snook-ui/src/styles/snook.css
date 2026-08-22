@@ -453,3 +453,15 @@ td .inline-actions select {
   color: var(--text-tertiary);
   font-weight: 600;
 }
+
+/* The escape hatch sits in the row without stretching it. */
+.contract-actions .write-by-path { margin: 0; }
+.contract-actions .write-by-path summary {
+  /* 32 plus the disclosure's own hairline top and bottom is the 34 its
+     neighbour stands at. */
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+}
+.contract-actions .write-by-path input { min-width: 320px; }
