@@ -348,6 +348,30 @@ try {
   const ground = () =>
     page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const light = await ground();
+  // --- About ---------------------------------------------------------------
+  // The mark carries the name. What the tool is belongs in About, not under
+  // the logo on every screen.
+  const brand = (await page.locator(".brand").textContent())?.trim() ?? "";
+  ok("Rail: the mark carries the name and nothing else", brand === "Snook",
+    brand || "(empty)");
+
+  await page.getByRole("button", { name: "About Snook" }).click();
+  await page.waitForTimeout(400);
+  const about = page.locator(".panel").first();
+  ok("About: it opens", await about.getByRole("heading", { name: /Snook/ })
+    .isVisible());
+  const aboutText = (await about.textContent()) ?? "";
+  ok("About: it carries the trademark and copyright",
+    /trademarks of XogtaTech/.test(aboutText) && /©\s*2026/.test(aboutText));
+  ok("About: it states the version it was built as",
+    /Version \d+\.\d+\.\d+/.test(aboutText));
+  ok("About: it says what the tool does not do",
+    /does not run anything/i.test(aboutText));
+  ok("About: and that no credential is stored",
+    /No credential is stored/i.test(aboutText));
+  await about.getByRole("button", { name: "Close" }).click();
+  await page.waitForTimeout(250);
+
   // --- Publishing ----------------------------------------------------------
   // Set up once and forgotten about, so it lives at the foot of the rail with
   // the theme and the field notes.

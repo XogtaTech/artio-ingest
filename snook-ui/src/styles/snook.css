@@ -527,3 +527,37 @@ td .inline-actions select {
   font-size: 12px;
   background-position: right 9px center;
 }
+
+/* --- About -------------------------------------------------------------
+   The one place in this product that is read rather than operated, so it is
+   set as prose: a measure that does not run the width of a 1440px screen,
+   and claims separated from the fine print that qualifies them. */
+.about { display: grid; gap: 22px; max-width: 62ch; }
+
+.about section { display: grid; gap: 8px; }
+
+.about h4 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.about p { margin: 0; line-height: 1.55; }
+
+.about ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  line-height: 1.55;
+}
+
+.about code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--text-secondary);
+}
+
+.about .fine { font-size: 12px; color: var(--text-secondary); }

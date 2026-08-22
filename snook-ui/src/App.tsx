@@ -13,6 +13,7 @@ import { BrandMark } from "./brand/BrandMark";
 import { missingForSource } from "./pages/sourceReady";
 import { chooseLocal } from "./pages/choose";
 import { RemotePanel } from "./pages/Remote";
+import { AboutPanel } from "./pages/About";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -83,6 +84,7 @@ export default function App() {
   const [browseFallback, setBrowseFallback] = useState(false);
   const [remote, setRemote] = useState<import("./api").Remote | null>(null);
   const [remoteOpen, setRemoteOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [publishing, setPublishing] = useState<"push" | "pr" | null>(null);
   const [published, setPublished] =
     useState<import("./api").Published | null>(null);
@@ -543,11 +545,10 @@ export default function App() {
     <div className="app-shell">
       <aside className="rail">
         <a className="brand" href="#" onClick={(e) => e.preventDefault()}>
+          {/* The mark and the name. What it is belongs in About, not under
+              the logo on every screen. */}
           <span className="brand-mark"><BrandMark height={26} /></span>
-          <span>
-            <strong>Snook</strong>
-            <small>contract authoring</small>
-          </span>
+          <span><strong>Snook</strong></span>
         </a>
         <nav>
           {PAGES.map((p) => (
@@ -594,6 +595,14 @@ export default function App() {
             {remote?.configured && remote.credential === "env-missing" && (
               <small className="status-text warning"> no token</small>
             )}
+          </button>
+          <button
+            className="link-button"
+            style={{ textAlign: "left", padding: 0 }}
+            aria-pressed={aboutOpen}
+            onClick={() => setAboutOpen((o) => !o)}
+          >
+            About Snook
           </button>
         </div>
       </aside>
@@ -698,6 +707,12 @@ export default function App() {
                   </button>
                 </p>
               )}
+            </div>
+          )}
+          {aboutOpen && (
+            <div style={{ marginBottom: 18 }}>
+              <AboutPanel version={__APP_VERSION__}
+                          onClose={() => setAboutOpen(false)} />
             </div>
           )}
           {remoteOpen && (
