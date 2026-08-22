@@ -384,12 +384,15 @@ Nothing above is specific to a local Iceberg catalog. The run writes Parquet and
 commits it to a catalog by reference, and the catalog is configuration. The same
 pipelines have been run against four:
 
-| Destination | How it lands | Evidence on this machine |
+| Destination | How it lands | Tables still in the local lineage |
 |---|---|---|
 | **AWS Glue** | direct write | `snook.glue_protected` |
 | **BigQuery** (via BigLake) | direct write | `guide.customers_ebcdic`, `snook.gcp_protected` |
 | **Snowflake** | direct write | — |
 | **Databricks** (Unity Catalog) | **via a hop** | `default.dbx_protected`, `ingest.dbx_protected` |
+
+(The last column is corroboration, not a log — not every cloud run emitted to
+the collector this machine happens to keep.)
 
 Three of the four are **direct writes**: the on-prem process writes the data
 files to the cloud's object storage and commits them to that cloud's catalog
