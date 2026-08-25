@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/XogtaTech/snook-dq"
 	"github.com/XogtaTech/snook-load/internal/ice"
+
+	"github.com/apache/arrow-go/v18/parquet"
 )
 
 // tableOpener reads through the table's FileIO, for files that are already
@@ -17,6 +20,28 @@ func tableOpener(ctx context.Context, h *ice.Handle) dq.Opener {
 	return dq.BytesOpener(func(p string) ([]byte, error) {
 		return h.ReadFile(ctx, p)
 	})
+}
+
+// mixedOpener reads each file from wherever it actually is: locally when this
+// machine still holds it, through the table's FileIO when it does not.
+//
+// Choosing one opener for the whole batch broke exactly the mixed case a
+// partial-push retry produces: some shards held back locally, earlier ones
+// already landed at the destination. Reading the held shards "through the
+// table" found nothing, and a load that a push-first ordering would have
+// completed died on its own quality check.
+func mixedOpener(ctx context.Context, h *ice.Handle, localPaths []string) dq.Opener {
+	local := make(map[string]bool, len(localPaths))
+	for _, p := range localPaths {
+		local[p] = true
+	}
+	remote := tableOpener(ctx, h)
+	return func(path string) (parquet.ReaderAtSeeker, io.Closer, error) {
+		if local[path] {
+			return dq.LocalOpener(path)
+		}
+		return remote(path)
+	}
 }
 
 // checkDQ evaluates the contract's column-scoped rules over the files about to

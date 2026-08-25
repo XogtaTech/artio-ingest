@@ -410,16 +410,12 @@ func runAppend(args []string) int {
 		}
 		// Check before pushing, not after. A batch that fails its rules should
 		// never leave the source system at all — that is most of the point of
-		// running here rather than in the cloud. Falling back to reading
-		// through the table only matters for files somebody else landed.
+		// running here rather than in the cloud.
 		//
-		// With -create-if-absent a rejected batch can still leave a new, empty
-		// table behind: right schema, no snapshot, no rows.
-		dqPaths, dqOpener := appendable, tableOpener(ctx, h)
-		if localPushable := readableLocally(pushable); len(localPushable) == len(pushable) {
-			dqPaths, dqOpener = localPushable, dq.LocalOpener
-		}
-		if err := checkDQ(c.dq, dqPaths, dqOpener); err != nil {
+		// Each file is read from where it actually lives: held shards locally,
+		// already-landed ones through the table's FileIO. One opener for the
+		// whole batch could not express that mix.
+		if err := checkDQ(c.dq, appendable, mixedOpener(ctx, h, readableLocally(pushable))); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}

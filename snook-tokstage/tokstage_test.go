@@ -197,3 +197,57 @@ func TestColumnMatchIgnoresCase(t *testing.T) {
 		t.Fatal("SSN in the contract did not match ssn in the source")
 	}
 }
+
+// luhnValid checks the trailing digit against the payload, per Luhn.
+func luhnValid(digits string) bool {
+	sum, double := 0, true
+	for i := len(digits) - 2; i >= 0; i-- {
+		d := int(digits[i] - '0')
+		if double {
+			d *= 2
+			if d > 9 {
+				d -= 9
+			}
+		}
+		sum += d
+		double = !double
+	}
+	return (sum+int(digits[len(digits)-1]-'0'))%10 == 0
+}
+
+func TestLuhnPreserved(t *testing.T) {
+	s := stage(t, Column{Name: "sin", Class: "pii", Mode: ModeFPE, Luhn: true})
+	const in = "046 454 286" // a Luhn-valid SIN-shaped value
+	got, err := s.Apply("sin", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stripped := strings.Map(func(r rune) rune {
+		if r == ' ' {
+			return -1
+		}
+		return r
+	}, got)
+	if !luhnValid(stripped) {
+		t.Errorf("tokenized value %q is not Luhn-valid", got)
+	}
+	if got == in {
+		t.Fatal("the value came back unchanged")
+	}
+}
+
+func TestLuhnColumnRejectsNonDigitValue(t *testing.T) {
+	s := stage(t, Column{Name: "sin", Class: "pii", Mode: ModeFPE, Luhn: true})
+	if _, err := s.Apply("sin", "12A4"); err == nil {
+		t.Fatal("non-digit value accepted for a luhn column")
+	}
+}
+
+func TestLuhnRefusedOnVaultToken(t *testing.T) {
+	_, err := New(Options{Dataset: "patients", Columns: []Column{
+		{Name: "pan", Class: "pci", Mode: ModeVaultToken, Luhn: true},
+	}})
+	if err == nil {
+		t.Fatal("luhn on a vault-token column was accepted")
+	}
+}

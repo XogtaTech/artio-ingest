@@ -51,6 +51,13 @@ type Column struct {
 	Class      string // pci | pii
 	Mode       string // fpe | vault-token | none
 	TweakScope string // column | dataset | shared
+
+	// Luhn keeps the value's check digit valid across encryption: the digits
+	// but the last are enciphered, and the check digit is recomputed over the
+	// result. For columns downstream systems Luhn-validate — SIN, card
+	// numbers carried as fpe rather than vault tokens. Digit-only values;
+	// anything else is refused rather than silently passing through.
+	Luhn bool
 }
 
 // Stats is what the run manifest records about this stage.
@@ -184,6 +191,15 @@ func New(o Options) (*Stage, error) {
 						"licensed snook-custody endpoint. Refusing to run rather "+
 						"than write it in the clear", spec.Name)
 			}
+			if spec.Luhn {
+				// A token replaces the value wholesale; there is no payload to
+				// keep a check digit valid over. Asking for both is a contract
+				// mistake, caught now rather than ignored until run time.
+				return nil, fmt.Errorf(
+					"tokstage: column %q: luhn applies to fpe only — a vault "+
+						"token replaces the value and cannot preserve its check digit",
+					spec.Name)
+			}
 			s.cols[strings.ToUpper(spec.Name)] = &column{spec: spec, vault: vault}
 			s.stats.VaultColumns = append(s.stats.VaultColumns, spec.Name)
 			continue
@@ -276,6 +292,14 @@ func (s *Stage) Names() []string {
 // present marks the non-null values. A null stays null: there is nothing to
 // protect and nothing to disclose.
 func (s *Stage) ApplyColumn(name string, values []string, present []bool) ([]string, error) {
+	return s.ApplyColumnCtx(context.Background(), name, values, present)
+}
+
+// ApplyColumnCtx is ApplyColumn with a deadline. The vault round trip honours
+// ctx cancellation; FPE columns never touch the network and ignore it. A
+// caller that has no deadline of its own can use ApplyColumn, which is this
+// with background context.
+func (s *Stage) ApplyColumnCtx(ctx context.Context, name string, values []string, present []bool) ([]string, error) {
 	if s == nil {
 		return values, nil
 	}
@@ -311,7 +335,10 @@ func (s *Stage) ApplyColumn(name string, values []string, present []bool) ([]str
 	}
 
 	if c.vault != nil {
-		tokens, err := c.vault.Tokenize(context.Background(), raw)
+		// The caller's deadline governs the vault call. It used to be
+		// context.Background(), which let a hung vault outlive every timeout
+		// the process above had set.
+		tokens, err := c.vault.Tokenize(ctx, raw)
 		if err != nil {
 			return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
 		}
@@ -529,7 +556,20 @@ func (c *column) encrypt(value string, sc *scratch) (string, error) {
 	if radix == 36 {
 		cipher = c.alnum
 	}
-	enc, err := cipher.Encrypt(c.tweak, vals)
+	var enc []uint16
+	var err error
+	if c.spec.Luhn {
+		// The promise was digit values; a letter in the payload cannot carry
+		// a recomputed check digit, and quietly dropping the Luhn guarantee
+		// would hand the next system a value it will refuse.
+		if radix != 10 {
+			return "", fmt.Errorf(
+				"tokstage: luhn column received a non-digit value %q", value)
+		}
+		enc, err = cipher.EncryptLuhn(c.tweak, vals)
+	} else {
+		enc, err = cipher.Encrypt(c.tweak, vals)
+	}
 	if err != nil {
 		return "", err
 	}
