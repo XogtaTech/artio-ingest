@@ -1,0 +1,18 @@
+# UI end-to-end stack: RDBMS source -> MinIO storage -> Iceberg REST catalog.
+# Everything disposable; nothing here holds state worth keeping.
+name: snook-uie2e
+
+services:
+  source-pg:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: snook
+      POSTGRES_PASSWORD: snookpw
+      POSTGRES_DB: sourcedb
+    ports: ["5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U snook -d sourcedb"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
