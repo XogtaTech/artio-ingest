@@ -364,7 +364,9 @@ type Contract struct {
 }
 
 // Load reads, defaults, and validates a contract file.
-func Load(path string) (*Contract, error) {
+// LoadWithCapabilities loads and validates a contract against explicit
+// engine capabilities.
+func LoadWithCapabilities(path string, caps Capabilities) (*Contract, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -374,12 +376,16 @@ func Load(path string) (*Contract, error) {
 		return nil, fmt.Errorf("parse contract %s: %w", path, err)
 	}
 	c.applyDefaults()
-	if err := c.Validate(); err != nil {
+	if err := c.ValidateWith(caps); err != nil {
 		return nil, fmt.Errorf("contract %s: %w", path, err)
 	}
 	return &c, nil
 }
 
+// Load loads and validates a contract against DefaultCapabilities.
+func Load(path string) (*Contract, error) {
+	return LoadWithCapabilities(path, DefaultCapabilities())
+}
 func (c *Contract) applyDefaults() {
 	c.Tokenization.applyDefaults()
 	if c.Policy.SchemaCheck == "" {
@@ -440,7 +446,52 @@ var AggregateChecks = map[string]bool{
 	"unique": true, "row_count_min": true, "row_count_delta_pct_max": true,
 }
 
+// Capabilities declares what the engine that will execute a contract can
+// actually do. A contract is validated against these, so a control the binary
+// does not implement is refused at authoring instead of riding along in the
+// paperwork as a promise nothing keeps — which is how luhn_scan spent a
+// release being validated, rendered, and never once performed.
+//
+// The zero value is the honest default: everything optional off.
+type Capabilities struct {
+	// Delta: the Delta Lake writer. delta-go is too rudimentary to stand
+	// behind (and cannot share a binary with the Iceberg path), so delta is
+	// refused unless whoever built this toolchain says otherwise. The loader's
+	// -tags delta build still works; it just needs a validator that admits it.
+	Delta bool
+
+	// LuhnScan: tokenization.dlp.luhn_scan. Designed and schema'd; no code
+	// performs the scan yet.
+	LuhnScan bool
+}
+
+// DefaultCapabilities is what this toolchain stands behind as built.
+func DefaultCapabilities() Capabilities { return Capabilities{} }
+
+// ValidateWith validates against explicit engine capabilities. A contract
+// naming a capability the engine lacks is refused here, where someone is
+// still reading, rather than at run time after extract has burned.
+func (c *Contract) ValidateWith(caps Capabilities) error {
+	if err := c.validate(caps); err != nil {
+		return err
+	}
+	if c.Tokenization != nil && !caps.LuhnScan && c.Tokenization.DLP != nil &&
+		c.Tokenization.DLP.LuhnScan != "" {
+		return fmt.Errorf(
+			"tokenization.dlp.luhn_scan %q: this engine does not perform the "+
+				"scan yet, and a contract that names a control nothing runs "+
+				"asserts protection that does not exist",
+			c.Tokenization.DLP.LuhnScan)
+	}
+	return nil
+}
+
+// Validate validates against DefaultCapabilities.
 func (c *Contract) Validate() error {
+	return c.ValidateWith(DefaultCapabilities())
+}
+
+func (c *Contract) validate(caps Capabilities) error {
 	if c.Version != 1 {
 		return fmt.Errorf("contract: %d unsupported (want 1)", c.Version)
 	}
@@ -660,10 +711,18 @@ func (c *Contract) Validate() error {
 			return fmt.Errorf("catalog provider %q does not support iceberg", c.Destination.Catalog.Provider)
 		}
 	case "delta":
+		if !caps.Delta {
+			return fmt.Errorf(
+				"destination.format %q is not supported by this build: the "+
+					"delta writer needs delta-go, which is not yet mature enough "+
+					"to stand behind, and cannot share a binary with the Iceberg "+
+					"path. Use destination.format iceberg, or a toolchain built "+
+					"with delta enabled and validated against it", c.Destination.Format)
+		}
 		switch c.Destination.Catalog.Provider {
 		case "path", "unity":
 		default:
-			return fmt.Errorf("catalog provider %q does not support delta", c.Destination.Catalog.Provider)
+			return fmt.Errorf("destination.format %q invalid (iceberg|delta)", c.Destination.Format)
 		}
 	default:
 		return fmt.Errorf("destination.format %q invalid (iceberg|delta)", c.Destination.Format)

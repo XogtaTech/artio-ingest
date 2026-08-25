@@ -1,0 +1,64 @@
+# Nightly: the slower, broader pass that would only add noise to every push.
+#
+# What belongs here and not in CI:
+#   - the cross-language golden-parity suite (tests/), which pins Python's
+#     emulation of the Go algorithms against values frozen into Go test files
+#   - -count=1 everywhere with no cache shortcuts, so a flaky test shows up
+#     as flaky rather than as "passes locally"
+#
+# Not yet here, said plainly rather than implied: the docker-based engine
+# matrix (RDBMS containers against a MinIO/catalog target) lives in
+# deploy/scale and needs its own compose bring-up before it can run
+# unattended. Wiring it in is the next step for this file.
+
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # 03:00 UTC — overnight for North America east
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity-and-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cross-language parity (healthcare fixtures)
+        # Explicit -p: bare discover matches nothing here — the other file in
+        # tests/ is a driver script, not a unittest module.
+        run: python3 -m unittest discover -s tests -p "xogtatech_flow_tests.py" -v
+
+      # Every module, uncached, race-detected. This is the pass that answers
+      # "does it still all work together" rather than "did my change break my
+      # module".
+      - name: Full toolchain, uncached
+        run: |
+          set -e
+          for m in snook-decode snook-extract snook-load snook-run snook-dq snook-ship snook-tokstage; do
+            echo "── $m ──────────────────────────"
+            (cd "$m" && go test ./... -race -count=1 -timeout=1200s)
+          done
+
+      - name: snook-api
+        working-directory: snook-api
+        run: |
+          pip install -r requirements.txt
+          PYTHONPATH=src python -m pytest tests/ -q
+
+      - name: snook-ui
+        working-directory: snook-ui
+        run: |
+          npm ci
+          npm run build

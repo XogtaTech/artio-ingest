@@ -94,11 +94,20 @@ func runScaffold(args []string) int {
 }
 
 func runValidate(args []string) int {
-	if len(args) < 1 {
+	fs := flag.NewFlagSet("validate", flag.ExitOnError)
+	allowDelta := fs.Bool("allow-delta", false,
+		"accept destination.format delta (only if the toolchain's loader was built with -tags delta)")
+	_ = fs.Parse(args)
+	rest := fs.Args()
+	if len(rest) < 1 {
 		fmt.Fprintln(os.Stderr, "validate requires a contract path")
 		return 2
 	}
-	c, err := contract.Load(args[0])
+	caps := contract.DefaultCapabilities()
+	if *allowDelta {
+		caps.Delta = true
+	}
+	c, err := contract.LoadWithCapabilities(rest[0], caps)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "invalid:", err)
 		return 1
@@ -117,6 +126,8 @@ func runRun(args []string) int {
 	lineageURL := fs.String("openlineage-url", os.Getenv("OPENLINEAGE_URL"),
 		"OpenLineage collector, e.g. http://localhost:5051 (default $OPENLINEAGE_URL)")
 	evidenceOut := fs.String("evidence-out", "", "Raaga evidence bundle path (default: run directory)")
+	allowDelta := fs.Bool("allow-delta", false,
+		"accept destination.format delta (only if the loader binary was built with -tags delta)")
 	_ = fs.Parse(args)
 	rest := fs.Args()
 	if len(rest) < 1 {
@@ -136,7 +147,11 @@ func runRun(args []string) int {
 			return 2
 		}
 	}
-	c, err := contract.Load(contractPath)
+	caps := contract.DefaultCapabilities()
+	if *allowDelta {
+		caps.Delta = true
+	}
+	c, err := contract.LoadWithCapabilities(contractPath, caps)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

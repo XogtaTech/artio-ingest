@@ -1,0 +1,109 @@
+# CI for the ingestion platform: one job per module, gate on every push.
+#
+# This exists because of how the last several real bugs were found: not by a
+# user report, but by a review that ran tests nobody had run recently — and
+# some of them failed in-tree. Green here is the mechanical substitute for a
+# second pair of eyes.
+#
+# snook-ship keeps its own workflow (it predates this one and carries its
+# release pipeline); this file covers everything else.
+
+name: platform-ci
+
+on:
+  push:
+    branches: [main, "**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-module:
+    name: go ${{ matrix.module }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - snook-decode
+          - snook-extract
+          - snook-load
+          - snook-run
+          - snook-dq
+          - snook-ship
+          - snook-tokstage
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+
+      - name: Verify modules
+        run: go mod verify
+
+      # A file gofmt would rewrite is a diff waiting to be misread.
+      - name: Formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt would rewrite: $unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -race -count=1 -timeout=600s
+
+      - name: Build (delta disabled)
+        run: go build ./...
+
+  snook-api:
+    name: python snook-api
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: snook-api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Test
+        run: PYTHONPATH=src python -m pytest tests/ -q
+
+  snook-ui:
+    name: ui snook-ui
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: snook-ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # tsc --noEmit runs inside the build script; type errors are build errors.
+      - name: Build
+        run: npm run build

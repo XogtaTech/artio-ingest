@@ -91,3 +91,16 @@ func TestParallelWithoutPartitionColumnRefused(t *testing.T) {
 		t.Fatalf("parallel with partition_column rejected: %v", err)
 	}
 }
+
+func TestLuhnScanRefusedWithoutCapability(t *testing.T) {
+	c := patientContract()
+	c.Tokenization = &Tokenization{Vault: "vault-prod", FailPolicy: "closed",
+		Columns: []TokenColumn{{Name: "MEMBER_ID", Class: ClassPII, Mode: ModeFPE}},
+		DLP:     &DLP{LuhnScan: "fail"}}
+	if err := c.Validate(); err == nil {
+		t.Fatal("luhn_scan accepted against an engine that cannot perform it")
+	}
+	if err := c.ValidateWith(Capabilities{LuhnScan: true}); err != nil {
+		t.Fatalf("luhn_scan rejected even when declared capable: %v", err)
+	}
+}

@@ -57,19 +57,20 @@ func TestDestinationFormatCatalogMatrix(t *testing.T) {
 		}
 	}
 
-	for _, provider := range []string{"path", "unity"} {
-		c := patientContract()
-		c.Destination.Format = "delta"
-		c.Destination.Catalog.Provider = provider
-		c.Destination.Catalog.Type = provider
-		c.Destination.Load = LoadSpec{Mode: "append"}
-		// Append needs somewhere to land, whatever the table format. This test
-		// is about which providers each format accepts, so it supplies one
-		// rather than asserting on its absence.
-		c.Destination.LandedPrefix = "s3://bucket/landed"
-		if err := c.Validate(); err != nil {
-			t.Fatalf("delta provider %s rejected: %v", provider, err)
-		}
+	// Delta is refused by default: the writer exists behind a build tag, but
+	// delta-go is not mature enough to stand behind, and a contract that
+	// names it must not validate clean against a toolchain that cannot
+	// honour it. A toolchain that ships delta declares so through
+	// Capabilities.
+	c := patientContract()
+	c.Destination.Format = "delta"
+	c.Destination.Catalog.Provider = "path"
+	c.Destination.Catalog.Type = "path"
+	if err := c.Validate(); err == nil {
+		t.Fatal("delta accepted against default capabilities")
+	}
+	if err := c.ValidateWith(Capabilities{Delta: true}); err == nil {
+		t.Fatal("delta with path catalog rejected even when declared capable")
 	}
 }
 
