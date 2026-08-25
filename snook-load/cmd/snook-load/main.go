@@ -376,6 +376,14 @@ func runAppend(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
+		// A retried load must not double-append. The commit records which
+		// input manifest it was built from; if this exact batch is already
+		// in the table's history, the run is a replay of work already done.
+		if h.BatchAlreadyApplied(im.InputSHA256) {
+			fmt.Printf("snook-load: batch already applied to %s (input manifest %s matches a committed snapshot); nothing to do\n",
+				c.table, c.inputManifest)
+			return 0
+		}
 		if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 			added, eerr := evolveTable(ctx, c, catalogType, props, createFrom)
 			if eerr != nil {
@@ -425,7 +433,7 @@ func runAppend(args []string) int {
 		}
 		if len(appendable) > 0 {
 			if err := h.AppendFiles(ctx, appendable, map[string]string{
-				"snook-load.input-manifest-sha256": im.InputSHA256,
+				ice.InputManifestProp: im.InputSHA256,
 			}); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
@@ -458,7 +466,7 @@ func runAppend(args []string) int {
 		}
 		if len(appendable) > 0 {
 			version, err := h.Append(appendable, map[string]any{
-				"snook-load.input-manifest-sha256": im.InputSHA256,
+				ice.InputManifestProp: im.InputSHA256,
 			})
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -540,6 +548,19 @@ func runUpsert(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	im, err := newIngestManifest("upsert", c)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	// Same guard as append: an upsert replayed after an ambiguous failure
+	// would delete and re-insert rows it already superseded. The batch is
+	// in the table's history; the run has nothing left to do.
+	if h.BatchAlreadyApplied(im.InputSHA256) {
+		fmt.Printf("snook-load: batch already applied to %s (input manifest %s matches a committed snapshot); nothing to do\n",
+			c.table, c.inputManifest)
+		return 0
+	}
 	if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 		added, eerr := evolveTable(ctx, c, catalogType, props, batchLocal)
 		if eerr != nil {
@@ -585,12 +606,6 @@ func runUpsert(args []string) int {
 		fmt.Fprintf(os.Stderr, "warning: pruning eliminated 0 of %d files — "+
 			"partition or sort the table by %s to avoid full rewrites\n",
 			len(files), keyCols[0])
-	}
-
-	im, err := newIngestManifest("upsert", c)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
 	}
 
 	// Hand the batch's keys to Iceberg as a predicate when we can. It finds
@@ -691,7 +706,7 @@ func runUpsert(args []string) int {
 	im.Files = toAdd
 
 	if err := h.ReplaceFiles(ctx, toDelete, toAdd, map[string]string{
-		"snook-load.input-manifest-sha256": im.InputSHA256,
+		ice.InputManifestProp: im.InputSHA256,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -971,7 +986,7 @@ func tryMerge(ctx context.Context, h *ice.Handle, c *commonFlags, m *inmanifest.
 	}
 
 	if err := h.MergeDelete(ctx, filter, uploaded, map[string]string{
-		"snook-load.input-manifest-sha256": im.InputSHA256,
+		ice.InputManifestProp: im.InputSHA256,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "merge:", err)
 		return false

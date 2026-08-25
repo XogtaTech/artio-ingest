@@ -101,6 +101,42 @@ func (h *Handle) SchemaFields() []SchemaField {
 	return out
 }
 
+// InputManifestProp is the snapshot-summary property carrying the SHA-256 of
+// the input manifest a commit was built from.
+const InputManifestProp = "snook-load.input-manifest-sha256"
+
+// snapshotSource is the slice of *table.Table the replay guard needs.
+type snapshotSource interface {
+	CurrentSnapshot() *table.Snapshot
+	SnapshotByID(id int64) *table.Snapshot
+}
+
+// batchApplied walks the current branch's ancestry looking for this
+// input-manifest SHA-256. Walking rather than checking only the head means a
+// retried older batch is caught even after later batches landed.
+func batchApplied(src snapshotSource, inputSHA string) bool {
+	if inputSHA == "" {
+		return false
+	}
+	for snap := src.CurrentSnapshot(); snap != nil; {
+		if snap.Summary != nil && snap.Summary.Properties[InputManifestProp] == inputSHA {
+			return true
+		}
+		if snap.ParentSnapshotID == nil {
+			return false
+		}
+		snap = src.SnapshotByID(*snap.ParentSnapshotID)
+	}
+	return false
+}
+
+// BatchAlreadyApplied reports whether any snapshot in the current branch's
+// history carries this input-manifest SHA-256 in its summary — i.e. the exact
+// batch being offered has already been committed.
+func (h *Handle) BatchAlreadyApplied(inputSHA string) bool {
+	return batchApplied(h.Tbl, inputSHA)
+}
+
 type SchemaField struct {
 	Name     string
 	Type     string
