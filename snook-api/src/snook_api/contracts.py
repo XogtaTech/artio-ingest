@@ -154,7 +154,12 @@ class Draft:
     tokenization_columns: list[dict] = field(default_factory=list)
     vault: str = "vault-prod"
     requires_seed: bool = False
-    luhn_scan: str | None = "fail"
+    # Default is None, deliberately. The engine validates this field but does
+    # not yet perform the scan; rendering dlp.luhn_scan by default would put a
+    # control into every contract that nothing runs — an assertion of
+    # protection that does not exist. It becomes a default the day the scan
+    # ships.
+    luhn_scan: str | None = None
 
     # Destination
     dest_format: str = "iceberg"

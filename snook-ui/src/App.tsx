@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, emptyDraft,
   type ClassifyResult, type Connection, type ContractResult,
@@ -57,6 +57,14 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
+
+  // True while this App instance is on the page. Long-running waits (the
+  // folder-chooser poll) consult it so a departed page stops asking.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const loadDrafts = () =>
     api.drafts().then(setDrafts).catch((e) =>
@@ -367,12 +375,21 @@ export default function App() {
                 // Wait for the person, not for the request. Polling ends when
                 // the chooser says so; a pending chooser is never mistaken for
                 // a missing one, which is what put the fallback on screen on
-                // top of a dialog that was working.
+                // top of a dialog that was working. The loop also ends if the
+                // page is gone (no point polling for nobody) or after ten
+                // minutes, because an abandoned dialog must not poll forever.
                 setChoosing(true);
+                const started = Date.now();
                 try {
                   for (;;) {
+                    if (!mounted.current) return;
+                    if (Date.now() - started > 10 * 60_000) {
+                      setError("the folder chooser was not answered; use the in-app browser");
+                      setPicking(true);
+                      return;
+                    }
                     await new Promise((r) => setTimeout(r, 400));
-                    const res = await api.chooseFolderResult(ticket);
+                    const res = await api.chooseResult(ticket);
                     if (res.status === "pending") continue;
                     if (res.status === "cancelled") return;
                     if (res.status === "unavailable") { setPicking(true); return; }

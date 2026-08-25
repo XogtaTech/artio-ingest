@@ -447,7 +447,9 @@ class DraftIn(BaseModel):
     tokenization_columns: list[dict] = Field(default_factory=list)
     vault: str = "vault-prod"
     requires_seed: bool = False
-    luhn_scan: str | None = "fail"
+    # Default None, not "fail": the engine does not yet perform the scan, so
+    # a default here would put an inert control into every new draft.
+    luhn_scan: str | None = None
     dest_format: str = "iceberg"
     dest_table: str | None = None
     # Nullable, like catalog_uri beside it: since the catalog became a

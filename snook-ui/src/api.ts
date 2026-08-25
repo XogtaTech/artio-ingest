@@ -243,7 +243,11 @@ export type Downgrade = {
 export const emptyDraft = (name: string): Draft => ({
   name, connection: null, flow: "direct-ingest", fields: [], added_columns: [],
   tokenization_columns: [], vault: "vault-prod", requires_seed: false,
-  luhn_scan: "fail", dest_format: "iceberg", dest_table: null,
+  // luhn_scan is deliberately not defaulted here or offered as a control:
+  // the engine does not yet perform the scan, and a contract that names a
+  // control nothing runs asserts more protection than exists. The field
+  // stays on the draft for forward compatibility.
+  luhn_scan: null, dest_format: "iceberg", dest_table: null,
   catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,
   catalog: null, create_if_absent: false,
   source_table: null, source_query: null, source_path: null,
@@ -408,11 +412,6 @@ export const api = {
       { method: "POST" }).then(json<{ ticket: string }>),
 
   chooseResult: (ticket: string) =>
-    fetch(`/v1/fs/choose-folder/${encodeURIComponent(ticket)}`)
-      .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";
-                   path?: string; detail?: string }>),
-
-  chooseFolderResult: (ticket: string) =>
     fetch(`/v1/fs/choose-folder/${encodeURIComponent(ticket)}`)
       .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";
                    path?: string; detail?: string }>),
