@@ -51,6 +51,16 @@ jobs:
             (cd "$m" && go test ./... -race -count=1 -timeout=1200s)
           done
 
+      # Short fuzz bursts against the parsers of untrusted input. Ten minutes
+      # a night is not a corpus-building campaign, but it regularly finds what
+      # example-based tests never imagine — it found one on its first run.
+      - name: Fuzz parsers
+        run: |
+          set -e
+          (cd snook-decode && go test ./config/ -run xxx -fuzz FuzzFromOptions -fuzztime 3m)
+          (cd snook-load && go test ./cmd/snook-load/ -run xxx -fuzz FuzzParseProps -fuzztime 3m)
+          (cd snook-run && go test ./internal/contract/ -run xxx -fuzz FuzzLoadWithCapabilities -fuzztime 3m)
+
       - name: snook-api
         working-directory: snook-api
         run: |

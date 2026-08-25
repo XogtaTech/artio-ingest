@@ -9,12 +9,19 @@ be exposed to the cloud.
 
 | Tool | Role | Status |
 |---|---|---|
-| gomainframe | Published Apache-2.0 Go module for copybooks, EBCDIC, mainframe numeric formats, framing, and DB2 LOAD cards | Consumed as `github.com/XogtaTech/gomainframe` v0.1.1 |
+| gomainframe | Published Apache-2.0 Go module for copybooks, EBCDIC, mainframe numeric formats, framing, and DB2 LOAD cards | Consumed as `github.com/XogtaTech/gomainframe` v1.0.3+ (strict packed-decimal sign validation) |
 | snook-decode | gomainframe records → Arrow/Parquet (pure Go, AIX) | Built and conformance-tested |
 | snook-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `kafka` (bounded topic windows), `sql -bulk` (PG COPY binary), `verify` — parallel, watermark incremental, manifests | Code complete; tests included |
 | snook-ship | Any-cloud transfer: azcopy / rclone / native SDK backends (native = the only backend on AIX; `make dist-aix-ppc64`) | Code complete incl. native backend |
-| snook-load | Iceberg read/write: `append` (zero-rewrite AddFiles), atomic `upsert` (copy-on-write); v0.6.0 RowDelta APIs available for a future merge-on-read strategy | Code complete; iceberg-go seams isolated in internal/ice/ice.go |
-| snook-run | Single-run contracts, drift/DQ, Raaga governance bundles, and OpenLineage 2.0.2 run events | Code complete; requested isolation flows tested |
+| snook-load | Iceberg read/write: `append` (zero-rewrite AddFiles), atomic `upsert` (copy-on-write); replay guard (input-manifest SHA), commit-conflict retry, orphan cleanup; v0.6.0 RowDelta APIs available for a future merge-on-read strategy | Code complete; iceberg-go seams isolated in internal/ice/ice.go |
+| snook-run | Single-run contracts with capability-gated validation, drift/DQ pre-commit, Raaga governance bundles, OpenLineage run events | Code complete; `validate` subcommand refuses features the toolchain cannot honour |
+| snook-tokstage | In-stream protection: FF1 format-preserving encryption (FIPS-vector tested) and vault-token client; optional Luhn check-digit preservation on fpe columns | Code complete |
+| snook-dq | Column-level data-quality checks over Parquet, evaluated before any commit | Shared by extract and load |
+| snook-api / snook-ui | Contract authoring control plane (dev-phase; loopback-bound, path-confined, capability-aware) | Code complete |
+
+See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for what can run with what,
+and `.github/workflows/` for what gates every push (all modules, race-detected;
+nightly parity suite, fuzz bursts, govulncheck).
 
 ## Build order (dev machine; the build container had no Go toolchain)
 
@@ -54,7 +61,10 @@ snook-extract's go.mod `replace` points at ../snook-decode (sibling in this layo
 
 ## Pending build work (designed, not yet coded)
 
-snook-load: scd2 mode, batch-DQ pre-commit, `append -local`; snook-ship:
+snook-load: scd2 mode (the contract layer validates it; the runner refuses it
+loudly until the loader implements it); `append -local`; snook-ship:
 `-input-manifest` chain link; `-json` output modes; `snook-run run -step`;
-`snook-run provision`; the standalone one-time backfill tool; snook-decode
-roadmap items (IXF, FastExport/TPT, DB2-path sharding).
+`snook-run provision`; sample-based engine validation (`validate -source`);
+the standalone one-time backfill tool; snook-decode roadmap items (IXF,
+FastExport/TPT, DB2-path sharding). Delta support waits on delta-go maturity;
+see docs/COMPATIBILITY.md.

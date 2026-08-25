@@ -211,22 +211,34 @@ func (c *commonFlags) props() map[string]string {
 // and was mangled in another.
 func parseProps(raw string) map[string]string {
 	out := map[string]string{}
+	add := func(k, v string) {
+		// An empty key is a typo ("=value", a stray comma) or hostile input,
+		// and a table property with no name is not parseable by anything
+		// downstream. Skip it; the properties that matter are still applied.
+		if k = strings.TrimSpace(k); k == "" {
+			return
+		}
+		out[k] = strings.TrimSpace(v)
+	}
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return out
 	}
 	if strings.HasPrefix(raw, "{") {
-		if err := json.Unmarshal([]byte(raw), &out); err == nil {
+		var fromJSON map[string]string
+		if err := json.Unmarshal([]byte(raw), &fromJSON); err == nil {
+			for k, v := range fromJSON {
+				add(k, v)
+			}
 			return out
 		}
 		// Fall through: a malformed JSON object is not a list of pairs either,
 		// but the comma parser will simply find nothing, which reports itself
 		// as a missing property rather than as a parse error.
-		out = map[string]string{}
 	}
 	for _, kv := range strings.Split(raw, ",") {
 		if k, v, ok := strings.Cut(strings.TrimSpace(kv), "="); ok {
-			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			add(k, v)
 		}
 	}
 	return out
