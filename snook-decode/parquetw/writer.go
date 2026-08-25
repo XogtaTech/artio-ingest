@@ -648,7 +648,11 @@ func decodeInteger(n *copybook.Node, cell []byte) (*big.Int, error) {
 			v, err = decode.DecodeZoned(cell, signed, n.SignLeading)
 		}
 	case copybook.Packed:
-		v, err = decode.DecodePacked(cell, signed && !n.PackedUnsigned)
+		if n.PackedUnsigned {
+			v, err = decode.DecodePackedUnsigned(cell)
+		} else {
+			v, err = decode.DecodePacked(cell, signed)
+		}
 	case copybook.Binary:
 		v, err = decode.DecodeBinaryEndian(cell, signed, !n.BinaryLittleEndian)
 	default:

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/snook-ship/internal/provider"
 	gorclone "github.com/XogtaTech/snook-ship/internal/backend/rclone"
+	"github.com/XogtaTech/snook-ship/internal/provider"
 )
 
 func TestHelperProcess(t *testing.T) {
@@ -167,10 +167,10 @@ func TestRCloneBackend_OverwriteIfSourceNewer_Update(t *testing.T) {
 }
 
 func TestRCloneBackend_ConfigFileDisabled(t *testing.T) {
-	var capturedEnv []string
+	var captured *exec.Cmd
 	factory := func(name string, args ...string) *exec.Cmd {
 		cmd := mockFactory("success")(name, args...)
-		capturedEnv = cmd.Env
+		captured = cmd
 		return cmd
 	}
 
@@ -180,19 +180,22 @@ func TestRCloneBackend_ConfigFileDisabled(t *testing.T) {
 
 	_, _ = be.Copy("/source", dest, opts, nil, "j1", t.TempDir())
 
-	for _, e := range capturedEnv {
+	if captured == nil {
+		t.Fatal("command factory never invoked")
+	}
+	for _, e := range captured.Env {
 		if e == "RCLONE_CONFIG=/dev/null" {
 			return
 		}
 	}
-	t.Errorf("RCLONE_CONFIG=/dev/null not in env — rclone config file not disabled: %v", capturedEnv)
+	t.Errorf("RCLONE_CONFIG=/dev/null not in env — rclone config file not disabled: %v", captured.Env)
 }
 
 func TestRCloneBackend_ExtraEnvInjected(t *testing.T) {
-	var capturedEnv []string
+	var captured *exec.Cmd
 	factory := func(name string, args ...string) *exec.Cmd {
 		cmd := mockFactory("success")(name, args...)
-		capturedEnv = cmd.Env
+		captured = cmd
 		return cmd
 	}
 
@@ -206,15 +209,22 @@ func TestRCloneBackend_ExtraEnvInjected(t *testing.T) {
 
 	_, _ = be.Copy("/source", dest, opts, extra, "j1", t.TempDir())
 
-	for _, want := range extra {
-		found := false
-		for _, e := range capturedEnv {
+	if captured == nil {
+		t.Fatal("command factory never invoked")
+	}
+	envHas := func(want string) bool {
+		for _, e := range captured.Env {
 			if e == want {
-				found = true
+				return true
 			}
 		}
-		if !found {
-			t.Errorf("extra env %q not injected: %v", want, capturedEnv)
-		}
+		return false
+	}
+	if !envHas("AWS_ACCESS_KEY_ID=AKID") {
+		t.Errorf("AWS_ACCESS_KEY_ID not injected: %v", captured.Env)
+	}
+	// The secret is injected but zeroed in place once the process has started.
+	if !envHas("AWS_SECRET_ACCESS_KEY=") {
+		t.Errorf("AWS_SECRET_ACCESS_KEY not zeroed post-start: %v", captured.Env)
 	}
 }

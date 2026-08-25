@@ -47,8 +47,14 @@ const Redacted = "[REDACTED]"
 
 // rules applied in order to every log message.
 var rules = []redactionRule{
-	// SAS token query string: ?sv=... or &sv=...
+	// SAS token signature query parameter: ?sig=... or &sig=...
+	{regexp.MustCompile(`([?&]sig=)[^&"'\s]+`), "${1}" + Redacted},
+	// Remaining Azure SAS query parameters (sv, ses, srt, skoid, sktid, etc.)
+	{regexp.MustCompile(`([?&](?:ses|srt|ss|spc|spk|st|se|skoid|sktid|skt|ske|sks|skv)=)[^&"'\s]+`), "${1}" + Redacted},
+	// Legacy sv SAS version parameter
 	{regexp.MustCompile(`([?&]sv=)[^&"'\s]+`), "${1}" + Redacted},
+	// DSN / URL-embedded password: scheme://user:password@
+	{regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^:/@\s]+:)[^@/\s]+@`), "${1}" + Redacted + "@"},
 	// Vault token formats: hvs. hvb. s.
 	{regexp.MustCompile(`\b(hvs\.|hvb\.|s\.)[A-Za-z0-9_\-]{4,}\b`), "${1}" + Redacted},
 	// Bearer token
@@ -72,10 +78,10 @@ func Redact(s string) string {
 // Logger is a levelled, redacting logger that writes to stderr and optionally
 // to a file. Safe for concurrent use.
 type Logger struct {
-	mu      sync.Mutex
-	level   Level
-	jobID   string
-	file    *os.File
+	mu    sync.Mutex
+	level Level
+	jobID string
+	file  *os.File
 }
 
 // New creates a Logger. If logPath is non-empty it also writes to that file.
@@ -122,17 +128,22 @@ func (l *Logger) log(lvl Level, format string, args ...any) {
 	}
 }
 
-func (l *Logger) Debug(format string, args ...any)   { l.log(DEBUG, format, args...) }
-func (l *Logger) Info(format string, args ...any)    { l.log(INFO, format, args...) }
-func (l *Logger) Warn(format string, args ...any)    { l.log(WARNING, format, args...) }
-func (l *Logger) Error(format string, args ...any)   { l.log(ERROR, format, args...) }
+func (l *Logger) Debug(format string, args ...any) { l.log(DEBUG, format, args...) }
+func (l *Logger) Info(format string, args ...any)  { l.log(INFO, format, args...) }
+func (l *Logger) Warn(format string, args ...any)  { l.log(WARNING, format, args...) }
+func (l *Logger) Error(format string, args ...any) { l.log(ERROR, format, args...) }
 
 func levelName(l Level) string {
 	switch l {
-	case DEBUG:   return "DEBUG"
-	case INFO:    return "INFO"
-	case WARNING: return "WARNING"
-	case ERROR:   return "ERROR"
-	default:      return "NONE"
+	case DEBUG:
+		return "DEBUG"
+	case INFO:
+		return "INFO"
+	case WARNING:
+		return "WARNING"
+	case ERROR:
+		return "ERROR"
+	default:
+		return "NONE"
 	}
 }

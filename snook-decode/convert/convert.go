@@ -350,8 +350,11 @@ func RunDB2Files(loadcardPath, dataPath, outPath string, cfg config.Config) (int
 	if err != nil {
 		return 0, err
 	}
-	defer out.Close()
-	return RunDB2(string(card), src, out, cfg)
+	n, err := RunDB2(string(card), src, out, cfg)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return n, err
 }
 
 // wrapGzip returns a gunzipping reader if the stream begins with the gzip magic
@@ -402,9 +405,11 @@ func RunFilesWithConfig(copybookPath, dataPath, outPath string, cfg config.Confi
 	if err != nil {
 		return 0, err
 	}
-	defer out.Close()
-
-	return RunWithConfig(cb, in, out, cfg)
+	n, err := RunWithConfig(cb, in, out, cfg)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return n, err
 }
 
 func readerConfig(cfg config.Config, root *copybook.Node) (reader.Config, error) {

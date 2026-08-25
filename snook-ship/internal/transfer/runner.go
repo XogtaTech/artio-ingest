@@ -74,12 +74,14 @@ func (r *Runner) Copy(creds *vault.Credentials, attempt int) (*CopyResult, error
 	}
 
 	args := r.buildArgs(destURL)
-	env  := r.buildEnv(creds)
+	env := r.buildEnv(creds)
 
 	r.log.Info("azcopy attempt %d — source=%s", attempt, r.cfg.Source)
 
 	cmd := r.cmdFactory(r.cfg.BackendBin, args...)
-	cmd.Env = env
+	// Append, don't replace: an injected command factory may have set up its
+	// own environment, and a fresh exec.Command has none anyway.
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Env = append(cmd.Env, "AZCOPY_LOG_LOCATION="+planDir)
 
 	stdout, err := cmd.StdoutPipe()
@@ -164,8 +166,12 @@ func (r *Runner) buildArgs(destURL string) []string {
 		fmt.Sprintf("--block-size-mb=%d", r.cfg.BlockSizeMB),
 		"--check-md5=" + r.cfg.CheckMD5,
 	}
-	if r.cfg.Recursive { args = append(args, "--recursive") }
-	if r.cfg.PutMD5    { args = append(args, "--put-md5") }
+	if r.cfg.Recursive {
+		args = append(args, "--recursive")
+	}
+	if r.cfg.PutMD5 {
+		args = append(args, "--put-md5")
+	}
 
 	if r.cfg.Concurrency != "AUTO" {
 		args = append(args, "--concurrency-value="+r.cfg.Concurrency)
@@ -252,5 +258,5 @@ func parseAzCopyJSON(line string, result *CopyResult) {
 	}
 	result.BytesTransferred = inner.BytesOverWire
 	result.FilesTransferred = inner.TransfersCompleted
-	result.FinalJobStatus   = inner.FinalJobStatus
+	result.FinalJobStatus = inner.FinalJobStatus
 }

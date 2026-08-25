@@ -18,6 +18,7 @@ package ice
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -318,7 +319,10 @@ func (h *Handle) ReadFile(ctx context.Context, path string) ([]byte, error) {
 		n, rerr := f.Read(tmp)
 		buf = append(buf, tmp[:n]...)
 		if rerr != nil {
-			break
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			return nil, fmt.Errorf("read %s: %w", path, rerr)
 		}
 	}
 	return buf, nil

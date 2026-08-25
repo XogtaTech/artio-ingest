@@ -48,36 +48,64 @@ func TestConvertABFSS(t *testing.T) {
 }
 
 func TestIsRemote(t *testing.T) {
-	if !transfer.IsRemote("https://acct.dfs.core.windows.net/c/p") { t.Error("https should be remote") }
-	if !transfer.IsRemote("http://localhost:10000/devstore/c") { t.Error("http should be remote") }
-	if transfer.IsRemote("/local/path") { t.Error("local path should not be remote") }
-	if transfer.IsRemote("abfss://c@a.dfs.core.windows.net/p") { t.Error("abfss should not be remote") }
+	if !transfer.IsRemote("https://acct.dfs.core.windows.net/c/p") {
+		t.Error("https should be remote")
+	}
+	if !transfer.IsRemote("http://localhost:10000/devstore/c") {
+		t.Error("http should be remote")
+	}
+	if transfer.IsRemote("/local/path") {
+		t.Error("local path should not be remote")
+	}
+	if transfer.IsRemote("abfss://c@a.dfs.core.windows.net/p") {
+		t.Error("abfss should not be remote")
+	}
 }
 
 // ── Checksummer ───────────────────────────────────────────────────────────────
 
 func TestCompute_RemoteSource(t *testing.T) {
 	summary, err := transfer.Compute("https://acct.dfs.core.windows.net/raw/path")
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
-	if summary.SourceType != "REMOTE" { t.Errorf("expected REMOTE, got %s", summary.SourceType) }
-	if len(summary.Files) != 0 { t.Error("remote source should have no files") }
-	if summary.FilesHash != nil { t.Error("remote source should have nil FilesHash") }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if summary.SourceType != "REMOTE" {
+		t.Errorf("expected REMOTE, got %s", summary.SourceType)
+	}
+	if len(summary.Files) != 0 {
+		t.Error("remote source should have no files")
+	}
+	if summary.FilesHash != nil {
+		t.Error("remote source should have nil FilesHash")
+	}
 }
 
 func TestCompute_SingleFile(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "data.parquet")
-	if err := os.WriteFile(f, []byte("hello world"), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(f, []byte("hello world"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	summary, err := transfer.Compute(f)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
-	if summary.SourceType != "LOCAL" { t.Error("expected LOCAL") }
-	if summary.FileCount != 1 { t.Errorf("expected 1 file, got %d", summary.FileCount) }
-	if summary.TotalBytes != 11 { t.Errorf("expected 11 bytes, got %d", summary.TotalBytes) }
-	if len(summary.Files[0].SHA256) != 64 { t.Error("sha256 should be 64 chars") }
+	if summary.SourceType != "LOCAL" {
+		t.Error("expected LOCAL")
+	}
+	if summary.FileCount != 1 {
+		t.Errorf("expected 1 file, got %d", summary.FileCount)
+	}
+	if summary.TotalBytes != 11 {
+		t.Errorf("expected 11 bytes, got %d", summary.TotalBytes)
+	}
+	if len(summary.Files[0].SHA256) != 64 {
+		t.Error("sha256 should be 64 chars")
+	}
 	// "hello world" known SHA-256
-	if summary.Files[0].SHA256 != "b94d27b9934d3e08a52e52d7da7dabfac484efe04294e576c6b65da9fb84f22f" {
+	if summary.Files[0].SHA256 != "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9" {
 		t.Errorf("unexpected sha256: %s", summary.Files[0].SHA256)
 	}
 }
@@ -91,14 +119,22 @@ func TestCompute_Directory_SortedPaths(t *testing.T) {
 	os.WriteFile(filepath.Join(sub, "m_mid.orc"), []byte("m"), 0o644)
 
 	summary, err := transfer.Compute(dir)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
-	if summary.FileCount != 3 { t.Errorf("expected 3, got %d", summary.FileCount) }
+	if summary.FileCount != 3 {
+		t.Errorf("expected 3, got %d", summary.FileCount)
+	}
 
 	paths := make([]string, len(summary.Files))
-	for i, f := range summary.Files { paths[i] = f.RelativePath }
+	for i, f := range summary.Files {
+		paths[i] = f.RelativePath
+	}
 	for i := 1; i < len(paths); i++ {
-		if paths[i] < paths[i-1] { t.Errorf("files not sorted: %v", paths) }
+		if paths[i] < paths[i-1] {
+			t.Errorf("files not sorted: %v", paths)
+		}
 	}
 }
 
@@ -145,15 +181,23 @@ func TestCompute_ForwardSlashPaths(t *testing.T) {
 
 func TestCompute_NonExistentPath(t *testing.T) {
 	_, err := transfer.Compute("/nonexistent/path/to/data")
-	if err == nil { t.Fatal("expected error for non-existent path") }
+	if err == nil {
+		t.Fatal("expected error for non-existent path")
+	}
 }
 
 func TestCompute_EmptyDirectory(t *testing.T) {
 	dir := t.TempDir()
 	summary, err := transfer.Compute(dir)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
-	if summary.FileCount != 0 { t.Error("empty dir should have 0 files") }
-	if summary.FilesHash == nil { t.Fatal("files_hash should not be nil") }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if summary.FileCount != 0 {
+		t.Error("empty dir should have 0 files")
+	}
+	if summary.FilesHash == nil {
+		t.Fatal("files_hash should not be nil")
+	}
 	if *summary.FilesHash != strings.Repeat("0", 64) {
 		t.Errorf("empty files_hash should be all zeros, got %s", *summary.FilesHash)
 	}
@@ -165,8 +209,12 @@ func TestRetryPolicy_SucceedsFirstAttempt(t *testing.T) {
 	p := transfer.NewRetryPolicy(3, 0)
 	var calls int
 	err := p.Execute(func(attempt int) error { calls++; return nil })
-	if err != nil { t.Errorf("unexpected error: %v", err) }
-	if calls != 1 { t.Errorf("expected 1 call, got %d", calls) }
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("expected 1 call, got %d", calls)
+	}
 }
 
 func TestRetryPolicy_RetriesAndSucceeds(t *testing.T) {
@@ -174,24 +222,36 @@ func TestRetryPolicy_RetriesAndSucceeds(t *testing.T) {
 	var calls int
 	err := p.Execute(func(attempt int) error {
 		calls++
-		if calls < 3 { return os.ErrInvalid }
+		if calls < 3 {
+			return os.ErrInvalid
+		}
 		return nil
 	})
-	if err != nil { t.Errorf("unexpected error: %v", err) }
-	if calls != 3 { t.Errorf("expected 3 calls, got %d", calls) }
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if calls != 3 {
+		t.Errorf("expected 3 calls, got %d", calls)
+	}
 }
 
 func TestRetryPolicy_ExhaustsRetries(t *testing.T) {
 	p := transfer.NewRetryPolicy(2, 0)
 	var calls int
 	err := p.Execute(func(attempt int) error { calls++; return os.ErrInvalid })
-	if err == nil { t.Fatal("expected error") }
-	if calls != 3 { t.Errorf("expected 3 calls (0 retries + 2 retries), got %d", calls) }
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if calls != 3 {
+		t.Errorf("expected 3 calls (0 retries + 2 retries), got %d", calls)
+	}
 }
 
 func TestRetryPolicy_ZeroRetries_OneAttempt(t *testing.T) {
 	p := transfer.NewRetryPolicy(0, 0)
 	var calls int
 	_ = p.Execute(func(attempt int) error { calls++; return os.ErrInvalid })
-	if calls != 1 { t.Errorf("expected 1 call, got %d", calls) }
+	if calls != 1 {
+		t.Errorf("expected 1 call, got %d", calls)
+	}
 }

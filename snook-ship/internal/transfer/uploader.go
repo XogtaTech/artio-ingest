@@ -98,7 +98,8 @@ func (u *Uploader) executeUpload(
 
 	env := buildMinimalEnv(creds)
 	cmd := u.cmdFactory(u.cfg.BackendBin, args...)
-	cmd.Env = env
+	// Append, don't replace, so a factory-injected environment survives.
+	cmd.Env = append(cmd.Env, env...)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

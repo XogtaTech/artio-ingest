@@ -369,7 +369,7 @@ func TestGCS_BuildCredentials_HMAC(t *testing.T) {
 
 func TestS3Compat_BuildDestURL(t *testing.T) {
 	p := &s3compat.S3CompatProvider{}
-	creds := &provider.Credentials{Auth: provider.AuthS3CompatAccessKey, Endpoint: "https://minio.internal:9000"}
+	creds := &provider.Credentials{Auth: provider.AuthAWSAccessKey, Endpoint: "https://minio.internal:9000"}
 	url, err := p.BuildDestURL(creds, "my-minio-bucket", "/landing")
 	if err != nil {
 		t.Fatalf("BuildDestURL: %v", err)
@@ -382,7 +382,7 @@ func TestS3Compat_BuildDestURL(t *testing.T) {
 func TestS3Compat_Env_InjectsEndpoint(t *testing.T) {
 	p := &s3compat.S3CompatProvider{}
 	creds := &provider.Credentials{
-		Auth:            provider.AuthS3CompatAccessKey,
+		Auth:            provider.AuthAWSAccessKey,
 		AccessKeyID:     []byte("minioadmin"),
 		SecretAccessKey: []byte("minioadmin"),
 		Endpoint:        "https://minio.internal:9000",
@@ -405,7 +405,7 @@ func TestS3Compat_Env_InjectsEndpoint(t *testing.T) {
 func TestS3Compat_Env_PathStyleEnabled(t *testing.T) {
 	p := &s3compat.S3CompatProvider{}
 	creds := &provider.Credentials{
-		Auth:     provider.AuthS3CompatAccessKey,
+		Auth:     provider.AuthAWSAccessKey,
 		Endpoint: "https://minio.internal:9000",
 	}
 	env := p.Env(creds)

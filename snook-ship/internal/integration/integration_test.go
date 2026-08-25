@@ -33,7 +33,6 @@ import (
 	"time"
 
 	"github.com/XogtaTech/snook-ship/internal/config"
-	"github.com/XogtaTech/snook-ship/internal/provider"
 	"github.com/XogtaTech/snook-ship/internal/logging"
 	"github.com/XogtaTech/snook-ship/internal/transfer"
 	"github.com/XogtaTech/snook-ship/internal/vault"
@@ -110,14 +109,18 @@ func TestIntegration_FullPipeline_VaultToAzurite(t *testing.T) {
 	}
 
 	// Copy
-	runner  := transfer.NewRunner(cfg, log)
-	policy  := transfer.NewRetryPolicy(cfg.MaxRetries, cfg.RetryDelaySec)
+	runner := transfer.NewRunner(cfg, log)
+	policy := transfer.NewRetryPolicy(cfg.MaxRetries, cfg.RetryDelaySec)
 	var copyResult *transfer.CopyResult
 
 	if err := policy.Execute(func(attempt int) error {
 		r, err := runner.Copy(creds, attempt)
-		if err != nil { return err }
-		if !r.Success() { return fmt.Errorf("exit code %d", r.ExitCode) }
+		if err != nil {
+			return err
+		}
+		if !r.Success() {
+			return fmt.Errorf("exit code %d", r.ExitCode)
+		}
 		copyResult = r
 		return nil
 	}); err != nil {
@@ -194,7 +197,7 @@ func TestIntegration_ABFSSConversion(t *testing.T) {
 
 func writeVaultSecret(t *testing.T, sasToken string) error {
 	t.Helper()
-	vaultAddr  := os.Getenv("VAULT_ADDR")
+	vaultAddr := os.Getenv("VAULT_ADDR")
 	vaultToken := os.Getenv("VAULT_TOKEN")
 
 	secretPath := "secret/data/adls/azurite"
@@ -236,21 +239,21 @@ func writeVaultSecret(t *testing.T, sasToken string) error {
 func integrationConfig(t *testing.T, sourceDir string) *config.Config {
 	t.Helper()
 	cfg := config.DefaultConfig()
-	cfg.JobID          = fmt.Sprintf("int-test-%d", time.Now().Unix())
-	cfg.LogDir         = t.TempDir()
-	cfg.Bucket          = "devstoreaccount1/raw" // Azure: account/container
-	
-	cfg.DestPath       = "/integration-test/" + cfg.JobID
-	cfg.Source         = sourceDir
-	cfg.VaultAddr      = os.Getenv("VAULT_ADDR")
+	cfg.JobID = fmt.Sprintf("int-test-%d", time.Now().Unix())
+	cfg.LogDir = t.TempDir()
+	cfg.Bucket = "devstoreaccount1/raw" // Azure: account/container
+
+	cfg.DestPath = "/integration-test/" + cfg.JobID
+	cfg.Source = sourceDir
+	cfg.VaultAddr = os.Getenv("VAULT_ADDR")
 	cfg.VaultAuthMethod = config.VaultAuthToken
-	cfg.VaultToken     = []byte(os.Getenv("VAULT_TOKEN"))
+	cfg.VaultToken = []byte(os.Getenv("VAULT_TOKEN"))
 	cfg.VaultSecretPath = "secret/data/adls/azurite"
-	cfg.AuthMethod      = "sas"
-	cfg.MaxRetries     = 2
-	cfg.RetryDelaySec  = 2
+	cfg.AuthMethod = "sas"
+	cfg.MaxRetries = 2
+	cfg.RetryDelaySec = 2
 	cfg.UploadManifest = true
-	cfg.DryRun         = strings.EqualFold(os.Getenv("DRY_RUN"), "true")
+	cfg.DryRun = strings.EqualFold(os.Getenv("DRY_RUN"), "true")
 
 	// Azurite requires this env var for API version compatibility
 	os.Setenv("AZCOPY_DEFAULT_SERVICE_API_VERSION", "2020-10-02")

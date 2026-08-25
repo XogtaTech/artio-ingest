@@ -117,11 +117,10 @@ func TestAzCopyBackend_SASInURL_NotArg(t *testing.T) {
 }
 
 func TestAzCopyBackend_SPSecretInEnv(t *testing.T) {
-	var capturedEnv []string
+	var captured *exec.Cmd
 	factory := func(name string, args ...string) *exec.Cmd {
 		cmd := mockFactory("success")(name, args...)
-		// Capture env after cmd is built
-		capturedEnv = cmd.Env
+		captured = cmd
 		return cmd
 	}
 
@@ -132,14 +131,24 @@ func TestAzCopyBackend_SPSecretInEnv(t *testing.T) {
 
 	_, _ = be.Copy("/src", dest, opts, spEnv, "j1", t.TempDir())
 
+	if captured == nil {
+		t.Fatal("command factory never invoked")
+	}
 	found := false
-	for _, e := range capturedEnv {
+	for _, e := range captured.Env {
 		if strings.HasPrefix(e, "AZCOPY_SPA_CLIENT_SECRET=") {
 			found = true
 		}
 	}
 	if !found {
 		t.Error("AZCOPY_SPA_CLIENT_SECRET not found in subprocess env")
+	}
+
+	// The secret must be zeroed in place once the process has started.
+	for _, e := range captured.Env {
+		if e == "AZCOPY_SPA_CLIENT_SECRET=my-sp-secret" {
+			t.Error("AZCOPY_SPA_CLIENT_SECRET still holds the secret after start")
+		}
 	}
 }
 

@@ -71,7 +71,9 @@ func (b *AzCopyBackend) Copy(
 	env := b.buildEnv(extraEnv, planDir)
 
 	cmd := b.cmdFactory(b.binPath, args...)
-	cmd.Env = env
+	// Append, don't replace: a factory-injected environment must survive, and
+	// a fresh exec.Cmd has none anyway.
+	cmd.Env = append(cmd.Env, env...)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -232,5 +234,5 @@ func parseEndOfJob(line string, result *backend.CopyResult) {
 	}
 	result.BytesTransferred = inner.BytesOverWire
 	result.FilesTransferred = inner.TransfersCompleted
-	result.FinalJobStatus   = inner.FinalJobStatus
+	result.FinalJobStatus = inner.FinalJobStatus
 }

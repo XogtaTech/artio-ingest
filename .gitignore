@@ -1,9 +1,13 @@
 .DS_Store
 *.test
+.claude/
 deploy/testbed/data/
 snook-ui/node_modules/
 snook-ui/dist/
 __pycache__/
 *.pyc
 .venv/
-deploy/testbed/data/
+snook-decode/snook-decode
+snook-extract/snook-extract
+snook-load/snook-load
+snook-run/snook-run

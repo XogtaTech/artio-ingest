@@ -102,8 +102,10 @@ func RunFilesSharded(copybookPath, dataPath, outDir string, cfg config.Config, n
 				results[i] = res{0, err}
 				return
 			}
-			defer out.Close()
 			n, err := RunWithConfig(cb, sr, out, cfg)
+			if cerr := out.Close(); err == nil {
+				err = cerr
+			}
 			results[i] = res{n, err}
 		}(i, sh)
 	}
@@ -146,8 +148,11 @@ func RunFilesRange(copybookPath, dataPath, outPath string, cfg config.Config, st
 	if err != nil {
 		return 0, err
 	}
-	defer out.Close()
-	return RunWithConfig(string(cbBytes), io.NewSectionReader(f, start, end-start), out, cfg)
+	n, err := RunWithConfig(string(cbBytes), io.NewSectionReader(f, start, end-start), out, cfg)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return n, err
 }
 
 // RunFilesIndexSlice converts shard `i` of `n` (0-based) by building the record

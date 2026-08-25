@@ -293,10 +293,12 @@ func hashFile(path string) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
-func randHex(n int) string {
+func randHex(n int) (string, error) {
 	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("random file name: %w", err)
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // ── append ────────────────────────────────────────────────────────────
@@ -653,7 +655,12 @@ func runUpsert(args []string) int {
 		im.RowsKept += kept
 		toDelete = append(toDelete, f.Path)
 		if kept > 0 {
-			np := fmt.Sprintf("%s/snook-load-rw-%s.parquet", dataDir, randHex(12))
+			suffix, err := randHex(12)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			np := fmt.Sprintf("%s/snook-load-rw-%s.parquet", dataDir, suffix)
 			if err := h.WriteFile(ctx, np, out); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
@@ -669,7 +676,12 @@ func runUpsert(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		np := fmt.Sprintf("%s/snook-load-in-%s.parquet", dataDir, randHex(12))
+		suffix, err := randHex(12)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		np := fmt.Sprintf("%s/snook-load-in-%s.parquet", dataDir, suffix)
 		if err := h.WriteFile(ctx, np, data); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -990,7 +1002,12 @@ func uploadBatch(ctx context.Context, h *ice.Handle, batchLocal []string) ([]str
 		if err != nil {
 			return nil, err
 		}
-		np := fmt.Sprintf("%s/snook-load-in-%s.parquet", dataDir, randHex(12))
+		suffix, err := randHex(12)
+		if err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		np := fmt.Sprintf("%s/snook-load-in-%s.parquet", dataDir, suffix)
 		// Streamed for the same reason pushFiles is: reading the file in first
 		// costs as much memory as the file is large, on a host that was sized
 		// for a database rather than for a copy of one of its tables.
