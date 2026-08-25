@@ -312,7 +312,7 @@ export function ContractPage({
             <input
               type="number"
               min={0}
-              placeholder="128"
+              placeholder={fixedLengthSource ? "Auto" : "128"}
               value={draft.shard_bytes ? Math.round(draft.shard_bytes / (1024 * 1024)) : ""}
               onChange={(e) => {
                 const mb = Number(e.target.value);
@@ -320,8 +320,10 @@ export function ContractPage({
               }}
             />
             <small>
-                The output rolls to a new file at about this size. Empty uses 128MB.
-              </small>
+              {fixedLengthSource
+                ? "Empty balances one output range per decode worker."
+                : "The output rolls to a new file at about this size. Empty uses 128MB."}
+            </small>
           </label>
           {fixedLengthSource && (
             <label>

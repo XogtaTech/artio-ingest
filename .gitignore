@@ -7,3 +7,11 @@ __pycache__/
 *.pyc
 .venv/
 deploy/testbed/data/
+
+# Built module binaries. `go build ./...` from inside a module drops the
+# executable beside its source, and a 128MB blob in a diff is nobody's review.
+snook-decode/snook-decode
+snook-extract/snook-extract
+snook-load/snook-load
+snook-run/snook-run
+snook-ship/snook-ship

@@ -545,6 +545,16 @@ class DraftIn(BaseModel):
         description="Tokenize requests in flight at once. 0 uses the engine "
                     "default of 4. This is load on the vault, a shared service, "
                     "rather than on the machine running the job.")
+    decode_workers: int = Field(
+        default=0, ge=0, le=64,
+        description="Fixed-record ranges decoded concurrently. 0 or 1 reads "
+                    "on a single core.")
+    batch_rows: int = Field(
+        default=0, ge=0, le=1_000_000,
+        description="Records per decode batch. 0 uses the engine default of 8192.")
+    vault_window: int = Field(
+        default=0, ge=0, le=1_000_000,
+        description="Values per vault request. 0 uses the engine default of 10000.")
     transfer_provider: str | None = None
     transfer_bucket: str | None = None
     transfer_dest_path: str | None = None
