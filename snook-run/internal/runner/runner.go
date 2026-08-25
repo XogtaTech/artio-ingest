@@ -507,10 +507,11 @@ var columnScopedChecks = map[string]bool{
 // belong to a different consumer, so the wire shape is stated here rather than
 // inherited by accident.
 type tokColumn struct {
-	Name       string `json:"name"`
-	Class      string `json:"class,omitempty"`
-	Mode       string `json:"mode"`
-	TweakScope string `json:"tweak_scope,omitempty"`
+	Name         string `json:"name"`
+	Class        string `json:"class,omitempty"`
+	Mode         string `json:"mode"`
+	TweakScope   string `json:"tweak_scope,omitempty"`
+	MaskKeepLast int    `json:"mask_keep_last,omitempty"`
 }
 
 // tokenizeSpec renders the columns snook-extract has to protect.
@@ -530,6 +531,7 @@ func tokenizeSpec(c *contract.Contract) string {
 		cols = append(cols, tokColumn{
 			Name: col.Name, Class: string(col.Class),
 			Mode: string(col.Mode), TweakScope: string(col.TweakScope),
+			MaskKeepLast: col.MaskKeepLast,
 		})
 	}
 	if len(cols) == 0 {

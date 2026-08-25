@@ -21,6 +21,9 @@ package tokstage
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"runtime"
@@ -40,32 +43,49 @@ type Vault interface {
 
 // Modes, matching the contract's tokenization block.
 const (
-	ModeFPE        = "fpe"
-	ModeVaultToken = "vault-token"
-	ModeNone       = "none"
+	ModeFPE          = "fpe"
+	ModeVaultToken   = "vault-token"
+	ModePseudonymize = "pseudonymize"
+	ModeMask         = "mask"
+	ModeNone         = "none"
 )
 
 // Column is one column's declared protection, as the contract states it.
+// Field tags matter: this struct is also the wire format the runner hands
+// snook-extract as -tokenize JSON.
 type Column struct {
-	Name       string
-	Class      string // pci | pii
-	Mode       string // fpe | vault-token | none
-	TweakScope string // column | dataset | shared
+	Name       string `json:"name"`
+	Class      string `json:"class"` // pci | pii
+	Mode       string `json:"mode"`  // fpe | vault-token | pseudonymize | mask | none
+	TweakScope string `json:"tweak_scope,omitempty"`
 
 	// Luhn keeps the value's check digit valid across encryption: the digits
 	// but the last are enciphered, and the check digit is recomputed over the
 	// result. For columns downstream systems Luhn-validate — SIN, card
 	// numbers carried as fpe rather than vault tokens. Digit-only values;
 	// anything else is refused rather than silently passing through.
-	Luhn bool
+	Luhn bool `json:"luhn,omitempty"`
+
+	// MaskKeepLast applies to mask mode: how many trailing alphanumeric
+	// characters survive unmasked (separators never count). Zero masks the
+	// whole value — the honest default, since a field chosen for masking is
+	// by declaration one nobody downstream needs to read.
+	MaskKeepLast int `json:"mask_keep_last,omitempty"`
 }
 
 // Stats is what the run manifest records about this stage.
 type Stats struct {
 	FPEColumns   []string `json:"fpe_columns,omitempty"`
 	VaultColumns []string `json:"vault_columns,omitempty"`
-	ValuesTokens int64    `json:"values_tokenized"`
-	ValuesEmpty  int64    `json:"values_empty"`
+
+	// PseudonymizeColumns and MaskColumns record the text-protection modes.
+	// A manifest is evidence: which columns got WHICH operator is the answer
+	// to "how was this field protected", and "tokenized" no longer covers it.
+	PseudonymizeColumns []string `json:"pseudonymize_columns,omitempty"`
+	MaskColumns         []string `json:"mask_columns,omitempty"`
+
+	ValuesTokens int64 `json:"values_tokenized"`
+	ValuesEmpty  int64 `json:"values_empty"`
 
 	// ValuesSent counts values put on the wire to the vault. Distinct from
 	// ValuesTokens because a vault round trip is the expensive part.
@@ -104,6 +124,7 @@ type VaultReporter interface {
 type column struct {
 	spec   Column
 	tweak  []byte
+	pkey   []byte // derived MAC key for pseudonymize columns
 	scope  fpe.Scope
 	digits *fpe.FF1 // radix 10
 	alnum  *fpe.FF1 // radix 36
@@ -203,6 +224,49 @@ func New(o Options) (*Stage, error) {
 			s.cols[strings.ToUpper(spec.Name)] = &column{spec: spec, vault: vault}
 			s.stats.VaultColumns = append(s.stats.VaultColumns, spec.Name)
 			continue
+		case ModePseudonymize, ModeMask:
+			if spec.Mode == ModePseudonymize && len(key) == 0 {
+				return nil, fmt.Errorf(
+					"tokstage: column %q asks for pseudonymize but no key was supplied",
+					spec.Name)
+			}
+			if spec.MaskKeepLast < 0 || spec.MaskKeepLast > 32 {
+				return nil, fmt.Errorf(
+					"tokstage: column %q: mask_keep_last %d out of range (0-32)",
+					spec.Name, spec.MaskKeepLast)
+			}
+			// Pseudonymize derives its per-scope key from the same tweak
+			// machinery fpe uses, so a shared scope means the same surrogate
+			// everywhere — the linkage decision the contract already makes.
+			// Mask needs neither key nor tweak.
+			if spec.Mode == ModeMask {
+				s.cols[strings.ToUpper(spec.Name)] = &column{spec: spec}
+				s.stats.MaskColumns = append(s.stats.MaskColumns, spec.Name)
+				continue
+			}
+			scopeName := spec.TweakScope
+			if scopeName == "" {
+				scopeName = string(fpe.ScopeColumn)
+			}
+			scope, err := fpe.ParseScope(scopeName)
+			if err != nil {
+				return nil, fmt.Errorf("tokstage: column %q: %w", spec.Name, err)
+			}
+			tweak, err := fpe.TweakSpec{
+				Scope: scope, Dataset: dataset, Column: spec.Name,
+			}.Tweak()
+			if err != nil {
+				return nil, fmt.Errorf("tokstage: column %q: %w", spec.Name, err)
+			}
+			// Derive the column's MAC key from the master key under its
+			// tweak, so the master key itself is never the HMAC key and a
+			// shared scope shares surrogates exactly as widely as fpe would
+			// share ciphertexts.
+			mac := hmac.New(sha256.New, key)
+			mac.Write(tweak)
+			s.cols[strings.ToUpper(spec.Name)] = &column{spec: spec, pkey: mac.Sum(nil)}
+			s.stats.PseudonymizeColumns = append(s.stats.PseudonymizeColumns, spec.Name)
+			continue
 		case ModeFPE:
 		default:
 			return nil, fmt.Errorf("tokstage: column %q has unknown mode %q",
@@ -278,7 +342,9 @@ func (s *Stage) Names() []string {
 		return nil
 	}
 	out := append([]string(nil), s.stats.FPEColumns...)
-	return append(out, s.stats.VaultColumns...)
+	out = append(out, s.stats.VaultColumns...)
+	out = append(out, s.stats.PseudonymizeColumns...)
+	return append(out, s.stats.MaskColumns...)
 }
 
 // ApplyColumn protects a whole column at once.
@@ -353,6 +419,16 @@ func (s *Stage) ApplyColumnCtx(ctx context.Context, name string, values []string
 		s.mu.Lock()
 		s.stats.ValuesTokens += int64(len(idx))
 		s.stats.ValuesSent += int64(len(raw))
+		s.mu.Unlock()
+		return out, nil
+	}
+
+	if c.spec.Mode == ModePseudonymize || c.spec.Mode == ModeMask {
+		for k, i := range idx {
+			out[i] = c.transformText(raw[k])
+		}
+		s.mu.Lock()
+		s.stats.ValuesTokens += int64(len(idx))
 		s.mu.Unlock()
 		return out, nil
 	}
@@ -498,6 +574,52 @@ func newScratch(n int) *scratch {
 		vals:  make([]uint16, 0, n),
 		upper: make([]bool, 0, n),
 	}
+}
+
+// transformText applies the text-protection operators: pseudonymize and mask.
+//
+// pseudonymize is a keyed HMAC over the scope's tweak plus the value —
+// deterministic, so the same name maps to the same surrogate everywhere the
+// contract allows linkage, and different wherever it forbids it. Truncated to
+// 80 bits: beyond collision-range honesty there is nothing to preserve, which
+// is the point — unlike fpe there is no format to keep.
+//
+// mask keeps shape, hides content. Separators survive (a masked phone number
+// still reads as a phone number); trailing alphanumerics may survive per
+// MaskKeepLast for display conventions like card-last-four.
+func (c *column) transformText(value string) string {
+	if c.spec.Mode == ModePseudonymize {
+		mac := hmac.New(sha256.New, c.pkey)
+		mac.Write([]byte(value))
+		return "psn_" + hex.EncodeToString(mac.Sum(nil))[:20]
+	}
+
+	runes := []rune(value)
+	alnum := 0
+	for _, r := range runes {
+		if isAlnumRune(r) {
+			alnum++
+		}
+	}
+	keep := c.spec.MaskKeepLast
+	masked := 0
+	out := make([]rune, len(runes))
+	for i, r := range runes {
+		switch {
+		case !isAlnumRune(r):
+			out[i] = r // separators stay; shape survives
+		case alnum-masked <= keep:
+			out[i] = r
+		default:
+			out[i] = '•'
+			masked++
+		}
+	}
+	return string(out)
+}
+
+func isAlnumRune(r rune) bool {
+	return r >= '0' && r <= '9' || unicode.IsLetter(r)
 }
 
 // encrypt format-preserves: the alphanumeric characters are encrypted as one

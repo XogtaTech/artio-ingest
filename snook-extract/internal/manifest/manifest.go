@@ -179,11 +179,13 @@ type Manifest struct {
 // column is reversible with the key and a vault token is not, and an assessor
 // reading "mode: fpe" over a card column would be reading something untrue.
 type TokenStats struct {
-	Mode            string   `json:"mode"` // fpe | vault-token | fpe+vault-token
-	Columns         []string `json:"columns,omitempty"`
-	VaultColumns    []string `json:"vault_columns,omitempty"`
-	ValuesTokenized int64    `json:"values_tokenized"`
-	ValuesEmpty     int64    `json:"values_empty"`
+	Mode                string   `json:"mode"` // fpe | vault-token | pseudonymize | mask | combinations
+	Columns             []string `json:"columns,omitempty"`
+	VaultColumns        []string `json:"vault_columns,omitempty"`
+	PseudonymizeColumns []string `json:"pseudonymize_columns,omitempty"`
+	MaskColumns         []string `json:"mask_columns,omitempty"`
+	ValuesTokenized     int64    `json:"values_tokenized"`
+	ValuesEmpty         int64    `json:"values_empty"`
 
 	// ValuesSent counts values put on the wire to the vault. It used to be
 	// reported as values_minted, which was a claim about the vault rather than

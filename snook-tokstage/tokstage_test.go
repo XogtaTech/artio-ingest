@@ -251,3 +251,56 @@ func TestLuhnRefusedOnVaultToken(t *testing.T) {
 		t.Fatal("luhn on a vault-token column was accepted")
 	}
 }
+
+func TestPseudonymizeDeterministicAndJoinable(t *testing.T) {
+	s := stage(t, Column{Name: "name", Class: "pii", Mode: ModePseudonymize,
+		TweakScope: "dataset"})
+	a, _ := s.Apply("name", "Raj Patel")
+	b, _ := s.Apply("name", "Raj Patel")
+	if a != b || a == "Raj Patel" || !strings.HasPrefix(a, "psn_") {
+		t.Fatalf("pseudonymize not deterministic/transformed: %q vs %q", a, b)
+	}
+	// Different values must not collide in the same column.
+	c, _ := s.Apply("name", "Mei Chen")
+	if c == a {
+		t.Fatal("distinct values produced one surrogate")
+	}
+}
+
+func TestPseudonymizeScopeControlsLinkage(t *testing.T) {
+	colScope := stage(t, Column{Name: "email", Class: "pii", Mode: ModePseudonymize,
+		TweakScope: "column"})
+	dsScope := stage(t, Column{Name: "email", Class: "pii", Mode: ModePseudonymize,
+		TweakScope: "dataset"})
+	a, _ := colScope.Apply("email", "alice@example.org")
+	b, _ := dsScope.Apply("email", "alice@example.org")
+	if a == b {
+		t.Fatal("column-scoped and dataset-scoped surrogates matched; linkage leaked")
+	}
+}
+
+func TestMaskKeepsShapeAndTrailing(t *testing.T) {
+	s := stage(t, Column{Name: "phone", Class: "pii", Mode: ModeMask,
+		MaskKeepLast: 2})
+	got, err := s.Apply("phone", "555-867-5309")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "•••-•••-••09"
+	if got != want {
+		t.Fatalf("mask got %q want %q", got, want)
+	}
+	full, _ := stage(t, Column{Name: "phone", Class: "pii", Mode: ModeMask}).
+		Apply("phone", "555-1234")
+	if full != "•••-••••" {
+		t.Fatalf("default mask should hide everything: %q", full)
+	}
+}
+
+func TestUnknownModeRefusedLoudly(t *testing.T) {
+	_, err := New(Options{Dataset: "d", Key: key,
+		Columns: []Column{{Name: "x", Class: "pii", Mode: "tokenify"}}})
+	if err == nil || !strings.Contains(err.Error(), "unknown mode") {
+		t.Fatalf("unknown mode not refused loudly: %v", err)
+	}
+}

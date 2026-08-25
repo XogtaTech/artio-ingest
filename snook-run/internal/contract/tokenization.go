@@ -28,6 +28,18 @@ const (
 	// ModeFPE is format-preserving encryption. Reversible with the key.
 	ModeFPE TokenMode = "fpe"
 
+	// ModeMask carries text whose true value no downstream consumer needs:
+	// shape survives (separators, trailing characters per mask_keep_last),
+	// content does not. Destructive by design — the contract records that
+	// someone decided this column's original is not coming back.
+	ModeMask TokenMode = "mask"
+
+	// ModePseudonymize replaces the value with a stable keyed surrogate that
+	// preserves joins: the same input maps to the same surrogate wherever
+	// tweak_scope allows linkage. The GDPR-recognised middle path for names,
+	// identifiers and other text that analytics still has to count and join.
+	ModePseudonymize TokenMode = "pseudonymize"
+
 	// ModeNone is classified and deliberately not protected.
 	//
 	// Classification and protection are different questions, and collapsing them
@@ -91,10 +103,17 @@ type TokenColumn struct {
 	// Mode overrides the class default. Defaulted by applyDefaults.
 	Mode TokenMode `yaml:"mode" json:"mode,omitempty"`
 
-	// TweakScope applies to fpe only, and has no default on purpose: a
-	// contract that omits it is one whose cross-dataset linkage nobody decided,
-	// and choosing on the author's behalf turns an opt-in into an opt-out.
+	// TweakScope applies to fpe and pseudonymize, and has no default on
+	// purpose: a contract that omits it is one whose cross-dataset linkage
+	// nobody decided, and choosing on the author's behalf turns an opt-in
+	// into an opt-out.
 	TweakScope TweakScope `yaml:"tweak_scope" json:"tweak_scope,omitempty"`
+
+	// MaskKeepLast applies to mask mode: how many trailing alphanumeric
+	// characters survive unmasked. Zero masks everything — the default,
+	// because a column chosen for masking is by declaration one whose
+	// original nobody downstream needs.
+	MaskKeepLast int `yaml:"mask_keep_last,omitempty" json:"mask_keep_last,omitempty"`
 
 	// ClassifiedBy records what the proposal was based on, so a later reviewer
 	// can tell a name-inferred column from an observed one.
@@ -127,10 +146,12 @@ func (col TokenColumn) Downgraded() bool {
 	return col.Class == ClassPCI && col.Mode == ModeFPE
 }
 
-// Masks reports whether the column's value is obscured downstream. Both modes
-// do; the difference between them is recorded elsewhere, not flattened here.
+// Masks reports whether the column's value is obscured downstream. All four
+// protecting modes do; the differences between them are recorded elsewhere,
+// not flattened here.
 func (col TokenColumn) Masks() bool {
-	return col.Mode == ModeVaultToken || col.Mode == ModeFPE
+	return col.Mode == ModeVaultToken || col.Mode == ModeFPE ||
+		col.Mode == ModePseudonymize || col.Mode == ModeMask
 }
 
 // applyTokenizationDefaults fills in the class-driven mode.
@@ -198,17 +219,20 @@ func (t *Tokenization) Validate() error {
 			return fmt.Errorf("tokenization column %q: class %q invalid (pci|pii)", col.Name, col.Class)
 		}
 		switch col.Mode {
-		case ModeVaultToken, ModeFPE, ModeNone:
+		case ModeVaultToken, ModeFPE, ModePseudonymize, ModeMask, ModeNone:
 		default:
-			return fmt.Errorf("tokenization column %q: mode %q invalid (vault-token|fpe|none)", col.Name, col.Mode)
+			return fmt.Errorf("tokenization column %q: mode %q invalid "+
+				"(vault-token|fpe|pseudonymize|mask|none)", col.Name, col.Mode)
 		}
 		if err := col.validateUnprotected(); err != nil {
 			return err
 		}
 
 		if col.TweakScope != "" {
-			if col.Mode != ModeFPE {
-				return fmt.Errorf("tokenization column %q: tweak_scope applies to fpe only", col.Name)
+			if col.Mode != ModeFPE && col.Mode != ModePseudonymize {
+				return fmt.Errorf(
+					"tokenization column %q: tweak_scope applies to fpe and pseudonymize only",
+					col.Name)
 			}
 			switch col.TweakScope {
 			case ScopeShared, ScopeDataset, ScopeColumn:
@@ -216,6 +240,11 @@ func (t *Tokenization) Validate() error {
 				return fmt.Errorf("tokenization column %q: tweak_scope %q invalid (shared|dataset|column)",
 					col.Name, col.TweakScope)
 			}
+		}
+		if col.Mode == ModeMask && (col.MaskKeepLast < 0 || col.MaskKeepLast > 32) {
+			return fmt.Errorf(
+				"tokenization column %q: mask_keep_last %d out of range (0-32)",
+				col.Name, col.MaskKeepLast)
 		}
 
 		if err := col.validateDowngrade(); err != nil {

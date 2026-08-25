@@ -232,7 +232,10 @@ export default function App() {
       .filter(([, d]) => d.accepted)
       .map(([name, d]) => ({
         name, class: d.dataClass, mode: d.mode,
-        ...(d.mode === "fpe" ? { tweak_scope: d.tweakScope } : {}),
+        ...(d.mode === "fpe" || d.mode === "pseudonymize"
+          ? { tweak_scope: d.tweakScope } : {}),
+        ...(d.mode === "mask" && d.maskKeepLast
+          ? { mask_keep_last: d.maskKeepLast } : {}),
         // Carried back out on every save. This rebuilds the whole block from
         // the decisions, so anything written server-side and not held here is
         // erased by the next save — and an acknowledgement that disappears

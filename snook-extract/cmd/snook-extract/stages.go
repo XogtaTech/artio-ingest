@@ -137,14 +137,30 @@ func recordTokenization(m *manifest.Manifest, s *tokstage.Stage) {
 		mode = "vault-token"
 	case len(st.FPEColumns) > 0:
 		mode = "fpe"
+	case len(st.PseudonymizeColumns) > 0 && len(st.MaskColumns) > 0:
+		mode = "pseudonymize+mask"
+	case len(st.PseudonymizeColumns) > 0:
+		mode = "pseudonymize"
+	case len(st.MaskColumns) > 0:
+		mode = "mask"
 	default:
 		return
 	}
-	m.Tokenization = &manifest.TokenStats{
-		Mode: mode, Columns: st.FPEColumns, VaultColumns: st.VaultColumns,
-		ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
-		ValuesSent:      st.ValuesSent,
+	if mode == "" {
+		return
 	}
+	m.Tokenization = &manifest.TokenStats{
+		Mode: mode,
+		Columns: append(append(append([]string{}, st.FPEColumns...),
+			st.PseudonymizeColumns...), st.MaskColumns...),
+		VaultColumns:    st.VaultColumns,
+		ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
+		ValuesSent: st.ValuesSent,
+	}
+	// The per-mode column lists are evidence too — "how was this field
+	// protected" is answered per column, not by one mode string.
+	m.Tokenization.PseudonymizeColumns = st.PseudonymizeColumns
+	m.Tokenization.MaskColumns = st.MaskColumns
 	// Recorded only when the vault said so, so that a zero in the manifest is
 	// the vault reporting nothing new rather than nobody having been asked.
 	if st.VaultReported {

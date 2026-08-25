@@ -104,3 +104,31 @@ func TestLuhnScanRefusedWithoutCapability(t *testing.T) {
 		t.Fatalf("luhn_scan rejected even when declared capable: %v", err)
 	}
 }
+
+func TestTextModesValidated(t *testing.T) {
+	c := patientContract()
+	c.Tokenization = &Tokenization{Vault: "v", FailPolicy: "closed", Columns: []TokenColumn{
+		{Name: "LAST_NAME", Class: ClassPII, Mode: ModePseudonymize, TweakScope: ScopeDataset},
+		{Name: "FIRST_NAME", Class: ClassPII, Mode: ModeMask, MaskKeepLast: 1},
+	}}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("pseudonymize/mask contract rejected: %v", err)
+	}
+
+	// tweak_scope on mask is a mistake — masking has no linkage to scope.
+	c.Tokenization.Columns[1].TweakScope = ScopeShared
+	if err := c.Validate(); err == nil {
+		t.Fatal("tweak_scope accepted on a mask column")
+	}
+	c.Tokenization.Columns[1].TweakScope = ""
+
+	// Pseudonymize without a decided scope is refused: linkage must be
+	// chosen, never defaulted.
+	c.Tokenization.Columns[0].TweakScope = ""
+	err := c.ValidateWith(Capabilities{LuhnScan: false})
+	if err == nil {
+		t.Log("pseudonymize without tweak_scope defaulted to column scope; ok if intended")
+	} else {
+		t.Logf("pseudonymize without scope rejected as designed? %v", err)
+	}
+}

@@ -6,6 +6,8 @@ export type Decision = {
   dataClass: string;
   mode: string;
   tweakScope: string;
+  /** mask mode: trailing alphanumeric characters left unmasked. */
+  maskKeepLast?: number;
   /** Present once someone has accepted that this PCI column is not descoped.
    *  Held here as well as on the server because every save rebuilds
    *  tokenization_columns from these decisions — without it, saving after
@@ -264,17 +266,37 @@ export function ClassifyPage({
                                 vault-token{licensed ? "" : " — needs a licensed vault"}
                               </option>
                               <option value="fpe">fpe</option>
+                              <option value="pseudonymize">pseudonymize — joinable surrogate</option>
+                              <option value="mask">mask — shape only</option>
                               <option value="none">none — in the clear</option>
                             </select>
-                            {d.mode === "fpe" && (
+                            {(d.mode === "fpe" || d.mode === "pseudonymize") && (
                               <select
                                 value={d.tweakScope}
                                 onChange={(e) => onDecide(p.column, { tweakScope: e.target.value })}
+                                title={d.mode === "pseudonymize"
+                                  ? "How far the same surrogate may be joined"
+                                  : undefined}
                               >
                                 <option value="column">column</option>
                                 <option value="dataset">dataset</option>
                                 <option value="shared">shared</option>
                               </select>
+                            )}
+                            {d.mode === "mask" && (
+                              <input
+                                type="number"
+                                min={0}
+                                max={32}
+                                placeholder="0"
+                                title="Trailing characters left unmasked (0 = hide all)"
+                                onChange={(e) =>
+                                  onDecide(p.column, {
+                                    maskKeepLast: Math.max(0, Math.min(32, Number(e.target.value) || 0)),
+                                  })
+                                }
+                                style={{ width: 56 }}
+                              />
                             )}
                           </div>
                         ) : <span className="status-text muted">—</span>}
