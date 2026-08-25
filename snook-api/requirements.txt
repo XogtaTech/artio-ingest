@@ -3,3 +3,7 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2
 pytest>=8
+itsdangerous>=2.1      # signed session cookies when SNOOK_AUTH != none
+ldap3>=2.9             # SNOOK_AUTH=basic (LDAP bind)
+authlib>=1.3           # SNOOK_AUTH=oidc (authorization code flow)
+httpx>=0.27            # oidc token exchange / authlib transport

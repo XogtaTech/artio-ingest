@@ -28,6 +28,7 @@ from .mapping import build as build_mapping, live_table_columns
 from .regions import ENTITY_CLASS, catalogue
 from . import nativepick
 from . import sourceref
+from . import auth as snook_auth
 from .sources import Connection, SampleError, fetch_sample, list_tables
 from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
                         import_contract, render, source_kind, to_yaml, validate)
@@ -69,6 +70,12 @@ app.add_middleware(
     CORSMiddleware, allow_origins=_allowed_origins(),
     allow_methods=["*"], allow_headers=["*"],
 )
+
+# Authentication per SNOOK_AUTH: none (default — the loopback posture this
+# tool was built for), basic (HTTP Basic bound against LDAP), or oidc
+# (Authorization Code flow against any standard issuer). Installs nothing and
+# costs nothing in the default mode.
+snook_auth.install(app)
 
 REVIEW_NOTICE = (
     "PROPOSALS ONLY. Classification is a helper, not the classification. Every "
