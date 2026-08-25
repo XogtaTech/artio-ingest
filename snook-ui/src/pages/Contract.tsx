@@ -78,7 +78,7 @@ export function ContractPage({
         { name: string; class: string; mode: string }[]);
   const tokenizedCount = protectedCols.length;
 
-  const keyed = draft.load_mode === "upsert" || draft.load_mode === "scd2";
+  const keyed = draft.load_mode === "upsert";
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
 
   return (
@@ -185,7 +185,6 @@ export function ContractPage({
             <select value={draft.load_mode} onChange={(e) => onChange({ load_mode: e.target.value })}>
               <option value="append">append</option>
               <option value="upsert">upsert</option>
-              <option value="scd2">scd2</option>
             </select>
           </label>
           {(draft.load_mode === "append" || draft.flow === "direct-ingest") && (
@@ -361,98 +360,6 @@ export function ContractPage({
             {draft.load_keys.length === 0 && (
               <p className="inline-notice" style={{ margin: 0 }}>
                 {draft.load_mode} with no keys cannot identify a row to merge onto.
-              </p>
-            )}
-          </div>
-        )}
-
-        {draft.load_mode === "scd2" && (
-          <div className="repeat-list">
-            <header>
-              <div>
-                <span className="eyebrow">History</span>
-                <p>
-                  scd2 keeps old versions instead of overwriting them. The engine
-                  refuses the contract without a column to order them by.
-                </p>
-              </div>
-            </header>
-            <div className="form-grid">
-              <label>
-                Effective from
-                <select
-                  value={draft.scd2_effective_from ?? ""}
-                  onChange={(e) =>
-                    onChange({ scd2_effective_from: e.target.value || null })}
-                >
-                  <option value="">— choose a timestamp column —</option>
-                  {fields.map((f) => (
-                    <option key={f.name} value={f.name}>{f.target || f.name}</option>
-                  ))}
-                </select>
-                <small>Which column says when a version started.</small>
-              </label>
-              <label>
-                Effective to
-                <input
-                  placeholder="EFFECTIVE_TO"
-                  value={draft.scd2_effective_to_column ?? ""}
-                  onChange={(e) =>
-                    onChange({ scd2_effective_to_column: e.target.value || null })}
-                />
-                <small>
-                  Where a version's end is written. Empty uses EFFECTIVE_TO,
-                  which has to match the table — and the table is not ours to
-                  rename.
-                </small>
-              </label>
-              <label>
-                Current flag
-                <input
-                  placeholder="optional"
-                  value={draft.scd2_current_flag_column ?? ""}
-                  onChange={(e) =>
-                    onChange({ scd2_current_flag_column: e.target.value || null })}
-                />
-                <small>Optional column marking the live version.</small>
-              </label>
-              <label>
-                Still current means
-                <input
-                  placeholder="9999-12-31T00:00:00"
-                  value={draft.scd2_end_of_time ?? ""}
-                  onChange={(e) => onChange({ scd2_end_of_time: e.target.value || null })}
-                />
-                <small>The value an open-ended version carries.</small>
-              </label>
-            </div>
-            <p className="eyebrow" style={{ margin: "10px 0 6px" }}>Track columns</p>
-            <p className="status-text" style={{ margin: "0 0 8px" }}>
-              A change in one of these opens a new version. Everything else is
-              updated in place. Choosing none tracks every column.
-            </p>
-            <div className="chip-row">
-              {fields.map((f) => {
-                const on = (draft.scd2_track_columns ?? []).includes(f.name);
-                return (
-                  <button
-                    key={f.name}
-                    className={`chip${on ? " is-on" : ""}`}
-                    aria-pressed={on}
-                    onClick={() => onChange({
-                      scd2_track_columns: on
-                        ? (draft.scd2_track_columns ?? []).filter((k) => k !== f.name)
-                        : [...(draft.scd2_track_columns ?? []), f.name],
-                    })}
-                  >
-                    {f.target || f.name}
-                  </button>
-                );
-              })}
-            </div>
-            {!draft.scd2_effective_from && (
-              <p className="inline-notice" style={{ margin: "10px 0 0" }}>
-                Without this the contract will not validate.
               </p>
             )}
           </div>

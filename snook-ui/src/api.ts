@@ -68,11 +68,6 @@ export type Draft = {
    *  append, unused by upsert. */
   landed_prefix?: string | null;
   load_keys: string[];
-  scd2_effective_from?: string | null;
-  scd2_track_columns?: string[];
-  scd2_effective_to_column?: string | null;
-  scd2_current_flag_column?: string | null;
-  scd2_end_of_time?: string | null;
   watermark_column: string | null;
   partition_column: string | null;
   parallel: number;
@@ -252,7 +247,7 @@ export const emptyDraft = (name: string): Draft => ({
   catalog: null, create_if_absent: false,
   source_table: null, source_query: null, source_path: null,
   source_format: null, copybook: null, code_page: null, encoding: null,
-  load_mode: "append", load_keys: [], scd2_effective_from: null, scd2_track_columns: [], watermark_column: null,
+  load_mode: "append", load_keys: [], watermark_column: null,
   landed_prefix: null,
   partition_column: null, parallel: 0, shard_bytes: 0, description: null, schema_evolution: "none",
   layout: [], source_no_header: false, source_delimiter: null, tokenize_workers: 0, vault_concurrency: 0, transfer_provider: null,
