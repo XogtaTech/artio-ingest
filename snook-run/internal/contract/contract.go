@@ -549,6 +549,9 @@ func (c *Contract) Validate() error {
 	if err := c.validateSkips(); err != nil {
 		return err
 	}
+	if err := c.validateColumnReferences(); err != nil {
+		return err
+	}
 	if err := c.validateAdded(); err != nil {
 		return err
 	}
@@ -835,6 +838,87 @@ func (c *Contract) WrittenFields() []Field {
 		}
 	}
 	return out
+}
+
+// knownColumns is every column name this contract itself defines: source
+// names, target aliases, added columns. References elsewhere in the contract
+// are checked against it.
+func (c *Contract) knownColumns() map[string]bool {
+	names := make(map[string]bool, len(c.Schema.Fields)*2)
+	for _, f := range c.Schema.Fields {
+		names[f.Name] = true
+		if f.Target != "" {
+			names[f.Target] = true
+		}
+	}
+	for _, a := range c.Schema.Added {
+		names[a.Name] = true
+	}
+	return names
+}
+
+// validateColumnReferences rejects a contract that names columns the schema
+// does not define — load keys, watermark, partition, tokenization, SCD2
+// timestamps, DQ rules.
+//
+// Every one of these used to pass authoring and fail in the engine, mid-run:
+// a typo'd key died at ingest with "key column not in batch", a typo'd
+// watermark degraded an incremental extract after transfer config and vault
+// setup had already been engaged. The engine still catches whatever slips
+// past (the schema can change between authoring and running), but a name the
+// schema never contained is knowable here, and authoring is where someone is
+// still looking.
+func (c *Contract) validateColumnReferences() error {
+	known := c.knownColumns()
+	missing := func(where, col string) error {
+		return fmt.Errorf("%s names column %q, which schema.fields does not define", where, col)
+	}
+
+	for _, k := range c.Destination.Load.Keys {
+		if !known[k] {
+			return missing("load.keys", k)
+		}
+	}
+	if c.Extract.WatermarkColumn != "" && !known[c.Extract.WatermarkColumn] {
+		return missing("extract.watermark_column", c.Extract.WatermarkColumn)
+	}
+	if c.Extract.PartitionColumn != "" && !known[c.Extract.PartitionColumn] {
+		return missing("extract.partition_column", c.Extract.PartitionColumn)
+	}
+	if t := c.Tokenization; t != nil {
+		for _, col := range t.Columns {
+			if !known[col.Name] {
+				return missing("tokenization.columns", col.Name)
+			}
+		}
+	}
+	if s := c.Destination.Load.SCD2; s != nil {
+		// effective_to_column and current_flag_column are deliberately NOT
+		// checked: they name destination columns the loader writes itself
+		// (EFFECTIVE_TO is defaulted exactly because nobody sources it), so
+		// their absence from schema.fields is the ordinary case.
+		if s.EffectiveFrom != "" && !known[s.EffectiveFrom] {
+			return missing("load.scd2.effective_from", s.EffectiveFrom)
+		}
+		for _, col := range s.TrackColumns {
+			if !known[col] {
+				return missing("load.scd2.track_columns", col)
+			}
+		}
+	}
+	for i, r := range c.DQ.Rules {
+		if r.Column != "" && !known[r.Column] {
+			return fmt.Errorf("dq rule %d (%s) names column %q, which schema.fields does not define",
+				i, r.Check, r.Column)
+		}
+		for _, col := range r.Columns {
+			if !known[col] {
+				return fmt.Errorf("dq rule %d (%s) names column %q, which schema.fields does not define",
+					i, r.Check, col)
+			}
+		}
+	}
+	return nil
 }
 
 // validateSkips rejects skipping a column something else in the contract needs.
