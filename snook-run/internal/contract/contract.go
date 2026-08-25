@@ -612,6 +612,15 @@ func (c *Contract) Validate() error {
 			"extract.split_strategy %q invalid (range|ntile|pagination, or omit "+
 				"it and let the extractor choose)", c.Extract.SplitStrategy)
 	}
+	// A parallel read is divided by a column; without one, this passed
+	// authoring and died in the extractor's argv builder, which passed an
+	// empty -partition-column after extract configuration was already done.
+	if c.Extract.Parallel > 1 && c.Extract.PartitionColumn == "" {
+		return fmt.Errorf(
+			"extract.parallel %d requires extract.partition_column: a parallel "+
+				"read is divided by a column's values, and there is nothing to "+
+				"divide by", c.Extract.Parallel)
+	}
 	if c.Destination.Table == "" || c.Destination.Catalog.URI == "" {
 		return fmt.Errorf("destination requires catalog.uri and table")
 	}

@@ -79,3 +79,15 @@ func TestAddedColumnSatisfiesReference(t *testing.T) {
 		t.Fatalf("reference to an added column rejected: %v", err)
 	}
 }
+
+func TestParallelWithoutPartitionColumnRefused(t *testing.T) {
+	c := patientContract()
+	c.Extract = Extract{Parallel: 4}
+	if err := c.Validate(); err == nil {
+		t.Fatal("parallel > 1 without partition_column was accepted")
+	}
+	c.Extract.PartitionColumn = "PATIENT_ID"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("parallel with partition_column rejected: %v", err)
+	}
+}
