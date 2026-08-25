@@ -47,6 +47,10 @@ const (
 	ModeVaultToken   = "vault-token"
 	ModePseudonymize = "pseudonymize"
 	ModeMask         = "mask"
+
+	// PCIMaskKeepMax mirrors the contract's bound: truncation of a pan is
+	// last-four, and more than that is publishing most of a card number.
+	PCIMaskKeepMax = 4
 	ModeNone         = "none"
 )
 
@@ -234,6 +238,16 @@ func New(o Options) (*Stage, error) {
 				return nil, fmt.Errorf(
 					"tokstage: column %q: mask_keep_last %d out of range (0-32)",
 					spec.Name, spec.MaskKeepLast)
+			}
+			// Checked here as well as in the contract, because this stage is
+			// handed a spec rather than trusting one: a pci column keeping
+			// more than the last four is not truncation.
+			if spec.Mode == ModeMask && spec.Class == "pci" &&
+				spec.MaskKeepLast > PCIMaskKeepMax {
+				return nil, fmt.Errorf(
+					"tokstage: column %q: mask_keep_last %d on a pci column keeps "+
+						"more than the last %d, which is not truncation",
+					spec.Name, spec.MaskKeepLast, PCIMaskKeepMax)
 			}
 			// Pseudonymize derives its per-scope key from the same tweak
 			// machinery fpe uses, so a shared scope means the same surrogate
@@ -587,6 +601,14 @@ func newScratch(n int) *scratch {
 // mask keeps shape, hides content. Separators survive (a masked phone number
 // still reads as a phone number); trailing alphanumerics may survive per
 // MaskKeepLast for display conventions like card-last-four.
+//
+// MaskKeepLast is clamped against the value in hand, not just against its
+// authored bound. A keep at or above the number of alphanumerics returned the
+// value completely untouched — a 16-digit PAN under mask_keep_last: 16 came
+// back whole — while Masks() still reported the column protected, so the
+// lineage facet and the catalog tag both asserted a masking that had not
+// happened. At least one character is always masked; a mode named mask that
+// returns its input is worse than no mode at all.
 func (c *column) transformText(value string) string {
 	if c.spec.Mode == ModePseudonymize {
 		mac := hmac.New(sha256.New, c.pkey)
@@ -602,6 +624,12 @@ func (c *column) transformText(value string) string {
 		}
 	}
 	keep := c.spec.MaskKeepLast
+	if keep >= alnum {
+		keep = alnum - 1
+	}
+	if keep < 0 {
+		keep = 0
+	}
 	masked := 0
 	out := make([]rune, len(runes))
 	for i, r := range runes {

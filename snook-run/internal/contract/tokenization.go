@@ -141,9 +141,24 @@ type DLP struct {
 	LuhnScan string `yaml:"luhn_scan" json:"luhn_scan,omitempty"`
 }
 
-// Downgraded reports whether this column is a pci column running as fpe.
+// PCIMaskKeepMax is the most a pci column may keep unmasked. Truncation is a
+// recognised way to render a PAN unreadable, at last-four; keeping more than
+// that is not truncation, it is publishing most of a card number.
+const PCIMaskKeepMax = 4
+
+// Downgraded reports whether this column is a pci column protected by
+// something that is not a vault token.
+//
+// fpe and pseudonymize both are. Neither removes the value: fpe enciphers it
+// reversibly, pseudonymize derives a keyed surrogate from it, and both leave
+// the protection resting on custody of a key rather than on the original being
+// absent. That is the position a person has to accept by name.
+//
+// mask is not a downgrade. It destroys the value rather than deriving from it,
+// which is truncation — permitted, and bounded to last-four by validation.
 func (col TokenColumn) Downgraded() bool {
-	return col.Class == ClassPCI && col.Mode == ModeFPE
+	return col.Class == ClassPCI &&
+		(col.Mode == ModeFPE || col.Mode == ModePseudonymize)
 }
 
 // Masks reports whether the column's value is obscured downstream. All four
@@ -241,10 +256,23 @@ func (t *Tokenization) Validate() error {
 					col.Name, col.TweakScope)
 			}
 		}
-		if col.Mode == ModeMask && (col.MaskKeepLast < 0 || col.MaskKeepLast > 32) {
-			return fmt.Errorf(
-				"tokenization column %q: mask_keep_last %d out of range (0-32)",
-				col.Name, col.MaskKeepLast)
+		if col.Mode == ModeMask {
+			if col.MaskKeepLast < 0 || col.MaskKeepLast > 32 {
+				return fmt.Errorf(
+					"tokenization column %q: mask_keep_last %d out of range (0-32)",
+					col.Name, col.MaskKeepLast)
+			}
+			// A pci column keeping more than last-four is not truncated, and a
+			// keep at or above the value's own length is not masked at all —
+			// the masker would return the card number whole while the lineage
+			// facet and the catalog tag both said it was protected.
+			if col.Class == ClassPCI && col.MaskKeepLast > PCIMaskKeepMax {
+				return fmt.Errorf(
+					"tokenization column %q: mask_keep_last %d on a pci column "+
+						"keeps more than the last %d, which is not truncation; "+
+						"a 16-digit pan under this would be published almost whole",
+					col.Name, col.MaskKeepLast, PCIMaskKeepMax)
+			}
 		}
 
 		if err := col.validateDowngrade(); err != nil {
@@ -310,9 +338,10 @@ func (col TokenColumn) validateDowngrade() error {
 
 	if len(missing) > 0 {
 		return fmt.Errorf(
-			"tokenization column %q is class pci running as fpe, which is NOT PCI-descoped. "+
-				"That requires an explicit acknowledged downgrade; missing: %s",
-			col.Name, strings.Join(missing, ", "))
+			"tokenization column %q is class pci running as %s, which is NOT "+
+				"PCI-descoped: the value is still derivable by whoever holds the "+
+				"key. That requires an explicit acknowledged downgrade; missing: %s",
+			col.Name, col.Mode, strings.Join(missing, ", "))
 	}
 	return nil
 }
