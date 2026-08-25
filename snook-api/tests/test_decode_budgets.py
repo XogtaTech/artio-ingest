@@ -12,6 +12,7 @@ enforces it. These three are the ones with numbers behind them, so losing them
 silently costs a run four times longer than it needed to be.
 """
 from snook_api.contracts import Draft, render
+from snook_api.app import DraftIn
 
 
 def unload_draft(**kw):
@@ -63,3 +64,12 @@ def test_they_compose_with_shard_bytes():
                                   shard_bytes=128 * 1024 * 1024))["extract"]
     assert extract["decode_workers"] == 8
     assert extract["shard_bytes"] == 128 * 1024 * 1024
+
+
+def test_draft_input_preserves_decode_budgets():
+    payload = DraftIn(**unload_draft(
+        decode_workers=8, batch_rows=32768, vault_window=25000).to_dict())
+
+    assert payload.decode_workers == 8
+    assert payload.batch_rows == 32768
+    assert payload.vault_window == 25000
