@@ -318,10 +318,19 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 	if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
 		return err
 	}
-	_ = os.Remove(latestLink)
-	if err := os.Symlink(filepath.Join("runs", ts), latestLink); err != nil {
+	// Flip `latest` atomically. Remove-then-symlink leaves a window where
+	// the link does not exist; an incremental run resolving it in that window
+	// would conclude there is no previous run and silently extract in full.
+	// Symlink-to-temp + rename replaces in one step on the same filesystem.
+	target := filepath.Join("runs", ts)
+	tmp := latestLink + ".tmp"
+	_ = os.Remove(tmp)
+	if err := os.Symlink(target, tmp); err != nil {
 		// non-fatal (e.g. filesystems without symlinks): record a pointer file
-		_ = os.WriteFile(latestLink, []byte(filepath.Join("runs", ts)+"\n"), 0o644)
+		_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
+	} else if err := os.Rename(tmp, latestLink); err != nil {
+		_ = os.Remove(tmp)
+		_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
 	}
 	fmt.Printf("snook-run: run succeeded — %s\n", runDir)
 	return nil

@@ -72,6 +72,24 @@ def _within_a_root(target: pathlib.Path) -> bool:
     return False
 
 
+def ensure_within_roots(target: str | os.PathLike) -> pathlib.Path:
+    """Resolve target and require it to sit inside a configured root.
+
+    The browse boundary exists for the directory listing, but the same reasoning
+    holds for every path this API touches: sampling reads file contents, import
+    parses them, write creates them. A path that arrives from a request is
+    confined the way a listing is, by the same roots and with symlinks resolved
+    first. Raises BrowseError naming what is allowed instead.
+    """
+    p = pathlib.Path(target).expanduser().resolve()
+    if not _within_a_root(p):
+        allowed = ", ".join(str(r) for r in roots())
+        raise BrowseError(
+            f"{p} is outside the configured roots ({allowed}). Set "
+            f"SNOOK_BROWSE_ROOTS to widen the boundary deliberately.")
+    return p
+
+
 def _contract_summary(path: pathlib.Path) -> dict | None:
     """Contract metadata, or None if the file is not one.
 

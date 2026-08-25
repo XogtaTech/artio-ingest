@@ -36,6 +36,8 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Any
 
+from .browse import BrowseError, ensure_within_roots
+
 # Row cap. Column classification needs ~10^3 rows, not 10^6, and §5.3's whole
 # argument for keeping the sample small is that a small one cannot spill.
 MAX_SAMPLE_ROWS = 5000
@@ -607,6 +609,17 @@ def _sample_layout(conn: Connection, limit: int) -> Sample:
 
 def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     limit = max(1, min(int(limit), MAX_SAMPLE_ROWS))
+    # The sample endpoints take paths from the request body, so they are as
+    # much of a disclosure surface as the directory listing is — reading a file
+    # and returning its rows discloses more than listing it ever could. File
+    # and copybook reads therefore sit inside the same roots as browse.
+    for p in (conn.path, conn.copybook):
+        if not p:
+            continue
+        try:
+            ensure_within_roots(p)
+        except BrowseError as exc:
+            raise SampleError(f"{conn.name}: {exc}") from exc
     if conn.kind in RELATIONAL_KINDS or conn.kind == "sqlite":
         sample = _sample_relational(conn, limit)
     elif conn.kind in ("csv", "jsonl", "parquet", "avro"):

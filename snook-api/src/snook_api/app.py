@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from .browse import BrowseError, browse
+from .browse import BrowseError, browse, ensure_within_roots
 from .classifier import Classifier
 from . import licence
 from .mapping import build as build_mapping, live_table_columns
@@ -43,10 +43,31 @@ app = FastAPI(
     version="0.1.0",
 )
 
+def _allowed_origins() -> list[str]:
+    """Browser origins allowed to call this API.
+
+    With no authentication anywhere, CORS is the only thing standing between
+    this API and any web page a developer happens to have open: a page on the
+    internet can fetch localhost freely, and allow_origins=["*"] lets it *read
+    the responses* — which here are file listings and data samples. The UI's
+    dev-server ports are therefore the whole default list; anything else must be
+    named in SNOOK_API_ORIGINS (comma-separated) by someone who means it.
+    """
+    configured = os.environ.get("SNOOK_API_ORIGINS")
+    if configured:
+        return [o.strip() for o in configured.split(",") if o.strip()]
+    return [
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:5174", "http://127.0.0.1:5174",
+    ]
+
+
 # The UI runs from Vite's dev server on another port. This is a development
-# tool on a development machine; it is not deployed and does not authenticate.
+# tool on a development machine; it is not deployed and does not authenticate —
+# which is exactly why cross-origin access is confined rather than open.
 app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
+    CORSMiddleware, allow_origins=_allowed_origins(),
+    allow_methods=["*"], allow_headers=["*"],
 )
 
 REVIEW_NOTICE = (
@@ -881,6 +902,14 @@ def write_contract(name: str, payload: WriteContractIn) -> dict:
         raise HTTPException(
             400, f"{target} is not a .yaml or .yml file. Refusing to write a "
                  f"contract over something that is not one.")
+    # Writing is the sharpest end of the path surface: unconfined, a request
+    # could create or overwrite any .yaml the process can reach, with parent
+    # directories created on the way. The write lands inside the same roots
+    # browse reads from.
+    try:
+        target = ensure_within_roots(target)
+    except BrowseError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
     existed = target.exists()
     if existed and not payload.overwrite:

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/apache/iceberg-go"
 	"github.com/apache/iceberg-go/catalog"
@@ -54,8 +55,9 @@ import (
 
 // Handle wraps an open catalog + table.
 type Handle struct {
-	Cat catalog.Catalog
-	Tbl *table.Table
+	Cat   catalog.Catalog
+	Tbl   *table.Table
+	ident table.Identifier
 }
 
 // Open loads a catalog and table.
@@ -78,11 +80,12 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 		return nil, fmt.Errorf("load catalog (%s %s): %w", catalogType, uri, err)
 	}
 	// SEAM: table identifiers. v0.6.0 uses table.Identifier ([]string).
-	tbl, err := cat.LoadTable(ctx, strings.Split(ident, "."))
+	parts := strings.Split(ident, ".")
+	tbl, err := cat.LoadTable(ctx, parts)
 	if err != nil {
 		return nil, fmt.Errorf("load table %s: %w", ident, err)
 	}
-	return &Handle{Cat: cat, Tbl: tbl}, nil
+	return &Handle{Cat: cat, Tbl: tbl, ident: parts}, nil
 }
 
 // SchemaFields returns (name, type-string, required) for every top-level
@@ -143,21 +146,91 @@ type SchemaField struct {
 	Required bool
 }
 
+// Optimistic concurrency: two writers commit against the same parent snapshot
+// and one must lose. iceberg-go retries such conflicts itself, but only when
+// the catalog wraps table.ErrCommitFailed — which today only the REST catalog
+// does. Glue, SQL and Hive return their conflict errors raw, so without a
+// retry here a concurrent load or compaction job would fail the run outright.
+const (
+	maxCommitRetries    = 5
+	commitRetryBaseWait = 250 * time.Millisecond
+	commitRetryMaxWait  = 5 * time.Second
+)
+
+// commitConflict reports whether err looks like an optimistic-concurrency
+// conflict worth retrying. Deliberately broad on message text: the catalogs
+// disagree on how they report it (REST wraps the sentinel; AWS surfaces
+// "ConflictException"; SQL metastores phrase contention their own way).
+func commitConflict(err error) bool {
+	if err == nil ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, table.ErrCommitFailed) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "conflict") ||
+		strings.Contains(msg, "concurrent")
+}
+
+// Reload re-reads the table so a retried transaction builds on whatever the
+// competing writer committed, not on the stale parent that lost.
+func (h *Handle) Reload(ctx context.Context) error {
+	tbl, err := h.Cat.LoadTable(ctx, h.ident)
+	if err != nil {
+		return fmt.Errorf("reload table: %w", err)
+	}
+	h.Tbl = tbl
+	return nil
+}
+
+// commit runs op, retrying while the failure looks like a conflict. Each call
+// of op rebuilds its transaction from h.Tbl's current state — after Reload
+// that is the winner's snapshot, so the retry replays the intent rather than
+// a doomed transaction.
+func (h *Handle) commit(ctx context.Context, what string, op func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := op()
+		if err == nil {
+			return nil
+		}
+		if !commitConflict(err) || attempt == maxCommitRetries {
+			return fmt.Errorf("commit %s: %w", what, err)
+		}
+		wait := commitRetryBaseWait << attempt
+		if wait > commitRetryMaxWait {
+			wait = commitRetryMaxWait
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return fmt.Errorf("commit %s: %w", what, ctx.Err())
+		}
+		if rerr := h.Reload(ctx); rerr != nil {
+			return fmt.Errorf("commit %s: %w; reload after conflict failed: %w", what, err, rerr)
+		}
+	}
+}
+
 // AppendFiles commits already-written Parquet files to the table without
 // rewriting them (Iceberg add_files semantics).
 func (h *Handle) AppendFiles(ctx context.Context, paths []string, props map[string]string) error {
-	txn := h.Tbl.NewTransaction()
-	// SEAM: verified signature from the v0.6+ commit stream; the final
-	// bool is ignoreDuplicates (false = error on already-referenced file).
-	if err := txn.AddFiles(ctx, paths, iceberg.Properties(props), false); err != nil {
-		return fmt.Errorf("add files: %w", err)
-	}
-	// SEAM: commit shape. Alternatives if drifted: txn.Commit(ctx)
-	// returning (*table.Table, error).
-	if _, err := txn.Commit(ctx); err != nil {
-		return fmt.Errorf("commit append: %w", err)
-	}
-	return nil
+	return h.commit(ctx, "append", func() error {
+		txn := h.Tbl.NewTransaction()
+		// SEAM: verified signature from the v0.6+ commit stream; the final
+		// bool is ignoreDuplicates (false = error on already-referenced file).
+		if err := txn.AddFiles(ctx, paths, iceberg.Properties(props), false); err != nil {
+			return fmt.Errorf("add files: %w", err)
+		}
+		// SEAM: commit shape. Alternatives if drifted: txn.Commit(ctx)
+		// returning (*table.Table, error).
+		if _, err := txn.Commit(ctx); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // Properties returns the table's current properties.
@@ -187,12 +260,17 @@ func (h *Handle) SetProperties(ctx context.Context, props map[string]string) (bo
 	if !changed {
 		return false, nil
 	}
-	txn := h.Tbl.NewTransaction()
-	if err := txn.SetProperties(iceberg.Properties(props)); err != nil {
-		return false, fmt.Errorf("set properties: %w", err)
-	}
-	if _, err := txn.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit properties: %w", err)
+	if err := h.commit(ctx, "properties", func() error {
+		txn := h.Tbl.NewTransaction()
+		if err := txn.SetProperties(iceberg.Properties(props)); err != nil {
+			return fmt.Errorf("set properties: %w", err)
+		}
+		if _, err := txn.Commit(ctx); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return false, err
 	}
 	return true, nil
 }
@@ -254,32 +332,36 @@ func (h *Handle) MergeOnReadUnsafe() bool {
 // choice available at all.
 func (h *Handle) MergeDelete(ctx context.Context, filter iceberg.BooleanExpression,
 	filesToAdd []string, props map[string]string) error {
-	txn := h.Tbl.NewTransaction()
-	if err := txn.Delete(ctx, filter, iceberg.Properties(props)); err != nil {
-		return fmt.Errorf("stage delete: %w", err)
-	}
-	if len(filesToAdd) > 0 {
-		if err := txn.AddFiles(ctx, filesToAdd, iceberg.Properties(props), false); err != nil {
-			return fmt.Errorf("stage add: %w", err)
+	return h.commit(ctx, "merge", func() error {
+		txn := h.Tbl.NewTransaction()
+		if err := txn.Delete(ctx, filter, iceberg.Properties(props)); err != nil {
+			return fmt.Errorf("stage delete: %w", err)
 		}
-	}
-	if _, err := txn.Commit(ctx); err != nil {
-		return fmt.Errorf("commit merge: %w", err)
-	}
-	return nil
+		if len(filesToAdd) > 0 {
+			if err := txn.AddFiles(ctx, filesToAdd, iceberg.Properties(props), false); err != nil {
+				return fmt.Errorf("stage add: %w", err)
+			}
+		}
+		if _, err := txn.Commit(ctx); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // ReplaceFiles atomically updates the table by swapping data files:
 // filesToDelete leave and filesToAdd join in one copy-on-write snapshot.
 func (h *Handle) ReplaceFiles(ctx context.Context, filesToDelete, filesToAdd []string, props map[string]string) error {
-	txn := h.Tbl.NewTransaction()
-	if err := txn.ReplaceDataFiles(ctx, filesToDelete, filesToAdd, iceberg.Properties(props)); err != nil {
-		return fmt.Errorf("replace data files: %w", err)
-	}
-	if _, err := txn.Commit(ctx); err != nil {
-		return fmt.Errorf("commit replace: %w", err)
-	}
-	return nil
+	return h.commit(ctx, "replace", func() error {
+		txn := h.Tbl.NewTransaction()
+		if err := txn.ReplaceDataFiles(ctx, filesToDelete, filesToAdd, iceberg.Properties(props)); err != nil {
+			return fmt.Errorf("replace data files: %w", err)
+		}
+		if _, err := txn.Commit(ctx); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // DataFileInfo describes one live data file with per-column bounds for
@@ -432,4 +514,44 @@ func (h *Handle) WriteFrom(ctx context.Context, path string, r io.Reader) (int64
 func (h *Handle) DataLocation() string {
 	// SEAM: metadata accessor — Location() on table metadata.
 	return strings.TrimRight(h.Tbl.Location(), "/") + "/data"
+}
+
+// DiscardOrphans deletes candidate files that the table's current snapshot
+// does not reference — files this run wrote into the data location before a
+// commit that never happened. The reference check first is what makes this
+// safe on an ambiguous failure: if the commit actually landed despite the
+// error, the files are live data and are left alone. Best-effort per file;
+// individual removal failures count toward failed but do not stop the rest.
+func (h *Handle) DiscardOrphans(ctx context.Context, candidates []string) (removed []string, failed int, err error) {
+	if len(candidates) == 0 {
+		return nil, 0, nil
+	}
+	// Re-read before judging: our view may predate the competing writer's
+	// commit, and a stale plan would delete files someone else just made live.
+	if rerr := h.Reload(ctx); rerr != nil {
+		return nil, 0, fmt.Errorf("reload for cleanup: %w", rerr)
+	}
+	live := map[string]bool{}
+	tasks, err := h.Tbl.Scan().PlanFiles(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("plan files for cleanup: %w", err)
+	}
+	for _, t := range tasks {
+		live[t.File.FilePath()] = true
+	}
+	fs, err := h.Tbl.FS(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("table io: %w", err)
+	}
+	for _, p := range candidates {
+		if live[p] {
+			continue
+		}
+		if rerr := fs.Remove(p); rerr != nil {
+			failed++
+			continue
+		}
+		removed = append(removed, p)
+	}
+	return removed, failed, nil
 }

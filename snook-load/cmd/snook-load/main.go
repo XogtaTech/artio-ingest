@@ -561,6 +561,30 @@ func runUpsert(args []string) int {
 			c.table, c.inputManifest)
 		return 0
 	}
+	// Files this run writes into the table's data location exist before the
+	// commit that makes them live. If the run dies in between they are
+	// orphans: invisible to readers through the catalog, but present in
+	// storage where add_files-style discovery can turn them into duplicate
+	// rows. On the way out, if the commit has not happened, discard them.
+	var written []string
+	committed := false
+	defer func() {
+		if committed || len(written) == 0 {
+			return
+		}
+		removed, failed, err := h.DiscardOrphans(ctx, written)
+		for _, p := range removed {
+			fmt.Fprintf(os.Stderr, "snook-load: discarded uncommitted %s\n", p)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr,
+				"warning: could not verify uncommitted files against the table (%v); "+
+					"%d file(s) left under %s\n", err, len(written), h.DataLocation())
+		} else if failed > 0 {
+			fmt.Fprintf(os.Stderr,
+				"warning: %d uncommitted file(s) could not be deleted\n", failed)
+		}
+	}()
 	if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 		added, eerr := evolveTable(ctx, c, catalogType, props, batchLocal)
 		if eerr != nil {
@@ -680,6 +704,7 @@ func runUpsert(args []string) int {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
 			}
+			written = append(written, np)
 			toAdd = append(toAdd, np)
 		}
 	}
@@ -701,6 +726,7 @@ func runUpsert(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
+		written = append(written, np)
 		toAdd = append(toAdd, np)
 	}
 	im.Files = toAdd
@@ -711,6 +737,7 @@ func runUpsert(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	committed = true
 	publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification, props)
 	if err := im.finalize(c.ingestManifest); err != nil {
 		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
@@ -989,6 +1016,23 @@ func tryMerge(ctx context.Context, h *ice.Handle, c *commonFlags, m *inmanifest.
 		ice.InputManifestProp: im.InputSHA256,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "merge:", err)
+		// Nothing committed, but the batch files were already copied into
+		// the table location and the caller will fall back to a rewrite that
+		// uploads fresh copies under new names. Discard what is not
+		// referenced rather than leave duplicates for discovery tooling to
+		// turn into rows.
+		if removed, failed, derr := h.DiscardOrphans(ctx, uploaded); derr == nil {
+			for _, p := range removed {
+				fmt.Fprintf(os.Stderr, "snook-load: discarded uncommitted %s\n", p)
+			}
+			if failed > 0 {
+				fmt.Fprintf(os.Stderr,
+					"warning: %d uncommitted file(s) could not be deleted\n", failed)
+			}
+		} else {
+			fmt.Fprintf(os.Stderr,
+				"warning: could not verify uncommitted files against the table (%v)\n", derr)
+		}
 		return false
 	}
 

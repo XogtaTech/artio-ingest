@@ -47,6 +47,7 @@ from typing import Any
 
 import yaml
 
+from .browse import BrowseError, ensure_within_roots
 from .store import state_dir
 
 # Flows, from contract.go. Which blocks a contract needs depends on this.
@@ -594,7 +595,10 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
     chosen. That is reported rather than papered over — silently attaching the
     wrong connection would rewrite the source on the next save.
     """
-    doc_path = pathlib.Path(path).expanduser()
+    try:
+        doc_path = ensure_within_roots(path)
+    except BrowseError as exc:
+        raise ValueError(str(exc)) from exc
     if not doc_path.is_file():
         raise ValueError(f"no contract at {doc_path}")
     try:
