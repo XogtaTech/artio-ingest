@@ -295,6 +295,17 @@ async function json<T>(res: Response): Promise<T> {
     } catch {
       /* plain text body */
     }
+    // SSO: a 401 that says it came from the oidc gate is not an error to
+    // show — it is a redirect instruction. Bounce to sign-in, carrying the
+    // current screen so the callback lands back here. Basic mode needs no
+    // shim: the browser prompts natively on the WWW-Authenticate header.
+    if (res.status === 401 && res.headers.get("X-SNOOK-AUTH") === "oidc") {
+      const here = window.location.pathname + window.location.search + window.location.hash;
+      if (!window.location.pathname.startsWith("/v1/auth/")) {
+        window.location.assign(`/v1/auth/login?next=${encodeURIComponent(here)}`);
+        return new Promise<T>(() => {}); // navigation owns the page now
+      }
+    }
     // The status travels with the message. Callers that want to tell "this
     // failed" from "this does not exist yet" cannot do it from prose, and the
     // difference decides whether a red banner is shown to someone who has done
