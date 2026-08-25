@@ -1,0 +1,20 @@
+2026-08-19T20:31:41.370135035Z 2026-08-19 20:31:41.369 UTC [27] LOG:  checkpoint starting: wal
+2026-08-19T20:33:49.242656047Z 2026-08-19 20:33:49.240 UTC [6120] LOG:  terminating walsender process due to replication timeout
+2026-08-19T20:33:49.242951035Z 2026-08-19 20:33:49.240 UTC [6120] STATEMENT:  START_REPLICATION SLOT "standby1" 20/74000000 TIMELINE 1
+2026-08-19T20:33:49.346809907Z 2026-08-19 20:33:49.346 UTC [6483] LOG:  standby "standby1" is now a synchronous standby with priority 1
+2026-08-19T20:33:49.346832084Z 2026-08-19 20:33:49.346 UTC [6483] STATEMENT:  START_REPLICATION SLOT "standby1" 21/4A000000 TIMELINE 1
+2026-08-19T20:34:14.889026594Z 2026-08-19 20:34:14.888 UTC [27] LOG:  checkpoint complete: wrote 334881 buffers (85.2%); 0 WAL file(s) added, 0 removed, 133 recycled; write=149.968 s, sync=0.971 s, total=153.527 s; sync files=66, longest=0.130 s, average=0.015 s; distance=2184096 kB, estimate=2184096 kB; lsn=21/86AFB5B0, redo lsn=21/D38D9D0
+2026-08-19T20:34:21.270003709Z 2026-08-19 20:34:21.269 UTC [27] LOG:  checkpoint starting: wal
+2026-08-19T20:38:52.236212100Z 2026-08-19 20:38:52.235 UTC [6483] LOG:  terminating walsender process due to replication timeout
+2026-08-19T20:38:52.236406201Z 2026-08-19 20:38:52.235 UTC [6483] STATEMENT:  START_REPLICATION SLOT "standby1" 21/4A000000 TIMELINE 1
+2026-08-19T20:38:52.310752667Z 2026-08-19 20:38:52.310 UTC [6486] LOG:  standby "standby1" is now a synchronous standby with priority 1
+2026-08-19T20:38:52.310776387Z 2026-08-19 20:38:52.310 UTC [6486] STATEMENT:  START_REPLICATION SLOT "standby1" 21/C6000000 TIMELINE 1
+2026-08-19T20:39:11.166583287Z 2026-08-19 20:39:11.166 UTC [27] LOG:  checkpoint complete: wrote 293720 buffers (74.7%); 0 WAL file(s) added, 0 removed, 134 recycled; write=289.135 s, sync=0.184 s, total=289.897 s; sync files=66, longest=0.012 s, average=0.003 s; distance=2197590 kB, estimate=2197590 kB; lsn=21/F94C6710, redo lsn=21/935A3598
+2026-08-19T20:39:21.177381371Z 2026-08-19 20:39:21.177 UTC [27] LOG:  checkpoint starting: time
+2026-08-19T20:39:57.331626810Z 2026-08-19 20:39:57.331 UTC [27] LOG:  checkpoint complete: wrote 274086 buffers (69.7%); 0 WAL file(s) added, 0 removed, 124 recycled; write=35.099 s, sync=0.588 s, total=36.155 s; sync files=66, longest=0.060 s, average=0.009 s; distance=2020120 kB, estimate=2179843 kB; lsn=22/8807F0F0, redo lsn=22/EA69600
+2026-08-19T20:44:21.430088434Z 2026-08-19 20:44:21.429 UTC [27] LOG:  checkpoint starting: time
+2026-08-19T20:48:51.245639675Z 2026-08-19 20:48:51.245 UTC [27] LOG:  checkpoint complete: wrote 267108 buffers (67.9%); 0 WAL file(s) added, 0 removed, 130 recycled; write=269.640 s, sync=0.006 s, total=269.817 s; sync files=69, longest=0.001 s, average=0.001 s; distance=2119978 kB, estimate=2173857 kB; lsn=22/900B40F8, redo lsn=22/900B4068
+2026-08-19T21:02:37.324598127Z 2026-08-19 21:02:37.324 UTC [6527] LOG:  standby "standby1" is now a synchronous standby with priority 1
+2026-08-19T21:02:37.324672570Z 2026-08-19 21:02:37.324 UTC [6527] STATEMENT:  START_REPLICATION SLOT "standby1" 22/90000000 TIMELINE 1
+2026-08-19T21:04:34.135453375Z 2026-08-19 21:04:34.135 UTC [6529] LOG:  standby "standby1" is now a synchronous standby with priority 1
+2026-08-19T21:04:34.135608845Z 2026-08-19 21:04:34.135 UTC [6529] STATEMENT:  START_REPLICATION SLOT "standby1" 22/90000000 TIMELINE 1

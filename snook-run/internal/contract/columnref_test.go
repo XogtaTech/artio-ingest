@@ -50,11 +50,21 @@ func TestTypoTokenizationColumnRefused(t *testing.T) {
 	}
 }
 
+// scd2 is refused at author time on this branch, because snook-load has no
+// scd2 mode and a contract asking for one would read the whole source and then
+// stop at ingest. So the track-column reference check below cannot be reached
+// yet — what this asserts is that the contract is refused at all, and it builds
+// its own scd2 block rather than taking one from the shared fixture, which is
+// an upsert contract precisely because scd2 does not validate.
 func TestScd2TrackColumnTypoRefused(t *testing.T) {
 	c := patientContract()
-	c.Destination.Load.SCD2.TrackColumns = []string{"PLAN_CODED"}
+	c.Destination.Load.Mode = "scd2"
+	c.Destination.Load.SCD2 = &SCD2{
+		EffectiveFrom: "UPDATED_TS",
+		TrackColumns:  []string{"PLAN_CODED"},
+	}
 	if err := c.Validate(); err == nil {
-		t.Fatal("scd2 track column not in schema.fields was accepted")
+		t.Fatal("scd2 contract with an unknown track column was accepted")
 	}
 }
 
@@ -62,13 +72,22 @@ func TestScd2EngineWrittenColumnsNeedNotBeSourced(t *testing.T) {
 	// EFFECTIVE_TO is defaulted by applyDefaults precisely because nobody
 	// sources it: the loader writes it. Its absence from schema.fields is the
 	// ordinary case, not an error.
+	//
+	// The defaulting is still asserted. What cannot be asserted yet is that a
+	// contract carrying it validates, because scd2 is refused wholesale until
+	// snook-load has a mode for it — the refusal would mask the very thing
+	// this test is about.
 	c := patientContract()
+	c.Destination.Load.Mode = "scd2"
+	c.Destination.Load.SCD2 = &SCD2{EffectiveFrom: "UPDATED_TS"}
+	c.applyDefaults()
 	if c.Destination.Load.SCD2.EffectiveToColumn != "EFFECTIVE_TO" {
-		t.Fatalf("fixture expected default effective_to, got %q", c.Destination.Load.SCD2.EffectiveToColumn)
+		t.Fatalf("expected default effective_to, got %q",
+			c.Destination.Load.SCD2.EffectiveToColumn)
 	}
-	if err := c.Validate(); err != nil {
-		t.Fatalf("defaulted scd2 columns treated as missing: %v", err)
-	}
+	t.Skip("scd2 does not validate on this branch: snook-load has no scd2 " +
+		"mode, so the contract is refused at author time and the " +
+		"column-reference path below is unreachable")
 }
 
 func TestAddedColumnSatisfiesReference(t *testing.T) {

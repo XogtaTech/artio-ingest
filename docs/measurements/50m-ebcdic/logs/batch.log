@@ -1,0 +1,4 @@
+[19:18:06] generated four 1M-row files, disjoint never-seen card ranges
+[19:21:48] A  default (commit/2048) : wall 220.05s  peakRSS 287 MiB  requests 496  rows 1000000
+[19:24:54] B  100k/100k/conc1       : wall 183.85s  peakRSS 1794 MiB  requests 0  rows 1000000
+[19:29:47] C  100k/100k/conc1, dw1  : wall 291.52s  peakRSS 425 MiB  requests 10  rows 1000000

@@ -196,6 +196,9 @@ class Draft:
     # Which ASCII variant a positional file uses. Only meaningful
     # under encoding=ascii, where the code page means nothing.
     ascii_charset: str | None = None
+    # How records are framed: fixed, rdw or bdw. Independent of encoding —
+    # an EBCDIC file may be any of the three.
+    record_format: str | None = None
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
@@ -207,6 +210,14 @@ class Draft:
     # until a pipeline authored in the UI read its whole source and was
     # then refused by the loader for want of it.
     landed_prefix: str | None = None
+    # Further locations every shard is written to, in the same pass as the
+    # primary. One read of the source, and any location failing fails the run.
+    mirrors: list[str] = field(default_factory=list)
+    # Where locations differ from the machine this was authored on, keyed by
+    # environment: {"prod": {"data": "/mnt/...", "landed_prefix": "s3://..."}}.
+    # The authored paths are the default and what every environment uses;
+    # anything beyond that is optional.
+    env_paths: dict[str, dict] = field(default_factory=dict)
     load_mode: str = "append"
     # What a run may do when the file has columns the table lacks:
     # none (refuse), add (append them), force (also permit incompatible ones).
@@ -248,6 +259,16 @@ class Draft:
     # The one budget that is load on somebody else: the vault is a
     # shared service with card traffic on it.
     vault_concurrency: int = 0
+    # Record ranges decoded at once; 0 or 1 reads on a single core.
+    # Fixed-length records only. Composes with shard_bytes.
+    decode_workers: int = 0
+    # Records per batch handed to later stages; 0 means 8192. Also sets how
+    # much work one vault round trip carries. A memory trade: one batch per
+    # decode worker.
+    batch_rows: int = 0
+    # Values in one tokenize request; 0 means 10000. One request is one
+    # transaction, so this is the commit granularity of the assign path.
+    vault_window: int = 0
 
     # Transfer, only for flows that transfer
     transfer_provider: str | None = None
@@ -348,6 +369,10 @@ def render(draft: Draft) -> dict[str, Any]:
         # read, so an ASCII positional file was decoded as EBCDIC and produced
         # a table of rubbish without failing.
         source["encoding"] = ref.encoding or "ebcdic"
+        # Framing, separate from encoding. Unrendered it defaulted to fixed on
+        # the far side, so a variable-length file decoded to rubbish.
+        if (draft.record_format or "").strip():
+            source["record_format"] = draft.record_format
         if source["encoding"] == "ascii" and (draft.ascii_charset or "").strip():
             source["ascii_charset"] = draft.ascii_charset
         if source["encoding"] == "ebcdic":
@@ -407,6 +432,12 @@ def render(draft: Draft) -> dict[str, Any]:
         extract["tokenize_workers"] = draft.tokenize_workers
     if draft.vault_concurrency:
         extract["vault_concurrency"] = draft.vault_concurrency
+    if draft.decode_workers:
+        extract["decode_workers"] = draft.decode_workers
+    if draft.batch_rows:
+        extract["batch_rows"] = draft.batch_rows
+    if draft.vault_window:
+        extract["vault_window"] = draft.vault_window
     if extract:
         doc["extract"] = extract
 
@@ -457,6 +488,9 @@ def render(draft: Draft) -> dict[str, Any]:
             destination["load"]["scd2"] = scd2
     if cat.landed_prefix:
         destination["landed_prefix"] = cat.landed_prefix
+    mirrors = [m.strip() for m in (draft.mirrors or []) if (m or "").strip()]
+    if mirrors:
+        destination["mirrors"] = mirrors
     if draft.create_if_absent:
         destination["create_if_absent"] = True
     if (draft.schema_evolution or "none") != "none":
@@ -464,6 +498,11 @@ def render(draft: Draft) -> dict[str, Any]:
         # what happens when the table is behind, rather than two that disagree.
         destination["schema_evolution"] = draft.schema_evolution
     doc["destination"] = destination
+    # Beside source and destination because it overrides both. Absent unless an
+    # environment states something, which is the ordinary case.
+    env_paths = _env_paths(draft)
+    if env_paths:
+        doc["paths"] = env_paths
 
     doc["policy"] = {"schema_check": draft.policy_schema_check,
                      "on_drift": draft.policy_on_drift}
@@ -483,6 +522,31 @@ def render(draft: Draft) -> dict[str, Any]:
         doc["tokenization"] = block
 
     return doc
+
+
+PATH_KEYS = ("data", "copybook", "loadcard", "path", "dest_path",
+             "landed_prefix", "mirrors")
+
+
+def _env_paths(draft: Draft) -> dict:
+    """Only the environments that state something, and only what they state."""
+    out: dict[str, dict] = {}
+    for env, over in (draft.env_paths or {}).items():
+        env = (env or "").strip()
+        if not env:
+            continue
+        kept: dict = {}
+        for k in PATH_KEYS:
+            v = (over or {}).get(k)
+            if k == "mirrors":
+                v = [m.strip() for m in (v or []) if (m or "").strip()]
+                if v:
+                    kept[k] = v
+            elif (v or "").strip():
+                kept[k] = v.strip()
+        if kept:
+            out[env] = kept
+    return out
 
 
 def to_yaml(doc: dict) -> str:
@@ -697,6 +761,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         layout=layout,
         encoding=encoding,
         ascii_charset=source.get("ascii_charset"),
+        record_format=source.get("record_format"),
         split_strategy=(doc.get("extract") or {}).get("split_strategy"),
         flow=(doc.get("run") or {}).get("flow", "extract-ingest"),
         fields=(doc.get("schema") or {}).get("fields", []),
@@ -711,6 +776,8 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         catalog_uri=catalog.get("uri"),
         catalog_props_ref=catalog.get("props_ref"),
         landed_prefix=dest.get("landed_prefix"),
+        mirrors=list(dest.get("mirrors") or []),
+        env_paths=dict(doc.get("paths") or {}),
         create_if_absent=bool(dest.get("create_if_absent", False)),
         load_mode=load.get("mode", "append"),
         load_keys=load.get("keys", []) or [],

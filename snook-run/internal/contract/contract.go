@@ -90,17 +90,17 @@ type Source struct {
 	DSNRef   string `yaml:"dsn_ref"`
 	Table    string `yaml:"table"`
 	Query    string `yaml:"query"`
-	Loadcard string `yaml:"loadcard"`  // unload kind: DB2 LOAD control card
-	Copybook string `yaml:"copybook"`  // unload kind: COBOL copybook (alternative)
+	Loadcard string `yaml:"loadcard"` // unload kind: DB2 LOAD control card
+	Copybook string `yaml:"copybook"` // unload kind: COBOL copybook (alternative)
 
 	// Layout describes a positional ASCII file by column positions, for a flat
 	// file that is not from a mainframe. The person who has such a file has the
 	// positions — 1 to 10 is the first name — not a COBOL copybook, and asking
 	// for one asks them to learn a mainframe notation to read a file that has
 	// nothing to do with one.
-	Layout []LayoutField `yaml:"layout,omitempty"`
-	Data     string `yaml:"data"`      // unload kind
-	CodePage string `yaml:"code_page"` // unload kind
+	Layout   []LayoutField `yaml:"layout,omitempty"`
+	Data     string        `yaml:"data"`      // unload kind
+	CodePage string        `yaml:"code_page"` // unload kind
 
 	// Encoding is how the bytes are encoded: ebcdic (the default, and what a
 	// mainframe UNLOAD is) or ascii.
@@ -115,7 +115,22 @@ type Source struct {
 	// AsciiCharset selects the ASCII variant: ascii, latin1 or windows-1252.
 	// Meaningless under ebcdic, where code_page does that job.
 	AsciiCharset string `yaml:"ascii_charset,omitempty"`
-	Path     string `yaml:"path"`      // files kind
+
+	// SkipFramingCheck stops the extract refusing a record_format the file's
+	// own descriptors contradict.
+	//
+	// The check reads the head of the file and only contradicts a confident
+	// reading. This is the way out if it is ever confidently wrong.
+	SkipFramingCheck bool `yaml:"skip_framing_check,omitempty"`
+
+	// RecordFormat is how records are framed: fixed, rdw or bdw. Empty means
+	// fixed.
+	//
+	// Independent of Encoding — an EBCDIC file may be any of the three. It had
+	// no setting, so every contract decoded as fixed and a variable-length file
+	// produced plausible rubbish rather than an error.
+	RecordFormat string `yaml:"record_format,omitempty"`
+	Path         string `yaml:"path"` // files kind
 	// Stream sources. Brokers is an address, not a credential, so unlike
 	// dsn_ref it is written plainly; a topic is what a table is to a database.
 	Brokers string `yaml:"brokers"`
@@ -208,6 +223,33 @@ type Extract struct {
 	// a round trip, bounded by what the vault can absorb. A value that is right
 	// for one says nothing about the other.
 	VaultConcurrency int `yaml:"vault_concurrency,omitempty"`
+
+	// DecodeWorkers is how many record ranges are decoded at once. Zero or one
+	// reads on a single core.
+	//
+	// record_format fixed only — not an EBCDIC limit but an arithmetic one:
+	// RDW and BDW need a boundary index before anything can be split.
+	//
+	//   - Composes with ShardBytes: that sets piece size, this sets how many
+	//     are open, and together they hold residency flat.
+	//   - 8 saturated 12 cores (1056s -> 258s at 50M). Re-measure per host.
+	DecodeWorkers int `yaml:"decode_workers,omitempty"`
+
+	// BatchRows is how many records are decoded before the batch is handed on.
+	// Zero means 8192. It is the unit every later stage works in, so it also
+	// sets how much work one vault round trip carries.
+	//
+	// A memory trade: one batch is held per decode worker. 32768 measured 13%
+	// faster for 2.1x memory; 100000 was no faster for 6.1x.
+	BatchRows int `yaml:"batch_rows,omitempty"`
+
+	// VaultWindow is the most values in one tokenize request. Zero means 10000.
+	// One request is one transaction, so this is the commit granularity of the
+	// assign path.
+	//
+	// Note the client also splits a batch across VaultConcurrency, so the
+	// request that arrives is the smaller of the two.
+	VaultWindow int `yaml:"vault_window,omitempty"`
 }
 
 type Transfer struct {
@@ -239,6 +281,19 @@ type Catalog struct {
 	PropsRef string `yaml:"props_ref"`
 }
 
+// PathsFor is where a location differs from the machine it was authored on.
+//
+// Every field is optional: what an environment does not state, it inherits.
+type PathsFor struct {
+	Data         string   `yaml:"data,omitempty"`
+	Copybook     string   `yaml:"copybook,omitempty"`
+	Loadcard     string   `yaml:"loadcard,omitempty"`
+	Path         string   `yaml:"path,omitempty"`
+	DestPath     string   `yaml:"dest_path,omitempty"`
+	LandedPrefix string   `yaml:"landed_prefix,omitempty"`
+	Mirrors      []string `yaml:"mirrors,omitempty"`
+}
+
 type Destination struct {
 	Format  string  `yaml:"format"`
 	Catalog Catalog `yaml:"catalog"`
@@ -255,8 +310,16 @@ type Destination struct {
 	// quietly inventing something.
 	CreateIfAbsent bool `yaml:"create_if_absent,omitempty"`
 
-	Load         LoadSpec   `yaml:"load"`
-	LandedPrefix string     `yaml:"landed_prefix"`
+	Load         LoadSpec `yaml:"load"`
+	LandedPrefix string   `yaml:"landed_prefix"`
+
+	// Mirrors are further locations every shard is written to, in the same
+	// pass as the primary.
+	//
+	// One read of the source, so the copies cannot disagree, and any location
+	// failing fails the run — a copy believed to exist and absent is worse
+	// than no copy at all.
+	Mirrors []string `yaml:"mirrors,omitempty"`
 
 	// SchemaEvolution says what a run may do when the written file carries a
 	// column the table does not have: none (fail, the default), add (append
@@ -266,8 +329,8 @@ type Destination struct {
 	// shape. This is about the destination being behind, and they are
 	// different decisions — an operator may well want to be told the source
 	// changed and still have the table follow it.
-	SchemaEvolution string `yaml:"schema_evolution,omitempty"`
-	Lineage      LineageRef `yaml:"lineage"`
+	SchemaEvolution string     `yaml:"schema_evolution,omitempty"`
+	Lineage         LineageRef `yaml:"lineage"`
 }
 
 type Policy struct {
@@ -334,8 +397,25 @@ type Schema struct {
 }
 
 type Contract struct {
-	Version     int               `yaml:"contract"`
-	Name string `yaml:"name"`
+	Version int    `yaml:"contract"`
+	Name    string `yaml:"name"`
+
+	// Paths is where locations differ from the machine this was authored on,
+	// keyed by environment.
+	//
+	// The authored paths are the default and are what every environment uses.
+	// An environment states only what it does differently, and stating nothing
+	// at all is the ordinary case.
+	Paths map[string]PathsFor `yaml:"paths,omitempty"`
+
+	// Environment is which of those was selected for this run. Not read from
+	// the document; set by LoadFor so the manifest can record what was used.
+	Environment string `yaml:"-"`
+
+	// EnvironmentNotice is set when the selected environment had no entry, so
+	// the authored paths were inherited. Worth saying: a name with nothing to
+	// say and a misspelt one look the same from here.
+	EnvironmentNotice string `yaml:"-"`
 
 	// Description is what this pipeline is for, in the author's words.
 	//
@@ -349,7 +429,7 @@ type Contract struct {
 	// Optional and unvalidated. It is prose for people; nothing branches on it.
 	Description string `yaml:"description,omitempty"`
 
-	Labels map[string]string `yaml:"labels"`
+	Labels      map[string]string `yaml:"labels"`
 	Source      Source            `yaml:"source"`
 	Extract     Extract           `yaml:"extract"`
 	Schema      Schema            `yaml:"schema"`
@@ -363,10 +443,17 @@ type Contract struct {
 	Run          RunSpec       `yaml:"run"`
 }
 
-// Load reads, defaults, and validates a contract file.
-// LoadWithCapabilities loads and validates a contract against explicit
-// engine capabilities.
-func LoadWithCapabilities(path string, caps Capabilities) (*Contract, error) {
+// LoadForWithCapabilities reads a contract as the named environment sees it,
+// validated against explicit engine capabilities.
+//
+// Both halves matter and they were added on different branches. The authored
+// paths are the default and are what every environment uses; paths[env]
+// overrides only what that one states differently, and the override is applied
+// before validation so it is checked exactly like an authored value rather
+// than slipping in behind one. Capabilities decide what the loader binary can
+// actually be asked to do, so a contract naming something this build cannot
+// run is refused here rather than at the step that would have run it.
+func LoadForWithCapabilities(path, env string, caps Capabilities) (*Contract, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -375,6 +462,9 @@ func LoadWithCapabilities(path string, caps Capabilities) (*Contract, error) {
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("parse contract %s: %w", path, err)
 	}
+	if err := c.applyEnvironment(env); err != nil {
+		return nil, fmt.Errorf("contract %s: %w", path, err)
+	}
 	c.applyDefaults()
 	if err := c.ValidateWith(caps); err != nil {
 		return nil, fmt.Errorf("contract %s: %w", path, err)
@@ -382,10 +472,72 @@ func LoadWithCapabilities(path string, caps Capabilities) (*Contract, error) {
 	return &c, nil
 }
 
-// Load loads and validates a contract against DefaultCapabilities.
+// Load reads, defaults, and validates a contract file with the authored paths
+// and this build's default capabilities.
 func Load(path string) (*Contract, error) {
-	return LoadWithCapabilities(path, DefaultCapabilities())
+	return LoadForWithCapabilities(path, "", DefaultCapabilities())
 }
+
+// LoadFor reads a contract as the named environment sees it.
+func LoadFor(path, env string) (*Contract, error) {
+	return LoadForWithCapabilities(path, env, DefaultCapabilities())
+}
+
+// LoadWithCapabilities loads and validates against explicit engine
+// capabilities, using the authored paths.
+func LoadWithCapabilities(path string, caps Capabilities) (*Contract, error) {
+	return LoadForWithCapabilities(path, "", caps)
+}
+
+// applyEnvironment overwrites the locations this environment states
+// differently. Nothing declared, or nothing declared for this one, leaves the
+// contract exactly as authored.
+func (c *Contract) applyEnvironment(env string) error {
+	c.Environment = env
+	if len(c.Paths) == 0 || env == "" {
+		return nil
+	}
+	p, ok := c.Paths[env]
+	if !ok {
+		// An environment with nothing to say inherits everything, which is the
+		// point: only what differs is written down. Said out loud rather than
+		// silently, because this is also what a misspelt name looks like, and
+		// the two are indistinguishable from here.
+		known := make([]string, 0, len(c.Paths))
+		for k := range c.Paths {
+			known = append(known, k)
+		}
+		sort.Strings(known)
+		c.EnvironmentNotice = fmt.Sprintf(
+			"environment %q states no paths of its own, so the authored paths "+
+				"are being used; this contract describes %s",
+			env, strings.Join(known, ", "))
+		return nil
+	}
+	if p.Data != "" {
+		c.Source.Data = p.Data
+	}
+	if p.Copybook != "" {
+		c.Source.Copybook = p.Copybook
+	}
+	if p.Loadcard != "" {
+		c.Source.Loadcard = p.Loadcard
+	}
+	if p.Path != "" {
+		c.Source.Path = p.Path
+	}
+	if p.DestPath != "" && c.Transfer != nil {
+		c.Transfer.DestPath = p.DestPath
+	}
+	if p.LandedPrefix != "" {
+		c.Destination.LandedPrefix = p.LandedPrefix
+	}
+	if p.Mirrors != nil {
+		c.Destination.Mirrors = p.Mirrors
+	}
+	return nil
+}
+
 func (c *Contract) applyDefaults() {
 	c.Tokenization.applyDefaults()
 	if c.Policy.SchemaCheck == "" {
@@ -406,6 +558,9 @@ func (c *Contract) applyDefaults() {
 		// unload regardless.
 		if c.Source.Encoding == "ebcdic" && c.Source.CodePage == "" {
 			c.Source.CodePage = "cp037"
+		}
+		if c.Source.RecordFormat == "" {
+			c.Source.RecordFormat = "fixed"
 		}
 	}
 	if c.Destination.Format == "" {
@@ -636,10 +791,74 @@ func (c *Contract) validate(caps Capabilities) error {
 				"is load on a shared service, not on this host",
 			c.Extract.VaultConcurrency)
 	}
+	// Past the core count the ranges queue rather than run, and each one that
+	// is running holds an open Parquet writer. Twelve measured no better than
+	// eight on a twelve-core host.
+	if c.Extract.DecodeWorkers < 0 || c.Extract.DecodeWorkers > 64 {
+		return fmt.Errorf(
+			"extract.decode_workers is %d; it is a count of record ranges "+
+				"decoded at once, between 1 and 64, and 0 reads on a single "+
+				"core. Past the host's core count they queue rather than run",
+			c.Extract.DecodeWorkers)
+	}
+	// The floor is where a batch stops being worth its overhead; the ceiling is
+	// memory. A batch is held whole, once per decode worker, so a large value
+	// here multiplies by decode_workers before it is resident.
+	if c.Extract.BatchRows < 0 || (c.Extract.BatchRows > 0 && c.Extract.BatchRows < 256) ||
+		c.Extract.BatchRows > 1_000_000 {
+		return fmt.Errorf(
+			"extract.batch_rows is %d; it is a row count between 256 and "+
+				"1000000, and 0 takes the default of 8192. Every decode worker "+
+				"holds one batch, so this multiplies by decode_workers before "+
+				"it is resident", c.Extract.BatchRows)
+	}
+	// The ceiling is the endpoint's body limit rather than a round number:
+	// MaxBatchRequestBytes is 64MiB against a PAN of about twenty characters.
+	if c.Extract.VaultWindow < 0 || (c.Extract.VaultWindow > 0 && c.Extract.VaultWindow < 256) ||
+		c.Extract.VaultWindow > 1_000_000 {
+		return fmt.Errorf(
+			"extract.vault_window is %d; it is a value count between 256 and "+
+				"1000000, and 0 takes the default of 10000. One request is one "+
+				"transaction at the vault, so this is how often its primary "+
+				"waits for its standby", c.Extract.VaultWindow)
+	}
 	switch c.Source.Encoding {
 	case "", "ebcdic", "ascii":
 	default:
 		return fmt.Errorf("source.encoding %q invalid (ebcdic|ascii)", c.Source.Encoding)
+	}
+	seenMirror := map[string]bool{}
+	for i, m := range c.Destination.Mirrors {
+		m = strings.TrimSpace(m)
+		if m == "" {
+			return fmt.Errorf("destination.mirrors[%d] is empty", i)
+		}
+		key := strings.TrimSuffix(m, "/")
+		if key == strings.TrimSuffix(strings.TrimSpace(c.Destination.LandedPrefix), "/") {
+			return fmt.Errorf(
+				"destination.mirrors[%d] %q is the landed prefix: two writers "+
+					"would race for one object", i, m)
+		}
+		if seenMirror[key] {
+			return fmt.Errorf("destination.mirrors[%d] %q is named twice", i, m)
+		}
+		seenMirror[key] = true
+	}
+	switch c.Source.RecordFormat {
+	case "", "fixed", "rdw", "bdw":
+	default:
+		return fmt.Errorf(
+			"source.record_format %q invalid (fixed|rdw|bdw). It is how records "+
+				"are framed, independent of source.encoding", c.Source.RecordFormat)
+	}
+	// Splitting needs arithmetic boundaries. RDW and BDW carry their length in
+	// the record, so a range cannot be found without scanning for it.
+	if c.Extract.DecodeWorkers > 1 && c.Source.RecordFormat != "" &&
+		c.Source.RecordFormat != "fixed" {
+		return fmt.Errorf(
+			"extract.decode_workers needs source.record_format fixed, got %q: a "+
+				"variable-length record has to be found before it can be split",
+			c.Source.RecordFormat)
 	}
 	switch c.Source.AsciiCharset {
 	case "", "ascii", "latin1", "windows-1252":
@@ -741,9 +960,9 @@ func (c *Contract) validate(caps Capabilities) error {
 	// writes to the run directory, so the loader looks in an empty place and
 	// the run dies after reading the whole source.
 	//
-	// This is the pair the authoring UI offers by default, and every contract
-	// in the 234-pipeline matrix used upsert, so nothing had ever run it.
-	if c.Destination.Load.Mode == "append" && c.Run.Flow == FlowExtractIngest {
+	// Effective flow, not the declared field: Run.Flow is empty whenever a
+	// contract does not name one, which is how this pairing used to slip past.
+	if c.Destination.Load.Mode == "append" && c.Flow() == FlowExtractIngest {
 		return fmt.Errorf(
 			"load mode append cannot be used with flow extract-ingest: append " +
 				"commits files already landed at destination.landed_prefix, and " +
@@ -757,14 +976,18 @@ func (c *Contract) validate(caps Capabilities) error {
 			return fmt.Errorf("load mode upsert requires keys")
 		}
 	case "scd2":
-		if len(c.Destination.Load.Keys) == 0 {
-			return fmt.Errorf("load mode scd2 requires keys")
-		}
-		if c.Destination.Load.SCD2 == nil || c.Destination.Load.SCD2.EffectiveFrom == "" {
-			return fmt.Errorf("load mode scd2 requires scd2.effective_from")
-		}
+		// Refused at author time, not at the ingest step after a full extract.
+		// snook-load has no scd2 mode, and closing that gap needs the target's
+		// history — a second pass. See docs/design-decisions.md.
+		return fmt.Errorf(
+			"load mode scd2 is not implemented: snook-load has no scd2 mode, so " +
+				"this contract would extract the whole source and then stop at " +
+				"the ingest step. SCD2 needs the target's history — read back or " +
+				"computed there — which is a second pass this platform does not " +
+				"make. Use upsert for current state, or append for an immutable " +
+				"log")
 	default:
-		return fmt.Errorf("load.mode %q invalid (append|upsert|scd2)", m)
+		return fmt.Errorf("load.mode %q invalid (append|upsert)", m)
 	}
 	if c.Destination.Format == "delta" && c.Destination.Load.Mode != "append" {
 		return fmt.Errorf("delta currently supports append load mode only")
@@ -848,6 +1071,9 @@ func (c *Contract) Flow() string {
 		FlowIngestOnly, FlowDirectIngest:
 		return c.Run.Flow
 	}
+	// Nothing declared: write straight to the destination. Staging is opt-in —
+	// on one host it is a full extra write and read to hand bytes between two
+	// processes. See docs/design-decisions.md.
 	if c.Source.Kind == "files" {
 		// A file with a declared format needs converting, which is an extract.
 		switch c.Source.Format {
@@ -855,15 +1081,16 @@ func (c *Contract) Flow() string {
 			if c.Transfer != nil {
 				return FlowExtractTransferIngest
 			}
-			return FlowExtractIngest
+			return FlowDirectIngest
 		}
 		if c.Transfer != nil {
 			return FlowTransferIngest
 		}
 		return FlowIngestOnly
 	}
+	// A transfer moves the bytes elsewhere first, so it keeps the staged shape.
 	if c.Transfer == nil {
-		return FlowExtractIngest
+		return FlowDirectIngest
 	}
 	return FlowExtractTransferIngest
 }
@@ -1160,10 +1387,16 @@ func (c *Contract) validateDirect() error {
 		return nil
 	}
 	if c.Destination.LandedPrefix == "" {
+		// An author upgrading has no other way to know the default moved.
+		hint := ""
+		if c.Run.Flow == "" {
+			hint = " (direct-ingest is the default; set run.flow: extract-ingest " +
+				"to keep staging through the run directory)"
+		}
 		return fmt.Errorf(
-			"flow direct-ingest requires destination.landed_prefix: it is where the " +
-				"extract writes, and committing by reference means the files have to " +
-				"already be somewhere the table can read them")
+			"flow direct-ingest requires destination.landed_prefix: it is where the "+
+				"extract writes, and committing by reference means the files have to "+
+				"already be somewhere the table can read them%s", hint)
 	}
 	// Every source kind is welcome here. direct-ingest is the one flow: the
 	// platform runs where the data is, writes Parquet at the destination
@@ -1171,16 +1404,7 @@ func (c *Contract) validateDirect() error {
 	// converted; a Parquet file is copied. What differs is how the bytes are
 	// produced, not what happens to them afterwards — and restricting this to
 	// the sources that "extract" left file sources with no append path at all.
-	switch c.Destination.Load.Mode {
-	case "append", "upsert":
-	case "scd2":
-		return fmt.Errorf(
-			"flow direct-ingest: load mode scd2 is designed but not built (snook-load " +
-				"has no scd2 mode)")
-	default:
-		return fmt.Errorf(
-			"flow direct-ingest supports load modes append and upsert, got %q",
-			c.Destination.Load.Mode)
-	}
+	// Load modes are checked in one place, for every flow. A second check here
+	// only ever produced an earlier refusal that said less.
 	return nil
 }

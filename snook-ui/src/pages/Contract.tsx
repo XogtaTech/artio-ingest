@@ -25,6 +25,15 @@ const needs = (c: string) => ({
   bounds: c === "accepted_range",
 });
 
+// The locations a deployed run reads and writes. Anything not listed here is
+// the same everywhere by definition.
+const PATH_FIELDS: [string, string, string][] = [
+  ["data", "Data", "/mnt/mainframe/drop/CUSTOMER.EBCDIC"],
+  ["copybook", "Copybook", "/mnt/mainframe/copybooks/customer.cpy"],
+  ["path", "File", "/mnt/landing/customer.parquet"],
+  ["landed_prefix", "Landed prefix", "s3://prod-landing/customer"],
+];
+
 export function ContractPage({
   draft, fields, proposals, accepted, onChange, onRender, onWrite, rendered, saving,
   onRename, onSkip, onAddedChange, mappingKey, saved,
@@ -50,16 +59,25 @@ export function ContractPage({
   const [writeError, setWriteError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<DQSuggestion[]>([]);
   const [problems, setProblems] = useState<DQProblem[]>([]);
+  const [dqError, setDqError] = useState<string | null>(null);
+  // A copy that worked and a clipboard the browser refused looked identical:
+  // nothing happened, and the rejected promise went nowhere.
+  const [copied, setCopied] = useState<string | null>(null);
   const rules = (draft.dq_rules ?? []) as Rule[];
 
   useEffect(() => {
     if (!fields.length) return;
-    api.dqSuggest(fields, proposals).then((r) => setSuggestions(r.suggestions)).catch(() => {});
+    api.dqSuggest(fields, proposals).then((r) => setSuggestions(r.suggestions))
+      .catch((e) => setDqError(`suggestions unavailable: ${e instanceof Error ? e.message : String(e)}`));
   }, [fields, proposals]);
 
   useEffect(() => {
     if (!rules.length) { setProblems([]); return; }
-    api.dqValidate(rules, fields).then((r) => setProblems(r.problems)).catch(() => {});
+    // No problems reported and no check performed look the same, and the
+    // second must never read as the first.
+    api.dqValidate(rules, fields)
+      .then((r) => { setProblems(r.problems); setDqError(null); })
+      .catch((e) => setDqError(`rules could not be checked: ${e instanceof Error ? e.message : String(e)}`));
   }, [draft.dq_rules, fields]);
 
   const setRules = (r: Rule[]) => onChange({ dq_rules: r as never[] });
@@ -78,7 +96,18 @@ export function ContractPage({
         { name: string; class: string; mode: string }[]);
   const tokenizedCount = protectedCols.length;
 
-  const keyed = draft.load_mode === "upsert" || draft.load_mode === "scd2";
+  // The framing, not the encoding and not whether a copybook exists — a
+  // copybook describes RDW and BDW files too. Only fixed-width records divide
+  // without being read first.
+  const describedSource = Boolean(
+    (draft.copybook ?? "").trim() || (draft.layout ?? []).length,
+  );
+  const fixedLengthSource =
+    describedSource && (draft.record_format ?? "fixed") === "fixed";
+
+  const keyed = draft.load_mode === "upsert";
+  const envPaths = draft.env_paths ?? {};
+  const envNames = Object.keys(envPaths).sort();
   const transfers = draft.flow === "extract-transfer-ingest" || draft.flow === "transfer-ingest";
 
   return (
@@ -95,31 +124,7 @@ export function ContractPage({
             {fields.length} field{fields.length === 1 ? "" : "s"} · validated by snook-run
           </p>
         </div>
-        <div className="contract-actions">
-          <button className="primary-button" onClick={onRender} disabled={saving}>
-            Generate and validate
-          </button>
-          <input
-            value={writePath}
-            placeholder="/path/to/contracts  or  …/claims.yaml"
-            onChange={(e) => setWritePath(e.target.value)}
-          />
-          <button
-            onClick={async () => {
-              setWritten(null);
-              setWriteError(null);
-              try {
-                const r = await onWrite(writePath);
-                setWritten(`${r.replaced ? "Replaced" : "Wrote"} ${r.path} (${r.bytes} bytes)`);
-              } catch (e: any) {
-                setWriteError(e?.message ?? String(e));
-              }
-            }}
-            disabled={saving || !writePath.trim()}
-          >
-            Write contract to disk
-          </button>
-        </div>
+
       </div>
 
       {written && (
@@ -149,6 +154,82 @@ export function ContractPage({
       />
 
       <div className="authoring-panel">
+      <div className="repeat-list">
+        <header>
+          <div>
+            <span className="eyebrow">Paths elsewhere</span>
+            <h3>
+              {envNames.length === 0
+                ? "Same everywhere"
+                : `${envNames.length} environment${envNames.length === 1 ? "" : "s"}`}
+            </h3>
+            <p>
+              The paths above are where these files are on this machine, and
+              they are what every environment uses. An environment that keeps
+              them somewhere else states only what differs — leave this empty
+              and the pipeline runs the same everywhere.
+            </p>
+          </div>
+          <button
+            className="secondary-button"
+            onClick={() => {
+              const name = (prompt("Environment name, e.g. prod") ?? "").trim();
+              if (!name) return;
+              if (envPaths[name]) return;
+              onChange({ env_paths: { ...envPaths, [name]: {} } });
+            }}
+          >
+            Add environment
+          </button>
+        </header>
+
+        {envNames.length === 0 ? (
+          <p className="empty-inline">
+            Add an environment only where the paths differ.
+          </p>
+        ) : (
+          envNames.map((env) => (
+            <div className="repeat-row" key={env}
+                 style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+              <div className="inline-actions" style={{ justifyContent: "space-between" }}>
+                <strong className="mono">{env}</strong>
+                <button
+                  className="danger-button"
+                  onClick={() => {
+                    const next = { ...envPaths };
+                    delete next[env];
+                    onChange({ env_paths: next });
+                  }}
+                >
+                  Remove
+                </button>
+              </div>
+              <div className="form-grid" style={{ marginTop: 10 }}>
+                {PATH_FIELDS.map(([key, label, hint]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      placeholder={hint}
+                      value={envPaths[env]?.[key] ?? ""}
+                      onChange={(e) =>
+                        onChange({
+                          env_paths: {
+                            ...envPaths,
+                            [env]: { ...envPaths[env], [key]: e.target.value },
+                          },
+                        })}
+                    />
+                    <small>Empty inherits what is authored above.</small>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+      </div>
+
+      <div className="authoring-panel">
         <header>
           <div>
             <span className="eyebrow">Destination</span>
@@ -166,7 +247,7 @@ export function ContractPage({
                   and nothing deployed next to the warehouse. The rest are kept
                   because existing contracts name them; they stage the dataset
                   through an extra copy to get to the same place. */}
-              <option value="direct-ingest">direct-ingest — push from here (recommended)</option>
+              <option value="direct-ingest">direct-ingest (recommended)</option>
               <option value="extract-ingest">extract-ingest (staged)</option>
               <option value="extract-transfer-ingest">extract-transfer-ingest (staged)</option>
               <option value="transfer-ingest">transfer-ingest (staged)</option>
@@ -185,7 +266,6 @@ export function ContractPage({
             <select value={draft.load_mode} onChange={(e) => onChange({ load_mode: e.target.value })}>
               <option value="append">append</option>
               <option value="upsert">upsert</option>
-              <option value="scd2">scd2</option>
             </select>
           </label>
           {(draft.load_mode === "append" || draft.flow === "direct-ingest") && (
@@ -224,10 +304,8 @@ export function ContractPage({
               <option value="pagination">pagination</option>
             </select>
             <small>
-              How a parallel read is divided. The extractor picks from what the
-              partition column actually looks like, which is right nearly
-              always — this is for the times it is not.
-            </small>
+                How a parallel read is divided. The extractor's own choice is right nearly always.
+              </small>
           </label>
           <label>
             Shard size (MB)
@@ -242,11 +320,44 @@ export function ContractPage({
               }}
             />
             <small>
-              The output rolls to a new file at about this size, and with a
-              cloud destination each one leaves as it completes. Smaller shards
-              need less memory while writing; larger ones make fewer objects.
-              Empty uses 128MB.
-            </small>
+                The output rolls to a new file at about this size. Empty uses 128MB.
+              </small>
+          </label>
+          {fixedLengthSource && (
+            <label>
+              Decode workers
+              <input
+                type="number"
+                min={0}
+                max={64}
+                placeholder="1"
+                value={draft.decode_workers || ""}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({ decode_workers: n > 0 ? n : 0 });
+                }}
+              />
+              <small>
+                How many stretches of the file are decoded at once. Empty reads on one core.
+              </small>
+            </label>
+          )}
+          <label>
+            Batch size (rows)
+            <input
+              type="number"
+              min={0}
+              max={1000000}
+              placeholder="8192"
+              value={draft.batch_rows || ""}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                onChange({ batch_rows: n > 0 ? n : 0 });
+              }}
+            />
+            <small>
+                How many records are decoded before the batch moves on. Empty uses 8192.
+              </small>
           </label>
           {protectedCols.some((c) => c.mode && c.mode !== "none") && (
             <label>
@@ -263,10 +374,7 @@ export function ContractPage({
                 }}
               />
               <small>
-                Tokenizing is the most expensive part of a run, and this is how
-                much of the source system's CPU it may use. The job runs on that
-                host, so more is not always better — the gain flattens past
-                about six. Empty uses 4.
+                How much of the source host's CPU tokenizing may use. Empty uses 4.
               </small>
             </label>
           )}
@@ -285,10 +393,26 @@ export function ContractPage({
                 }}
               />
               <small>
-                How many tokenize requests this job keeps open at once. Unlike
-                the setting above, this is load on the vault rather than on the
-                machine running the job — and the vault is shared with whatever
-                else is authorising card traffic. Empty uses 4.
+                How many tokenize requests stay open at once — load on the vault, not this host. Empty uses 4.
+              </small>
+            </label>
+          )}
+          {protectedCols.some((c) => c.mode === "vault-token") && (
+            <label>
+              Values per vault request
+              <input
+                type="number"
+                min={0}
+                max={1000000}
+                placeholder="10000"
+                value={draft.vault_window || ""}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({ vault_window: n > 0 ? n : 0 });
+                }}
+              />
+              <small>
+                How many card numbers ride in one request, and so one vault transaction. Empty uses 10000.
               </small>
             </label>
           )}
@@ -298,17 +422,13 @@ export function ContractPage({
               value={draft.schema_evolution ?? "none"}
               onChange={(e) => onChange({ schema_evolution: e.target.value })}
             >
-              <option value="none">fail — the table must already have the columns</option>
+              <option value="none">fail</option>
               <option value="add">add missing columns</option>
-              <option value="force">force — also allow incompatible changes</option>
+              <option value="force">force</option>
             </select>
             <small>
-              What happens when the extract carries a column the destination
-              table does not have. Adding is safe: existing rows read the new
-              column as null. Force additionally permits changes that can
-              invalidate readers and existing data, so it is a decision rather
-              than a better default.
-            </small>
+                What happens when the extract carries a column the table does not have.
+              </small>
           </label>
           <label>
             Description
@@ -318,11 +438,8 @@ export function ContractPage({
               onChange={(e) => onChange({ description: e.target.value || null })}
             />
             <small>
-              Travels into the contract and the run manifest, which is where
-              lineage reads it. Everything else recorded there is derived —
-              schemas, digests, counts — and none of it says why this table
-              exists.
-            </small>
+                Travels into the contract and the run manifest, where lineage reads it.
+              </small>
           </label>
           <label>
             Accepted by
@@ -333,6 +450,46 @@ export function ContractPage({
             />
           </label>
         </div>
+
+        <details className="disclosure">
+          <summary>What these settings cost</summary>
+          <div className="disclosure-body">
+            <p>
+              Measured on 50 million records of wide EBCDIC on a 12-core laptop.
+              Another machine will differ; the shape of the curves will not.
+            </p>
+            <p>
+              <strong>Decode workers</strong> divides the file by arithmetic, so
+              it needs fixed-length records. One worker took 17.6 minutes, eight
+              took 4.3, and past eight it stopped paying.
+            </p>
+            <p>
+              <strong>Batch size</strong> is the unit every later stage works in,
+              so it also sets how much work one vault round trip carries. It is
+              not free: every decode worker holds a batch, so it multiplies by
+              the workers before it becomes memory. 32768 measured 13% faster for
+              twice the memory; 100000 was no faster for six times.
+            </p>
+            <p>
+              <strong>Shard size</strong> decides memory while writing against
+              the number of objects created. With a cloud destination each shard
+              leaves as it completes, so nothing accumulates locally.
+            </p>
+            <p>
+              <strong>Vault window</strong> and <strong>vault concurrency</strong>{" "}
+              work together: a batch is split to fill the requests in flight, so
+              8192 rows at 4 in flight arrive as four requests of 2048, not one
+              of 8192. Each request is one transaction at the vault, and each
+              waits for the standby to confirm before returning.
+            </p>
+            <p>
+              <strong>Tokenize workers</strong> is CPU on the host running the
+              job; <strong>vault concurrency</strong> is load on the vault, which
+              is shared with whatever else is authorising card traffic. The gain
+              from more workers flattens past about six.
+            </p>
+          </div>
+        </details>
 
         {keyed && (
           <div className="repeat-list">
@@ -401,10 +558,8 @@ export function ContractPage({
                     onChange({ scd2_effective_to_column: e.target.value || null })}
                 />
                 <small>
-                  Where a version's end is written. Empty uses EFFECTIVE_TO,
-                  which has to match the table — and the table is not ours to
-                  rename.
-                </small>
+                Where a version's end is written. Empty uses EFFECTIVE_TO.
+              </small>
               </label>
               <label>
                 Current flag
@@ -509,7 +664,8 @@ export function ContractPage({
               const base: Rule = { check: e.target.value, on_fail: "fail" };
               if (needs(e.target.value).columns) base.columns = [];
               setRules([...rules, base]);
-            }}>
+            }}
+            aria-label="Add a column check">
               <option value="">Add column check…</option>
               {COLUMN_CHECKS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -518,13 +674,17 @@ export function ContractPage({
               const base: Rule = { check: e.target.value, on_fail: "fail" };
               if (needs(e.target.value).columns) base.columns = [];
               setRules([...rules, base]);
-            }}>
+            }}
+            aria-label="Add a aggregate check">
               <option value="">Add aggregate check…</option>
               {AGGREGATE_CHECKS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
         </header>
 
+        {dqError && (
+          <p className="inline-notice error" style={{ margin: 0 }}>{dqError}</p>
+        )}
         {suggestions.length > 0 && (
           <div className="repeat-list" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
             {suggestions.map((s, i) => {
@@ -664,9 +824,19 @@ export function ContractPage({
               <h3>{rendered.validation.ok === null ? "Validator unavailable"
                 : rendered.validation.ok ? "Valid" : "Invalid"}</h3>
             </div>
-            <button className="secondary-button"
-                    onClick={() => navigator.clipboard?.writeText(rendered.yaml)}>
-              Copy YAML
+            <button
+              className="secondary-button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(rendered.yaml);
+                  setCopied("Copied");
+                } catch {
+                  setCopied("Blocked — select the text below");
+                }
+                setTimeout(() => setCopied(null), 2500);
+              }}
+            >
+              {copied ?? "Copy YAML"}
             </button>
           </header>
           <div className="panel-body">

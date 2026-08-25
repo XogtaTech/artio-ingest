@@ -1,0 +1,17 @@
+[08:18:42] generated four 1M-row files of never-seen cards
+[08:18:43]   standby: sync
+[08:18:43]   vault: 1 listening
+[08:18:43] === shared_buffers 3GB ===
+[08:20:44] 3GB-1: FAILED rc=1 -- convert: shard 0: writing record 8192: tokenize: column card_number: tokstage: column card_number: tokclient: 3 attempts: tokclient: vault unreachable: Post "http://localhost:18081/v1/batch/tokenize": EOF
+[08:25:26] 3GB-2: wall 281.99s  physical reads 1026218  rows 1000000
+[08:25:26] === raising to 7GB ===
+[08:26:07]   standby: sync
+[08:26:19]   vault: 1 listening
+[08:26:19] now shared_buffers=7GB
+[08:27:13] 7GB-1: FAILED rc=1 -- convert: shard 0: writing record 32768: tokenize: column card_number: tokstage: column card_number: tokclient: 3 attempts: tokclient: vault error 500: {"error":"internal error"}
+[08:27:56] 7GB-2: FAILED rc=1 -- convert: shard 0: writing record 8192: tokenize: column card_number: tokstage: column card_number: tokclient: 3 attempts: tokclient: vault error 500: {"error":"internal error"}
+[08:27:56] DONE
+[08:27:56] restoring primary
+[08:28:26]   standby: sync
+[08:28:40]   vault: 1 listening
+[08:28:40] restored: shared_buffers=3GB

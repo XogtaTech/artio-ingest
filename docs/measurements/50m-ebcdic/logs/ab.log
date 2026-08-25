@@ -1,0 +1,7 @@
+[18:44:36] generated two 1M-row files of fresh cards
+[18:44:38] synchronous_commit = remote_apply, standby sync
+[18:47:27] remote_apply : wall 169.54s  rows 1000000
+[18:47:28] synchronous_commit = remote_apply, standby sync
+[18:50:36] on (flush)   : wall 187.19s  rows 1000000
+[18:50:36] DONE
+[18:50:36] restored synchronous_commit = remote_apply

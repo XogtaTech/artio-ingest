@@ -66,12 +66,31 @@ func addVaultConcurrencyFlag(fs *flag.FlagSet) *int {
 			"the load this run puts on the vault")
 }
 
+// addVaultWindowFlag registers -vault-window: the most values one tokenize
+// request carries.
+//
+// This is the budget that had no name, and it governs the thing that turned out
+// to matter most on the assign path. One request is one transaction, and one
+// transaction is one synchronous replication round trip — so the window is the
+// commit granularity of the whole minting path, and how often the vault's
+// primary stops to wait for its standby.
+//
+// It defaults to tokclient.Window, which is 10k because §4.1 suggests 10k. That
+// is a suggestion and not a limit the engine enforces: the endpoint bounds a
+// body by bytes, 64MiB against a PAN of about twenty characters.
+func addVaultWindowFlag(fs *flag.FlagSet) *int {
+	return fs.Int("vault-window", 0,
+		"values carried by one tokenize request (0 uses the default of 10000); "+
+			"one request is one transaction, so this sets how often the vault's "+
+			"primary waits for its standby")
+}
+
 // buildStage returns the stage for this run, or nil when nothing is declared.
 //
 // dataset names the contract, which is what a `dataset`-scoped tweak is scoped
 // to — so the same value tokenizes alike across every column of one pipeline
 // and differently in another, unless the author asks for `shared`.
-func buildStage(spec, dataset string, workers, vaultConc int) (*tokstage.Stage, error) {
+func buildStage(spec, dataset string, workers, vaultConc, vaultWindow int) (*tokstage.Stage, error) {
 	if strings.TrimSpace(spec) == "" {
 		return nil, nil
 	}
@@ -105,7 +124,7 @@ func buildStage(spec, dataset string, workers, vaultConc int) (*tokstage.Stage, 
 	if uri := strings.TrimSpace(os.Getenv(VaultURIEnv)); uri != "" {
 		v, err := tokclient.New(tokclient.Options{
 			Endpoint: uri, Auth: os.Getenv(VaultAuthEnv),
-			Path: os.Getenv(VaultPathEnv), Concurrency: vaultConc,
+			Path: os.Getenv(VaultPathEnv), Concurrency: vaultConc, Window: vaultWindow,
 		})
 		if err != nil {
 			return nil, err

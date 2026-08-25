@@ -17,6 +17,8 @@ export type Connection = {
   code_page?: string;
   dsn?: string;
   dsn_env?: string;
+  /** Bootstrap brokers for a stream. An address, not a credential. */
+  brokers?: string;
   credential?: "resolved" | "env-missing" | "runtime" | "missing" | "not-required";
 };
 
@@ -67,6 +69,11 @@ export type Draft = {
   /** Where append lands files before they are committed. Required for
    *  append, unused by upsert. */
   landed_prefix?: string | null;
+  /** Further locations every shard is written to, in the same pass. */
+  mirrors?: string[];
+  /** Locations that differ per environment. The authored paths are the
+   *  default for every environment; this states only what differs. */
+  env_paths?: Record<string, Record<string, string>>;
   load_keys: string[];
   scd2_effective_from?: string | null;
   scd2_track_columns?: string[];
@@ -84,9 +91,17 @@ export type Draft = {
   source_no_header?: boolean;
   source_delimiter?: string | null;
   ascii_charset?: string | null;
+  /** fixed | rdw | bdw. Independent of encoding. */
+  record_format?: string | null;
   split_strategy?: string | null;
   tokenize_workers?: number;
   vault_concurrency?: number;
+  /** Record ranges decoded at once; 0 or 1 reads on a single core. */
+  decode_workers?: number;
+  /** Records per batch; 0 means 8192. Every decode worker holds one. */
+  batch_rows?: number;
+  /** Values in one tokenize request; 0 means 10000. One request, one txn. */
+  vault_window?: number;
   transfer_provider: string | null;
   transfer_bucket: string | null;
   transfer_dest_path: string | null;
@@ -100,6 +115,36 @@ export type Draft = {
 
 export type DQProblem = { index: number; check: string; problem: string };
 export type DQSuggestion = { rule: Record<string, unknown>; why: string };
+
+/** Where contracts are published. The token is not here because it is not
+ *  held anywhere — token_env names an environment variable the API reads at
+ *  the moment it publishes, and `credential` reports whether it is set. */
+export type Remote = {
+  configured: boolean;
+  provider?: "github" | "bitbucket";
+  repo?: string;
+  branch?: string;
+  directory?: string;
+  token_env?: string;
+  token_file?: string;
+  username?: string;
+  api_base?: string;
+  credential?: "resolved" | "env-missing";
+  credential_note?: string;
+};
+
+export type Published = {
+  name: string;
+  repo: string;
+  provider: string;
+  path: string;
+  branch: string;
+  mode: "push" | "pr";
+  url: string;
+  commit: string;
+  replaced: boolean | null;
+  pull_request?: string;
+};
 
 export type DiscoveredContract = {
   path: string;
@@ -140,6 +185,7 @@ export type JobSource = {
   copybook?: string | null;
   code_page?: string | null;
   encoding?: string | null;
+  record_format?: string | null;
   layout?: { name: string; start: number; end: number }[];
 };
 
@@ -255,7 +301,8 @@ export const emptyDraft = (name: string): Draft => ({
   load_mode: "append", load_keys: [], scd2_effective_from: null, scd2_track_columns: [], watermark_column: null,
   landed_prefix: null,
   partition_column: null, parallel: 0, shard_bytes: 0, description: null, schema_evolution: "none",
-  layout: [], source_no_header: false, source_delimiter: null, tokenize_workers: 0, vault_concurrency: 0, transfer_provider: null,
+  mirrors: [], env_paths: {}, layout: [], source_no_header: false, source_delimiter: null, record_format: null, tokenize_workers: 0, vault_concurrency: 0,
+  decode_workers: 0, batch_rows: 0, vault_window: 0, transfer_provider: null,
   transfer_bucket: null, transfer_dest_path: null, transfer_auth_ref: null,
   policy_schema_check: "fingerprint", policy_on_drift: "fail", dq_rules: [],
   accepted_by: null,
@@ -287,11 +334,44 @@ export type ClassifyResult = {
   columns: Proposal[];
 };
 
+/** The readable part of a refusal.
+ *
+ * detail is not always a string. The write endpoint answers with the reason
+ * nested inside a validation result, and passing that object to Error() put
+ * "[object Object]" on screen in place of a message that named the column, the
+ * class it was given and what was missing. */
+function readable(d: unknown): string {
+  if (typeof d === "string") return d;
+  if (d && typeof d === "object") {
+    const o = d as Record<string, unknown>;
+    const head = typeof o.error === "string" ? o.error : "";
+    const nested = o.validation && typeof o.validation === "object"
+      ? (o.validation as Record<string, unknown>).detail
+      : undefined;
+    const tail = typeof nested === "string" ? nested : "";
+    // A refusal that lists what is wrong is throwing the list away without
+    // this: "the remote is not usable" told nobody which field to fix.
+    const problems = Array.isArray(o.problems)
+      ? o.problems.filter((x): x is string => typeof x === "string").join("; ")
+      : "";
+    if (head || tail || problems)
+      return [head, tail, problems].filter(Boolean).join(" — ");
+    if (Array.isArray(o)) return o.map(readable).join("; ");
+    try {
+      return JSON.stringify(d);
+    } catch {
+      /* fall through */
+    }
+  }
+  return String(d);
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let detail = await res.text();
     try {
-      detail = JSON.parse(detail).detail ?? detail;
+      const parsed = JSON.parse(detail);
+      detail = readable(parsed.detail ?? parsed);
     } catch {
       /* plain text body */
     }
@@ -317,6 +397,25 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** For DELETE, which answers 204 with no body.
+ *
+ * fetch only rejects on a network failure, so a refused delete resolved like a
+ * successful one: the row stayed, the list refreshed, and nothing was said. */
+async function noContent(res: Response): Promise<void> {
+  if (!res.ok) {
+    let detail = await res.text();
+    try {
+      detail = JSON.parse(detail).detail ?? detail;
+    } catch {
+      /* plain text body */
+    }
+    const err = new Error(detail || `${res.status} ${res.statusText}`) as Error
+      & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+}
+
 const post = (url: string, body: unknown) =>
   fetch(url, {
     method: "POST",
@@ -335,7 +434,8 @@ export const api = {
     post("/v1/connections", c).then(json<Connection>),
 
   deleteConnection: (name: string) =>
-    fetch(`/v1/connections/${encodeURIComponent(name)}`, { method: "DELETE" }),
+    fetch(`/v1/connections/${encodeURIComponent(name)}`, { method: "DELETE" })
+      .then(noContent),
 
   discover: (src: JobSource, limit = 200) =>
     post(`/v1/discoveries?limit=${limit}`, src).then(json<Discovery>),
@@ -397,15 +497,34 @@ export const api = {
     fetch(`/v1/fs/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`)
       .then(json<BrowseListing>),
 
-  discoverContracts: () =>
-    fetch("/v1/contracts/discover").then(json<DiscoveredContract[]>),
+  discoverContracts: (signal?: AbortSignal) =>
+    fetch("/v1/contracts/discover", { signal })
+      .then(json<DiscoveredContract[]>),
+
+  remote: () => fetch("/v1/remote").then(json<Remote>),
+
+  saveRemote: (r: Omit<Remote, "configured" | "credential">) =>
+    fetch("/v1/remote", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(r),
+    }).then(json<Remote>),
+
+  forgetRemote: () =>
+    fetch("/v1/remote", { method: "DELETE" }).then(noContent),
+
+  publish: (name: string, body: { mode: "push" | "pr"; message?: string;
+                                  branch?: string }) =>
+    post(`/v1/drafts/${encodeURIComponent(name)}/publish`, body)
+      .then(json<Published>),
 
   importContract: (path: string, name?: string) =>
     post("/v1/drafts/import", { path, name })
       .then(json<{ draft: Draft; notes: string[] }>),
 
   deleteDraft: (name: string) =>
-    fetch(`/v1/drafts/${encodeURIComponent(name)}`, { method: "DELETE" }),
+    fetch(`/v1/drafts/${encodeURIComponent(name)}`, { method: "DELETE" })
+      .then(noContent),
 
   renderContract: (name: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/contract`).then(json<ContractResult>),
@@ -415,9 +534,6 @@ export const api = {
   // Opened as a job rather than awaited: the dialog waits for a person, and a
   // request that waits with it is abandoned by the browser long before the
   // person has decided.
-  startChooseFolder: () =>
-    fetch(`/v1/fs/choose-folder`, { method: "POST" }).then(json<{ ticket: string }>),
-
   startChoose: (kind: "file" | "folder", prompt?: string) =>
     fetch(`/v1/fs/choose-folder?kind=${kind}${prompt ? `&prompt=${encodeURIComponent(prompt)}` : ""}`,
       { method: "POST" }).then(json<{ ticket: string }>),

@@ -136,7 +136,7 @@ export function MappingPanel({
         </p>
       )}
 
-      {mapping && !mapping.catalog_error && !mapping.table_exists && (
+      {rows.length > 0 && mapping && !mapping.catalog_error && !mapping.table_exists && (
         <p className="inline-notice" style={{ margin: "0 0 12px" }}>
           The destination table does not exist yet — nothing in this platform
           creates it. Types marked <em>planned</em> are the ones snook-extract
@@ -146,6 +146,12 @@ export function MappingPanel({
         </p>
       )}
 
+      {rows.length === 0 ? (
+        <p className="empty-inline" style={{ margin: 0 }}>
+          No columns yet. Read the schema on the Source page and they appear
+          here, with what is written and what is protected.
+        </p>
+      ) : (
       <div className="table-scroll">
         <table>
           <thead>
@@ -278,6 +284,7 @@ export function MappingPanel({
           </tbody>
         </table>
       </div>
+      )}
 
       {mapping && mapping.unmatched_table_columns.length > 0 && (
         <p className="inline-notice" style={{ margin: "12px 0 0" }}>

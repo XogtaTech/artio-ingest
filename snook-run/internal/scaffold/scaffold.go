@@ -98,8 +98,8 @@ func FromManifest(manifestPath, name string) (string, error) {
 	w("    props_ref: env:CATALOG_PROPS")
 	w("  table: raw.%s", name)
 	w("  load:")
-	w("    mode: append              # append | upsert | scd2")
-	w("    # keys: [TODO]            # required for upsert/scd2")
+	w("    mode: append              # append | upsert")
+	w("    # keys: [TODO]            # required for upsert")
 	// Emitted rather than commented out: append does not run without it, and
 	// a scaffold whose default load mode produces a contract that reads the
 	// whole source and is then refused by the loader is not a starting point.

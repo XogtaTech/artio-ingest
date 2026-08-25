@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { missingForSource } from "./sourceReady";
 import {
   api, type Connection, type Discovery, type Draft, type SourceKind, type TableRef,
 } from "./../api";
@@ -18,9 +19,13 @@ import { FilePicker } from "./FilePicker";
  * anyway. So files have no connection here at all.
  */
 export function SourcesPage({
+  kinds,
+  kindsError,
   connections, selected, onSelect, onCreated, discovery, onDiscover, busy,
   draft, onSourceChange,
 }: {
+  kinds: SourceKind[];
+  kindsError: string | null;
   connections: Connection[];
   selected: string;
   onSelect: (name: string) => void;
@@ -36,21 +41,26 @@ export function SourcesPage({
     kind: "postgres", environment: "dev",
   });
   const [error, setError] = useState<string | null>(null);
-  const [kinds, setKinds] = useState<SourceKind[]>([]);
+
   const [tables, setTables] = useState<TableRef[]>([]);
   const [tableNote, setTableNote] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
 
   // The catalogue comes from the API. Holding a copy here is what left five
   // engines and three file formats unusable from the UI that supports them.
-  useEffect(() => { api.sourceKinds().then(setKinds).catch(() => {}); }, []);
 
   const databases = kinds.filter((k) => k.category === "database");
   const files = kinds.filter((k) => k.category === "file");
   const streams = kinds.filter((k) => k.category === "stream");
+  // Kafka is offered as a source and needs a connection, so a connection has to
+  // be makeable for it. Listing only the database kinds meant the engine could
+  // never be chosen, the brokers had nowhere to go, and the topic field — which
+  // waits for a connection — never appeared. The source type was a dead end.
+  const connectable = useMemo(() => [...databases, ...streams], [databases, streams]);
   const dbConnections = useMemo(
-    () => connections.filter((c) => databases.some((k) => k.kind === c.kind)),
-    [connections, databases]);
+    () => connections.filter((c) => connectable.some((k) => k.kind === c.kind)),
+    [connections, connectable]);
+  const newConnIsStream = streams.some((k) => k.kind === newConn.kind);
 
   const chosen = connections.find((c) => c.name === selected);
   const readingAFile = !!draft.source_format &&
@@ -94,6 +104,25 @@ export function SourcesPage({
       .catch((e) => { setTables([]); setTableNote(e instanceof Error ? e.message : String(e)); });
   }, [selected, chosen?.kind, databases.length]);
 
+  // Connections could be made from here and never removed, so a typo or a
+  // dead host stayed in the list for good. Guarded like the draft delete: a
+  // connection is shared by every pipeline that names it.
+  async function removeConnection(name: string) {
+    if (!confirm(
+      `Delete the connection “${name}”?\n\n` +
+      `Contracts already written are unaffected — they carry the DSN ` +
+      `reference, not this name — so nothing running changes. Drafts here ` +
+      `that name it cannot be rendered until they point somewhere else.`)) return;
+    setError(null);
+    try {
+      await api.deleteConnection(name);
+      if (selected === name) onSelect("");
+      onCreated();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function saveConnection() {
     setError(null);
     try {
@@ -117,11 +146,11 @@ export function SourcesPage({
     </label>
   );
 
-  const ready = readingAFile
-    ? !!draft.source_path
-      && (!needsCopybook || !!draft.copybook)
-      && (!needsLayout || layout.length > 0)
-    : !!selected && !!(draft.source_table || draft.source_query);
+  // What is still missing, rather than merely whether anything is. The button
+  // was disabled with no reason given, so pressing it did nothing and said
+  // nothing — a copybook on its own looks complete until you know a file is
+  // wanted too.
+  const missing = missingForSource(draft, selected, kinds);
 
   return (
     <div className="page-stack">
@@ -130,10 +159,14 @@ export function SourcesPage({
           <h2>Source</h2>
           <p>What this pipeline reads. Samples are decoded the way the pipeline will decode them.</p>
         </div>
-        <button className="primary-button" onClick={onDiscover} disabled={!ready || busy}>
-          {busy ? "Reading…" : "Read schema"}
-        </button>
       </div>
+
+      {kindsError && (
+        <p className="inline-notice error" style={{ margin: 0 }}>
+          Could not load the source types: {kindsError}. The list below is empty
+          because of that, not because there are none.
+        </p>
+      )}
 
       <div className="authoring-panel">
         <header>
@@ -206,9 +239,7 @@ export function SourcesPage({
                 onChange={(e) => onSourceChange({ source_table: e.target.value || null })}
               />
               <small>
-                Columns come from the schema below. A topic cannot be re-read to
-                discover them, and inferring them per run would move the
-                contract fingerprint.
+                Columns come from the schema below; a topic cannot be re-read to find them.
               </small>
             </label>
           )}
@@ -253,10 +284,7 @@ export function SourcesPage({
                 })}
               />
               <small>
-                Read the result of a query instead of a whole table — to filter
-                rows, join, or leave a column at the source rather than
-                extracting it and dropping it later. The engine has always
-                accepted this; there was nowhere to write it.
+                Read a query's result instead of a whole table.
               </small>
             </label>
           )}
@@ -281,6 +309,34 @@ export function SourcesPage({
               onChange={(v) => onSourceChange({ copybook: v })}
             />
           )}
+          {(needsCopybook || needsLayout) && (
+            <label>
+              Encoding
+              <select
+                value={encoding}
+                onChange={(e) => onSourceChange({ encoding: e.target.value })}
+              >
+                <option value="ebcdic">ebcdic</option>
+                <option value="ascii">ascii</option>
+              </select>
+              <small>
+                What the bytes are. The wrong one produces rubbish, silently.
+              </small>
+            </label>
+          )}
+          {needsCopybook && encoding !== "ascii" && (
+            <label>
+              Code page
+              <input
+                placeholder="cp037"
+                value={draft.code_page ?? "cp037"}
+                onChange={(e) => onSourceChange({ code_page: e.target.value })}
+              />
+              <small>
+                Which EBCDIC — it decides accented characters.
+              </small>
+            </label>
+          )}
           {(needsCopybook || needsLayout) && encoding === "ascii" && (
             <label>
               Character set
@@ -293,34 +349,83 @@ export function SourcesPage({
                 <option value="windows-1252">windows-1252</option>
               </select>
               <small>
-                What a code page is to EBCDIC. Accented characters read as
-                rubbish under the wrong one.
+                Which ASCII. Accented characters read as rubbish under the
+                wrong one.
               </small>
             </label>
           )}
           {(needsCopybook || needsLayout) && (
             <label>
-              Encoding
+              Record format
               <select
-                value={encoding}
-                onChange={(e) => onSourceChange({ encoding: e.target.value })}
+                value={draft.record_format ?? "fixed"}
+                onChange={(e) => onSourceChange({ record_format: e.target.value })}
               >
-                <option value="ebcdic">ebcdic</option>
-                <option value="ascii">ascii</option>
+                <option value="fixed">fixed (F/FB)</option>
+                <option value="rdw">variable, record descriptor (V)</option>
+                <option value="bdw">variable, blocked (VB)</option>
               </select>
-            </label>
-          )}
-          {needsCopybook && encoding !== "ascii" && (
-            <label>
-              Code page
-              <input
-                placeholder="cp037"
-                value={draft.code_page ?? "cp037"}
-                onChange={(e) => onSourceChange({ code_page: e.target.value })}
-              />
+              <small>
+                How records are framed — separate from the encoding.
+              </small>
             </label>
           )}
         </div>
+
+        {readingAStream && (
+          <div className="layout-editor">
+            <p className="eyebrow" style={{ marginBottom: 6 }}>Columns</p>
+            <p className="status-text" style={{ margin: "0 0 10px", fontWeight: 400 }}>
+              A topic cannot be re-read to discover its columns, so they are
+              declared here, in the order the contract carries them. Read schema
+              has nothing to read for a stream; this is the schema.
+            </p>
+            <table className="layout-table">
+              <thead><tr><th>Column</th><th /></tr></thead>
+              <tbody>
+                {(draft.fields ?? []).map((f: any, i: number) => (
+                  <tr key={i}>
+                    <td>
+                      <input
+                        value={f.name ?? ""}
+                        placeholder="card_number"
+                        aria-label={`column ${i + 1}`}
+                        onChange={(e) => onSourceChange({
+                          fields: (draft.fields ?? []).map((x: any, j: number) =>
+                            j === i ? { ...x, name: e.target.value } : x),
+                        } as never)}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        className="link-button"
+                        onClick={() => onSourceChange({
+                          fields: (draft.fields ?? []).filter((_: any, j: number) => j !== i),
+                        } as never)}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button
+              className="secondary-button"
+              onClick={() => onSourceChange({
+                fields: [...(draft.fields ?? []),
+                         { name: "", type: "string", nullable: true }],
+              } as never)}
+            >
+              Add column
+            </button>
+            {(draft.fields ?? []).length === 0 && (
+              <p className="status-text" style={{ marginBottom: 0 }}>
+                No columns yet. A stream contract needs them named.
+              </p>
+            )}
+          </div>
+        )}
 
         {needsLayout && (
           <div className="layout-editor">
@@ -412,9 +517,7 @@ export function SourcesPage({
                 <option value="data">data — no header row</option>
               </select>
               <small>
-                Without a header the columns arrive as c1, c2 and so on. Rename
-                them in the column mapping, the same place a badly named header
-                gets fixed.
+                Without a header, columns arrive as c1, c2… Rename them in the column mapping.
               </small>
             </label>
           )}
@@ -442,6 +545,35 @@ export function SourcesPage({
 
 
 
+        {(needsCopybook || needsLayout) && (
+        <details className="disclosure">
+          <summary>How the bytes are read</summary>
+          <div className="disclosure-body">
+            <p>
+              Three separate questions, and getting any of them wrong produces a
+              table that reads perfectly and is wrong from the first record.
+            </p>
+            <p>
+              <strong>Encoding</strong> is what the bytes are. Reading EBCDIC as
+              ASCII, or the reverse, succeeds and yields rubbish — nothing
+              downstream catches it.
+            </p>
+            <p>
+              <strong>Code page</strong> is which EBCDIC. It decides how accented
+              characters come out, and only applies when the encoding is EBCDIC.
+            </p>
+            <p>
+              <strong>Record format</strong> is how records are framed, which the
+              encoding does not say: an EBCDIC file may be fixed, RDW or BDW. A
+              variable-length file read as fixed divides evenly often enough to
+              report success while every field is shifted.
+            </p>
+          </div>
+        </details>
+
+        )}
+
+        {readingAFile && (
         <details className="disclosure">
           <summary>Why a file has no connection</summary>
           <div className="disclosure-body">
@@ -458,6 +590,7 @@ export function SourcesPage({
             </p>
           </div>
         </details>
+        )}
       </div>
 
       <div className="panel">
@@ -483,7 +616,9 @@ export function SourcesPage({
                   value={newConn.kind}
                   onChange={(e) => setNewConn({ ...newConn, kind: e.target.value })}
                 >
-                  {databases.map((k) => <option key={k.kind} value={k.kind}>{k.kind}</option>)}
+                  {connectable.map((k) => (
+                    <option key={k.kind} value={k.kind}>{k.kind}</option>
+                  ))}
                 </select>
               </label>
               <label>
@@ -496,8 +631,14 @@ export function SourcesPage({
                   <option value="prod">prod</option>
                 </select>
               </label>
-              {connField("dsn_env", "DSN env var", "SNOOK_DSN_WAREHOUSE")}
-              {connField("dsn", "Literal DSN", "this session only")}
+              {newConnIsStream
+                ? connField("brokers", "Brokers", "localhost:9092")
+                : (
+                  <>
+                    {connField("dsn_env", "DSN env var", "SNOOK_DSN_WAREHOUSE")}
+                    {connField("dsn", "Literal DSN", "this session only")}
+                  </>
+                )}
             </div>
 
             {newConn.environment === "prod" && (
@@ -556,16 +697,24 @@ export function SourcesPage({
                       </span>
                     </td>
                     <td>
-                      <button
-                        className="link-button"
-                        onClick={() => {
-                          onSelect(c.name);
-                          onSourceChange({ source_format: c.kind });
-                        }}
-                        disabled={selected === c.name}
-                      >
-                        {selected === c.name ? "Selected" : "Use"}
-                      </button>
+                      <div className="inline-actions">
+                        <button
+                          className="link-button"
+                          onClick={() => {
+                            onSelect(c.name);
+                            onSourceChange({ source_format: c.kind });
+                          }}
+                          disabled={selected === c.name}
+                        >
+                          {selected === c.name ? "Selected" : "Use"}
+                        </button>
+                        <button
+                          className="link-button link-danger"
+                          onClick={() => removeConnection(c.name)}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

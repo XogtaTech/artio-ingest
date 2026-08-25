@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ClassifyResult, Downgrade, Licence, Proposal, Region } from "./../api";
 
 export type Decision = {
@@ -18,7 +18,18 @@ export type Decision = {
 /** A PCI column can only be given the mode its class implies when a licensed
  *  vault exists. Without one it gets FPE, which does not descope — §4.4. */
 export function isDowngrade(d: Decision, licensed: boolean): boolean {
-  return d.dataClass === "pci" && !licensed;
+  return d.dataClass === "pci" && !licensed && d.mode !== "none";
+}
+
+/** PCI in the clear, which no acknowledgement can rescue.
+ *
+ *  snook-run refuses a pci column with no protection outright — unlike fpe,
+ *  which is a downgrade someone may accept by name. It was being offered the
+ *  acknowledgement flow anyway, so the refusal arrived three screens later at
+ *  validate, after the classification had been accepted and the destination
+ *  filled in. */
+export function isUnprotectedPci(d: Decision): boolean {
+  return d.dataClass === "pci" && (!d.mode || d.mode === "none");
 }
 
 /** The loud half of the loud downgrade.
@@ -135,9 +146,7 @@ export function ClassifyPage({
             holds — a classifier sees shapes, not meaning.
           </p>
         </div>
-        <button className="primary-button" onClick={onRun} disabled={busy || !sourceLabel}>
-          {busy ? "Classifying…" : "Run classification"}
-        </button>
+
       </div>
 
       {!sourceLabel ? (
@@ -222,9 +231,13 @@ export function ClassifyPage({
                   const v = verdict(p);
                   const d = decisions[p.column];
                   const downgraded = d ? isDowngrade(d, licensed) : false;
+                  const bare = d ? isUnprotectedPci(d) : false;
                   return (
-                    <>
-                    <tr key={p.column} className={downgraded ? "row-warn" : undefined}>
+                    // Keyed on the fragment, not on the row inside it: a key on
+                    // a child of the returned element is not the key React
+                    // asked for, and it warned about every classified column.
+                    <Fragment key={p.column}>
+                    <tr className={downgraded || bare ? "row-warn" : undefined}>
                       <td className="mono"><strong>{p.column}</strong></td>
                       <td>
                         {p.entity ? (
@@ -261,9 +274,23 @@ export function ClassifyPage({
                               {/* Offered only when it can actually be honoured.
                                   Leaving it selectable without a vault produces
                                   a contract snook-run refuses, and the author
-                                  finds out two screens later. */}
-                              <option value="vault-token" disabled={!licensed}>
-                                vault-token{licensed ? "" : " — needs a licensed vault"}
+                                  finds out two screens later.
+
+                                  The vault mints a surrogate for a card number
+                                  and nothing else: an email sent to it comes
+                                  back "malformed PAN at index 0" from the
+                                  vault, at run time, with the contract already
+                                  written and validated. */}
+                              <option
+                                value="vault-token"
+                                disabled={!licensed || d.dataClass !== "pci"}
+                              >
+                                vault-token
+                                {!licensed
+                                  ? " — needs a licensed vault"
+                                  : d.dataClass !== "pci"
+                                    ? " — card numbers only"
+                                    : ""}
                               </option>
                               <option value="fpe">fpe</option>
                               <option value="pseudonymize">pseudonymize — joinable surrogate</option>
@@ -312,8 +339,21 @@ export function ClassifyPage({
                         ) : <span className="status-text muted">—</span>}
                       </td>
                     </tr>
+                    {bare && (
+                      <tr className="row-warn">
+                        <td colSpan={6}>
+                          <p className="form-error" style={{ margin: 0 }}>
+                            <strong>{p.column}</strong> is classified PCI and
+                            carries no protection. snook-run refuses that — it is
+                            not a downgrade somebody can accept, it is a card
+                            number written to the warehouse in the clear. Choose
+                            fpe, or vault-token with a licensed vault.
+                          </p>
+                        </td>
+                      </tr>
+                    )}
                     {downgraded && d && (
-                      <tr key={`${p.column}-downgrade`} className="row-warn">
+                      <tr className="row-warn">
                         <td colSpan={6}>
                           <DowngradeNotice
                             column={p.column}
@@ -324,7 +364,7 @@ export function ClassifyPage({
                         </td>
                       </tr>
                     )}
-                    </>
+                    </Fragment>
                   );
                 })}
               </tbody>

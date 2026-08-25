@@ -14,6 +14,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/convert"
@@ -90,6 +91,13 @@ func runUnload(args []string) int {
 		"how the bytes are encoded: ebcdic or ascii. A positional file is not\n		necessarily a mainframe one, and decoding an ASCII layout as EBCDIC\n		produces a file of plausible-looking rubbish rather than an error")
 	asciiCharset := fs.String("ascii-charset", "ascii",
 		"for -encoding ascii: ascii, latin1 or windows-1252")
+	recordFormat := fs.String("record-format", "fixed",
+		"how records are framed: fixed, rdw or bdw. Independent of -encoding: an\n		EBCDIC file may be any of the three, and decoding a variable-length file\n		as fixed produces plausible rubbish rather than an error")
+	skipFramingCheck := fs.Bool("skip-framing-check", false,
+		"do not refuse a -record-format the file's own descriptors contradict")
+	var mirrors repeatable
+	fs.Var(&mirrors, "mirror",
+		"also write every shard here, at the same time as -out. Repeatable. One\n\t\tread of the source, so the copies cannot disagree; any location failing\n\t\tfails the run")
 	table := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
@@ -101,10 +109,15 @@ func runUnload(args []string) int {
 		"roll to a new output at about this size (0 writes one file); the memory\n		budget on the source system, and with an object-store destination the\n		point at which a completed shard leaves this machine")
 	spillDir := fs.String("spill-dir", "",
 		"keep a local copy of each shard while it uploads, and retain it if the\n		upload fails, so a run against an unreachable destination does not lose\n		what it read")
+	decodeWorkers := fs.Int("decode-workers", 0,
+		"decode this many record ranges at the same time (0 or 1 reads on a\n		single core). Needs -record-format fixed, where a record boundary is\n		arithmetic and nothing has to be scanned to find it. Not an EBCDIC\n		limit: an EBCDIC file may be fixed, rdw or bdw. Combines with\n		-shard-bytes: that sets how large a piece is, this sets how many are\n		decoded at once, and only that many outputs are ever open")
+	batchRows := fs.Int("batch-rows", 0,
+		"records decoded before the batch is handed on (0 uses the default of\n		8192). It is the unit every later stage works in: the tokenize stage\n		protects one batch at a time, and a vault-token column turns each batch\n		into requests, so this decides how much work one round trip carries")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
 	vaultConc := addVaultConcurrencyFlag(fs)
+	vaultWindow := addVaultWindowFlag(fs)
 	_ = fs.Parse(args)
 
 	given := 0
@@ -188,9 +201,32 @@ func runUnload(args []string) int {
 	// The types the writer will actually produce, taken from the writer's own
 	// schema builder. Deriving them from the descriptor string instead would be
 	// a second copy of a rule that already exists here.
-	decodeCfg, err := cfgFor(*codePage, *encoding, *asciiCharset)
+	decodeCfg, err := cfgFor(*codePage, *encoding, *asciiCharset, *recordFormat)
+	if *batchRows > 0 {
+		decodeCfg.BatchSize = *batchRows
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	// A wrong framing is not self-announcing: a blocked file read as rdw
+	// returns one row per block and exit 0, dropping the rest.
+	if !*skipFramingCheck {
+		if err := checkFraming(*data, decodeCfg, false); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
+	// ODO means the record's length varies, so fixed framing contradicts the
+	// copybook. Left to run it misaligns and panics inside the Arrow builder
+	// with a row-count mismatch, which names neither the file nor the cause.
+	if decodeCfg.RecordFormat == config.FormatFixed &&
+		copybook.HasODO(root) && decodeCfg.VariableSizeOccurs {
+		fmt.Fprintln(os.Stderr,
+			"the copybook has OCCURS DEPENDING ON, so records vary in length, "+
+				"but -record-format is fixed. Pass -record-format rdw or bdw, "+
+				"or -O variable_size_occurs=false if the records really are "+
+				"padded to their maximum width")
 		return 2
 	}
 	annotateWrittenTypes(m.Schema.Fields, root, decodeCfg)
@@ -280,7 +316,7 @@ func runUnload(args []string) int {
 	// The stages run inside snook-decode's flush, on each decoded batch, so a
 	// protected column is never written in the clear — not even to the file
 	// that stays on this machine.
-	stage, err := buildStage(*tokSpec, *table, *tokWorkers, *vaultConc)
+	stage, err := buildStage(*tokSpec, *table, *tokWorkers, *vaultConc, *vaultWindow)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2
@@ -297,8 +333,8 @@ func runUnload(args []string) int {
 	cfg.Rename = renames
 	cfg.Drop = dropped
 	cfg.AddColumns = added
-	rows, shards, pending, err := decodeTo(*out, *data, schemaText,
-		*copybookPath != "" || *layoutSpec != "", *shardBytes, *spillDir, cfg)
+	rows, shards, pending, err := decodeTo(append([]string{*out}, mirrors...), *data, schemaText,
+		*copybookPath != "" || *layoutSpec != "", *shardBytes, *spillDir, *decodeWorkers, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1
@@ -314,6 +350,7 @@ func runUnload(args []string) int {
 	// so a mainframe run and a database run describe their output identically.
 	size, digest := recordShards(m, shards, *out, "")
 	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, rows
+	m.Output.Mirrors = mirrors
 
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)
@@ -374,8 +411,8 @@ func runUnload(args []string) int {
 // so the rolling lives there and this supplies the opener — which is what lets
 // a shard boundary be an upload completing rather than a file being renamed.
 // A target of zero writes a single object, byte for byte what it always did.
-func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
-	shardBytes int64, spillDir string, cfg config.Config) (
+func decodeTo(outs []string, dataPath string, schemaText []byte, isCopybook bool,
+	shardBytes int64, spillDir string, workers int, cfg config.Config) (
 	rows int, shards []pipeline.Shard, pending []pipeline.Spilled, err error) {
 	in, err := os.Open(dataPath)
 	if err != nil {
@@ -383,10 +420,11 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	}
 	defer in.Close()
 
-	sink, base, err := pipeline.SinkForOutput(out)
+	sink, base, err := pipeline.NewMirrorSink(outs)
 	if err != nil {
 		return 0, nil, nil, err
 	}
+	out := outs[0]
 	// Insurance on the read, when asked for. A shard whose upload fails stays
 	// on this machine instead of being discarded.
 	var spill *pipeline.SpillSink
@@ -402,9 +440,15 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	// back — for a remote shard that would mean downloading what was just
 	// uploaded. The counter has to be per shard: one digest spanning several
 	// objects describes none of them.
+	// Keyed by the shard's own index rather than by the order the opener happened
+	// to be called in. A serial run calls it 0, 1, 2 and the two are the same
+	// thing; a parallel run has several ranges in flight and finishes them in
+	// whatever order they finish, so position stops meaning anything and a
+	// digest recorded against the wrong shard is a manifest that lies.
 	var (
-		names   []string
-		counted []*countingWriter
+		mu      sync.Mutex
+		names   = map[int]string{}
+		counted = map[int]*countingWriter{}
 	)
 	open := func(n int) (io.WriteCloser, error) {
 		w, name, err := sink.Create(n)
@@ -412,12 +456,22 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 			return nil, err
 		}
 		c := &countingWriter{w: w, h: sha256.New(), c: w}
-		names = append(names, name)
-		counted = append(counted, c)
+		mu.Lock()
+		names[n] = name
+		counted[n] = c
+		mu.Unlock()
 		return c, nil
 	}
 
-	stats, runErr := runDecode(string(schemaText), in, open, isCopybook, shardBytes, cfg)
+	var (
+		stats  []convert.ShardStat
+		runErr error
+	)
+	if workers > 1 {
+		stats, runErr = runDecodeParallel(string(schemaText), dataPath, open, isCopybook, workers, shardBytes, cfg)
+	} else {
+		stats, runErr = runDecode(string(schemaText), in, open, isCopybook, shardBytes, cfg)
+	}
 	for _, s := range stats {
 		rows += s.Rows
 	}
@@ -449,14 +503,19 @@ func decodeTo(out, dataPath string, schemaText []byte, isCopybook bool,
 	}
 	// Trusting the counter over convert's own byte total: this one saw every
 	// byte that reached the sink, footer included.
+	//
+	// stats is in shard order and so is this list, whichever order the shards
+	// were actually written in — the parts list describes the file from its
+	// first row to its last, which is the only order a reader can use.
 	for i, s := range stats {
-		if i >= len(counted) || held[i] {
+		c, ok := counted[i]
+		if !ok || held[i] {
 			continue
 		}
 		shards = append(shards, pipeline.Shard{
 			Name:   names[i],
-			Bytes:  counted[i].n,
-			SHA256: "sha256:" + hex.EncodeToString(counted[i].h.Sum(nil)),
+			Bytes:  c.n,
+			SHA256: "sha256:" + hex.EncodeToString(c.h.Sum(nil)),
 			Rows:   int64(s.Rows),
 		})
 	}
@@ -574,7 +633,7 @@ func emitSchema(root *copybook.Node) int {
 	// The authoring UI needs the destination type, and the source descriptor
 	// cannot answer that: display:cat0:x10 is what the copybook declared, not
 	// what the table will hold.
-	schemaCfg, _ := cfgFor("", "", "")
+	schemaCfg, _ := cfgFor("", "", "", "")
 	annotateWrittenTypes(fields, root, schemaCfg)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -633,8 +692,44 @@ func unmatchedRenames(fields []manifest.Field, renames map[string]string) []stri
 
 // cfgFor builds the decode config, in one place so the schema consulted for
 // types is built with the same options as the one used to write.
-func cfgFor(codePage, encoding, charset string) (config.Config, error) {
-	cfg := config.Config{EBCDICCodePage: codePage, AsciiCharset: charset}
+// repeatable collects a flag given more than once.
+type repeatable []string
+
+func (r *repeatable) String() string { return strings.Join(*r, ",") }
+func (r *repeatable) Set(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return fmt.Errorf("empty destination")
+	}
+	*r = append(*r, v)
+	return nil
+}
+
+func cfgFor(codePage, encoding, charset, recordFormat string) (config.Config, error) {
+	// Default() rather than a bare literal: the RDW/BDW descriptors are
+	// big-endian and count themselves, and a zero-valued struct says the
+	// opposite of both. Harmless while fixed was the only reachable framing.
+	cfg := config.Default()
+	if codePage != "" {
+		cfg.EBCDICCodePage = codePage
+	}
+	if charset != "" {
+		cfg.AsciiCharset = charset
+	}
+	// Framing is orthogonal to encoding: an EBCDIC file may be fixed, RDW or
+	// BDW. Left unset it is the zero value, which is FormatFixed — so a
+	// variable-length file was decoded as fixed and produced plausible rubbish.
+	switch strings.ToLower(strings.TrimSpace(recordFormat)) {
+	case "", "fixed", "f", "fb":
+		cfg.RecordFormat = config.FormatFixed
+	case "rdw", "v":
+		cfg.RecordFormat = config.FormatRDW
+	case "bdw", "vb":
+		cfg.RecordFormat = config.FormatBDW
+	default:
+		return cfg, fmt.Errorf(
+			"record-format %q is not fixed, rdw or bdw", recordFormat)
+	}
 	// Everything this command writes is destined for an Iceberg table, so the
 	// files carry their own field IDs. Without them a reader has to fall back
 	// to matching columns by name — a corner of the spec engines skip, and one

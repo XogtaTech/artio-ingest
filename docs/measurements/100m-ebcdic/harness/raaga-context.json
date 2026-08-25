@@ -1,0 +1,12 @@
+{
+  "tenant_id": "acme",
+  "project_id": "cards",
+  "dataset_id": "bench.card_txn_100m",
+  "correlation_id": "8f3d2c11-7a94-4e5b-9c26-0d51a7e3b410",
+  "environment_id": "dev",
+  "identity_audit_handle": "rajesh@acme",
+  "component_version": "snook-run/0.1.0",
+  "definition_version": "card-txn-100m/1",
+  "retention_class": "standard",
+  "classification": "pci"
+}

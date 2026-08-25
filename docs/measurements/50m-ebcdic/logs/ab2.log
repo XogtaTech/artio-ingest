@@ -1,0 +1,7 @@
+[18:51:22] generated two 1M-row files of never-seen cards
+[18:51:33] level=on standby=sync
+[18:54:40] on (standby fsync)  : wall 187.60s  rows 1000000
+[18:54:53] level=remote_apply standby=sync
+[18:59:17] remote_apply (replay): wall 264.07s  rows 1000000
+[18:59:18] DONE
+[18:59:26] restored: service sees remote_apply

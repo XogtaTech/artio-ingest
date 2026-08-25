@@ -1,0 +1,10 @@
+[18:40:08] generated 2M rows, 1M of them new cards
+[18:42:24] run: 136.43 real 65.49 user 5.62 sys
+snook-extract: 2000000 rows -> rp_out/f.parquet (8 shards) (1209059079 bytes)
+manifest: rp.mf.json
+samples: 228
+  write_lag    max    209.3 ms   p95     56.6 ms   median      7.3 ms
+  flush_lag    max    209.3 ms   p95    100.7 ms   median     12.1 ms
+  replay_lag   max    349.5 ms   p95    182.5 ms   median     44.3 ms
+  replay bytes behind: max 26.0 MiB   median 4.8 MiB
+[18:42:24] DONE

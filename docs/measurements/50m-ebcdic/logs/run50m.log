@@ -1,0 +1,21 @@
+[16:13:39] input: 24450000000 bytes
+[16:13:39] free: 157 GiB
+[16:13:39] === serial (decode-workers=1) ===
+snook-extract: 50000000 rows -> out_serial/part.parquet (29631294366 bytes)
+     1056.14 real      2031.68 user        37.15 sys
+          1306558464  maximum resident set size
+[16:31:15] output: 28 GiB
+[16:31:15] === snook-custody batch (stage 2) over the serial output ===
+      595.00 real        47.75 user        22.92 sys
+          2162475008  maximum resident set size
+[16:41:10] === par8 (decode-workers=8) ===
+snook-extract: 50000000 rows -> out_par8/part.parquet (8 shards) (29630726593 bytes)
+      257.63 real      2346.00 user        57.64 sys
+          2111045632  maximum resident set size
+[16:45:28] output: 28 GiB
+[16:45:28] === par12 (decode-workers=12) ===
+snook-extract: 50000000 rows -> out_par12/part.parquet (12 shards) (29630753903 bytes)
+      259.89 real      2629.36 user        65.80 sys
+          2099855360  maximum resident set size
+[16:49:48] output: 28 GiB
+[16:49:48] DONE

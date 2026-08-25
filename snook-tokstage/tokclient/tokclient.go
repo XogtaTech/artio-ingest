@@ -40,10 +40,19 @@ const MinPerRequest = 1024
 // a number to maximise.
 const DefaultConcurrency = 4
 
-// MaxAttempts bounds retries. A retry is safe because the engine assigns a
-// token once per value for life — asking twice returns the same token — but an
-// unbounded retry loop is a run that never fails and never finishes.
-const MaxAttempts = 3
+// MaxAttempts bounds retries. Retrying is safe — the engine assigns a token
+// once per value for life — but an unbounded loop never fails and never
+// finishes. Six, because the engine takes 7.3s to restart and the stage fails
+// closed. See docs/design-decisions.md.
+const MaxAttempts = 6
+
+// RetryBase and RetryMax bound the wait. Doubling from 500ms to 8s is ~30s of
+// patience: enough for a restart, still failing inside a minute if the vault is
+// gone.
+const (
+	RetryBase = 500 * time.Millisecond
+	RetryMax  = 8 * time.Second
+)
 
 // Stats is what the vault reported doing, accumulated over a run.
 //
@@ -71,6 +80,11 @@ type Client struct {
 	http        *http.Client
 	auth        string
 	concurrency int
+	window      int
+	// sem bounds requests in flight across the client, not per call.
+	sem chan struct{}
+	// Fields rather than the constants, so a test can walk the ladder fast.
+	retryBase, retryMax time.Duration
 
 	mu       sync.Mutex
 	batchSeq int64
@@ -101,6 +115,10 @@ type Options struct {
 	// Concurrency is how many requests may be in flight at once. Zero means
 	// DefaultConcurrency.
 	Concurrency int
+	// Window overrides the values carried by one request; zero means Window.
+	// One request is one transaction, so this sets how often the vault's
+	// primary waits for its standby.
+	Window int
 	// HTTPClient overrides the transport, for tests and for mTLS.
 	HTTPClient *http.Client
 }
@@ -138,8 +156,14 @@ func New(o Options) (*Client, error) {
 	if conc <= 0 {
 		conc = DefaultConcurrency
 	}
+	win := o.Window
+	if win <= 0 {
+		win = Window
+	}
 	return &Client{endpoint: ep, path: path, http: hc,
-		auth: strings.TrimSpace(o.Auth), concurrency: conc}, nil
+		auth: strings.TrimSpace(o.Auth), concurrency: conc, window: win,
+		sem:       make(chan struct{}, conc),
+		retryBase: RetryBase, retryMax: RetryMax}, nil
 }
 
 // Stats returns what the vault reported over this client's lifetime.
@@ -192,7 +216,11 @@ func (c *Client) plan(n int) []int {
 	if n <= 0 {
 		return nil
 	}
-	parts := (n + Window - 1) / Window
+	window := c.window
+	if window <= 0 {
+		window = Window
+	}
+	parts := (n + window - 1) / window
 	if parts < c.concurrency {
 		if want := n / MinPerRequest; want > parts {
 			parts = want
@@ -254,7 +282,14 @@ func (c *Client) Tokenize(ctx context.Context, values []string) ([]string, error
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	sem := make(chan struct{}, c.concurrency)
+	// Client-wide, not per call: parallel decode calls this concurrently, and a
+	// gate per call meant eight workers put 32 requests on a vault told four.
+	sem := c.sem
+	if sem == nil {
+		// A Client assembled without New — only tests do this. Falling back
+		// keeps them working; a nil channel would block forever.
+		sem = make(chan struct{}, c.concurrency)
+	}
 	for p := 0; p < parts; p++ {
 		start, end := bounds[p], bounds[p+1]
 		id := int64(0)
@@ -331,6 +366,10 @@ func (c *Client) batch(ctx context.Context, values []string, id int64) ([]string
 		return nil, err
 	}
 	var lastErr error
+	wait, ceiling := c.retryBase, c.retryMax
+	if wait <= 0 {
+		wait, ceiling = RetryBase, RetryMax
+	}
 	for attempt := 1; attempt <= MaxAttempts; attempt++ {
 		tokens, retryable, err := c.post(ctx, body)
 		if err == nil {
@@ -343,7 +382,10 @@ func (c *Client) batch(ctx context.Context, values []string, id int64) ([]string
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(time.Duration(attempt) * 250 * time.Millisecond):
+		case <-time.After(wait):
+		}
+		if wait *= 2; wait > ceiling {
+			wait = ceiling
 		}
 	}
 	return nil, fmt.Errorf("tokclient: %d attempts: %w", MaxAttempts, lastErr)

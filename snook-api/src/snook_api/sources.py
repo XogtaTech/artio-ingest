@@ -59,6 +59,9 @@ class Connection:
     copybook: str | None = None    # copybook / fixed kinds
     code_page: str = "cp037"       # EBCDIC page; ignored when encoding is ascii
     encoding: str = "ebcdic"       # ebcdic | ascii — for copybook/fixed sources
+    # fixed | rdw | bdw. How records are framed, which the encoding does not
+    # say: an EBCDIC file may be any of the three.
+    record_format: str = "fixed"
     # Column positions for a positional file: [{name, start, end}]. A file
     # described this way has no copybook to point at.
     layout: list[dict] = field(default_factory=list)
@@ -70,7 +73,7 @@ class Connection:
     def to_dict(self) -> dict:
         d = {"name": self.name, "kind": self.kind, "environment": self.environment}
         for k in ("table", "query", "path", "copybook", "code_page", "encoding",
-                  "brokers"):
+                  "record_format", "brokers"):
             v = getattr(self, k)
             if v:
                 d[k] = v
@@ -309,6 +312,10 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
         cmd += ["-O", "encoding=ascii"]
     else:
         cmd += ["-codepage", conn.code_page]
+    # Unpassed this defaulted to fixed, so a preview of a variable-length file
+    # showed rubbish that looked like data.
+    if conn.record_format and conn.record_format != "fixed":
+        cmd += ["-format", conn.record_format]
 
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True)
@@ -607,6 +614,16 @@ def _sample_layout(conn: Connection, limit: int) -> Sample:
                   fields=_unload_schema(conn))
 
 
+def _schema_only_sample(conn: Connection) -> Sample:
+    """The schema without a file. No rows, and the reason said plainly."""
+    fields = _unload_schema(conn)
+    return Sample(
+        columns=[f.name for f in fields], rows=[], row_count=0,
+        decoder="snook-extract (schema only)", fields=fields,
+        warnings=["No data file named, so this is the schema the copybook "
+                  "declares and nothing was decoded."])
+
+
 def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     limit = max(1, min(int(limit), MAX_SAMPLE_ROWS))
     # The sample endpoints take paths from the request body, so they are as
@@ -625,8 +642,14 @@ def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
     elif conn.kind in ("csv", "jsonl", "parquet", "avro"):
         sample = _sample_file(conn, limit)
     elif conn.kind in ("copybook", "fixed"):
-        sample = (_sample_layout(conn, limit) if conn.layout
-                  else _sample_copybook(conn, limit))
+        # A copybook or a layout is the schema — names, types and positions are
+        # all in it, and the data file only adds example values. Demanding both
+        # meant a source already fully described could not be read at all.
+        if not conn.path and (conn.copybook or conn.layout):
+            sample = _schema_only_sample(conn)
+        else:
+            sample = (_sample_layout(conn, limit) if conn.layout
+                      else _sample_copybook(conn, limit))
     else:
         raise SampleError(f"unknown connection kind {conn.kind!r}")
 

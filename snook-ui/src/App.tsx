@@ -9,6 +9,13 @@ import { ClassifyPage, type Decision } from "./pages/Classify";
 import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
 import { FilePicker } from "./pages/FilePicker";
+import { BrandMark } from "./brand/BrandMark";
+import { InfoIcon, MoonIcon, SunIcon } from "./brand/Icons";
+import { missingForSource } from "./pages/sourceReady";
+import { chooseLocal } from "./pages/choose";
+import { RemotePanel } from "./pages/Remote";
+import { AboutPage } from "./pages/About";
+import { HelpPage } from "./pages/Help";
 
 /** Four pages behind a rail, not a wizard.
  *
@@ -20,7 +27,8 @@ import { FilePicker } from "./pages/FilePicker";
  * Explanation lives in <details class="disclosure">, which is what the design
  * system provides for exactly this: there when someone wants to know why, folded
  * away when they already do. */
-type Page = "pipelines" | "sources" | "classify" | "contract";
+type Page = "pipelines" | "sources" | "classify" | "contract"
+  | "remote" | "about" | "help";
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: "pipelines", label: "Pipelines", icon: "⎘" },
@@ -31,9 +39,32 @@ const PAGES: { id: Page; label: string; icon: string }[] = [
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const THEME_KEY = "snook-theme";
+const HELP_KEY = "snook-help";
+
+function storedTheme(): "light" | "dark" | null {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === "light" || v === "dark" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function systemTheme(): "light" | "dark" {
+  return (
+    storedTheme() ??
+    (window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light")
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>("pipelines");
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  // Hardcoded light, so a Mac in dark mode opened a white window. The OS
+  // answers until someone chooses, and after that their choice is the answer.
+  const [theme, setTheme] = useState<"light" | "dark">(systemTheme);
 
   const [regions, setRegions] = useState<Region[]>([]);
   const [licence, setLicence] = useState<Licence | null>(null);
@@ -43,19 +74,42 @@ export default function App() {
   const [discovery, setDiscovery] = useState<Discovery | null>(null);
   const [result, setResult] = useState<ClassifyResult | null>(null);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [draft, setDraft] = useState<Draft>(emptyDraft("new-contract"));
+  // Nameless at boot for the same reason a new one is: "new-contract" was a
+  // name nobody chose, on the file the contract is committed under.
+  const [draft, setDraft] = useState<Draft>(emptyDraft(""));
   const [rendered, setRendered] = useState<ContractResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [healthy, setHealthy] = useState<boolean | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [notices, setNotices] = useState<string[]>([]);
+  const [browseFallback, setBrowseFallback] = useState(false);
+  const [remote, setRemote] = useState<import("./api").Remote | null>(null);
+  const [publishing, setPublishing] = useState<"push" | "pr" | null>(null);
+  const [published, setPublished] =
+    useState<import("./api").Published | null>(null);
+  const [kinds, setKinds] = useState<import("./api").SourceKind[]>([]);
+  const [kindsError, setKindsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   // Edits live in the draft until Save. Whether there are any is the
   // difference between switching pipelines freely and losing work.
   const [dirty, setDirty] = useState(false);
 
+  // Nothing is being authored on the list page, so the next step there is to
+  // start something, not to write out what is not yet written.
+  const listing = page !== "sources" && page !== "classify"
+    && page !== "contract";
+  const railTheme = theme === "light" ? "dark" : "light";
+
+
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Private browsing refuses the write; the theme still applies.
+    }
   }, [theme]);
 
   // True while this App instance is on the page. Long-running waits (the
@@ -64,6 +118,16 @@ export default function App() {
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
+  }, []);
+
+  // Follow the OS only while it is still the one deciding.
+  useEffect(() => {
+    if (storedTheme()) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) =>
+      setTheme(e.matches ? "dark" : "light");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, []);
 
   const loadDrafts = () =>
@@ -79,13 +143,19 @@ export default function App() {
    * route back to a blank one went through retyping the contract name, which
    * silently re-points Save at a different file — so the way to get a new
    * pipeline was a gesture that looks exactly like renaming the open one. */
+  /** Start one, and ask for its name by putting the cursor in it.
+   *
+   *  It used to name itself "untitled" and mean it: drafts accumulated under
+   *  names nobody chose, and the name is the filename the contract is
+   *  committed under. So a new pipeline starts nameless with the cursor in
+   *  the title, and nothing else it can do will run until it is called
+   *  something.
+   */
   function newPipeline() {
     if (!leaveGuard()) return;
     setDirty(false);
-    const taken = new Set(drafts.map((d) => d.name));
-    let name = "untitled";
-    for (let i = 2; taken.has(name); i++) name = `untitled-${i}`;
-    setDraft(emptyDraft(name));
+    setDraft(emptyDraft(""));
+    setTimeout(() => nameRef.current?.focus(), 0);
     setConnection("");
     setDiscovery(null);
     setResult(null);
@@ -103,6 +173,39 @@ export default function App() {
     if (!dirty) return true;
     return confirm(
       `“${draft.name}” has unsaved changes.\n\nLeaving loses them.`);
+  }
+
+  /** Open one that already exists on disk.
+   *
+   *  Starting one and opening one are the two ways in, so they sit together
+   *  in the one place actions live rather than one at the top and one in the
+   *  page heading below it.
+   */
+  async function openExisting() {
+    setError(null);
+    setNotices([]);
+    const res = await chooseLocal("file", "Choose a contract to open",
+                                 () => mounted.current);
+    if (res.status === "unavailable") {
+      setPage("pipelines");
+      setBrowseFallback(true);
+      return;
+    }
+    if (res.status === "abandoned") {
+      setError("the file chooser was not answered; use Open existing again, "
+        + "or browse from the Pipelines page");
+      return;
+    }
+    if (res.status !== "done") return;
+    try {
+      const r = await api.importContract(res.path);
+      loadDrafts();
+      // The notes are about the file just read — what was inferred, what was
+      // ignored — so they belong on the page it lands you on, not the one you
+      // are leaving.
+      setNotices(r.notes);
+      if (leaveGuard()) openDraft(r.draft);
+    } catch (e) { setError(msg(e)); }
   }
 
   function openDraft(d: Draft) {
@@ -125,6 +228,9 @@ export default function App() {
     // offer. Read once: it is a property of the deployment, not of a draft.
     api.licence().then(setLicence).catch((e) => setError(msg(e)));
     api.health().then(() => setHealthy(true)).catch(() => setHealthy(false));
+    api.remote().then(setRemote).catch(() => setRemote({ configured: false }));
+    api.sourceKinds().then(setKinds)
+      .catch((e) => setKindsError(e instanceof Error ? e.message : String(e)));
     loadConnections();
     loadDrafts();
   }, []);
@@ -143,6 +249,7 @@ export default function App() {
     copybook: draft.copybook ?? null,
     code_page: draft.code_page ?? null,
     encoding: draft.encoding ?? null,
+    record_format: draft.record_format ?? null,
     // Without this, reading the schema of a positional file refuses a source
     // the form had fully described.
     layout: draft.layout ?? [],
@@ -193,6 +300,10 @@ export default function App() {
       setDiscovery(d);
       patchDraft({ fields: d.fields, connection: connection || null });
       setResult(null); setRendered(null);
+      // Reading the schema is what finishes Sources, and classifying it is the
+      // reason to have read it. A failure stays put, because what needs fixing
+      // is on this page.
+      setPage("classify");
     } catch (e) {
       setError(msg(e)); setDiscovery(null);
     } finally { setBusy(false); }
@@ -261,6 +372,13 @@ export default function App() {
   }
 
   async function saveDraft(extra: Partial<Draft> = {}) {
+    const named = (extra.name ?? draft.name).trim();
+    if (!named) {
+      setError("This pipeline needs a name first. It is the name it is saved "
+        + "and committed under.");
+      nameRef.current?.focus();
+      return null;
+    }
     setSaving(true); setError(null);
     try {
       const saved = await api.saveDraft({
@@ -273,6 +391,8 @@ export default function App() {
       });
       setDraft(saved);
       setDirty(false);
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2000);
       loadDrafts();
       setMappingKey((k) => k + 1);
       return saved;
@@ -282,14 +402,103 @@ export default function App() {
   const [contractDir, setContractDir] = useState<string>(
     () => window.localStorage.getItem("snook.contractDir") ?? "");
   const [wrote, setWrote] = useState<string | null>(null);
+  // The button went back to reading "Save draft", which is what it said before
+  // the click too.
+  const [justSaved, setJustSaved] = useState(false);
+
+  // The notes under the fields, which are 15% of the Contract page. They are
+  // worth reading once and in the way, forever after. A warning is not a note
+  // and is never hidden — the CSS says which is which.
+  const [help, setHelp] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(HELP_KEY) === "on";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    document.documentElement.setAttribute("data-help", help ? "on" : "off");
+    try {
+      localStorage.setItem(HELP_KEY, help ? "on" : "off");
+    } catch {
+      // Private browsing refuses the write; the setting still applies.
+    }
+  }, [help]);
   const [picking, setPicking] = useState(false);
   const [choosing, setChoosing] = useState(false);
 
+  /** Validate, and save it when it validates.
+   *
+   *  These were two buttons and there was no second decision between them: the
+   *  contract's home is a repository, and what the tool owes you is a valid
+   *  file in a folder you picked once. An invalid one is not written — there is
+   *  nothing to commit and the verdict says why.
+   *
+   *  The folder is asked for the first time and remembered after, so this is
+   *  one click from the second contract onwards.
+   */
   async function renderContract() {
+    setWrote(null);
+    setError(null);
     const saved = await saveDraft();
     if (!saved) return;
-    try { setRendered(await api.renderContract(saved.name)); }
-    catch (e) { setError(msg(e)); }
+
+    let result;
+    try {
+      result = await api.renderContract(saved.name);
+      setRendered(result);
+    } catch (e) {
+      setError(msg(e));
+      return;
+    }
+    if (result.validation && result.validation.ok === false) return;
+
+    const dir = contractDir || (await chooseContractDir());
+    if (!dir) return;
+    try {
+      const r = await writeContract(dir);
+      setContractDir(dir);
+      window.localStorage.setItem("snook.contractDir", dir);
+      setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
+    } catch (e) {
+      setError(msg(e));
+    }
+  }
+
+  /** Send the contract to the repository, as a commit or a pull request.
+   *
+   *  Only offered once it has validated and been written: what lands in
+   *  version control has already been refused if it was wrong, and a bad
+   *  contract in a repository is one somebody else deploys.
+   */
+  async function publish(mode: "push" | "pr") {
+    setError(null);
+    setPublished(null);
+    setPublishing(mode);
+    try {
+      setPublished(await api.publish(draft.name, {
+        mode,
+        message: `Contract ${draft.name}`,
+      }));
+    } catch (e) {
+      setError(msg(e));
+    } finally {
+      setPublishing(null);
+    }
+  }
+
+  /** The system folder chooser, or the in-app one where there is no desktop. */
+  async function chooseContractDir(): Promise<string | null> {
+    setChoosing(true);
+    const res = await chooseLocal("folder", "Choose where contracts are written",
+                                 () => mounted.current);
+    setChoosing(false);
+    if (res.status === "unavailable") setPicking(true);
+    if (res.status === "abandoned") {
+      setError("the folder chooser was not answered; use the in-app browser");
+      setPicking(true);
+    }
+    return res.status === "done" ? res.path : null;
   }
 
   /** Write the contract to a file — the artifact snook-run executes.
@@ -305,16 +514,101 @@ export default function App() {
     return api.writeContract(saved.name, path);
   }
 
+  /** The one thing this page is for, in the one place an action lives.
+   *
+   *  Each page used to carry its own button in its own header, so the primary
+   *  action moved as you walked through the product and the topbar showed the
+   *  same two saves whatever you were doing. The topbar carries it now: start
+   *  one, read it, classify it, save it.
+   */
+  const sourceMissing = missingForSource(draft, connection, kinds);
+  const sourceLabelForRun = draft.source_path || draft.source_table
+    || (draft.source_query ? "a query" : "") || draft.copybook
+    || ((draft.layout ?? []).length ? "a positional layout" : "")
+    || (connection ? connection : "");
+  const primary: { label: string; run: () => void; off: boolean; why: string } =
+    page === "sources"
+      ? { label: busy ? "Reading…" : "Read schema", run: readSchema, off: busy,
+          why: sourceMissing
+            ? `This needs ${sourceMissing} before its schema can be read.`
+            : "" }
+      : page === "classify"
+        ? { label: busy ? "Classifying…" : "Run classification", run: classify,
+            off: busy,
+            why: sourceLabelForRun
+              ? ""
+              : "There is nothing to classify yet. Choose what this pipeline "
+                + "reads on the Source page, then read its schema." }
+        : page === "contract"
+          ? { label: saving ? "Saving…" : choosing ? "Choosing…" : "Validate and save",
+              run: renderContract, off: saving || choosing, why: "" }
+          : { label: "New pipeline", run: newPipeline, off: false, why: "" };
+
+  /** Press it and find out.
+   *
+   *  A greyed button is a dead end: it will not act and it will not say why,
+   *  and the reason was reduced to a tooltip nobody hovers. So the button
+   *  stays live, and a press it cannot honour answers with what is missing —
+   *  in the same place every other refusal in this product appears.
+   */
+  function runPrimary() {
+    if (page !== "pipelines" && !draft.name.trim()) {
+      setError("This pipeline needs a name first. It is the name it is saved "
+        + "and committed under.");
+      nameRef.current?.focus();
+      return;
+    }
+    if (primary.why) {
+      setError(primary.why);
+      return;
+    }
+    setError(null);
+    primary.run();
+  }
+
   return (
     <div className="app-shell">
       <aside className="rail">
         <a className="brand" href="#" onClick={(e) => e.preventDefault()}>
-          <span className="brand-mark">S</span>
-          <span>
-            <strong>Snook</strong>
-            <small>contract authoring</small>
-          </span>
+          {/* The mark and the name. What it is belongs in About, not under
+              the logo on every screen. */}
+          <span className="brand-mark"><BrandMark height={46} /></span>
+          <span><strong>Snook</strong></span>
         </a>
+        {/* One line of ambient things: whether the thing behind all of this
+            is answering, and the two settings that change how it looks and
+            how much it explains. None of them is navigation, and none of them
+            is the work — they were a floating pair in the empty middle of the
+            rail, which reads as something left over. */}
+        <div className="rail-status">
+          <span className="health">
+            <i style={healthy === false ? { background: "var(--error)" } : undefined} />
+            {healthy === false ? "api unreachable" : "api ready"}
+          </span>
+  <div className="rail-settings">
+            <button
+              className="icon-toggle"
+              role="switch"
+              aria-checked={theme === "dark"}
+              aria-label="Dark theme"
+              title={theme === "dark" ? "Light theme" : "Dark theme"}
+              onClick={() => setTheme(railTheme)}
+            >
+              {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+            </button>
+            <button
+              className="icon-toggle"
+              role="switch"
+              aria-checked={help}
+              aria-label="Field notes"
+              title={help ? "Hide field notes" : "Show field notes"}
+              onClick={() => setHelp((h) => !h)}
+            >
+              <InfoIcon />
+            </button>
+          </div>
+        </div>
+
         <nav>
           {PAGES.map((p) => (
             <button
@@ -326,97 +620,94 @@ export default function App() {
               {p.label}
             </button>
           ))}
+          {/* Publishing is where a contract goes after it is written, so it
+              belongs after the page that writes it — not buried under the
+              status line where nobody found it. */}
+          <span className="nav-rule" />
+          <button
+            className={`nav-item after-rule${page === "remote" ? " active" : ""}`}
+            onClick={() => setPage("remote")}
+          >
+            <span>⇧</span>
+            {remote?.configured ? remote.repo : "Git remote"}
+            {remote?.configured && remote.credential === "env-missing" && (
+              <small className="status-text warning">no token</small>
+            )}
+          </button>
         </nav>
+
         <div className="rail-footer">
-          <span className="health">
-            <i style={healthy === false ? { background: "var(--error)" } : undefined} />
-            {healthy === false ? "api unreachable" : "api ready"}
-          </span>
+          {/* Reading material is somewhere you go, not something that opens
+              on top of what you were doing. */}
           <button
             className="link-button"
             style={{ textAlign: "left", padding: 0 }}
-            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            aria-current={page === "help" ? "page" : undefined}
+            onClick={() => setPage("help")}
           >
-            {theme === "light" ? "Dark" : "Light"} theme
+            Help
+          </button>
+          <button
+            className="link-button"
+            style={{ textAlign: "left", padding: 0 }}
+            aria-current={page === "about" ? "page" : undefined}
+            onClick={() => setPage("about")}
+          >
+            About
           </button>
         </div>
       </aside>
 
       <main>
         <div className="topbar">
-          <div>
-            <span className="eyebrow">Draft</span>
-            <h1>{PAGES.find((p) => p.id === page)!.label}</h1>
+          <div className="topbar-title">
+            {/* The name is the title, and the title is where you rename it.
+                The line above it said "Draft · Sources", which repeated the
+                page the nav already has highlighted and labelled every
+                pipeline in the product identically. The list page is not
+                authoring anything, so it holds no name at all. */}
+            {!listing && (
+              <input
+                ref={nameRef}
+                className="title-field"
+                aria-label="Pipeline name"
+                placeholder="name this pipeline"
+                value={draft.name}
+                onChange={(e) => patchDraft({ name: e.target.value })}
+              />
+            )}
           </div>
           <div className="topbar-actions">
-            <button className="secondary-button" onClick={newPipeline}>
-              New pipeline
-            </button>
-            <label className="project-form">
-              Contract
-              <input value={draft.name} onChange={(e) => patchDraft({ name: e.target.value })} />
-            </label>
-            <button className="secondary-button" onClick={() => saveDraft()} disabled={saving}>
-              {saving ? "Saving…" : "Save draft"}
-            </button>
+            {/* Just the button. It is only grey while it is working. */}
             <button
               className="primary-button"
-              disabled={saving || choosing}
-              title="Render, validate and write the contract file snook-run executes"
-              onClick={async () => {
-                setWrote(null);
-                setError(null);
-                let ticket: string;
-                try {
-                  ticket = (await api.startChooseFolder()).ticket;
-                } catch {
-                  // No desktop to raise a dialog on. The in-app browser is the
-                  // way through.
-                  setPicking(true);
-                  return;
-                }
-                // Wait for the person, not for the request. Polling ends when
-                // the chooser says so; a pending chooser is never mistaken for
-                // a missing one, which is what put the fallback on screen on
-                // top of a dialog that was working. The loop also ends if the
-                // page is gone (no point polling for nobody) or after ten
-                // minutes, because an abandoned dialog must not poll forever.
-                setChoosing(true);
-                const started = Date.now();
-                try {
-                  for (;;) {
-                    if (!mounted.current) return;
-                    if (Date.now() - started > 10 * 60_000) {
-                      setError("the folder chooser was not answered; use the in-app browser");
-                      setPicking(true);
-                      return;
-                    }
-                    await new Promise((r) => setTimeout(r, 400));
-                    const res = await api.chooseResult(ticket);
-                    if (res.status === "pending") continue;
-                    if (res.status === "cancelled") return;
-                    if (res.status === "unavailable") { setPicking(true); return; }
-                    const dir = res.path!;
-                    const r = await writeContract(dir);
-                    setContractDir(dir);
-                    window.localStorage.setItem("snook.contractDir", dir);
-                    setWrote(`${r.replaced ? "Replaced" : "Wrote"} ${r.path}`);
-                    return;
-                  }
-                } catch (e) {
-                  setError(msg(e));
-                } finally {
-                  setChoosing(false);
-                }
-              }}
+              onClick={runPrimary}
+              disabled={primary.off}
             >
-              {choosing ? "Choosing…" : "Save contract to disk"}
+              {primary.label}
             </button>
+            {listing && (
+              <button className="secondary-button" onClick={openExisting}>
+                Open existing…
+              </button>
+            )}
+            {/* Nothing is open on the list page, so there is no progress to
+                save there — it would have asked to name a pipeline you are
+                not looking at. */}
+            {!listing && (
+              <button className="secondary-button" onClick={() => saveDraft()}
+                      disabled={saving}>
+                {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
+              </button>
+            )}
           </div>
         </div>
 
         <div className="content">
           {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
+          {notices.map((n) => (
+            <p className="inline-notice" style={{ margin: 0 }} key={n}>{n}</p>
+          ))}
           {picking && (
             <div className="authoring-panel" style={{ marginBottom: 18 }}>
               <header>
@@ -469,12 +760,57 @@ export default function App() {
               )}
             </div>
           )}
+          {published && (
+            <p className="inline-notice" style={{ marginTop: 0 }}>
+              {published.mode === "pr" ? "Opened on" : "Committed to"}{" "}
+              <strong>{published.branch}</strong> in {published.repo} as{" "}
+              {published.path}.{" "}
+              {published.pull_request && (
+                <a href={published.pull_request} target="_blank"
+                   rel="noreferrer">Open the pull request</a>
+              )}
+              {published.mode === "pr" && !published.pull_request
+                && "The commit landed; the pull request link could not be read."}
+              {" "}
+              <button className="link-button" onClick={() => setPublished(null)}>
+                dismiss
+              </button>
+            </p>
+          )}
           {wrote && (
             <p className="inline-notice" style={{ marginTop: 0 }}>
               {wrote} — this is the file snook-run executes.{" "}
+              {remote?.configured ? (
+                <>
+                  <button className="link-button" disabled={!!publishing}
+                          onClick={() => publish("pr")}>
+                    {publishing === "pr" ? "Opening…" : "Open a pull request"}
+                  </button>{" · "}
+                  <button className="link-button" disabled={!!publishing}
+                          onClick={() => publish("push")}>
+                    {publishing === "push"
+                      ? "Pushing…" : `Push to ${remote.branch}`}
+                  </button>{" · "}
+                </>
+              ) : (
+                <>
+                  <button className="link-button"
+                          onClick={() => setPage("remote")}>
+                    Publish it to git
+                  </button>{" · "}
+                </>
+              )}
               <button className="link-button" onClick={() => setWrote(null)}>dismiss</button>
             </p>
           )}
+
+          {page === "remote" && (
+            <div className="page-stack">
+              <RemotePanel remote={remote} onSaved={setRemote} />
+            </div>
+          )}
+          {page === "about" && <AboutPage version={__APP_VERSION__} />}
+          {page === "help" && <HelpPage />}
 
           {page === "pipelines" && (
             <PipelinesPage
@@ -485,7 +821,12 @@ export default function App() {
                 await api.deleteDraft(name);
                 loadDrafts();
               }}
-              onImported={(d) => { if (leaveGuard()) openDraft(d); }}
+              onImported={(d, notes) => {
+                setNotices(notes);
+                if (leaveGuard()) openDraft(d);
+              }}
+              fallback={browseFallback}
+              onFallbackShown={() => setBrowseFallback(false)}
               onRefresh={loadDrafts}
               onNew={newPipeline}
             />
@@ -504,6 +845,8 @@ export default function App() {
               busy={busy}
               draft={draft}
               onSourceChange={patchDraft}
+              kinds={kinds}
+              kindsError={kindsError}
             />
           )}
 
@@ -518,9 +861,15 @@ export default function App() {
                 setResult(null);
               }}
               connection={connection}
+              // The copybook counts as naming the source. Without it a
+              // copybook-only pipeline arrived here told to go and choose what
+              // it reads, having just done exactly that, with the run button
+              // disabled behind the message.
               sourceLabel={draft.source_path
                 || draft.source_table
                 || (draft.source_query ? "a query" : "")
+                || draft.copybook
+                || ((draft.layout ?? []).length ? "a positional layout" : "")
                 || (connection ? `${connection}` : "")}
               result={result}
               decisions={decisions}

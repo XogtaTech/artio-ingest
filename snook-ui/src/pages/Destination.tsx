@@ -32,8 +32,25 @@ export function DestinationPanel({
   const [namespace, setNamespace] = useState("");
 
   const chosen = draft.catalog ?? "";
+  const mirrors = draft.mirrors ?? [];
 
-  useEffect(() => { api.catalogs().then(setCatalogs).catch(() => {}); }, []);
+  // The same two clashes the contract refuses at load. Said here instead, while
+  // the person who typed it is still looking at it.
+  const landed = catalogs.find((c) => c.name === chosen)?.landed_prefix ?? "";
+  const trimmed = mirrors.map((m) => m.trim().replace(/\/$/, ""));
+  const mirrorProblem =
+    trimmed.some((m, i) => m && trimmed.indexOf(m) !== i)
+      ? "A location is named twice. Two writers would race for one object."
+      : landed && trimmed.includes(landed.trim().replace(/\/$/, ""))
+        ? `That is where this pipeline already lands (${landed}).`
+        : null;
+
+  // An empty dropdown and an unreachable API look identical on screen, so
+  // every one of these says which it was.
+  useEffect(() => {
+    api.catalogs().then(setCatalogs)
+      .catch((e) => setNote(`could not list catalogs: ${e instanceof Error ? e.message : String(e)}`));
+  }, []);
 
   useEffect(() => {
     if (!chosen) { setNamespaces([]); setNote(null); return; }
@@ -50,8 +67,11 @@ export function DestinationPanel({
   useEffect(() => {
     if (!chosen || !namespace) { setTables([]); return; }
     api.browseCatalog(chosen, { namespace })
-      .then((r) => setTables(r.tables))
-      .catch(() => setTables([]));
+      .then((r) => { setTables(r.tables); })
+      .catch((e) => {
+        setTables([]);
+        setNote(`could not list tables: ${e instanceof Error ? e.message : String(e)}`);
+      });
   }, [chosen, namespace]);
 
   // What the chosen table actually holds, if it holds anything yet.
@@ -65,7 +85,12 @@ export function DestinationPanel({
         setColumns(r.columns);
         setExists(r.exists);
       })
-      .catch(() => { if (live) { setColumns([]); setExists(null); } });
+      .catch((e) => {
+        if (!live) return;
+        setColumns([]);
+        setExists(null);
+        setNote(`could not read ${t}: ${e instanceof Error ? e.message : String(e)}`);
+      });
     return () => { live = false; };
   }, [chosen, draft.dest_table]);
 
@@ -146,6 +171,69 @@ export function DestinationPanel({
               onChange={(e) => onChange({ dest_table: e.target.value || null })}
             />
           </label>
+        )}
+      </div>
+
+      <div className="repeat-list">
+        <header>
+          <div>
+            <span className="eyebrow">Also write to</span>
+            <h3>
+              {mirrors.length === 0
+                ? "One destination"
+                : `${mirrors.length} more location${mirrors.length === 1 ? "" : "s"}`}
+            </h3>
+            <p>
+              Every shard goes to these at the same time as the primary, from one
+              read of the source — not a second run, which would read twice and
+              could disagree if the source moved. Any location failing fails the
+              run: a copy believed to exist and absent is worse than not having
+              asked for one.
+            </p>
+          </div>
+          <button
+            className="secondary-button"
+            onClick={() => onChange({ mirrors: [...mirrors, ""] })}
+          >
+            Add location
+          </button>
+        </header>
+
+        {mirrors.length === 0 ? (
+          <p className="empty-inline">
+            Add a location to keep a second copy written in the same pass.
+          </p>
+        ) : (
+          mirrors.map((m, i) => (
+            <div
+              className="repeat-row"
+              key={i}
+              style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
+            >
+              <label>
+                Location
+                <input
+                  value={m}
+                  placeholder="gs://dr/customer"
+                  onChange={(e) =>
+                    onChange({
+                      mirrors: mirrors.map((x, j) => (j === i ? e.target.value : x)),
+                    })}
+                />
+              </label>
+              <button
+                className="danger-button"
+                onClick={() =>
+                  onChange({ mirrors: mirrors.filter((_, j) => j !== i) })}
+              >
+                Remove
+              </button>
+            </div>
+          ))
+        )}
+
+        {mirrorProblem && (
+          <p className="form-error" style={{ margin: 0 }}>{mirrorProblem}</p>
         )}
       </div>
 

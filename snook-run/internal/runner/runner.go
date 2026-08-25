@@ -51,22 +51,26 @@ type stepRecord struct {
 
 // runManifest is the chain-of-custody root document for one run.
 type runManifest struct {
-	Tool             string              `json:"tool"`
-	NativeRunID      string              `json:"native_run_id"`
-	OpenLineageRunID string              `json:"openlineage_run_id"`
-	Contract         string              `json:"contract"`
-	ContractSHA256   string              `json:"contract_sha256"`
-	Flow             string              `json:"flow"`
-	Fingerprint      string              `json:"contract_fingerprint"`
-	Steps            []stepRecord        `json:"steps"`
-	DQ               []dqResult          `json:"dq,omitempty"`
-	Protection       *protection         `json:"protection,omitempty"`
-	Outcome          string              `json:"outcome"`
-	StartedAt        string              `json:"started_at"`
-	CompletedAt      string              `json:"completed_at"`
-	SelfSHA256       string              `json:"self_sha256"`
-	Labels           map[string]string   `json:"labels,omitempty"`
-	Raaga            *governance.Context `json:"raaga,omitempty"`
+	Tool             string `json:"tool"`
+	NativeRunID      string `json:"native_run_id"`
+	OpenLineageRunID string `json:"openlineage_run_id"`
+	Contract         string `json:"contract"`
+	ContractSHA256   string `json:"contract_sha256"`
+	Flow             string `json:"flow"`
+
+	// Environment is which paths this run used. A run that read somewhere
+	// other than what the contract says on its face has to say so.
+	Environment string              `json:"environment,omitempty"`
+	Fingerprint string              `json:"contract_fingerprint"`
+	Steps       []stepRecord        `json:"steps"`
+	DQ          []dqResult          `json:"dq,omitempty"`
+	Protection  *protection         `json:"protection,omitempty"`
+	Outcome     string              `json:"outcome"`
+	StartedAt   string              `json:"started_at"`
+	CompletedAt string              `json:"completed_at"`
+	SelfSHA256  string              `json:"self_sha256"`
+	Labels      map[string]string   `json:"labels,omitempty"`
+	Raaga       *governance.Context `json:"raaga,omitempty"`
 }
 
 type dqResult struct {
@@ -199,7 +203,8 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		Tool: "snook-run", NativeRunID: runID, OpenLineageRunID: openLineageRunID,
 		Contract: c.Name, ContractSHA256: cSHA,
 		Flow: c.Flow(), Fingerprint: c.Fingerprint(), Labels: c.Labels,
-		StartedAt: started.Format(time.RFC3339Nano), Raaga: opts.Raaga,
+		Environment: c.Environment,
+		StartedAt:   started.Format(time.RFC3339Nano), Raaga: opts.Raaga,
 		Protection: summarizeProtection(c),
 	}
 	opts.RunValues = contract.RunValues{
@@ -220,6 +225,13 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 	}
 
 	flow := c.Flow()
+
+	// Ask the destination before doing the work: a missing table used to cost a
+	// full extract to discover.
+	if err := preflightDestination(c, opts); err != nil {
+		return fail(err)
+	}
+
 	var extractM *extractManifest
 	extractManifestPath := filepath.Join(runDir, "extract.manifest.json")
 
@@ -401,6 +413,15 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Source.AsciiCharset != "" {
 			argv = append(argv, "-ascii-charset", c.Source.AsciiCharset)
 		}
+		if c.Source.RecordFormat != "" {
+			argv = append(argv, "-record-format", c.Source.RecordFormat)
+		}
+		if c.Source.SkipFramingCheck {
+			argv = append(argv, "-skip-framing-check")
+		}
+		for _, m := range c.Destination.Mirrors {
+			argv = append(argv, "-mirror", m)
+		}
 		if len(c.Source.Layout) > 0 {
 			spec, jerr := json.Marshal(c.Source.Layout)
 			if jerr != nil {
@@ -463,6 +484,13 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if c.Extract.ShardBytes > 0 {
 		argv = append(argv, "-shard-bytes", strconv.FormatInt(c.Extract.ShardBytes, 10))
 	}
+	// These govern the decode and the batch, which every run does.
+	if n := c.Extract.DecodeWorkers; n > 0 {
+		argv = append(argv, "-decode-workers", strconv.Itoa(n))
+	}
+	if n := c.Extract.BatchRows; n > 0 {
+		argv = append(argv, "-batch-rows", strconv.Itoa(n))
+	}
 	if spec := tokenizeSpec(c); spec != "" {
 		// The declaration travels as the contract wrote it. snook-extract
 		// applies it between the driver and the writer, so what lands on disk
@@ -477,6 +505,10 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		}
 		if n := c.Extract.VaultConcurrency; n > 0 {
 			argv = append(argv, "-vault-concurrency", strconv.Itoa(n))
+		}
+		// Commit granularity of the assign path.
+		if n := c.Extract.VaultWindow; n > 0 {
+			argv = append(argv, "-vault-window", strconv.Itoa(n))
 		}
 	}
 	if spec := dqSpec(c); spec != "" {
@@ -1066,8 +1098,17 @@ func emitLineage(c *contract.Contract, rm *runManifest, opts Options, runDir str
 		Inputs:            []governance.LineageDataset{lineageDataset(sourceLineageRef(c), c.Schema.Fields)},
 		Outputs:           []governance.LineageDataset{outputDataset(c, destinationLineageRef(c))},
 	})
-	if err := governance.WriteEvents(filepath.Join(runDir, "openlineage.json"), events); err != nil {
+	path := filepath.Join(runDir, "openlineage.json")
+	if err := governance.WriteEvents(path, events); err != nil {
 		return err
+	}
+	// A run that sent nothing should not report success for it. Not fatal: the
+	// caller prints this and carries on, and the events are on disk either way.
+	if len(events) > 0 && opts.LineageURL == "" {
+		return fmt.Errorf(
+			"lineage: %d events written to %s but not transmitted: no collector "+
+				"configured (set -openlineage-url or OPENLINEAGE_URL). They can "+
+				"be replayed from that file", len(events), path)
 	}
 	return governance.Emit(opts.LineageURL, events)
 }

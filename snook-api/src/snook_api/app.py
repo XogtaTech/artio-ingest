@@ -36,6 +36,7 @@ from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_r
 from .catalogs import (PROVIDERS, Catalog, CatalogStore,
                        resolve as resolve_catalog)
 from .catalogbrowse import CatalogError, browse_catalog
+from . import remotes
 from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
@@ -218,6 +219,7 @@ def connection_tables(name: str) -> dict:
 # a reference to its credentials, shared by every pipeline that writes through
 # it. The credential itself is never here.
 CATALOGS = CatalogStore()
+REMOTE = remotes.RemoteStore()
 
 
 class CatalogIn(BaseModel):
@@ -298,6 +300,7 @@ class JobSource(BaseModel):
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    record_format: str | None = None
     layout: list[dict] = Field(default_factory=list)
 
 
@@ -360,6 +363,8 @@ class ClassifyIn(BaseModel):
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
+    record_format: str | None = None
+    ascii_charset: str | None = None
     layout: list[dict] = Field(default_factory=list)
     max_rows: int = Field(default=200, ge=1, le=5000)
     threshold: float = Field(default=0.4, ge=0.0, le=1.0)
@@ -382,11 +387,16 @@ def classify(payload: ClassifyIn) -> ClassifyOut:
     Takes a *connection*, not data. A sample pasted into a form is somebody's
     idea of the data; the point of classification is to look at the data.
     """
+    # Framing and layout were dropped on the way in, so a variable-length file
+    # was sampled as fixed and a positional file lost its positions. This path
+    # reads values to decide what is protected, which makes decoding it the
+    # wrong way worse here than anywhere else.
     conn = _resolve_job_source(JobSource(
         connection=payload.connection, source_table=payload.source_table,
         source_query=payload.source_query, source_path=payload.source_path,
         source_format=payload.source_format, copybook=payload.copybook,
-        code_page=payload.code_page, encoding=payload.encoding))
+        code_page=payload.code_page, encoding=payload.encoding,
+        record_format=payload.record_format, layout=payload.layout))
     try:
         sample = fetch_sample(conn, payload.max_rows)
     except SampleError as exc:
@@ -485,6 +495,16 @@ class DraftIn(BaseModel):
     # silently on save, and missed again until the run had already read the
     # whole source.
     landed_prefix: str | None = None
+    env_paths: dict[str, dict] = Field(
+        default_factory=dict,
+        description="Locations that differ from the authoring machine, keyed by "
+                    "environment. The authored paths are the default for every "
+                    "environment; this states only what differs.")
+    mirrors: list[str] = Field(
+        default_factory=list,
+        description="Further locations every shard is written to, at the same "
+                    "time as the primary. One read of the source; any location "
+                    "failing fails the run.")
     layout: list[dict] = Field(
         default_factory=list,
         description="Column positions for a positional file: "
@@ -499,6 +519,11 @@ class DraftIn(BaseModel):
         description="The first line of a delimited file is data, not column "
                     "names. Columns arrive as c1, c2 … and are renamed by the "
                     "column mapping.")
+    record_format: str | None = Field(
+        default=None,
+        description="How records are framed: fixed, rdw or bdw. Separate from "
+                    "encoding — an EBCDIC file may be any of the three. Empty "
+                    "means fixed.")
     ascii_charset: str | None = Field(
         default=None, pattern="^(ascii|latin1|windows-1252)$",
         description="Which ASCII variant a positional file uses.")
@@ -944,6 +969,102 @@ def write_contract(name: str, payload: WriteContractIn) -> dict:
         "sha256": hashlib.sha256(body.encode()).hexdigest(),
         "replaced": existed,
     }
+
+
+class RemoteIn(BaseModel):
+    provider: str = Field(default="github", description="github | bitbucket")
+    repo: str = Field(description="owner/name, or workspace/repo")
+    branch: str = "main"
+    directory: str = "contracts"
+    token_env: str = Field(
+        default="GITHUB_TOKEN",
+        description="Name of an environment variable holding the access "
+                    "token. The token itself never touches disk.")
+    token_file: str = Field(
+        default="",
+        description="Or a file on the machine running this API that holds the "
+                    "token. Read when publishing; never copied anywhere.")
+    username: str = ""
+    api_base: str = ""
+
+
+class PublishIn(BaseModel):
+    mode: str = Field(default="pr", description="push | pr")
+    message: str = ""
+    branch: str = ""
+
+
+@app.get("/v1/remote", tags=["contract"])
+def get_remote() -> dict:
+    """Where contracts are published, and whether the token is actually there.
+
+    The token is not returned because it is not held: token_env names an
+    environment variable and this reports whether that variable is set in the
+    process the API runs in, the same way a connection reports env-missing.
+    """
+    r = REMOTE.get()
+    if r is None:
+        return {"configured": False}
+    return {"configured": True, "provider": r.provider, "repo": r.repo,
+            "branch": r.branch, "directory": r.directory,
+            "token_env": r.token_env, "token_file": r.token_file,
+            "username": r.username,
+            "api_base": r.api_base,
+            "credential": "resolved" if r.token() else "env-missing",
+            "credential_note": "" if r.token() else r.where()}
+
+
+@app.put("/v1/remote", tags=["contract"])
+def put_remote(payload: RemoteIn) -> dict:
+    r = remotes.Remote(**payload.model_dump())
+    problems = r.problems()
+    if problems:
+        raise HTTPException(400, {"error": "the remote is not usable",
+                                  "problems": problems})
+    REMOTE.set(r)
+    return get_remote()
+
+
+@app.delete("/v1/remote", status_code=204, tags=["contract"])
+def delete_remote() -> None:
+    REMOTE.clear()
+
+
+@app.post("/v1/drafts/{name}/publish", tags=["contract"])
+def publish_contract(name: str, payload: PublishIn) -> dict:
+    """Put the contract in the repository, as a commit or a pull request.
+
+    Rendered and validated here rather than uploading a file from disk: what
+    lands in version control is then the contract this draft describes, not
+    whatever an older save left in a folder. An invalid one is not published,
+    for the same reason it is not written — it looks like a finished pipeline
+    and fails when somebody depends on it.
+    """
+    r = REMOTE.get()
+    if r is None:
+        raise HTTPException(400, "no remote is configured")
+    draft = DRAFTS.get(name)
+    if draft is None:
+        raise HTTPException(404, f"no draft {name!r}")
+    try:
+        doc = render(draft)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    result = validate(doc)
+    if not result.get("ok", False):
+        raise HTTPException(
+            400, {"error": "the contract does not validate, so it was not "
+                           "published", "validation": result})
+
+    message = payload.message.strip() or f"Contract {name}"
+    try:
+        out = remotes.publish(r, f"{name}.yaml", to_yaml(doc),
+                              mode=payload.mode, message=message,
+                              branch=payload.branch)
+    except remotes.RemoteError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"name": name, "repo": r.repo, "provider": r.provider, **out}
 
 
 @app.get("/v1/licence", tags=["classification"])

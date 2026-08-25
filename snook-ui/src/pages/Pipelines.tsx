@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Draft, type DiscoveredContract } from "./../api";
 import { FilePicker } from "./FilePicker";
+import { Pager, usePaging } from "./Pager";
 
 /** Existing pipelines: saved drafts, and contracts found on disk.
  *
@@ -16,6 +17,8 @@ export function PipelinesPage({
   onImported,
   onRefresh,
   onNew,
+  fallback,
+  onFallbackShown,
 }: {
   drafts: Draft[];
   current: string;
@@ -24,32 +27,77 @@ export function PipelinesPage({
   onImported: (d: Draft, notes: string[]) => void;
   onRefresh: () => void;
   onNew: () => void;
+  fallback: boolean;
+  onFallbackShown: () => void;
 }) {
   const [found, setFound] = useState<DiscoveredContract[]>([]);
-  const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [browsing, setBrowsing] = useState(false);
-  const [filter, setFilter] = useState("");
+  // One filter box above two tables matched in both and refreshed neither
+  // in particular. Each list owns the controls that act on it.
+  const [draftFilter, setDraftFilter] = useState("");
+  const [foundFilter, setFoundFilter] = useState("");
+  const [rescanning, setRescanning] = useState(false);
 
+  // The scan walks the disk, and leaving the page while it is walking used to
+  // reject into setError — an error raised about a page you are no longer on.
+  // It is abandoned on the way out instead, and an abandoned scan is not a
+  // failure to report.
   useEffect(() => {
-    api.discoverContracts().then(setFound).catch((e) =>
-      setError(e instanceof Error ? e.message : String(e)));
+    const stop = new AbortController();
+    rescan(stop.signal);
+    return () => stop.abort();
   }, []);
+
+  // The topbar's chooser found no desktop to open a window on, so the in-app
+  // browser is what is left.
+  useEffect(() => {
+    if (fallback) { setBrowsing(true); onFallbackShown(); }
+  }, [fallback]);
+
+  async function rescan(signal?: AbortSignal) {
+    setRescanning(true);
+    try {
+      setFound(await api.discoverContracts(signal));
+    } catch (e) {
+      if ((e as Error)?.name !== "AbortError")
+        setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (!signal?.aborted) setRescanning(false);
+    }
+  }
 
   // A real installation has hundreds of these — one run of the scale matrix
   // left 241 drafts and 399 files on disk, which renders as a table nine
   // screens tall with no way to find anything in it. Matching on the fields
   // someone actually remembers: what it was called, where it came from, where
   // it lands.
-  const needle = filter.trim().toLowerCase();
-  const match = (...parts: (string | null | undefined)[]) =>
-    !needle || parts.some((p) => (p ?? "").toLowerCase().includes(needle));
+  const matches = (needle: string) =>
+    (...parts: (string | null | undefined)[]) =>
+      !needle || parts.some((x) => (x ?? "").toLowerCase().includes(needle));
 
-  const shownDrafts = drafts.filter((d) => match(d.name, d.connection, d.dest_table, d.flow));
-  const shownFound = found.filter((f) =>
-    match(f.name, f.source_kind, f.table, f.flow, f.path));
+  const draftNeedle = draftFilter.trim().toLowerCase();
+  const foundNeedle = foundFilter.trim().toLowerCase();
+  const matchDraft = matches(draftNeedle);
+  const matchFound = matches(foundNeedle);
+
+  const when = (t?: string | null) => (t ? new Date(t).getTime() || 0 : 0);
+  const allDrafts = drafts
+    .filter((d) => matchDraft(d.name, d.connection, d.dest_table, d.flow))
+    .sort((a, b) => when(b.updated_at) - when(a.updated_at));
+  const allFound = found.filter((f) =>
+    matchFound(f.name, f.source_kind, f.table, f.flow, f.path));
+
+  // Measured on this machine: 270 drafts and 399 contracts rendered 669 rows,
+  // 951 buttons and a page 42 screens tall. Nobody scrolls that. Ten at a
+  // time, and the ten you get first are the ten you touched last — the one
+  // you want is nearly always the one you were just working on.
+  const draftPage = usePaging(allDrafts.length, draftNeedle);
+  const foundPage = usePaging(allFound.length, foundNeedle);
+  const shownDrafts = allDrafts.slice(draftPage.from, draftPage.to);
+  const shownFound = allFound.slice(foundPage.from, foundPage.to);
 
   async function load(p: string) {
     setBusy(true);
@@ -58,6 +106,7 @@ export function PipelinesPage({
     try {
       const r = await api.importContract(p);
       setNotes(r.notes);
+      setBrowsing(false);
       onRefresh();
       onImported(r.draft, r.notes);
     } catch (e) {
@@ -74,18 +123,28 @@ export function PipelinesPage({
           <h2>Pipelines</h2>
           <p>Saved drafts, and contract files found on disk.</p>
         </div>
-        <div className="inline-actions">
-          <input
-            className="text"
-            style={{ minWidth: 260 }}
-            aria-label="Filter pipelines by name, source or target"
-            placeholder="Filter by name, source, target…"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <button className="secondary-button" onClick={onRefresh}>Refresh</button>
-        </div>
       </div>
+
+      {browsing && (
+        <div className="panel">
+          <header>
+            <div>
+              <span className="eyebrow">Open existing</span>
+              <h3>Browse for a contract</h3>
+              <p>
+                No system chooser here — the authoring API is not running on
+                this machine, so browse from the list below.
+              </p>
+            </div>
+            <button className="secondary-button" onClick={() => setBrowsing(false)}>
+              Close
+            </button>
+          </header>
+          <div className="panel-body">
+            <FilePicker onPick={load} busy={busy} />
+          </div>
+        </div>
+      )}
 
       {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
       {notes.map((n) => <p className="inline-notice" style={{ margin: 0 }} key={n}>{n}</p>)}
@@ -95,8 +154,23 @@ export function PipelinesPage({
           <div>
             <span className="eyebrow">Drafts</span>
             <h3>
-              {needle ? `${shownDrafts.length} of ${drafts.length}` : `${drafts.length} saved`}
+              {draftNeedle
+                ? `${allDrafts.length} of ${drafts.length}`
+                : `${drafts.length} saved`}
             </h3>
+          </div>
+          <div className="inline-actions">
+            <input
+              className="text"
+              style={{ minWidth: 220 }}
+              aria-label="Filter drafts"
+              placeholder="Filter drafts…"
+              value={draftFilter}
+              onChange={(e) => setDraftFilter(e.target.value)}
+            />
+            <button className="secondary-button" onClick={onRefresh}>
+              Refresh
+            </button>
           </div>
         </header>
         {drafts.length === 0 ? (
@@ -105,8 +179,10 @@ export function PipelinesPage({
             <p>No drafts yet.</p>
             <button className="primary-button" onClick={onNew}>New pipeline</button>
           </div>
-        ) : shownDrafts.length === 0 ? (
-          <div className="empty"><span>⌕</span><p>Nothing matches “{filter}”.</p></div>
+        ) : allDrafts.length === 0 ? (
+          <div className="empty">
+            <span>⌕</span><p>Nothing matches “{draftFilter}”.</p>
+          </div>
         ) : (
           <div className="table-scroll">
             <table>
@@ -137,11 +213,10 @@ export function PipelinesPage({
                       <div className="table-actions">
                         <button className="link-button" onClick={() => onOpen(d)}
                                 disabled={d.name === current}>
-                          {d.name === current ? "Open" : "Open"}
+                          Open
                         </button>
                         <button
-                          className="link-button"
-                          style={{ color: "var(--error)" }}
+                          className="link-button link-danger"
                           // A draft is somebody's accepted classification —
                           // which columns are personal data and what is done
                           // about them. It sat one unguarded click away from
@@ -162,6 +237,7 @@ export function PipelinesPage({
                 ))}
               </tbody>
             </table>
+            <Pager {...draftPage} total={allDrafts.length} unit="drafts" />
           </div>
         )}
       </div>
@@ -171,8 +247,8 @@ export function PipelinesPage({
           <div>
             <span className="eyebrow">On disk</span>
             <h3>
-              {needle
-                ? `${shownFound.length} of ${found.length} contract files`
+              {foundNeedle
+                ? `${allFound.length} of ${found.length} contract files`
                 : `${found.length} contract file${found.length === 1 ? "" : "s"}`}
             </h3>
             <p>
@@ -180,31 +256,33 @@ export function PipelinesPage({
               can be browsed to.
             </p>
           </div>
-          <button className="secondary-button" onClick={() => setBrowsing((b) => !b)}>
-            {browsing ? "Close browser" : "Browse…"}
-          </button>
+          <div className="inline-actions">
+            <input
+              className="text"
+              style={{ minWidth: 220 }}
+              aria-label="Filter contract files"
+              placeholder="Filter files…"
+              value={foundFilter}
+              onChange={(e) => setFoundFilter(e.target.value)}
+            />
+            {/* This one walks the disk again rather than re-reading drafts. */}
+            <button className="secondary-button" onClick={() => rescan()}
+                    disabled={rescanning}>
+              {rescanning ? "Scanning…" : "Rescan"}
+            </button>
+          </div>
         </header>
-        <div className="panel-body">
-          {browsing && <FilePicker onPick={load} busy={busy} />}
-          <details className="disclosure">
-            <summary>Load by path</summary>
-            <div className="inline-actions" style={{ marginTop: 10 }}>
-              <input
-                className="text"
-                style={{ minWidth: 420 }}
-                aria-label="Path to a contract file to load"
-                placeholder="/path/to/contract.yaml"
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-              />
-              <button className="secondary-button" onClick={() => load(path)}
-                      disabled={!path.trim() || busy}>
-                {busy ? "Loading…" : "Load"}
-              </button>
-            </div>
-          </details>
-        </div>
-        {shownFound.length > 0 && (
+        {/* Only when there is something to say. With the path box gone this
+            was an empty band of padding between the header and the table. */}
+        {found.length === 0 && (
+          <div className="panel-body">
+            <p className="empty-inline" style={{ margin: 0 }}>
+              Nothing found in the places this platform writes. A contract kept
+              anywhere else opens through Open existing above.
+            </p>
+          </div>
+        )}
+        {allFound.length > 0 && (
           <div className="table-scroll">
             <table>
               <thead>
@@ -228,6 +306,7 @@ export function PipelinesPage({
                 ))}
               </tbody>
             </table>
+            <Pager {...foundPage} total={allFound.length} unit="files" />
           </div>
         )}
       </div>

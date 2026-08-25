@@ -1,0 +1,12 @@
+[17:06:54] generated 5M rows, 1M distinct cards
+[17:08:44] base_dw1_vc4 (decode-workers=1 vault-concurrency=4): 109.96 real 181.37 user 6.59 sys
+snook-extract: 5000000 rows -> o_base_dw1_vc4/f.parquet (3021809783 bytes)
+[17:09:08] dw8_vc4 (decode-workers=8 vault-concurrency=4): 23.74 real 180.25 user 7.20 sys
+snook-extract: 5000000 rows -> o_dw8_vc4/f.parquet (8 shards) (3021790971 bytes)
+[17:09:36] dw8_vc16 (decode-workers=8 vault-concurrency=16): 27.73 real 184.05 user 6.94 sys
+snook-extract: 5000000 rows -> o_dw8_vc16/f.parquet (8 shards) (3021790971 bytes)
+[17:10:02] dw8_vc32 (decode-workers=8 vault-concurrency=32): 25.66 real 190.54 user 7.39 sys
+snook-extract: 5000000 rows -> o_dw8_vc32/f.parquet (8 shards) (3021790971 bytes)
+[17:10:26] dw12_vc32 (decode-workers=12 vault-concurrency=32): 23.90 real 198.49 user 7.81 sys
+snook-extract: 5000000 rows -> o_dw12_vc32/f.parquet (12 shards) (3021993889 bytes)
+[17:10:26] DONE

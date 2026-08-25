@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> out_serial/part.parquet (59263257039 bytes)
+manifest: article/serial.manifest.json
