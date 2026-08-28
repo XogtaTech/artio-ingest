@@ -1,0 +1,80 @@
+# Native drivers are a runtime prerequisite, not a bundled component
+
+Two of snook-extract's source types need a C library that this project does not
+ship: DB2 (`-tags db2sql`, IBM's CLI driver) and generic ODBC (`-tags odbcsql`,
+a driver manager such as unixODBC). Everything else — Postgres, MySQL, SQL
+Server, Oracle, Sybase, Kafka, files — is pure Go and needs nothing installed.
+
+**These are the operator's dependency to install, on the machine that runs the
+extract.** They are deliberately not vendored, not bundled in the release
+artifacts, and not downloaded by the build. Three reasons, in order of how hard
+they are to argue with:
+
+1. **Licence.** IBM's CLI driver is redistributed under IBM's terms, not
+   Apache-2.0. Putting it in our artifacts makes us a redistributor of someone
+   else's licensed binary, and makes the tarball's licence a question rather
+   than a fact. See THIRD_PARTY_NOTICES.md for what we do ship.
+2. **It is a host dependency, not a build dependency.** The library has to
+   match the machine and architecture doing the work — the same reason there is
+   no single artifact that runs on both AIX ppc64 and macOS arm64. An operator
+   who already runs DB2 has a supported driver for their platform; a copy we
+   guessed at would be worse.
+3. **The default binary must stay pure Go.** These tags turn cgo on, which
+   costs static cross-compilation. The untagged build is what CI builds and
+   what ships, and that is the "all-Go, no-JVM" property the platform is for.
+   Both tagged variants are extra artifacts for hosts that need them.
+
+## ODBC (`-tags odbcsql`)
+
+macOS has not shipped ODBC headers since it dropped iODBC, so `sql.h` is absent
+from the SDK and the build fails at cgo with `'sql.h' file not found`. Install
+a driver manager:
+
+    brew install unixodbc                        # macOS
+    apt-get install unixodbc-dev                 # Debian/Ubuntu
+    dnf install unixODBC-devel                   # RHEL/Fedora
+
+Then build against it:
+
+    U=$(brew --prefix unixodbc)
+    CGO_ENABLED=1 \
+      CGO_CFLAGS="-I$U/include" \
+      CGO_LDFLAGS="-L$U/lib -lodbc" \
+      go build -tags odbcsql ./cmd/snook-extract
+
+Two harmless linker warnings on Apple Silicon: `ignoring duplicate libraries:
+'-lodbc'`, and a search for `/usr/local/opt/unixodbc/lib`, which is the Intel
+Homebrew prefix hard-coded in the `alexbrainman/odbc` cgo directives. The
+explicit `-L` above is what actually resolves the library.
+
+Unlike DB2, no post-link step is needed: Homebrew's `libodbc.2.dylib` records an
+absolute install name, so the binary resolves it with no environment set.
+
+A driver manager is not a driver. `unixodbc` provides the ODBC API; the
+database's own ODBC driver still has to be installed and registered in
+`odbcinst.ini` for a DSN to connect.
+
+## DB2 (`-tags db2sql`)
+
+See [db2-setup.md](db2-setup.md), which covers the arm64 macOS clidriver
+download, the CGO flags, and — the part that wastes an afternoon — the
+`install_name_tool` step. IBM's `libdb2.dylib` records a *bare* install name, so
+dyld ignores rpath and `DYLD_*` is stripped when a subprocess is spawned; the
+binary works from a shell and fails the moment snook-api runs it, until the
+dependency is repointed at an absolute path.
+
+## The installer we do not call
+
+`go_ibm_db` ships `installer/setup.go`, which downloads IBM's clidriver over
+HTTP and unpacks it. It is `package main` and is not imported by the driver
+package, so `go build -tags db2sql` never runs it — a build that quietly fetched
+a licensed IBM binary is the outcome this policy exists to prevent. If you
+choose to run it yourself, you are accepting IBM's licence on your own machine,
+which is exactly where that decision belongs.
+
+## What CI covers
+
+`.github/workflows/ci.yml` builds and tests the untagged, pure-Go path only. No
+CI runner has the IBM CLI driver, and adding it would mean accepting IBM's
+licence in the workflow. The tagged variants are verified on a host that has the
+drivers, which is also the only place their runtime linkage can be proven.

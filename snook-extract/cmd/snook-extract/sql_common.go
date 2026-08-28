@@ -97,11 +97,11 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return 2
 	}
 	if drv == "odbc" && !odbcAvailable {
-		fmt.Fprintln(os.Stderr, "this binary was built without ODBC support; rebuild with: go build -tags odbcsql ./cmd/snook-extract (requires unixODBC/system ODBC + the engine's ODBC driver)")
+		fmt.Fprintln(os.Stderr, "this binary was built without ODBC support; rebuild with: go build -tags odbcsql ./cmd/snook-extract (requires unixODBC/system ODBC + the engine's ODBC driver; see docs/native-drivers.md)")
 		return 2
 	}
 	if drv == "go_ibm_db" && !db2Available {
-		fmt.Fprintln(os.Stderr, "this binary was built without DB2 support; rebuild with: go build -tags db2sql ./cmd/snook-extract")
+		fmt.Fprintln(os.Stderr, "this binary was built without DB2 support; rebuild with: go build -tags db2sql ./cmd/snook-extract (requires IBM's CLI driver; see docs/native-drivers.md)")
 		return 2
 	}
 	if *listTables {
