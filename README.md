@@ -99,13 +99,9 @@ Articles and their generated assets live in `docs/articles/` and
 
 ## Pending build work (designed, not yet coded)
 
-snook-load: scd2 mode — refused rather than pending at every layer that could
-offer it (contract validation, the runner, the Contract page, the authoring
-API), because a mode that cannot run should not be authorable. What it would
-take is in docs/design-decisions.md; note that history on an *upsert* is a
-different thing and works today, via the `load.scd2` block. Also:
-`append -local`; snook-ship: `-input-manifest` chain link; `-json` output modes;
-`snook-run run -step`; `snook-run provision`; sample-based engine validation
-(`validate -source`); the standalone one-time backfill tool; snook-decode
+snook-load: `append -local`; snook-ship: `-input-manifest` chain link;
+`-json` output modes; `snook-run run -step`; `snook-run provision`;
+sample-based engine validation (`validate -source`); the standalone
+one-time backfill tool; snook-decode
 roadmap items (IXF, FastExport/TPT, DB2-path sharding). Delta support waits on
 delta-go maturity; see docs/COMPATIBILITY.md.

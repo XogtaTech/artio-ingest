@@ -181,18 +181,7 @@ exports (CETAS). Two sub-cases:
   degenerates to ingest-only; CETAS manifests carry external_location
   and snook-load registers files with zero movement).
 
-## 3.5 Load semantics and DQ — where they execute
-
-**SCD2** is a snook-load load mode on the SAME copy-on-write engine as
-upsert — the row transform differs, the machinery does not: matched
-current rows are REWRITTEN with `effective_to = new effective_from` and
-`current_flag = false` (instead of dropped, as upsert does), and incoming
-rows land as new versions with `effective_to = end_of_time`. Change
-detection against `track_columns` decides whether a matched key produces
-a new version at all (unchanged dimensions => no-op). One
-ReplaceDataFiles commit, same pruning rules, same layout advice. This
-stays within the platform's "change captures only" rule — SCD2 *is* a
-change-capture materialization.
+## 3.5 DQ — where it executes
 
 **DQ rules follow the platform's CPU thesis: mostly row-level,
 enforceable by the CPU in the streaming pass; aggregates are a closed,
@@ -276,11 +265,7 @@ approach proven in snook-ship (AppRole/Token/K8s auth).
 3. snook-extract/snook-load: `-quiet`/`-json` output mode for runner parsing
    (exit codes + manifest paths are the contract; human text stays).
 
-4. snook-load: `scd2` load mode — RewriteExpire on the existing CoW
-   engine (modify matched rows' SCD columns instead of dropping) +
-   version-insert with effective/current columns; `track_columns`
-   change detection.
-5. snook-load: batch-scoped DQ evaluation pre-commit (`-dq-rules` from the
+4. snook-load: batch-scoped DQ evaluation pre-commit (`-dq-rules` from the
    contract via the runner); rule results emitted in its manifest.
 
 Schema-in-contract also unlocks **table provisioning**: `snook-run provision`
@@ -306,13 +291,9 @@ an accident.
 2. Contract repo conventions: one repo per environment vs per domain?
 3. Key introspection depth in scaffold (PK lookup per engine vs always
    manual)?
-4. SCD2 target columns (`EFFECTIVE_TO`, `IS_CURRENT`): should
-   `snook-run provision` create them automatically from the contract (my
-   inclination: yes — the contract knows them), and should the schema
-   block list them or treat them as load-owned metadata columns?
-5. ~~DQ rule vocabulary scope~~ RESOLVED: row-level tier is the open,
+4. ~~DQ rule vocabulary scope~~ RESOLVED: row-level tier is the open,
    primary vocabulary; aggregates closed at three; referential checks
    are out (query-engine territory, not an ingest gate).
-6. Should the run manifest also be committed to the destination table as
+5. Should the run manifest also be committed to the destination table as
    a snapshot property (snook-load already records the input manifest
    digest — extending to the run digest closes the loop table-side)?

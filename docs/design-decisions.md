@@ -248,9 +248,12 @@ message names both remedies.
 It could never run: `snook-load` has no scd2 mode, and the runner refused it in
 `ingestArgv` — after the extract had read the whole source.
 
-Closing the gap is not small. SCD2 needs the target's history: either the run
-reads it back to find what changed, or the target computes the delta. Both are a
-second pass over data this platform deliberately reads once.
+This is not a gap waiting to be closed. SCD2 needs the target's history:
+either the run reads it back to find what changed, or the target computes the
+delta. Both are a second pass over data this platform deliberately reads once,
+so it is not on the ingestion roadmap — not deferred, not scheduled. The design
+that described how to build it has been taken out of the scaffolding document
+rather than left there reading as intent.
 
 Refused with what to use instead. The fields still parse, so an existing
 contract loads and is told why rather than failing to load. Removed from the UI
