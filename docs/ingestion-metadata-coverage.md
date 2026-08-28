@@ -27,8 +27,8 @@ or API-only, and 6 have no home at all.**
 | `target_catalog` | yes | catalog select |
 | `target_schema` | partial | the Namespace box is local component state and is **never written to the draft** — it only filters the table list, and the namespace must be repeated inside `target_table` |
 | `target_table` | yes | `dest_table`, required to be `namespace.table` |
-| `write_mode` | partial | append and upsert work; **OVERWRITE does not exist**; `scd2` is offered but renders no `scd2` block and snook-load has no scd2 mode |
-| `primary_keys` | yes | `load_keys`, shown only for upsert/scd2 |
+| `write_mode` | partial | append and upsert work; **OVERWRITE does not exist**; `scd2` is no longer offered anywhere — the UI, the API and contract validation all refuse it, because snook-load has no scd2 mode. History on an upsert is a separate shape that does render, as the `load.scd2` block |
+| `primary_keys` | yes | `load_keys`, shown only for upsert |
 | `partition_cols` | **absent** | nothing writes an Iceberg partition spec. `partition_column` is a different thing: the column a parallel *read* is split on |
 | `enable_uniform` | n/a | Delta UniForm; `dest_format` picks iceberg or delta directly |
 

@@ -255,7 +255,13 @@ second pass over data this platform deliberately reads once.
 Refused with what to use instead. The fields still parse, so an existing
 contract loads and is told why rather than failing to load. Removed from the UI
 selector and the scaffold, because offering a mode the contract refuses is
-offering a trap.
+offering a trap — and later from the authoring API, which had gone on accepting
+it as a free string after both of those, so the trap was still reachable by
+anything speaking to the API directly.
+
+The `load.scd2` history block is not part of this and stays. The engine accepts
+it on an upsert, defaults its columns and validates the ones it names; the
+liverun driver exercises exactly that shape. Only the mode is gone.
 
 ---
 
