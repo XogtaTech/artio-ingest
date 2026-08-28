@@ -224,10 +224,11 @@ class Draft:
     schema_evolution: str = "none"
 
     load_keys: list[str] = field(default_factory=list)
-    # SCD2 keeps history: which timestamp orders the versions, and which
+    # The history block: which timestamp orders the versions, and which
     # columns changing means a new version rather than an update in place.
-    # The engine refuses scd2 without effective_from, so a load mode offered
-    # without these is a mode that cannot be completed.
+    # It rides on an upsert — load_mode scd2 does not exist, because
+    # snook-load has no scd2 mode and contract.go refuses it at author
+    # time. The engine refuses the block itself without effective_from.
     scd2_effective_from: str | None = None
     scd2_track_columns: list[str] = field(default_factory=list)
     # The history columns themselves. The engine defaults two of them, but an
@@ -468,12 +469,13 @@ def render(draft: Draft) -> dict[str, Any]:
         "table": draft.dest_table or "",
         "load": {"mode": draft.load_mode},
     }
-    if draft.load_mode in ("upsert", "scd2") and draft.load_keys:
+    if draft.load_mode == "upsert" and draft.load_keys:
         destination["load"]["keys"] = draft.load_keys
-    # Not only under mode scd2. A history block on an upsert is a shape the
-    # engine accepts and the corpus uses, and rendering it only for the mode of
-    # the same name silently dropped it on every round trip.
-    if draft.load_mode in ("upsert", "scd2"):
+    # An upsert carries the history block. This is the whole of it now that
+    # mode scd2 is gone: the engine accepts load.scd2 on an upsert, defaults
+    # its columns and validates its column references, and rendering it only
+    # for the mode of the same name silently dropped it on every round trip.
+    if draft.load_mode == "upsert":
         scd2: dict[str, Any] = {}
         if (draft.scd2_effective_from or "").strip():
             scd2["effective_from"] = draft.scd2_effective_from

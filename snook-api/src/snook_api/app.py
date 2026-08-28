@@ -16,6 +16,7 @@ import os
 import pathlib
 import tempfile
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -489,7 +490,12 @@ class DraftIn(BaseModel):
     copybook: str | None = None
     code_page: str | None = None
     encoding: str | None = None
-    load_mode: str = "append"
+    # append | upsert only. snook-load has no scd2 mode and contract.go
+    # refuses it at author time, so the API does not accept it either —
+    # a mode that cannot run is not a mode this can save. The scd2
+    # history block below is a different thing and stays: the engine
+    # accepts it on an upsert.
+    load_mode: Literal["append", "upsert"] = "append"
     # Where append lands files before they are committed. The loader has always
     # required it; without it here the field could be typed on screen, dropped
     # silently on save, and missed again until the run had already read the
@@ -541,8 +547,8 @@ class DraftIn(BaseModel):
     load_keys: list[str] = Field(default_factory=list)
     scd2_effective_from: str | None = Field(
         default=None,
-        description="The timestamp column that orders an SCD2 history. The "
-                    "engine refuses scd2 without it.")
+        description="The timestamp column that orders a history block on an "
+                    "upsert. The engine refuses the block without it.")
     scd2_effective_to_column: str | None = Field(
         default=None, description="Column holding the end of a version's life. "
                                   "The engine defaults it to EFFECTIVE_TO.")
@@ -833,7 +839,7 @@ def render_contract(name: str) -> dict:
     #
     # Measured on 600,000 rows in twelve files with a batch of 30,000: banded,
     # one file was rewritten and 50,000 rows read; interleaved, the whole table.
-    if draft.load_mode in ("upsert", "scd2") and draft.load_keys:
+    if draft.load_mode == "upsert" and draft.load_keys:
         merge_key = draft.load_keys[0]
         if draft.parallel and draft.parallel > 1:
             if not draft.partition_column:
