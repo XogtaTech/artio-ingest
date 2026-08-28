@@ -30,7 +30,9 @@ fatal.
 ## The driver
 
 snook-extract's DB2 support is behind the `db2sql` build tag because it needs
-CGO and IBM's CLI driver. IBM does publish an arm64 macOS build, which is
+CGO and IBM's CLI driver. The driver is the operator's to install and is
+not bundled with snook — see [native-drivers.md](native-drivers.md) for why,
+and for the ODBC equivalent. IBM does publish an arm64 macOS build, which is
 easy to miss:
 
     curl -sSLO https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/\

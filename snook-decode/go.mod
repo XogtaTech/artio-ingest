@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	github.com/apache/arrow-go/v18 v18.6.0
-	github.com/xogtatech/gomainframe v1.0.2
+	github.com/xogtatech/gomainframe v1.0.3
 )
 
 require (
