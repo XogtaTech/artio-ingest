@@ -1,0 +1,48 @@
+contract: 1
+name: customers_csv
+source:
+  kind: files
+  path: /home/artio/snook-guide-data/customers.csv
+  format: csv
+schema:
+  fields:
+  - name: customer_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: first_name
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: last_name
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: country
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: opened_on
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: guide.customers_csv
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/landed
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+run:
+  flow: direct-ingest

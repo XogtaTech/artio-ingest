@@ -1,0 +1,64 @@
+contract: 1
+name: customers_fixed
+source:
+  kind: unload
+  data: /home/artio/snook-guide-data/customers.txt
+  layout:
+  - name: customer_id
+    start: 1
+    end: 5
+  - name: first_name
+    start: 6
+    end: 20
+  - name: last_name
+    start: 21
+    end: 35
+  - name: country
+    start: 36
+    end: 37
+  - name: opened_on
+    start: 38
+    end: 47
+  encoding: ascii
+schema:
+  fields:
+  - name: customer_id
+    type: display:cat0:x5
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: first_name
+    type: display:cat0:x15
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: last_name
+    type: display:cat0:x15
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: country
+    type: display:cat0:x2
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: opened_on
+    type: display:cat0:x10
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: guide.customers_fixed
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/landed
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+run:
+  flow: direct-ingest

@@ -1,0 +1,37 @@
+contract: 1
+name: customers_parquet
+source:
+  kind: files
+  path: /home/artio/snook-guide-data/customers.parquet
+schema:
+  fields:
+  - name: customer_id
+    type: string
+    nullable: true
+  - name: first_name
+    type: string
+    nullable: true
+  - name: last_name
+    type: string
+    nullable: true
+  - name: country
+    type: string
+    nullable: true
+  - name: opened_on
+    type: string
+    nullable: true
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: guide.customers_parquet
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/landed
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+run:
+  flow: direct-ingest

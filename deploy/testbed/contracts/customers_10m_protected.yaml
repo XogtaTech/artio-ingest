@@ -1,0 +1,90 @@
+contract: 1
+name: customers_10m_protected
+description: Nightly card master from the AS/400. PAN vaulted; SIN and phone FPE.
+source:
+  kind: unload
+  data: /home/artio/snook-guide-data/customer10m.dat
+  copybook: /home/artio/snook-guide-data/customer10m.cpy
+  encoding: ebcdic
+  code_page: cp037
+schema:
+  fields:
+  - name: cust_id
+    type: display:cat1:d9.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: cust_name
+    type: display:cat0:x24
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: card_number
+    type: display:cat0:x16
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ssn
+    type: display:cat0:x11
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: phone
+    type: display:cat0:x12
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: balance
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: txn_count
+    type: usage1:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: status_flag
+    type: display:cat0:x1
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+extract:
+  shard_bytes: 268435456
+  tokenize_workers: 4
+  vault_concurrency: 8
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8181
+  table: guide.customers_10m_protected
+  load:
+    mode: append
+  landed_prefix: file:///home/artio/.snook/landed
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: card_number
+    class: pci
+    mode: vault-token
+    classified_by: both
+  - name: phone
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: both
+  - name: ssn
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: both
+  dlp:
+    luhn_scan: fail
