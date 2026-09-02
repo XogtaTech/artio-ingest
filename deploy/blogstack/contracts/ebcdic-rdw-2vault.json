@@ -1,0 +1,9 @@
+[
+  {"name":"card_number","class":"pci","mode":"vault-token"},
+  {"name":"ssn","class":"pii","mode":"fpe","tweak_scope":"column"},
+  {"name":"phone","class":"pii","mode":"pseudonymize","tweak_scope":"dataset"},
+  {"name":"branch_cd","class":"pii","mode":"mask","mask_keep_last":2},
+  {"name":"cust_name","class":"pii","mode":"encrypt",
+   "subject_column":"cust_id","subject_type":"mainframe",
+   "determinism":"subject","on_unavailable":"fail"}
+]

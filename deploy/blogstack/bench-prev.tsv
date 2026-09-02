@@ -1,0 +1,9 @@
+label	workers	wall_s	cpu_s	parallelism	peak_rss_mb	cores	ram_gb
+ebcdic-fixed-10M-d1	1	225.98	391.24	1.73x	314	12	24
+ebcdic-fixed-10M-d2-noprotect	2	111.50	356.40	3.19x	352	12	24
+ebcdic-rdw-odo-10M	1	75.48	106.43	1.41x	89	12	24
+postgres-10M-p2	2	17.27	49.33	2.85x	95	12	24
+sqlserver-10M-p2	2	13.18	67.29	5.10x	99	12	24
+oracle-10M-p2	2	15.32	64.75	4.22x	89	12	24
+ebcdic-fixed-10M-d2	2	119.83	382.64	3.19x	376	12	24
+ebcdic-rdw-odo-10M-2vault	1	140.07	133.50	.95x	88	12	24

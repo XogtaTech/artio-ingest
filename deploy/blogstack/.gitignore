@@ -1,0 +1,15 @@
+# Generated corpora — 6 GB, rebuilt by gen/genhard
+data/
+
+# Key material and vault credentials for the bench runs
+run.env
+
+# Compiled helpers (sources are kept: loadgen/ paracmp/ genhard/)
+gen
+*-bin
+snook-extract
+snook-run
+
+# Run outputs. rdw-clear.parquet holds pre-protection values.
+*.parquet
+*.parquet.manifest.json

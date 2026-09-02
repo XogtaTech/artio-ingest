@@ -1,0 +1,47 @@
+contract: 1
+name: hard10m
+
+source:
+  kind: unload
+  loadcard: TODO.ctl        # LOAD control card path/pattern
+  data: TODO.dat            # UNLOAD dataset path/pattern
+  code_page: cp037
+
+schema:                       # generated from run evidence —
+  fields:                     # fingerprint-comparable as-is
+    - {name: cust_id, type: "display:cat1:d10.s0", nullable: false}
+    - {name: card_number, type: "display:cat0:x16", nullable: false}
+    - {name: ssn, type: "display:cat0:x9", nullable: false}
+    - {name: phone, type: "display:cat0:x10", nullable: false}
+    - {name: cust_name, type: "display:cat0:x20", nullable: false}
+    - {name: branch_cd, type: "display:cat0:x6", nullable: false}
+    - {name: txn_count, type: "display:cat1:d2.s0", nullable: false}
+    - {name: txn_code, type: "display:cat0:x4", nullable: false}
+    - {name: txn_amount, type: "usage2:cat1:d11.s2:signed", nullable: false}
+    - {name: txn_date, type: "display:cat0:x8", nullable: false}
+
+# transfer:                   # uncomment for extract-transfer-ingest
+#   provider: azure           # azure | aws | gcs | s3compat
+#   bucket: TODO
+#   dest_path: hard10m
+#   backend: native
+#   auth_ref: vault:secret/data/hard10m-transfer
+
+destination:
+  catalog:
+    type: rest
+    uri: https://catalog.example.com   # TODO: your catalog endpoint
+    props_ref: env:CATALOG_PROPS
+  table: raw.hard10m
+  load:
+    mode: append              # append | upsert
+    # keys: [TODO]            # required for upsert
+  landed_prefix: s3://example-bucket/landed   # TODO: where files land
+
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+
+dq:
+  rules:
+    - {check: not_null, columns: [cust_id], on_fail: fail}

@@ -1,0 +1,6 @@
+[
+  {"name":"card_number","class":"pci","mode":"vault-token"},
+  {"name":"ssn","class":"pii","mode":"fpe","tweak_scope":"column"},
+  {"name":"phone","class":"pii","mode":"pseudonymize","tweak_scope":"dataset"},
+  {"name":"cust_name","class":"pii","mode":"mask","mask_keep_last":2}
+]
