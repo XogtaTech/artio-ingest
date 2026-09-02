@@ -218,18 +218,15 @@ func tokenizerFor(s *tokstage.Stage) interface {
 	return s
 }
 
-// keyringAdapter bridges the keyring client's Key to tokstage's, so neither
-// package has to import the other's types.
+// keyringAdapter satisfies tokstage's KeyVault with the keyring client, so
+// neither package has to import the other's types.
+//
+// A pass-through now that the vault does the sealing: there is no key to carry
+// across the boundary, which is why the adapter no longer converts anything.
 type keyringAdapter struct{ c *keyringclient.Client }
 
-func (a keyringAdapter) Keys(ctx context.Context, subjects []string) ([]tokstage.SubjectKey, error) {
-	ks, err := a.c.Keys(ctx, subjects)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]tokstage.SubjectKey, len(ks))
-	for i, k := range ks {
-		out[i] = tokstage.SubjectKey{ID: k.ID, DEK: k.DEK}
-	}
-	return out, nil
+func (a keyringAdapter) Encrypt(
+	ctx context.Context, subjects, values []string, determinism string,
+) ([]string, error) {
+	return a.c.Encrypt(ctx, subjects, values, determinism)
 }

@@ -33,7 +33,6 @@ import (
 	"unicode"
 
 	"github.com/XogtaTech/snook-tokstage/fpe"
-	"github.com/xogtatech/keyring/core/envelope"
 )
 
 // Vault mints tokens for card numbers. tokclient implements it; the interface
@@ -42,19 +41,19 @@ type Vault interface {
 	Tokenize(ctx context.Context, values []string) ([]string, error)
 }
 
-// KeyVault issues one data encryption key per subject.
+// KeyVault seals values under their subjects' keys.
 //
 // An interface rather than an import so that this package does not depend on
-// Keyring, and so that an estate running something else in that role can
-// supply it. Keys must come back positionally: keys[i] belongs to subjects[i].
+// Keyring, and so that an estate running something else in that role can supply
+// it. Positional: values[i] is sealed under subjects[i], and the answer keeps
+// that order.
+//
+// It takes the data rather than returning a key, which is the point. A key
+// fetched into this process would sit in its heap for the length of a run and
+// land in any core dump taken meanwhile; a value sent to the vault leaves
+// nothing behind. The vault unwraps, seals, and zeroes inside one request.
 type KeyVault interface {
-	Keys(ctx context.Context, subjects []string) ([]SubjectKey, error)
-}
-
-// SubjectKey is one subject's data encryption key.
-type SubjectKey struct {
-	ID  string
-	DEK []byte
+	Encrypt(ctx context.Context, subjects, values []string, determinism string) ([]string, error)
 }
 
 // Modes, matching the contract's tokenization block.
@@ -957,23 +956,23 @@ func (s *Stage) ApplyColumnWithSubjects(ctx context.Context, name string,
 		return out, nil
 	}
 
-	keys, err := c.keys.Keys(ctx, want)
+	// The values go to the vault. Only the rows that carry one are sent, in the
+	// same order as their subjects.
+	payload := make([]string, len(idx))
+	for k, i := range idx {
+		payload[k] = values[i]
+	}
+	sealed, err := c.keys.Encrypt(ctx, want, payload, c.spec.Determinism)
 	if err != nil {
 		return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
 	}
-	if len(keys) != len(want) {
+	if len(sealed) != len(want) {
 		return nil, fmt.Errorf(
-			"tokstage: column %s: key vault returned %d keys for %d subjects",
-			name, len(keys), len(want))
+			"tokstage: column %s: key vault returned %d values for %d",
+			name, len(sealed), len(want))
 	}
-
-	det := envelope.Determinism(c.spec.Determinism)
 	for k, i := range idx {
-		enc, err := envelope.Encrypt(keys[k].DEK, keys[k].ID, values[i], det)
-		if err != nil {
-			return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
-		}
-		out[i] = enc
+		out[i] = sealed[k]
 	}
 
 	s.mu.Lock()
