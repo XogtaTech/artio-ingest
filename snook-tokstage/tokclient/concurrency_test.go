@@ -27,8 +27,7 @@ func TestRequestsRunConcurrently(t *testing.T) {
 		wg.Done()
 		wg.Wait() // returns only once four requests are in flight together
 	}
-	c := serve(t, r)
-	c.concurrency = 4
+	c := serveConc(t, r, 4)
 
 	done := make(chan error, 1)
 	go func() {
@@ -97,8 +96,7 @@ func TestPlanNeverExceedsTheWindow(t *testing.T) {
 // being accumulated across concurrent requests.
 func TestStatsAccumulateAcrossRequests(t *testing.T) {
 	r := &recorder{stats: true}
-	c := serve(t, r)
-	c.concurrency = 4
+	c := serveConc(t, r, 4)
 
 	const n = 8192
 	if _, err := c.Tokenize(context.Background(), values(n)); err != nil {
@@ -141,8 +139,7 @@ func TestUnreportedStatsAreNotZero(t *testing.T) {
 // flight, and the error names the ambiguity rather than a transport detail.
 func TestOneFailureFailsTheWholeCall(t *testing.T) {
 	r := &recorder{status: 400, body: `{"error":"not a PAN"}`}
-	c := serve(t, r)
-	c.concurrency = 4
+	c := serveConc(t, r, 4)
 	_, err := c.Tokenize(context.Background(), values(8192))
 	if err == nil {
 		t.Fatal("a rejected batch was accepted")

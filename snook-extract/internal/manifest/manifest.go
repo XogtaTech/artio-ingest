@@ -191,8 +191,13 @@ type TokenStats struct {
 	VaultColumns        []string `json:"vault_columns,omitempty"`
 	PseudonymizeColumns []string `json:"pseudonymize_columns,omitempty"`
 	MaskColumns         []string `json:"mask_columns,omitempty"`
-	ValuesTokenized     int64    `json:"values_tokenized"`
-	ValuesEmpty         int64    `json:"values_empty"`
+	EncryptColumns      []string `json:"encrypt_columns,omitempty"`
+
+	// ValuesEncrypted counts values enciphered under a subject's key — the
+	// ones an erasure claim covers.
+	ValuesEncrypted int64 `json:"values_encrypted,omitempty"`
+	ValuesTokenized int64 `json:"values_tokenized"`
+	ValuesEmpty     int64 `json:"values_empty"`
 
 	// ValuesSent counts values put on the wire to the vault. It used to be
 	// reported as values_minted, which was a claim about the vault rather than

@@ -1,7 +1,9 @@
 package pipeline
 
 import (
+	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -19,6 +21,57 @@ type Tokenizer interface {
 	// interface is a batch: resolving a card column value-by-value would be one
 	// round trip per row. present marks the non-null entries.
 	ApplyColumn(column string, values []string, present []bool) ([]string, error)
+}
+
+// subjectAware is implemented by a tokenizer that has columns keyed by a
+// subject rather than by the column — encrypt mode. A separate, optional
+// interface so a contract without encrypt columns needs no change here and no
+// caller has to know the difference.
+type subjectAware interface {
+	SubjectColumn(column string) string
+	ApplyColumnWithSubjects(ctx context.Context, column string,
+		values []string, present []bool, subjects []string) ([]string, error)
+}
+
+// columnAsStrings reads a named column out of the record as text.
+//
+// Case-insensitive for the same reason the contract's column matching is: the
+// contract names source columns and engines disagree about case.
+func columnAsStrings(rec arrow.Record, name string) ([]string, error) {
+	idx := -1
+	for i := 0; i < int(rec.NumCols()); i++ {
+		if strings.EqualFold(rec.Schema().Field(i).Name, name) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil, fmt.Errorf("not present in this record")
+	}
+	out := make([]string, rec.Column(idx).Len())
+	switch a := rec.Column(idx).(type) {
+	case *array.String:
+		for i := 0; i < a.Len(); i++ {
+			if !a.IsNull(i) {
+				out[i] = a.Value(i)
+			}
+		}
+	case *array.Int64:
+		for i := 0; i < a.Len(); i++ {
+			if !a.IsNull(i) {
+				out[i] = strconv.FormatInt(a.Value(i), 10)
+			}
+		}
+	case *array.Int32:
+		for i := 0; i < a.Len(); i++ {
+			if !a.IsNull(i) {
+				out[i] = strconv.FormatInt(int64(a.Value(i)), 10)
+			}
+		}
+	default:
+		return nil, fmt.Errorf("of type %s, which cannot name a subject", rec.Column(idx).DataType())
+	}
+	return out, nil
 }
 
 // Tokenize is the tokenize stage: it rewrites the protected columns of a batch
@@ -113,7 +166,26 @@ func (t *Tokenize) Apply(rec arrow.Record) (arrow.Record, error) {
 			values[row] = src.Value(row)
 			present[row] = true
 		}
-		protected, err := t.tok.ApplyColumn(f.Name, values, present)
+		// A column whose key belongs to a person needs that person's
+		// identifier, read from the same record as the value it keys. There is
+		// nowhere else it could correctly come from: a subject resolved from
+		// anywhere but this row would attribute this row's data to someone
+		// else.
+		var protected []string
+		var err error
+		if sa, ok := t.tok.(subjectAware); ok && sa.SubjectColumn(f.Name) != "" {
+			subjectCol := sa.SubjectColumn(f.Name)
+			subjects, serr := columnAsStrings(rec, subjectCol)
+			if serr != nil {
+				return nil, fmt.Errorf(
+					"column %s is keyed on %q, which is %w — an encrypt column "+
+						"cannot be protected without it", f.Name, subjectCol, serr)
+			}
+			protected, err = sa.ApplyColumnWithSubjects(
+				context.Background(), f.Name, values, present, subjects)
+		} else {
+			protected, err = t.tok.ApplyColumn(f.Name, values, present)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("column %s: %w", f.Name, err)
 		}

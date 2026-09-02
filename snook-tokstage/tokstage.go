@@ -33,6 +33,7 @@ import (
 	"unicode"
 
 	"github.com/XogtaTech/snook-tokstage/fpe"
+	"github.com/xogtatech/keyring/core/envelope"
 )
 
 // Vault mints tokens for card numbers. tokclient implements it; the interface
@@ -41,17 +42,33 @@ type Vault interface {
 	Tokenize(ctx context.Context, values []string) ([]string, error)
 }
 
+// KeyVault issues one data encryption key per subject.
+//
+// An interface rather than an import so that this package does not depend on
+// Keyring, and so that an estate running something else in that role can
+// supply it. Keys must come back positionally: keys[i] belongs to subjects[i].
+type KeyVault interface {
+	Keys(ctx context.Context, subjects []string) ([]SubjectKey, error)
+}
+
+// SubjectKey is one subject's data encryption key.
+type SubjectKey struct {
+	ID  string
+	DEK []byte
+}
+
 // Modes, matching the contract's tokenization block.
 const (
 	ModeFPE          = "fpe"
 	ModeVaultToken   = "vault-token"
+	ModeEncrypt      = "encrypt"
 	ModePseudonymize = "pseudonymize"
 	ModeMask         = "mask"
 
 	// PCIMaskKeepMax mirrors the contract's bound: truncation of a pan is
 	// last-four, and more than that is publishing most of a card number.
 	PCIMaskKeepMax = 4
-	ModeNone         = "none"
+	ModeNone       = "none"
 )
 
 // Column is one column's declared protection, as the contract states it.
@@ -60,7 +77,7 @@ const (
 type Column struct {
 	Name       string `json:"name"`
 	Class      string `json:"class"` // pci | pii
-	Mode       string `json:"mode"`  // fpe | vault-token | pseudonymize | mask | none
+	Mode       string `json:"mode"`  // fpe | vault-token | encrypt | pseudonymize | mask | none
 	TweakScope string `json:"tweak_scope,omitempty"`
 
 	// Luhn keeps the value's check digit valid across encryption: the digits
@@ -75,6 +92,39 @@ type Column struct {
 	// whole value — the honest default, since a field chosen for masking is
 	// by declaration one nobody downstream needs to read.
 	MaskKeepLast int `json:"mask_keep_last,omitempty"`
+
+	// SubjectColumn names the column carrying the subject this record belongs
+	// to, for encrypt mode. The key is the subject's rather than the column's,
+	// which is what makes per-subject erasure possible and what makes this a
+	// required field rather than an inferred one.
+	//
+	// It must carry an identifier the estate can resolve to a person. Where
+	// each system mints its own, the same person holds two keys — which
+	// Keyring handles by merging them later, not by pretending it did not
+	// happen.
+	SubjectColumn string `json:"subject_column,omitempty"`
+
+	// SubjectType namespaces the identifier. Without it, patient 7 and
+	// customer 7 share one key, and erasing either reports having erased both.
+	SubjectType string `json:"subject_type,omitempty"`
+
+	// Determinism is "none" or "subject". It decides whether equality survives
+	// on the column, so the contract states it rather than inheriting a
+	// default that quietly forecloses a join — or quietly permits one that
+	// splits a person in two once their identities merge.
+	Determinism string `json:"determinism,omitempty"`
+
+	// OnUnavailable is "fail" or "skip", for encrypt only.
+	//
+	// vault-token has no equivalent because the two are not the same kind of
+	// obligation: a PAN must be protected, so a contract wanting something
+	// weaker has to declare a downgrade and name who accepted it. Erasability
+	// is a capability an estate opts into, under no equivalent mandate, so a
+	// key-vault outage need not fail a nightly load.
+	//
+	// What it never does is substitute another mode. Falling back to fpe would
+	// swap in a different security property that nobody chose.
+	OnUnavailable string `json:"on_unavailable,omitempty"`
 }
 
 // Stats is what the run manifest records about this stage.
@@ -87,6 +137,11 @@ type Stats struct {
 	// to "how was this field protected", and "tokenized" no longer covers it.
 	PseudonymizeColumns []string `json:"pseudonymize_columns,omitempty"`
 	MaskColumns         []string `json:"mask_columns,omitempty"`
+	EncryptColumns      []string `json:"encrypt_columns,omitempty"`
+
+	// ValuesEncrypted counts values enciphered under a subject's key — the
+	// ones an erasure claim covers.
+	ValuesEncrypted int64 `json:"values_encrypted,omitempty"`
 
 	ValuesTokens int64 `json:"values_tokenized"`
 	ValuesEmpty  int64 `json:"values_empty"`
@@ -133,6 +188,7 @@ type column struct {
 	digits *fpe.FF1 // radix 10
 	alnum  *fpe.FF1 // radix 36
 	vault  Vault    // set for vault-token columns instead of the ciphers
+	keys   KeyVault // set for encrypt columns
 }
 
 // Stage applies a contract's tokenization block to values as they stream past.
@@ -159,6 +215,12 @@ type Options struct {
 	Key     []byte
 	Vault   Vault
 
+	// KeyVault issues per-subject data encryption keys, for encrypt columns.
+	// A different service from Vault, in a different network zone, with its
+	// own capacity — which is why its concurrency is budgeted separately by
+	// the caller rather than shared with the tokenizing vault's.
+	KeyVault KeyVault
+
 	// Workers bounds the FPE fan-out within one batch. Zero takes the default.
 	//
 	// This is a budget the operator sets, not a number to maximise. The whole
@@ -175,7 +237,7 @@ type Options struct {
 // most of the available speedup and the curve is flat well before the core
 // count — so the cores past this point buy little, and on a production source
 // system they are not ours to spend.
-const DefaultWorkers = 4
+const DefaultWorkers = 2
 
 // minPerWorker is the smallest slice of a column worth handing to its own
 // goroutine. A value costs on the order of a microsecond to encipher, so a
@@ -188,7 +250,7 @@ const minPerWorker = 1024
 // Column names are matched case-insensitively, because the contract names
 // source columns and engines disagree about case.
 func New(o Options) (*Stage, error) {
-	dataset, cols, key, vault := o.Dataset, o.Columns, o.Key, o.Vault
+	dataset, cols, key, vault, keys := o.Dataset, o.Columns, o.Key, o.Vault, o.KeyVault
 	workers := o.Workers
 	if workers <= 0 {
 		workers = DefaultWorkers
@@ -227,6 +289,60 @@ func New(o Options) (*Stage, error) {
 			}
 			s.cols[strings.ToUpper(spec.Name)] = &column{spec: spec, vault: vault}
 			s.stats.VaultColumns = append(s.stats.VaultColumns, spec.Name)
+			continue
+		case ModeEncrypt:
+			if spec.SubjectColumn == "" {
+				return nil, fmt.Errorf(
+					"tokstage: column %q asks for encrypt but names no subject_column; "+
+						"the key is a person's, so the contract has to say whose",
+					spec.Name)
+			}
+			if spec.SubjectType == "" {
+				return nil, fmt.Errorf(
+					"tokstage: column %q asks for encrypt but names no subject_type; "+
+						"without it two systems numbering people from one collide, and "+
+						"erasing either reports having erased both", spec.Name)
+			}
+			switch spec.Determinism {
+			case "none", "subject":
+			case "":
+				return nil, fmt.Errorf(
+					"tokstage: column %q asks for encrypt but does not state "+
+						"determinism; %q forecloses joins on this column and %q "+
+						"permits them at the cost of splitting a person once their "+
+						"identities merge. The contract has to choose",
+					spec.Name, "none", "subject")
+			default:
+				return nil, fmt.Errorf(
+					"tokstage: column %q: determinism %q is not none or subject",
+					spec.Name, spec.Determinism)
+			}
+			switch spec.OnUnavailable {
+			case "", "fail", "skip":
+			default:
+				return nil, fmt.Errorf(
+					"tokstage: column %q: on_unavailable %q is not fail or skip",
+					spec.Name, spec.OnUnavailable)
+			}
+			if keys == nil && spec.OnUnavailable != "skip" {
+				// Unlike vault-token this is not an absolute refusal: a
+				// contract may declare that a key-vault outage should not stop
+				// the load. It has to declare it, though — the default is to
+				// stop rather than to write a column the contract called
+				// protected in the clear.
+				return nil, fmt.Errorf(
+					"tokstage: column %q asks for encrypt, which needs a keyring "+
+						"endpoint. Refusing to run rather than write it in the "+
+						"clear; declare on_unavailable: skip if a key-vault outage "+
+						"should not stop this load", spec.Name)
+			}
+			if keys == nil {
+				// Declared skippable, and skipped. Not recorded as protected,
+				// because it was not.
+				continue
+			}
+			s.cols[strings.ToUpper(spec.Name)] = &column{spec: spec, keys: keys}
+			s.stats.EncryptColumns = append(s.stats.EncryptColumns, spec.Name)
 			continue
 		case ModePseudonymize, ModeMask:
 			if spec.Mode == ModePseudonymize && len(key) == 0 {
@@ -357,6 +473,7 @@ func (s *Stage) Names() []string {
 	}
 	out := append([]string(nil), s.stats.FPEColumns...)
 	out = append(out, s.stats.VaultColumns...)
+	out = append(out, s.stats.EncryptColumns...)
 	out = append(out, s.stats.PseudonymizeColumns...)
 	return append(out, s.stats.MaskColumns...)
 }
@@ -412,6 +529,15 @@ func (s *Stage) ApplyColumnCtx(ctx context.Context, name string, values []string
 	}
 	if len(idx) == 0 {
 		return out, nil
+	}
+
+	if c.keys != nil {
+		// Encrypt needs the subject each value belongs to, which this entry
+		// point does not have. Refused rather than silently written in the
+		// clear, and named so the caller knows which method to use.
+		return nil, fmt.Errorf(
+			"tokstage: column %s is encrypt and needs subjects; "+
+				"call ApplyColumnWithSubjects", name)
 	}
 
 	if c.vault != nil {
@@ -752,4 +878,108 @@ func checkDomain(radix, length int) error {
 			length, radix, domain, fpe.MinDomain)
 	}
 	return nil
+}
+
+// SubjectColumn names the column carrying the subject for a protected column,
+// or "" when that column's key is not a person's.
+//
+// The caller uses it to know which other column to read out of the same
+// record. The subject has to come from the same record as the value it keys;
+// there is nowhere else it could correctly come from.
+func (s *Stage) SubjectColumn(name string) string {
+	if s == nil {
+		return ""
+	}
+	c, ok := s.cols[strings.ToUpper(name)]
+	if !ok {
+		return ""
+	}
+	return c.spec.SubjectColumn
+}
+
+// ApplyColumnWithSubjects protects an encrypt column, given the subject each
+// value belongs to.
+//
+// subjects[i] is the raw identifier for values[i], as read from the record. It
+// is namespaced here rather than by the caller, so that every caller
+// namespaces it the same way and none of them can forget.
+func (s *Stage) ApplyColumnWithSubjects(ctx context.Context, name string,
+	values []string, present []bool, subjects []string) ([]string, error) {
+
+	if s == nil {
+		return values, nil
+	}
+	c, ok := s.cols[strings.ToUpper(name)]
+	if !ok {
+		return values, nil
+	}
+	if c.keys == nil {
+		// Not an encrypt column: the subjects are irrelevant and ignoring
+		// them is right, but going through the normal path is what keeps one
+		// caller able to handle every mode.
+		return s.ApplyColumnCtx(ctx, name, values, present)
+	}
+	if len(subjects) != len(values) {
+		return nil, fmt.Errorf(
+			"tokstage: column %s: %d subjects for %d values", name, len(subjects), len(values))
+	}
+
+	out := make([]string, len(values))
+	copy(out, values)
+
+	idx := make([]int, 0, len(values))
+	want := make([]string, 0, len(values))
+	var empty int64
+	for i := range values {
+		if present != nil && !present[i] {
+			continue
+		}
+		if values[i] == "" {
+			empty++
+			continue
+		}
+		if subjects[i] == "" {
+			// A row whose subject is missing cannot be given a key, and
+			// guessing one would attribute this person's data to nobody.
+			return nil, fmt.Errorf(
+				"tokstage: column %s: row %d has no value in subject column %q",
+				name, i, c.spec.SubjectColumn)
+		}
+		idx = append(idx, i)
+		want = append(want, c.spec.SubjectType+":"+subjects[i])
+	}
+	if empty > 0 {
+		s.mu.Lock()
+		s.stats.ValuesEmpty += empty
+		s.mu.Unlock()
+	}
+	if len(idx) == 0 {
+		return out, nil
+	}
+
+	keys, err := c.keys.Keys(ctx, want)
+	if err != nil {
+		return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
+	}
+	if len(keys) != len(want) {
+		return nil, fmt.Errorf(
+			"tokstage: column %s: key vault returned %d keys for %d subjects",
+			name, len(keys), len(want))
+	}
+
+	det := envelope.Determinism(c.spec.Determinism)
+	for k, i := range idx {
+		enc, err := envelope.Encrypt(keys[k].DEK, keys[k].ID, values[i], det)
+		if err != nil {
+			return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
+		}
+		out[i] = enc
+	}
+
+	s.mu.Lock()
+	s.stats.ValuesTokens += int64(len(idx))
+	s.stats.ValuesEncrypted += int64(len(idx))
+	s.stats.ValuesSent += int64(len(want))
+	s.mu.Unlock()
+	return out, nil
 }

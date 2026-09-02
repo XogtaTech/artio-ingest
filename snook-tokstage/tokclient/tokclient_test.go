@@ -26,6 +26,14 @@ type recorder struct {
 
 func serve(t *testing.T, r *recorder) *Client {
 	t.Helper()
+	return serveConc(t, r, 0)
+}
+
+// serveConc is serve with an explicit concurrency. Explicit because the gate
+// is sized when the client is built: setting the field afterwards changes the
+// plan and not the semaphore.
+func serveConc(t *testing.T, r *recorder, conc int) *Client {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var in batchRequest
 		if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
@@ -83,7 +91,7 @@ func serve(t *testing.T, r *recorder) *Client {
 		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	t.Cleanup(srv.Close)
-	c, err := New(Options{Endpoint: srv.URL})
+	c, err := New(Options{Endpoint: srv.URL, Concurrency: conc})
 	if err != nil {
 		t.Fatal(err)
 	}

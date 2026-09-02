@@ -44,6 +44,7 @@ func runKafka(args []string) int {
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
 	vaultConc := addVaultConcurrencyFlag(fs)
+	keyringConc := addKeyringConcurrencyFlag(fs)
 	vaultWindow := addVaultWindowFlag(fs)
 	_ = fs.Parse(args)
 
@@ -89,7 +90,7 @@ func runKafka(args []string) int {
 		}
 	}
 
-	stage, err := buildStage(*tokSpec, *label, *tokWorkers, *vaultConc, *vaultWindow)
+	stage, err := buildStage(*tokSpec, *label, *tokWorkers, *vaultConc, *keyringConc, *vaultWindow)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2

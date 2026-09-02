@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/XogtaTech/snook-tokstage"
 	"github.com/XogtaTech/snook-tokstage/tokclient"
+	keyringclient "github.com/xogtatech/keyring/client"
 )
 
 // FPEKeyEnv names the environment variable holding the FF1 key, hex encoded.
@@ -24,6 +26,11 @@ const FPEKeyEnv = "SNOOK_FPE_KEY"
 // §8.1 puts vault-token behind a licensed endpoint, and the address of that
 // endpoint is deployment configuration rather than pipeline configuration.
 const (
+	// The key vault is a different service from the PCI vault, in a different
+	// network zone, with different credentials and its own concurrency budget.
+	KeyringURIEnv  = "SNOOK_KEYRING_URI"
+	KeyringAuthEnv = "SNOOK_KEYRING_AUTH"
+
 	VaultURIEnv  = "SNOOK_VAULT_URI"
 	VaultAuthEnv = "SNOOK_VAULT_AUTH"
 	// Which door. tokenizesvc serves /v1/batch/tokenize; the gateway — the
@@ -52,8 +59,8 @@ func addTokenizeWorkersFlag(fs *flag.FlagSet) *int {
 			"the CPU budget on the source system")
 }
 
-// addVaultConcurrencyFlag registers -vault-concurrency: how many tokenize
-// requests may be in flight at once.
+// addVaultConcurrencyFlag registers -custody-concurrency: how many tokenize
+// requests may be in flight to Custody at once.
 //
 // Separate from -tokenize-workers because the two budgets constrain different
 // things. FPE is arithmetic on this machine and its limit is the host's CPU;
@@ -61,9 +68,30 @@ func addTokenizeWorkersFlag(fs *flag.FlagSet) *int {
 // service's capacity and the other callers using it. A number that is right for
 // one is not evidence about the other.
 func addVaultConcurrencyFlag(fs *flag.FlagSet) *int {
-	return fs.Int("vault-concurrency", 0,
-		"tokenize requests in flight at once (0 uses the default of 4); "+
-			"the load this run puts on the vault")
+	return fs.Int("custody-concurrency", 0,
+		"tokenize requests in flight to snook-custody at once (0 uses the "+
+			"default of 2); the load this run puts on the PCI vault")
+}
+
+// addKeyringConcurrencyFlag registers -keyring-concurrency: how many key
+// requests may be in flight to Keyring at once.
+//
+// Its own budget rather than a share of Custody's, because they are two
+// services and not two endpoints of one. They sit in different network zones —
+// PII may need exposure to a cloud that cardholder data must not reach — under
+// different custodians, with different capacity and different other callers. A
+// number tuned against a vault holding 33M tokens is not evidence about a key
+// vault holding one row per person.
+//
+// It also fails differently. Custody refuses to mint without a synchronous
+// standby and so does Keyring, but a pipeline can be configured to carry on
+// past a Keyring outage and never past a Custody one. Sharing one number would
+// make the safer service's budget govern the one that is allowed to degrade.
+func addKeyringConcurrencyFlag(fs *flag.FlagSet) *int {
+	return fs.Int("keyring-concurrency", 0,
+		"key requests in flight to keyring at once (0 uses the default of 2); "+
+			"the load this run puts on the key vault, budgeted separately from "+
+			"the PCI vault because they are different services")
 }
 
 // addVaultWindowFlag registers -vault-window: the most values one tokenize
@@ -90,7 +118,7 @@ func addVaultWindowFlag(fs *flag.FlagSet) *int {
 // dataset names the contract, which is what a `dataset`-scoped tweak is scoped
 // to — so the same value tokenizes alike across every column of one pipeline
 // and differently in another, unless the author asks for `shared`.
-func buildStage(spec, dataset string, workers, vaultConc, vaultWindow int) (*tokstage.Stage, error) {
+func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWindow int) (*tokstage.Stage, error) {
 	if strings.TrimSpace(spec) == "" {
 		return nil, nil
 	}
@@ -120,11 +148,33 @@ func buildStage(spec, dataset string, workers, vaultConc, vaultWindow int) (*tok
 	// A vault client only when there is somewhere to talk to. tokstage refuses
 	// a vault-token column without one rather than writing it in the clear, so
 	// a missing endpoint fails the run with a message naming the column.
+	// A key vault client only when there is somewhere to talk to. tokstage
+	// refuses an encrypt column without one unless the contract declared the
+	// column skippable, rather than writing it in the clear.
+	//
+	// Its concurrency is keyringConc and never custodyConc: two services, two
+	// zones, two capacities.
+	var keys tokstage.KeyVault
+	if uri := strings.TrimSpace(os.Getenv(KeyringURIEnv)); uri != "" {
+		k, err := keyringclient.New(keyringclient.Options{
+			Endpoint: uri, Auth: os.Getenv(KeyringAuthEnv),
+			Concurrency: keyringConc, Window: vaultWindow,
+			// The dataset travels with every request so a later erasure can
+			// name which datasets hold this subject's ciphertext, from what
+			// the vault observed rather than what someone reconstructed.
+			Dataset: dataset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		keys = keyringAdapter{k}
+	}
+
 	var vault tokstage.Vault
 	if uri := strings.TrimSpace(os.Getenv(VaultURIEnv)); uri != "" {
 		v, err := tokclient.New(tokclient.Options{
 			Endpoint: uri, Auth: os.Getenv(VaultAuthEnv),
-			Path: os.Getenv(VaultPathEnv), Concurrency: vaultConc, Window: vaultWindow,
+			Path: os.Getenv(VaultPathEnv), Concurrency: custodyConc, Window: vaultWindow,
 		})
 		if err != nil {
 			return nil, err
@@ -133,7 +183,8 @@ func buildStage(spec, dataset string, workers, vaultConc, vaultWindow int) (*tok
 	}
 
 	stage, err := tokstage.New(tokstage.Options{
-		Dataset: dataset, Columns: cols, Key: key, Vault: vault, Workers: workers,
+		Dataset: dataset, Columns: cols, Key: key,
+		Vault: vault, KeyVault: keys, Workers: workers,
 	})
 	if err != nil {
 		// A stage that cannot be built is a run that must not happen: the
@@ -165,4 +216,20 @@ func tokenizerFor(s *tokstage.Stage) interface {
 		return nil
 	}
 	return s
+}
+
+// keyringAdapter bridges the keyring client's Key to tokstage's, so neither
+// package has to import the other's types.
+type keyringAdapter struct{ c *keyringclient.Client }
+
+func (a keyringAdapter) Keys(ctx context.Context, subjects []string) ([]tokstage.SubjectKey, error) {
+	ks, err := a.c.Keys(ctx, subjects)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tokstage.SubjectKey, len(ks))
+	for i, k := range ks {
+		out[i] = tokstage.SubjectKey{ID: k.ID, DEK: k.DEK}
+	}
+	return out, nil
 }

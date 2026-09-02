@@ -38,7 +38,7 @@ const MinPerRequest = 1024
 // workers: this runs on the source system, and the vault is a shared service
 // that other callers are also using. It is a default to raise deliberately, not
 // a number to maximise.
-const DefaultConcurrency = 4
+const DefaultConcurrency = 2
 
 // MaxAttempts bounds retries. Retrying is safe — the engine assigns a token
 // once per value for life — but an unbounded loop never fails and never
@@ -221,12 +221,13 @@ func (c *Client) plan(n int) []int {
 		window = Window
 	}
 	parts := (n + window - 1) / window
-	if parts < c.concurrency {
+	limit := c.concurrencyLimit()
+	if parts < limit {
 		if want := n / MinPerRequest; want > parts {
 			parts = want
 		}
-		if parts > c.concurrency {
-			parts = c.concurrency
+		if parts > limit {
+			parts = limit
 		}
 	}
 	if parts < 1 {
@@ -288,7 +289,7 @@ func (c *Client) Tokenize(ctx context.Context, values []string) ([]string, error
 	if sem == nil {
 		// A Client assembled without New — only tests do this. Falling back
 		// keeps them working; a nil channel would block forever.
-		sem = make(chan struct{}, c.concurrency)
+		sem = make(chan struct{}, c.concurrencyLimit())
 	}
 	for p := 0; p < parts; p++ {
 		start, end := bounds[p], bounds[p+1]
@@ -463,4 +464,18 @@ func trim(b []byte) string {
 		return s[:200] + "…"
 	}
 	return s
+}
+
+// concurrencyLimit is the one number that governs how many requests overlap.
+//
+// The semaphore is authoritative wherever it exists, because it is the thing
+// that actually gates them; the field is only for a Client assembled without
+// New. They used to be read independently, so a caller that changed one got a
+// plan for four requests and a gate that admitted two — which does not fail,
+// it just quietly runs at half the configured rate.
+func (c *Client) concurrencyLimit() int {
+	if c.sem != nil {
+		return cap(c.sem)
+	}
+	return c.concurrency
 }

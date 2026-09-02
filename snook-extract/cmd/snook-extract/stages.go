@@ -129,45 +129,37 @@ func recordTokenization(m *manifest.Manifest, s *tokstage.Stage) {
 		return
 	}
 	st := s.Stats()
-	mode := ""
-	switch {
-	case len(st.FPEColumns) > 0 && len(st.VaultColumns) > 0:
-		mode = "fpe+vault-token"
-	case len(st.VaultColumns) > 0:
-		mode = "vault-token"
-	case len(st.FPEColumns) > 0:
-		mode = "fpe"
-	case len(st.PseudonymizeColumns) > 0 && len(st.MaskColumns) > 0:
-		mode = "pseudonymize+mask"
-	case len(st.PseudonymizeColumns) > 0:
-		mode = "pseudonymize"
-	case len(st.MaskColumns) > 0:
-		mode = "mask"
-	default:
+
+	// Derived rather than switched. The previous version enumerated mode
+	// combinations and returned on the default arm, so a mode added later
+	// recorded nothing at all — which is how an encrypt-only run produced a
+	// manifest with no tokenization block and no sign anything was missing.
+	var parts []string
+	if len(st.FPEColumns) > 0 {
+		parts = append(parts, "fpe")
+	}
+	if len(st.VaultColumns) > 0 {
+		parts = append(parts, "vault-token")
+	}
+	if len(st.EncryptColumns) > 0 {
+		parts = append(parts, "encrypt")
+	}
+	if len(st.PseudonymizeColumns) > 0 {
+		parts = append(parts, "pseudonymize")
+	}
+	if len(st.MaskColumns) > 0 {
+		parts = append(parts, "mask")
+	}
+	if len(parts) == 0 {
 		return
 	}
+	mode := strings.Join(parts, "+")
 	if mode == "" {
-		return
+		mode = "none"
 	}
-	m.Tokenization = &manifest.TokenStats{
-		Mode: mode,
-		Columns: append(append(append([]string{}, st.FPEColumns...),
-			st.PseudonymizeColumns...), st.MaskColumns...),
-		VaultColumns:    st.VaultColumns,
-		ValuesTokenized: st.ValuesTokens, ValuesEmpty: st.ValuesEmpty,
-		ValuesSent: st.ValuesSent,
-	}
-	// The per-mode column lists are evidence too — "how was this field
-	// protected" is answered per column, not by one mode string.
-	m.Tokenization.PseudonymizeColumns = st.PseudonymizeColumns
-	m.Tokenization.MaskColumns = st.MaskColumns
-	// Recorded only when the vault said so, so that a zero in the manifest is
-	// the vault reporting nothing new rather than nobody having been asked.
-	if st.VaultReported {
-		minted, lookedUp := st.VaultMinted, st.VaultLookedUp
-		m.Tokenization.ValuesMinted = &minted
-		m.Tokenization.ValuesLookedUp = &lookedUp
-	}
+
+	m.Tokenization = tokenStats(mode, st)
+
 }
 
 // recordDQ folds the validate stage's verdicts into the manifest and reports
@@ -194,4 +186,36 @@ func recordDQ(m *manifest.Manifest, v *pipeline.Validate) bool {
 			"snook-extract: data quality rules failed; nothing was handed on")
 	}
 	return failed
+}
+
+// tokenStats maps what the stage counted into what the manifest records.
+//
+// Its own function because the mapping is where the evidence is lost. Twice
+// now a counter has been added to the stage and to the manifest and not to the
+// line between them, and the result is not an error — it is a manifest that
+// reports zero for work that happened. A pure function can be tested field by
+// field; a block inlined in a writer cannot.
+func tokenStats(mode string, st tokstage.Stats) *manifest.TokenStats {
+	out := &manifest.TokenStats{
+		Mode: mode,
+		Columns: append(append(append([]string{}, st.FPEColumns...),
+			st.PseudonymizeColumns...), st.MaskColumns...),
+		VaultColumns:        st.VaultColumns,
+		EncryptColumns:      st.EncryptColumns,
+		PseudonymizeColumns: st.PseudonymizeColumns,
+		MaskColumns:         st.MaskColumns,
+		ValuesTokenized:     st.ValuesTokens,
+		ValuesEmpty:         st.ValuesEmpty,
+		ValuesSent:          st.ValuesSent,
+		ValuesEncrypted:     st.ValuesEncrypted,
+	}
+
+	// Recorded only when the vault said so, so that a zero in the manifest is
+	// the vault reporting nothing new rather than nobody having been asked.
+	if st.VaultReported {
+		minted, lookedUp := st.VaultMinted, st.VaultLookedUp
+		out.ValuesMinted = &minted
+		out.ValuesLookedUp = &lookedUp
+	}
+	return out
 }
