@@ -24,23 +24,50 @@ know these people and resolve rather than assign.
 
 | source | cold | warm | rows/s (warm) | peak RSS |
 |---|---|---|---|---|
-| EBCDIC, fixed-format, 4.89 GB | 262.3s | **168.6s** | 59,305 | 372 MB |
-| EBCDIC, RDW + OCCURS DEPENDING ON, 1.58 GB | 208.6s | **137.9s** | 72,490 | 88 MB |
-| Postgres, 10M rows | 87.2s | **40.7s** | 245,881 | 117 MB |
+| EBCDIC, fixed-format, 4.89 GB | 280.3s | **173.4s** | 57,656 | 368 MB |
+| EBCDIC, RDW + OCCURS DEPENDING ON, 1.58 GB | 234.8s | **144.5s** | 69,199 | 93 MB |
+| Postgres, 10M rows | 101.3s | **45.4s** | 220,312 | 107 MB |
 
 ## What that is in absolute terms
 
 | run | rows/s | MB/s | protected values/s |
 |---|---|---|---|
-| EBCDIC fixed, cold | 38,126 | 18.6 | 190,629 |
-| EBCDIC fixed, warm | 59,305 | 29.0 | 296,525 |
-| EBCDIC RDW, cold | 47,932 | 7.6 | 239,659 |
-| EBCDIC RDW, warm | 72,490 | 11.5 | 362,450 |
-| Postgres, cold | 114,666 | — | 573,329 |
-| Postgres, warm | **245,881** | — | **1,229,407** |
+| EBCDIC fixed, cold | 35,679 | 17.4 | 178,395 |
+| EBCDIC fixed, warm | 57,656 | 28.2 | 288,281 |
+| EBCDIC RDW, cold | 42,582 | 6.7 | 212,912 |
+| EBCDIC RDW, warm | 69,199 | 11.0 | 345,997 |
+| Postgres, cold | 98,755 | — | 493,777 |
+| Postgres, warm | **220,312** | — | **1,101,562** |
 
-A quarter of a million rows a second, fully protected across two vaults, on
-**two worker threads**.
+Two hundred and twenty thousand rows a second, fully protected across two
+vaults, on **two worker threads**.
+
+## What these cost, and what they bought
+
+An earlier revision of these runs was faster, and the difference is one
+architectural decision rather than any tuning:
+
+| | key fetched to the data | **data sent to the key** |
+|---|---|---|
+| EBCDIC fixed, warm | 168.6s | 173.4s (+2.9%) |
+| EBCDIC RDW, warm | 137.9s | 144.5s (+4.8%) |
+| Postgres, warm | 40.7s | 45.4s (+11.6%) |
+| Postgres, cold | 87.2s | 101.3s (+16.1%) |
+
+In the earlier shape, Keyring handed a per-subject data encryption key to the
+pipeline, which did the encryption locally. It was quicker because a key is per
+*subject*: one fetch served every row belonging to that person. It also meant a
+live key sat in the pipeline's heap for the length of a run, where a core dump
+or a swapped page would have exposed it.
+
+Now the values go to the vault and come back sealed. A ciphertext is per
+*value*, so where the old path sent 12 million subjects it now sends every
+protected value — and the key is unwrapped, used and zeroed inside one request.
+Nothing outside the vault ever holds one.
+
+**Between 3% and 16% for a key that never leaves.** The cost lands hardest on
+the fastest source, which is what you would expect: when reading is cheap, the
+protection is a larger share of the total.
 
 ## The number that is easy to miss
 

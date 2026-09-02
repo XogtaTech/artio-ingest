@@ -1,7 +1,6 @@
-label	workers	wall_s	cpu_s	parallelism	peak_rss_mb	cores	ram_gb
-ebcdic-fixed-10M-cold	2	262.29	424.39	1.61x	372	12	24
-ebcdic-rdw-10M-cold	1	208.63	136.46	.65x	88	12	24
-postgres-10M-cold	2	87.21	73.81	.84x	117	12	24
-ebcdic-fixed-10M-warm	2	168.62	419.07	2.48x	367	12	24
-ebcdic-rdw-10M-warm	1	137.95	134.28	.97x	88	12	24
-postgres-10M-warm	2	40.67	70.60	1.73x	114	12	24
+ebcdic-fixed-10M-cold	2	280.27	402.13	1.43x	383	12	24
+ebcdic-rdw-10M-cold	1	234.84	121.29	.51x	99	12	24
+postgres-10M-cold	2	101.26	63.49	.62x	107	12	24
+ebcdic-fixed-10M-warm	2	173.44	396.19	2.28x	368	12	24
+ebcdic-rdw-10M-warm	1	144.51	119.72	.82x	93	12	24
+postgres-10M-warm	2	45.39	59.66	1.31x	107	12	24
