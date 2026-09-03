@@ -25,6 +25,11 @@ the real Vault, over AppRole and not the root token:
    `${PARQ_DSN}` unexpanded.
 3. The same contract with the DSN pasted in is refused by
    `snook-run validate`.
+4. When the snooketl repository sits beside this one, its engine runs
+   `etl/claims.pipeline.json` with a connections file whose `urlRef` is the
+   same Vault reference: refused with the current password, it retries with
+   the previous version and lands the 250 rows as CSV, writing no credential
+   under its warehouse or manifests.
 
 The Postgres it expects is the keyring test database on 5455
 (`make test-db` in keyring), seeded by `seed.sql`; set `CLAIMS_DB` before

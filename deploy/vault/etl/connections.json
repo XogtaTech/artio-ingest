@@ -1,0 +1,8 @@
+{
+  "connections": {
+    "claims_pg": {
+      "urlRef": "vault:secret/snook/claims-db#dsn",
+      "properties": {"sslmode": "disable"}
+    }
+  }
+}

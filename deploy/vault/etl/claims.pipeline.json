@@ -1,0 +1,20 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "claims_patient_landing",
+    "blocks": [
+      {
+        "name": "df_patients",
+        "source": {"kind": "jdbc", "connection": "claims_pg", "mode": "table", "table": "claims.patient"},
+        "columns": [
+          {"name": "patient_id", "type": "bigint", "keep": true},
+          {"name": "name", "type": "string", "keep": true},
+          {"name": "dob", "type": "date", "keep": true}
+        ]
+      }
+    ],
+    "targets": [
+      {"block": "df_patients", "table": "landed.patients", "load": {"mode": "overwrite"}}
+    ]
+  }
+}

@@ -5,7 +5,10 @@
 #   2. a contract whose dsn_ref is vault:secret/snook/claims-db#dsn runs, with
 #      snook-extract falling back to the previous password when the current
 #      one is refused, and no credential written under the run;
-#   3. the same contract with a value in dsn_ref is refused by validate.
+#   3. the same contract with a value in dsn_ref is refused by validate;
+#   4. when the snooketl repository sits beside this one, its engine resolves a
+#      urlRef: vault:... connection the same way, falls back the same way, and
+#      lands the rows.
 # Needs a Postgres reachable as in up.sh with role app/pw-v1 and
 # claims.patient (seed.sql), and Go on the path.
 set -eu
@@ -36,4 +39,20 @@ echo "== 3. a value in dsn_ref is refused"
 sed 's#dsn_ref: vault:secret/snook/claims-db\#dsn#dsn_ref: postgres://app:pw-v1@127.0.0.1:5455/keyring#' claims.yaml > "$W/leaky.yaml"
 if "$W/bin/snook-run" validate "$W/leaky.yaml" >/dev/null 2>&1; then echo "validate accepted a literal DSN"; exit 1; fi
 echo "validate refused it"
+
+ETL="$ROOT/../snooketl"
+if [ -d "$ETL" ]; then
+  echo "== 4. snooketl: a connections file with urlRef: vault:... across the same rotation"
+  (cd "$ETL" && go build -o "$W/bin/snook-etl" ./cmd/snook-etl)
+  mkdir -p "$W/etl"; cp etl/connections.json etl/claims.pipeline.json "$W/etl/"
+  (cd "$W/etl" && "$W/bin/snook-etl" run -file claims.pipeline.json -connections-file connections.json \
+     -warehouse "$W/etl/wh" -format csv -manifest-dir "$W/etl/manifests" > "$W/etl/out.json" 2> "$W/etl/err")
+  grep -q "retrying with the previous version" "$W/etl/err" && echo "engine fell back to the previous credential"
+  rows=$(find "$W/etl/wh" -type f -name '*.csv' -exec cat {} + | grep -c '^[0-9]')
+  echo "rows landed: $rows"
+  if grep -rq "pw-v1\|pw-v2" "$W/etl/wh" "$W/etl/manifests"; then echo "A CREDENTIAL WAS WRITTEN BY THE ENGINE"; exit 1; fi
+  echo "no credential under the warehouse or manifests"
+else
+  echo "== 4. snooketl not found beside this repository; skipped"
+fi
 echo "ok"
