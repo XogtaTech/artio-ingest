@@ -15,7 +15,10 @@ echo
 
 # A run's push, exactly as snook-run does it: PUT, grouped by pipeline.
 now=$(date +%s)
-printf 'snook_run_last_succeeded{pipeline="smoke"} 1\nsnook_run_last_started_timestamp_seconds{pipeline="smoke"} %s\nsnook_run_last_duration_seconds{pipeline="smoke"} 4.2\n' "$now" \
+# Typed, as snook-run pushes them: the gateway holds one type per metric
+# name across every group, and an untyped push here would make it refuse
+# the real runs afterwards.
+printf '# TYPE snook_run_last_succeeded gauge\nsnook_run_last_succeeded{pipeline="smoke"} 1\n# TYPE snook_run_last_started_timestamp_seconds gauge\nsnook_run_last_started_timestamp_seconds{pipeline="smoke"} %s\n# TYPE snook_run_last_duration_seconds gauge\nsnook_run_last_duration_seconds{pipeline="smoke"} 4.2\n' "$now" \
   | curl -sf -X PUT --data-binary @- http://127.0.0.1:9093/metrics/job/snook-run/pipeline/smoke
 echo "pushed a run"
 
