@@ -1,0 +1,366 @@
+contract: 1
+name: customer-profile-kyc
+description: 'KYC customer profile from the core banking Oracle. Owner: retail-banking
+  data office. Names and addresses encrypted per customer with Keyring; SSN and ID
+  document number format-preserved; email pseudonymised for joins; phones masked.'
+source:
+  kind: sql
+  engine: oracle
+  dsn_ref: env:KYC_DSN
+  table: KYC.CUSTOMER_PROFILE
+schema:
+  fields:
+  - name: CUSTOMER_ID
+    type: number
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: CUST_TYPE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: TITLE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: FIRST_NAME
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: MIDDLE_NAME
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: LAST_NAME
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SUFFIX
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: GENDER
+    type: char(1)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: DOB
+    type: date
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SSN
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: NATIONALITY
+    type: char(2)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: MARITAL_STATUS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: EMAIL
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PHONE_MOBILE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PHONE_HOME
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PHONE_WORK
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ADDR_LINE1
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ADDR_LINE2
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CITY
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: STATE_CD
+    type: char(2)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: POSTAL_CD
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: COUNTRY_CD
+    type: char(2)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: RESIDENCE_SINCE
+    type: date
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: EMPLOYER
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: OCCUPATION
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: INCOME_BAND
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: EMPLOYMENT_STATUS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ID_DOC_TYPE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ID_DOC_NUMBER
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ID_DOC_EXPIRY
+    type: date
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ID_ISSUING_COUNTRY
+    type: char(2)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: KYC_STATUS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: KYC_REVIEWED_ON
+    type: date
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: KYC_RISK_RATING
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PEP_FLAG
+    type: char(1)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SANCTIONS_FLAG
+    type: char(1)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: AML_RISK_SCORE
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SOURCE_OF_FUNDS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: BRANCH_CODE
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: RELATIONSHIP_MGR_ID
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ONBOARDED_ON
+    type: date
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CHANNEL
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: SEGMENT
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CREDIT_SCORE
+    type: number
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: PREFERRED_LANG
+    type: char(2)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CONSENT_MARKETING
+    type: char(1)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: LAST_LOGIN_TS
+    type: timestampdty
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: STATUS
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: UPDATED_TS
+    type: timestampdty
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: CREATED_TS
+    type: timestampdty
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+extract:
+  watermark_column: UPDATED_TS
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8182
+    props_ref: env:CATALOG_PROPS
+  table: raw.customer_profile
+  load:
+    mode: upsert
+    keys:
+    - CUSTOMER_ID
+  landed_prefix: s3://warehouse/landed
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: matches_pattern
+    column: STATE_CD
+    pattern: ^(?!.*\b\d{13,19}\b).*$
+    on_fail: warn
+run:
+  flow: extract-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: CITY
+    class: pii
+    mode: none
+    classified_by: values
+  - name: EMAIL
+    class: pii
+    mode: pseudonymize
+    tweak_scope: dataset
+    classified_by: both
+  - name: FIRST_NAME
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: LAST_NAME
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: MIDDLE_NAME
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: PHONE_HOME
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: both
+  - name: PHONE_MOBILE
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: both
+  - name: PHONE_WORK
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: both
+  - name: SSN
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: both
+  - name: DOB
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: none
+  - name: ADDR_LINE1
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: ID_DOC_NUMBER
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: values
+  - name: POSTAL_CD
+    class: pii
+    mode: mask
+    mask_keep_last: 3
+    classified_by: none

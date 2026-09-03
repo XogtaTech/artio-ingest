@@ -1,0 +1,40 @@
+{
+  "name": "branch-lookup",
+  "description": "Branch reference data for reporting. Owner: retail-banking data office.",
+  "accepted_by": "rajesh (platform demo)",
+  "source": {
+    "kind": "postgres",
+    "connection": "branch-pg",
+    "table": "public.branch",
+    "dsn_env": "BRANCH_DSN"
+  },
+  "regions": [
+    "Canada",
+    "United States"
+  ],
+  "decisions": {
+    "manager_email": {
+      "class": "pii",
+      "mode": "none"
+    },
+    "phone": {
+      "class": "pii",
+      "mode": "none"
+    },
+    "manager_name": {
+      "class": "pii",
+      "mode": "none"
+    }
+  },
+  "destination": {
+    "catalog": "minio-lake",
+    "namespace": "raw",
+    "table": "raw.branch",
+    "flow": "extract-ingest",
+    "load_mode": "upsert",
+    "keys": [
+      "branch_code"
+    ]
+  },
+  "row_count_min": true
+}

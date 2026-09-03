@@ -1,0 +1,79 @@
+{
+  "version": "1.7",
+  "pipeline": {
+    "name": "probe_card_txn",
+    "description": "A few rows of the card feed as landed: the PAN is a Custody token, the customer id is the join key in the clear.",
+    "blocks": [
+      {
+        "name": "df",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.card_txn"
+        },
+        "limit": 5,
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "card_number",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_type",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true
+          },
+          {
+            "name": "merchant_name",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "merchant_city",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "merchant_category_cd",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df",
+        "table": "probe.card_txn",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

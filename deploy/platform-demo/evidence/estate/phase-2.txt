@@ -1,0 +1,23 @@
+[1mcontainers[0m
+keyring-keyvaultd	79.36MiB / 6GiB
+keyring-pg-primary	35.93MiB / 15.58GiB
+keyring-pg-standby	19.45MiB / 15.58GiB
+observability-grafana-1	70.85MiB / 15.58GiB
+observability-otel-collector-1	27.55MiB / 15.58GiB
+observability-prometheus-1	26.86MiB / 15.58GiB
+observability-pushgateway-1	11.85MiB / 15.58GiB
+observability-tempo-1	19.91MiB / 15.58GiB
+raaga-pg	95.85MiB / 15.58GiB
+snook-iceberg-rest	124.1MiB / 15.58GiB
+snook-marquez-api	511.6MiB / 15.58GiB
+snook-marquez-db	50.19MiB / 15.58GiB
+snook-marquez-web	118.2MiB / 15.58GiB
+snook-minio	70.67MiB / 15.58GiB
+snook-src-oracle	1.993GiB / 15.58GiB
+[1mhost[0m
+  raaga master-api up
+  raaga scheduler up
+  raaga outcome-consumer up
+  raaga agent up
+  0 MB /bin/zsh
+  vm used 2287 MB of 15957

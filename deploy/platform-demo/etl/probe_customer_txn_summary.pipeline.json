@@ -1,0 +1,69 @@
+{
+  "version": "1.7",
+  "pipeline": {
+    "name": "probe_customer_txn_summary",
+    "description": "A few rows of gold.customer_txn_summary, as a reader sees them.",
+    "blocks": [
+      {
+        "name": "df",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "gold.customer_txn_summary"
+        },
+        "limit": 5,
+        "columns": [
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "purchase_count",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "purchase_amount",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "avg_ticket",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "largest_purchase",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "return_count",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "return_amount",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "decline_count",
+            "type": "bigint",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df",
+        "table": "probe.customer_txn_summary",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

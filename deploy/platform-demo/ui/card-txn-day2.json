@@ -1,0 +1,34 @@
+{
+  "name": "card-txn-day2",
+  "description": "Card transactions from the mainframe daily feed (day 2). Owner: cards operations. The PAN is tokenised by Custody before it leaves the extract; nothing downstream holds cardholder data.",
+  "accepted_by": "rajesh (platform demo)",
+  "source": {
+    "kind": "copybook",
+    "path": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/day2.dat",
+    "copybook": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn.cpy",
+    "code_page": "cp037"
+  },
+  "regions": [
+    "Canada",
+    "United States"
+  ],
+  "decisions": {
+    "card_number": {
+      "class": "pci",
+      "mode": "vault-token"
+    },
+    "customer_id": {
+      "class": "pii",
+      "mode": "none"
+    }
+  },
+  "destination": {
+    "catalog": "minio-lake",
+    "namespace": "raw",
+    "table": "raw.card_txn",
+    "flow": "direct-ingest",
+    "load_mode": "append",
+    "landed_prefix": "s3://warehouse/landed/card_txn"
+  },
+  "row_count_min": true
+}

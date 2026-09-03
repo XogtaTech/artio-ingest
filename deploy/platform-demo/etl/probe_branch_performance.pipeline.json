@@ -1,0 +1,64 @@
+{
+  "version": "1.7",
+  "pipeline": {
+    "name": "probe_branch_performance",
+    "description": "A few rows of gold.branch_performance, as a reader sees them.",
+    "blocks": [
+      {
+        "name": "df",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "gold.branch_performance"
+        },
+        "limit": 8,
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_name",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "region",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_count",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "net_amount",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "avg_ticket",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "active_customers",
+            "type": "bigint",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df",
+        "table": "probe.branch_performance",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

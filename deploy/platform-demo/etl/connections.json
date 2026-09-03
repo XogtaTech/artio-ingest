@@ -1,0 +1,8 @@
+{
+  "connections": {
+    "branch_pg": {
+      "urlRef": "env:BRANCH_DSN",
+      "properties": {"sslmode": "disable"}
+    }
+  }
+}

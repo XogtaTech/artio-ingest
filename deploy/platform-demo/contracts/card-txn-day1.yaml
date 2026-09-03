@@ -1,0 +1,547 @@
+contract: 1
+name: card-txn-day1
+description: 'Card transactions from the mainframe daily feed (day 1). Owner: cards
+  operations. The PAN is tokenised by Custody before it leaves the extract; nothing
+  downstream holds cardholder data.'
+source:
+  kind: unload
+  data: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/day1.dat
+  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn.cpy
+  encoding: ebcdic
+  code_page: cp037
+schema:
+  fields:
+  - name: txn_id
+    type: display:cat1:d15.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: txn_date
+    type: display:cat1:d8.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: txn_time
+    type: display:cat1:d6.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: post_date
+    type: display:cat1:d8.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: customer_id
+    type: display:cat1:d10.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: card_number
+    type: display:cat0:x16
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: card_expiry
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: card_type
+    type: display:cat0:x2
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: account_id
+    type: display:cat1:d12.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: branch_code
+    type: display:cat0:x5
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: txn_type
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: txn_status
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: txn_amount
+    type: usage2:cat1:d11.s2:signed
+    nullable: false
+    physical_type: decimal(11, 2)
+    iceberg_type: decimal(11,2)
+  - name: txn_currency
+    type: display:cat0:x3
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: settle_amount
+    type: usage2:cat1:d11.s2:signed
+    nullable: false
+    physical_type: decimal(11, 2)
+    iceberg_type: decimal(11,2)
+  - name: settle_currency
+    type: display:cat0:x3
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: fx_rate
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: fee_amount
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: merchant_id
+    type: display:cat0:x15
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: merchant_name
+    type: display:cat0:x25
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: merchant_category_cd
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: merchant_city
+    type: display:cat0:x20
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: merchant_state
+    type: display:cat0:x2
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: merchant_country
+    type: display:cat0:x2
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: merchant_postal
+    type: display:cat0:x7
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: terminal_id
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: acquirer_id
+    type: display:cat0:x11
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: auth_code
+    type: display:cat0:x6
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: response_cd
+    type: display:cat0:x2
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: reason_cd
+    type: display:cat0:x4
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: entry_mode
+    type: display:cat0:x3
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: pos_condition
+    type: display:cat0:x2
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: card_present
+    type: display:cat0:x1
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: network
+    type: display:cat0:x4
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: orig_txn_id
+    type: display:cat1:d15.s0
+    nullable: false
+    physical_type: int64
+    iceberg_type: long
+  - name: return_flag
+    type: display:cat0:x1
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: dispute_flag
+    type: display:cat0:x1
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: fraud_score
+    type: display:cat1:d3.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: risk_band
+    type: display:cat0:x6
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: channel
+    type: display:cat0:x6
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_01
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_02
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_03
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_04
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_05
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_06
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_07
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_08
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_09
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_10
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_11
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_12
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_13
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_14
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_15
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_16
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_17
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_18
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_19
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_20
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ind_01
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_02
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_03
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_04
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_05
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_06
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_07
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_08
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_09
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_10
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_11
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_12
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_13
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_14
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_15
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_16
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_17
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_18
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_19
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: ind_20
+    type: display:cat1:d4.s0
+    nullable: false
+    physical_type: int32
+    iceberg_type: int
+  - name: amt_01
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_02
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_03
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_04
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_05
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_06
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_07
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_08
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_09
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_10
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_11
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_12
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_13
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_14
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_15
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_16
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_17
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_18
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_19
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+  - name: amt_20
+    type: usage2:cat1:d9.s2:signed
+    nullable: false
+    physical_type: decimal(9, 2)
+    iceberg_type: decimal(9,2)
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8182
+    props_ref: env:CATALOG_PROPS
+  table: raw.card_txn
+  load:
+    mode: append
+  landed_prefix: s3://warehouse/landed/card_txn
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: matches_pattern
+    column: txn_amount
+    pattern: ^(?!.*\b\d{13,19}\b).*$
+    on_fail: warn
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: card_number
+    class: pci
+    mode: vault-token
+    classified_by: both
+  - name: customer_id
+    class: pii
+    mode: none
+    classified_by: values

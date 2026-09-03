@@ -1,0 +1,84 @@
+{
+  "version": "1.7",
+  "pipeline": {
+    "name": "probe_customer_profile",
+    "description": "A few rows of the protected profile, as landed: what a downstream reader sees.",
+    "blocks": [
+      {
+        "name": "df",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.customer_profile"
+        },
+        "limit": 3,
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "FIRST_NAME",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "LAST_NAME",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "DOB",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "SSN",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "EMAIL",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "PHONE_MOBILE",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "ADDR_LINE1",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "POSTAL_CD",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "CITY",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "BRANCH_CODE",
+            "type": "string",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df",
+        "table": "probe.customer_profile",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

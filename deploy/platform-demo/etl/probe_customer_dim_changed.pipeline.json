@@ -1,0 +1,77 @@
+{
+  "version": "1.7",
+  "pipeline": {
+    "name": "customer_dim_changed",
+    "description": "Versions in gold.customer_dim: what SCD2 did on day 2.",
+    "blocks": [
+      {
+        "name": "df",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "gold.customer_dim"
+        },
+        "filters": [
+          "UPDATED_TS >= '2026-09-02'"
+        ],
+        "limit": 3,
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "CITY",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "STATE_CD",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "BRANCH_CODE",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "SEGMENT",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "STATUS",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "UPDATED_TS",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "effective_to",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "is_current",
+            "type": "boolean",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df",
+        "table": "probe.customer_dim_changed",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

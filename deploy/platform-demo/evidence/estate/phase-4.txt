@@ -1,0 +1,19 @@
+[1mcontainers[0m
+observability-grafana-1	85.85MiB / 15.58GiB
+observability-otel-collector-1	34.64MiB / 15.58GiB
+observability-prometheus-1	41.94MiB / 15.58GiB
+observability-pushgateway-1	18.16MiB / 15.58GiB
+observability-tempo-1	66.11MiB / 15.58GiB
+raaga-pg	101.3MiB / 15.58GiB
+snook-iceberg-rest	223.5MiB / 15.58GiB
+snook-marquez-api	574.2MiB / 15.58GiB
+snook-marquez-db	55.45MiB / 15.58GiB
+snook-marquez-web	118.3MiB / 15.58GiB
+snook-minio	894.4MiB / 15.58GiB
+snook-src-pg	95.91MiB / 15.58GiB
+[1mhost[0m
+  raaga master-api up
+  raaga scheduler up
+  raaga outcome-consumer up
+  raaga agent up
+  vm used 2543 MB of 15957

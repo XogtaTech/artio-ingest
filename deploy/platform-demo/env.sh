@@ -1,0 +1,25 @@
+# Source this before running anything in the platform demo. Secrets come
+# from .state/*.env (mode 600, git-ignored); nothing here is a value.
+D="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
+mkdir -p "$D/.state"
+if [ ! -f "$D/.state/fpe.env" ]; then     # generated once, never printed
+  (umask 077; echo "SNOOK_FPE_KEY=$(openssl rand -hex 32)" > "$D/.state/fpe.env")
+fi
+set -a
+. "$D/.state/fpe.env"                                                   # SNOOK_FPE_KEY: fpe and pseudonymize
+[ -f "$D/oracle/.state/kyc-dsn.env" ] && . "$D/oracle/.state/kyc-dsn.env"  # KYC_DSN: written by oracle/load.sh
+set +a
+export SNOOK_VAULT_URI=http://127.0.0.1:18081       # custody's batch door, forwarded from tok-tokenize
+export SNOOK_VAULT_PATH=/v1/batch/tokenize
+export SNOOK_VAULT_AUTH=batch-door-in-cde            # the batch door is inside the CDE and unauthenticated
+export SNOOK_VAULT_LICENCE=demo                      # lets the authoring UI offer vault-token
+export SNOOK_KEYRING_URI=http://127.0.0.1:18090
+export BRANCH_DSN='postgres://snook:snookpw@127.0.0.1:5433/sourcedb?sslmode=disable'
+export CATALOG_PROPS='warehouse=s3://warehouse/,s3.endpoint=http://localhost:9000,s3.access-key-id=minioadmin,s3.secret-access-key=minioadmin,s3.path-style-access=true,s3.region=us-east-1'
+export SNOOK_S3_PROPS="$CATALOG_PROPS"
+export SNOOK_STATE_DIR="$D/.state/snook-api"
+export SNOOK_BROWSE_ROOTS="$D"
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export SNOOK_PUSHGATEWAY=http://127.0.0.1:9093
+export OPENLINEAGE_URL=http://localhost:5051              # Marquez, where every run's column lineage goes
+export LOG_FORMAT=json

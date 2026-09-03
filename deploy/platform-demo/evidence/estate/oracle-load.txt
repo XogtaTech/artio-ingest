@@ -1,0 +1,23 @@
+  1000000 Rows successfully loaded.
+  1000000 rows loaded (15s)
+  1000000 Rows successfully loaded.
+  2000000 rows loaded (29s)
+  1000000 Rows successfully loaded.
+  3000000 rows loaded (44s)
+  1000000 Rows successfully loaded.
+  4000000 rows loaded (58s)
+  1000000 Rows successfully loaded.
+  5000000 rows loaded (73s)
+  1000000 Rows successfully loaded.
+  6000000 rows loaded (87s)
+  1000000 Rows successfully loaded.
+  7000000 rows loaded (101s)
+  1000000 Rows successfully loaded.
+  8000000 rows loaded (116s)
+  1000000 Rows successfully loaded.
+  9000000 rows loaded (131s)
+  1000000 Rows successfully loaded.
+  10000000 rows loaded (146s)
+customer_profile rows: 10000000
+columns: 50
+done in 146s; DSN in .state/kyc-dsn.env

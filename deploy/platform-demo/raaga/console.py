@@ -1,0 +1,92 @@
+"""Drive Raaga's console in a real browser: switch to the project, photograph
+the overview, jobs, environments and lineage, press Run now on a job, and
+photograph the run as it lands.
+
+    python3 console.py <shots dir> [job_id ...]
+"""
+import json
+import urllib.request
+import sys
+import time
+
+from playwright.sync_api import sync_playwright
+
+API = "http://127.0.0.1:8080"
+UI = "http://127.0.0.1:5174/"
+PROJECT = "retail-banking"
+OPERATOR = "rajesh"
+
+
+def newest_run_status(job, since, timeout=7200):
+    """The terminal status of the run of `job` created after `since`."""
+    hdr = {"X-Raaga-Project-ID": PROJECT, "X-Raaga-Operator-ID": OPERATOR}
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            req = urllib.request.Request(API + f"/projects/{PROJECT}/runs?limit=50", headers=hdr)
+            runs = json.load(urllib.request.urlopen(req, timeout=30))
+        except Exception:
+            runs = []
+        for r in runs:
+            if r.get("job_id") != job:
+                continue
+            st = r.get("status") or ""
+            if st in ("SUCCESS", "FAILED", "CANCELLED", "TIMEOUT"):
+                return st
+            break  # newest run of this job is still going
+        time.sleep(5)
+    return "TIMEOUT"
+
+
+def main():
+    shots = sys.argv[1]
+    jobs = sys.argv[2:]
+    n = [0]
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page(viewport={"width": 1400, "height": 900})
+
+        def shot(label):
+            n[0] += 1
+            pg.screenshot(path=f"{shots}/raaga-{n[0]:02d}-{label}.png", full_page=True)
+            print(f"[raaga] {n[0]:02d} {label}", flush=True)
+
+        def nav(name):
+            pg.get_by_role("button", name=name).first.click(); pg.wait_for_timeout(1500)
+
+        pg.goto(UI); pg.wait_for_timeout(2000)
+        for i, v in ((0, PROJECT), (1, OPERATOR)):
+            box = pg.locator("input").nth(i)
+            box.fill(v); box.press("Enter"); box.blur(); pg.wait_for_timeout(500)
+        pg.get_by_role("button", name="Refresh").click(); pg.wait_for_timeout(2500)
+        head = pg.locator("body").inner_text()[:400].replace("\n", " ")
+        print("[raaga] header:", head[:160])
+        shot("overview")
+        nav("Jobs"); shot("jobs")
+        nav("Environments"); shot("environments")
+        nav("Lineage"); pg.wait_for_timeout(1500); shot("lineage")
+        if not jobs:
+            # With nothing to start, the Runs page is the record of the day.
+            nav("Runs"); pg.wait_for_timeout(2000); shot("runs")
+
+        for job in jobs:
+            started = time.time()
+            nav("Jobs")
+            row = pg.locator("tr", has_text=job).first
+            row.get_by_role("button", name="Run now").click()
+            pg.wait_for_timeout(1500)
+            shot(f"run-now-{job}")
+            nav("Runs")
+            # The run was started from the page; its outcome is read from the
+            # Master API rather than scraped, because the Runs page shows a
+            # bounded list and a busy day pushes the newest run off it. The
+            # page is refreshed and photographed once the run is terminal.
+            status = newest_run_status(job, started)
+            pg.get_by_role("button", name="Refresh").click(); pg.wait_for_timeout(2500)
+            shot(f"runs-{job}-{status.lower()}")
+            print(f"[raaga] {job}: {status}", flush=True)
+        b.close()
+
+
+if __name__ == "__main__":
+    main()

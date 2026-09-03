@@ -1,0 +1,133 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "customer_dim_scd2",
+    "description": "The customer dimension with history: each day's protected profile snapshot is merged so a move, a segment change or a closure opens a new version and closes the old one. Names and addresses arrive encrypted under the customer's own Keyring key, so the dimension is erasable per person.",
+    "parameters": [
+      {
+        "name": "since",
+        "type": "string",
+        "description": "Only profiles updated at or after this instant are merged; day 1 passes the epoch.",
+        "default": "1970-01-01"
+      },
+      {
+        "name": "snapshot",
+        "type": "string",
+        "description": "Iceberg snapshot id of raw.customer_profile to read; empty reads the current snapshot. Day 1 pins the snapshot the day-1 load wrote, so a history build stays correct after later merges.",
+        "default": ""
+      }
+    ],
+    "blocks": [
+      {
+        "name": "df_profile",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.customer_profile",
+          "snapshotId": "${snapshot}"
+        },
+        "filters": [
+          "UPDATED_TS >= '${since}'"
+        ],
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "FIRST_NAME",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "LAST_NAME",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "EMAIL",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "CITY",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "STATE_CD",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "POSTAL_CD",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "BRANCH_CODE",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "SEGMENT",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "KYC_STATUS",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "KYC_RISK_RATING",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "STATUS",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "UPDATED_TS",
+            "type": "string",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df_profile",
+        "format": "iceberg",
+        "catalog": "lake",
+        "table": "gold.customer_dim",
+        "load": {
+          "mode": "scd2",
+          "keys": [
+            "CUSTOMER_ID"
+          ],
+          "trackedColumns": [
+            "CITY",
+            "STATE_CD",
+            "POSTAL_CD",
+            "BRANCH_CODE",
+            "SEGMENT",
+            "KYC_STATUS",
+            "KYC_RISK_RATING",
+            "STATUS"
+          ],
+          "effectiveFrom": "UPDATED_TS",
+          "effectiveTo": "effective_to",
+          "currentFlag": "is_current",
+          "deletedFlag": "is_deleted",
+          "deletes": {
+            "detectedBy": "none"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "pipeline": "customer_txn_summary",
+  "runId": "go-1788460092889403000",
+  "startedAt": "2026-09-03T18:28:12Z",
+  "durationMs": "59983",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "declines": 467229,
+    "df_txn": 12000000,
+    "purchases": 6340550,
+    "returns": 1389746,
+    "summary": 6340550,
+    "with_returns": 6340550
+  },
+  "targets": [
+    {
+      "table": "gold.customer_txn_summary",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 6340550,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.card_txn"
+  ],
+  "rowsRead": {
+    "df_txn": 12000000
+  }
+}
