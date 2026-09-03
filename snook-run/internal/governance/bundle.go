@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -29,8 +30,22 @@ type Context struct {
 	IdentityAuditHandle string `json:"identity_audit_handle"`
 	ComponentVersion    string `json:"component_version"`
 	DefinitionVersion   string `json:"definition_version"`
-	RetentionClass      string `json:"retention_class,omitempty"`
-	Classification      string `json:"classification,omitempty"`
+
+	// ContainerImageDigest is the image this ran in, and Raaga refuses a
+	// bundle whose events do not carry it. Not decoration: an evidence event
+	// that cannot name the image it came from cannot be tied to what was
+	// actually deployed, which is the point of signing the bundle at all.
+	ContainerImageDigest string `json:"container_image_digest"`
+
+	// The attempt this run belongs to. Raaga writes these and nothing here
+	// used to read them, so a retry looked like an unrelated run: same
+	// correlation id, no way to tell the second attempt from the first.
+	ScheduleInstanceID string `json:"schedule_instance_id,omitempty"`
+	AttemptID          string `json:"attempt_id,omitempty"`
+	AttemptNumber      any    `json:"attempt_number,omitempty"`
+	ParentAttemptID    string `json:"parent_attempt_id,omitempty"`
+	RetentionClass     string `json:"retention_class,omitempty"`
+	Classification     string `json:"classification,omitempty"`
 }
 
 func LoadContext(path string) (*Context, error) {
@@ -50,19 +65,28 @@ func LoadContext(path string) (*Context, error) {
 
 func (context *Context) Validate() error {
 	required := map[string]string{
-		"tenant_id":             context.TenantID,
-		"project_id":            context.ProjectID,
-		"dataset_id":            context.DatasetID,
-		"correlation_id":        context.CorrelationID,
-		"environment_id":        context.EnvironmentID,
-		"identity_audit_handle": context.IdentityAuditHandle,
-		"component_version":     context.ComponentVersion,
-		"definition_version":    context.DefinitionVersion,
+		"tenant_id":              context.TenantID,
+		"project_id":             context.ProjectID,
+		"dataset_id":             context.DatasetID,
+		"correlation_id":         context.CorrelationID,
+		"environment_id":         context.EnvironmentID,
+		"identity_audit_handle":  context.IdentityAuditHandle,
+		"component_version":      context.ComponentVersion,
+		"definition_version":     context.DefinitionVersion,
+		"container_image_digest": context.ContainerImageDigest,
 	}
 	for name, value := range required {
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("Raaga context requires %s", name)
 		}
+	}
+	// The same rule Raaga applies when it collects the bundle. Checked here so
+	// a malformed digest fails at load, naming the field, rather than after a
+	// run has completed and its evidence is rejected.
+	if !imageDigest.MatchString(context.ContainerImageDigest) {
+		return fmt.Errorf(
+			"Raaga context container_image_digest must be sha256:<64 lowercase hex>, got %q",
+			context.ContainerImageDigest)
 	}
 	if context.RetentionClass == "" {
 		context.RetentionClass = "audit-7y"
@@ -72,6 +96,9 @@ func (context *Context) Validate() error {
 	}
 	return nil
 }
+
+// imageDigest is Raaga's own pattern for a container image digest.
+var imageDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 type Step struct {
 	Name         string
@@ -161,6 +188,7 @@ type EvidenceEvent struct {
 	ConsumedDatasetVersionIDs []string `json:"consumed_dataset_version_ids"`
 	ProducedDatasetVersionIDs []string `json:"produced_dataset_version_ids"`
 	NativeManifestArtifactID  string   `json:"native_manifest_artifact_id,omitempty"`
+	ContainerImageDigest      string   `json:"container_image_digest"`
 	ErrorCode                 string   `json:"error_code,omitempty"`
 	ErrorCategory             string   `json:"error_category,omitempty"`
 	Retryable                 *bool    `json:"retryable,omitempty"`
@@ -420,7 +448,8 @@ func eventForStep(context *Context, runID string, step Step) EvidenceEvent {
 		TraceID: context.TraceID, ComponentName: componentForStep(step.Name),
 		ComponentVersion: context.ComponentVersion, NativeRunID: runID,
 		EnvironmentID: context.EnvironmentID, IdentityAuditHandle: context.IdentityAuditHandle,
-		OperationType: strings.ToUpper(step.Name), InputArtifactIDs: []string{},
+		ContainerImageDigest: context.ContainerImageDigest,
+		OperationType:        strings.ToUpper(step.Name), InputArtifactIDs: []string{},
 		OutputArtifactIDs: []string{}, ConsumedDatasetVersionIDs: []string{},
 		ProducedDatasetVersionIDs: []string{}, OccurredAt: step.CompletedAt,
 	}

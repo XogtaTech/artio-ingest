@@ -17,7 +17,7 @@ func TestWriteEmitsOpenLineageFailure(t *testing.T) {
 	context := &Context{
 		TenantID: "xogta", ProjectID: "finance", DatasetID: "raw.customer",
 		CorrelationID: "correlation-1", EnvironmentID: "onprem-prod",
-		IdentityAuditHandle: "sha256:identity", ComponentVersion: "0.1.0",
+		IdentityAuditHandle: "sha256:identity", ComponentVersion: "0.1.0", ContainerImageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000",
 		DefinitionVersion: "git:abc123",
 	}
 	run := Run{

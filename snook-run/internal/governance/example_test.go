@@ -17,7 +17,7 @@ func TestWriteExampleBundle(t *testing.T) {
 	context := &Context{
 		TenantID: "acme", ProjectID: "cards", DatasetID: "warehouse.cards",
 		CorrelationID: "c-0001", EnvironmentID: "dev",
-		IdentityAuditHandle: "svc-snook-run", ComponentVersion: "1.0.0",
+		IdentityAuditHandle: "svc-snook-run", ComponentVersion: "1.0.0", ContainerImageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000",
 		DefinitionVersion: "1",
 	}
 	if err := context.Validate(); err != nil {
