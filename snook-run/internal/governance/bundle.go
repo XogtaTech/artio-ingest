@@ -439,6 +439,13 @@ func artifactForFile(context *Context, artifactID, kind, path string, run Run) (
 	}, nil
 }
 
+// EventForStep is the evidence event for a completed step, exported so the
+// live stream emits the same events the bundle will carry rather than a
+// parallel vocabulary that could drift from it.
+func EventForStep(context *Context, runID string, step Step) EvidenceEvent {
+	return eventForStep(context, runID, step)
+}
+
 func eventForStep(context *Context, runID string, step Step) EvidenceEvent {
 	status := "SUCCEEDED"
 	var retryable *bool

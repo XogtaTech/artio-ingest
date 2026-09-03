@@ -126,6 +126,8 @@ func runRun(args []string) int {
 	lineageURL := fs.String("openlineage-url", os.Getenv("OPENLINEAGE_URL"),
 		"OpenLineage collector, e.g. http://localhost:5051 (default $OPENLINEAGE_URL)")
 	evidenceOut := fs.String("evidence-out", "", "Raaga evidence bundle path (default: run directory)")
+	eventsOut := fs.String("events-out", "",
+		"stream evidence events as they happen, one JSON object per line (default: none)")
 	allowDelta := fs.Bool("allow-delta", false,
 		"accept destination.format delta (only if the loader binary was built with -tags delta)")
 	env := fs.String("env", os.Getenv("SNOOK_ENV"),
@@ -174,7 +176,7 @@ func runRun(args []string) int {
 	}
 	if err := runner.Run(c, contractPath, runner.Options{
 		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr,
-		Raaga: raagaContext, EvidenceOut: *evidenceOut,
+		Raaga: raagaContext, EvidenceOut: *evidenceOut, EventsOut: *eventsOut,
 		LineageURL: *lineageURL,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "run failed:", err)

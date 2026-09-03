@@ -29,6 +29,13 @@ type Options struct {
 	Raaga       *governance.Context
 	EvidenceOut string
 
+	// EventsOut streams evidence events as they happen, one JSON object per
+	// line. The bundle is written once at the end, which is right for evidence
+	// and useless for watching: a run that takes four minutes says nothing for
+	// four minutes, and a run that dies says nothing at all. Empty means no
+	// stream.
+	EventsOut string
+
 	// LineageURL is an OpenLineage collector (Marquez). Empty means events are
 	// written beside the run manifest but not transmitted.
 	LineageURL string
@@ -177,7 +184,7 @@ type extractManifest struct {
 }
 
 // Run executes a contract.
-func Run(c *contract.Contract, contractPath string, opts Options) error {
+func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if opts.StateDir == "" {
 		opts.StateDir = "state"
 	}
@@ -199,6 +206,24 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("hash contract: %w", err)
 	}
+	live, err := governance.OpenLive(opts.EventsOut)
+	if err != nil {
+		return err
+	}
+	defer live.Close()
+	stream := &liveStream{live: live, raaga: opts.Raaga, runID: runID}
+	stream.run("STARTED")
+	// Deferred so every path reports, including the ones that return early.
+	// A stream whose last word is STARTED cannot be told from a process that
+	// was killed, and those need telling apart.
+	defer func() {
+		if err != nil {
+			stream.run("FAILED")
+			return
+		}
+		stream.run("SUCCEEDED")
+	}()
+
 	rm := &runManifest{
 		Tool: "snook-run", NativeRunID: runID, OpenLineageRunID: openLineageRunID,
 		Contract: c.Name, ContractSHA256: cSHA,
@@ -242,7 +267,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		if err != nil {
 			return fail(err)
 		}
-		if err := execStep(rm, "extract", bin(opts, "snook-extract"), argv, env); err != nil {
+		if err := execStep(rm, stream, "extract", bin(opts, "snook-extract"), argv, env); err != nil {
 			_ = attachStepManifest(extractManifestPath, "extract", rm)
 			return fail(err)
 		}
@@ -284,7 +309,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 		if err != nil {
 			return fail(err)
 		}
-		if err := execStep(rm, "transfer", bin(opts, "snook-ship"), argv, env); err != nil {
+		if err := execStep(rm, stream, "transfer", bin(opts, "snook-ship"), argv, env); err != nil {
 			_ = attachStepManifest(transferManifestPath, "transfer", rm)
 			return fail(err)
 		}
@@ -310,7 +335,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) error {
 	if err != nil {
 		return fail(err)
 	}
-	if err := execStep(rm, "ingest", bin(opts, "snook-load"), argv, env); err != nil {
+	if err := execStep(rm, stream, "ingest", bin(opts, "snook-load"), argv, env); err != nil {
 		_ = attachStepManifest(ingestManifestPath, "ingest", rm)
 		return fail(err)
 	}
@@ -848,9 +873,53 @@ func bin(opts Options, name string) string {
 	return filepath.Join(opts.BinDir, name)
 }
 
-func execStep(rm *runManifest, name, binPath string, argv, extraEnv []string) error {
+// liveStream reports a run's progress as it happens. Every method is nil-safe,
+// so the runner needs no conditional around reporting and a run without a
+// stream takes exactly the same path as one with it.
+type liveStream struct {
+	live  *governance.Live
+	raaga *governance.Context
+	runID string
+}
+
+func (s *liveStream) emit(event governance.EvidenceEvent) {
+	if s == nil || s.live == nil || s.raaga == nil {
+		return
+	}
+	if err := s.live.Emit(event); err != nil {
+		// Reported, never fatal. The stream is an observation of the work, not
+		// part of it, the same way an unreachable lineage collector is.
+		fmt.Fprintf(os.Stderr, "snook-run: event stream: %v\n", err)
+	}
+}
+
+func (s *liveStream) run(status string) {
+	if s == nil || s.raaga == nil {
+		return
+	}
+	s.emit(governance.RunEvent(s.raaga, s.runID, status))
+}
+
+func (s *liveStream) stepStarted(name string) {
+	if s == nil || s.raaga == nil {
+		return
+	}
+	s.emit(governance.StepStarted(s.raaga, s.runID, name))
+}
+
+func (s *liveStream) stepFinished(rec stepRecord) {
+	if s == nil || s.raaga == nil {
+		return
+	}
+	s.emit(governance.EventForStep(s.raaga, s.runID, governance.Step{
+		Name: rec.Name, ExitCode: rec.ExitCode, CompletedAt: rec.CompletedAt,
+	}))
+}
+
+func execStep(rm *runManifest, stream *liveStream, name, binPath string, argv, extraEnv []string) error {
 	rec := stepRecord{Name: name, Argv: append([]string{binPath}, argv...),
 		StartedAt: time.Now().UTC().Format(time.RFC3339)}
+	stream.stepStarted(name)
 	cmd := exec.Command(binPath, argv...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -864,9 +933,11 @@ func execStep(rm *runManifest, name, binPath string, argv, extraEnv []string) er
 			rec.ExitCode = -1
 		}
 		rm.Steps = append(rm.Steps, rec)
+		stream.stepFinished(rec)
 		return fmt.Errorf("step %s: %w", name, err)
 	}
 	rm.Steps = append(rm.Steps, rec)
+	stream.stepFinished(rec)
 	return nil
 }
 
