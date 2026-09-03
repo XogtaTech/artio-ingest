@@ -83,6 +83,16 @@ func (context *Context) Validate() error {
 	// The same rule Raaga applies when it collects the bundle. Checked here so
 	// a malformed digest fails at load, naming the field, rather than after a
 	// run has completed and its evidence is rejected.
+	// component_version becomes the path of the OpenLineage producer URI
+	// (openLineageProducerNamespace + version), and a collector refuses an
+	// event whose producer is not a URI. A space or a parenthesis here would
+	// otherwise surface as a 500 from Marquez after the run, with the
+	// evidence written and the lineage lost.
+	if !componentVersion.MatchString(context.ComponentVersion) {
+		return fmt.Errorf(
+			"Raaga context component_version must be a URI path such as snook-run/0.1.0 "+
+				"(letters, digits, . _ ~ + - and /), got %q", context.ComponentVersion)
+	}
 	if !imageDigest.MatchString(context.ContainerImageDigest) {
 		return fmt.Errorf(
 			"Raaga context container_image_digest must be sha256:<64 lowercase hex>, got %q",
@@ -98,6 +108,8 @@ func (context *Context) Validate() error {
 }
 
 // imageDigest is Raaga's own pattern for a container image digest.
+var componentVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~+/-]*$`)
+
 var imageDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 type Step struct {
