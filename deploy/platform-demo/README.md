@@ -59,6 +59,7 @@ manifests under `.state/runs/` and the console's own run records.
 | ingest-card-txn, day 2 (arrival) | 2,000,000 | 2,000,000 PANs | 51 s |
 | ingest-card-txn, day 3 (arrival; archived by the contract at the end) | 500,000 | 500,000 PANs | 11 s |
 | ingest-customer-profile, released by a control file (`mode=incremental`, nothing new) | 0 | 0 | 5 s |
+| ingest-customer-profile, day-5 close by control file; the marker renamed `.used` by the Agent afterwards | 0 | 0 | 5 s |
 | ingest-card-txn, day 5 (released by its control file; digest and count checked; data and marker archived) | 500,000 | 500,000 PANs | 16 s |
 | ingest-branch | 60 | 0 (classified, in the clear) | 2 s |
 
@@ -163,6 +164,9 @@ the console screenshots are beside it):
 | ingest-card-txn | 22:57:52Z | FAILED | 1 s | the marker watcher fired next; the data file it named had just been archived by the run above |
 | ingest-card-txn | 22:58:51Z | SUCCESS | 17 s |  |
 | estate-phase-5 | 23:03:18Z | SUCCESS | 6 s |  |
+| estate-phase-2 | 23:12:02Z | SUCCESS | 17 s |  |
+| ingest-customer-profile | 23:14:29Z | SUCCESS | 5 s | released by customer_profile_2026-09-05.ctl; the Agent renamed it .used afterwards |
+| estate-phase-5 | 23:15:31Z | SUCCESS | 6 s |  |
 
 ## What the run found, and what changed because of it
 
@@ -244,7 +248,10 @@ the lifecycle, found these:
    Day 4 is on record as two runs: the watcher the Agent already held
    predated the schedule change and still carried the old `card_txn_*.dat`
    pattern, so a schedule change reaches the next watcher, not the one in
-   hand. Day 5 is the clean run.
+   hand. Day 5 is the clean run. A marker whose run succeeded is renamed
+   `<name>.used` by the Agent (`raaga` e7143f0) unless the job archived it
+   first, so the landing folder records what was taken and a restarted
+   Agent does not release it again; a failed run leaves its marker alone.
 10. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
    pushed its runs to the Pushgateway and snooketl pushed nothing, so the
    day's aggregation had no dashboard. Each run now pushes last-run gauges

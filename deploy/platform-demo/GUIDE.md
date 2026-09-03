@@ -214,11 +214,32 @@ does. The day-4 close was released this way:
 
 ![Runs: the profile job released by its control file](evidence/raaga/runs-customer-marker-success.png)
 
-One thing to know: a table contract has no archive, so its control file
-stays where it landed. The watch does not fire twice on the same file, but
-an Agent restart treats what is present as an arrival, and the job runs
-again — harmlessly, since a delta with nothing new is an empty run.
-Moving a table job's marker after its run is the next thing to add.
+A table contract has no archive, so what becomes of its control file is
+Raaga's business, not the job's: when the run it released succeeds, the
+Agent renames the marker to `<name>.used` where it landed. The landing
+folder is then its own record of what was taken, the used marker no longer
+matches the watch, and an Agent restart does not treat it as an arrival. A
+failed run leaves its marker untouched, so the operator sees what was not
+taken and a restart releases it again. The day-5 close, sent after the
+estate came back for it:
+
+```json
+{ "business_date": "2026-09-05", "mode": "incremental", "sender": "kyc-operations",
+  "note": "day-5 close" }
+```
+
+![Runs: the profile job released by its control file, the marker marked used](evidence/raaga/runs-customer-marker-used.png)
+
+The landing folder afterwards:
+
+```
+customer_profile_2026-09-04.ctl.used
+customer_profile_2026-09-05.ctl.used
+```
+
+The card feed never shows a `.used` file: its contract archives the data
+and the marker together at the end of the run, and the Agent finds nothing
+left to rename. Which of the two happens is the contract's choice.
 
 **5.5 What a reader sees.** A snooketl probe of the landed table
 (`etl/probe_customer.pipeline.json`), rendered:
