@@ -30,6 +30,8 @@ case "$kind" in
     out="$D/evidence/runs/$name"; mkdir -p "$out"
     # What Raaga released this run for, if a file watch did: on the record.
     [ -n "${RAAGA_WATCH_FILES:-}" ] && echo "raaga file watch: ${RAAGA_WATCH_FILES} (${RAAGA_WATCH_PATTERN:-} in ${RAAGA_WATCH_PATH:-})"
+    # A control file released this run: snook-run reads it from RAAGA_MARKER_FILE.
+    [ -n "${RAAGA_MARKER_FILE:-}" ] && echo "raaga control file: ${RAAGA_MARKER_FILE}" && echo "raaga control file parameters: $(env | grep '^RAAGA_PARAM_' | sort | tr '\n' ' ')"
     # One job for a table: every run continues from the last (snook-run makes
     # the first run the full load); mode=full from Raaga is a deliberate reload.
     mode="${RAAGA_PARAM_MODE:-incremental}"

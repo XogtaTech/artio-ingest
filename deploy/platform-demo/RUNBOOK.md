@@ -46,9 +46,13 @@ work depend on them:
                   → estate-phase-5
 
 `ingest-card-txn` has no clock: its schedule names a watch on the landing
-directory, and Raaga's Agent holds the dispatched job until a file matching
-`card_txn_*.dat` has landed and sat still, then runs it with the file in
-`RAAGA_WATCH_FILES`. The contract's own ledger takes the oldest file it has
+directory for the feed's control file (`card_txn_*.ctl`, JSON), and Raaga's
+Agent holds the dispatched job until one has landed and sat still, then
+runs it with the marker's fields as `RAAGA_PARAM_*` and its path as
+`RAAGA_MARKER_FILE`; snook-run takes the data file the marker names and
+checks the digest and count it promises. `ingest-customer-profile` is
+released the same way by `customer_profile_*.ctl`, whose `mode` picks the
+watermark delta or a reload. The contract's own ledger takes the oldest file it has
 not ingested, so a file is never taken twice, and the contract's `archive_to`
 moves the file out of the landing directory as the last step of the run.
 `ingest-customer-profile` is one job: its first run is the full load, every

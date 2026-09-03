@@ -58,6 +58,8 @@ manifests under `.state/runs/` and the console's own run records.
 | ingest-card-txn, day 1 (released by the file's arrival) | 10,000,000 | 10,000,000 PANs through Custody | 285 s |
 | ingest-card-txn, day 2 (arrival) | 2,000,000 | 2,000,000 PANs | 51 s |
 | ingest-card-txn, day 3 (arrival; archived by the contract at the end) | 500,000 | 500,000 PANs | 11 s |
+| ingest-customer-profile, released by a control file (`mode=incremental`, nothing new) | 0 | 0 | 5 s |
+| ingest-card-txn, day 5 (released by its control file; digest and count checked; data and marker archived) | 500,000 | 500,000 PANs | 16 s |
 | ingest-branch | 60 | 0 (classified, in the clear) | 2 s |
 
 Keyring finished the day-1 load at 1.04 GB under a 6 GB cap, with the
@@ -155,6 +157,12 @@ the console screenshots are beside it):
 | estate-phase-2 | 22:02:52Z | SUCCESS | 16 s |  |
 | ingest-customer-profile | 22:03:15Z | SUCCESS | 1394 s |  |
 | estate-phase-5 | 22:27:13Z | SUCCESS | 6 s |  |
+| ingest-customer-profile | 22:54:13Z | SUCCESS | 6 s |  |
+| estate-phase-3 | 22:55:09Z | SUCCESS | 111 s |  |
+| ingest-card-txn | 22:57:28Z | SUCCESS | 17 s | released by the watcher the Agent already held, which predated the schedule change and still watched card_txn_*.dat: day 4 ingested without a marker (finding 9) |
+| ingest-card-txn | 22:57:52Z | FAILED | 1 s | the marker watcher fired next; the data file it named had just been archived by the run above |
+| ingest-card-txn | 22:58:51Z | SUCCESS | 17 s |  |
+| estate-phase-5 | 23:03:18Z | SUCCESS | 6 s |  |
 
 ## What the run found, and what changed because of it
 
@@ -222,13 +230,28 @@ the lifecycle, found these:
    448b178). Run now takes parameters; `mode=full` reloads, anything else
    continues from the watermark, and the first run is the full load because
    there is nothing to continue from.
-9. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
+9. **The event is the control file** (`raaga` 121907a, `snook` 50c5578). A
+   feed in practice is the data file followed by a marker whose arrival
+   means complete, and the marker carries what the run needs. A watch on
+   the marker (`marker: json`) hands its fields to the job as
+   `RAAGA_PARAM_*`; snook-run reads the same file through
+   `RAAGA_MARKER_FILE`, takes the data file it names, checks the digest
+   and record count it promises, and archives it with the data. The same
+   mechanism releases the table load: a control file that names the mode
+   and the business date. Because the marker names the file, the run does
+   not depend on the landing folder being tidy, and archiving stays a
+   contract choice (`archive_to`) rather than a requirement of the trigger.
+   Day 4 is on record as two runs: the watcher the Agent already held
+   predated the schedule change and still carried the old `card_txn_*.dat`
+   pattern, so a schedule change reaches the next watcher, not the one in
+   hand. Day 5 is the clean run.
+10. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
    pushed its runs to the Pushgateway and snooketl pushed nothing, so the
    day's aggregation had no dashboard. Each run now pushes last-run gauges
    (outcome, duration, rows read and written, what a merge did), and the
    `snooketl pipelines` dashboard reads them; `snook-etl metrics` replays a
    manifest for a gateway that was away.
-10. **Host memory is the ceiling now, not the VM.** snook-etl peaked at
+11. **Host memory is the ceiling now, not the VM.** snook-etl peaked at
    5.0 GB building the dimension; the authoring API (a 1 GB classifier
    model) and a headless browser were killed under the pressure. The phases
    keep the VM under 7 GB; the host side of phase 4 deserves the same care.

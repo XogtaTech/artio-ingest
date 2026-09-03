@@ -13,11 +13,16 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -217,6 +222,7 @@ func main() {
 	day := flag.Int("day", 1, "business day: 1 or 2; day 2 continues the transaction ids")
 	data := flag.String("data", "card_txn.dat", "output data file")
 	copybook := flag.String("copybook", "card_txn.cpy", "output copybook")
+	marker := flag.String("marker", "", "also write a JSON control file here: the data file's name, business date, record count and sha256 — what a sender writes after the data to say it is complete")
 	flag.Parse()
 
 	recordBytes := 0
@@ -311,4 +317,38 @@ func main() {
 	w.Flush()
 	out.Close()
 	fmt.Fprintf(os.Stderr, "gen-txn: day %d, %d records x %d bytes (%d fields) -> %s in %s\n", *day, *rows, recordBytes, len(layout), *data, time.Since(start).Round(time.Millisecond))
+	if *marker != "" {
+		if err := writeMarker(*marker, *data, *day, *rows); err != nil {
+			fmt.Fprintln(os.Stderr, "gen-txn: marker:", err)
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "gen-txn: control file -> %s\n", *marker)
+	}
+}
+
+// writeMarker is the sender's word on what it sent: the control file that
+// follows the data and releases the run that reads it.
+func writeMarker(path, data string, day int, rows int64) error {
+	f, err := os.Open(data)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	doc := map[string]any{
+		"data_file":     filepath.Base(data),
+		"business_date": fmt.Sprintf("2026-09-%02d", day),
+		"records":       rows,
+		"sha256":        hex.EncodeToString(h.Sum(nil)),
+		"sender":        "cards-mainframe",
+		"complete":      true,
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(raw, '\n'), 0o644)
 }

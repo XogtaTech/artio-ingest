@@ -200,7 +200,27 @@ typed into the field beside Run now, and reaches the job as
 | Values protected | 1,166,637 |
 | Wall | 82 s |
 
-**5.4 What a reader sees.** A snooketl probe of the landed table
+**5.4 The same event for a table.** A control file is not a file-feed
+notion. The profile job's schedule watches `customer_profile_*.ctl` in the
+same landing directory; when operations write one — the business date, the
+mode, a note — the job runs with those as its parameters, `mode` deciding
+between the watermark delta and a reload exactly as the console's field
+does. The day-4 close was released this way:
+
+```json
+{ "business_date": "2026-09-04", "mode": "incremental", "sender": "kyc-operations",
+  "note": "day-4 close: nothing changed since 2026-09-02" }
+```
+
+![Runs: the profile job released by its control file](evidence/raaga/runs-customer-marker-success.png)
+
+One thing to know: a table contract has no archive, so its control file
+stays where it landed. The watch does not fire twice on the same file, but
+an Agent restart treats what is present as an arrival, and the job runs
+again — harmlessly, since a delta with nothing new is an empty run.
+Moving a table job's marker after its run is the next thing to add.
+
+**5.5 What a reader sees.** A snooketl probe of the landed table
 (`etl/probe_customer.pipeline.json`), rendered:
 
 ![raw.customer_profile, as landed](evidence/tables/table-raw.customer_profile.png)
@@ -311,7 +331,63 @@ file it has not run for, and runs.
 | day 2 | `card_txn_2026-09-02.dat` | 2,000,000 | 2,000,000 | 51 s |
 | day 3 | `card_txn_2026-09-03.dat` | 500,000 | 500,000 | 11 s (with the move to the archive) |
 
-**8.3 Archive, by the contract.** Where a file goes once ingested is part
+**8.3 The control file.** In practice a feed is not just a data file: the
+sender writes the data, then a marker — `.ctl`, `.done`, `.json` — whose
+arrival means *complete, run*, and the marker is where the sender says
+what it sent. From day 5 the watch is on the marker, not the data
+(`file_pattern: card_txn_*.ctl`, `marker: json`). When it lands, Raaga's
+Agent reads it: every top-level field becomes a run parameter
+(`RAAGA_PARAM_DATA_FILE`, `RAAGA_PARAM_BUSINESS_DATE`, `RAAGA_PARAM_RECORDS`,
+`RAAGA_PARAM_SHA256`, …) and its path is `RAAGA_MARKER_FILE`. snook-run
+reads the same file: the `data_file` it names is the run's source, the
+`sha256` is checked before a byte is decoded, the `records` count is
+checked against the extract — a marker that promises 500,000 over a file
+holding fewer is a failed run, not a warning — and the marker is archived
+with the data it described.
+
+    ./.state/gen-txn -rows 500000 -day 5 -data .state/data/card_txn_2026-09-05.dat -copybook .state/data/card_txn.cpy -marker .state/data/card_txn_2026-09-05.ctl
+    cp .state/data/card_txn_2026-09-05.dat .state/landing/      # the data lands first
+    cp .state/data/card_txn_2026-09-05.ctl .state/landing/      # then the marker: this is the event
+
+```json
+{
+  "business_date": "2026-09-05",
+  "complete": true,
+  "data_file": "card_txn_2026-09-05.dat",
+  "records": 500000,
+  "sender": "cards-mainframe",
+  "sha256": "…"
+}
+```
+
+![Runs: day 5 released by its control file](evidence/raaga/runs-card-marker-day5-success.png)
+
+| Run | Released by | Verified against the marker | Records | Wall |
+|---|---|---|---|---|
+| day 5 | `card_txn_2026-09-05.ctl` | sha256 of the data file, 500,000 records | 500,000 | 16 s |
+
+The run's log opens with the event as the job saw it:
+`raaga control file: …/card_txn_2026-09-05.ctl` and its parameters, then
+snook-run's `control file` line naming the data file and the business date,
+and ends with both files moved to the archive.
+
+The marker names the data file, so the run does not depend on the landing
+folder being tidy: it takes exactly the file the sender named, whether or
+not earlier days are still lying there. Archiving is therefore a choice the
+contract makes (`archive_to`), not something the trigger needs. The customer
+profile job shows the other shape: a marker with no data file and no
+archive, left in place after the run.
+
+Day 4, the first day tried this way, is on the record as two runs: the
+watcher the Agent was already holding predated the schedule change and
+still carried the old `card_txn_*.dat` pattern, so it fired on the data
+file and ingested it without a marker; the new `.ctl` watcher then fired on
+the marker and failed, correctly, because the data file it named had been
+archived. A dispatch carries its schedule's details from the moment it was
+dispatched; a schedule change reaches the next watcher, not the one in
+hand.
+
+**8.4 Archive, by the contract.** Where a file goes once ingested is part
 of the contract — the *Archive to* field on the Sources page, `archive_to`
 in the YAML — and moving it is the last step of a successful run, after the
 ingest has committed and the ledger is written. The first pass of this
@@ -320,7 +396,7 @@ the feed job's SUCCESS, and a watcher for the next file kept the job in
 flight. The ledger keeps both the path the run's manifests name and where
 the file went.
 
-**8.4 Day 3 lands, and is archived.** A 500,000-record day-3 file dropped
+**8.5 Day 3 lands, and is archived.** A 500,000-record day-3 file dropped
 into the landing directory: the watch releases the run, the run ingests it,
 and the run's last line is the move.
 

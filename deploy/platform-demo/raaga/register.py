@@ -37,8 +37,16 @@ LANDING = os.path.join(D, ".state", "landing")
 # so the Master dispatches the watch whenever the job is not already
 # watching or running (max_concurrent 1 below), and a watch that sees
 # nothing for `timeout` seconds ends SKIPPED and is dispatched again.
-WATCH = {"ingest-card-txn": {"watch_path": LANDING, "file_pattern": "card_txn_*.dat",
-                             "event": "arrival", "stable_for": "5", "timeout": "600"}}
+# The watch is on the control file, not the data: a sender writes the data
+# and then the marker, and the marker's arrival means complete. The marker
+# is JSON; its fields reach the job as RAAGA_PARAM_* and snook-run reads it
+# through RAAGA_MARKER_FILE (the data file it names, the digest and count it
+# promises). The same shape triggers the table load: a control file that
+# names the mode and the business date.
+WATCH = {"ingest-card-txn": {"watch_path": LANDING, "file_pattern": "card_txn_*.ctl", "marker": "json",
+                             "event": "arrival", "stable_for": "5", "timeout": "600"},
+         "ingest-customer-profile": {"watch_path": LANDING, "file_pattern": "customer_profile_*.ctl", "marker": "json",
+                                     "event": "arrival", "stable_for": "5", "timeout": "600"}}
 
 
 # Estate transitions must never overlap — one stops what another has just
