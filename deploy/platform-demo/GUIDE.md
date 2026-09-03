@@ -473,8 +473,14 @@ continue, re-reads every row and re-encrypts 46.7M values under the keys
 Keyring already holds — the load that once killed Keyring at 12 GB, now
 held under its memory policy.
 
-![Run now with a parameter: mode=full](evidence/raaga/raaga-07-run-now-ingest-customer-profile.png)
-![SUCCESS](evidence/raaga/raaga-08-runs-ingest-customer-profile-success.png)
+![Run now with a parameter: mode=full](evidence/raaga/raaga-05-run-now-ingest-customer-profile.png)
+![The Runs page at the end of the day: the reload SUCCESS, phase 5 after it](evidence/raaga/runs-final.png)
+
+| | |
+|---|---|
+| Rows | 10,000,000 |
+| Values protected | 116,667,359 — 46,667,359 re-encrypted through Keyring under the keys it already held |
+| Wall | 1,392 s; Keyring 1.2 GB throughout |
 
 Then `estate-phase-5`: everything but Raaga, the lake, metrics and lineage
 is stopped. The authoring UI goes too; the contracts are written.

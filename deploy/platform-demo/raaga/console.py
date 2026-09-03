@@ -17,6 +17,11 @@ PROJECT = "retail-banking"
 OPERATOR = "rajesh"
 
 
+def _epoch(iso):
+    from datetime import datetime, timezone
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
 def newest_run_status(job, since, timeout=7200):
     """The terminal status of the run of `job` created after `since`."""
     hdr = {"X-Raaga-Project-ID": PROJECT, "X-Raaga-Operator-ID": OPERATOR}
@@ -27,11 +32,17 @@ def newest_run_status(job, since, timeout=7200):
             runs = json.load(urllib.request.urlopen(req, timeout=30))
         except Exception:
             runs = []
-        for r in runs:
+        # Only a run that started after Run now was clicked counts: the
+        # job's previous run may well have succeeded, and that is not the
+        # answer to the question asked here.
+        for r in sorted(runs, key=lambda r: r.get("started_at") or "", reverse=True):
             if r.get("job_id") != job:
                 continue
+            started = r.get("started_at") or ""
+            if started and _epoch(started) < since - 5:
+                break
             st = r.get("status") or ""
-            if st in ("SUCCESS", "FAILED", "CANCELLED", "TIMEOUT"):
+            if st in ("SUCCESS", "FAILED", "CANCELLED", "TIMEOUT", "SKIPPED"):
                 return st
             break  # newest run of this job is still going
         time.sleep(5)

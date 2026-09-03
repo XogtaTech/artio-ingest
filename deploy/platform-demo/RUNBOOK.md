@@ -54,6 +54,11 @@ moves the file out of the landing directory as the last step of the run.
 `ingest-customer-profile` is one job: its first run is the full load, every
 later run the watermark delta, and Run now with `mode=full` a reload.
 
+Every estate job also claims one unit of a Raaga resource,
+`estate-transition`, with capacity one: two transitions can never overlap,
+whatever order requests arrive in — a backlog of Run now clicks once
+released a phase-5 into a phase-2 and stopped Oracle under a running load.
+
 `estate-phase-3` depends on the last job that needs Oracle and Keyring, so
 Raaga stops them the moment that job succeeds and before Custody starts.
 `estate-phase-5` depends on the last three ETL jobs and stops the branch

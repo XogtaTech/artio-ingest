@@ -52,10 +52,12 @@ manifests under `.state/runs/` and the console's own run records.
 | Run (from Raaga) | Rows | Values protected | Wall |
 |---|---|---|---|
 | ingest-customer-profile, day 1 full load | 10,000,000 | 116,667,359 — 46,667,359 encrypted through Keyring (one key per customer, minted as it went), 20,000,000 FPE, 10,000,000 pseudonymised, 40,000,000 masked | 448 s |
-| ingest-customer-profile-daily, day 2 (100,000 profiles changed in Oracle) | 100,000 | 1,166,637 | 82 s |
-| ingest-customer-profile-daily, day 3, nothing new | 0 | 0 | 10 s |
-| ingest-card-txn-day1, full load | 10,000,000 | 10,000,000 PANs through Custody | 280 s |
-| ingest-card-txn-day2, append | 2,000,000 | 2,000,000 PANs | 52 s |
+| ingest-customer-profile, second run (100,000 profiles changed in Oracle; the watermark delta) | 100,000 | 1,166,637 | 82 s |
+| ingest-customer-profile, third run, nothing new | 0 | 0 | 10 s |
+| ingest-customer-profile with `mode=full` (a reload on request) | 10,000,000 | 116,667,359 (46,667,359 re-encrypted under existing keys) | 1,392 s (the host under memory pressure; keyring held 1.2 GB) |
+| ingest-card-txn, day 1 (released by the file's arrival) | 10,000,000 | 10,000,000 PANs through Custody | 285 s |
+| ingest-card-txn, day 2 (arrival) | 2,000,000 | 2,000,000 PANs | 51 s |
+| ingest-card-txn, day 3 (arrival; archived by the contract at the end) | 500,000 | 500,000 PANs | 11 s |
 | ingest-branch | 60 | 0 (classified, in the clear) | 2 s |
 
 Keyring finished the day-1 load at 1.04 GB under a 6 GB cap, with the
@@ -95,7 +97,8 @@ The graph also carries the estate's lifecycle: `estate-phase-N` jobs run
 `estate.sh`, which starts what a phase needs and stops what it does not, and
 the work of each phase depends on its estate job while the next estate job
 depends on that work — so Oracle and Keyring are stopped by the DAG the
-moment the last load that needs them has succeeded (`RUNBOOK.md`).
+moment the last load that needs them has succeeded, and every estate job
+holds the same unit resource so no two transitions overlap (`RUNBOOK.md`).
 Runs were started with **Run now** in Raaga's console in a real browser
 (`raaga/console.py`), and every snook-run carries a Raaga execution context
 and writes a governance evidence bundle (`evidence/runs/<pipeline>/`).
@@ -113,26 +116,45 @@ are where the findings came from. Each failed run names its cause.
 Every run of the day, in order, as Raaga recorded it (`evidence/raaga/runs.txt`;
 the console screenshots are beside it):
 
-| Job | Started | Outcome | Wall | If it failed, why |
+| Job | Started | Outcome | Wall | If it failed or was skipped, why |
 |---|---|---|---|---|
-| estate-phase-2 | 17:41:51Z | SUCCESS | 5 s | |
-| ingest-customer-profile | 17:56:46Z | SUCCESS | 448 s | |
-| oracle-day2-changes | 18:04:21Z | SUCCESS | 22 s | |
-| ingest-customer-profile-daily | 18:04:52Z | SUCCESS | 82 s | |
+| estate-phase-2 | 17:41:51Z | SUCCESS | 5 s |  |
+| ingest-customer-profile | 17:56:46Z | SUCCESS | 448 s |  |
+| oracle-day2-changes | 18:04:21Z | SUCCESS | 22 s |  |
+| ingest-customer-profile-daily | 18:04:52Z | SUCCESS | 82 s |  |
 | estate-phase-3 | 18:07:25Z | FAILED | 15 s | the Docker VM could not open the Desktop folder to build Custody (finding 3) |
-| estate-phase-3 | 18:11:28Z | SUCCESS | 292 s | |
-| ingest-card-txn-day1 | 18:19:25Z | SUCCESS | 280 s | |
-| ingest-card-txn-day2 | 18:24:16Z | SUCCESS | 52 s | |
-| estate-phase-4 | 18:26:38Z | SUCCESS | 7 s | |
-| ingest-branch | 18:28:04Z | SUCCESS | 2 s | |
-| etl-customer-txn-summary | 18:28:12Z | SUCCESS | 61 s | |
-| etl-branch-performance | 18:29:19Z | SUCCESS | 19 s | |
+| estate-phase-3 | 18:11:28Z | SUCCESS | 292 s |  |
+| ingest-card-txn-day1 | 18:19:25Z | SUCCESS | 280 s |  |
+| ingest-card-txn-day2 | 18:24:16Z | SUCCESS | 52 s |  |
+| estate-phase-4 | 18:26:38Z | SUCCESS | 7 s |  |
+| ingest-branch | 18:28:04Z | SUCCESS | 2 s |  |
+| etl-customer-txn-summary | 18:28:12Z | SUCCESS | 61 s |  |
+| etl-branch-performance | 18:29:19Z | SUCCESS | 19 s |  |
 | etl-customer-dim-scd2-day1 | 18:29:47Z | FAILED | 47 s | stack overflow building a ten-million-term key filter (finding 1) |
-| etl-customer-dim-scd2-day1 | 19:00:42Z | SUCCESS | 123 s | |
-| etl-customer-dim-scd2-day2 | 19:02:46Z | SUCCESS | 502 s | |
-| estate-phase-2 | 19:14:41Z | SUCCESS | 1,211 s | the work took a minute; the job's shell lingered as the restarted API's parent (finding 4) |
-| ingest-customer-profile-daily | 19:34:58Z | SUCCESS | 10 s | day 3: nothing past the watermark |
-| estate-phase-5 | 19:35:17Z | SUCCESS | 7 s | |
+| etl-customer-dim-scd2-day1 | 19:00:42Z | SUCCESS | 123 s |  |
+| etl-customer-dim-scd2-day2 | 19:02:46Z | SUCCESS | 502 s |  |
+| estate-phase-2 | 19:14:41Z | SUCCESS | 1211 s | the work took a minute; the job's shell lingered as the restarted API's parent (finding 4) |
+| ingest-customer-profile-daily | 19:34:58Z | SUCCESS | 10 s |  |
+| estate-phase-5 | 19:35:17Z | SUCCESS | 7 s |  |
+| estate-phase-3 | 20:38:02Z | SUCCESS | 127 s |  |
+| ingest-card-txn | 20:47:09Z | FAILED | 30 s | Custody's batch door gone: its dev-mode Vault had been restarted (finding 7) |
+| ingest-card-txn | 20:48:02Z | RUNNING |  |  |
+| ingest-card-txn | 20:52:39Z | SKIPPED | 0 s | a second watcher for the same job, or nothing arrived in time |
+| ingest-card-txn | 20:52:44Z | SUCCESS | 287 s |  |
+| ingest-card-txn | 20:59:26Z | SKIPPED | 0 s | a second watcher for the same job, or nothing arrived in time |
+| ingest-card-txn | 20:59:35Z | SUCCESS | 53 s |  |
+| ingest-card-txn | 21:12:32Z | SKIPPED | 0 s | a second watcher for the same job, or nothing arrived in time |
+| ingest-card-txn | 21:19:53Z | SUCCESS | 2 s | the watch released on files the ledger already held: an empty run |
+| ingest-card-txn | 21:26:35Z | SUCCESS | 14 s |  |
+| estate-phase-2 | 21:51:40Z | SUCCESS | 15 s |  |
+| estate-phase-5 | 21:51:40Z | SUCCESS | 6 s |  |
+| estate-phase-2 | 21:51:41Z | SUCCESS | 15 s |  |
+| ingest-customer-profile | 21:51:41Z | FAILED | 2 s | Oracle stopped under it: a stale phase-5 request from a killed console ran alongside (finding 7) |
+| estate-phase-5 | 22:01:48Z | SUCCESS | 7 s |  |
+| ingest-customer-profile | 22:01:48Z | FAILED | 1 s |  |
+| estate-phase-2 | 22:02:52Z | SUCCESS | 16 s |  |
+| ingest-customer-profile | 22:03:15Z | SUCCESS | 1394 s |  |
+| estate-phase-5 | 22:27:13Z | SUCCESS | 6 s |  |
 
 ## What the run found, and what changed because of it
 
@@ -185,9 +207,17 @@ the lifecycle, found these:
    Master never populated running jobs; and marking a watcher RUNNING made
    it the job's latest outcome and stalled its dependents, which is why the
    Master now tracks in-flight dispatches separately and a watcher is
-   silent. Custody's dev-mode Vault, stopped and started by the estate, came
-   back empty; its test environment now keeps its keys and reseeds
-   (`snook-custody` 05183c7).
+   silent. Two more surfaced on the way: two watchers of one job held at
+   the Agent skipped each other every cycle and starved the bus
+   (`raaga` c7a91bf), and a table added to a Postgres component's
+   migration never reached a running database until the component's
+   version was bumped (`raaga` d6ae172); and the Postgres bus, which
+   commits offsets as a contiguous prefix, redelivered every record it had
+   acknowledged above a held dispatch — the consumer processed the same
+   finished record every cycle and never reached anything newer
+   (`raaga` a95662b). Custody's dev-mode Vault, stopped
+   and started by the estate, came back empty; its test environment now
+   keeps its keys and reseeds (`snook-custody` 05183c7).
 8. **A table load is one job with a mode** (`raaga` 046776b, `snook`
    448b178). Run now takes parameters; `mode=full` reloads, anything else
    continues from the watermark, and the first run is the full load because

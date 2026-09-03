@@ -41,6 +41,12 @@ WATCH = {"ingest-card-txn": {"watch_path": LANDING, "file_pattern": "card_txn_*.
                              "event": "arrival", "stable_for": "5", "timeout": "600"}}
 
 
+# Estate transitions must never overlap — one stops what another has just
+# started — so every estate job claims the same unit resource. Raaga holds
+# the second until the first has ended, whatever order requests arrive in.
+ESTATE_RESOURCE = "estate-transition"
+
+
 def schedule(job_id, deps):
     s = {"tenant_id": "xogta", "child_airflow_ref": "none", "environment_name": "platform-demo",
          "dependencies": [{"condition": "SUCCESS", "job_id": d} for d in deps],
@@ -49,6 +55,8 @@ def schedule(job_id, deps):
         s["local_trigger_details"] = WATCH[job_id]
     else:
         s["time_trigger"] = {"time_zone": "UTC", "cron": "0 0 30 2 *", "run_times": []}
+    if job_id.startswith("estate-"):
+        s["global_resource"] = {"resource": ESTATE_RESOURCE, "amount": 1}
     return s
 
 
@@ -91,6 +99,8 @@ JOBS = [
 ]
 
 if __name__ == "__main__":
+    s, _ = call("PUT", f"/projects/{P}/resources/{ESTATE_RESOURCE}", {"capacity": 1})
+    print(f"resource {ESTATE_RESOURCE}: capacity 1 ({s})")
     s, _ = call("POST", f"/projects/{P}/environments", ENV)
     print("environment platform-demo:", "registered" if s == 201 else f"kept ({s})")
     for jid, name, args, deps in JOBS:
@@ -109,6 +119,8 @@ if __name__ == "__main__":
             s, _ = call("PUT", f"/projects/{P}/jobs/{jid}?expected_version={current['version']}", body)
         s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps))
         if s2 != 201:
-            call("DELETE", f"/projects/{P}/jobs/{jid}/schedule")
+            _, current = call("GET", f"/projects/{P}/jobs/{jid}/schedule")
+            version = current.get("version") if isinstance(current, dict) else None
+            call("DELETE", f"/projects/{P}/jobs/{jid}/schedule" + (f"?expected_version={version}" if version else ""))
             s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps))
         print(f"{jid}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")
