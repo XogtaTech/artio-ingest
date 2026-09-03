@@ -171,6 +171,8 @@ func runRun(args []string) int {
 	incr := fs.Bool("incremental", false, "watermark continuation from the latest run")
 	sourceFile := fs.String("source-file", "",
 		"for a file source: the file to read on this run, in place of the contract's path or landing pattern")
+	markerPath := fs.String("marker", os.Getenv("RAAGA_MARKER_FILE"),
+		"the JSON control file that released this run (default $RAAGA_MARKER_FILE): its data_file is the source, its sha256 and records are checked")
 	stateDir := fs.String("state", "state", "state directory")
 	binDir := fs.String("bin-dir", "", "directory holding snook-extract/snook-ship/snook-load (default: PATH)")
 	raagaContextPath := fs.String("raaga-context", "", "Raaga execution context JSON")
@@ -244,7 +246,7 @@ func runRun(args []string) int {
 		return 2
 	}
 	if err := runner.Run(c, contractPath, runner.Options{
-		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr, SourceFile: *sourceFile,
+		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr, SourceFile: *sourceFile, MarkerPath: *markerPath,
 		Raaga: raagaContext, EvidenceOut: *evidenceOut, EventsOut: *eventsOut,
 		LineageURL: *lineageURL,
 		Log:        log, Tracer: tracer, MetricsPush: *metricsPush,

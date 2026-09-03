@@ -34,7 +34,11 @@ type Options struct {
 	Incremental bool   // watermark continuation via latest run
 	// SourceFile names the file a file-kind source reads on this run, in
 	// place of the contract's path or pattern: a re-run of one day's feed.
-	SourceFile  string
+	SourceFile string
+	// MarkerPath is the control file that released this run, when one did.
+	// The data file it names is the run's source; its digest and record
+	// count are checked (see marker.go).
+	MarkerPath  string
 	Raaga       *governance.Context
 	EvidenceOut string
 
@@ -97,6 +101,8 @@ type runManifest struct {
 	// the landing pattern it was chosen from, when the contract names one.
 	SourceFile    string `json:"source_file,omitempty"`
 	SourcePattern string `json:"source_pattern,omitempty"`
+	// Marker is the control file that released the run and what it said.
+	Marker *Marker `json:"marker,omitempty"`
 	// Note says why a run did less than usual: nothing landed, nothing past
 	// the watermark.
 	Note string `json:"note,omitempty"`
@@ -310,6 +316,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	opts.RunValues = contract.RunValues{
 		StartedAt: started, RunID: runID, ContractName: c.Name,
 	}
+	// The control file that released this run, if one did; set once the
+	// flow is known, read by the success tail below.
+	var marker *Marker
 	fail := func(err error) error {
 		rm.Outcome = "failed"
 		runSpan.Error(err)
@@ -352,6 +361,14 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 				rm.ArchivedTo = dest
 				log.InfoContext(ctx, "archived", "from", *sf, "to", dest)
 				fmt.Printf("snook-run: archived %s -> %s\n", *sf, dest)
+				if marker != nil && marker.Path != "" {
+					// The control file goes with the data it described.
+					if mdest, err := archiveFile(opts.StateDir, c.Name, marker.Path, runID, c.Source.ArchiveTo); err == nil {
+						fmt.Printf("snook-run: archived %s -> %s\n", marker.Path, mdest)
+					} else {
+						fmt.Fprintf(os.Stderr, "snook-run: marker not archived: %v\n", err)
+					}
+				}
 			}
 		}
 		gauges.record(c, rm, started, "succeeded", extractM)
@@ -387,10 +404,30 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 
 	flow := c.Flow()
 
+	// A control file, when one released the run: the data file it names is
+	// the source, and what it promises is checked.
+	if opts.MarkerPath != "" && sourceFile(c) != nil {
+		m, err := readMarker(opts.MarkerPath)
+		if err != nil {
+			return fail(err)
+		}
+		marker = m
+		rm.Marker = m
+		if m.DataFile != "" && opts.SourceFile == "" {
+			opts.SourceFile = m.DataFile
+		}
+		log.InfoContext(ctx, "control file", "marker", m.Path, "data_file", m.DataFile, "business_date", m.BusinessDate)
+	}
+
 	// Which file, when the source is a landing pattern rather than a file.
 	landed, pattern, err := resolveLanding(c, opts.StateDir, opts.SourceFile)
 	if err != nil {
 		return fail(err)
+	}
+	if marker != nil && landed != "" {
+		if err := marker.verifyDigest(landed); err != nil {
+			return fail(err)
+		}
 	}
 	if pattern != "" && landed == "" {
 		rm.SourcePattern = pattern
@@ -426,6 +463,12 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		}
 		if extractM, err = loadExtractManifest(extractManifestPath, rm); err != nil {
 			return fail(err)
+		}
+		if marker != nil {
+			// What the sender said was complete, against what was read.
+			if err := marker.verifyRecords(int64(extractM.Output.Rows)); err != nil {
+				return fail(err)
+			}
 		}
 		// Column-scoped DQ, decided by snook-extract over the written rows.
 		// A failure there already stopped the step; this records the verdicts.
