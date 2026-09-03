@@ -332,18 +332,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		// ── success: run manifest + latest link ───────────────────────
 		rm.Outcome = "succeeded"
 		runSpan.OK()
-		gauges.record(c, rm, started, "succeeded", extractM)
-		publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
-		if err := writeRunManifest(rm, runDir); err != nil {
-			return err
-		}
-		if err := emitLineage(c, rm, opts, runDir); err != nil {
-			// Not fatal: the rows moved. Say so loudly and carry on.
-			fmt.Fprintln(os.Stderr, err)
-		}
-		if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
-			return err
-		}
+		// The file's fate is part of the run's record, so it is settled
+		// before the manifest is written: the ledger entry, then the move
+		// the contract asks for.
 		if rm.SourcePattern != "" && rm.SourceFile != "" {
 			if err := recordLanded(opts.StateDir, c.Name, rm.SourceFile, runID); err != nil {
 				return fmt.Errorf("record landed file: %w", err)
@@ -362,6 +353,18 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 				log.InfoContext(ctx, "archived", "from", *sf, "to", dest)
 				fmt.Printf("snook-run: archived %s -> %s\n", *sf, dest)
 			}
+		}
+		gauges.record(c, rm, started, "succeeded", extractM)
+		publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
+		if err := writeRunManifest(rm, runDir); err != nil {
+			return err
+		}
+		if err := emitLineage(c, rm, opts, runDir); err != nil {
+			// Not fatal: the rows moved. Say so loudly and carry on.
+			fmt.Fprintln(os.Stderr, err)
+		}
+		if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
+			return err
 		}
 		// Flip `latest` atomically. Remove-then-symlink leaves a window where
 		// the link does not exist; an incremental run resolving it in that window
