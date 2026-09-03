@@ -31,6 +31,9 @@ type Options struct {
 	StateDir    string // default ./state
 	BinDir      string // "" => PATH
 	Incremental bool   // watermark continuation via latest run
+	// SourceFile names the file a file-kind source reads on this run, in
+	// place of the contract's path or pattern: a re-run of one day's feed.
+	SourceFile  string
 	Raaga       *governance.Context
 	EvidenceOut string
 
@@ -89,6 +92,13 @@ type runManifest struct {
 	Contract         string `json:"contract"`
 	ContractSHA256   string `json:"contract_sha256"`
 	Flow             string `json:"flow"`
+	// SourceFile is the file a file-kind source read on this run; SourcePattern
+	// the landing pattern it was chosen from, when the contract names one.
+	SourceFile    string `json:"source_file,omitempty"`
+	SourcePattern string `json:"source_pattern,omitempty"`
+	// Note says why a run did less than usual: nothing landed, nothing past
+	// the watermark.
+	Note string `json:"note,omitempty"`
 
 	// Environment is which paths this run used. A run that read somewhere
 	// other than what the contract says on its face has to say so.
@@ -314,7 +324,65 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return err
 	}
 
+	succeed := func() error {
+		// ── success: run manifest + latest link ───────────────────────
+		rm.Outcome = "succeeded"
+		runSpan.OK()
+		gauges.record(c, rm, started, "succeeded", extractM)
+		publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
+		if err := writeRunManifest(rm, runDir); err != nil {
+			return err
+		}
+		if err := emitLineage(c, rm, opts, runDir); err != nil {
+			// Not fatal: the rows moved. Say so loudly and carry on.
+			fmt.Fprintln(os.Stderr, err)
+		}
+		if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
+			return err
+		}
+		if rm.SourcePattern != "" && rm.SourceFile != "" {
+			if err := recordLanded(opts.StateDir, c.Name, rm.SourceFile, runID); err != nil {
+				return fmt.Errorf("record landed file: %w", err)
+			}
+		}
+		// Flip `latest` atomically. Remove-then-symlink leaves a window where
+		// the link does not exist; an incremental run resolving it in that window
+		// would conclude there is no previous run and silently extract in full.
+		// Symlink-to-temp + rename replaces in one step on the same filesystem.
+		target := filepath.Join("runs", ts)
+		tmp := latestLink + ".tmp"
+		_ = os.Remove(tmp)
+		if err := os.Symlink(target, tmp); err != nil {
+			// non-fatal (e.g. filesystems without symlinks): record a pointer file
+			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
+		} else if err := os.Rename(tmp, latestLink); err != nil {
+			_ = os.Remove(tmp)
+			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
+		}
+		log.InfoContext(ctx, "run succeeded", "duration", time.Since(started).Round(time.Millisecond), "steps", len(rm.Steps))
+		fmt.Printf("snook-run: run succeeded — %s\n", runDir)
+		return nil
+	}
+
 	flow := c.Flow()
+
+	// Which file, when the source is a landing pattern rather than a file.
+	landed, pattern, err := resolveLanding(c, opts.StateDir, opts.SourceFile)
+	if err != nil {
+		return fail(err)
+	}
+	if pattern != "" && landed == "" {
+		rm.SourcePattern = pattern
+		rm.Note = fmt.Sprintf("no new file matches %s; nothing has landed since the last run", pattern)
+		log.InfoContext(ctx, "nothing landed", "pattern", pattern)
+		fmt.Printf("snook-run: %s\n", rm.Note)
+		return succeed()
+	}
+	if landed != "" {
+		c = withSourceFile(c, landed)
+		rm.SourceFile, rm.SourcePattern = landed, pattern
+		log.InfoContext(ctx, "source file", "path", landed, "pattern", pattern)
+	}
 
 	// Ask the destination before doing the work: a missing table used to cost a
 	// full extract to discover.
@@ -407,38 +475,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return fail(err)
 	}
 
-	// ── success: run manifest + latest link ───────────────────────
-	rm.Outcome = "succeeded"
-	runSpan.OK()
-	gauges.record(c, rm, started, "succeeded", extractM)
-	publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
-	if err := writeRunManifest(rm, runDir); err != nil {
-		return err
-	}
-	if err := emitLineage(c, rm, opts, runDir); err != nil {
-		// Not fatal: the rows moved. Say so loudly and carry on.
-		fmt.Fprintln(os.Stderr, err)
-	}
-	if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
-		return err
-	}
-	// Flip `latest` atomically. Remove-then-symlink leaves a window where
-	// the link does not exist; an incremental run resolving it in that window
-	// would conclude there is no previous run and silently extract in full.
-	// Symlink-to-temp + rename replaces in one step on the same filesystem.
-	target := filepath.Join("runs", ts)
-	tmp := latestLink + ".tmp"
-	_ = os.Remove(tmp)
-	if err := os.Symlink(target, tmp); err != nil {
-		// non-fatal (e.g. filesystems without symlinks): record a pointer file
-		_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
-	} else if err := os.Rename(tmp, latestLink); err != nil {
-		_ = os.Remove(tmp)
-		_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
-	}
-	log.InfoContext(ctx, "run succeeded", "duration", time.Since(started).Round(time.Millisecond), "steps", len(rm.Steps))
-	fmt.Printf("snook-run: run succeeded — %s\n", runDir)
-	return nil
+	return succeed()
 }
 
 // ── argv builders ─────────────────────────────────────────────────────

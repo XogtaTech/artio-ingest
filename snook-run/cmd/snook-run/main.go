@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/XogtaTech/snook-obs/logx"
@@ -44,6 +45,8 @@ func main() {
 		os.Exit(runScaffold(os.Args[2:]))
 	case "scan-secrets":
 		os.Exit(runScanSecrets(os.Args[2:]))
+	case "archive":
+		os.Exit(cmdArchive(os.Args[2:]))
 	case "validate":
 		os.Exit(runValidate(os.Args[2:]))
 	case "run":
@@ -166,6 +169,8 @@ func runScanSecrets(args []string) int {
 func runRun(args []string) int {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	incr := fs.Bool("incremental", false, "watermark continuation from the latest run")
+	sourceFile := fs.String("source-file", "",
+		"for a file source: the file to read on this run, in place of the contract's path or landing pattern")
 	stateDir := fs.String("state", "state", "state directory")
 	binDir := fs.String("bin-dir", "", "directory holding snook-extract/snook-ship/snook-load (default: PATH)")
 	raagaContextPath := fs.String("raaga-context", "", "Raaga execution context JSON")
@@ -239,7 +244,7 @@ func runRun(args []string) int {
 		return 2
 	}
 	if err := runner.Run(c, contractPath, runner.Options{
-		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr,
+		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr, SourceFile: *sourceFile,
 		Raaga: raagaContext, EvidenceOut: *evidenceOut, EventsOut: *eventsOut,
 		LineageURL: *lineageURL,
 		Log:        log, Tracer: tracer, MetricsPush: *metricsPush,
@@ -273,6 +278,42 @@ func runStatus(args []string) int {
 			last = runs[len(runs)-1].Name()
 		}
 		fmt.Printf("%-30s last run: %s (%d total)\n", n, last, len(runs))
+	}
+	return 0
+}
+
+// cmdArchive moves the files a contract's runs have ingested out of the
+// landing directory: snook-run archive <contract.yaml> -state <dir> -to <dir>.
+func cmdArchive(args []string) int {
+	fs := flag.NewFlagSet("archive", flag.ContinueOnError)
+	stateDir := fs.String("state", "state", "state directory")
+	to := fs.String("to", "", "directory to move the ingested files into")
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintln(os.Stderr, "usage: snook-run archive <contract.yaml> -state <dir> -to <dir>")
+		return 2
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if *to == "" {
+		fmt.Fprintln(os.Stderr, "archive: -to is required")
+		return 2
+	}
+	c, err := contract.Load(args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	moved, err := runner.Archive(*stateDir, c.Name, *to)
+	for _, m := range moved {
+		fmt.Printf("archived %s -> %s (ingested by %s)\n", m.From, m.To, m.RunID)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "archive failed:", err)
+		return 1
+	}
+	if len(moved) == 0 {
+		fmt.Println("archive: nothing to move — every ingested file is already archived, or none has been ingested")
 	}
 	return 0
 }

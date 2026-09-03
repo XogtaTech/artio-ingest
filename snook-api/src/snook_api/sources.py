@@ -27,7 +27,9 @@ that choice is on the record rather than in somebody's memory.
 from __future__ import annotations
 
 import csv
+import glob
 import io
+import os
 import json
 import pathlib
 import re
@@ -285,6 +287,23 @@ def _avro_nullable(t) -> bool:
     return isinstance(t, list) and "null" in t
 
 
+def first_landed(path: str) -> str:
+    """The file a sample reads when the source is a landing pattern.
+
+    A daily feed's contract names where files land — `/landing/card_txn_*.dat`
+    — and snook-run takes the files one run at a time. The authoring UI needs
+    one concrete file to decode a sample from, and the oldest match is the
+    one a first run would read. A plain path is returned as it is; a pattern
+    with no match is reported rather than passed to the decoder as a literal.
+    """
+    if not any(ch in path for ch in "*?["):
+        return path
+    matches = sorted(p for p in glob.glob(path) if os.path.isfile(p))
+    if not matches:
+        raise SampleError(f"no file matches the landing pattern {path}")
+    return matches[0]
+
+
 def _sample_copybook(conn: Connection, limit: int) -> Sample:
     """Decode a mainframe file with snook-decode, not with a guess.
 
@@ -311,7 +330,7 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
     # not CSV and not JSON-lines), -limit to bound the records. An earlier
     # version of this guessed --code-page/--format csv/--limit and would have
     # failed on every invocation.
-    cmd = [binary, "-copybook", conn.copybook, "-data", conn.path,
+    cmd = [binary, "-copybook", conn.copybook, "-data", first_landed(conn.path),
            "-emit", "json", "-limit", str(limit)]
     if conn.encoding == "ascii":
         cmd += ["-O", "encoding=ascii"]
