@@ -191,6 +191,8 @@ class Draft:
     source_query: str | None = None
     source_path: str | None = None
     source_format: str | None = None
+    # Where a file source's file goes once a run has ingested it.
+    archive_to: str | None = None
     # The first line of a delimited file is data, not column names.
     source_no_header: bool = False
     # Field separator; empty means comma.

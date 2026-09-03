@@ -436,7 +436,7 @@ def classify(payload: ClassifyIn) -> ClassifyOut:
         connection=payload.connection, source_table=payload.source_table,
         source_query=payload.source_query, source_path=payload.source_path,
         source_format=payload.source_format, copybook=payload.copybook,
-        code_page=payload.code_page, encoding=payload.encoding,
+        code_page=payload.code_page, archive_to=payload.archive_to, encoding=payload.encoding,
         record_format=payload.record_format, layout=payload.layout))
     try:
         sample = fetch_sample(conn, payload.max_rows)

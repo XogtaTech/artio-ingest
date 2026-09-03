@@ -191,6 +191,7 @@ def as_connection(ref: SourceRef, base=None):
         path=ref.path,
         copybook=ref.copybook,
         code_page=ref.code_page,
+        archive_to=getattr(ref, "archive_to", None),
         encoding=ref.encoding,
         record_format=ref.record_format or "fixed",
         layout=ref.layout,

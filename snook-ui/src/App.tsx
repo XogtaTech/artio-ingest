@@ -248,6 +248,7 @@ export default function App() {
     source_format: draft.source_format ?? null,
     copybook: draft.copybook ?? null,
     code_page: draft.code_page ?? null,
+    archive_to: draft.archive_to ?? null,
     encoding: draft.encoding ?? null,
     record_format: draft.record_format ?? null,
     // Without this, reading the schema of a positional file refuses a source

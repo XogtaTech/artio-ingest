@@ -63,6 +63,9 @@ class Connection:
     path: str | None = None        # file kinds
     copybook: str | None = None    # copybook / fixed kinds
     code_page: str = "cp037"       # EBCDIC page; ignored when encoding is ascii
+    # Where a file source's files go once ingested; a sample falls back to it
+    # when nothing is in the landing directory.
+    archive_to: str | None = None
     encoding: str = "ebcdic"       # ebcdic | ascii — for copybook/fixed sources
     # fixed | rdw | bdw. How records are framed, which the encoding does not
     # say: an EBCDIC file may be any of the three.
@@ -287,7 +290,7 @@ def _avro_nullable(t) -> bool:
     return isinstance(t, list) and "null" in t
 
 
-def first_landed(path: str) -> str:
+def first_landed(path: str, archive_to: str | None = None) -> str:
     """The file a sample reads when the source is a landing pattern.
 
     A daily feed's contract names where files land — `/landing/card_txn_*.dat`
@@ -299,9 +302,18 @@ def first_landed(path: str) -> str:
     if not any(ch in path for ch in "*?["):
         return path
     matches = sorted(p for p in glob.glob(path) if os.path.isfile(p))
-    if not matches:
-        raise SampleError(f"no file matches the landing pattern {path}")
-    return matches[0]
+    if matches:
+        return matches[0]
+    # An empty landing directory is the normal state of a feed between
+    # arrivals. The contract knows where ingested files went; the newest of
+    # them is what the next arrival will look like.
+    if archive_to:
+        archived = sorted(p for p in glob.glob(os.path.join(archive_to, os.path.basename(path))) if os.path.isfile(p))
+        if archived:
+            return archived[-1]
+    raise SampleError(
+        f"no file matches the landing pattern {path}"
+        + (f", and nothing in the archive {archive_to}" if archive_to else "; name the archive to sample from it between arrivals"))
 
 
 def _sample_copybook(conn: Connection, limit: int) -> Sample:
@@ -330,7 +342,7 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
     # not CSV and not JSON-lines), -limit to bound the records. An earlier
     # version of this guessed --code-page/--format csv/--limit and would have
     # failed on every invocation.
-    cmd = [binary, "-copybook", conn.copybook, "-data", first_landed(conn.path),
+    cmd = [binary, "-copybook", conn.copybook, "-data", first_landed(conn.path, getattr(conn, "archive_to", None)),
            "-emit", "json", "-limit", str(limit)]
     if conn.encoding == "ascii":
         cmd += ["-O", "encoding=ascii"]

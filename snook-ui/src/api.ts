@@ -182,6 +182,7 @@ export type JobSource = {
   source_format?: string | null;
   copybook?: string | null;
   code_page?: string | null;
+  archive_to?: string | null;
   encoding?: string | null;
   record_format?: string | null;
   layout?: { name: string; start: number; end: number }[];
@@ -295,7 +296,7 @@ export const emptyDraft = (name: string): Draft => ({
   catalog_provider: "rest", catalog_uri: null, catalog_props_ref: null,
   catalog: null, create_if_absent: false,
   source_table: null, source_query: null, source_path: null,
-  source_format: null, copybook: null, code_page: null, encoding: null,
+  source_format: null, copybook: null, code_page: null, archive_to: null, encoding: null,
   load_mode: "append", load_keys: [], watermark_column: null,
   landed_prefix: null,
   partition_column: null, parallel: 0, shard_bytes: 0, description: null, schema_evolution: "none",
