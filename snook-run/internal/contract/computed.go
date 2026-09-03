@@ -36,6 +36,12 @@ const (
 	RefRunDate      = "${run.date}"       // YYYY-MM-DD, UTC
 	RefRunID        = "${run.id}"         // the native run ID
 	RefContractName = "${contract.name}"
+	// RefBusinessDate is the day the data is for, as the sender said it in
+	// the control file (business_date / effective_date) or the operator on
+	// the command line; the run's own date when nobody said. A feed that
+	// arrives after midnight is still yesterday's business, and an SCD2
+	// version should start on that day, not on the day the file was read.
+	RefBusinessDate = "${run.business_date}" // YYYY-MM-DD
 )
 
 // KnownRefs is what a value may reference, and what each yields.
@@ -44,6 +50,7 @@ var KnownRefs = map[string]string{
 	RefRunDate:      "the run's date, YYYY-MM-DD UTC",
 	RefRunID:        "the run's native ID",
 	RefContractName: "this contract's name",
+	RefBusinessDate: "the business (effective) date the control file or -business-date named, YYYY-MM-DD; the run's date otherwise",
 }
 
 // RunValues are the substitutions for one run.
@@ -51,6 +58,31 @@ type RunValues struct {
 	StartedAt    time.Time
 	RunID        string
 	ContractName string
+	// BusinessDate is YYYY-MM-DD, or empty for the run's own date.
+	BusinessDate string
+}
+
+// EffectiveDate is what ${run.business_date} resolves to.
+func (v RunValues) EffectiveDate() string {
+	if v.BusinessDate != "" {
+		return v.BusinessDate
+	}
+	return v.StartedAt.UTC().Format("2006-01-02")
+}
+
+// NormalizeBusinessDate accepts YYYY-MM-DD or YYYYMMDD and returns
+// YYYY-MM-DD; anything else is refused with the value named.
+func NormalizeBusinessDate(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	for _, layout := range []string{"2006-01-02", "20060102"} {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t.Format("2006-01-02"), nil
+		}
+	}
+	return "", fmt.Errorf("business date %q is not YYYY-MM-DD", value)
 }
 
 // Resolve substitutes the ${...} references in an added column's value.
@@ -67,6 +99,7 @@ func (v RunValues) Resolve(value string) (string, error) {
 		RefRunDate:      v.StartedAt.UTC().Format("2006-01-02"),
 		RefRunID:        v.RunID,
 		RefContractName: v.ContractName,
+		RefBusinessDate: v.EffectiveDate(),
 	}
 	out := value
 	for ref, actual := range replacements {

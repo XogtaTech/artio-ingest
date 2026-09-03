@@ -35,6 +35,9 @@ type Options struct {
 	// SourceFile names the file a file-kind source reads on this run, in
 	// place of the contract's path or pattern: a re-run of one day's feed.
 	SourceFile string
+	// BusinessDate is the day the data is for, YYYY-MM-DD, when the operator
+	// or orchestrator said; a control file's business_date overrides it.
+	BusinessDate string
 	// MarkerPath is the control file that released this run, when one did.
 	// The data file it names is the run's source; its digest and record
 	// count are checked (see marker.go).
@@ -101,8 +104,15 @@ type runManifest struct {
 	// the landing pattern it was chosen from, when the contract names one.
 	SourceFile    string `json:"source_file,omitempty"`
 	SourcePattern string `json:"source_pattern,omitempty"`
-	// Marker is the control file that released the run and what it said.
-	Marker *Marker `json:"marker,omitempty"`
+	// Marker is the control file that released the run and what it said;
+	// Reconciliation is every check the run made against it, with what was
+	// expected and what was found, whether or not the run went on.
+	Marker         *Marker         `json:"marker,omitempty"`
+	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
+	// BusinessDate is the day the data is for: what ${run.business_date}
+	// resolved to on this run, and where it came from.
+	BusinessDate       string `json:"business_date,omitempty"`
+	BusinessDateSource string `json:"business_date_source,omitempty"`
 	// Note says why a run did less than usual: nothing landed, nothing past
 	// the watermark.
 	Note string `json:"note,omitempty"`
@@ -316,6 +326,15 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	opts.RunValues = contract.RunValues{
 		StartedAt: started, RunID: runID, ContractName: c.Name,
 	}
+	businessDate, err := contract.NormalizeBusinessDate(opts.BusinessDate)
+	if err != nil {
+		return err
+	}
+	opts.RunValues.BusinessDate = businessDate
+	rm.BusinessDateSource = "run"
+	if businessDate != "" {
+		rm.BusinessDateSource = "parameter"
+	}
 	// The control file that released this run, if one did; set once the
 	// flow is known, read by the success tail below.
 	var marker *Marker
@@ -404,19 +423,38 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 
 	flow := c.Flow()
 
-	// A control file, when one released the run: the data file it names is
-	// the source, and what it promises is checked.
-	if opts.MarkerPath != "" && sourceFile(c) != nil {
+	// A control file, when one released the run: for a file source the
+	// data file it names is the source; for any source what it promises is
+	// reconciled, and every check is on the manifest.
+	if opts.MarkerPath != "" {
 		m, err := readMarker(opts.MarkerPath)
 		if err != nil {
 			return fail(err)
 		}
 		marker = m
 		rm.Marker = m
-		if m.DataFile != "" && opts.SourceFile == "" {
+		if m.DataFile != "" && opts.SourceFile == "" && sourceFile(c) != nil {
 			opts.SourceFile = m.DataFile
 		}
+		if m.BusinessDate != "" {
+			opts.RunValues.BusinessDate = m.BusinessDate
+			rm.BusinessDateSource = "control file"
+		}
 		log.InfoContext(ctx, "control file", "marker", m.Path, "data_file", m.DataFile, "business_date", m.BusinessDate)
+	}
+	rm.BusinessDate = opts.RunValues.EffectiveDate()
+	log.InfoContext(ctx, "business date", "date", rm.BusinessDate, "from", rm.BusinessDateSource)
+	reconcile := func(checks ...Check) {
+		if len(checks) == 0 {
+			return
+		}
+		if rm.Reconciliation == nil {
+			rm.Reconciliation = &Reconciliation{}
+		}
+		rm.Reconciliation.add(checks...)
+		for _, ch := range checks {
+			log.InfoContext(ctx, "reconciled", "check", ch.Check, "expected", ch.Expected, "actual", ch.Actual, "ok", ch.OK)
+		}
 	}
 
 	// Which file, when the source is a landing pattern rather than a file.
@@ -425,7 +463,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return fail(err)
 	}
 	if marker != nil && landed != "" {
-		if err := marker.verifyDigest(landed); err != nil {
+		checks, err := marker.reconcileFile(landed)
+		reconcile(checks...)
+		if err != nil {
 			return fail(err)
 		}
 	}
@@ -466,7 +506,11 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		}
 		if marker != nil {
 			// What the sender said was complete, against what was read.
-			if err := marker.verifyRecords(int64(extractM.Output.Rows)); err != nil {
+			check, err := marker.reconcileRecords(int64(extractM.Output.Rows))
+			if check != nil {
+				reconcile(*check)
+			}
+			if err != nil {
 				return fail(err)
 			}
 		}

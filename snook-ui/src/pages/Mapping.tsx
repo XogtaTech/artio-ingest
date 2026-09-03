@@ -406,6 +406,9 @@ export function MappingPanel({
           in. Values may be literals or references —{" "}
           <span className="mono">{"${run.started_at}"}</span>,{" "}
           <span className="mono">{"${run.date}"}</span>,{" "}
+          <span className="mono">{"${run.business_date}"}</span> (the day the
+          data is for, as the control file or the scheduler said it; the run's
+          date otherwise),{" "}
           <span className="mono">{"${run.id}"}</span>,{" "}
           <span className="mono">{"${contract.name}"}</span> — resolved once per
           run, so an extract that takes four minutes does not stamp its rows with

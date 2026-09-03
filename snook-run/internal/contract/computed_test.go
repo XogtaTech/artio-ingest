@@ -123,3 +123,32 @@ func TestOrdinaryAddedColumnsPass(t *testing.T) {
 		t.Fatalf("ordinary added columns rejected: %v", err)
 	}
 }
+
+func TestBusinessDateIsTheControlFilesDayOrTheRuns(t *testing.T) {
+	started := time.Date(2026, 9, 4, 0, 12, 0, 0, time.UTC) // just after midnight
+	v := RunValues{StartedAt: started, RunID: "r1", ContractName: "card-txn"}
+	got, err := v.Resolve("${run.business_date}")
+	if err != nil || got != "2026-09-04" {
+		t.Fatalf("nobody said: the run's date; got %q %v", got, err)
+	}
+	v.BusinessDate = "2026-09-03"
+	got, err = v.Resolve("${run.business_date}")
+	if err != nil || got != "2026-09-03" {
+		t.Fatalf("the sender said yesterday; got %q %v", got, err)
+	}
+	if d, err := NormalizeBusinessDate("20260903"); err != nil || d != "2026-09-03" {
+		t.Fatalf("compact form: %q %v", d, err)
+	}
+	if d, err := NormalizeBusinessDate(" 2026-09-03 "); err != nil || d != "2026-09-03" {
+		t.Fatalf("padded: %q %v", d, err)
+	}
+	if _, err := NormalizeBusinessDate("Sept 3"); err == nil {
+		t.Fatal("a date that is not a date must be refused")
+	}
+	if d, err := NormalizeBusinessDate(""); err != nil || d != "" {
+		t.Fatalf("empty means unset: %q %v", d, err)
+	}
+	if _, ok := KnownRefs[RefBusinessDate]; !ok {
+		t.Fatal("the reference must be documented with the others")
+	}
+}

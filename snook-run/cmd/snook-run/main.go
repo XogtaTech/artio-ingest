@@ -171,8 +171,10 @@ func runRun(args []string) int {
 	incr := fs.Bool("incremental", false, "watermark continuation from the latest run")
 	sourceFile := fs.String("source-file", "",
 		"for a file source: the file to read on this run, in place of the contract's path or landing pattern")
+	businessDate := fs.String("business-date", firstEnv("RAAGA_PARAM_BUSINESS_DATE", "RAAGA_PARAM_EFFECTIVE_DATE"),
+		"the day the data is for, YYYY-MM-DD, resolved as ${run.business_date} (default $RAAGA_PARAM_BUSINESS_DATE, then $RAAGA_PARAM_EFFECTIVE_DATE; a control file's business_date wins)")
 	markerPath := fs.String("marker", os.Getenv("RAAGA_MARKER_FILE"),
-		"the JSON control file that released this run (default $RAAGA_MARKER_FILE): its data_file is the source, its sha256 and records are checked")
+		"the JSON control file that released this run (default $RAAGA_MARKER_FILE): its data_file is the source; its records, bytes and digests (sha256, md5, sha1, crc32) are reconciled and recorded")
 	stateDir := fs.String("state", "state", "state directory")
 	binDir := fs.String("bin-dir", "", "directory holding snook-extract/snook-ship/snook-load (default: PATH)")
 	raagaContextPath := fs.String("raaga-context", "", "Raaga execution context JSON")
@@ -246,7 +248,7 @@ func runRun(args []string) int {
 		return 2
 	}
 	if err := runner.Run(c, contractPath, runner.Options{
-		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr, SourceFile: *sourceFile, MarkerPath: *markerPath,
+		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr, SourceFile: *sourceFile, MarkerPath: *markerPath, BusinessDate: *businessDate,
 		Raaga: raagaContext, EvidenceOut: *evidenceOut, EventsOut: *eventsOut,
 		LineageURL: *lineageURL,
 		Log:        log, Tracer: tracer, MetricsPush: *metricsPush,
@@ -318,4 +320,14 @@ func cmdArchive(args []string) int {
 		fmt.Println("archive: nothing to move — every ingested file is already archived, or none has been ingested")
 	}
 	return 0
+}
+
+// firstEnv is the first of the named variables that is set.
+func firstEnv(names ...string) string {
+	for _, n := range names {
+		if v := os.Getenv(n); v != "" {
+			return v
+		}
+	}
+	return ""
 }
