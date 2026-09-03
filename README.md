@@ -94,6 +94,7 @@ Not deployment manifests — the rigs that produce the evidence the docs cite.
 | `deploy/testbed/` | Classification corpus and EBCDIC generators, incl. wide-card fixtures and `shard-bootstrap`. Findings in `CLASSIFICATION-FINDINGS.md` |
 | `deploy/uie2e/` | Browser-to-Iceberg end-to-end: docker-compose plus `ui_e2e.py`, walking sign-in through a run that creates the table |
 | `deploy/marquez/` | OpenLineage collector stack for reading emitted bundles back, with `replay.sh` |
+| `deploy/vault/` | A local HashiCorp Vault with an AppRole and a rotated secret; `verify.sh` runs a `vault:` contract end to end through the real extract, falling back across the rotation |
 | `deploy/observability/` | Prometheus, Pushgateway, OTel collector, Tempo and Grafana with the provisioned `Snook platform` dashboard (runs, SLA, data quality, tokenization volume, services); `smoke.sh` proves a push and a span land |
 | `deploy/migrations/` | One-off data migrations for the authoring store (catalog/connection splits, duplicate merges) |
 

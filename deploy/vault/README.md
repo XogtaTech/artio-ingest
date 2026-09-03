@@ -1,0 +1,31 @@
+# Local HashiCorp Vault
+
+A dev-mode Vault in Docker with an AppRole that can read `secret/snook/*`
+and nothing else, and a two-version secret whose current password the
+database does not yet have — the rotation-in-progress case the resolver
+exists for.
+
+    docker exec -i keyring-test-pg psql -U postgres -d keyring < deploy/vault/seed.sql
+    ./deploy/vault/up.sh
+    ./deploy/vault/verify.sh
+    ./deploy/vault/down.sh
+
+`up.sh` writes the root token and the AppRole ids to `.state/` (mode 600,
+ignored by git) and prints neither. `verify.sh` proves three things against
+the real Vault, over AppRole and not the root token:
+
+1. `snook-secrets` returns version 2 as current and version 1 as previous,
+   is refused with a 403 outside its policy, and reports a missing secret
+   as `ErrNotFound`.
+2. `claims.yaml`, whose `dsn_ref` is `vault:secret/snook/claims-db#dsn`,
+   runs through `snook-run` with the real `snook-extract` (and a stub
+   loader): the current password is refused by Postgres, the extract
+   retries with the previous version, 250 rows land, and no credential is
+   written anywhere under the run directory — the manifest records
+   `${PARQ_DSN}` unexpanded.
+3. The same contract with the DSN pasted in is refused by
+   `snook-run validate`.
+
+The Postgres it expects is the keyring test database on 5455
+(`make test-db` in keyring), seeded by `seed.sql`; set `CLAIMS_DB` before
+`up.sh` to point elsewhere.

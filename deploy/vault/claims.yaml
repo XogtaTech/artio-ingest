@@ -1,0 +1,42 @@
+contract: 1
+name: claims
+
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: vault:secret/snook/claims-db#dsn
+  table: claims.patient
+
+schema:                       # generated from run evidence —
+  fields:                     # fingerprint-comparable as-is
+    - {name: patient_id, type: "int4", nullable: true}
+    - {name: name, type: "text", nullable: true}
+    - {name: dob, type: "date", nullable: true}
+
+# transfer:                   # uncomment for extract-transfer-ingest
+#   provider: azure           # azure | aws | gcs | s3compat
+#   bucket: TODO
+#   dest_path: claims
+#   backend: native
+#   auth_ref: vault:secret/data/claims-transfer
+
+destination:
+  catalog:
+    type: rest
+    uri: http://localhost:8181
+  table: raw.claims
+  load:
+    mode: upsert
+    keys: [patient_id]
+  landed_prefix: s3://example-bucket/landed   # TODO: where files land
+
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+
+dq:
+  rules:
+    - {check: row_count_min, value: 1, on_fail: fail}
+
+run:
+  flow: extract-ingest

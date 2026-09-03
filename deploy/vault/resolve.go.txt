@@ -1,0 +1,34 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/XogtaTech/snook-secrets"
+)
+
+func main() {
+	r := secrets.FromEnv()
+	s, err := r.Resolve(context.Background(), "vault:secret/snook/claims-db#dsn")
+	if err != nil {
+		fmt.Println("resolve:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("current v%s, previous v%s\n", s.Version, s.PreviousVersion)
+	if !strings.Contains(s.Value, "pw-v2") || !strings.Contains(s.Previous, "pw-v1") {
+		fmt.Println("wrong versions")
+		os.Exit(1)
+	}
+	if _, err := r.Resolve(context.Background(), "vault:secret/other/x#y"); err == nil || !strings.Contains(err.Error(), "403") {
+		fmt.Println("policy not enforced:", err)
+		os.Exit(1)
+	}
+	if _, err := r.Resolve(context.Background(), "vault:secret/snook/missing#y"); !errors.Is(err, secrets.ErrNotFound) {
+		fmt.Println("missing:", err)
+		os.Exit(1)
+	}
+	fmt.Println("policy enforced; a missing secret is ErrNotFound")
+}
