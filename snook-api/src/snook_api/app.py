@@ -37,7 +37,7 @@ from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_r
 from .catalogs import (PROVIDERS, Catalog, CatalogStore,
                        resolve as resolve_catalog)
 from .catalogbrowse import CatalogError, browse_catalog
-from . import remotes
+from . import obs, remotes
 from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
@@ -78,6 +78,35 @@ app.add_middleware(
 # (Authorization Code flow against any standard issuer). Installs nothing and
 # costs nothing in the default mode.
 snook_auth.install(app)
+
+# Request ids on every request and JSON logs carrying them, /v1/live and
+# /v1/ready for whatever runs this, and /metrics for Prometheus. Readiness
+# means the state directory can be written — the one thing every request
+# needs — plus the licensed vault answering, when one is configured.
+log = obs.install(app)
+
+
+def _state_dir_writable() -> None:
+    from .store import state_dir
+    d = state_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    probe = d / ".ready-probe"
+    probe.write_text("")
+    probe.unlink()
+
+
+def _vault_answers() -> None:
+    uri = (os.environ.get(licence.VAULT_URI_ENV) or "").strip()
+    if not uri:
+        return
+    import urllib.request
+    with urllib.request.urlopen(uri.rstrip("/") + "/live", timeout=3) as resp:  # noqa: S310
+        if resp.status != 200:
+            raise RuntimeError(f"vault answered {resp.status}")
+
+
+obs.add_check("state_dir", _state_dir_writable)
+obs.add_check("vault", _vault_answers)
 
 REVIEW_NOTICE = (
     "PROPOSALS ONLY. Classification is a helper, not the classification. Every "

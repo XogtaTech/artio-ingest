@@ -252,6 +252,11 @@ func TestToolProcess(t *testing.T) {
 	if len(args) > 0 {
 		args = args[1:]
 	}
+	if out := os.Getenv("TEST_PARQ_TRACE_OUT"); out != "" {
+		f, _ := os.OpenFile(out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+		fmt.Fprintf(f, "%s %s\n", tool, os.Getenv("TRACEPARENT"))
+		f.Close()
+	}
 	switch tool {
 	case "snook-extract":
 		output := flagValue(args, "-out")

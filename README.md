@@ -17,6 +17,7 @@ be exposed to the cloud.
 | snook-run | Single-run contracts with capability-gated validation, drift/DQ pre-commit, Raaga governance bundles, OpenLineage run events | Code complete; `validate` subcommand refuses features the toolchain cannot honour |
 | snook-tokstage | In-stream protection: FF1 format-preserving encryption (FIPS-vector tested), vault-token client, and the text operators `pseudonymize` (keyed HMAC) and `mask`; optional Luhn check-digit preservation on fpe columns | Code complete |
 | snook-dq | Column-level data-quality checks over Parquet, evaluated before any commit | Shared by extract and load |
+| snook-obs | Request ids, Prometheus metrics, W3C/OTLP tracing, JSON logging and live/ready — stdlib only, copied into custody's and keyring's cores | Code complete; tests included |
 | snook-api / snook-ui | Contract authoring control plane (dev-phase; loopback-bound, path-confined, capability-aware); sessions via LDAP bind and OIDC authorization-code flow | Code complete |
 | snook-custody | The licensed vault that mints irreversible surrogate tokens | **Not in this repository.** Separate repo, separate licence — the open-core boundary runs exactly there (docs/packaging.md). Its client half ships here as `snook-tokstage/tokclient` |
 
@@ -92,6 +93,7 @@ Not deployment manifests — the rigs that produce the evidence the docs cite.
 | `deploy/testbed/` | Classification corpus and EBCDIC generators, incl. wide-card fixtures and `shard-bootstrap`. Findings in `CLASSIFICATION-FINDINGS.md` |
 | `deploy/uie2e/` | Browser-to-Iceberg end-to-end: docker-compose plus `ui_e2e.py`, walking sign-in through a run that creates the table |
 | `deploy/marquez/` | OpenLineage collector stack for reading emitted bundles back, with `replay.sh` |
+| `deploy/observability/` | Prometheus, Pushgateway, OTel collector, Tempo and Grafana with the provisioned `Snook platform` dashboard (runs, SLA, data quality, tokenization volume, services); `smoke.sh` proves a push and a span land |
 | `deploy/migrations/` | One-off data migrations for the authoring store (catalog/connection splits, duplicate merges) |
 
 Articles and their generated assets live in `docs/articles/` and
@@ -105,3 +107,16 @@ sample-based engine validation (`validate -source`); the standalone
 one-time backfill tool; snook-decode
 roadmap items (IXF, FastExport/TPT, DB2-path sharding). Delta support waits on
 delta-go maturity; see docs/COMPATIBILITY.md.
+
+## Observability
+
+`snook-run` logs JSON with the pipeline and run id on every line, opens one
+trace per run with a span per step (continued into snook-extract's keyring
+and custody calls through `TRACEPARENT`), and publishes the run's metrics
+twice: to `<run dir>/metrics.prom` always, and to a Pushgateway with
+`-metrics-push` or `SNOOK_PUSHGATEWAY`. They are gauges describing the
+last run of each pipeline — outcome, duration, per-step time and exit
+code, rows extracted, values protected, DQ verdicts — which is what the
+SLA and data-quality rows of the dashboard read. snook-api carries a
+request id on every response, logs JSON, and serves `/v1/live`,
+`/v1/ready` and `/metrics`. See `deploy/observability/README.md`.

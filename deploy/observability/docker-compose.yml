@@ -1,0 +1,65 @@
+# The observability stack the platform's services and runs report into.
+#
+#   Prometheus    scrapes every service's admin listener and the Pushgateway
+#   Pushgateway   holds the last run of each snook-run pipeline
+#   OTel collector receives OTLP traces from every process and forwards to Tempo
+#   Tempo         stores traces; Grafana queries it by trace id
+#   Grafana       the provisioned dashboard, wired to both
+#
+# Services are reached on the host: run them with -admin-addr (or ADMIN_ADDR)
+# and point OTEL_EXPORTER_OTLP_ENDPOINT at http://127.0.0.1:4318. See README.md.
+services:
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.0
+    ports: ["9093:9091"]   # 9093 on the host: 9091 is commonly taken
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.121.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP — what snook-obs speaks
+      - "8888:8888"   # the collector's own metrics
+    depends_on: [tempo]
+
+  tempo:
+    image: grafana/tempo:2.7.1
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports: ["3200:3200"]
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["3000:3000"]
+    depends_on: [prometheus, tempo]
+
+volumes:
+  prometheus-data:
+  tempo-data:
+  grafana-data:

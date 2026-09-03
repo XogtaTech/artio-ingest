@@ -37,6 +37,7 @@ jobs:
           - snook-dq
           - snook-ship
           - snook-tokstage
+          - snook-obs
     defaults:
       run:
         working-directory: ${{ matrix.module }}

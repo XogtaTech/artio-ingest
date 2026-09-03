@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/XogtaTech/snook-obs/trace"
 	"github.com/XogtaTech/snook-tokstage"
 	"github.com/XogtaTech/snook-tokstage/tokclient"
 	keyringclient "github.com/xogtatech/keyring/client"
@@ -159,6 +163,7 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 		k, err := keyringclient.New(keyringclient.Options{
 			Endpoint: uri, Auth: os.Getenv(KeyringAuthEnv),
 			Concurrency: keyringConc, Window: vaultWindow,
+			HTTPClient: tracedClient(keyringConc, 60*time.Second),
 			// The dataset travels with every request so a later erasure can
 			// name which datasets hold this subject's ciphertext, from what
 			// the vault observed rather than what someone reconstructed.
@@ -175,6 +180,7 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 		v, err := tokclient.New(tokclient.Options{
 			Endpoint: uri, Auth: os.Getenv(VaultAuthEnv),
 			Path: os.Getenv(VaultPathEnv), Concurrency: custodyConc, Window: vaultWindow,
+			HTTPClient: tracedClient(custodyConc, 60*time.Second),
 		})
 		if err != nil {
 			return nil, err
@@ -229,4 +235,42 @@ func (a keyringAdapter) Encrypt(
 	ctx context.Context, subjects, values []string, determinism string,
 ) ([]string, error) {
 	return a.c.Encrypt(ctx, subjects, values, determinism)
+}
+
+// tracedClient is the HTTP client the vault and keyring clients use: the
+// same idle-connection tuning they would apply themselves, plus a transport
+// that carries the trace. snook-run hands this process its step's span in
+// TRACEPARENT; every vault and keyring call then lands under that step in
+// the trace, which is what turns "the run was slow" into "the vault was".
+// With no TRACEPARENT and no OTLP endpoint the transport is a pass-through.
+func tracedClient(conc int, timeout time.Duration) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if conc <= 0 {
+		conc = 1
+	}
+	tr.MaxIdleConnsPerHost = conc
+	parent, _ := trace.ParentFromEnv()
+	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent)}
+}
+
+var (
+	tracerOnce sync.Once
+	tracerProv *trace.Provider
+)
+
+// tracer is the process tracer, built once from the OTEL_* environment.
+// It is flushed by flushTraces on the way out of main.
+func tracer() *trace.Provider {
+	tracerOnce.Do(func() { tracerProv, _ = trace.FromEnv("snook-extract") })
+	return tracerProv
+}
+
+// flushTraces exports whatever is buffered; call it before exiting.
+func flushTraces() {
+	if tracerProv == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = tracerProv.Shutdown(ctx)
 }

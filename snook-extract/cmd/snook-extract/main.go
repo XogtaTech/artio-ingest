@@ -54,19 +54,25 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	// Traces are buffered; a process that exits without flushing loses the
+	// spans for exactly the calls a slow run would want to see.
+	exit := func(code int) {
+		flushTraces()
+		os.Exit(code)
+	}
 	switch os.Args[1] {
 	case "unload":
-		os.Exit(runUnload(os.Args[2:]))
+		exit(runUnload(os.Args[2:]))
 	case "sql":
-		os.Exit(runSQL(os.Args[2:]))
+		exit(runSQL(os.Args[2:]))
 	case "kafka":
-		os.Exit(runKafka(os.Args[2:]))
+		exit(runKafka(os.Args[2:]))
 	case "files":
-		os.Exit(runFiles(os.Args[2:]))
+		exit(runFiles(os.Args[2:]))
 	case "verify":
-		os.Exit(runVerify(os.Args[2:]))
+		exit(runVerify(os.Args[2:]))
 	case "resync":
-		os.Exit(runResync(os.Args[2:]))
+		exit(runResync(os.Args[2:]))
 	case "-h", "--help", "help":
 		usage()
 		os.Exit(0)

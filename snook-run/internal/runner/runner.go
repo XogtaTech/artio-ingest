@@ -4,11 +4,13 @@
 package runner
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/XogtaTech/snook-obs/metrics"
+	"github.com/XogtaTech/snook-obs/trace"
 	"github.com/XogtaTech/snook-run/internal/contract"
 	"github.com/XogtaTech/snook-run/internal/governance"
 )
@@ -43,6 +47,20 @@ type Options struct {
 	// RunValues are the substitutions for ${...} in added-column values.
 	// Populated by Run before any step is built.
 	RunValues contract.RunValues
+
+	// Log receives the run's structured log lines. Nil means slog.Default.
+	Log *slog.Logger
+
+	// Tracer starts one span for the run and one per step, and hands the
+	// trace to each child tool through TRACEPARENT. Nil is a no-op.
+	Tracer *trace.Provider
+
+	// Metrics receives the run's gauges; nil means metrics.Default. They
+	// are always written to <run dir>/metrics.prom.
+	Metrics *metrics.Registry
+
+	// MetricsPush is a Pushgateway base URL. Empty means no push.
+	MetricsPush string
 }
 
 // stepRecord is one executed step in the run manifest.
@@ -54,6 +72,8 @@ type stepRecord struct {
 	ExitCode     int      `json:"exit_code"`
 	StartedAt    string   `json:"started_at"`
 	CompletedAt  string   `json:"completed_at"`
+
+	seconds float64 // wall time, for the metrics; the strings above are the record
 }
 
 // runManifest is the chain-of-custody root document for one run.
@@ -188,6 +208,12 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if opts.StateDir == "" {
 		opts.StateDir = "state"
 	}
+	if opts.Log == nil {
+		opts.Log = slog.Default()
+	}
+	if opts.Metrics == nil {
+		opts.Metrics = metrics.Default
+	}
 	started := time.Now().UTC()
 	ts := started.Format("20060102T150405.000000000Z")
 	seed := sha256.Sum256([]byte(c.Name + "|" + started.Format(time.RFC3339Nano)))
@@ -201,6 +227,20 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return err
 	}
 	latestLink := filepath.Join(opts.StateDir, c.Name, "latest")
+
+	// One span for the run, continuing a caller's trace when TRACEPARENT is
+	// set, and a logger that names the run on every line.
+	ctx, runSpan := opts.Tracer.Start(parentFromEnv(context.Background()), "snook-run "+c.Name, trace.KindInternal,
+		trace.Attr{Key: "snook.pipeline", Value: c.Name},
+		trace.Attr{Key: "snook.flow", Value: c.Flow()},
+		trace.Attr{Key: "snook.run_id", Value: runID},
+	)
+	defer runSpan.End()
+	log := opts.Log.With("pipeline", c.Name, "run_id", runID)
+	opts.Log = log
+	gauges := newRunGauges(opts.Metrics)
+	var extractM *extractManifest
+	log.InfoContext(ctx, "run started", "flow", c.Flow(), "run_dir", runDir)
 
 	cSHA, err := fileSHA256(contractPath)
 	if err != nil {
@@ -237,6 +277,10 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}
 	fail := func(err error) error {
 		rm.Outcome = "failed"
+		runSpan.Error(err)
+		log.ErrorContext(ctx, "run failed", "error", err)
+		gauges.record(c, rm, started, "failed", extractM)
+		publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
 		if writeErr := writeRunManifest(rm, runDir); writeErr != nil {
 			return fmt.Errorf("%w; write run manifest: %v", err, writeErr)
 		}
@@ -257,7 +301,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return fail(err)
 	}
 
-	var extractM *extractManifest
 	extractManifestPath := filepath.Join(runDir, "extract.manifest.json")
 
 	// ── extract step ──────────────────────────────────────────────
@@ -267,7 +310,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		if err != nil {
 			return fail(err)
 		}
-		if err := execStep(rm, stream, "extract", bin(opts, "snook-extract"), argv, env); err != nil {
+		if err := execStep(ctx, opts, rm, stream, "extract", bin(opts, "snook-extract"), argv, env); err != nil {
 			_ = attachStepManifest(extractManifestPath, "extract", rm)
 			return fail(err)
 		}
@@ -309,7 +352,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		if err != nil {
 			return fail(err)
 		}
-		if err := execStep(rm, stream, "transfer", bin(opts, "snook-ship"), argv, env); err != nil {
+		if err := execStep(ctx, opts, rm, stream, "transfer", bin(opts, "snook-ship"), argv, env); err != nil {
 			_ = attachStepManifest(transferManifestPath, "transfer", rm)
 			return fail(err)
 		}
@@ -335,7 +378,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err != nil {
 		return fail(err)
 	}
-	if err := execStep(rm, stream, "ingest", bin(opts, "snook-load"), argv, env); err != nil {
+	if err := execStep(ctx, opts, rm, stream, "ingest", bin(opts, "snook-load"), argv, env); err != nil {
 		_ = attachStepManifest(ingestManifestPath, "ingest", rm)
 		return fail(err)
 	}
@@ -345,6 +388,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 
 	// ── success: run manifest + latest link ───────────────────────
 	rm.Outcome = "succeeded"
+	runSpan.OK()
+	gauges.record(c, rm, started, "succeeded", extractM)
+	publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
 	if err := writeRunManifest(rm, runDir); err != nil {
 		return err
 	}
@@ -369,6 +415,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		_ = os.Remove(tmp)
 		_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
 	}
+	log.InfoContext(ctx, "run succeeded", "duration", time.Since(started).Round(time.Millisecond), "steps", len(rm.Steps))
 	fmt.Printf("snook-run: run succeeded — %s\n", runDir)
 	return nil
 }
@@ -916,26 +963,42 @@ func (s *liveStream) stepFinished(rec stepRecord) {
 	}))
 }
 
-func execStep(rm *runManifest, stream *liveStream, name, binPath string, argv, extraEnv []string) error {
+func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveStream, name, binPath string, argv, extraEnv []string) error {
+	start := time.Now()
 	rec := stepRecord{Name: name, Argv: append([]string{binPath}, argv...),
-		StartedAt: time.Now().UTC().Format(time.RFC3339)}
+		StartedAt: start.UTC().Format(time.RFC3339)}
 	stream.stepStarted(name)
+	// A span per step, and the trace handed to the tool so that what it
+	// does — a keyring call, a vault batch — lands under this step.
+	ctx, span := opts.Tracer.Start(ctx, "step "+name, trace.KindInternal,
+		trace.Attr{Key: "snook.step", Value: name},
+		trace.Attr{Key: "process.executable.name", Value: filepath.Base(binPath)},
+	)
+	defer span.End()
+	opts.Log.InfoContext(ctx, "step started", "step", name, "bin", binPath)
 	cmd := exec.Command(binPath, argv...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = append(os.Environ(), extraEnv...)
+	cmd.Env = append(append(os.Environ(), extraEnv...), traceEnv(ctx)...)
 	err := cmd.Run()
 	rec.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+	rec.seconds = time.Since(start).Seconds()
+	span.Set("snook.step.seconds", rec.seconds)
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			rec.ExitCode = ee.ExitCode()
 		} else {
 			rec.ExitCode = -1
 		}
+		span.Set("process.exit_code", rec.ExitCode)
+		span.Error(err)
+		opts.Log.ErrorContext(ctx, "step failed", "step", name, "exit_code", rec.ExitCode, "error", err)
 		rm.Steps = append(rm.Steps, rec)
 		stream.stepFinished(rec)
 		return fmt.Errorf("step %s: %w", name, err)
 	}
+	span.Set("process.exit_code", 0)
+	opts.Log.InfoContext(ctx, "step finished", "step", name, "duration", time.Since(start).Round(time.Millisecond))
 	rm.Steps = append(rm.Steps, rec)
 	stream.stepFinished(rec)
 	return nil

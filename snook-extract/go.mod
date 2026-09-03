@@ -86,6 +86,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.21.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.13.1 // indirect
 	github.com/XogtaTech/snook-dq v0.0.0
+	github.com/XogtaTech/snook-obs v0.0.0
 	github.com/XogtaTech/snook-tokstage v0.0.0
 	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/apache/thrift v0.23.0 // indirect
@@ -144,6 +145,8 @@ replace github.com/XogtaTech/snook-decode => ../snook-decode
 // go mod tidy fills the indirect block (pgpassfile, edwards25519, etc).
 
 replace github.com/XogtaTech/snook-dq => ../snook-dq
+
+replace github.com/XogtaTech/snook-obs => ../snook-obs
 
 replace github.com/XogtaTech/snook-tokstage => ../snook-tokstage
 

@@ -1,0 +1,49 @@
+# Scrape targets for the platform. Ports are the admin listeners each service
+# is started with (-admin-addr / ADMIN_ADDR); adjust to the deployment.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # snook-run pushes the last run of each pipeline here. honor_labels keeps
+  # the pipeline label the run pushed rather than the gateway's instance.
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]
+
+  # snook-custody, on their admin listeners. The gateway's is published by
+  # deploy/testenv/up.sh on 19464; the other two live inside the tok-app
+  # network and are scraped from there in a real deployment.
+  - job_name: custody-gateway
+    static_configs:
+      - targets: ["host.docker.internal:19464"]
+        labels: {service: gateway}
+  - job_name: custody-vaultsvc
+    static_configs:
+      - targets: ["tok-vaultsvc:9464"]
+        labels: {service: vaultsvc}
+  - job_name: custody-tokenize
+    static_configs:
+      - targets: ["tok-tokenize:9464"]
+        labels: {service: tokenize}
+
+  # keyring keyvault
+  - job_name: keyring
+    static_configs:
+      - targets: ["host.docker.internal:19465"]
+        labels: {service: keyvault}
+
+  # snook-api, the authoring control plane
+  - job_name: snook-api
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+        labels: {service: snook-api}
+
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

@@ -2,11 +2,17 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
+
+	"github.com/XogtaTech/snook-obs/logx"
+	"github.com/XogtaTech/snook-obs/trace"
 
 	"github.com/XogtaTech/snook-run/internal/contract"
 	"github.com/XogtaTech/snook-run/internal/governance"
@@ -132,6 +138,9 @@ func runRun(args []string) int {
 		"accept destination.format delta (only if the loader binary was built with -tags delta)")
 	env := fs.String("env", os.Getenv("SNOOK_ENV"),
 		"environment whose paths to use, from the contract's paths block (default $SNOOK_ENV; a name with no entry uses the authored paths)")
+	metricsPush := fs.String("metrics-push", os.Getenv("SNOOK_PUSHGATEWAY"),
+		"Prometheus Pushgateway base URL to push the run's metrics to (default $SNOOK_PUSHGATEWAY); "+
+			"the metrics are always written to <run dir>/metrics.prom")
 	_ = fs.Parse(args)
 	rest := fs.Args()
 	if len(rest) < 1 {
@@ -163,6 +172,21 @@ func runRun(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	// Logs are JSON to stderr, traces go wherever OTEL_EXPORTER_OTLP_ENDPOINT
+	// says, and both are silent when nothing is configured.
+	log := logx.FromEnv("snook-run")
+	tracer, terr := trace.FromEnv("snook-run")
+	if terr != nil && !errors.Is(terr, trace.ErrNoEndpoint) {
+		log.Warn("tracing is off", "error", terr)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tracer.Shutdown(ctx); err != nil {
+			log.Warn("flushing traces", "error", err)
+		}
+	}()
+
 	var raagaContext *governance.Context
 	if *raagaContextPath != "" {
 		raagaContext, err = governance.LoadContext(*raagaContextPath)
@@ -178,6 +202,7 @@ func runRun(args []string) int {
 		StateDir: *stateDir, BinDir: *binDir, Incremental: *incr,
 		Raaga: raagaContext, EvidenceOut: *evidenceOut, EventsOut: *eventsOut,
 		LineageURL: *lineageURL,
+		Log:        log, Tracer: tracer, MetricsPush: *metricsPush,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "run failed:", err)
 		return 1
