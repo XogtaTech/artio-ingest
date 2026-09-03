@@ -399,6 +399,61 @@ contract makes (`archive_to`), not something the trigger needs. The customer
 profile job shows the other shape: a marker with no data file and no
 archive, left in place after the run.
 
+**8.4 Reconciliation: what the marker may promise.** Every field beyond
+the file name is optional; each one the sender gives is a check the run
+must pass, and every check is on the run manifest under `reconciliation`
+with what was expected and what was found, whether the run went on or not.
+
+| Field | Checked | When |
+|---|---|---|
+| `records` (or `record_count`) | rows the extract read | after the extract, for a file or a table |
+| `bytes` (or `size`) | the data file's length | before a byte is decoded |
+| `sha256`, `md5`, `sha1`, `crc32` | a digest of the data file, hex | before decoding, all in one read |
+| `checksum` + `algorithm` | the same, for senders that name the algorithm | before decoding |
+
+Day 6 was sent with a size, a sha256 and a count, and all three held:
+
+```
+run 23:40:02Z  outcome succeeded  source card_txn_2026-09-06.dat
+bytes    expected 309000000                                                        actual 309000000                                                        ok
+sha256   expected af86cfb083dcd9c07a3483b9f00c871cd7a60e28698bd4ff4fc2bd7a3e2aea3f actual af86cfb083dcd9c07a3483b9f00c871cd7a60e28698bd4ff4fc2bd7a3e2aea3f ok
+records  expected 500000                                                           actual 500000                                                           ok
+reconciliation ok: True   archived: card_txn_2026-09-06.dat
+```
+
+Day 7 was sent with a count one short of the file, the way a feed that
+lost a record on the way out looks. The digest held, the count did not, and
+the run failed before anything was loaded, with the reconciliation on the
+manifest of the failed run:
+
+```
+run 23:40:45Z  outcome failed  source card_txn_2026-09-07.dat
+bytes    expected 309000000                                                        actual 309000000                                                        ok
+sha256   expected f408e5f4e8dcd6a909114adc433328f42d3352cd0aec4c2ec0c562351d0e7ad0 actual f408e5f4e8dcd6a909114adc433328f42d3352cd0aec4c2ec0c562351d0e7ad0 ok
+records  expected 499999                                                           actual 500000                                                           MISMATCH
+reconciliation ok: False   archived: (nothing: a failed run leaves the files where they landed)
+```
+
+A failed run archives nothing and the Agent renames nothing, so day 7's
+data and marker stayed in the landing folder for the operator, who moved
+them to `archive/rejected/` and raised it with the sender. The log line
+that named the fault:
+
+```
+run failed: marker card_txn_2026-09-07.ctl says 499999 records; the extract read 500000
+```
+
+![Runs: day 6 reconciled, day 7 refused](evidence/raaga/runs-card-reconciliation.png)
+
+A table load reconciles the same way. The day-6 profile close said the KYC
+system had changed no profiles (`"records": 0`), and the delta agreed:
+
+```
+run 23:44:50Z  outcome succeeded  note: 
+records  expected 0        actual 0        ok
+reconciliation ok: True   marker afterwards: customer_profile_2026-09-06.ctl.used
+```
+
 Day 4, the first day tried this way, is on the record as two runs: the
 watcher the Agent was already holding predated the schedule change and
 still carried the old `card_txn_*.dat` pattern, so it fired on the data
@@ -408,7 +463,7 @@ archived. A dispatch carries its schedule's details from the moment it was
 dispatched; a schedule change reaches the next watcher, not the one in
 hand.
 
-**8.4 Archive, by the contract.** Where a file goes once ingested is part
+**8.5 Archive, by the contract.** Where a file goes once ingested is part
 of the contract — the *Archive to* field on the Sources page, `archive_to`
 in the YAML — and moving it is the last step of a successful run, after the
 ingest has committed and the ledger is written. The first pass of this
@@ -417,7 +472,29 @@ the feed job's SUCCESS, and a watcher for the next file kept the job in
 flight. The ledger keeps both the path the run's manifests name and where
 the file went.
 
-**8.5 Day 3 lands, and is archived.** A 500,000-record day-3 file dropped
+**8.6 The effective date rides in the same file.** A feed that arrives at
+00:12 is still yesterday's business, and the day a load is *for* is not
+the day it ran. The control file says which: `business_date` (or
+`effective_date`, or `as_of`) is what `${run.business_date}` resolves to
+in a contract's computed columns, so a column added as
+`BUSINESS_DATE: ${run.business_date}` or an SCD2 `effective_from` fed from
+it carries the sender's day, not the clock's. Without a control file the
+operator's `-business-date` (Raaga's `RAAGA_PARAM_BUSINESS_DATE`, or
+`RAAGA_PARAM_EFFECTIVE_DATE`) is used, and without either the run's own
+date. The manifest records the date and where it came from. The day-7
+profile close, sent as `"effective_date": "2026-09-07"`:
+
+```
+run 23:47:47Z  outcome succeeded
+business_date 2026-09-07   business_date_source: control file
+marker: {"business_date": "2026-09-07", "records": 0}
+```
+
+The same fields reach snook-etl: `raaga/run-job.sh` hands every control
+file parameter to the pipeline as `--param name=value`, so a pipeline that
+writes `${effective_date}` reads the marker's.
+
+**8.7 Day 3 lands, and is archived.** A 500,000-record day-3 file dropped
 into the landing directory: the watch releases the run, the run ingests it,
 and the run's last line is the move.
 

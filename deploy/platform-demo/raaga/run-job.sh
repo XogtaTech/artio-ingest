@@ -60,6 +60,14 @@ for s in sorted(m["snapshots"], key=lambda x: x["timestamp-ms"]):
       esac
       args="$args $a"
     done
+    # Every run parameter Raaga handed over (a control file's fields, or the
+    # console's name=value) reaches the pipeline as ${name}: a marker that
+    # says effective_date=2026-09-06 is what ${effective_date} means.
+    for kv in $(env | grep '^RAAGA_PARAM_' | sort); do
+      name=$(echo "${kv%%=*}" | sed 's/^RAAGA_PARAM_//' | tr '[:upper:]' '[:lower:]'); args="$args --param $name=${kv#*=}"
+    done
+    [ -n "${RAAGA_MARKER_FILE:-}" ] && echo "raaga control file: ${RAAGA_MARKER_FILE}"
+    echo "snook-etl parameters:$args"
     # shellcheck disable=SC2086
     cd "$D/etl" && exec snook-etl run --file "$name.pipeline.json" --connections-file connections.json --catalogs-file catalogs.json \
       --warehouse "$D/.state/etl-warehouse" --manifest-dir "$out" $args ;;

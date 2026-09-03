@@ -50,7 +50,8 @@ directory for the feed's control file (`card_txn_*.ctl`, JSON), and Raaga's
 Agent holds the dispatched job until one has landed and sat still, then
 runs it with the marker's fields as `RAAGA_PARAM_*` and its path as
 `RAAGA_MARKER_FILE`; snook-run takes the data file the marker names and
-checks the digest and count it promises. When the run succeeds the Agent
+reconciles what it promises (`records`, `bytes`, `sha256`/`md5`/`sha1`/`crc32`),
+recording every check on the run manifest; its `business_date` is `${run.business_date}`. When the run succeeds the Agent
 renames the marker `<name>.used` unless the contract archived it. `ingest-customer-profile` is
 released the same way by `customer_profile_*.ctl`, whose `mode` picks the
 watermark delta or a reload. The contract's own ledger takes the oldest file it has

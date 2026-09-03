@@ -222,7 +222,7 @@ func main() {
 	day := flag.Int("day", 1, "business day: 1 or 2; day 2 continues the transaction ids")
 	data := flag.String("data", "card_txn.dat", "output data file")
 	copybook := flag.String("copybook", "card_txn.cpy", "output copybook")
-	marker := flag.String("marker", "", "also write a JSON control file here: the data file's name, business date, record count and sha256 — what a sender writes after the data to say it is complete")
+	marker := flag.String("marker", "", "also write a JSON control file here: the data file's name, business date, record count, size and sha256 — what a sender writes after the data to say it is complete")
 	flag.Parse()
 
 	recordBytes := 0
@@ -335,13 +335,15 @@ func writeMarker(path, data string, day int, rows int64) error {
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	size, err := io.Copy(h, f)
+	if err != nil {
 		return err
 	}
 	doc := map[string]any{
 		"data_file":     filepath.Base(data),
 		"business_date": fmt.Sprintf("2026-09-%02d", day),
 		"records":       rows,
+		"bytes":         size,
 		"sha256":        hex.EncodeToString(h.Sum(nil)),
 		"sender":        "cards-mainframe",
 		"complete":      true,

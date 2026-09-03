@@ -61,6 +61,8 @@ manifests under `.state/runs/` and the console's own run records.
 | ingest-customer-profile, released by a control file (`mode=incremental`, nothing new) | 0 | 0 | 5 s |
 | ingest-customer-profile, day-5 close by control file; the marker renamed `.used` by the Agent afterwards | 0 | 0 | 5 s |
 | ingest-card-txn, day 5 (released by its control file; digest and count checked; data and marker archived) | 500,000 | 500,000 PANs | 16 s |
+| ingest-card-txn, day 6 (control file with size, sha256 and count; all three reconciled and recorded) | 500,000 | 500,000 PANs | 16 s |
+| ingest-card-txn, day 7 (control file one record short; refused after the extract, before the load) | 0 loaded | 0 | 14 s |
 | ingest-branch | 60 | 0 (classified, in the clear) | 2 s |
 
 Keyring finished the day-1 load at 1.04 GB under a 6 GB cap, with the
@@ -167,6 +169,15 @@ the console screenshots are beside it):
 | estate-phase-2 | 23:12:02Z | SUCCESS | 17 s |  |
 | ingest-customer-profile | 23:14:29Z | SUCCESS | 5 s | released by customer_profile_2026-09-05.ctl; the Agent renamed it .used afterwards |
 | estate-phase-5 | 23:15:31Z | SUCCESS | 6 s |  |
+| estate-phase-3 | 23:20:07Z | FAILED | 67 s | custody: the testenv reseed exited 1 after succeeding (finding 12); the console browser that clicked it was also killed by host memory pressure |
+| estate-phase-3 | 23:22:18Z | FAILED | 2 s | the same reseed exit (finding 12) |
+| estate-phase-3 | 23:24:26Z | SUCCESS | 4 s |  |
+| ingest-card-txn | 23:40:01Z | SUCCESS | 16 s | day 6: size, sha256 and count reconciled |
+| ingest-card-txn | 23:40:45Z | FAILED | 14 s | day 7: the marker said 499,999 records, the file held 500,000; refused after the extract, before the load |
+| estate-phase-2 | 23:41:54Z | SUCCESS | 14 s |  |
+| ingest-customer-profile | 23:44:50Z | SUCCESS | 4 s | profile close promising 0 changes; reconciled |
+| ingest-customer-profile | 23:47:46Z | SUCCESS | 3 s | profile close with effective_date 2026-09-07; the manifest carries it as the business date |
+| estate-phase-5 | 23:48:31Z | SUCCESS | 6 s |  |
 
 ## What the run found, and what changed because of it
 
@@ -252,6 +263,14 @@ the lifecycle, found these:
    `<name>.used` by the Agent (`raaga` e7143f0) unless the job archived it
    first, so the landing folder records what was taken and a restarted
    Agent does not release it again; a failed run leaves its marker alone.
+   What a marker may promise is optional and reconciled: `records`,
+   `bytes`, and any of `sha256`/`md5`/`sha1`/`crc32` (or `checksum` with
+   `algorithm`); every check is on the run manifest with expected and
+   actual, on success and on failure, and a table load's marker can carry
+   the count too. The marker's `business_date` (or `effective_date`) is the
+   run's effective date: `${run.business_date}` in computed columns, recorded
+   on the manifest with its source, and every marker field reaches snook-etl
+   as a `--param` (`snook` 55e16c8).
 10. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
    pushed its runs to the Pushgateway and snooketl pushed nothing, so the
    day's aggregation had no dashboard. Each run now pushes last-run gauges
@@ -262,6 +281,14 @@ the lifecycle, found these:
    5.0 GB building the dimension; the authoring API (a 1 GB classifier
    model) and a headless browser were killed under the pressure. The phases
    keep the VM under 7 GB; the host side of phase 4 deserves the same care.
+
+12. **Custody's restore exited 1 after succeeding** (`snook-custody` 0c43059).
+   Found when phase 3 failed three times in a row with nothing in the log
+   after `up authoring`: the testenv's reseed script ended with a listing
+   that grepped for an indent docker had already trimmed from its
+   `--format` output, and `pipefail` turned the empty match into exit 1,
+   which `set -e` in the reconciler made a failed phase. The listing is
+   indented after the grep now, and an empty one is allowed.
 
 ## Reproducing
 
