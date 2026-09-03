@@ -13,16 +13,19 @@
 package main
 
 import (
-	"io"
+	"bufio"
+	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
-	"github.com/xogtatech/gomainframe/canon"
 	"github.com/XogtaTech/snook-decode/config"
 	"github.com/XogtaTech/snook-decode/convert"
+	"github.com/xogtatech/gomainframe/canon"
+	"github.com/xogtatech/gomainframe/copybook"
 )
 
 type optionFlags map[string]string
@@ -259,19 +262,6 @@ func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64
 	}
 	defer f.Close()
 
-	var data []byte
-	if end > start {
-		data = make([]byte, end-start)
-		n, err := f.ReadAt(data, start)
-		if err != nil && err != io.EOF {
-			return err
-		}
-		data = data[:n]
-	} else {
-		if data, err = io.ReadAll(f); err != nil {
-			return err
-		}
-	}
 	format := "fixed"
 	switch cfg.RecordFormat {
 	case config.FormatRDW:
@@ -286,6 +276,29 @@ func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64
 		codePage = "ascii"
 		if cfg.AsciiCharset != "" {
 			codePage = cfg.AsciiCharset
+		}
+	}
+	var data []byte
+	switch {
+	case end > start:
+		data = make([]byte, end-start)
+		n, err := f.ReadAt(data, start)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		data = data[:n]
+	case limit > 0:
+		// A sample reads only as far as its records reach. For fixed
+		// framing that is arithmetic on the layout width; for RDW and BDW
+		// the descriptors are walked, which costs one pass over the
+		// prefix and nothing over the rest of the file. A 6 GB extract
+		// sampled for 200 rows used to be read whole.
+		if data, err = readRecords(f, string(cb), format, cfg.RecordLength, limit); err != nil {
+			return err
+		}
+	default:
+		if data, err = io.ReadAll(f); err != nil {
+			return err
 		}
 	}
 	rows, err := canon.DecodeFile(string(cb), data, canon.Options{
@@ -333,4 +346,79 @@ func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64
 func fatal(err error) {
 	fmt.Fprintf(os.Stderr, "error: %v\n", err)
 	os.Exit(1)
+}
+
+// readRecords returns the bytes holding the first n records of a file.
+func readRecords(f *os.File, copybookText, format string, recordLength, n int) ([]byte, error) {
+	switch format {
+	case "rdw", "bdw":
+		return readDescribed(f, format, n)
+	}
+	width := recordLength
+	if width <= 0 {
+		roots, err := copybook.ParseAllWithFormat(copybookText, copybook.AutoFormat)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range roots {
+			// Spans are assigned by the layout pass, not the parser.
+			if err := copybook.Layout(r); err != nil {
+				return nil, err
+			}
+			if w := r.RecordLength(); w > width {
+				width = w
+			}
+		}
+	}
+	if width <= 0 {
+		return io.ReadAll(f)
+	}
+	buf := make([]byte, width*n)
+	got, err := io.ReadFull(f, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, err
+	}
+	return buf[:got-got%width], nil
+}
+
+// readDescribed walks RDW (and, per block, BDW) descriptors: a 4-byte header
+// whose first two bytes are the big-endian length of the record including
+// the header. BDW blocks wrap RDW records the same way.
+func readDescribed(f *os.File, format string, n int) ([]byte, error) {
+	r := bufio.NewReaderSize(f, 1<<20)
+	var out []byte
+	hdr := make([]byte, 4)
+	records := 0
+	for records < n {
+		if _, err := io.ReadFull(r, hdr); err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				break
+			}
+			return nil, err
+		}
+		size := int(binary.BigEndian.Uint16(hdr[:2]))
+		if size < 4 {
+			return nil, fmt.Errorf("%s descriptor with length %d", format, size)
+		}
+		body := make([]byte, size-4)
+		if _, err := io.ReadFull(r, body); err != nil {
+			return nil, fmt.Errorf("short %s record: %w", format, err)
+		}
+		out = append(out, hdr...)
+		out = append(out, body...)
+		if format == "bdw" {
+			// A block holds several records; count them by walking its RDWs.
+			for off := 0; off+4 <= len(body); {
+				l := int(binary.BigEndian.Uint16(body[off : off+2]))
+				if l < 4 {
+					break
+				}
+				records++
+				off += l
+			}
+		} else {
+			records++
+		}
+	}
+	return out, nil
 }

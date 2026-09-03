@@ -132,6 +132,9 @@ type protection struct {
 
 	VaultToken     []string           `json:"vault_token,omitempty"`
 	FPE            []string           `json:"fpe,omitempty"`
+	Encrypt        []string           `json:"encrypt,omitempty"`
+	Pseudonymize   []string           `json:"pseudonymize,omitempty"`
+	Mask           []string           `json:"mask,omitempty"`
 	DowngradedPCI  []downgradedColumn `json:"downgraded_pci,omitempty"`
 	InTheClear     []string           `json:"classified_unprotected,omitempty"`
 	NotPCIDescoped bool               `json:"not_pci_descoped,omitempty"`
@@ -167,14 +170,24 @@ func summarizeProtection(c *contract.Contract) *protection {
 			p.NotPCIDescoped = true
 		case col.Mode == contract.ModeFPE:
 			p.FPE = append(p.FPE, col.Name)
+		case col.Mode == contract.ModeEncrypt:
+			p.Encrypt = append(p.Encrypt, col.Name)
+		case col.Mode == contract.ModePseudonymize:
+			p.Pseudonymize = append(p.Pseudonymize, col.Name)
+		case col.Mode == contract.ModeMask:
+			p.Mask = append(p.Mask, col.Name)
 		default:
 			p.InTheClear = append(p.InTheClear, col.Name)
 		}
 	}
 	sort.Strings(p.VaultToken)
 	sort.Strings(p.FPE)
+	sort.Strings(p.Encrypt)
+	sort.Strings(p.Pseudonymize)
+	sort.Strings(p.Mask)
 	sort.Strings(p.InTheClear)
-	if !p.Applied && (len(p.VaultToken) > 0 || len(p.FPE) > 0 || len(p.DowngradedPCI) > 0) {
+	if !p.Applied && (len(p.VaultToken) > 0 || len(p.FPE) > 0 || len(p.Encrypt) > 0 ||
+		len(p.Pseudonymize) > 0 || len(p.Mask) > 0 || len(p.DowngradedPCI) > 0) {
 		p.Note = "declared in the contract; no tokenization stage ran on this " +
 			"run, so these values were written as they were read"
 	}
@@ -624,11 +637,15 @@ var columnScopedChecks = map[string]bool{
 // belong to a different consumer, so the wire shape is stated here rather than
 // inherited by accident.
 type tokColumn struct {
-	Name         string `json:"name"`
-	Class        string `json:"class,omitempty"`
-	Mode         string `json:"mode"`
-	TweakScope   string `json:"tweak_scope,omitempty"`
-	MaskKeepLast int    `json:"mask_keep_last,omitempty"`
+	Name          string `json:"name"`
+	Class         string `json:"class,omitempty"`
+	Mode          string `json:"mode"`
+	TweakScope    string `json:"tweak_scope,omitempty"`
+	MaskKeepLast  int    `json:"mask_keep_last,omitempty"`
+	SubjectColumn string `json:"subject_column,omitempty"`
+	SubjectType   string `json:"subject_type,omitempty"`
+	Determinism   string `json:"determinism,omitempty"`
+	OnUnavailable string `json:"on_unavailable,omitempty"`
 }
 
 // tokenizeSpec renders the columns snook-extract has to protect.
@@ -648,7 +665,9 @@ func tokenizeSpec(c *contract.Contract) string {
 		cols = append(cols, tokColumn{
 			Name: col.Name, Class: string(col.Class),
 			Mode: string(col.Mode), TweakScope: string(col.TweakScope),
-			MaskKeepLast: col.MaskKeepLast,
+			MaskKeepLast:  col.MaskKeepLast,
+			SubjectColumn: col.SubjectColumn, SubjectType: col.SubjectType,
+			Determinism: col.Determinism, OnUnavailable: col.OnUnavailable,
 		})
 	}
 	if len(cols) == 0 {
@@ -1400,6 +1419,8 @@ func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.Lin
 				mode[col.Name] = governance.ColumnVaultToken
 			case contract.ModeFPE:
 				mode[col.Name] = governance.ColumnFPE
+			case contract.ModeEncrypt:
+				mode[col.Name] = governance.ColumnEncrypt
 			case contract.ModeNone:
 				// Classified, carried in the clear. Distinct from passthrough:
 				// that means nobody classified it, this means somebody did and

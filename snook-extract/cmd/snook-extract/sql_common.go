@@ -179,10 +179,10 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	if haveLower || haveUpper {
 		var conds []string
 		if haveLower {
-			conds = append(conds, fmt.Sprintf("%s > '%s'", effCol, sqlEscape(lower)))
+			conds = append(conds, fmt.Sprintf("%s > %s", effCol, boundLiteral(drv, lower)))
 		}
 		if haveUpper {
-			conds = append(conds, fmt.Sprintf("%s <= '%s'", effCol, sqlEscape(upper)))
+			conds = append(conds, fmt.Sprintf("%s <= %s", effCol, boundLiteral(drv, upper)))
 		}
 		effQ = fmt.Sprintf("SELECT * FROM (%s) snook_extract_w WHERE %s", q, strings.Join(conds, " AND "))
 	}
@@ -303,6 +303,13 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return finish(rows, parts, fields, total, manifest.CombinedDigest(parts))
 	}
 
+	if len(shards) == 0 && rows == 0 {
+		// Nothing qualified — the ordinary outcome of an incremental window
+		// with no new rows. The writer leaves no file for an empty extract,
+		// so there is nothing to hash; the manifest records zero rows and
+		// the schema, and the load treats it as the no-op it is.
+		return finish(0, nil, fields, 0, "")
+	}
 	digest, size, err := manifest.FileSHA256(*out)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hash output: %v\n", err)
@@ -521,4 +528,36 @@ func redactErr(err error) string {
 		}
 	}
 	return msg
+}
+
+// boundLiteral renders a watermark bound as a literal the engine will
+// compare correctly.
+//
+// MAX() comes back through database/sql as text, and for a timestamp that
+// text is Go's own rendering — "2026-08-24 00:00:00 +0000 UTC" — which no
+// database parses. A bound that parses as a time is therefore re-rendered:
+// Oracle gets the ANSI TIMESTAMP literal, which is independent of the
+// session's NLS format (a plain string there raised ORA-01843 on the first
+// watermarked run); everything else gets the ISO form every engine reads.
+// A bound that is not a time is quoted as it was.
+func boundLiteral(drv, v string) string {
+	for _, layout := range []string{
+		"2006-01-02 15:04:05.999999999 -0700 MST",
+		"2006-01-02 15:04:05.999999999 -0700 -0700",
+		time.RFC3339Nano,
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02T15:04:05.999999999",
+		"2006-01-02",
+	} {
+		t, err := time.Parse(layout, v)
+		if err != nil {
+			continue
+		}
+		iso := t.Format("2006-01-02 15:04:05.999999")
+		if drv == "oracle" {
+			return "TIMESTAMP '" + iso + "'"
+		}
+		return "'" + iso + "'"
+	}
+	return "'" + sqlEscape(v) + "'"
 }

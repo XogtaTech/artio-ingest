@@ -67,7 +67,10 @@ export function DestinationPanel({
   useEffect(() => {
     if (!chosen || !namespace) { setTables([]); return; }
     api.browseCatalog(chosen, { namespace })
-      .then((r) => { setTables(r.tables); })
+      // A namespace that is not in the catalog yet lists no tables, and the
+      // API says so with null rather than an empty list; the panel must not
+      // fall over on the one answer that leads to "create it on the first run".
+      .then((r) => { setTables(r.tables ?? []); })
       .catch((e) => {
         setTables([]);
         setNote(`could not list tables: ${e instanceof Error ? e.message : String(e)}`);
@@ -83,7 +86,10 @@ export function DestinationPanel({
       .then((r) => {
         if (!live) return;
         setColumns(r.columns);
-        setExists(r.exists);
+        // A namespace the catalog does not hold yet answers with no verdict
+        // and a reason; the table is then certainly not there, and the
+        // "create it on the first run" decision has to be offered.
+        setExists(r.exists ?? (r.detail ? false : null));
       })
       .catch((e) => {
         if (!live) return;

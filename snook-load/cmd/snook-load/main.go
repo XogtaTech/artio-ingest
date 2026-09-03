@@ -84,10 +84,10 @@ type commonFlags struct {
 	// createIfAbsent is only ever set because a contract asked for it.
 	// Creating a table in a governed catalog is a decision, not a
 	// convenience the loader takes on its own.
-	createIfAbsent                       bool
+	createIfAbsent bool
 
 	// schemaEvolution: none | add | force. See ice.EvolveMode.
-	schemaEvolution string
+	schemaEvolution                      string
 	table, inputManifest, ingestManifest string
 
 	// classification is the contract's classified columns, published to the
@@ -263,9 +263,35 @@ type ingestManifest struct {
 	RowsDropped    int64 `json:"rows_dropped,omitempty"`
 	RowsKept       int64 `json:"rows_kept,omitempty"`
 
+	// Note says why a run committed nothing, when it committed nothing.
+	Note string `json:"note,omitempty"`
+
 	StartedAt   string `json:"started_at"`
 	CompletedAt string `json:"completed_at"`
 	SelfSHA256  string `json:"self_sha256"`
+}
+
+// nothingToIngest closes the chain for an input that carried no rows: an
+// incremental extract whose window was empty. The ingest manifest is still
+// written, saying so, because a step that ran and found nothing is a fact
+// the run manifest records — a missing file would read as a step that
+// never ran.
+func nothingToIngest(m *inmanifest.Manifest, mode string, c *commonFlags) (bool, int) {
+	if m.Output.Rows != 0 {
+		return false, 0
+	}
+	im, err := newIngestManifest(mode, c)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return true, 1
+	}
+	im.Note = "the input manifest carries no rows; nothing was committed"
+	if err := im.finalize(c.ingestManifest); err != nil {
+		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
+		return true, 1
+	}
+	fmt.Printf("snook-load: %s into %s: the input carries no rows; nothing to do\n", mode, c.table)
+	return true, 0
 }
 
 func newIngestManifest(mode string, c *commonFlags) (*ingestManifest, error) {
@@ -333,6 +359,9 @@ func runAppend(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if done, code := nothingToIngest(m, "append", c); done {
+		return code
 	}
 	prefix := strings.TrimRight(*objectPrefix, "/")
 	// sources are where the extract wrote; paths are where the table will read.
@@ -529,6 +558,9 @@ func runUpsert(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if done, code := nothingToIngest(m, "upsert", c); done {
+		return code
 	}
 	if err := m.VerifyLocal(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

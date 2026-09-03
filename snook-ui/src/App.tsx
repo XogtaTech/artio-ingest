@@ -347,6 +347,8 @@ export default function App() {
           ? { tweak_scope: d.tweakScope } : {}),
         ...(d.mode === "mask" && d.maskKeepLast
           ? { mask_keep_last: d.maskKeepLast } : {}),
+        ...(d.mode === "encrypt"
+          ? { subject_column: d.subjectColumn ?? "", subject_type: d.subjectType ?? "", determinism: "subject" } : {}),
         // Carried back out on every save. This rebuilds the whole block from
         // the decisions, so anything written server-side and not held here is
         // erased by the next save — and an acknowledgement that disappears

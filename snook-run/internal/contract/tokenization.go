@@ -58,6 +58,13 @@ const (
 	// the safe reading of silence stays "protect it", and declining protection is
 	// always a thing somebody typed.
 	ModeNone TokenMode = "none"
+
+	// ModeEncrypt is envelope encryption under the subject's own key, held by
+	// Keyring. What it buys is erasure: destroy the subject's key and every
+	// value encrypted under it, in every dataset, becomes unreadable without
+	// a rewrite. It needs to know whose value each row carries, so it is the
+	// one mode with required companions: subject_column and subject_type.
+	ModeEncrypt TokenMode = "encrypt"
 )
 
 // DataClass selects a column's default mode.
@@ -118,6 +125,24 @@ type TokenColumn struct {
 	// ClassifiedBy records what the proposal was based on, so a later reviewer
 	// can tell a name-inferred column from an observed one.
 	ClassifiedBy string `yaml:"classified_by" json:"classified_by,omitempty"`
+
+	// SubjectColumn and SubjectType apply to encrypt: which column carries the
+	// person's identifier, and what namespace it is in, so customer 7 and
+	// patient 7 do not share a key. Both required for encrypt; refused on any
+	// other mode, where they would be a claim nothing acts on.
+	SubjectColumn string `yaml:"subject_column,omitempty" json:"subject_column,omitempty"`
+	SubjectType   string `yaml:"subject_type,omitempty" json:"subject_type,omitempty"`
+
+	// Determinism applies to encrypt: "none" (the default) or "subject".
+	// It decides whether equality survives on the column — whether two
+	// rows for one person with the same value encrypt alike — and so it is
+	// written down rather than inherited.
+	Determinism string `yaml:"determinism,omitempty" json:"determinism,omitempty"`
+
+	// OnUnavailable applies to encrypt: "fail" (the default) or "skip", for
+	// a key vault outage. Skip carries the value in the clear and the run
+	// manifest says so; it never substitutes another mode.
+	OnUnavailable string `yaml:"on_unavailable,omitempty" json:"on_unavailable,omitempty"`
 
 	// The downgrade block. Present only when a pci column runs as fpe because
 	// no licensed vault was available. All of it or none of it — see Validate.
@@ -234,10 +259,13 @@ func (t *Tokenization) Validate() error {
 			return fmt.Errorf("tokenization column %q: class %q invalid (pci|pii)", col.Name, col.Class)
 		}
 		switch col.Mode {
-		case ModeVaultToken, ModeFPE, ModePseudonymize, ModeMask, ModeNone:
+		case ModeVaultToken, ModeFPE, ModePseudonymize, ModeMask, ModeNone, ModeEncrypt:
 		default:
 			return fmt.Errorf("tokenization column %q: mode %q invalid "+
-				"(vault-token|fpe|pseudonymize|mask|none)", col.Name, col.Mode)
+				"(vault-token|fpe|pseudonymize|mask|encrypt|none)", col.Name, col.Mode)
+		}
+		if err := col.validateEncrypt(); err != nil {
+			return err
 		}
 		if err := col.validateUnprotected(); err != nil {
 			return err
@@ -278,6 +306,45 @@ func (t *Tokenization) Validate() error {
 		if err := col.validateDowngrade(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateEncrypt checks the companions encrypt needs and the others refuse.
+func (col TokenColumn) validateEncrypt() error {
+	if col.Mode != ModeEncrypt {
+		if col.SubjectColumn != "" || col.SubjectType != "" || col.Determinism != "" || col.OnUnavailable != "" {
+			return fmt.Errorf("tokenization column %q: subject_column, subject_type, determinism and "+
+				"on_unavailable apply to encrypt only", col.Name)
+		}
+		return nil
+	}
+	if col.Class == ClassPCI {
+		// A PAN under a person's key is reversible by anyone holding that
+		// key, which is not descoping; pci stays with the vault.
+		return fmt.Errorf("tokenization column %q: encrypt is a pii mode; a pci column takes vault-token", col.Name)
+	}
+	if strings.TrimSpace(col.SubjectColumn) == "" {
+		return fmt.Errorf("tokenization column %q: encrypt needs subject_column, the column carrying whose value this is", col.Name)
+	}
+	if col.SubjectColumn == col.Name {
+		return fmt.Errorf("tokenization column %q: subject_column cannot be the column being encrypted", col.Name)
+	}
+	if strings.TrimSpace(col.SubjectType) == "" {
+		return fmt.Errorf("tokenization column %q: encrypt needs subject_type, the namespace of the identifier (customer, patient, ...)", col.Name)
+	}
+	switch col.Determinism {
+	case "", "none", "subject":
+	default:
+		return fmt.Errorf("tokenization column %q: determinism %q invalid (none|subject)", col.Name, col.Determinism)
+	}
+	switch col.OnUnavailable {
+	case "", "fail", "skip":
+	default:
+		return fmt.Errorf("tokenization column %q: on_unavailable %q invalid (fail|skip)", col.Name, col.OnUnavailable)
+	}
+	if col.TweakScope != "" {
+		return fmt.Errorf("tokenization column %q: tweak_scope applies to fpe and pseudonymize, not encrypt", col.Name)
 	}
 	return nil
 }

@@ -8,6 +8,9 @@ export type Decision = {
   tweakScope: string;
   /** mask mode: trailing alphanumeric characters left unmasked. */
   maskKeepLast?: number;
+  // encrypt (Keyring): whose value each row carries, and in what namespace.
+  subjectColumn?: string;
+  subjectType?: string;
   /** Present once someone has accepted that this PCI column is not descoped.
    *  Held here as well as on the server because every save rebuilds
    *  tokenization_columns from these decisions — without it, saving after
@@ -293,6 +296,10 @@ export function ClassifyPage({
                                     : ""}
                               </option>
                               <option value="fpe">fpe</option>
+                              <option value="encrypt" disabled={d.dataClass !== "pii"}>
+                                encrypt — Keyring, erasable per person
+                                {d.dataClass !== "pii" ? " (pii only)" : ""}
+                              </option>
                               <option value="pseudonymize">pseudonymize — joinable surrogate</option>
                               <option value="mask">mask — shape only</option>
                               <option value="none">none — in the clear</option>
@@ -310,6 +317,26 @@ export function ClassifyPage({
                                 <option value="shared">shared</option>
                               </select>
                             )}
+                            {d.mode === "encrypt" && (
+                              <>
+                                <select
+                                  value={d.subjectColumn ?? ""}
+                                  onChange={(e) => onDecide(p.column, { subjectColumn: e.target.value })}
+                                  title="The column carrying the person's identifier: the key is theirs, which is what makes erasure possible"
+                                >
+                                  <option value="">subject column…</option>
+                                  {result?.columns.filter((c) => c.column !== p.column).map((c) => (
+                                    <option key={c.column} value={c.column}>{c.column}</option>
+                                  ))}
+                                </select>
+                                <input
+                                  value={d.subjectType ?? ""}
+                                  placeholder="subject type (customer, patient…)"
+                                  title="Namespaces the identifier so customer 7 and patient 7 do not share a key"
+                                  onChange={(e) => onDecide(p.column, { subjectType: e.target.value })}
+                                />
+                              </>
+                            )}
                             {d.mode === "mask" && (
                               <input
                                 type="number"
@@ -326,7 +353,22 @@ export function ClassifyPage({
                               />
                             )}
                           </div>
-                        ) : <span className="status-text muted">—</span>}
+                        ) : (
+                          // The classifier proposed nothing here. A reviewer
+                          // who knows the column can still declare it: a date
+                          // of birth the recognisers never fire on is personal
+                          // data all the same, and a declaration that cannot
+                          // be made in the UI gets made by editing YAML later,
+                          // outside the evidence trail.
+                          <button
+                            type="button"
+                            className="link-button"
+                            title="Declare this column by hand: the classifier proposed nothing, and you know what it holds"
+                            onClick={() => onDecide(p.column, { accepted: false, dataClass: "pii", mode: "none", tweakScope: "" })}
+                          >
+                            classify by hand
+                          </button>
+                        )}
                       </td>
                       <td>
                         {d ? (
