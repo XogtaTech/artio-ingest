@@ -29,11 +29,27 @@ def call(m, path, body=None):
         return e.code, e.read().decode()[:300]
 
 
-def schedule(deps):
-    return {"tenant_id": "xogta", "child_airflow_ref": "none", "environment_name": "platform-demo",
-            "time_trigger": {"time_zone": "UTC", "cron": "0 0 30 2 *", "run_times": []},
-            "dependencies": [{"condition": "SUCCESS", "job_id": d} for d in deps],
-            "dependency_logic": "ALL", "local_trigger_details": {}, "actions": [], "misfire_policy": "SKIP"}
+LANDING = os.path.join(D, ".state", "landing")
+
+# A watch instead of a clock for the feed: the Agent holds the dispatched
+# job until a new file matching the pattern has sat still for stable_for
+# seconds, then runs it with the file in RAAGA_WATCH_FILES. No time trigger,
+# so the Master dispatches the watch whenever the job is not already
+# watching or running (max_concurrent 1 below), and a watch that sees
+# nothing for `timeout` seconds ends SKIPPED and is dispatched again.
+WATCH = {"ingest-card-txn": {"watch_path": LANDING, "file_pattern": "card_txn_*.dat",
+                             "event": "arrival", "stable_for": "5", "timeout": "600"}}
+
+
+def schedule(job_id, deps):
+    s = {"tenant_id": "xogta", "child_airflow_ref": "none", "environment_name": "platform-demo",
+         "dependencies": [{"condition": "SUCCESS", "job_id": d} for d in deps],
+         "dependency_logic": "ALL", "local_trigger_details": {}, "actions": [], "misfire_policy": "SKIP"}
+    if job_id in WATCH:
+        s["local_trigger_details"] = WATCH[job_id]
+    else:
+        s["time_trigger"] = {"time_zone": "UTC", "cron": "0 0 30 2 *", "run_times": []}
+    return s
 
 
 ENV = {"environment_id": "platform-demo", "name": "This Mac: snook, snooketl and every service", "kind": "K8S_CLUSTER",
@@ -52,13 +68,17 @@ ENV = {"environment_id": "platform-demo", "name": "This Mac: snook, snooketl and
 #   (id, name, run-job.sh arguments, dependencies)
 JOBS = [
     ("estate-phase-2", "Estate: phase 2 — Raaga, lake, metrics, Oracle, Keyring (stops the rest)", ["estate", "2"], []),
-    ("ingest-customer-profile", "Ingest: KYC customer profile (Oracle, 10M rows, protected → raw.customer_profile)", ["ingest", "customer-profile-kyc"], ["estate-phase-2"]),
+    # One job for the profile. Its first run is the full load; every later run
+    # continues from the watermark; Run now with mode=full is a reload. The
+    # day-2 changes and the second run are the same job run again.
+    ("ingest-customer-profile", "Ingest: KYC customer profile (Oracle → raw.customer_profile; first run full, then the watermark delta; mode=full reloads)", ["ingest", "customer-profile-kyc"], ["estate-phase-2"]),
     ("oracle-day2-changes", "Source: apply the day-2 changes to 100,000 profiles in Oracle", ["oracle-day2"], ["ingest-customer-profile"]),
-    ("ingest-customer-profile-daily", "Ingest: KYC customer profile, daily incremental (watermark UPDATED_TS → raw.customer_profile)", ["ingest", "customer-profile-kyc", "-incremental"], ["oracle-day2-changes"]),
-    ("estate-phase-3", "Estate: phase 3 — Custody up; Oracle and Keyring stopped", ["estate", "3"], ["ingest-customer-profile-daily"]),
-    ("ingest-card-txn-day1", "Ingest: card transactions day 1 (mainframe EBCDIC, PAN tokenised → raw.card_txn)", ["ingest", "card-txn-day1"], ["estate-phase-3"]),
-    ("ingest-card-txn-day2", "Ingest: card transactions day 2 (append)", ["ingest", "card-txn-day2"], ["ingest-card-txn-day1"]),
-    ("estate-phase-4", "Estate: phase 4 — branch Postgres up; Custody stopped", ["estate", "4"], ["ingest-card-txn-day2"]),
+    ("estate-phase-3", "Estate: phase 3 — Custody up; Oracle and Keyring stopped", ["estate", "3"], ["oracle-day2-changes"]),
+    # The feed is event-driven: the schedule watches the landing directory,
+    # a file arriving releases one run, and the run reads the file it was
+    # released for (the contract's ledger refuses one it has already taken).
+    ("ingest-card-txn", "Ingest: card transactions (mainframe EBCDIC feed; a run per file that lands, PAN tokenised → raw.card_txn; the file archived by the contract at the end)", ["ingest", "card-txn"], ["estate-phase-3"]),
+    ("estate-phase-4", "Estate: phase 4 — branch Postgres up; Custody stopped", ["estate", "4"], ["ingest-card-txn"]),
     ("ingest-branch", "Ingest: branch lookup (Postgres → Iceberg raw.branch)", ["ingest", "branch-lookup"], ["estate-phase-4"]),
     ("etl-customer-txn-summary", "ETL: customer transaction summary (gold.customer_txn_summary)", ["etl", "customer_txn_summary"], ["estate-phase-4"]),
     ("etl-branch-performance", "ETL: branch performance (gold.branch_performance)", ["etl", "branch_performance"], ["ingest-branch"]),
@@ -77,9 +97,18 @@ if __name__ == "__main__":
         body = {"job_id": jid, "name": name, "job_type": "batch",
                 "launch_spec": {"runtime_type": "SHELL", "target_environment_ref": "platform-demo",
                                 "execution_mode": "LOCAL_POD", "image": "host",
-                                "command": [os.path.join(D, "raaga", "run-job.sh")] + args, "env": {"SNOOK_BIN": BIN}},
+                                "command": [os.path.join(D, "raaga", "run-job.sh")] + args, "env": {"SNOOK_BIN": BIN},
+                                "resources": {"max_concurrent": 1} if jid in WATCH else {}},
                 "dependencies": deps, "priority": 0, "retries": 0, "timeout_seconds": 7200,
                 "extra_attributes_base64": "", "enabled": True}
         s, _ = call("POST", f"/projects/{P}/jobs", body)
-        s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(deps))
-        print(f"{jid}: job {'registered' if s == 201 else 'kept'}, schedule {'registered' if s2 == 201 else 'kept'}")
+        if s != 201:
+            # Already registered: bring it to this definition, dependencies
+            # and all, rather than leaving yesterday's graph in place.
+            _, current = call("GET", f"/projects/{P}/jobs/{jid}")
+            s, _ = call("PUT", f"/projects/{P}/jobs/{jid}?expected_version={current['version']}", body)
+        s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps))
+        if s2 != 201:
+            call("DELETE", f"/projects/{P}/jobs/{jid}/schedule")
+            s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps))
+        print(f"{jid}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")

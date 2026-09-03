@@ -69,10 +69,16 @@ def main():
             # With nothing to start, the Runs page is the record of the day.
             nav("Runs"); pg.wait_for_timeout(2000); shot("runs")
 
-        for job in jobs:
+        for spec in jobs:
+            # job, or job@name=value,name=value — the run's parameters, typed
+            # into the console's field beside Run now.
+            job, _, params = spec.partition("@")
             started = time.time()
             nav("Jobs")
             row = pg.locator("tr", has_text=job).first
+            if params:
+                row.get_by_label(f"Run parameters for {job}").fill(params)
+                pg.wait_for_timeout(300)
             row.get_by_role("button", name="Run now").click()
             pg.wait_for_timeout(1500)
             shot(f"run-now-{job}")

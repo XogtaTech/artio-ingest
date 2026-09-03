@@ -4,10 +4,13 @@
 # job's command in Raaga is short and holds no secret.
 #
 #   run-job.sh estate <phase>                    bring the estate to a phase (starts what it needs, stops the rest)
-#   run-job.sh ingest <contract name> [args]     snook-run, with Raaga evidence
+#   run-job.sh ingest <contract name> [args]     snook-run, with Raaga evidence; a table source continues
+#                                                from its last run (the first run is the full load) unless
+#                                                the run parameter mode=full asks for a reload
 #   run-job.sh etl <pipeline name> [--param k=v] snook-etl; a value of @first-append names the
 #                                                first append snapshot of raw.customer_profile
 #   run-job.sh oracle-day2                       apply the day-2 changes to the Oracle profile
+#   run-job.sh archive <contract name>           move files a contract ingested before it named an archive (one-off)
 set -eu
 D=$(cd "$(dirname "$0")/.." && pwd)
 kind=$1; shift
@@ -21,8 +24,17 @@ esac
 export PATH="${SNOOK_BIN:-$HOME/.snook/bin}:$PATH"
 name=$1; shift
 case "$kind" in
+  archive)
+    exec snook-run archive "$D/contracts/$name.yaml" -state "$D/.state/runs" -to "$D/.state/archive" ;;
   ingest)
     out="$D/evidence/runs/$name"; mkdir -p "$out"
+    # What Raaga released this run for, if a file watch did: on the record.
+    [ -n "${RAAGA_WATCH_FILES:-}" ] && echo "raaga file watch: ${RAAGA_WATCH_FILES} (${RAAGA_WATCH_PATTERN:-} in ${RAAGA_WATCH_PATH:-})"
+    # One job for a table: every run continues from the last (snook-run makes
+    # the first run the full load); mode=full from Raaga is a deliberate reload.
+    mode="${RAAGA_PARAM_MODE:-incremental}"
+    echo "raaga run parameters: mode=$mode"
+    if [ "$mode" != full ] && grep -q "^  kind: \(sql\|db2-unload\|postgres\|oracle\|mysql\|sqlserver\|jdbc\)" "$D/contracts/$name.yaml"; then set -- "$@" -incremental; fi
     exec snook-run run "$D/contracts/$name.yaml" -state "$D/.state/runs" -bin-dir "${SNOOK_BIN:-$HOME/.snook/bin}" \
       -raaga-context "$D/raaga/context-$name.json" -evidence-out "$out/raaga-evidence.json" \
       -metrics-push "$SNOOK_PUSHGATEWAY" "$@" ;;

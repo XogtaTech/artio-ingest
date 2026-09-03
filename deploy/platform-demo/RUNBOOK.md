@@ -38,12 +38,21 @@ rig.
 `raaga/register.py` registers the estate transitions as jobs and makes the
 work depend on them:
 
-    estate-phase-2 → ingest-customer-profile → oracle-day2-changes → ingest-customer-profile-daily
-                  → estate-phase-3 → ingest-card-txn-day1 → ingest-card-txn-day2
+    estate-phase-2 → ingest-customer-profile → oracle-day2-changes → (ingest-customer-profile again: the watermark delta)
+                  → estate-phase-3 → ingest-card-txn (a file watch: one run per file that lands; the contract archives the file)
                   → estate-phase-4 → ingest-branch → etl-branch-performance
                                    → etl-customer-txn-summary
                                    → etl-customer-dim-scd2-day1 → etl-customer-dim-scd2-day2
                   → estate-phase-5
+
+`ingest-card-txn` has no clock: its schedule names a watch on the landing
+directory, and Raaga's Agent holds the dispatched job until a file matching
+`card_txn_*.dat` has landed and sat still, then runs it with the file in
+`RAAGA_WATCH_FILES`. The contract's own ledger takes the oldest file it has
+not ingested, so a file is never taken twice, and the contract's `archive_to`
+moves the file out of the landing directory as the last step of the run.
+`ingest-customer-profile` is one job: its first run is the full load, every
+later run the watermark delta, and Run now with `mode=full` a reload.
 
 `estate-phase-3` depends on the last job that needs Oracle and Keyring, so
 Raaga stops them the moment that job succeeds and before Custody starts.
@@ -70,10 +79,12 @@ branch Postgres are loaded by hand once; the feed files are generated once.
     ./.state/gen-txn -rows 2000000  -day 2 -data .state/data/day2.dat -copybook .state/data/card_txn.cpy
     SNOOK_BIN=$HOME/.snook/bin ../../../raaga/.venv/bin/python raaga/register.py
     ../../snook-api/.venv/bin/python ui/journey.py ui/customer-profile-kyc.json evidence/ui/customer-profile-kyc contracts/customer-profile-kyc.yaml
-    # card contracts once estate-phase-3 has run (Custody up); the branch contract once estate-phase-4 has
+    # the card contract once estate-phase-3 has run (Custody up), with a file in .state/landing to sample;
+    # the branch contract once estate-phase-4 has
     # (docker exec -i snook-src-pg psql -U snook -d sourcedb < postgres/branches.sql first)
     ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga estate-phase-2 ingest-customer-profile oracle-day2-changes \
-        ingest-customer-profile-daily estate-phase-3 ingest-card-txn-day1 ingest-card-txn-day2 \
+        ingest-customer-profile-daily estate-phase-3 \
+        # then drop each day's feed file into .state/landing and watch ingest-card-txn run for it; archive-card-feed after
         estate-phase-4 ingest-branch etl-customer-txn-summary etl-branch-performance \
         etl-customer-dim-scd2-day1 etl-customer-dim-scd2-day2 estate-phase-5
 

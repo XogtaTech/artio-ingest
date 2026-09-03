@@ -1,0 +1,13 @@
+{
+  "tenant_id": "xogta",
+  "project_id": "retail-banking",
+  "dataset_id": "raw.card_txn",
+  "correlation_id": "367189d2-59c8-4283-800e-9b157e7c1307",
+  "environment_id": "platform-demo",
+  "identity_audit_handle": "rajesh@xogtatech",
+  "component_version": "snook-run/0.1.0",
+  "definition_version": "card-txn/1",
+  "retention_class": "standard",
+  "classification": "pci",
+  "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f"
+}

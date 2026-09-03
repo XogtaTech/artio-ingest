@@ -69,6 +69,9 @@ def main():
             pg.get_by_placeholder("/data/CUSTOMER.EBCDIC").fill(src["path"])
             pg.get_by_placeholder("/data/customers.cpy").fill(src["copybook"])
             pg.get_by_placeholder("cp037").fill(src.get("code_page", "cp037"))
+            if src.get("archive_to"):
+                # The contract's last word on a file: where it goes once ingested.
+                pg.get_by_placeholder("/data/archive").fill(src["archive_to"])
             pg.wait_for_timeout(400)
         else:
             if src.get("dsn_env") and pg.locator("tr", has_text=src["connection"]).count() == 0:

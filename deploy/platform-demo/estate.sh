@@ -199,13 +199,29 @@ custody_src() {
   echo "  custody: $CUSTODY is not readable by the VM (Desktop access); using worktree $W" >&2
   echo "$W"
 }
+# Its Vault is dev mode, in-memory: a stopped-and-started tok-vault comes
+# back empty, so a restart goes through reseed.sh, which restores the same
+# keys, policies and role ids from .testenv and starts the services again.
+# An environment created before keys were kept cannot be reseeded and is
+# recreated — its token vault with it, which is why keys are kept now.
 up_custody() {
-  if ! exists tok-gateway; then (cd "$(custody_src)" && bash deploy/testenv/up.sh >/dev/null)
-  else start_if tok-vault tok-pg tok-pg-standby tok-hmac tok-vaultsvc tok-tokenize tok-gateway; fi
+  SRC=$(custody_src)
+  if ! exists tok-gateway; then (cd "$SRC" && bash deploy/testenv/up.sh >/dev/null)
+  else
+    start_if tok-vault tok-pg tok-pg-standby
+    if [ -f "$SRC/.testenv/keys.env" ]; then (cd "$SRC" && bash deploy/testenv/reseed.sh >/dev/null)
+    elif ! docker exec -e VAULT_ADDR=http://127.0.0.1:8200 tok-vault vault kv get -field=key secret/tokenization/dek >/dev/null 2>&1; then
+      echo "  custody: Vault restarted with no keys kept; recreating the environment" >&2
+      # The forwarder joins Custody's app network; it must go before down.sh
+      # can remove that network, or up.sh cannot create it again.
+      docker rm -f tok-batch-fwd >/dev/null 2>&1 || true
+      (cd "$SRC" && bash deploy/testenv/down.sh >/dev/null 2>&1; bash deploy/testenv/up.sh >/dev/null)
+    else start_if tok-hmac tok-vaultsvc tok-tokenize tok-gateway; fi
+  fi
   if ! exists tok-batch-fwd; then
     docker run -d --name tok-batch-fwd --network tok-app -p 18081:8081 alpine/socat tcp-listen:8081,fork,reuseaddr tcp:tok-tokenize:8081 >/dev/null
   else start_if tok-batch-fwd; fi
-  wait_http http://127.0.0.1:18500/healthz custody 60 || true
+  wait_http http://127.0.0.1:18500/health custody 60
 }
 down_custody() { stop_if tok-batch-fwd tok-gateway tok-tokenize tok-vaultsvc tok-hmac tok-pg-standby tok-pg tok-vault; }
 

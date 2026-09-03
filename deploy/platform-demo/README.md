@@ -29,8 +29,8 @@ are in `contracts/`.
 
 | Pipeline | Protection declared | Destination |
 |---|---|---|
-| customer-profile-kyc | FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 → **encrypt** under the customer's own Keyring key (erasable per person); SSN, ID_DOC_NUMBER → **fpe**; EMAIL → **pseudonymize** (joinable); PHONE_* → **mask** keep 4; POSTAL_CD → mask keep 3; CITY classified, in the clear | `raw.customer_profile`, upsert on CUSTOMER_ID, watermark UPDATED_TS |
-| card-txn-day1 / day2 | card_number → **vault-token** through Custody's batch door; customer_id classified, in the clear (the join key) | `raw.card_txn`, direct-ingest append |
+| customer-profile-kyc | FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 → **encrypt** under the customer's own Keyring key (erasable per person); SSN, ID_DOC_NUMBER → **fpe**; EMAIL → **pseudonymize** (joinable); PHONE_* → **mask** keep 4; POSTAL_CD → mask keep 3; CITY classified, in the clear. One job: its first run is the full load, every later run the watermark delta, and `mode=full` from Raaga a reload | `raw.customer_profile`, upsert on CUSTOMER_ID, watermark UPDATED_TS |
+| card-txn | card_number → **vault-token** through Custody's batch door; customer_id classified, in the clear (the join key). One contract for the feed: its source is the landing pattern `.state/landing/card_txn_*.dat`, each run takes the oldest file the contract has not ingested, and the contract's `archive_to` moves the file out of the landing directory as the last step of a successful run. Raaga runs it on arrival: the job's schedule is a file watch, not a clock | `raw.card_txn`, direct-ingest append |
 | branch-lookup | manager_email, manager_name, phone classified, in the clear | `raw.branch`, upsert on branch_code |
 
 What a downstream reader sees of the profile (`etl/probe_customer.pipeline.json`):
@@ -171,13 +171,34 @@ the lifecycle, found these:
 6. **Raaga's Master could not be installed** (`raaga` 4b6bc86): a hard
    dependency on a package no index served. The bundle parser falls back to
    an in-repo implementation; the package is an extra.
-7. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
+7. **A feed is an event, not two contracts** (`snook` 6f4f1e3, 448b178; `raaga` d11e993, 6c6701b, e5f59bb, 046776b). The first run had a
+   contract per day of the card feed and a Run now per day. Now a file
+   source names a landing pattern, each run takes the oldest file the
+   contract's ledger does not hold, and the contract's `archive_to` moves it
+   out of the landing directory when the run succeeds. Raaga's schedule for
+   the job is a file watch: the Agent holds the dispatched job until a new
+   file has landed and sat still, runs it with the file in
+   `RAAGA_WATCH_FILES`, and keeps one watcher per job. Getting there found
+   four things in Raaga: the watch fired on "a file exists" and told the job
+   nothing; a held dispatch was re-checked only when its bus lease expired
+   (five minutes); `max_concurrent` had never counted anything, because the
+   Master never populated running jobs; and marking a watcher RUNNING made
+   it the job's latest outcome and stalled its dependents, which is why the
+   Master now tracks in-flight dispatches separately and a watcher is
+   silent. Custody's dev-mode Vault, stopped and started by the estate, came
+   back empty; its test environment now keeps its keys and reseeds
+   (`snook-custody` 05183c7).
+8. **A table load is one job with a mode** (`raaga` 046776b, `snook`
+   448b178). Run now takes parameters; `mode=full` reloads, anything else
+   continues from the watermark, and the first run is the full load because
+   there is nothing to continue from.
+9. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
    pushed its runs to the Pushgateway and snooketl pushed nothing, so the
    day's aggregation had no dashboard. Each run now pushes last-run gauges
    (outcome, duration, rows read and written, what a merge did), and the
    `snooketl pipelines` dashboard reads them; `snook-etl metrics` replays a
    manifest for a gateway that was away.
-8. **Host memory is the ceiling now, not the VM.** snook-etl peaked at
+10. **Host memory is the ceiling now, not the VM.** snook-etl peaked at
    5.0 GB building the dimension; the authoring API (a 1 GB classifier
    model) and a headless browser were killed under the pressure. The phases
    keep the VM under 7 GB; the host side of phase 4 deserves the same care.

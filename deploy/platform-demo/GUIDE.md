@@ -148,18 +148,21 @@ the same binary the jobs use, and the contract is written to
 
 ## 5. The customer profile, loaded from Raaga's console
 
-    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga ingest-customer-profile oracle-day2-changes ingest-customer-profile-daily
+    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga ingest-customer-profile oracle-day2-changes ingest-customer-profile
 
 `raaga/console.py` opens Raaga's console in a real browser, sets the project
 and operator, clicks **Run now** on each job in turn, waits for the run to
-reach a terminal state, and photographs the Runs page. Three jobs, in
-dependency order:
+reach a terminal state, and photographs the Runs page. One job for the
+table, run twice, with a source job between:
 
-**5.1 The full load.** `ingest-customer-profile` runs `snook-run` on the
-contract: snook-extract reads every row from Oracle, protects each value as
-the contract says (46,667,359 of them through Keyring, which mints one key
-per customer as it goes), writes Parquet, and snook-load merges it into
-`raw.customer_profile` — created on this first run.
+**5.1 The first run is the full load.** `ingest-customer-profile` runs
+`snook-run` on the contract with `-incremental`; there is no previous run
+to continue from, so this run is the full table: snook-extract reads every
+row from Oracle, protects each value as the contract says (46,667,359 of
+them through Keyring, which mints one key per customer as it goes), writes
+Parquet, and snook-load merges it into `raw.customer_profile` — created on
+this first run. (This walk-through's first pass had a second job for the
+daily delta; a table load is one job whose mode is the operator's to set.)
 
 ![Run now: ingest-customer-profile](evidence/raaga/raaga-05-run-now-ingest-customer-profile.png)
 ![SUCCESS](evidence/raaga/raaga-06-runs-ingest-customer-profile-success.png)
@@ -179,11 +182,14 @@ that follows depends on it.
 ![Run now: oracle-day2-changes](evidence/raaga/raaga-07-run-now-oracle-day2-changes.png)
 ![SUCCESS](evidence/raaga/raaga-08-runs-oracle-day2-changes-success.png)
 
-**5.3 The daily incremental.** `ingest-customer-profile-daily` is the same
-contract with `-incremental`: snook-extract reads only rows past the
-watermark it recorded on the full load, protects them the same way (the
-same customer gets the same key, so the same name encrypts the same way),
-and snook-load merges 100,000 keys by predicate.
+**5.3 The same job, the next day.** `ingest-customer-profile` again: this
+time there is a previous run, so snook-extract reads only rows past the
+watermark it recorded, protects them the same way (the same customer gets
+the same key, so the same name encrypts the same way), and snook-load
+merges 100,000 keys by predicate. Run now with the parameter `mode=full`
+would have reloaded the table instead — the job's mode is a run parameter,
+typed into the field beside Run now, and reaches the job as
+`RAAGA_PARAM_MODE`.
 
 ![Run now: ingest-customer-profile-daily](evidence/raaga/raaga-09-run-now-ingest-customer-profile-daily.png)
 ![SUCCESS](evidence/raaga/raaga-10-runs-ingest-customer-profile-daily-success.png)
@@ -224,66 +230,104 @@ detects that and builds from a worktree of the same commit under
 `~/.snook/src`; the permanent fix is to grant the Virtualization VM access
 to the Desktop folder in System Settings → Privacy & Security.
 
-## 7. Authoring the card feed contracts in the UI
+## 7. Authoring the card feed contract in the UI — one contract, a landing pattern
 
-    ../../snook-api/.venv/bin/python ui/journey.py ui/card-txn-day1.json evidence/ui/card-txn-day1 contracts/card-txn-day1.yaml
-    ../../snook-api/.venv/bin/python ui/journey.py ui/card-txn-day2.json evidence/ui/card-txn-day2 contracts/card-txn-day2.yaml
+    cp .state/data/card_txn_2026-09-01.dat .state/landing/      # so Read schema has a file to sample
+    ../../snook-api/.venv/bin/python ui/journey.py ui/card-txn.json evidence/ui/card-txn contracts/card-txn.yaml
 
 The feed is a mainframe file: 100 fixed-length EBCDIC (cp037) fields per
 618-byte record, COMP-3 amounts, described by the COBOL copybook the
-generator wrote next to it. No connection this time — a file source is a
-path and a copybook.
+generator wrote next to it. A daily feed is one contract and many files, so
+the source is not a file but where files land: the pattern
+`.state/landing/card_txn_*.dat`. Each run takes the oldest file matching it
+that the contract has not ingested — the contract keeps a ledger in its run
+state, the way a table source keeps a watermark — and a run that finds
+nothing new is an empty success. The first version of this demo had a
+contract per day, which is the smell the pattern removes (`snook` 6f4f1e3).
 
-**7.1 Source.** Kind `copybook`, the day-1 data file, the copybook, code
-page `cp037`.
+**7.1 Source.** Kind `copybook`, the landing pattern, the copybook, code
+page `cp037`. The API samples the oldest file the pattern matches.
 
-![Source](evidence/ui/card-txn-day1/02-source.png)
+![Source](evidence/ui/card-txn/02-source.png)
 
 **7.2 Read schema.** snook-decode reads a bounded sample from the 6 GB file
 — the record length from the copybook tells it exactly how many bytes a
 sample of 200 records is — and the 100 fields appear with their types.
 
-![Schema read](evidence/ui/card-txn-day1/03-schema-read.png)
+![Schema read](evidence/ui/card-txn/03-schema-read.png)
 
 **7.3 Classify and decide.** The classifier finds the PAN. Decision:
 `card_number` → **vault-token** through Custody's batch door, so what lands
 is a token that round-trips only inside the CDE; `customer_id` classified
 and left in the clear, because it is the join key to the profile.
 
-![Classified](evidence/ui/card-txn-day1/04-classified.png)
-![Decisions](evidence/ui/card-txn-day1/05-decisions.png)
+![Classified](evidence/ui/card-txn/04-classified.png)
+![Decisions](evidence/ui/card-txn/05-decisions.png)
 
 **7.4 Destination and contract.** `raw.card_txn`, flow `direct-ingest`
 (file → lake, no database), load mode `append`, files landing under
 `s3://warehouse/landed/card_txn` before the commit.
 
-![Destination](evidence/ui/card-txn-day1/06-destination-namespace.png)
-![Contract](evidence/ui/card-txn-day1/07-contract.png)
-![Validated](evidence/ui/card-txn-day1/08-validated.png)
+![Destination](evidence/ui/card-txn/06-destination-namespace.png)
+![Contract](evidence/ui/card-txn/07-contract.png)
+![Validated](evidence/ui/card-txn/08-validated.png)
 
-Day 2 is the same journey against the day-2 file, appending to the same
-table (`evidence/ui/card-txn-day2/`). The two contracts share one schema
-fingerprint, which is what lets the second append to the first's table.
+## 8. The card feed: a file lands, Raaga runs the contract
 
-## 8. The card feed, loaded from Raaga's console
+No Run now for this one. The job's schedule has no clock; it names a
+**file watch** on the landing directory, and Raaga's Agent holds the
+dispatched job until a file matching `card_txn_*.dat` has landed and sat
+still for five seconds, then runs it with the file named in
+`RAAGA_WATCH_FILES`. A second file is a second arrival and a second run;
+the contract's ledger is what makes sure a file is never taken twice. The
+Master dispatches one watcher at a time (`max_concurrent 1`), a watcher
+that sees nothing for ten minutes ends SKIPPED and is replaced, and the
+files a run has ingested are moved out of the landing directory by a
+separate job, `archive-card-feed`, once the run has succeeded.
 
-    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga ingest-card-txn-day1 ingest-card-txn-day2
+![Jobs: ingest-card-txn is a file watch, archive-card-feed depends on it](evidence/raaga/jobs-with-file-watch.png)
 
-`ingest-card-txn-day1` waits for `estate-phase-3`'s success, then runs
-`snook-run` in the `direct-ingest` flow: snook-decode reads the EBCDIC
-records by the copybook, every PAN goes to Custody's batch door and comes
-back a token, the Parquet lands under the catalog's landed prefix, and
-snook-load appends it to `raw.card_txn`. Day 2 appends to the same table.
+**8.1 Day 1 lands.** The day-1 file is already in the landing directory
+when the job is enabled; the Agent treats what is present at the first
+watch as an arrival, so nothing that landed before the watch began is
+lost. The run starts within seconds. Its log opens with what Raaga released
+it for: `raaga file watch: …/card_txn_2026-09-01.dat`.
 
-![Run now: ingest-card-txn-day1](evidence/raaga/raaga-05-run-now-ingest-card-txn-day1.png)
-![SUCCESS](evidence/raaga/raaga-06-runs-ingest-card-txn-day1-success.png)
-![Run now: ingest-card-txn-day2](evidence/raaga/raaga-07-run-now-ingest-card-txn-day2.png)
-![SUCCESS](evidence/raaga/raaga-08-runs-ingest-card-txn-day2-success.png)
+![Runs: the watch-released run in flight](evidence/raaga/runs-card-watch-released-day1.png)
+![Runs: day 1 SUCCESS](evidence/raaga/runs-card-watch-day1-success.png)
 
-| Run | Records | PANs tokenised | Wall |
-|---|---|---|---|
-| day 1 | 10,000,000 | 10,000,000 | 272 s (decode + tokenise + 4.6 GB append) |
-| day 2 | 2,000,000 | 2,000,000 | 48 s |
+**8.2 Day 2 lands.**
+
+    cp .state/data/card_txn_2026-09-02.dat .state/landing/
+
+Nothing else. The next watcher, dispatched when day 1's run ended, sees a
+file it has not run for, and runs.
+
+![Runs: day 2 released by its arrival](evidence/raaga/runs-card-watch-day2-success.png)
+
+| Run | Released by | Records | PANs tokenised | Wall |
+|---|---|---|---|---|
+| day 1 | `card_txn_2026-09-01.dat` | 10,000,000 | 10,000,000 | 285 s |
+| day 2 | `card_txn_2026-09-02.dat` | 2,000,000 | 2,000,000 | 51 s |
+| day 3 | `card_txn_2026-09-03.dat` | 500,000 | 500,000 | 11 s (with the move to the archive) |
+
+**8.3 Archive, by the contract.** Where a file goes once ingested is part
+of the contract — the *Archive to* field on the Sources page, `archive_to`
+in the YAML — and moving it is the last step of a successful run, after the
+ingest has committed and the ledger is written. The first pass of this
+walk-through had a separate archive job, and it never ran: it depended on
+the feed job's SUCCESS, and a watcher for the next file kept the job in
+flight. The ledger keeps both the path the run's manifests name and where
+the file went.
+
+**8.4 Day 3 lands, and is archived.** A 500,000-record day-3 file dropped
+into the landing directory: the watch releases the run, the run ingests it,
+and the run's last line is the move.
+
+![Runs: day 3 released by its arrival, archived by its run](evidence/raaga/runs-card-watch-day3-success.png)
+
+The two earlier days' files, ingested before the contract named an
+archive, were moved with the one-off `snook-run archive`.
 
 **What a reader sees** (`etl/probe_card_txn.pipeline.json`): the card
 number is a 16-hex-character token that resolves only inside the CDE; the
@@ -291,11 +335,11 @@ customer id, amounts and merchant details are as the feed carried them.
 
 ![raw.card_txn, as landed](evidence/tables/table-raw.card_txn.png)
 
-These two runs' OpenLineage events reached Marquez (section 12). The
-customer runs' did not: their producer URI carried the Raaga context's
-component version verbatim, and that value had spaces in it. snook-run now
-refuses such a context at load (`snook` dd5cdb2), the context files were
-corrected, and the customer lineage is re-emitted by a later run.
+What it took to get here is in the README's findings: the Agent's watch
+fired on "a file exists" rather than on an arrival and told the job
+nothing; a not-ready dispatch was re-checked only when its bus lease
+expired; `max_concurrent` had never counted anything; and Custody's
+dev-mode Vault forgot its keys on a restart.
 
 ## 9. Phase 4: the estate for aggregation
 
@@ -417,17 +461,20 @@ The console browser that started this pair was killed by host memory pressure wh
 
 ![gold.customer_dim: both versions of three customers](evidence/tables/table-gold.customer_dim.versions.png)
 
-## 12. Day 3, and the estate for evidence
+## 12. A reload on request, and the estate for evidence
 
-    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga estate-phase-2 ingest-customer-profile-daily estate-phase-5
+    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga estate-phase-2 ingest-customer-profile@mode=full estate-phase-5
 
 Two more runs close the operating day. `estate-phase-2` brings Oracle and
 Keyring back (the DAG can walk backwards as well as forwards; a phase is a
-set, not a step), and `ingest-customer-profile-daily` runs a third time
-against a source with nothing new: the extract finds no row past the
-watermark, snook-load records an empty day, and the run is a SUCCESS in ten
-seconds — with its OpenLineage events delivered, now that the context is
-corrected, which is what puts `raw.customer_profile` in Marquez.
+set, not a step), and `ingest-customer-profile` runs with the parameter
+`mode=full` typed beside Run now: the same job, told to reload rather than
+continue, re-reads every row and re-encrypts 46.7M values under the keys
+Keyring already holds — the load that once killed Keyring at 12 GB, now
+held under its memory policy.
+
+![Run now with a parameter: mode=full](evidence/raaga/raaga-07-run-now-ingest-customer-profile.png)
+![SUCCESS](evidence/raaga/raaga-08-runs-ingest-customer-profile-success.png)
 
 Then `estate-phase-5`: everything but Raaga, the lake, metrics and lineage
 is stopped. The authoring UI goes too; the contracts are written.
