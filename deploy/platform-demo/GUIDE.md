@@ -454,6 +454,16 @@ the last run found nothing new.
 
 ![Grafana: the snook-platform dashboard](evidence/observability/grafana-snook-platform.png)
 
+snooketl has its own dashboard, `snooketl pipelines`, from the last-run
+gauges each run pushes: outcome and duration per pipeline, rows read per
+source and written per target, and for the dimension what the last merge
+did — versions closed, opened, unchanged. Until this run it pushed nothing,
+which is why the platform dashboard above shows only ingestion
+(`snooketl` 72f8a92 added the push and a `metrics` subcommand that replays
+a manifest; the four runs here were replayed from theirs).
+
+![Grafana: the snooketl pipelines dashboard](evidence/observability/grafana-snooketl-pipelines.png)
+
 **13.2 Prometheus and the Pushgateway.** The same series at the source: the
 query page for `snook_run_last_succeeded`, the targets page, and the
 Pushgateway's groups, one per pipeline.

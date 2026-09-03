@@ -171,7 +171,13 @@ the lifecycle, found these:
 6. **Raaga's Master could not be installed** (`raaga` 4b6bc86): a hard
    dependency on a package no index served. The bundle parser falls back to
    an in-repo implementation; the package is an extra.
-7. **Host memory is the ceiling now, not the VM.** snook-etl peaked at
+7. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
+   pushed its runs to the Pushgateway and snooketl pushed nothing, so the
+   day's aggregation had no dashboard. Each run now pushes last-run gauges
+   (outcome, duration, rows read and written, what a merge did), and the
+   `snooketl pipelines` dashboard reads them; `snook-etl metrics` replays a
+   manifest for a gateway that was away.
+8. **Host memory is the ceiling now, not the VM.** snook-etl peaked at
    5.0 GB building the dimension; the authoring API (a 1 GB classifier
    model) and a headless browser were killed under the pressure. The phases
    keep the VM under 7 GB; the host side of phase 4 deserves the same care.

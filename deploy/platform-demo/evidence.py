@@ -66,6 +66,8 @@ def observability(out):
         b, pg = page(p, 1600, 1000)
         pg.goto(f"{GRAFANA}/d/snook-platform?orgId=1&from=now-6h&to=now&kiosk", wait_until="networkidle"); pg.wait_for_timeout(6000)
         shot(pg, f"{out}/grafana-snook-platform.png")
+        pg.goto(f"{GRAFANA}/d/snooketl-pipelines?orgId=1&from=now-6h&to=now&kiosk", wait_until="networkidle"); pg.wait_for_timeout(6000)
+        shot(pg, f"{out}/grafana-snooketl-pipelines.png")
         # Prometheus and the Pushgateway keep a connection open, so "network
         # idle" never comes; "load" plus a pause is what a person would do.
         pg.goto(f"{PROM}/query?g0.expr=snook_run_last_succeeded&g0.tab=table", wait_until="load"); pg.wait_for_timeout(4000)
