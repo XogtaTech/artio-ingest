@@ -4,6 +4,7 @@ go 1.23
 
 require (
 	github.com/XogtaTech/snook-obs v0.0.0
+	github.com/XogtaTech/snook-secrets v0.0.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -14,3 +15,5 @@ require (
 )
 
 replace github.com/XogtaTech/snook-obs => ../snook-obs
+
+replace github.com/XogtaTech/snook-secrets => ../snook-secrets

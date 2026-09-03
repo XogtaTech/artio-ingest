@@ -36,6 +36,8 @@ run it.
 
 from __future__ import annotations
 
+from . import secretref
+
 import json
 import os
 import pathlib
@@ -309,6 +311,14 @@ def _classification_review_complete(draft: Draft) -> list[str]:
 CONVERTIBLE_FORMATS = {"csv": "csv", "jsonl": "jsonl", "avro": "avro"}
 
 
+def _ref(value: str | None, field: str) -> str | None:
+    """A reference or nothing. A value here would be written into a file
+    that gets committed, which is the one thing the reference exists to
+    prevent."""
+    secretref.require_ref(value, field)
+    return value
+
+
 def render(draft: Draft) -> dict[str, Any]:
     """Assemble the full contract document."""
     from .store import ConnectionStore
@@ -339,7 +349,11 @@ def render(draft: Draft) -> dict[str, Any]:
         source: dict[str, Any] = {"kind": "sql", "engine": ref.kind}
         # A reference, never the credential. contract.go refuses a sql source
         # without one; store.py keeps the variable name for the same reason.
-        source["dsn_ref"] = f"env:{conn.dsn_env}" if conn and conn.dsn_env else "env:CHANGEME_DSN"
+        if conn and conn.dsn_ref:
+            secretref.require_ref(conn.dsn_ref, "dsn_ref")
+            source["dsn_ref"] = conn.dsn_ref
+        else:
+            source["dsn_ref"] = f"env:{conn.dsn_env}" if conn and conn.dsn_env else "env:CHANGEME_DSN"
         if ref.table:
             source["table"] = ref.table
         if ref.query:
@@ -448,7 +462,7 @@ def render(draft: Draft) -> dict[str, Any]:
             "provider": draft.transfer_provider or "azure",
             "bucket": draft.transfer_bucket or "CHANGEME",
             "dest_path": draft.transfer_dest_path or "/",
-            "auth_ref": draft.transfer_auth_ref or "env:CHANGEME_AUTH",
+            "auth_ref": _ref(draft.transfer_auth_ref, "transfer_auth_ref") or "env:CHANGEME_AUTH",
         }
 
     # --- destination ----------------------------------------------------
@@ -459,6 +473,7 @@ def render(draft: Draft) -> dict[str, Any]:
     if cat.uri:
         catalog["uri"] = cat.uri
     if cat.props_ref:
+        secretref.require_ref(cat.props_ref, "props_ref")
         catalog["props_ref"] = cat.props_ref
     destination: dict[str, Any] = {
         "format": draft.dest_format,

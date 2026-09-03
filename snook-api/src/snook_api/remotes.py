@@ -25,6 +25,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+
+from . import secretref
 import pathlib
 import urllib.error
 import urllib.parse
@@ -46,6 +48,8 @@ class Remote:
     directory: str = "contracts"   # folder within the repository
     token_env: str = "GITHUB_TOKEN"
     token_file: str = ""           # or a file on this machine holding it
+    token_ref: str = ""            # or any credential reference the engine
+                                   # knows: vault:..., file:..., env:...
     username: str = ""             # Bitbucket app passwords are basic auth
     api_base: str = ""             # for GitHub Enterprise / Bitbucket Server
 
@@ -58,9 +62,11 @@ class Remote:
                        "workspace/repo (Bitbucket)")
         if not self.branch:
             out.append("a branch is required")
-        if not self.token_env and not self.token_file:
-            out.append("point at the token: an environment variable, or a "
-                       "file on the machine running this API")
+        if not self.token_env and not self.token_file and not self.token_ref:
+            out.append("point at the token: an environment variable, a "
+                       "file on the machine running this API, or a reference")
+        if self.token_ref and not secretref.is_ref(self.token_ref):
+            out.append("token_ref must be a credential reference, not the token")
         return out
 
     def token(self) -> str | None:
@@ -71,6 +77,13 @@ class Remote:
         where a token usually already is on somebody's own machine — what gh
         and the password managers write.
         """
+        if self.token_ref:
+            try:
+                value = secretref.resolve(self.token_ref)
+            except ValueError:
+                value = None
+            if value:
+                return value.strip() or None
         if self.token_env:
             value = os.environ.get(self.token_env)
             if value:

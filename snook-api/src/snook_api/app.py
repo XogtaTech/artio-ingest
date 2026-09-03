@@ -37,7 +37,7 @@ from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_r
 from .catalogs import (PROVIDERS, Catalog, CatalogStore,
                        resolve as resolve_catalog)
 from .catalogbrowse import CatalogError, browse_catalog
-from . import obs, remotes
+from . import obs, remotes, secretref
 from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
@@ -172,6 +172,11 @@ class ConnectionIn(BaseModel):
         default=None,
         description="Name of an environment variable holding the DSN. This is what "
                     "persists; the value never touches disk.")
+    dsn_ref: str | None = Field(
+        default=None,
+        description="A credential reference the engine resolves at run time: env:NAME, "
+                    "file:/path, vault:<mount>/data/<path>#<key>, awssm:<name>#<key>, "
+                    "azkv:<vault>/<secret>. Persisted; never a value.")
     table: str | None = None
     query: str | None = None
     path: str | None = None
@@ -201,6 +206,10 @@ def list_connections() -> list[dict]:
 
 @app.post("/v1/connections", tags=["sources"], status_code=201)
 def create_connection(payload: ConnectionIn) -> dict:
+    try:
+        secretref.require_ref(payload.dsn_ref, "dsn_ref")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     conn = Connection(**payload.model_dump())
     CONNECTIONS.put(conn)
     return _with_state(conn)

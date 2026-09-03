@@ -38,6 +38,7 @@ jobs:
           - snook-ship
           - snook-tokstage
           - snook-obs
+          - snook-secrets
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -84,6 +85,28 @@ jobs:
 
       - name: Build (delta disabled)
         run: go build ./...
+
+  # No credential in any contract, fixture or artifact. The scanner reports
+  # a literal in a credential field, a password in a connection URL, or a
+  # provider token format, and never repeats what it found.
+  contract-secrets:
+    name: no secrets in contracts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: snook-secrets/go.mod
+      - name: scan-secrets
+        working-directory: snook-secrets
+        run: |
+          go run ./cmd/scan-secrets \
+            ../deploy/scale/artifacts/contracts \
+            ../deploy/testbed/contracts \
+            ../deploy/blogstack/contracts \
+            ../tests/liverun-artifacts/contracts \
+            ../snook-run/internal/contract/testdata \
+            ../snook-run/internal/governance/testdata
 
   snook-api:
     name: python snook-api

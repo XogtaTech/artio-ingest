@@ -23,6 +23,7 @@ import (
 	"github.com/XogtaTech/snook-obs/trace"
 	"github.com/XogtaTech/snook-run/internal/contract"
 	"github.com/XogtaTech/snook-run/internal/governance"
+	"github.com/XogtaTech/snook-secrets"
 )
 
 // Options for one run.
@@ -61,6 +62,10 @@ type Options struct {
 
 	// MetricsPush is a Pushgateway base URL. Empty means no push.
 	MetricsPush string
+
+	// Secrets resolves the contract's credential references. Nil means the
+	// resolver built from the environment.
+	Secrets *secrets.Resolver
 }
 
 // stepRecord is one executed step in the run manifest.
@@ -213,6 +218,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}
 	if opts.Metrics == nil {
 		opts.Metrics = metrics.Default
+	}
+	if opts.Secrets != nil {
+		contract.SetResolver(opts.Secrets)
 	}
 	started := time.Now().UTC()
 	ts := started.Format("20060102T150405.000000000Z")
@@ -423,12 +431,17 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 // ── argv builders ─────────────────────────────────────────────────────
 
 func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options) ([]string, []string, error) {
-	dsn, err := contract.ResolveRef(c.Source.DSNRef)
+	dsn, err := contract.ResolveSecret(context.Background(), c.Source.DSNRef)
 	if err != nil {
 		return nil, nil, err
 	}
 	// DSN passes via env: snook-extract expands ${PARQ_DSN} itself — never argv.
-	env := []string{"PARQ_DSN=" + dsn}
+	// The previous version rides alongside when the backend keeps one, so a
+	// password rotated between this resolve and the connect still opens.
+	env := []string{"PARQ_DSN=" + dsn.Value}
+	if dsn.Previous != "" {
+		env = append(env, "PARQ_DSN_PREVIOUS="+dsn.Previous)
+	}
 	out := filepath.Join(runDir, "extract.parquet")
 	if c.Extract.Parallel > 1 {
 		out = filepath.Join(runDir, "extract") // directory in parallel mode
@@ -843,16 +856,20 @@ func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []
 		argv = append(argv, "--backend", t.Backend)
 	}
 	// auth_ref vault: paths pass through to snook-ship's native Vault
-	// resolution; env:/file: refs resolve here into snook-ship's env.
+	// resolution, which reads a whole credential set from one KV path;
+	// every other scheme resolves here into snook-ship's env.
 	var env []string
-	if strings.HasPrefix(t.AuthRef, "vault:") {
+	if strings.HasPrefix(t.AuthRef, "vault:") && !strings.Contains(t.AuthRef, "#") {
 		argv = append(argv, "--vault-secret-path", strings.TrimPrefix(t.AuthRef, "vault:"))
 	} else if t.AuthRef != "" {
-		v, err := contract.ResolveRef(t.AuthRef)
+		v, err := contract.ResolveSecret(context.Background(), t.AuthRef)
 		if err != nil {
 			return nil, nil, err
 		}
-		env = append(env, "CLOUDCOPY_AUTH="+v)
+		env = append(env, "CLOUDCOPY_AUTH="+v.Value)
+		if v.Previous != "" {
+			env = append(env, "CLOUDCOPY_AUTH_PREVIOUS="+v.Previous)
+		}
 	}
 	return argv, env, nil
 }

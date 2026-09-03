@@ -53,6 +53,9 @@ class Connection:
     dsn_env: str | None = None     # name of an env var holding the DSN — this is
                                    # what gets persisted, mirroring dsn_ref in the
                                    # job contract
+    dsn_ref: str | None = None     # a credential reference in any scheme the
+                                   # engine resolves (env:, file:, vault:, awssm:,
+                                   # azkv:); dsn_env is the env: shorthand
     table: str | None = None
     query: str | None = None
     path: str | None = None        # file kinds
@@ -85,6 +88,8 @@ class Connection:
             d["dsn"] = "<redacted>"
         if self.dsn_env:
             d["dsn_env"] = self.dsn_env
+        if self.dsn_ref:
+            d["dsn_ref"] = self.dsn_ref
         return d
 
 

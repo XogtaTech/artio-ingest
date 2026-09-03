@@ -13,6 +13,7 @@ import (
 
 	"github.com/XogtaTech/snook-obs/logx"
 	"github.com/XogtaTech/snook-obs/trace"
+	"github.com/XogtaTech/snook-secrets/scan"
 
 	"github.com/XogtaTech/snook-run/internal/contract"
 	"github.com/XogtaTech/snook-run/internal/governance"
@@ -26,6 +27,7 @@ func usage() {
 Usage:
   snook-run scaffold -from-manifest <extract.manifest.json> [-name <n>] [-o <dir>]
   snook-run validate <contract.yaml>
+  snook-run scan-secrets <contract.yaml|dir> ...
 	snook-run run <contract.yaml> [-incremental] [-state <dir>] [-bin-dir <dir>]
 					 [-raaga-context <context.json>] [-evidence-out <bundle.json>]
   snook-run status [-state <dir>]
@@ -40,6 +42,8 @@ func main() {
 	switch os.Args[1] {
 	case "scaffold":
 		os.Exit(runScaffold(os.Args[2:]))
+	case "scan-secrets":
+		os.Exit(runScanSecrets(os.Args[2:]))
 	case "validate":
 		os.Exit(runValidate(os.Args[2:]))
 	case "run":
@@ -113,6 +117,19 @@ func runValidate(args []string) int {
 	if *allowDelta {
 		caps.Delta = true
 	}
+	// A credential in the file is invalid before anything else is: the
+	// contract is what gets committed, and a value in it is a leak the
+	// moment it is.
+	if findings, err := scan.Paths([]string{rest[0]}, nil); err != nil {
+		fmt.Fprintln(os.Stderr, "invalid:", err)
+		return 1
+	} else if len(findings) > 0 {
+		for _, f := range findings {
+			fmt.Fprintln(os.Stderr, "invalid:", f)
+		}
+		fmt.Fprintln(os.Stderr, "invalid: a contract holds credential references (env:, file:, vault:, awssm:, azkv:), never values")
+		return 1
+	}
 	c, err := contract.LoadWithCapabilities(rest[0], caps)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "invalid:", err)
@@ -120,6 +137,29 @@ func runValidate(args []string) int {
 	}
 	fmt.Printf("valid: %s\n  flow: %s\n  load: %s\n  fields: %d\n  fingerprint: %s\n",
 		c.Name, c.Flow(), c.Destination.Load.Mode, len(c.Schema.Fields), c.Fingerprint())
+	return 0
+}
+
+// runScanSecrets reports credentials written into contracts. Exit 1 when
+// any are found, so it can gate a commit.
+func runScanSecrets(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "scan-secrets requires at least one contract path or directory")
+		return 2
+	}
+	findings, err := scan.Paths(args, nil)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "scan-secrets:", err)
+		return 2
+	}
+	for _, f := range findings {
+		fmt.Println(f)
+	}
+	if len(findings) > 0 {
+		fmt.Fprintf(os.Stderr, "scan-secrets: %d credential(s) found; a contract holds references, never values\n", len(findings))
+		return 1
+	}
+	fmt.Println("scan-secrets: clean")
 	return 0
 }
 

@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import json
 import os
+
+from . import secretref
 import pathlib
 from dataclasses import asdict, dataclass, field
 
@@ -54,10 +56,7 @@ def credential_state(c: Catalog) -> str:
     """Whether the catalog's properties can actually be resolved right now."""
     if not c.props_ref:
         return "not-required"
-    ref = c.props_ref
-    if ref.startswith("env:"):
-        return "resolved" if os.environ.get(ref[4:]) else "env-missing"
-    return "runtime"
+    return secretref.state(c.props_ref)
 
 
 def catalog_file() -> pathlib.Path:

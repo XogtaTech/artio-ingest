@@ -64,7 +64,8 @@ func FromManifest(manifestPath, name string) (string, error) {
 	default: // sql
 		w("  kind: sql")
 		w("  engine: %s", orTODO(m.Source.Driver))
-		w("  dsn_ref: env:%s_DSN       # TODO: set the environment variable", strings.ToUpper(name))
+		w("  dsn_ref: env:%s_DSN       # TODO: a reference, never a value: env:NAME, file:/path,", strings.ToUpper(name))
+		w("                                 #   vault:secret/data/<path>#dsn, awssm:<name>#dsn, azkv:<vault>/<secret>")
 		if m.Table != "" {
 			w("  table: %s", m.Table)
 		} else {

@@ -34,13 +34,14 @@ import pathlib
 import tempfile
 from dataclasses import asdict
 
+from . import secretref
 from .sources import Connection
 
 # Fields that may be written. `dsn` is absent from this list on purpose, and the
 # test suite asserts it stays absent.
 PERSISTED_FIELDS = (
     "name", "kind", "environment", "table", "query", "path",
-    "copybook", "code_page", "dsn_env",
+    "copybook", "code_page", "dsn_env", "dsn_ref",
     # An address, not a credential — the same call catalogs.py makes about a
     # catalog URI. Leaving it out meant a stream connection came back from disk
     # without the one thing it carries.
@@ -148,6 +149,8 @@ def resolve_dsn(conn: Connection) -> str | None:
     """
     if conn.dsn:
         return conn.dsn
+    if conn.dsn_ref:
+        return secretref.resolve(conn.dsn_ref)
     if conn.dsn_env:
         return os.environ.get(conn.dsn_env)
     return None
@@ -160,6 +163,8 @@ def credential_state(conn: Connection) -> str:
         return "not-required"
     if conn.dsn:
         return "runtime"          # in memory, will not survive a restart
+    if conn.dsn_ref:
+        return secretref.state(conn.dsn_ref)
     if conn.dsn_env:
         return "resolved" if os.environ.get(conn.dsn_env) else "env-missing"
     return "missing"

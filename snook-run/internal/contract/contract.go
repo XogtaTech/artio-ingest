@@ -5,10 +5,14 @@
 package contract
 
 import (
+	"context"
+	"sync"
+
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/XogtaTech/snook-secrets"
 	"net/url"
 	"os"
 	"regexp"
@@ -1045,9 +1049,12 @@ func (c *Contract) validate(caps Capabilities) error {
 		refs = append(refs, c.Transfer.AuthRef)
 	}
 	for _, ref := range refs {
-		if ref != "" && !strings.HasPrefix(ref, "env:") &&
-			!strings.HasPrefix(ref, "file:") && !strings.HasPrefix(ref, "vault:") {
-			return fmt.Errorf("ref %q must start with env:, file: or vault:", ref)
+		if ref == "" {
+			continue
+		}
+		if _, err := secrets.Parse(ref); err != nil {
+			return fmt.Errorf("ref %q must be a credential reference: one of %s: (a value belongs in the backend, never in the contract)",
+				ref, strings.Join(secrets.Schemes, ":, "))
 		}
 	}
 	return nil
@@ -1350,30 +1357,47 @@ func (c *Contract) NameSet() map[string]bool {
 	return out
 }
 
-// ResolveRef resolves env:/file: refs to a value. vault: refs are passed
-// through to tools that resolve them natively (snook-ship); resolving them
-// here returns an error directing accordingly.
-func ResolveRef(ref string) (string, error) {
-	switch {
-	case ref == "":
-		return "", nil
-	case strings.HasPrefix(ref, "env:"):
-		v := os.Getenv(strings.TrimPrefix(ref, "env:"))
-		if v == "" {
-			return "", fmt.Errorf("ref %s: environment variable empty or unset", ref)
-		}
-		return v, nil
-	case strings.HasPrefix(ref, "file:"):
-		b, err := os.ReadFile(strings.TrimPrefix(ref, "file:"))
-		if err != nil {
-			return "", fmt.Errorf("ref %s: %w", ref, err)
-		}
-		return strings.TrimSpace(string(b)), nil
-	case strings.HasPrefix(ref, "vault:"):
-		return "", fmt.Errorf("ref %s: vault refs are resolved by the invoked tool, not snook-run", ref)
-	default:
-		return "", fmt.Errorf("ref %q: unknown scheme", ref)
+// The process's secret resolver: every backend the environment configures
+// (VAULT_ADDR, AWS_REGION, AZURE_*), plus env: and file:. A run may supply
+// its own through runner.Options.
+var (
+	resolverMu sync.Mutex
+	resolver   *secrets.Resolver
+)
+
+// Resolver returns the process's secret resolver, built from the
+// environment on first use.
+func Resolver() *secrets.Resolver {
+	resolverMu.Lock()
+	defer resolverMu.Unlock()
+	if resolver == nil {
+		resolver = secrets.FromEnv()
 	}
+	return resolver
+}
+
+// SetResolver replaces the process's resolver; tests and the runner use it.
+func SetResolver(r *secrets.Resolver) {
+	resolverMu.Lock()
+	resolver = r
+	resolverMu.Unlock()
+}
+
+// ResolveSecret resolves a reference to its current value and, when the
+// backend keeps one, the previous version — which a tool opening a
+// connection can fall back to across a rotation. An empty reference
+// resolves to an empty secret.
+func ResolveSecret(ctx context.Context, ref string) (secrets.Secret, error) {
+	if ref == "" {
+		return secrets.Secret{}, nil
+	}
+	return Resolver().Resolve(ctx, ref)
+}
+
+// ResolveRef resolves a reference to its current value.
+func ResolveRef(ref string) (string, error) {
+	s, err := ResolveSecret(context.Background(), ref)
+	return s.Value, err
 }
 
 // validateDirect checks what direct-ingest needs to be safe.

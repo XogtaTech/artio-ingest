@@ -127,7 +127,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		}
 	}
 
-	db, err := sql.Open(drv, os.ExpandEnv(*dsn))
+	db, err := openSQL(drv, os.ExpandEnv(*dsn))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open: %v\n", err)
 		return 1
@@ -331,7 +331,7 @@ func sanitizeDSN(dsn string) string {
 // The work is in sqlextract.Schema, beside the classifier that produces the
 // types, so the authoring UI and the extractor cannot drift apart.
 func sqlSchemaOnly(drv, dsn, query, table string) int {
-	db, err := sql.Open(drv, dsn)
+	db, err := openSQL(drv, dsn)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open %s: %v\n", drv, err)
 		return 1
@@ -363,7 +363,7 @@ func sqlSchemaOnly(drv, dsn, query, table string) int {
 // sqlSample prints a bounded sample plus the schema, so the authoring UI can
 // classify without a database driver of its own.
 func sqlSample(drv, dsn, query, table string, limit int) int {
-	db, err := sql.Open(drv, dsn)
+	db, err := openSQL(drv, dsn)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open %s: %v\n", drv, err)
 		return 1
@@ -409,7 +409,7 @@ func sqlSample(drv, dsn, query, table string, limit int) int {
 // is reported plainly so the caller can offer a text box instead of treating an
 // unlistable database as an unusable one.
 func sqlListTables(driver, dsn string) int {
-	db, err := sql.Open(driver, dsn)
+	db, err := openSQL(driver, dsn)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open: %v\n", err)
 		return 1
@@ -436,4 +436,89 @@ func sqlListTables(driver, dsn string) int {
 		return 1
 	}
 	return 0
+}
+
+// openSQL opens and pings, falling back to the previous credential across
+// a rotation.
+//
+// snook-run resolves the contract's dsn_ref and, when the secrets backend
+// still holds the version before the last rotation, hands it over in
+// PARQ_DSN_PREVIOUS. A password can be rotated between that resolve and
+// this connect, or the database can lag the backend by the grace period the
+// rotation allows; either way the other version is the one that works. Only
+// an authentication failure triggers the retry — a refused connection or a
+// bad host is not a rotation, and retrying with an older password would
+// only hide it.
+func openSQL(drv, dsn string) (*sql.DB, error) {
+	db, err := sql.Open(drv, dsn)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		prev := previousDSN(dsn)
+		if prev == "" || prev == dsn || !isAuthError(err) {
+			db.Close()
+			return nil, err
+		}
+		db.Close()
+		fmt.Fprintf(os.Stderr, "snook-extract: authentication failed with the current credential (%v); retrying with the previous version\n", redactErr(err))
+		db, err = sql.Open(drv, prev)
+		if err != nil {
+			return nil, err
+		}
+		if err := db.PingContext(ctx); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("both the current and the previous credential were refused: %w", err)
+		}
+	}
+	return db, nil
+}
+
+// previousDSN derives the fallback DSN. When the DSN came straight from
+// PARQ_DSN the previous one is PARQ_DSN_PREVIOUS; when the flag embedded
+// ${PARQ_DSN} in a longer string the same substitution is made.
+func previousDSN(dsn string) string {
+	prev := os.Getenv("PARQ_DSN_PREVIOUS")
+	if prev == "" {
+		return ""
+	}
+	if cur := os.Getenv("PARQ_DSN"); cur != "" && strings.Contains(dsn, cur) {
+		return strings.Replace(dsn, cur, prev, 1)
+	}
+	return prev
+}
+
+// isAuthError recognises the drivers' ways of saying the credential was
+// refused. Anything else is not a rotation.
+func isAuthError(err error) bool {
+	msg := strings.ToLower(err.Error())
+	for _, m := range []string{
+		"password authentication failed", "28p01", "sqlstate 28", "28000", // postgres
+		"access denied for user",              // mysql, mariadb
+		"login failed for user",               // sql server, sybase
+		"ora-01017",                           // oracle
+		"invalid authorization specification", // db2 / odbc
+		"authentication failed", "invalid username", "invalid password",
+	} {
+		if strings.Contains(msg, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// redactErr strips anything that looks like a password from a driver
+// error before it reaches stderr.
+func redactErr(err error) string {
+	msg := err.Error()
+	if i := strings.Index(msg, "://"); i >= 0 {
+		if at := strings.Index(msg[i:], "@"); at >= 0 {
+			if colon := strings.Index(msg[i+3:i+at], ":"); colon >= 0 {
+				msg = msg[:i+3+colon+1] + "***" + msg[i+at:]
+			}
+		}
+	}
+	return msg
 }

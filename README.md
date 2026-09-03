@@ -18,6 +18,7 @@ be exposed to the cloud.
 | snook-tokstage | In-stream protection: FF1 format-preserving encryption (FIPS-vector tested), vault-token client, and the text operators `pseudonymize` (keyed HMAC) and `mask`; optional Luhn check-digit preservation on fpe columns | Code complete |
 | snook-dq | Column-level data-quality checks over Parquet, evaluated before any commit | Shared by extract and load |
 | snook-obs | Request ids, Prometheus metrics, W3C/OTLP tracing, JSON logging and live/ready — stdlib only, copied into custody's and keyring's cores | Code complete; tests included |
+| snook-secrets | Credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with current and previous versions for rotation, and the scanner that keeps values out of contracts | Code complete; tests included; CI-gated |
 | snook-api / snook-ui | Contract authoring control plane (dev-phase; loopback-bound, path-confined, capability-aware); sessions via LDAP bind and OIDC authorization-code flow | Code complete |
 | snook-custody | The licensed vault that mints irreversible surrogate tokens | **Not in this repository.** Separate repo, separate licence — the open-core boundary runs exactly there (docs/packaging.md). Its client half ships here as `snook-tokstage/tokclient` |
 
@@ -120,3 +121,16 @@ code, rows extracted, values protected, DQ verdicts — which is what the
 SLA and data-quality rows of the dashboard read. snook-api carries a
 request id on every response, logs JSON, and serves `/v1/live`,
 `/v1/ready` and `/metrics`. See `deploy/observability/README.md`.
+
+## Secrets
+
+A contract, a connection and a remote hold references, never values.
+`dsn_ref`, `auth_ref`, `props_ref` (and snook-api's `dsn_ref` and
+`token_ref`) accept `env:NAME`, `file:/path`,
+`vault:<mount>/data/<path>#<key>`, `awssm:<name>#<key>` and
+`azkv:<vault>/<secret>`; snook-run resolves them at run time against
+whatever backends the environment configures and hands snook-extract both
+the current credential and the version before the last rotation, so a
+password rotated mid-run still opens. `snook-run validate` and the
+`no secrets in contracts` CI job refuse a contract that carries a value.
+See `snook-secrets/README.md`.
