@@ -147,6 +147,10 @@ class SourceRef:
     encoding: str | None = None
     # fixed | rdw | bdw. Independent of encoding.
     record_format: str | None = None
+    # Where a file source's file is moved once a run has ingested it. Part
+    # of the contract, so the landing directory empties as the job succeeds
+    # and a re-run reads the file from where the manifest says it went.
+    archive_to: str | None = None
     # Column positions for a positional file: [{name, start, end}].
     layout: list[dict] = field(default_factory=list)
 
@@ -226,6 +230,8 @@ def resolve(draft, conn=None) -> SourceRef:
     # Only meaningful for the record-oriented kinds. Carrying cp037 on a
     # Postgres connection was how the flat model showed: a field that had to
     # exist on every record whether or not it meant anything.
+    if ref.category != DATABASE:
+        ref.archive_to = _first(d.get("archive_to"), getattr(conn, "archive_to", None)) or None
     if needs_copybook(kind) or needs_layout(kind):
         ref.encoding = _first(d.get("encoding"), getattr(conn, "encoding", None),
                               default_encoding(kind))

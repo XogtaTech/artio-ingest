@@ -338,6 +338,7 @@ class JobSource(BaseModel):
     source_format: str | None = None
     copybook: str | None = None
     code_page: str | None = None
+    archive_to: str | None = None
     encoding: str | None = None
     record_format: str | None = None
     layout: list[dict] = Field(default_factory=list)
@@ -401,6 +402,7 @@ class ClassifyIn(BaseModel):
     source_format: str | None = None
     copybook: str | None = None
     code_page: str | None = None
+    archive_to: str | None = None
     encoding: str | None = None
     record_format: str | None = None
     ascii_charset: str | None = None
@@ -527,6 +529,7 @@ class DraftIn(BaseModel):
     source_format: str | None = None
     copybook: str | None = None
     code_page: str | None = None
+    archive_to: str | None = None
     encoding: str | None = None
     # append | upsert only. snook-load has no scd2 mode and contract.go
     # refuses it at author time, so the API does not accept it either —

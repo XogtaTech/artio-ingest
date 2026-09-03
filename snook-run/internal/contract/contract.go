@@ -135,6 +135,11 @@ type Source struct {
 	// produced plausible rubbish rather than an error.
 	RecordFormat string `yaml:"record_format,omitempty"`
 	Path         string `yaml:"path"` // files kind
+	// ArchiveTo is where a file source's file is moved once a run has
+	// ingested it: the last step of a successful run, so the landing
+	// directory empties as the job succeeds and a re-run reads the file from
+	// where the manifest says it went. Empty leaves the file where it landed.
+	ArchiveTo string `yaml:"archive_to,omitempty"`
 	// Stream sources. Brokers is an address, not a credential, so unlike
 	// dsn_ref it is written plainly; a topic is what a table is to a database.
 	Brokers string `yaml:"brokers"`

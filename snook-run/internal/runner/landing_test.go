@@ -123,3 +123,26 @@ func TestArchiveMovesIngestedFilesAndLeavesTheRest(t *testing.T) {
 		t.Fatalf("next run should take day 2, got %q", landed)
 	}
 }
+
+func TestArchiveFileMovesTheRunsFileAndRecordsIt(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	src := filepath.Join(dir, "landing", "card_txn_2026-09-03.dat")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("day three"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dest, err := archiveFile(state, "card-txn", src, "run-3", filepath.Join(dir, "archive"))
+	if err != nil || filepath.Base(dest) != "card_txn_2026-09-03.dat" {
+		t.Fatalf("dest %q, %v", dest, err)
+	}
+	if _, err := os.Stat(src); err == nil {
+		t.Fatal("the file must be gone from the landing directory")
+	}
+	l, err := readLedger(state, "card-txn")
+	if err != nil || len(l.Files) != 1 || l.Files[0].ArchivedTo != dest || l.Files[0].RunID != "run-3" {
+		t.Fatalf("ledger %+v, %v", l, err)
+	}
+}

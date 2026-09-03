@@ -65,6 +65,9 @@ export type Draft = {
   copybook?: string | null;
   code_page?: string | null;
   encoding?: string | null;
+  /** For a file source: where the file goes once a run has ingested it.
+   *  Part of the contract, so the landing directory empties as runs succeed. */
+  archive_to?: string | null;
   load_mode: string;
   /** Where append lands files before they are committed. Required for
    *  append, unused by upsert. */

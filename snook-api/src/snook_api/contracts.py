@@ -396,6 +396,8 @@ def render(draft: Draft) -> dict[str, Any]:
             source["code_page"] = ref.code_page or "cp037"
     else:
         source = {"kind": "files", "path": ref.path}
+    if getattr(ref, "archive_to", None):
+        source["archive_to"] = ref.archive_to
         # csv, jsonl and avro have to be converted before anything can commit
         # them, and the format is what says so. Without it these could be
         # authored and never run: the loader adds source files to the table

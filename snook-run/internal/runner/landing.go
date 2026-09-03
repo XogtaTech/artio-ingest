@@ -238,3 +238,56 @@ func Archive(stateRoot, name, dir string) ([]Archived, error) {
 	}
 	return moved, os.Rename(tmp, ledgerPath(stateRoot, name))
 }
+
+// archiveFile moves one ingested file into dir and records where it went in
+// the ledger (adding an entry if the file was named outright rather than
+// taken from a pattern). The end of a successful run, when the contract
+// names an archive.
+func archiveFile(stateRoot, name, path, runID, dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	dest := filepath.Join(dir, filepath.Base(path))
+	if _, err := os.Stat(dest); err == nil {
+		ext := filepath.Ext(dest)
+		dest = strings.TrimSuffix(dest, ext) + "." + runID + ext
+	}
+	if err := os.Rename(path, dest); err != nil {
+		return "", err
+	}
+	l, err := readLedger(stateRoot, name)
+	if err != nil {
+		return dest, err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	found := false
+	for i := range l.Files {
+		f := &l.Files[i]
+		if f.Path == path && f.RunID == runID {
+			f.ArchivedTo, f.ArchivedAt = dest, now
+			found = true
+		}
+	}
+	if !found {
+		l.Files = append(l.Files, landedFile{
+			Path: path, Size: st.Size(), Modified: st.ModTime().UTC().Format(time.RFC3339Nano),
+			RunID: runID, IngestedAt: now, ArchivedTo: dest, ArchivedAt: now,
+		})
+	}
+	raw, err := json.MarshalIndent(l, "", "  ")
+	if err != nil {
+		return dest, err
+	}
+	if err := os.MkdirAll(filepath.Join(stateRoot, name), 0o755); err != nil {
+		return dest, err
+	}
+	tmp := ledgerPath(stateRoot, name) + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
+		return dest, err
+	}
+	return dest, os.Rename(tmp, ledgerPath(stateRoot, name))
+}

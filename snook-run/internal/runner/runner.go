@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -99,6 +100,9 @@ type runManifest struct {
 	// Note says why a run did less than usual: nothing landed, nothing past
 	// the watermark.
 	Note string `json:"note,omitempty"`
+	// ArchivedTo is where the source file was moved at the end of the run,
+	// when the contract names an archive.
+	ArchivedTo string `json:"archived_to,omitempty"`
 
 	// Environment is which paths this run used. A run that read somewhere
 	// other than what the contract says on its face has to say so.
@@ -345,6 +349,20 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 				return fmt.Errorf("record landed file: %w", err)
 			}
 		}
+		// The contract's last word on a file: once ingested, moved to the
+		// archive it names. After the ledger, so a run that fails between
+		// the two is retried against the same file where it still is.
+		if c.Source.ArchiveTo != "" {
+			if sf := sourceFile(c); sf != nil && *sf != "" && !isPattern(*sf) {
+				dest, err := archiveFile(opts.StateDir, c.Name, *sf, runID, c.Source.ArchiveTo)
+				if err != nil {
+					return fmt.Errorf("archive: %w", err)
+				}
+				rm.ArchivedTo = dest
+				log.InfoContext(ctx, "archived", "from", *sf, "to", dest)
+				fmt.Printf("snook-run: archived %s -> %s\n", *sf, dest)
+			}
+		}
 		// Flip `latest` atomically. Remove-then-symlink leaves a window where
 		// the link does not exist; an incremental run resolving it in that window
 		// would conclude there is no previous run and silently extract in full.
@@ -576,11 +594,19 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 			"-topic", c.Source.Topic, "-out", out,
 			"-columns", strings.Join(sourceColumnNames(c), ",")}
 		if opts.Incremental {
+			// An incremental run continues from the latest run. With no run
+			// to continue from, it is the first load, and the first load is
+			// the full table: one job, run every day, whose first day is
+			// naturally a full load and every later day a delta.
 			prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
-			if err != nil {
+			switch {
+			case err == nil:
+				argv = append(argv, "-since-manifest", prev)
+			case errors.Is(err, errNoPreviousRun):
+				fmt.Fprintln(os.Stderr, "snook-run: no previous run to continue from; this run is the full load")
+			default:
 				return nil, nil, fmt.Errorf("incremental: %w", err)
 			}
-			argv = append(argv, "-since-manifest", prev)
 		}
 	case "files":
 		// A file already at rest. The converter writes Parquet and the
@@ -1248,6 +1274,9 @@ func abs(x int) int {
 
 // latestExtractManifest resolves state/<name>/latest → its run dir's
 // extract manifest.
+// errNoPreviousRun is the first run of a contract asking to continue.
+var errNoPreviousRun = errors.New("no previous run (latest missing)")
+
 func latestExtractManifest(contractStateDir string) (string, error) {
 	link := filepath.Join(contractStateDir, "latest")
 	target, err := os.Readlink(link)
@@ -1255,7 +1284,7 @@ func latestExtractManifest(contractStateDir string) (string, error) {
 		// pointer-file fallback
 		b, ferr := os.ReadFile(link)
 		if ferr != nil {
-			return "", fmt.Errorf("no previous run (latest missing)")
+			return "", errNoPreviousRun
 		}
 		target = strings.TrimSpace(string(b))
 	}

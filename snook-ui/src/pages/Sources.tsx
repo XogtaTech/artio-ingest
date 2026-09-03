@@ -299,6 +299,16 @@ export function SourcesPage({
               onChange={(v) => onSourceChange({ source_path: v })}
             />
           )}
+          {readingAFile && (
+            <PathField
+              label="Archive to (after a successful run)"
+              kind="folder"
+              prompt="Choose where ingested files are moved"
+              placeholder="/data/archive"
+              value={draft.archive_to}
+              onChange={(v) => onSourceChange({ archive_to: v })}
+            />
+          )}
           {needsCopybook && (
             <PathField
               label="Copybook"
