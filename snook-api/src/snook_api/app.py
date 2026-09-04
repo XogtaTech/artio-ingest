@@ -737,8 +737,11 @@ def discover(roots: str = "") -> list[dict]:
     if roots:
         paths = [r for r in roots.split(",") if r.strip()]
     else:
-        paths = [str(state_file().parent), str(pathlib.Path.cwd()),
-                 str(pathlib.Path.home() / "Desktop" / "xogtatech-platform" / "deploy")]
+        # The places this deployment browses (SNOOK_BROWSE_ROOTS) come first:
+        # a contract the UI wrote there is one the UI should find again.
+        browse = [r for r in os.environ.get("SNOOK_BROWSE_ROOTS", "").split(os.pathsep) if r.strip()]
+        paths = browse + [str(state_file().parent), str(pathlib.Path.cwd()),
+                          str(pathlib.Path.home() / "Desktop" / "xogtatech-platform" / "deploy")]
     return discover_contracts(paths)
 
 
