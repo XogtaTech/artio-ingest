@@ -1,192 +1,193 @@
-# The next runs: bronze pushed to the cloud, silver and gold computed there
+# The next runs: bronze pushed to the cloud, silver and gold computed there — on Azure, on AKS
 
 Two runs, in order. The first moves the lake: ingestion stays on this
-machine and lands bronze on a cloud lake. The second moves the compute for
-silver and gold: snooketl runs in the cloud, reading the bronze that is
-already there and the cloud sources it needs, and Raaga dispatches it
-there the way it dispatches to this machine now. Nothing about the
-contracts, the pipelines or the graph changes shape in either; what
-changes is where a destination lives and which agent a job lands on.
+machine and lands bronze on ADLS Gen2 under an Iceberg catalog the
+platform owns. The second moves the compute for silver and gold: snooketl
+runs on AKS, reading the bronze that is already there and the cloud
+sources it needs, and Raaga dispatches it there the way it dispatches to
+this machine now — Raaga's own charts and its AKS overlay are how it gets
+there. No Spark anywhere: snook-etl is a static binary, and a container of
+it is the job. Nothing about the contracts, the pipelines or the graph
+changes shape; what changes is where a destination lives and which agent a
+job lands on.
 
-## What the tools already do
+## What the tools already do on Azure
 
-| Tool | Cloud reach today | Told how |
+| Tool | Reach | Told how |
 |---|---|---|
-| snook-load | catalogs `rest`, `polaris`, `unity` (Databricks), `glue` (AWS), `sql`, `hive`; stores S3, ADLS Gen2, GCS through iceberg-go's FileIO. BigQuery through BigLake's Iceberg REST endpoint — run before, `docs/cloud-test-plan.md` | `destination.catalog.provider` and `landed_prefix` in the contract; store credentials as catalog properties (`s3.*`, `adls.*`, `gcs.*`) by reference |
-| snook-run | every flow; `extract-transfer-ingest` puts snook-ship between the extract and the load | the contract's `transfer:` block |
-| snook-ship | ADLS Gen2, S3, GCS, S3-compatible; credentials from Vault or the environment | flags |
-| snooketl | catalogs `rest`, `glue`, `hadoop` over the same stores; SQL sources over Postgres, MySQL, SQL Server, ClickHouse, Snowflake, Databricks SQL, Trino; a static Go binary with no runtime | `etl/connections.json`: catalogs and connections, credentials by environment variable |
-| Raaga | master and agent over a Kafka or a Postgres bus (this machine uses Postgres); one agent per *environment*, a job's `target_environment_ref` picks the agent; Helm charts, per-cloud Terraform overlays, External Secrets; managed runtimes for AWS Lambda and Glue jobs, and Azure and GCP equivalents | `raaga/deploy/`; `register.py` |
-| Custody, Keyring | Dockerfiles, Postgres primary and standby | compose here; managed Postgres there |
+| snook-load | writes to ADLS Gen2 (iceberg-go FileIO: `adls.sas-token.<account>`, `adls.connection-string.<account>`, or shared key); commits through any Iceberg REST catalog, with `provider: polaris` for Apache Polaris and `unity` for Databricks | `destination.catalog` and `landed_prefix` in the contract; properties by reference |
+| snook-ship | ADLS Gen2 with a SAS or a service principal, azcopy or the native SDK | the contract's `transfer:` block, if the direct push is slow on this uplink |
+| snooketl | reads and writes through a REST catalog it is told is writable; SQL sources over Postgres (Azure Database for PostgreSQL), SQL Server, Databricks SQL, Snowflake, Trino; a static Go binary, so a scratch container image | `etl/connections.json`; credentials by environment variable |
+| Raaga | Helm charts for master and agent; the AKS overlay: ACR images, Azure Workload Identity for the control pods, Azure Database for PostgreSQL, Key Vault through External Secrets, and *Kubernetes runtime pods with their own managed identity* for the jobs; one agent per environment, a job's `target_environment_ref` picks it; Azure Functions as a managed runtime, which this run does not need | `raaga/deploy/overlays/aks`; `register.py` |
+| Custody, Keyring | Dockerfiles, Postgres primary and standby | stay on this machine in both runs |
 
-## Run 1 — ingestion here, bronze in the cloud
+The one thing Azure does not have that AWS does is a native Iceberg
+catalog. The platform brings its own: **Apache Polaris on AKS**, with Azure
+Database for PostgreSQL as its metastore and the ADLS container as its
+warehouse. The loader has a provider for it, snooketl reads and writes it
+as a REST catalog it owns, and it is the same catalog for Run 1 and Run 2.
+(Unity Catalog on Azure Databricks is the alternative if a Databricks
+workspace is already in the picture; Fabric/OneLake is not a writable
+Iceberg catalog for an outside loader and is out.)
 
-**What it is.** The four days and the stream again, from nothing, with every
-contract's destination on a cloud catalog and bucket. The sources, Raaga,
-Custody, Keyring and the snook binaries stay on this machine. The loader
-pushes each run's file to the bucket and commits it through the cloud
-catalog — that is the push; snook-ship is the alternative for the large
-files if the direct path is slow on this uplink, and the contract's
-`transfer:` block turns it on without touching anything else.
+## Run 1 — ingestion here, bronze on ADLS
 
-**Target: AWS first** — S3 and the Glue Data Catalog, because the loader
-and snooketl both speak Glue natively and Run 2 then has nothing between
-snooketl and the catalog. The others are one moving part more each:
+**What it is.** The four days and the stream again, from nothing, with
+every contract's destination on Polaris and the ADLS container. The
+sources, Raaga, Custody, Keyring and the snook binaries stay on this
+machine. The loader pushes each run's file to the container and commits it
+through Polaris — that is the push. Only protected data leaves the
+machine; tokens and keys do not, which is the argument for protecting it
+on the way in.
 
-| Target | Catalog | Store | Needs beyond credentials |
-|---|---|---|---|
-| **AWS** | Glue, `provider: glue` | S3 | a bucket, a Glue database, an IAM principal (below) |
-| GCP / BigQuery | BigLake Metastore's Iceberg REST endpoint, `provider: rest`; the tables queried from BigQuery | GCS | a project, a bucket, a service-account key; policy tags carry the classification |
-| Azure | an Iceberg REST catalog fronting ADLS (Polaris or Lakekeeper); `provider: polaris` | ADLS Gen2 | the REST catalog itself |
-| Databricks | Unity Catalog, `provider: unity` | the workspace's external location | catalog, schema, external location; a token |
+**Before Run 1, on Azure**: a resource group; a storage account with the
+hierarchical namespace on and one container; a small AKS cluster (two
+nodes are enough for Polaris now and the agent later); ACR; an Azure
+Database for PostgreSQL flexible server (Polaris's metastore now, Raaga's
+state and bus later); Key Vault. Polaris deployed on AKS from its chart,
+one catalog pointing at the container, a principal for this machine and
+one for the AKS runtime identity.
 
 **What changes in the repo.**
 
-1. `env.sh` gains a target profile: `SNOOK_TARGET=aws` selects
-   `CATALOG_PROPS` and `SNOOK_S3_PROPS` for S3 and Glue from
-   `.state/cloud.env` (git-ignored, mode 600); the default stays local.
-2. The catalog is registered in the snook UI under a new name (`aws-glue`,
-   provider glue, properties by reference), and every contract's
-   destination is re-pointed at it and at `s3://<bucket>/landed/<table>` —
+1. `env.sh` gains a target profile: `SNOOK_TARGET=azure` selects
+   `CATALOG_PROPS` (Polaris URI and credential) and the store properties
+   (`adls.sas-token.<account>` or the connection string) from
+   `.state/cloud.env`, git-ignored, mode 600; the default stays local.
+2. The catalog is registered in the snook UI under a new name
+   (`azure-polaris`, provider polaris, properties by reference), and every
+   contract's destination is re-pointed at it and at
+   `abfss://<container>@<account>.dfs.core.windows.net/landed/<table>` —
    edited in the UI as on day 4, the same journeys with a target switch.
-3. snooketl's catalogs file gets a `glue` entry with the warehouse on the
-   bucket; the silver and gold pipelines name it — one field each, in the
-   editor. (In Run 1 snooketl still runs here, against the cloud catalog.)
-4. Probes run against the cloud catalog; the Glue database and the bucket
-   are listed by the AWS CLI into `evidence/cloud/`; the guide gains a
-   section, the distribution guide a page.
+3. snooketl's catalogs file gets the Polaris entry, `access: readwrite`,
+   with the warehouse on the container; the silver and gold pipelines name
+   it — one field each, in the editor. In Run 1 snooketl still runs here.
+4. Probes against Polaris; the container listed by the Azure CLI and the
+   catalog by its API into `evidence/cloud/`; the guide gains a section,
+   the distribution guide a page.
 5. Raaga is unchanged.
 
 **Pre-checks**, a few minutes each with a definite answer: create a
-partitioned table through Glue from a written file, evolve its schema, and
-replace a partition — the three operations the days need; snooketl reading
-one Glue table; the day-4 name-mapping and field-id checks on S3; a timing
-of one profile snapshot's upload, since that paces the day.
+partitioned table through Polaris from a written file on ADLS, evolve its
+schema, replace a partition — the three operations the days need; snooketl
+reading one table and writing one; the day-4 name-mapping and field-id
+checks on ADLS; the upload time of one profile snapshot, which paces the
+day.
 
-**Credentials for Run 1 (AWS)**, in `.state/cloud.env`:
+**Credentials for Run 1**, in `.state/cloud.env`:
 
-    AWS_REGION=…
-    AWS_ACCESS_KEY_ID=…              # or AWS_PROFILE resolving to a role
-    AWS_SECRET_ACCESS_KEY=…
-    SNOOK_CLOUD_BUCKET=…             # a bucket for this demo alone
-    SNOOK_GLUE_DATABASE=…            # e.g. snook_demo
+    AZURE_TENANT_ID=…                 AZURE_SUBSCRIPTION_ID=…
+    AZURE_CLIENT_ID=…                 AZURE_CLIENT_SECRET=…        # a service principal for this machine
+    SNOOK_ADLS_ACCOUNT=…              SNOOK_ADLS_CONTAINER=…
+    SNOOK_ADLS_SAS=…                  # or the connection string; the loader takes either
+    SNOOK_POLARIS_URI=…               SNOOK_POLARIS_CREDENTIAL=…   # client id:secret of the Polaris principal
 
-The principal: on the bucket, `s3:ListBucket`, `s3:GetObject`,
-`s3:PutObject`, `s3:DeleteObject`; on Glue, `glue:GetDatabase`,
-`glue:CreateTable`, `glue:GetTable`, `glue:GetTables`, `glue:UpdateTable`,
-`glue:DeleteTable`. A dedicated bucket and database keep the tear-down to
-two deletions.
+The service principal needs *Storage Blob Data Contributor* on the
+container and nothing else on the subscription; if I am to create the
+Azure resources rather than receive them, *Contributor* on one resource
+group made for this demo, so the tear-down is the deletion of that group.
 
-## Run 2 — silver and gold computed in the cloud
+## Run 2 — silver and gold computed on AKS
 
-**What it is.** The bronze tables are in the cloud after Run 1. The SCD2
-build, the three gold tables and the probes run *there*: snooketl on cloud
-compute, reading bronze from the cloud catalog and whatever cloud sources
-the pipelines need, writing silver and gold back to the same catalog. Raaga
-dispatches them there: the ETL jobs move to a second environment whose
-agent runs in the cloud, and the ingestion and estate jobs stay on this
-machine's agent. The graph, the dependencies and the day's shape are
-unchanged; the operator does what the operator does now.
+**What it is.** Bronze is on ADLS under Polaris after Run 1. The SCD2
+build, the three gold tables and the probes run on AKS: snooketl as a
+container, reading bronze through Polaris and the cloud sources the
+pipelines need, writing silver and gold back through Polaris. Raaga
+dispatches them there: the four ETL jobs move to a second environment,
+`azure-aks`, whose agent runs on the cluster; the ingestion and estate
+jobs stay on this machine's agent. The graph, the dependencies, the
+inherited business day and the operator's day are unchanged.
 
-**The compute.** Three options, in the order to prefer them:
-
-1. **A Raaga agent on a cloud host** — an EC2 instance (or an ECS/EKS pod
-   from the Helm chart) with the snook-etl binary on it, registered as
-   environment `cloud-aws`. The agent runs snook-etl as a SHELL job the way
-   this machine's agent does; the instance's IAM role is the credential for
-   S3 and Glue, so no keys are on the host. This is the smallest change and
-   the one that keeps Raaga's record identical: same job kinds, same
-   outcomes, same inherited parameters.
-2. **A container job per run** — the same agent submitting a snooketl
-   container (Dockerfile to add: a scratch image with the static binary) as
-   a Kubernetes pod (`LOCAL_POD` with an image) on EKS. Elastic, and the
-   right shape once there are many pipelines; more to set up.
-3. **A managed runtime** — Raaga's agent already drives AWS Lambda and Glue
-   jobs (`REMOTE` execution). Glue jobs are Spark, not our binary; Lambda
-   runs a container image but caps a run at 15 minutes and 10 GB, and the
-   SCD2 build over ten million rows is near that ceiling. Not for this run.
+**How a job runs on AKS.** Raaga's agent chart already runs jobs as
+Kubernetes pods with their own managed identity — the `LOCAL_POD`
+execution mode with an image. The image is snooketl: a Dockerfile to add,
+a scratch base and the static binary, pushed to ACR. Each ETL run is one
+pod: it pulls the pipeline definition (Raaga's repository root, the demo's
+`etl/`), runs `snook-etl run` with the inherited `business_date`, pushes
+metrics and lineage, exits. The pod's workload identity has *Storage Blob
+Data Contributor* on the container and the Polaris principal's credential
+from Key Vault; no key is on any host. Ten million rows of SCD2 took 140 s
+and a few GB here; a node with 8 GB for the runtime pods is enough, and the
+demo will record what it used.
 
 **The bus.** Master and agent talk over a bus: Postgres here, Kafka in the
-Helm deployment. A cloud agent must reach it. Two ways, and the second is
-the better one:
-
-- keep the master here and let the cloud agent reach this machine's
-  Postgres bus over a tunnel — quick, fragile, fine for a first dispatch;
-- **move the master and the bus to the cloud** (the Helm `master` and
-  `postgres` charts, or a small RDS for the bus and the state store) and
-  have *both* agents connect out to it: this machine's agent for
-  ingestion and the estate, the cloud agent for ETL. Only outbound
-  connections from here; the Raaga console moves with the master. This is
-  Shape B's first step, taken because Run 2 needs it, and it is what the
-  deploy directory was written for.
+chart. The clean topology is the master and the bus on AKS from the
+overlay — Azure Database for PostgreSQL for state, the Kafka chart or the
+Postgres bus for transport — with *both* agents connecting outbound to it:
+this machine's for ingestion and the estate, the cluster's for ETL. Only
+outbound connections from here; the Raaga console moves with the master.
+The quick alternative, the cluster agent reaching this machine's Postgres
+bus over a tunnel, works for a first dispatch and is not the shape to keep.
 
 **Cloud sources for snooketl.** Bronze arrives through the catalog, so the
-pipelines' Iceberg sources need only the catalog entry changed. Cloud
-sources beyond the lake — a reference table in RDS, a Snowflake or
-Databricks table, a Trino view — are `connections` in snooketl's file with
-their DSNs by environment variable and the SQL drivers already compiled in;
-a pipeline names the connection on a block, as the branch pipeline names
-`branch_pg` today. On the cloud host those variables come from the secrets
-store (External Secrets in the chart; SSM or Secrets Manager on a plain
-instance), never from a file in the repo. The demo's own cloud source for
-this run: the branch master moved to a small RDS Postgres, read by the
-branch performance pipeline from the cloud — the same table, a different
-address, to show that a cloud source is a connection like any other.
+Iceberg sources need only the catalog entry. Cloud sources beyond the lake
+are `connections` in snooketl's file with their DSNs by environment
+variable, and the drivers are compiled in; a pipeline names the connection
+on a block, as the branch pipeline names `branch_pg` today. On AKS the
+variables come from Key Vault through External Secrets. The demo's own
+cloud source: the branch master moved to Azure Database for PostgreSQL,
+read by the branch performance pipeline from the cluster — the same table,
+a different address, to show that a cloud source is a connection like any
+other. A Databricks SQL warehouse or Synapse serverless (SQL Server
+driver) would be wired the same way if either is in the picture.
 
 **What changes in the repo.**
 
-1. A snooketl Dockerfile (option 2) or an install step for the host
-   (option 1); a `cloud/` directory in the demo with the instance or chart
-   values, the IAM role policy, and the agent's environment file template.
-2. `register.py`: a second environment, `cloud-aws`; the four ETL jobs'
-   `target_environment_ref` set to it; `run-job.sh etl` on the cloud host
-   with the same arguments, reading the pipeline definitions from a copy
-   of `etl/` the agent pulls from git (Raaga's repository root).
-3. The Raaga master and bus in the cloud, both agents pointed at it; the
-   console's address changes in `raaga/console.py` and `env.sh`.
-4. Evidence: the runs page showing two environments, the cloud agent's
-   logs, the same probes run from the cloud, Marquez receiving lineage from
-   both sides (OpenLineage from snook-run here and snooketl there to the
-   same collector, which then also moves to the cloud or is reached over
-   the tunnel).
+1. `snooketl/Dockerfile` and a build-and-push step to ACR; a `cloud/`
+   directory in the demo holding the overlay values used, the Polaris
+   chart values, the workload-identity federations, and the agent's
+   environment template.
+2. `register.py`: a second environment, `azure-aks`; the four ETL jobs'
+   `target_environment_ref` set to it with the snooketl image; `run-job.sh
+   etl` unchanged in what it says, running inside the pod.
+3. The Raaga master and bus on AKS, both agents pointed at it; the
+   console's address in `raaga/console.py` and `env.sh`.
+4. Evidence: the runs page showing two environments; a runtime pod's log;
+   the same probes run from the cluster; Marquez receiving lineage from
+   both sides (the collector moves to AKS with the master, or is reached
+   from here outbound).
 
-**Pre-checks**: the cloud agent registers and heartbeats against the cloud
-master; a no-op SHELL job dispatched to `cloud-aws` returns an outcome; the
-IAM role reads a bronze table through Glue from the host; one probe end to
-end. Then the SCD2 build for day 1 as the first real job.
+**Pre-checks**: the cluster agent registers and heartbeats against the
+master; a no-op job dispatched to `azure-aks` comes back as a pod's
+outcome; the runtime identity reads a bronze table through Polaris; one
+probe end to end. Then the SCD2 build for day 1 as the first real job.
 
-**Credentials for Run 2 (AWS)**, in addition to Run 1's:
-
-- an IAM role for the cloud host (S3 and Glue as above, plus Secrets
-  Manager or SSM read for the DSNs), or permission for me to create it
-  from `cloud/iam-role.json`;
-- an instance (or EKS access) to run the agent on, or permission to
-  create one — a t3.xlarge is enough for the SCD2 build; the demo will say
-  what it cost;
-- an RDS Postgres for the Raaga bus and state, or permission to create a
-  small one; and one for the branch master if the cloud source is to be
-  shown;
-- a security-group or private-link arrangement so that this machine's
-  agent reaches the bus outbound and the console is reachable.
+**Credentials and access for Run 2**, beyond Run 1: `AcrPush` for the
+image; AKS cluster access (kubeconfig, or *Azure Kubernetes Service RBAC
+Cluster Admin* on the demo cluster); federated identity credentials for the
+master, agent, runtime and Key Vault service accounts — created by me if
+the resource group is mine, else by you from the subjects the overlay
+names; Azure Database for PostgreSQL for Raaga (and for the branch master
+if the cloud source is to be shown); a Key Vault the External Secrets
+operator can read.
 
 ## Sequence
 
-1. Run 1 pre-checks; Run 1 from nothing against S3 and Glue; the guide and
+1. Azure resources (a resource group, storage, AKS, ACR, PostgreSQL, Key
+   Vault) and Polaris on AKS; Run 1 pre-checks; Run 1 from nothing; the
+   guide and the PDF updated.
+2. Raaga master and bus to AKS from the overlay; this machine's agent
+   re-pointed; one day's ingestion run from here to prove nothing changed.
+3. The snooketl image, the cluster agent and the `azure-aks` environment;
+   the four ETL jobs moved; Run 2 from the day-1 SCD2 build; the guide and
    the PDF updated.
-2. Raaga master and bus to the cloud; this machine's agent re-pointed;
-   the four days' ingestion still runs from here to prove nothing changed.
-3. The cloud agent and environment; the four ETL jobs moved; Run 2 from
-   the day-1 SCD2 build; the guide and the PDF updated.
+
+## If not Azure
+
+The same two runs on AWS (S3 and Glue, both tools native to Glue; EKS with
+the `eks` overlay) or GCP (GCS and BigLake's Iceberg REST endpoint,
+queried from BigQuery; GKE with the `gke` overlay). The shape does not
+change; the catalog and the overlay do.
 
 ## Said now
 
-- Glue is the least exercised catalog in these tools; the pre-checks find
-  out early and Polaris-on-S3 is the fallback that keeps the day's shape.
-- Upload time paces Run 1; the compute paces nothing.
-- Custody and Keyring stay on this machine in both runs. A cloud reader,
-  and the cloud compute, see ciphertext, tokens, pseudonyms and masks, and
-  join on them. The stream's pseudonymised email joins the profile's
-  pseudonymised email in the cloud without either being readable there;
-  that is worth a paragraph in the guide.
-- Moving the master is the one step that changes an operator's habits:
-  the console's address. Everything else looks the same from the chair.
+- Polaris is a component the platform runs rather than a service the cloud
+  provides; that is the price of an open catalog on Azure, and it is the
+  same catalog on every cloud, which is worth something.
+- Upload time paces Run 1; nothing paces Run 2 but the SCD2 build.
+- Custody and Keyring stay here in both runs. The cluster, and any reader
+  in Azure, see ciphertext, tokens, pseudonyms and masks, and join on
+  them: the stream's pseudonymised email joins the profile's without either
+  being readable there. That is a paragraph for the guide.
+- Moving the master is the one step that changes an operator's habits: the
+  console's address. Everything else looks the same from the chair.
