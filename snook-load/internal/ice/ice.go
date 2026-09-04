@@ -192,6 +192,11 @@ func (h *Handle) Reload(ctx context.Context) error {
 // that is the winner's snapshot, so the retry replays the intent rather than
 // a doomed transaction.
 func (h *Handle) commit(ctx context.Context, what string, op func() error) error {
+	// A column the schema gained since the mapping was written would read as
+	// null from every file this commit adds. See NameMappingFollowsSchema.
+	if _, err := h.NameMappingFollowsSchema(ctx); err != nil {
+		return fmt.Errorf("commit %s: %w", what, err)
+	}
 	for attempt := 0; ; attempt++ {
 		err := op()
 		if err == nil {
