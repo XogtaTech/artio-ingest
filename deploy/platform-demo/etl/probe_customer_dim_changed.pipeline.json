@@ -9,7 +9,7 @@
         "source": {
           "kind": "iceberg",
           "catalog": "lake",
-          "table": "gold.customer_dim"
+          "table": "silver.customer_dim"
         },
         "filters": [
           "UPDATED_TS >= '2026-09-02'"

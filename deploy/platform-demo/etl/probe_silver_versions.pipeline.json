@@ -1,0 +1,67 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_silver_versions",
+    "parameters": [],
+    "blocks": [
+      {
+        "name": "dim",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "silver.customer_dim"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          },
+          {
+            "name": "is_current",
+            "type": "boolean",
+            "keep": true
+          },
+          {
+            "name": "is_deleted",
+            "type": "boolean",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "versions",
+        "left": "dim",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date",
+          "is_current",
+          "is_deleted"
+        ],
+        "aggregates": [
+          {
+            "column": "CUSTOMER_ID",
+            "fn": "count",
+            "alias": "versions"
+          }
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "versions",
+        "table": "probe.silver_versions",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

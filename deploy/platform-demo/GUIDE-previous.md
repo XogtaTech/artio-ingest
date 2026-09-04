@@ -522,6 +522,19 @@ A table source can use the same reference in its query, so an extract
 "for the day" reads the day the control file said:
 `where txn_date = date '${run.business_date}'`.
 
+Every run reports the day outward, whether or not the contract used it.
+In lineage the run's nominal window is the business day, midnight to
+midnight, rather than the clock, so Marquez lists a feed read at 00:12 under
+the day it was for; the Raaga evidence bundle carries `business_date` at the
+top. Day 9, read from Marquez after its run:
+
+```
+run 00:07:47Z  outcome succeeded  business_date 2026-09-09 (control file)
+Marquez GET /api/v1/jobs/runs/02f0c24d-3090-4d0b-add4-f83a6940d5e6/facets?type=run
+  nominalTime: 2026-09-09T00:00:00Z -> 2026-09-10T00:00:00Z   (the run itself ran 00:07:47Z to 00:08:01Z on the 4th)
+evidence/runs/card-txn/raaga-evidence.json: "business_date": "2026-09-09"
+```
+
 snook-etl does not carry the date itself: it is an ingestion fact. A
 pipeline that wants the day declares an ordinary parameter, and Raaga's
 `run-job.sh` hands every `RAAGA_PARAM_*` over as `--param`, so the day the

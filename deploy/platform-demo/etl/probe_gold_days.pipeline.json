@@ -1,0 +1,119 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_gold_days",
+    "parameters": [],
+    "blocks": [
+      {
+        "name": "s",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "gold.customer_txn_summary"
+        },
+        "columns": [
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          },
+          {
+            "name": "purchase_amount",
+            "type": "decimal(18,2)",
+            "keep": true
+          }
+        ]
+      },
+      {
+        "name": "b",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "gold.branch_performance"
+        },
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          },
+          {
+            "name": "net_amount",
+            "type": "decimal(18,2)",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "s_days",
+        "left": "s",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "customer_id",
+            "fn": "count",
+            "alias": "customers_with_activity"
+          },
+          {
+            "column": "purchase_amount",
+            "fn": "sum",
+            "alias": "purchases"
+          }
+        ]
+      },
+      {
+        "name": "b_days",
+        "left": "b",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "branch_code",
+            "fn": "count",
+            "alias": "branches"
+          },
+          {
+            "column": "net_amount",
+            "fn": "sum",
+            "alias": "net"
+          }
+        ]
+      },
+      {
+        "name": "days",
+        "left": "s_days",
+        "right": "b_days",
+        "type": "full",
+        "using": [
+          "business_date"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "days",
+        "table": "probe.gold_days",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

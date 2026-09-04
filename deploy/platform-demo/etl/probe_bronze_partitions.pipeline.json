@@ -1,0 +1,143 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_bronze_partitions",
+    "parameters": [],
+    "blocks": [
+      {
+        "name": "txn",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.card_txn"
+        },
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ]
+      },
+      {
+        "name": "prof",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.customer_profile"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ]
+      },
+      {
+        "name": "br",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.branch"
+        },
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "txn_days",
+        "left": "txn",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "card_txn_rows"
+          }
+        ]
+      },
+      {
+        "name": "prof_days",
+        "left": "prof",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "CUSTOMER_ID",
+            "fn": "count",
+            "alias": "customer_profile_rows"
+          }
+        ]
+      },
+      {
+        "name": "br_days",
+        "left": "br",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "branch_code",
+            "fn": "count",
+            "alias": "branch_rows"
+          }
+        ]
+      },
+      {
+        "name": "days",
+        "left": "txn_days",
+        "right": "prof_days",
+        "type": "full",
+        "using": [
+          "business_date"
+        ]
+      },
+      {
+        "name": "all_days",
+        "left": "days",
+        "right": "br_days",
+        "type": "full",
+        "using": [
+          "business_date"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "all_days",
+        "table": "probe.bronze_partitions",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}
