@@ -378,6 +378,10 @@ Findings during the run:
    friends. Harmless to snook-etl, which ignores parameters nobody names,
    but wrong: the environment is read a line at a time now and each value
    stays whole.
+4. **The card contract had never needed `create_if_absent`** (`contracts/
+   card-txn.yaml`). Its table had existed since the first run; from nothing,
+   the first snapshot was refused for want of a table. The contract says it
+   now, as the other two always had.
 THIRD_RUN_FINDINGS
 
 Every run of the three days, as Raaga recorded it:
