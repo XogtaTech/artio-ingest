@@ -2,7 +2,13 @@
   "version": "1.7",
   "pipeline": {
     "name": "probe_card_txn",
-    "description": "A few rows of the card feed as landed: the PAN is a Custody token, the customer id is the join key in the clear.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date",
+        "description": "the day to show, as the ingestion's control file said it; Raaga hands it over as RAAGA_PARAM_BUSINESS_DATE"
+      }
+    ],
     "blocks": [
       {
         "name": "df",
@@ -62,7 +68,15 @@
             "name": "branch_code",
             "type": "string",
             "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
           }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
         ]
       }
     ],
@@ -74,6 +88,7 @@
           "mode": "overwrite"
         }
       }
-    ]
+    ],
+    "description": "A few rows of the card feed as landed: the PAN is a Custody token, the customer id is the join key in the clear."
   }
 }

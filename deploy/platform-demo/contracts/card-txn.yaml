@@ -512,8 +512,13 @@ schema:
     nullable: false
     physical_type: decimal(9, 2)
     iceberg_type: decimal(9,2)
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
 destination:
   format: iceberg
+  schema_evolution: add
   catalog:
     provider: rest
     uri: http://localhost:8182

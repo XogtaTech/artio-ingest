@@ -490,9 +490,49 @@ business_date 2026-09-07   business_date_source: control file
 marker: {"business_date": "2026-09-07", "records": 0}
 ```
 
-The same fields reach snook-etl: `raaga/run-job.sh` hands every control
-file parameter to the pipeline as `--param name=value`, so a pipeline that
-writes `${effective_date}` reads the marker's.
+The card contract now carries the day as a column of its own. Two lines
+in the contract (`schema.added` and additive schema evolution, so the
+existing table gains the column rather than refusing it):
+
+```yaml
+schema:
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
+destination:
+  schema_evolution: add
+```
+
+Day 8 landed with its control file saying `"business_date": "2026-09-08"`,
+and the landed table reads it back on every row of that day (the earlier
+days are null there, the column not having existed). The probe that
+rendered it filters on the same date through snook-etl's built-in:
+
+![raw.card_txn with business_date](evidence/tables/table-raw.card_txn-business-date.png)
+
+```
+run 00:01:46Z  outcome succeeded  source card_txn_2026-09-08.dat
+business_date 2026-09-08   business_date_source: control file
+reconciliation ok: True   archived: card_txn_2026-09-08.dat
+snook-load: added to raw.card_txn: business_date
+```
+
+A table source can use the same reference in its query, so an extract
+"for the day" reads the day the control file said:
+`where txn_date = date '${run.business_date}'`.
+
+snook-etl does not carry the date itself: it is an ingestion fact. A
+pipeline that wants the day declares an ordinary parameter, and Raaga's
+`run-job.sh` hands every `RAAGA_PARAM_*` over as `--param`, so the day the
+control file named reaches the pipeline unchanged. The probe above declares
+`business_date` and filters `business_date = '${business_date}'`; run with
+`RAAGA_PARAM_BUSINESS_DATE=2026-09-08` it read five rows, not the table:
+
+```
+snook-etl parameters: --param business_date=2026-09-08
+status: succeeded   rowsRead: {"df": 5}
+```
 
 **8.7 Day 3 lands, and is archived.** A 500,000-record day-3 file dropped
 into the landing directory: the watch releases the run, the run ingests it,

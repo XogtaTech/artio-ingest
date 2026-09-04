@@ -64,7 +64,7 @@ for s in sorted(m["snapshots"], key=lambda x: x["timestamp-ms"]):
     # console's name=value) reaches the pipeline as ${name}: a marker that
     # says effective_date=2026-09-06 is what ${effective_date} means.
     for kv in $(env | grep '^RAAGA_PARAM_' | sort); do
-      name=$(echo "${kv%%=*}" | sed 's/^RAAGA_PARAM_//' | tr '[:upper:]' '[:lower:]'); args="$args --param $name=${kv#*=}"
+      pname=$(echo "${kv%%=*}" | sed 's/^RAAGA_PARAM_//' | tr '[:upper:]' '[:lower:]'); args="$args --param $pname=${kv#*=}"
     done
     [ -n "${RAAGA_MARKER_FILE:-}" ] && echo "raaga control file: ${RAAGA_MARKER_FILE}"
     echo "snook-etl parameters:$args"

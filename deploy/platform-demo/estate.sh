@@ -222,6 +222,11 @@ up_custody() {
     docker run -d --name tok-batch-fwd --network tok-app -p 18081:8081 alpine/socat tcp-listen:8081,fork,reuseaddr tcp:tok-tokenize:8081 >/dev/null
   else start_if tok-batch-fwd; fi
   wait_http http://127.0.0.1:18500/health custody 60
+  # The gateway answering is not the vault answering: tokenize exits at
+  # start if its standby is not yet streaming. Start it again if so, and
+  # wait on the batch door the extracts actually use.
+  [ "$(docker inspect -f '{{.State.Running}}' tok-tokenize 2>/dev/null)" = true ] || docker start tok-tokenize >/dev/null 2>&1 || true
+  wait_http http://127.0.0.1:18081/health custody-batch-door 60
 }
 down_custody() { stop_if tok-batch-fwd tok-gateway tok-tokenize tok-vaultsvc tok-hmac tok-pg-standby tok-pg tok-vault; }
 

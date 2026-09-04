@@ -63,6 +63,7 @@ manifests under `.state/runs/` and the console's own run records.
 | ingest-card-txn, day 5 (released by its control file; digest and count checked; data and marker archived) | 500,000 | 500,000 PANs | 16 s |
 | ingest-card-txn, day 6 (control file with size, sha256 and count; all three reconciled and recorded) | 500,000 | 500,000 PANs | 16 s |
 | ingest-card-txn, day 7 (control file one record short; refused after the extract, before the load) | 0 loaded | 0 | 14 s |
+| ingest-card-txn, day 8 (control file's business_date stamped as a new `business_date` column; the table gained it by additive evolution) | 500,000 | 500,000 PANs | 15 s |
 | ingest-branch | 60 | 0 (classified, in the clear) | 2 s |
 
 Keyring finished the day-1 load at 1.04 GB under a 6 GB cap, with the
@@ -178,6 +179,10 @@ the console screenshots are beside it):
 | ingest-customer-profile | 23:44:50Z | SUCCESS | 4 s | profile close promising 0 changes; reconciled |
 | ingest-customer-profile | 23:47:46Z | SUCCESS | 3 s | profile close with effective_date 2026-09-07; the manifest carries it as the business date |
 | estate-phase-5 | 23:48:31Z | SUCCESS | 6 s |  |
+| estate-phase-3 | 23:54:28Z | SUCCESS | 69 s |  |
+| ingest-card-txn | 23:59:25Z | FAILED | 25 s | day 8, first try: Custody's vault had exited at start behind a healthy gateway (finding 13); "vault unreachable: EOF" at record 8,192 |
+| ingest-card-txn | 00:01:46Z | SUCCESS | 15 s | day 8: business_date from the control file stamped as a new column; the table gained it by additive evolution |
+| estate-phase-5 | 00:03:28Z | SUCCESS | 6 s |  |
 
 ## What the run found, and what changed because of it
 
@@ -269,8 +274,12 @@ the lifecycle, found these:
    actual, on success and on failure, and a table load's marker can carry
    the count too. The marker's `business_date` (or `effective_date`) is the
    run's effective date: `${run.business_date}` in computed columns, recorded
-   on the manifest with its source, and every marker field reaches snook-etl
-   as a `--param` (`snook` 55e16c8).
+   on the manifest with its source, usable in a table source's query, and
+   stamped on the landed rows by the card contract's added `business_date`
+   column with additive schema evolution (`snook` 55e16c8, 8eafd3d).
+   snook-etl does not carry it: a pipeline that wants the day declares an
+   ordinary parameter and `run-job.sh` forwards Raaga's `RAAGA_PARAM_*` as
+   `--param`, which is how the day-8 probe read five rows.
 10. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
    pushed its runs to the Pushgateway and snooketl pushed nothing, so the
    day's aggregation had no dashboard. Each run now pushes last-run gauges
@@ -289,6 +298,16 @@ the lifecycle, found these:
    `--format` output, and `pipefail` turned the empty match into exit 1,
    which `set -e` in the reconciler made a failed phase. The listing is
    indented after the grep now, and an empty one is allowed.
+
+13. **Custody reported ready in front of a dead vault** (`snook-custody`
+   9c1e669, `estate.sh`). The token vault refuses to start unless
+   synchronous replication is being enforced; started a second after its
+   primary, the standby was not yet streaming, tokenize exited, and the
+   gateway answered health in front of nothing. Day 8's first run reached
+   the batch door and got "vault unreachable: EOF" at record 8,192. The
+   reseed now waits for the standby to stream before starting the services,
+   and the reconciler starts tokenize again if it has exited and waits on
+   the batch door the extracts actually use, not only the gateway.
 
 ## Reproducing
 
