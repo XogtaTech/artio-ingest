@@ -518,14 +518,14 @@ schema:
     value: ${run.business_date}
 destination:
   format: iceberg
-  schema_evolution: add
   catalog:
     provider: rest
     uri: http://localhost:8182
     props_ref: env:CATALOG_PROPS
   table: raw.card_txn
   load:
-    mode: append
+    mode: snapshot
+    partition_by: business_date
   landed_prefix: s3://warehouse/landed/card_txn
 policy:
   schema_check: fingerprint

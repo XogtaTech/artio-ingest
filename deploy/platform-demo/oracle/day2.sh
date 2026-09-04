@@ -8,8 +8,12 @@
 set -eu
 cd "$(dirname "$0")"
 ROWS="${1:-10000000}"; CHANGED="${2:-100000}"
+# The business day the changes are for: Raaga's run parameter, else day 2.
+BUSINESS_DATE="${RAAGA_PARAM_BUSINESS_DATE:-2026-09-02}"
+DAY=$((10#${BUSINESS_DATE#2026-09-}))
+echo "oracle: applying the day-$DAY changes ($BUSINESS_DATE) to $CHANGED of $ROWS profiles"
 . ./.state/kyc.env
-./.state/gen-customers -rows "$ROWS" -day2 -changed "$CHANGED" -only-changed -out .state/day2.csv 2>/dev/null
+./.state/gen-customers -rows "$ROWS" -day2 -day "$DAY" -changed "$CHANGED" -only-changed -out .state/day2.csv 2>/dev/null
 chmod 644 .state/day2.csv
 docker cp -q .state/day2.csv snook-src-oracle:/tmp/day2.csv
 sed -e 's/APPEND INTO TABLE customer_profile/TRUNCATE INTO TABLE customer_profile_day2/' customer_profile.ctl > .state/day2.ctl
@@ -23,14 +27,14 @@ exit
 SQL
 rc=0; docker exec snook-src-oracle bash -c "cd /tmp && sqlldr kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1 control=day2.ctl data=day2.csv log=day2.log bad=day2.bad silent=all" || rc=$?
 [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || { docker exec snook-src-oracle tail -20 /tmp/day2.log; exit 1; }
-docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL'
+sed "s/__BUSINESS_DATE__/$BUSINESS_DATE/" <<'SQL' | docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1"
 set pages 0 feed off
 MERGE INTO customer_profile p USING customer_profile_day2 d ON (p.customer_id = d.customer_id)
 WHEN MATCHED THEN UPDATE SET
   p.city = d.city, p.state_cd = d.state_cd, p.branch_code = d.branch_code, p.segment = d.segment,
   p.status = d.status, p.updated_ts = d.updated_ts;
 COMMIT;
-SELECT 'customers changed on day 2: ' || COUNT(*) FROM customer_profile WHERE updated_ts >= DATE '2026-09-02';
+SELECT 'customers changed on this day: ' || COUNT(*) FROM customer_profile WHERE updated_ts >= DATE '__BUSINESS_DATE__';
 exit
 SQL
 docker exec -u 0 snook-src-oracle rm -f /tmp/day2.csv /tmp/day2.bad

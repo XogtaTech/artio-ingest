@@ -6,25 +6,88 @@
     "blocks": [
       {
         "name": "df_txn",
-        "source": {"kind": "iceberg", "catalog": "lake", "table": "raw.card_txn"},
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.card_txn"
+        },
         "columns": [
-          {"name": "txn_id", "type": "bigint", "keep": true},
-          {"name": "customer_id", "type": "bigint", "keep": true},
-          {"name": "branch_code", "type": "string", "keep": true},
-          {"name": "txn_status", "type": "string", "keep": true},
-          {"name": "txn_amount", "type": "decimal(11,2)", "keep": true},
-          {"name": "return_flag", "type": "string", "keep": true}
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true
+          },
+          {
+            "name": "return_flag",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
         ]
       },
       {
         "name": "df_branch",
-        "source": {"kind": "jdbc", "connection": "branch_pg", "mode": "table", "table": "public.branch"},
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.branch"
+        },
         "columns": [
-          {"name": "branch_code", "type": "string", "keep": true},
-          {"name": "branch_name", "type": "string", "keep": true},
-          {"name": "region", "type": "string", "keep": true},
-          {"name": "province", "type": "string", "keep": true},
-          {"name": "branch_type", "type": "string", "keep": true}
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_name",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "region",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "province",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_type",
+            "type": "string",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
         ]
       }
     ],
@@ -34,19 +97,60 @@
         "left": "df_txn",
         "right": "df_branch",
         "type": "inner",
-        "using": ["branch_code"],
-        "filters": ["txn_status = 'APPROVED'"],
-        "groupBy": ["branch_code", "branch_name", "region", "province", "branch_type"],
+        "using": [
+          "branch_code"
+        ],
+        "filters": [
+          "txn_status = 'APPROVED'"
+        ],
+        "groupBy": [
+          "business_date",
+          "branch_code",
+          "branch_name",
+          "region",
+          "province",
+          "branch_type"
+        ],
         "aggregates": [
-          {"column": "txn_id", "fn": "count", "alias": "txn_count"},
-          {"column": "txn_amount", "fn": "sum", "alias": "net_amount"},
-          {"column": "txn_amount", "fn": "avg", "alias": "avg_ticket"},
-          {"column": "customer_id", "fn": "approx_count_distinct", "alias": "active_customers"}
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "net_amount"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "avg",
+            "alias": "avg_ticket"
+          },
+          {
+            "column": "customer_id",
+            "fn": "approx_count_distinct",
+            "alias": "active_customers"
+          }
         ]
       }
     ],
     "targets": [
-      {"block": "by_branch", "format": "iceberg", "catalog": "lake", "table": "gold.branch_performance", "load": {"mode": "overwrite"}}
+      {
+        "block": "by_branch",
+        "table": "gold.branch_performance",
+        "load": {
+          "mode": "overwrite",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date",
+        "description": "the business day, as the ingestion's control file said it; Raaga hands it down from the ingestion run as RAAGA_PARAM_BUSINESS_DATE"
+      }
     ]
   }
 }

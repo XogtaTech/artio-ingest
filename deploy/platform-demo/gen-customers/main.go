@@ -82,7 +82,7 @@ func phone(r *rand.Rand) string {
 	return fmt.Sprintf("%d%02d%s", 2+r.Intn(8), 10+r.Intn(89), digits(r, 7))
 }
 
-func row(id int64, day2 bool, changed bool) []string {
+func row(id int64, day2 bool, changed bool, updatedOn string) []string {
 	r := seeded(id)
 	first, mid, last := firstNames[r.Intn(len(firstNames))], firstNames[r.Intn(len(firstNames))], lastNames[r.Intn(len(lastNames))]
 	if r.Intn(3) == 0 {
@@ -111,7 +111,7 @@ func row(id int64, day2 bool, changed bool) []string {
 	if day2 && changed {
 		// The day-2 change: a move (address, branch) or a status change,
 		// which is what an SCD2 dimension exists to historise.
-		updated = "2026-09-02"
+		updated = updatedOn
 		switch r.Intn(3) {
 		case 0:
 			cityState = strings.SplitN(cities[(r.Intn(len(cities))+1)%len(cities)], ",", 2)
@@ -161,11 +161,13 @@ func main() {
 	out := flag.String("out", "customers-%02d.csv", "output path; with %d, one file per chunk")
 	chunk := flag.Int64("chunk", 1_000_000, "rows per file when -out has %d")
 	day2 := flag.Bool("day2", false, "write the day-2 snapshot: the same customers with -changed of them altered")
+	day := flag.Int("day", 2, "with -day2, which business day the changes are for (2026-09-<day>): a different -changed customers change each day")
 	changed := flag.Int64("changed", 100_000, "with -day2, how many customers change (every Nth)")
 	header := flag.Bool("header", false, "write a header line")
 	onlyChanged := flag.Bool("only-changed", false, "with -day2, write only the customers that changed")
 	flag.Parse()
 
+	updatedOn := fmt.Sprintf("2026-09-%02d", *day)
 	every := int64(0)
 	if *day2 && *changed > 0 {
 		every = *rows / *changed
@@ -204,11 +206,13 @@ func main() {
 			open(files)
 			files++
 		}
-		changedRow := every > 0 && i%every == 0
+		// A different slice of customers each day: the day shifts which
+		// of every Nth is taken, so day 3's movers are not day 2's.
+		changedRow := every > 0 && (i+int64(*day))%every == 0
 		if *onlyChanged && !changedRow {
 			continue
 		}
-		fields := row(i, *day2, changedRow)
+		fields := row(i, *day2, changedRow, updatedOn)
 		for j, s := range fields {
 			if j > 0 {
 				w.WriteByte(',')

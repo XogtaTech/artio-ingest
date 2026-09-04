@@ -78,6 +78,10 @@ schema:
     nullable: true
     physical_type: utf8
     iceberg_type: string
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
 destination:
   format: iceberg
   catalog:
@@ -86,10 +90,9 @@ destination:
     props_ref: env:CATALOG_PROPS
   table: raw.branch
   load:
-    mode: upsert
-    keys:
-    - branch_code
-  landed_prefix: s3://warehouse/landed
+    mode: snapshot
+    partition_by: business_date
+  landed_prefix: s3://warehouse/landed/branch
   create_if_absent: true
 policy:
   schema_check: fingerprint
@@ -101,7 +104,7 @@ dq:
     pattern: ^(?!.*\b\d{13,19}\b).*$
     on_fail: warn
 run:
-  flow: extract-ingest
+  flow: direct-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

@@ -43,10 +43,14 @@ LANDING = os.path.join(D, ".state", "landing")
 # through RAAGA_MARKER_FILE (the data file it names, the digest and count it
 # promises). The same shape triggers the table load: a control file that
 # names the mode and the business date.
-WATCH = {"ingest-card-txn": {"watch_path": LANDING, "file_pattern": "card_txn_*.ctl", "marker": "json",
-                             "event": "arrival", "stable_for": "5", "timeout": "600"},
-         "ingest-customer-profile": {"watch_path": LANDING, "file_pattern": "customer_profile_*.ctl", "marker": "json",
-                                     "event": "arrival", "stable_for": "5", "timeout": "600"}}
+def watch(pattern):
+    return {"watch_path": LANDING, "file_pattern": pattern, "marker": "json",
+            "event": "arrival", "stable_for": "5", "timeout": "600"}
+
+
+WATCH = {"ingest-card-txn": watch("card_txn_*.ctl"),
+         "ingest-customer-profile": watch("customer_profile_*.ctl"),
+         "ingest-branch": watch("branch_*.ctl")}
 
 
 # Estate transitions must never overlap — one stops what another has just
@@ -61,8 +65,13 @@ def schedule(job_id, deps):
          "dependency_logic": "ALL", "local_trigger_details": {}, "actions": [], "misfire_policy": "SKIP"}
     if job_id in WATCH:
         s["local_trigger_details"] = WATCH[job_id]
-    else:
+    elif not deps:
+        # Started by hand from the console (Run now): the never-cron keeps
+        # the schedule valid without ever firing.
         s["time_trigger"] = {"time_zone": "UTC", "cron": "0 0 30 2 *", "run_times": []}
+    # A job with dependencies and no watch has no clock at all: Raaga runs
+    # it once each time the jobs it waits for complete, with their run
+    # parameters — the business date above all — as its own.
     if job_id.startswith("estate-"):
         s["global_resource"] = {"resource": ESTATE_RESOURCE, "amount": 1}
     return s
@@ -83,27 +92,29 @@ ENV = {"environment_id": "platform-demo", "name": "This Mac: snook, snooketl and
 #
 #   (id, name, run-job.sh arguments, dependencies)
 JOBS = [
+    # One business day, driven by control files and dependencies. The operator
+    # starts the day with estate-phase-2 (and, from day 2, the day's source
+    # changes); everything after that is Raaga's: each control file releases
+    # its ingestion, each ingestion releases the ETL that depends on it, and
+    # the estate moves between phases as the work that needs them completes.
     ("estate-phase-2", "Estate: phase 2 — Raaga, lake, metrics, Oracle, Keyring (stops the rest)", ["estate", "2"], []),
-    # One job for the profile. Its first run is the full load; every later run
-    # continues from the watermark; Run now with mode=full is a reload. The
-    # day-2 changes and the second run are the same job run again.
-    ("ingest-customer-profile", "Ingest: KYC customer profile (Oracle → raw.customer_profile; first run full, then the watermark delta; mode=full reloads)", ["ingest", "customer-profile-kyc"], ["estate-phase-2"]),
-    ("oracle-day2-changes", "Source: apply the day-2 changes to 100,000 profiles in Oracle", ["oracle-day2"], ["ingest-customer-profile"]),
-    ("estate-phase-3", "Estate: phase 3 — Custody up; Oracle and Keyring stopped", ["estate", "3"], ["oracle-day2-changes"]),
-    # The feed is event-driven: the schedule watches the landing directory,
-    # a file arriving releases one run, and the run reads the file it was
-    # released for (the contract's ledger refuses one it has already taken).
-    ("ingest-card-txn", "Ingest: card transactions (mainframe EBCDIC feed; a run per file that lands, PAN tokenised → raw.card_txn; the file archived by the contract at the end)", ["ingest", "card-txn"], ["estate-phase-3"]),
+    ("oracle-day-changes", "Source: apply a day's changes to 100,000 KYC profiles in Oracle (business_date=YYYY-MM-DD)", ["oracle-day2"], []),
+    ("ingest-customer-profile", "Ingest: KYC customer profile — the day's full snapshot from Oracle, one partition per business_date (raw.customer_profile)",
+     ["ingest", "customer-profile-kyc"], ["estate-phase-2"]),
+    ("etl-customer-dim-scd2", "Silver: customer dimension SCD2 from the day's snapshot, versions dated by the ingested business_date (silver.customer_dim)",
+     ["etl", "customer_dim_scd2"], ["ingest-customer-profile"]),
+    ("estate-phase-3", "Estate: phase 3 — Custody up; Oracle and Keyring stopped", ["estate", "3"], ["etl-customer-dim-scd2"]),
+    ("ingest-card-txn", "Ingest: card transactions — the day's mainframe EBCDIC feed, PAN tokenised, one partition per business_date (raw.card_txn)",
+     ["ingest", "card-txn"], ["estate-phase-3"]),
     ("estate-phase-4", "Estate: phase 4 — branch Postgres up; Custody stopped", ["estate", "4"], ["ingest-card-txn"]),
-    ("ingest-branch", "Ingest: branch lookup (Postgres → Iceberg raw.branch)", ["ingest", "branch-lookup"], ["estate-phase-4"]),
-    ("etl-customer-txn-summary", "ETL: customer transaction summary (gold.customer_txn_summary)", ["etl", "customer_txn_summary"], ["estate-phase-4"]),
-    ("etl-branch-performance", "ETL: branch performance (gold.branch_performance)", ["etl", "branch_performance"], ["ingest-branch"]),
-    ("etl-customer-dim-scd2-day1", "ETL: customer dimension SCD2, day 1 — every profile from the day-1 snapshot opens a version (gold.customer_dim)",
-     ["etl", "customer_dim_scd2", "--param", "since=1970-01-01", "--param", "snapshot=@first-append"], ["estate-phase-4"]),
-    ("etl-customer-dim-scd2-day2", "ETL: customer dimension SCD2, day 2 — the day's changed profiles close old versions and open new ones",
-     ["etl", "customer_dim_scd2", "--param", "since=2026-09-02"], ["etl-customer-dim-scd2-day1"]),
+    ("ingest-branch", "Ingest: branch lookup — the day's full snapshot from Postgres, one partition per business_date (raw.branch)",
+     ["ingest", "branch-lookup"], ["estate-phase-4"]),
+    ("etl-customer-txn-summary", "Gold: the day's card activity per customer with the customer's current segment (gold.customer_txn_summary)",
+     ["etl", "customer_txn_summary"], ["ingest-card-txn", "etl-customer-dim-scd2"]),
+    ("etl-branch-performance", "Gold: the day's branch performance from the bronze snapshots (gold.branch_performance)",
+     ["etl", "branch_performance"], ["ingest-branch", "ingest-card-txn"]),
     ("estate-phase-5", "Estate: phase 5 — only Raaga, the lake and metrics left up", ["estate", "5"],
-     ["etl-customer-txn-summary", "etl-branch-performance", "etl-customer-dim-scd2-day2"]),
+     ["etl-customer-txn-summary", "etl-branch-performance"]),
 ]
 
 if __name__ == "__main__":
@@ -116,7 +127,7 @@ if __name__ == "__main__":
                 "launch_spec": {"runtime_type": "SHELL", "target_environment_ref": "platform-demo",
                                 "execution_mode": "LOCAL_POD", "image": "host",
                                 "command": [os.path.join(D, "raaga", "run-job.sh")] + args, "env": {"SNOOK_BIN": BIN},
-                                "resources": {"max_concurrent": 1} if jid in WATCH else {}},
+                                "resources": {"max_concurrent": 1}},
                 "dependencies": deps, "priority": 0, "retries": 0, "timeout_seconds": 7200,
                 "extra_attributes_base64": "", "enabled": True}
         s, _ = call("POST", f"/projects/{P}/jobs", body)

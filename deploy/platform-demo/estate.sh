@@ -243,14 +243,20 @@ status() {
 }
 
 purge() {
-  "$0" 0
+  # Phase 0 stops what is up; a stop that fails is no reason to keep the
+  # data it was protecting, and set -e would have left everything below undone.
+  "$0" 0 || true
   (cd "$SNOOK" && sh deploy/marquez/marquez.sh down >/dev/null 2>&1) || true
-  docker rm -f raaga-pg keyring-keyvaultd tok-batch-fwd >/dev/null 2>&1 || true
+  # -v: a container started with `docker run` keeps its data in an anonymous
+  # volume, and `rm -f` alone leaves that behind — which is how a purge once
+  # kept Raaga's whole run history.
+  docker rm -f -v raaga-pg keyring-keyvaultd tok-batch-fwd >/dev/null 2>&1 || true
   (cd "$KEYRING" && zsh deploy/testenv/down.sh >/dev/null 2>&1) || true
   (cd "$CUSTODY" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
   docker volume rm -f keyring-index >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_OBS" down -v >/dev/null 2>&1 || true
+  docker volume prune -f >/dev/null 2>&1 || true
   rm -rf "$ST"
   echo "purged: every container, volume and .state of the demo"
 }

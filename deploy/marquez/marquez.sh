@@ -65,7 +65,7 @@ status() {
 }
 
 down() {
-  docker rm -f "$WEB" "$API" "$DB" >/dev/null 2>&1 || true
+  docker rm -f -v "$WEB" "$API" "$DB" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   echo "marquez torn down"
 }

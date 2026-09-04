@@ -1,7 +1,7 @@
 contract: 1
 name: customer-profile-kyc
-description: 'KYC customer profile from the core banking Oracle. Owner: retail-banking
-  data office. Names and addresses encrypted per customer with Keyring; SSN and ID
+description: 'KYC customer profile from the core banking Oracle, a full snapshot
+  every business day, one partition per day. Owner: retail-banking data office. Names and addresses encrypted per customer with Keyring; SSN and ID
   document number format-preserved; email pseudonymised for joins; phones masked.'
 source:
   kind: sql
@@ -260,8 +260,10 @@ schema:
     nullable: true
     physical_type: utf8
     iceberg_type: string
-extract:
-  watermark_column: UPDATED_TS
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
 destination:
   format: iceberg
   catalog:
@@ -270,10 +272,9 @@ destination:
     props_ref: env:CATALOG_PROPS
   table: raw.customer_profile
   load:
-    mode: upsert
-    keys:
-    - CUSTOMER_ID
-  landed_prefix: s3://warehouse/landed
+    mode: snapshot
+    partition_by: business_date
+  landed_prefix: s3://warehouse/landed/customer_profile
   create_if_absent: true
 policy:
   schema_check: fingerprint
@@ -285,7 +286,7 @@ dq:
     pattern: ^(?!.*\b\d{13,19}\b).*$
     on_fail: warn
 run:
-  flow: extract-ingest
+  flow: direct-ingest
 tokenization:
   vault: vault-prod
   fail_policy: closed

@@ -32,11 +32,12 @@ case "$kind" in
     [ -n "${RAAGA_WATCH_FILES:-}" ] && echo "raaga file watch: ${RAAGA_WATCH_FILES} (${RAAGA_WATCH_PATTERN:-} in ${RAAGA_WATCH_PATH:-})"
     # A control file released this run: snook-run reads it from RAAGA_MARKER_FILE.
     [ -n "${RAAGA_MARKER_FILE:-}" ] && echo "raaga control file: ${RAAGA_MARKER_FILE}" && echo "raaga control file parameters: $(env | grep '^RAAGA_PARAM_' | sort | tr '\n' ' ')"
-    # One job for a table: every run continues from the last (snook-run makes
-    # the first run the full load); mode=full from Raaga is a deliberate reload.
-    mode="${RAAGA_PARAM_MODE:-incremental}"
-    echo "raaga run parameters: mode=$mode"
-    if [ "$mode" != full ] && grep -q "^  kind: \(sql\|db2-unload\|postgres\|oracle\|mysql\|sqlserver\|jdbc\)" "$D/contracts/$name.yaml"; then set -- "$@" -incremental; fi
+    # Every ingestion is a full snapshot of its source for the business day
+    # the control file names; the contract's load.mode snapshot replaces
+    # that day's partition and no other. The business date reaches snook-run
+    # as -business-date (default $RAAGA_PARAM_BUSINESS_DATE) and, when a
+    # control file released the run, from the file itself.
+    echo "raaga business date: ${RAAGA_PARAM_BUSINESS_DATE:-(none: today)}"
     exec snook-run run "$D/contracts/$name.yaml" -state "$D/.state/runs" -bin-dir "${SNOOK_BIN:-$HOME/.snook/bin}" \
       -raaga-context "$D/raaga/context-$name.json" -evidence-out "$out/raaga-evidence.json" \
       -metrics-push "$SNOOK_PUSHGATEWAY" "$@" ;;
