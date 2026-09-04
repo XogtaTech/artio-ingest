@@ -456,6 +456,12 @@ func runAppendLike(mode string, args []string) int {
 				c.table, c.inputManifest)
 			return 0
 		}
+		if len(createFrom) > 0 {
+			if err := ice.CheckFileFieldIDs(createFrom[0], h.SchemaFields()); err != nil {
+				fmt.Fprintln(os.Stderr, "schema check:", err)
+				return 1
+			}
+		}
 		if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 			added, eerr := evolveTable(ctx, c, catalogType, props, createFrom)
 			if eerr != nil {
@@ -684,6 +690,12 @@ func runUpsert(args []string) int {
 				"warning: %d uncommitted file(s) could not be deleted\n", failed)
 		}
 	}()
+	if len(batchLocal) > 0 {
+		if err := ice.CheckFileFieldIDs(batchLocal[0], h.SchemaFields()); err != nil {
+			fmt.Fprintln(os.Stderr, "schema check:", err)
+			return 1
+		}
+	}
 	if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 		added, eerr := evolveTable(ctx, c, catalogType, props, batchLocal)
 		if eerr != nil {

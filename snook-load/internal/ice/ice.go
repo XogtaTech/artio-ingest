@@ -97,6 +97,7 @@ func (h *Handle) SchemaFields() []SchemaField {
 	out := make([]SchemaField, 0, len(sch.Fields()))
 	for _, f := range sch.Fields() {
 		out = append(out, SchemaField{
+			ID:       f.ID,
 			Name:     f.Name,
 			Type:     f.Type.String(),
 			Required: f.Required,
@@ -142,6 +143,7 @@ func (h *Handle) BatchAlreadyApplied(inputSHA string) bool {
 }
 
 type SchemaField struct {
+	ID       int
 	Name     string
 	Type     string
 	Required bool

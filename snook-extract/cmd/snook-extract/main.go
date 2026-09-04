@@ -737,11 +737,17 @@ func cfgFor(codePage, encoding, charset, recordFormat string) (config.Config, er
 		return cfg, fmt.Errorf(
 			"record-format %q is not fixed, rdw or bdw", recordFormat)
 	}
-	// Everything this command writes is destined for an Iceberg table, so the
-	// files carry their own field IDs. Without them a reader has to fall back
-	// to matching columns by name — a corner of the spec engines skip, and one
-	// Databricks' own Iceberg converter refuses outright.
-	cfg.IcebergFieldIDs = true
+	// No field ids in the file. They would be numbered by position, which
+	// agrees with the table for the file the table was created from and with
+	// nothing after the source gains a column in the middle: a reader trusts
+	// a file's ids over the table's name mapping, and on day 4 of the demo
+	// the card feed's new AUTH-CHANNEL was read as ref_code_01 and every
+	// column after it as its neighbour. The table's name mapping resolves a
+	// file without ids, and snook-load keeps that mapping current; an engine
+	// that cannot follow a name mapping is a smaller problem than a column
+	// read as the wrong data. Ids that are right would have to come from the
+	// table, which this command does not know.
+	cfg.IcebergFieldIDs = false
 	switch strings.ToLower(strings.TrimSpace(encoding)) {
 	case "", "ebcdic":
 		cfg.Encoding = config.EncodingEBCDIC
