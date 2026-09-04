@@ -152,6 +152,66 @@ the cloud source is to be shown); a Secrets Manager namespace the External
 Secrets operator can read; a security group that lets this machine's agent
 reach the bus outbound and the console be reached.
 
+## Credentials in a local HashiCorp Vault
+
+Yes, and most of the platform already reads from one. What exists:
+
+- `snook-secrets` resolves `vault:<mount>/data/<path>#<key>` from KV v2,
+  logging in with a token, an AppRole, or Kubernetes auth, and is
+  rotation-aware (the current and the previous version of a secret).
+  snook-run uses it for a contract's `dsn_ref`, the catalog's `props_ref`
+  and a transfer's `auth_ref`; the authoring API persists those references
+  and never a value.
+- snook-ship logs in to Vault itself (AppRole, token or Kubernetes) and
+  reads its cloud credentials from KV v2.
+- Raaga's agent hands a job a wrapped Vault credential
+  (`runtime_identity_ref: vault-wrap:…`) as a file that exists for the run.
+- `deploy/vault/` is a local Vault in Docker with an AppRole that can read
+  `secret/snook/*` and nothing else, its ids written to `.state/` (mode
+  600) and never printed, and `verify.sh` proving the resolver, the refusal
+  outside the policy and the rotation case against it.
+
+What is not there yet: snooketl reads its DSNs and catalog properties from
+environment variables only. One small change — a `dsn_ref` and a
+`properties_ref` on its connections and catalogs, resolved through
+`snook-secrets`, which is a Go module it can import — and it reads the
+same references the contracts do. On EKS the pods can instead take them
+from Vault through the External Secrets operator, which speaks to Vault
+as it does to Secrets Manager.
+
+**How the demo will use it.**
+
+1. Vault joins the estate's constant plane (phase 1), from `deploy/vault`
+   but with file storage rather than dev mode, so what is stored survives a
+   restart; the unseal key and the root token live in `.state/`, mode 600.
+   A policy `snook-demo` reads `secret/snook/*`; one AppRole for snook-run
+   and the API, one for snook-ship, one for snooketl.
+2. Every secret the demo has today moves in: the KYC and branch DSNs, the
+   lake's catalog properties, Keyring's restricted capability, Custody's
+   principals; then the cloud credentials, one secret per target —
+   `secret/snook/cloud/aws`, `gcp`, `azure`, `snowflake`, `databricks` —
+   each with the keys the plan lists. You put them in yourself with
+   `vault kv put` (a `deploy/vault/put.sh` reads from a prompt and echoes
+   nothing), so no value passes through this chat, a file in the repo, or
+   a shell history.
+3. The contracts point at references, edited in the snook UI: `dsn_ref:
+   vault:secret/data/snook/kyc#dsn`, `props_ref:
+   vault:secret/data/snook/lake#props`, and for the cloud targets the
+   catalog's properties and the transfer's `auth_ref` the same way. The
+   only environment the run needs is `VAULT_ADDR` and the AppRole ids,
+   sourced by `env.sh` from `.state/approle.env`.
+4. On EKS, Vault is reached as the pods' Kubernetes auth role from a Vault
+   there — Vault's own Helm chart on the cluster, or HCP Vault — with the
+   same paths; the local Vault stays the operator's, and the two are not
+   the same instance, because a machine here must never be what a cluster
+   there depends on.
+
+**Evidence** for the guide: the contract carrying references and no
+values; `verify.sh` against the demo's Vault; a run's log showing the
+resolver's login and nothing else; a 403 when the AppRole reads outside its
+policy; the rotation case — a DSN's password changed in Vault, the next run
+using it, nothing edited.
+
 ## Sequence
 
 1. The bucket and the Glue database; Run 1 pre-checks; Run 1 from
