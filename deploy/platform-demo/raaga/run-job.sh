@@ -64,13 +64,20 @@ for s in sorted(m["snapshots"], key=lambda x: x["timestamp-ms"]):
     # Every run parameter Raaga handed over (a control file's fields, or the
     # console's name=value) reaches the pipeline as ${name}: a marker that
     # says effective_date=2026-09-06 is what ${effective_date} means.
-    for kv in $(env | grep '^RAAGA_PARAM_' | sort); do
-      pname=$(echo "${kv%%=*}" | sed 's/^RAAGA_PARAM_//' | tr '[:upper:]' '[:lower:]'); args="$args --param $pname=${kv#*=}"
-    done
+    # Read the environment a line at a time and keep each value whole: a
+    # control file's note has spaces in it, and word-splitting made it four
+    # parameters. POSIX sh has no arrays; the positional parameters are the
+    # list that survives.
+    env | grep '^RAAGA_PARAM_' | sort > "$out/.params"
+    while IFS= read -r kv; do
+      pname=$(printf '%s' "${kv%%=*}" | sed 's/^RAAGA_PARAM_//' | tr '[:upper:]' '[:lower:]')
+      set -- "$@" --param "$pname=${kv#*=}"
+    done < "$out/.params"
+    rm -f "$out/.params"
     [ -n "${RAAGA_MARKER_FILE:-}" ] && echo "raaga control file: ${RAAGA_MARKER_FILE}"
-    echo "snook-etl parameters:$args"
+    echo "snook-etl parameters:$args $*"
     # shellcheck disable=SC2086
     cd "$D/etl" && exec snook-etl run --file "$name.pipeline.json" --connections-file connections.json --catalogs-file catalogs.json \
-      --warehouse "$D/.state/etl-warehouse" --manifest-dir "$out" $args ;;
+      --warehouse "$D/.state/etl-warehouse" --manifest-dir "$out" $args "$@" ;;
   *) echo "run-job.sh: unknown kind $kind" >&2; exit 2 ;;
 esac

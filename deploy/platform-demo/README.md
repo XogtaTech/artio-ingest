@@ -64,6 +64,7 @@ manifests under `.state/runs/` and the console's own run records.
 | ingest-card-txn, day 6 (control file with size, sha256 and count; all three reconciled and recorded) | 500,000 | 500,000 PANs | 16 s |
 | ingest-card-txn, day 7 (control file one record short; refused after the extract, before the load) | 0 loaded | 0 | 14 s |
 | ingest-card-txn, day 8 (control file's business_date stamped as a new `business_date` column; the table gained it by additive evolution) | 500,000 | 500,000 PANs | 15 s |
+| ingest-card-txn, day 9 (the business day is the run's nominal window in Marquez and a field of the evidence bundle) | 500,000 | 500,000 PANs | 16 s |
 | ingest-branch | 60 | 0 (classified, in the clear) | 2 s |
 
 Keyring finished the day-1 load at 1.04 GB under a 6 GB cap, with the
@@ -276,7 +277,9 @@ the lifecycle, found these:
    run's effective date: `${run.business_date}` in computed columns, recorded
    on the manifest with its source, usable in a table source's query, and
    stamped on the landed rows by the card contract's added `business_date`
-   column with additive schema evolution (`snook` 55e16c8, 8eafd3d).
+   column with additive schema evolution, and reported outward by every run
+   as lineage's nominal window and a field of the Raaga evidence bundle
+   (`snook` 55e16c8, 8eafd3d, e85cc5f).
    snook-etl does not carry it: a pipeline that wants the day declares an
    ordinary parameter and `run-job.sh` forwards Raaga's `RAAGA_PARAM_*` as
    `--param`, which is how the day-8 probe read five rows.
@@ -319,3 +322,64 @@ the lifecycle, found these:
     SNOOK_BIN=<dir holding snook-run and snook-etl> python3 raaga/register.py
     ./raaga/up.sh                          # Master API, scheduler, outcome consumer, one Agent
     python3 raaga/console.py evidence/raaga <job id>
+
+## Third run: bronze, silver and gold on the business day
+
+Started from nothing again, with every ingestion a full daily snapshot
+partitioned by the control file's `business_date`, the customer dimension
+built as SCD2 from those snapshots, and the gold tables on top; three
+business days, driven by Raaga. The guide is `GUIDE.md`; the two runs
+before it are in `GUIDE-previous.md`.
+
+What this run added to the platform before a row moved:
+
+- **snook-load `snapshot`** (`snook` 6ef0256): a load that owns one
+  partition of its table — created with an identity partition on the
+  column the first time, the day's rows replaced and the files added in one
+  commit after that.
+- **`load.mode: snapshot` with `partition_by`** in snook-run contracts, the
+  authoring API and the UI (`snook` 6ef0256).
+- **`snook-extract sql -add`** (`snook` 31eef45): constant columns on a
+  table extract, which only the file path had; found when day 1's profile
+  snapshot failed with "flag provided but not defined: -add".
+- **A dependent run inherits its upstream's parameters** (`raaga`
+  bf49844): the Agent reports every `RAAGA_PARAM_*` in its outcome, the
+  scheduler keeps them, and a dependent dispatch carries them.
+- **A dependency-only job runs once per upstream completion** (`raaga`
+  61f171e): its slot is the moment its latest dependency last finished,
+  not the clock; before this such jobs had to be manual.
+- **`load.overwriteFilter`** in snook-etl (`snooketl` a552a29): an
+  overwrite that owns only the rows its filter names, so a gold table keeps
+  every other day's.
+
+Findings during the run:
+
+1. **A SQL extract with an added column read as schema drift** (`snook`
+   35db94c). The new `-add` put the added column into the manifest's
+   fields, so the run's fingerprint no longer matched the contract's, which
+   is over the source columns; the file path had always kept the two apart.
+   Day 1's first profile snapshot did 317 s of extraction before the check
+   refused it. The added columns now ride in the file and not in the
+   manifest's fields.
+2. **The purge was not a purge** (`estate.sh`, `marquez.sh`). `./estate.sh
+   purge` began with phase 0; a stop that failed there ended the script
+   under `set -e` before any volume or the state directory was touched, so
+   the "fresh" estate came back with 65 Raaga runs, Marquez's lineage and
+   the lake's old tables — day 1's snapshot met `raw.customer_profile`
+   unpartitioned, with six snapshots from the run before. Two more things
+   hid behind it: Raaga's Postgres and Marquez's database keep their data in
+   anonymous volumes that `docker rm -f` leaves behind. The purge now
+   continues past a failed phase 0, removes those containers with `-v`,
+   prunes dangling volumes, and the run started from nothing a second time.
+3. **An inherited note became four parameters** (`raaga/run-job.sh`).
+   The first SCD2 run received the control file's note, "day-1 close: the
+   full KYC profile snapshot…", through the parameter hand-off, and the
+   script's word-splitting loop turned it into `--param close:=close:` and
+   friends. Harmless to snook-etl, which ignores parameters nobody names,
+   but wrong: the environment is read a line at a time now and each value
+   stays whole.
+THIRD_RUN_FINDINGS
+
+Every run of the three days, as Raaga recorded it:
+
+THIRD_RUN_TABLE
