@@ -316,6 +316,47 @@ def first_landed(path: str, archive_to: str | None = None) -> str:
         + (f", and nothing in the archive {archive_to}" if archive_to else "; name the archive to sample from it between arrivals"))
 
 
+def _sample_kafka(conn: Connection, limit: int) -> Sample:
+    """Read a bounded sample of a topic with snook-extract, the way a run reads it.
+
+    A topic cannot be re-read to discover its columns, and a run never tries:
+    the contract's declared fields are its schema. The person declaring them
+    has to see the messages first, though, and this is that look — the same
+    reader and the same decoding as the run, printed rather than written, so
+    what the reviewer classifies is what the pipeline will carry.
+    """
+    if not (conn.brokers and conn.table):
+        raise SampleError(f"{conn.name}: a stream needs brokers on the connection and a topic on the job")
+    binary = shutil.which("snook-extract") or str(
+        pathlib.Path.home() / ".snook" / "bin" / "snook-extract")
+    if not pathlib.Path(binary).is_file():
+        raise SampleError(
+            "snook-extract is not on PATH. A stream sample must be read by the same "
+            "tool the pipeline uses. Build it: "
+            "cd snook-extract && go build -o ~/.snook/bin/snook-extract ./cmd/snook-extract")
+    cmd = [binary, "kafka", "-brokers", conn.brokers, "-topic", conn.table,
+           "-emit", "json", "-max-messages", str(limit)]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
+    except subprocess.CalledProcessError as exc:
+        raise SampleError(f"snook-extract failed: {exc.stderr.strip()[:400]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise SampleError("snook-extract timed out reading the topic") from exc
+    try:
+        decoded = json.loads(out.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"snook-extract returned unparseable JSON: {exc}") from exc
+    cols = list(decoded.get("columns") or [])
+    rows = [{k: ("" if v is None else str(v)) for k, v in rec.items()}
+            for rec in (decoded.get("rows") or [])[:limit]]
+    # Every value in a message is text to the run — a message has no declared
+    # types, and inventing them here would put a guess in the contract that
+    # drift detection would then enforce. The fields say so.
+    fields = [Field(name=c, type="string", nullable=True, physical_type="utf8", iceberg_type="string")
+              for c in cols]
+    return Sample(columns=cols, rows=rows, row_count=len(rows), decoder="snook-extract kafka", fields=fields)
+
+
 def _sample_copybook(conn: Connection, limit: int) -> Sample:
     """Decode a mainframe file with snook-decode, not with a guess.
 
@@ -686,6 +727,8 @@ def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
         else:
             sample = (_sample_layout(conn, limit) if conn.layout
                       else _sample_copybook(conn, limit))
+    elif conn.kind == "kafka":
+        sample = _sample_kafka(conn, limit)
     else:
         raise SampleError(f"unknown connection kind {conn.kind!r}")
 

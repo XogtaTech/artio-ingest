@@ -37,6 +37,8 @@ func runKafka(args []string) int {
 	since := fs.String("since-manifest", "",
 		"previous manifest whose recorded end offsets become this run's start")
 	maxMessages := fs.Int64("max-messages", 0, "stop after N messages (0: the whole window)")
+	emit := fs.String("emit", "", "json: print up to -max-messages decoded messages as a JSON array and stop; "+
+		"a sample for whoever is authoring the contract, with the columns the messages carry. No Parquet, no manifest")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
 	shardBytes := fs.Int64("shard-bytes", 0,
 		"roll to a new output file at about this many bytes (default 128MB)")
@@ -48,6 +50,39 @@ func runKafka(args []string) int {
 	vaultWindow := addVaultWindowFlag(fs)
 	_ = fs.Parse(args)
 
+	if *emit == "json" {
+		// A sample is read the way a run reads, and printed the way
+		// snook-decode prints one: a JSON array of objects on stdout.
+		if *brokers == "" || *topic == "" {
+			fmt.Fprintln(os.Stderr, "kafka -emit json requires -brokers and -topic")
+			return 2
+		}
+		keys, rows, err := kafkaread.Sample(context.Background(), strings.Split(*brokers, ","), *topic, nil, *maxMessages)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		out := make([]map[string]any, len(rows))
+		for i, r := range rows {
+			o := map[string]any{}
+			for _, k := range keys {
+				if v, ok := r[k]; ok {
+					o[k] = v
+				} else {
+					o[k] = nil
+				}
+			}
+			out[i] = o
+		}
+		enc := json.NewEncoder(os.Stdout)
+		if err := enc.Encode(struct {
+			Columns []string         `json:"columns"`
+			Rows    []map[string]any `json:"rows"`
+		}{keys, out}); err != nil {
+			return 1
+		}
+		return 0
+	}
 	if *brokers == "" || *topic == "" || *out == "" {
 		fmt.Fprintln(os.Stderr, "kafka requires -brokers, -topic and -out")
 		return 2

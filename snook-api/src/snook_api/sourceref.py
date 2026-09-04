@@ -195,6 +195,9 @@ def as_connection(ref: SourceRef, base=None):
         encoding=ref.encoding,
         record_format=ref.record_format or "fixed",
         layout=ref.layout,
+        # A stream's brokers live on the connection, as a DSN does; without
+        # them the sampler had a topic and nowhere to read it from.
+        brokers=getattr(base, "brokers", None),
     )
 
 

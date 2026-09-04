@@ -315,3 +315,92 @@ func (r *Reader) DroppedSummary() string {
 	}
 	return b.String()
 }
+
+// Sample reads up to max messages from the start of the window — the first
+// offset of every partition, or Since — and returns them decoded, with the
+// keys in the order they were first seen.
+//
+// This is what a person authoring a contract needs and what a run must never
+// do: look at the data to find out what the columns are. A run's columns are
+// the contract's, or its fingerprint would move with whatever it happened to
+// consume; a reviewer's are whatever the messages carry, which is the only
+// way to decide what to declare and what to protect. The same reader, the
+// same decoding, so what the reviewer sees is what the run will read.
+func Sample(ctx context.Context, brokers []string, topic string, since map[int]int64, max int64) ([]string, []map[string]string, error) {
+	if len(brokers) == 0 || topic == "" {
+		return nil, nil, fmt.Errorf("kafka: brokers and topic are required")
+	}
+	if max <= 0 {
+		max = 200
+	}
+	parts, err := kafka.LookupPartitions(ctx, "tcp", brokers[0], topic)
+	if err != nil {
+		return nil, nil, fmt.Errorf("kafka: look up partitions: %w", err)
+	}
+	sort.Slice(parts, func(i, j int) bool { return parts[i].ID < parts[j].ID })
+	var keys []string
+	seen := map[string]bool{}
+	var rows []map[string]string
+	for _, p := range parts {
+		if int64(len(rows)) >= max {
+			break
+		}
+		first, last, err := offsets(ctx, brokers[0], topic, p.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if s, ok := since[p.ID]; ok && s > first {
+			first = s
+		}
+		if first >= last {
+			continue
+		}
+		kr := kafka.NewReader(kafka.ReaderConfig{Brokers: brokers, Topic: topic, Partition: p.ID, MinBytes: 1, MaxBytes: 10 << 20})
+		if err := kr.SetOffset(first); err != nil {
+			kr.Close()
+			return nil, nil, fmt.Errorf("kafka: seek partition %d: %w", p.ID, err)
+		}
+		for int64(len(rows)) < max {
+			msg, err := kr.ReadMessage(ctx)
+			if err != nil {
+				if err == io.EOF {
+					break
+				}
+				kr.Close()
+				return nil, nil, fmt.Errorf("kafka: read partition %d: %w", p.ID, err)
+			}
+			if msg.Offset >= last {
+				break
+			}
+			var obj map[string]any
+			if err := json.Unmarshal(msg.Value, &obj); err != nil {
+				kr.Close()
+				return nil, nil, fmt.Errorf("kafka: partition %d offset %d: message is not a JSON object: %w", p.ID, msg.Offset, err)
+			}
+			// Keys in the message's own order are not available from a map;
+			// first appearance, then the rest alphabetically within a message,
+			// is the closest a reader gets to "as the producer wrote them".
+			names := make([]string, 0, len(obj))
+			for k := range obj {
+				names = append(names, k)
+			}
+			sort.Strings(names)
+			row := map[string]string{}
+			for _, k := range names {
+				if !seen[k] {
+					seen[k] = true
+					keys = append(keys, k)
+				}
+				if obj[k] != nil {
+					row[k] = scalar(obj[k])
+				}
+			}
+			rows = append(rows, row)
+			if msg.Offset+1 >= last {
+				break
+			}
+		}
+		kr.Close()
+	}
+	return keys, rows, nil
+}

@@ -690,7 +690,14 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		argv = []string{"kafka", "-brokers", c.Source.Brokers,
 			"-topic", c.Source.Topic, "-out", out,
 			"-columns", strings.Join(sourceColumnNames(c), ",")}
-		if opts.Incremental {
+		// A stream is read in bounded windows and the windows do not
+		// overlap: the reader stops at the end offsets it saw at start, and
+		// the messages after them belong to the next run — so the next run
+		// continues from them whether or not it was asked to be incremental.
+		// Asking would only mean the first run to forget the flag reads the
+		// whole topic again and lands every day's events as today's. With
+		// no run to continue from, this is the first window.
+		{
 			// An incremental run continues from the latest run. With no run
 			// to continue from, it is the first load, and the first load is
 			// the full table: one job, run every day, whose first day is

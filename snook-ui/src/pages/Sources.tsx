@@ -239,7 +239,8 @@ export function SourcesPage({
                 onChange={(e) => onSourceChange({ source_table: e.target.value || null })}
               />
               <small>
-                Columns come from the schema below; a topic cannot be re-read to find them.
+                Read schema samples the topic from its first offsets and proposes the
+                columns the messages carry; the list below is what the contract declares.
               </small>
             </label>
           )}
@@ -386,9 +387,11 @@ export function SourcesPage({
           <div className="layout-editor">
             <p className="eyebrow" style={{ marginBottom: 6 }}>Columns</p>
             <p className="status-text" style={{ margin: "0 0 10px", fontWeight: 400 }}>
-              A topic cannot be re-read to discover its columns, so they are
-              declared here, in the order the contract carries them. Read schema
-              has nothing to read for a stream; this is the schema.
+              A run never reads a topic to discover its columns — its schema is
+              what the contract declares, in this order. Read schema takes a
+              bounded sample of the topic, the way the run reads it, and fills
+              this list with the keys the messages carry; what stays here is the
+              schema, and the classifier sees the sample.
             </p>
             <table className="layout-table">
               <thead><tr><th>Column</th><th /></tr></thead>
