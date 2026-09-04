@@ -157,7 +157,9 @@ def list_regions() -> list[RegionOut]:
 # Connections persist to a local file so they survive a restart. Credentials do
 # not: the file carries dsn_env, the *name* of an environment variable, in the
 # same spirit as dsn_ref in the job contract. See store.py.
+from . import contracts
 CONNECTIONS = ConnectionStore()
+contracts.use_connections(CONNECTIONS)
 
 
 class ConnectionIn(BaseModel):

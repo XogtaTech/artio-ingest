@@ -1,6 +1,6 @@
 {
   "name": "branch-lookup",
-  "description": "Branch reference data for reporting. Owner: retail-banking data office.",
+  "description": "Branch reference data for reporting. Owner: retail-banking data office. A full snapshot every business day, one partition per day.",
   "accepted_by": "rajesh (platform demo)",
   "source": {
     "kind": "postgres",
@@ -15,26 +15,36 @@
   "decisions": {
     "manager_email": {
       "class": "pii",
-      "mode": "none"
+      "mode": "pseudonymize",
+      "tweak_scope": "dataset"
     },
     "phone": {
       "class": "pii",
-      "mode": "none"
+      "mode": "mask",
+      "mask_keep_last": 4
     },
     "manager_name": {
       "class": "pii",
-      "mode": "none"
+      "mode": "encrypt",
+      "subject_column": "branch_code",
+      "subject_type": "branch"
     }
   },
   "destination": {
     "catalog": "minio-lake",
     "namespace": "raw",
     "table": "raw.branch",
-    "flow": "extract-ingest",
-    "load_mode": "upsert",
-    "keys": [
-      "branch_code"
-    ]
+    "flow": "direct-ingest",
+    "load_mode": "snapshot",
+    "partition_by": "business_date",
+    "landed_prefix": "s3://warehouse/landed/branch"
   },
-  "row_count_min": true
+  "row_count_min": true,
+  "added": [
+    {
+      "name": "business_date",
+      "type": "date",
+      "value": "${run.business_date}"
+    }
+  ]
 }

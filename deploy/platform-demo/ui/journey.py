@@ -135,9 +135,29 @@ def main():
 
         # ---- contract
         pg.locator("button.nav-item", has_text="Contract").click(); pg.wait_for_timeout(1500)
+        # ---- the columns the pipeline adds that the record does not carry (the Contract page's mapping panel)
+        if spec.get("added"):
+            for a in spec["added"]:
+                pg.get_by_role("button", name="Add column").click(); pg.wait_for_timeout(300)
+                pg.get_by_placeholder("processed_ts").last.fill(a["name"])
+                row = pg.locator("tr, div", has=pg.get_by_placeholder("processed_ts").last).last
+                sel = row.locator("select").last
+                sel.select_option(label=a["type"]); pg.wait_for_timeout(200)
+                pg.get_by_placeholder("${run.started_at} or a literal").last.fill(a["value"])
+                pg.wait_for_timeout(300)
+            shot(pg, "added-column")
+
         dst = spec["destination"]
+        # The catalog picker is the select that offers the catalog, wherever it
+        # sits: the mapping panel's added columns put their type selects first.
         sels = pg.locator("select")
-        sels.nth(0).select_option(label=[o for o in sels.nth(0).locator("option").all_inner_texts() if o.strip().startswith(dst["catalog"])][0].strip())
+        for i in range(sels.count()):
+            opts = [o.strip() for o in sels.nth(i).locator("option").all_inner_texts()]
+            m = [o for o in opts if o.startswith(dst["catalog"])]
+            if m:
+                sels.nth(i).select_option(label=m[0]); break
+        else:
+            raise RuntimeError("no catalog picker offers " + dst["catalog"])
         pg.wait_for_timeout(1500)
         # The namespace is a picker once the catalog holds namespaces, and a
         # free-form box while it holds none; a new namespace is typed either way.
@@ -181,6 +201,9 @@ def main():
             raise RuntimeError(prefix)
         sel_by_prefix(dst["flow"])
         sel_by_prefix(dst["load_mode"])
+        if dst.get("partition_by"):
+            # snapshot: the column the table is partitioned by and the run owns one value of
+            pg.get_by_placeholder("business_date").fill(dst["partition_by"]); pg.wait_for_timeout(300)
         for key in dst.get("keys", []):
             pg.locator("button.pill", has_text=key).first.click(); pg.wait_for_timeout(300)
         if dst.get("watermark"):

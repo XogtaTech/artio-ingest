@@ -325,15 +325,34 @@ def _ref(value: str | None, field: str) -> str | None:
     return value
 
 
+# The API installs its live ConnectionStore here at startup; anything else
+# (tests, scripts) gets a store read fresh from disk.
+_STORE = None
+
+
+def connections():
+    global _STORE
+    if _STORE is None:
+        from .store import ConnectionStore
+        _STORE = ConnectionStore()
+    return _STORE
+
+
+def use_connections(store) -> None:
+    global _STORE
+    _STORE = store
+
+
 def render(draft: Draft) -> dict[str, Any]:
     """Assemble the full contract document."""
-    from .store import ConnectionStore
     from . import sourceref
 
     # A connection supplies the credential and the engine, so a database job
     # needs one. A file job does not: there is nothing shared or secret about a
-    # path, and the contract writes it out inline regardless.
-    conn = ConnectionStore().get(draft.connection) if draft.connection else None
+    # path, and the contract writes it out inline regardless. The store is
+    # the API's live one: a connection saved a moment ago in the page is in
+    # it, whatever is or is not on disk yet.
+    conn = connections().get(draft.connection) if draft.connection else None
     if draft.connection and conn is None:
         raise ValueError(f"no connection {draft.connection!r}")
 
@@ -735,14 +754,14 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         source_format = engine
         dsn_ref = source.get("dsn_ref") or ""
         wanted_env = dsn_ref.split("env:", 1)[-1] if dsn_ref.startswith("env:") else None
-        for conn in ConnectionStore().all():
+        for conn in connections().all():
             if conn.kind == engine and wanted_env and conn.dsn_env == wanted_env:
                 connection = conn.name
                 break
         if connection is None:
             # Fall back to any connection for the same engine: the table is on
             # the draft now, so attaching one can no longer rewrite the source.
-            for conn in ConnectionStore().all():
+            for conn in connections().all():
                 if conn.kind == engine:
                     connection = conn.name
                     notes.append(

@@ -1,6 +1,6 @@
 {
   "name": "customer-profile-kyc",
-  "description": "KYC customer profile from the core banking Oracle. Owner: retail-banking data office. Names and addresses encrypted per customer with Keyring; SSN and ID document number format-preserved; email pseudonymised for joins; phones masked.",
+  "description": "KYC customer profile from the core banking Oracle. Owner: retail-banking data office. Names and addresses encrypted per customer with Keyring; SSN and ID document number format-preserved; email pseudonymised for joins; phones masked. A full snapshot every business day, one partition per day.",
   "accepted_by": "rajesh (platform demo)",
   "source": {
     "kind": "oracle",
@@ -87,12 +87,17 @@
     "catalog": "minio-lake",
     "namespace": "raw",
     "table": "raw.customer_profile",
-    "flow": "extract-ingest",
-    "load_mode": "upsert",
-    "keys": [
-      "CUSTOMER_ID"
-    ],
-    "watermark": "UPDATED_TS"
+    "flow": "direct-ingest",
+    "load_mode": "snapshot",
+    "partition_by": "business_date",
+    "landed_prefix": "s3://warehouse/landed/customer_profile"
   },
-  "row_count_min": true
+  "row_count_min": true,
+  "added": [
+    {
+      "name": "business_date",
+      "type": "date",
+      "value": "${run.business_date}"
+    }
+  ]
 }

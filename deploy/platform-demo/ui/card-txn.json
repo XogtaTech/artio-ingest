@@ -1,6 +1,6 @@
 {
   "name": "card-txn",
-  "description": "Card transactions from the mainframe daily feed: one contract, a run per file that lands. The PAN is tokenised by Custody before it leaves the extract; nothing downstream holds cardholder data.",
+  "description": "Card transactions from the mainframe daily feed: one contract, a run per file that lands. The PAN is tokenised by Custody before it leaves the extract; nothing downstream holds cardholder data. A full snapshot every business day, one partition per day.",
   "accepted_by": "rajesh (platform demo)",
   "source": {
     "kind": "copybook",
@@ -28,8 +28,16 @@
     "namespace": "raw",
     "table": "raw.card_txn",
     "flow": "direct-ingest",
-    "load_mode": "append",
-    "landed_prefix": "s3://warehouse/landed/card_txn"
+    "load_mode": "snapshot",
+    "landed_prefix": "s3://warehouse/landed/card_txn",
+    "partition_by": "business_date"
   },
-  "row_count_min": true
+  "row_count_min": true,
+  "added": [
+    {
+      "name": "business_date",
+      "type": "date",
+      "value": "${run.business_date}"
+    }
+  ]
 }
