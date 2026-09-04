@@ -1,0 +1,93 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_customer_event",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "blocks": [
+      {
+        "name": "ev",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.customer_event"
+        },
+        "columns": [
+          {
+            "name": "event_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "event_ts",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "event_type",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "channel",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "device",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "ip_address",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "email",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "session_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "outcome",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      }
+    ],
+    "joins": [],
+    "targets": [
+      {
+        "block": "ev",
+        "table": "probe.customer_event",
+        "load": {
+          "mode": "overwrite"
+        },
+        "limit": 12
+      }
+    ]
+  }
+}

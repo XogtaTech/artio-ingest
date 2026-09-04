@@ -95,6 +95,21 @@ def main():
                 # The contract's last word on a file: where it goes once ingested.
                 pg.get_by_placeholder("/data/archive").fill(src["archive_to"])
             pg.wait_for_timeout(400)
+        elif src["kind"] == "kafka":
+            # A stream is connection-shaped: the brokers on the connection,
+            # shared between pipelines; the topic on the job.
+            if pg.locator("tr", has_text=src["connection"]).count() == 0:
+                pg.get_by_role("button", name="New connection").click(); pg.wait_for_timeout(400)
+                pg.get_by_placeholder("warehouse-dev").fill(src["connection"])
+                pg.get_by_label("Engine").select_option("kafka")
+                pg.get_by_placeholder("localhost:9092").fill(src["brokers"])
+                shot(pg, "new-connection")
+                pg.get_by_role("button", name="Save connection").click(); pg.wait_for_timeout(1200)
+                shot(pg, "connection-saved")
+            use = pg.locator("tr", has_text=src["connection"]).get_by_role("button", name="Use")
+            if use.count():
+                use.click(); pg.wait_for_timeout(1500)
+            pg.get_by_placeholder("claims-stream").fill(src["topic"]); pg.wait_for_timeout(400)
         else:
             if src.get("dsn_env") and pg.locator("tr", has_text=src["connection"]).count() == 0:
                 # The connection is declared in the page, by reference: the

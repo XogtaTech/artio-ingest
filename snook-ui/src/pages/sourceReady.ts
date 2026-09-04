@@ -23,9 +23,14 @@ export function missingForSource(
   if (!draft.source_format && !selected) return "a source type";
 
   if (readingAStream) {
+    // A connection and a topic are what a sample needs. The columns come
+    // back from Read schema, which reads the topic the way a run does, and
+    // are declared — kept, renamed, removed — below; demanding them before
+    // the schema could be read made the reviewer type what the messages
+    // already say, and the button that would have shown them stay off.
     if (!selected) return "a connection";
     if (!draft.source_table) return "a topic";
-    if (!fields.length || fields.some((f) => !f.name)) return "its columns named below";
+    if (fields.some((f) => !f.name)) return "a name for every column below";
     return null;
   }
 

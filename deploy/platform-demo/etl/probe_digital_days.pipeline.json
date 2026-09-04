@@ -1,0 +1,103 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_digital_days",
+    "parameters": [],
+    "blocks": [
+      {
+        "name": "d",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "gold.digital_engagement"
+        },
+        "columns": [
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          },
+          {
+            "name": "segment",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "events",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "active_customers",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "failed_events",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "payments",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "payment_cents",
+            "type": "double",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "days",
+        "left": "d",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "segment",
+            "fn": "count",
+            "alias": "segment_channel_rows"
+          },
+          {
+            "column": "events",
+            "fn": "sum",
+            "alias": "events"
+          },
+          {
+            "column": "failed_events",
+            "fn": "sum",
+            "alias": "failed_events"
+          },
+          {
+            "column": "payments",
+            "fn": "sum",
+            "alias": "payments"
+          },
+          {
+            "column": "payment_cents",
+            "fn": "sum",
+            "alias": "payment_cents"
+          }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "days",
+        "table": "probe.digital_days",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

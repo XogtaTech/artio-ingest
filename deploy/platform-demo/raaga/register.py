@@ -50,7 +50,8 @@ def watch(pattern):
 
 WATCH = {"ingest-card-txn": watch("card_txn_*.ctl"),
          "ingest-customer-profile": watch("customer_profile_*.ctl"),
-         "ingest-branch": watch("branch_*.ctl")}
+         "ingest-branch": watch("branch_*.ctl"),
+         "ingest-customer-events": watch("customer_events_*.ctl")}
 
 
 # Estate transitions must never overlap — one stops what another has just
@@ -107,15 +108,19 @@ JOBS = [
     ("estate-phase-3", "Estate: phase 3 — Custody up; Oracle and Keyring stopped", ["estate", "3"], ["etl-customer-dim-scd2"]),
     ("ingest-card-txn", "Ingest: card transactions — the day's mainframe EBCDIC feed, PAN tokenised, one partition per business_date (raw.card_txn)",
      ["ingest", "card-txn"], ["estate-phase-3"]),
-    ("estate-phase-4", "Estate: phase 4 — branch Postgres up, Keyring kept for the branch contract's encryption; Custody stopped", ["estate", "4"], ["ingest-card-txn"]),
+    ("estate-phase-4", "Estate: phase 4 — branch Postgres and the Kafka broker up, Keyring kept for the contracts' encryption; Custody stopped", ["estate", "4"], ["ingest-card-txn"]),
     ("ingest-branch", "Ingest: branch lookup — the day's full snapshot from Postgres, one partition per business_date (raw.branch)",
      ["ingest", "branch-lookup"], ["estate-phase-4"]),
+    ("ingest-customer-events", "Ingest: digital-banking customer events — the day's window of the Kafka topic, one partition per business_date (raw.customer_event)",
+     ["ingest", "customer-events"], ["estate-phase-4"]),
+    ("etl-digital-engagement", "Gold: the day's digital activity per segment and channel, the customer's segment from the dimension (gold.digital_engagement)",
+     ["etl", "digital_engagement"], ["ingest-customer-events", "etl-customer-dim-scd2"]),
     ("etl-customer-txn-summary", "Gold: the day's card activity per customer with the customer's current segment (gold.customer_txn_summary)",
      ["etl", "customer_txn_summary"], ["ingest-card-txn", "etl-customer-dim-scd2"]),
     ("etl-branch-performance", "Gold: the day's branch performance from the bronze snapshots (gold.branch_performance)",
      ["etl", "branch_performance"], ["ingest-branch", "ingest-card-txn"]),
     ("estate-phase-5", "Estate: phase 5 — only Raaga, the lake and metrics left up", ["estate", "5"],
-     ["etl-customer-txn-summary", "etl-branch-performance"]),
+     ["etl-customer-txn-summary", "etl-branch-performance", "etl-digital-engagement"]),
 ]
 
 if __name__ == "__main__":

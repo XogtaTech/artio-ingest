@@ -1,0 +1,58 @@
+{
+  "name": "customer-events",
+  "description": "Digital-banking customer events from the channels' Kafka topic. Owner: digital channels. Read once a day as a bounded window of the topic, one partition per business day; the day's window replaces the day's partition.",
+  "accepted_by": "rajesh (platform demo)",
+  "source": {
+    "kind": "kafka",
+    "connection": "channels-kafka",
+    "brokers": "127.0.0.1:9094",
+    "topic": "retail.customer-events"
+  },
+  "regions": [
+    "Canada",
+    "United States"
+  ],
+  "decisions": {
+    "email": {
+      "class": "pii",
+      "mode": "pseudonymize",
+      "tweak_scope": "dataset"
+    },
+    "ip_address": {
+      "class": "pii",
+      "mode": "mask",
+      "mask_keep_last": 3
+    },
+    "device": {
+      "class": "pii",
+      "mode": "pseudonymize",
+      "tweak_scope": "dataset"
+    },
+    "session_id": {
+      "class": "pii",
+      "mode": "pseudonymize",
+      "tweak_scope": "dataset"
+    },
+    "customer_id": {
+      "class": "pii",
+      "mode": "none"
+    }
+  },
+  "destination": {
+    "catalog": "minio-lake",
+    "namespace": "raw",
+    "table": "raw.customer_event",
+    "flow": "direct-ingest",
+    "load_mode": "snapshot",
+    "partition_by": "business_date",
+    "landed_prefix": "s3://warehouse/landed/customer_event"
+  },
+  "added": [
+    {
+      "name": "business_date",
+      "type": "date",
+      "value": "${run.business_date}"
+    }
+  ],
+  "row_count_min": 1
+}

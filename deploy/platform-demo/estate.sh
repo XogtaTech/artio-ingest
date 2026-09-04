@@ -38,12 +38,12 @@ phase_services() {
     1) echo "raaga-db lake obs lineage raaga authoring" ;;
     2) echo "raaga-db lake obs lineage raaga authoring oracle keyring" ;;
     3) echo "raaga-db lake obs lineage raaga authoring custody" ;;
-    4) echo "raaga-db lake obs lineage raaga authoring src-pg keyring" ;;
+    4) echo "raaga-db lake obs lineage raaga authoring src-pg kafka keyring" ;;
     5) echo "raaga-db lake obs lineage raaga" ;;
     *) echo "estate.sh: no phase $1" >&2; exit 2 ;;
   esac
 }
-ALL="raaga-db lake obs lineage raaga authoring oracle keyring custody src-pg"
+ALL="raaga-db lake obs lineage raaga authoring oracle keyring custody src-pg kafka"
 has() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
@@ -150,6 +150,13 @@ down_oracle() { stop_if snook-src-oracle; }
 # ------------------------------------------------------------------ src-pg --
 up_src_pg()   { $COMPOSE -f "$COMPOSE_SRC" up -d source-pg >/dev/null 2>&1; for _ in $(seq 1 30); do docker exec snook-src-pg pg_isready -U snook -d sourcedb -q 2>/dev/null && return 0; sleep 1; done; return 1; }
 down_src_pg() { stop_if snook-src-pg; }
+
+# ------------------------------------------------------------------- kafka --
+# The stream source: one broker, its topics kept across phases on the
+# container's own disk, so what a producer wrote yesterday is still there for
+# the window that reads it today.
+up_kafka()   { $COMPOSE -f "$COMPOSE_SRC" up -d source-kafka >/dev/null 2>&1; for _ in $(seq 1 60); do docker exec snook-src-kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
+down_kafka() { stop_if snook-src-kafka; }
 
 # ----------------------------------------------------------------- keyring --
 # The replicated pair from keyring's own test environment, and keyvaultd on

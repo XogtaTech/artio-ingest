@@ -1,0 +1,73 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_stream_windows",
+    "parameters": [],
+    "blocks": [
+      {
+        "name": "ev",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.customer_event"
+        },
+        "columns": [
+          {
+            "name": "event_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "event_ts",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "windows",
+        "left": "ev",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "event_id",
+            "fn": "count",
+            "alias": "events"
+          },
+          {
+            "column": "event_ts",
+            "fn": "min",
+            "alias": "first_event_ts"
+          },
+          {
+            "column": "event_ts",
+            "fn": "max",
+            "alias": "last_event_ts"
+          }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "windows",
+        "table": "probe.stream_windows",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}
