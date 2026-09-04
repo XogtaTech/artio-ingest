@@ -279,9 +279,31 @@ type SCD2 struct {
 }
 
 type LoadSpec struct {
-	Mode string   `yaml:"mode"` // append | upsert | scd2
+	Mode string   `yaml:"mode"` // append | upsert | snapshot | scd2
 	Keys []string `yaml:"keys"`
 	SCD2 *SCD2    `yaml:"scd2"`
+	// PartitionBy, for mode snapshot, is the column the table is
+	// partitioned by and the run owns one value of: an added column such as
+	// business_date, so a full daily snapshot replaces its own day and no
+	// other. PartitionValue is what this run's value is, a literal or a
+	// ${...} reference; it defaults to the added column's own value, and to
+	// ${run.business_date} for a source column.
+	PartitionBy    string `yaml:"partition_by,omitempty"`
+	PartitionValue string `yaml:"partition_value,omitempty"`
+}
+
+// SnapshotPartitionValue is what a snapshot run's partition is worth: the
+// declared value, else the added column's value, else the business date.
+func (c *Contract) SnapshotPartitionValue() string {
+	if v := strings.TrimSpace(c.Destination.Load.PartitionValue); v != "" {
+		return v
+	}
+	for _, a := range c.Schema.Added {
+		if a.Name == c.Destination.Load.PartitionBy {
+			return a.Value
+		}
+	}
+	return RefBusinessDate
 }
 
 type Catalog struct {
@@ -967,10 +989,10 @@ func (c *Contract) validate(caps Capabilities) error {
 	// insisted on it — but only once the extract had already run, so the way to
 	// discover it was to read the whole source and then be told no. It is a
 	// property of the contract and is knowable while it is being written.
-	if c.Destination.Load.Mode == "append" && c.Destination.LandedPrefix == "" {
+	if (c.Destination.Load.Mode == "append" || c.Destination.Load.Mode == "snapshot") && c.Destination.LandedPrefix == "" {
 		return fmt.Errorf(
-			"load mode append requires destination.landed_prefix: it is where " +
-				"the files land before they are committed to the table")
+			"load mode %s requires destination.landed_prefix: it is where "+
+				"the files land before they are committed to the table", c.Destination.Load.Mode)
 	}
 	// Append commits files that are already sitting at landed_prefix, which is
 	// where a transfer step puts them. extract-ingest has no transfer step and
@@ -979,15 +1001,35 @@ func (c *Contract) validate(caps Capabilities) error {
 	//
 	// Effective flow, not the declared field: Run.Flow is empty whenever a
 	// contract does not name one, which is how this pairing used to slip past.
-	if c.Destination.Load.Mode == "append" && c.Flow() == FlowExtractIngest {
+	if (c.Destination.Load.Mode == "append" || c.Destination.Load.Mode == "snapshot") && c.Flow() == FlowExtractIngest {
 		return fmt.Errorf(
-			"load mode append cannot be used with flow extract-ingest: append " +
+			"load mode " + c.Destination.Load.Mode + " cannot be used with flow extract-ingest: it " +
 				"commits files already landed at destination.landed_prefix, and " +
 				"extract-ingest never puts them there. Use load mode upsert, or " +
 				"a flow that lands files (extract-transfer-ingest, direct-ingest)")
 	}
 	switch m := c.Destination.Load.Mode; m {
 	case "append":
+	case "snapshot":
+		// A full daily snapshot: the table is partitioned by one column and
+		// every run replaces the partition it is for. The column is almost
+		// always an added one — business_date from the control file — so
+		// that the run's value is one value.
+		pb := strings.TrimSpace(c.Destination.Load.PartitionBy)
+		if pb == "" {
+			return fmt.Errorf("load mode snapshot requires load.partition_by: the column the table is partitioned by, usually an added business_date")
+		}
+		if !c.knownColumns()[pb] {
+			return fmt.Errorf("load.partition_by %q is not a schema field or an added column", pb)
+		}
+		for _, a := range c.Schema.Added {
+			if a.Name == pb && a.Type != "date" && a.Type != "string" && a.Type != "long" {
+				return fmt.Errorf("load.partition_by %q is an added column of type %s; a snapshot partitions by a date, string or long", pb, a.Type)
+			}
+		}
+		if _, err := (RunValues{StartedAt: time.Unix(0, 0)}).Resolve(c.SnapshotPartitionValue()); err != nil {
+			return fmt.Errorf("load.partition_value: %w", err)
+		}
 	case "upsert":
 		if len(c.Destination.Load.Keys) == 0 {
 			return fmt.Errorf("load mode upsert requires keys")

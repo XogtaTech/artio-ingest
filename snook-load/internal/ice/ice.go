@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -554,4 +555,58 @@ func (h *Handle) DiscardOrphans(ctx context.Context, candidates []string) (remov
 		removed = append(removed, p)
 	}
 	return removed, failed, nil
+}
+
+// PartitionColumns names the columns the table's current spec partitions
+// by with the identity transform, in spec order.
+func (h *Handle) PartitionColumns() []string {
+	spec := h.Tbl.Spec()
+	schema := h.Tbl.Schema()
+	var out []string
+	for i := 0; i < spec.NumFields(); i++ {
+		f := spec.Field(i)
+		if _, ok := f.Transform.(iceberg.IdentityTransform); !ok {
+			continue
+		}
+		for _, id := range f.SourceIDs {
+			if col, ok := schema.FindColumnName(id); ok {
+				out = append(out, col)
+			}
+		}
+	}
+	return out
+}
+
+// PartitionEqual is the predicate "column = value" typed the way the column
+// is: a date as YYYY-MM-DD, an integer as digits, anything else as text.
+// It is what a snapshot load deletes by before it adds the day's files.
+func (h *Handle) PartitionEqual(column, value string) (iceberg.BooleanExpression, error) {
+	f, ok := h.Tbl.Schema().FindFieldByName(column)
+	if !ok {
+		return nil, fmt.Errorf("column %q is not in %s", column, h.Tbl.Identifier())
+	}
+	ref := iceberg.Reference(column)
+	switch f.Type.(type) {
+	case iceberg.DateType:
+		t, err := time.Parse("2006-01-02", value)
+		if err != nil {
+			return nil, fmt.Errorf("partition value %q for date column %s is not YYYY-MM-DD", value, column)
+		}
+		return iceberg.EqualTo(ref, iceberg.Date(t.Unix()/86400)), nil
+	case iceberg.Int32Type:
+		n, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			return nil, fmt.Errorf("partition value %q for int column %s is not an integer", value, column)
+		}
+		return iceberg.EqualTo(ref, int32(n)), nil
+	case iceberg.Int64Type:
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("partition value %q for long column %s is not an integer", value, column)
+		}
+		return iceberg.EqualTo(ref, n), nil
+	case iceberg.StringType:
+		return iceberg.EqualTo(ref, value), nil
+	}
+	return nil, fmt.Errorf("column %s is %s; a snapshot partitions by a date, integer or string column", column, f.Type)
 }

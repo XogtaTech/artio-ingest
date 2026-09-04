@@ -266,9 +266,24 @@ export function ContractPage({
             <select value={draft.load_mode} onChange={(e) => onChange({ load_mode: e.target.value })}>
               <option value="append">append</option>
               <option value="upsert">upsert</option>
+              <option value="snapshot">snapshot (full load, one partition per day)</option>
             </select>
           </label>
-          {(draft.load_mode === "append" || draft.flow === "direct-ingest") && (
+          {draft.load_mode === "snapshot" && (
+            // A full daily snapshot owns one partition of the table: the run
+            // replaces the rows whose partition value it is for and no other.
+            // The column is almost always an added business_date, so the
+            // value comes from the control file that released the run.
+            <label>
+              Partition by
+              <input
+                value={draft.partition_by ?? ""}
+                placeholder="business_date"
+                onChange={(e) => onChange({ partition_by: e.target.value || null })}
+              />
+            </label>
+          )}
+          {(draft.load_mode === "append" || draft.load_mode === "snapshot" || draft.flow === "direct-ingest") && (
             // There was no field for this at all, so the UI's own default load
             // mode produced a contract that read the whole source and then
             // refused to load it. Shown only where it is required, because it

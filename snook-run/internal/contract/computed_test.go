@@ -163,3 +163,20 @@ func TestAQueryMayNameTheBusinessDate(t *testing.T) {
 		t.Fatal("a misspelt reference must be refused")
 	}
 }
+
+func TestSnapshotPartitionValueDefaultsToTheAddedColumnThenTheBusinessDate(t *testing.T) {
+	c := &Contract{}
+	c.Destination.Load.Mode = "snapshot"
+	c.Destination.Load.PartitionBy = "business_date"
+	if got := c.SnapshotPartitionValue(); got != RefBusinessDate {
+		t.Fatalf("a source column partitions by the business date: %q", got)
+	}
+	c.Schema.Added = []AddedColumn{{Name: "business_date", Type: "date", Value: "${run.business_date}"}}
+	if got := c.SnapshotPartitionValue(); got != "${run.business_date}" {
+		t.Fatalf("the added column's own value: %q", got)
+	}
+	c.Destination.Load.PartitionValue = "2026-09-01"
+	if got := c.SnapshotPartitionValue(); got != "2026-09-01" {
+		t.Fatalf("a declared value wins: %q", got)
+	}
+}

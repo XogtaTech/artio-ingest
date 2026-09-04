@@ -69,6 +69,9 @@ export type Draft = {
    *  Part of the contract, so the landing directory empties as runs succeed. */
   archive_to?: string | null;
   load_mode: string;
+  /** snapshot: the column the table is partitioned by; the run replaces
+   *  its own value's partition. Usually the added business_date. */
+  partition_by?: string | null;
   /** Where append lands files before they are committed. Required for
    *  append, unused by upsert. */
   landed_prefix?: string | null;
@@ -297,7 +300,7 @@ export const emptyDraft = (name: string): Draft => ({
   catalog: null, create_if_absent: false,
   source_table: null, source_query: null, source_path: null,
   source_format: null, copybook: null, code_page: null, archive_to: null, encoding: null,
-  load_mode: "append", load_keys: [], watermark_column: null,
+  load_mode: "append", partition_by: null, load_keys: [], watermark_column: null,
   landed_prefix: null,
   partition_column: null, parallel: 0, shard_bytes: 0, description: null, schema_evolution: "none",
   mirrors: [], env_paths: {}, layout: [], source_no_header: false, source_delimiter: null, record_format: null, tokenize_workers: 0, vault_concurrency: 0,

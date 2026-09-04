@@ -104,6 +104,10 @@ func TableSchema(ctx context.Context, cat catalog.Catalog, ident string) (fields
 // produced. Deriving it any other way would create a table the very next step
 // then rejects, which is the failure this is meant to remove.
 func CreateFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetPath string) error {
+	return createFromParquet(ctx, cat, ident, parquetPath, "")
+}
+
+func createFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetPath, partitionColumn string) error {
 	local, ok := localFile(parquetPath)
 	if !ok {
 		// The schema is read from the file itself, which means the file has to
@@ -141,7 +145,32 @@ func CreateFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetP
 	if err != nil {
 		return fmt.Errorf("convert %s schema for iceberg: %w", parquetPath, err)
 	}
-	return Create(ctx, cat, ident, schema)
+	if partitionColumn == "" {
+		return Create(ctx, cat, ident, schema)
+	}
+	spec, err := IdentitySpec(schema, partitionColumn)
+	if err != nil {
+		return err
+	}
+	return Create(ctx, cat, ident, schema, catalog.WithPartitionSpec(&spec))
+}
+
+// CreateFromParquetPartitioned is CreateFromParquet with an identity
+// partition on one column: the table a daily snapshot lands in, one
+// partition per business day.
+func CreateFromParquetPartitioned(ctx context.Context, cat catalog.Catalog, ident, parquetPath, partitionColumn string) error {
+	return createFromParquet(ctx, cat, ident, parquetPath, partitionColumn)
+}
+
+// IdentitySpec is a partition spec with one identity field on column.
+func IdentitySpec(schema *iceberg.Schema, column string) (iceberg.PartitionSpec, error) {
+	f, ok := schema.FindFieldByName(column)
+	if !ok {
+		return iceberg.PartitionSpec{}, fmt.Errorf("partition column %q is not in the written schema", column)
+	}
+	return iceberg.NewPartitionSpec(iceberg.PartitionField{
+		SourceIDs: []int{f.ID}, FieldID: 1000, Name: column, Transform: iceberg.IdentityTransform{},
+	}), nil
 }
 
 // localFile turns a landed path into something os.Open accepts, or reports
@@ -166,7 +195,7 @@ func localFile(p string) (string, bool) {
 // Deliberately explicit. Nothing here created tables before, and a run that
 // invents one in a governed catalog because a name was mistyped is worse than
 // a run that stops. The caller only reaches this when the contract says so.
-func Create(ctx context.Context, cat catalog.Catalog, ident string, schema *iceberg.Schema) error {
+func Create(ctx context.Context, cat catalog.Catalog, ident string, schema *iceberg.Schema, opts ...catalog.CreateTableOpt) error {
 	parts := strings.Split(ident, ".")
 	if len(parts) < 2 {
 		return fmt.Errorf("table %q needs a namespace: namespace.table", ident)
@@ -181,7 +210,7 @@ func Create(ctx context.Context, cat catalog.Catalog, ident string, schema *iceb
 			return fmt.Errorf("create namespace %s: %w", strings.Join(ns, "."), err)
 		}
 	}
-	if _, err := cat.CreateTable(ctx, parts, schema); err != nil {
+	if _, err := cat.CreateTable(ctx, parts, schema, opts...); err != nil {
 		return fmt.Errorf("create table %s: %w", ident, err)
 	}
 	return nil

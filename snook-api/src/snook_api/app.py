@@ -536,7 +536,10 @@ class DraftIn(BaseModel):
     # a mode that cannot run is not a mode this can save. The scd2
     # history block below is a different thing and stays: the engine
     # accepts it on an upsert.
-    load_mode: Literal["append", "upsert"] = "append"
+    load_mode: Literal["append", "upsert", "snapshot"] = "append"
+    # snapshot: the column the table is partitioned by; the run replaces its
+    # own value's partition. Usually the added business_date.
+    partition_by: str | None = None
     # Where append lands files before they are committed. The loader has always
     # required it; without it here the field could be typed on screen, dropped
     # silently on save, and missed again until the run had already read the

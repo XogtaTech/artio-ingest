@@ -40,7 +40,7 @@ func TestIngestArgvCarriesFormatAndCatalogProvider(t *testing.T) {
 		PropsRef: "env:CATALOG_PROPS",
 	}
 
-	argv, env, err := ingestArgv(c, "/run/input.manifest.json", "/run/ingest.manifest.json", false)
+	argv, env, err := ingestArgv(c, contract.RunValues{}, "/run/input.manifest.json", "/run/ingest.manifest.json", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestIngestArgvCarriesDeltaPathProvider(t *testing.T) {
 	c.Destination.Catalog = contract.Catalog{Provider: "path", Type: "path", URI: "/table"}
 	c.Destination.LandedPrefix = "/table/data"
 
-	argv, _, err := ingestArgv(c, "/run/input.manifest.json", "/run/ingest.manifest.json", false)
+	argv, _, err := ingestArgv(c, contract.RunValues{}, "/run/input.manifest.json", "/run/ingest.manifest.json", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestColumnRulesGoToWhicheverBinarySeesTheRowsFirst(t *testing.T) {
 	// No extract step: snook-load is the only chance to look at the rows.
 	noExtract := testContract(contract.FlowIngestOnly, "/land/input.parquet")
 	noExtract.DQ = rules
-	argv, _, err := ingestArgv(noExtract, "/run/in.json", "/run/out.json", false)
+	argv, _, err := ingestArgv(noExtract, contract.RunValues{}, "/run/in.json", "/run/out.json", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestColumnRulesGoToWhicheverBinarySeesTheRowsFirst(t *testing.T) {
 	// With an extract step, snook-extract has already checked them.
 	withExtract := testContract(contract.FlowExtractTransferIngest, "")
 	withExtract.DQ = rules
-	argv, _, err = ingestArgv(withExtract, "/run/in.json", "/run/out.json", true)
+	argv, _, err = ingestArgv(withExtract, contract.RunValues{}, "/run/in.json", "/run/out.json", true)
 	if err != nil {
 		t.Fatal(err)
 	}

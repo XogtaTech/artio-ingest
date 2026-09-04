@@ -62,6 +62,8 @@ func main() {
 	switch os.Args[1] {
 	case "append":
 		os.Exit(runAppend(os.Args[2:]))
+	case "snapshot":
+		os.Exit(runSnapshot(os.Args[2:]))
 	case "upsert":
 		os.Exit(runUpsert(os.Args[2:]))
 	case "catalog":
@@ -246,8 +248,12 @@ func parseProps(raw string) map[string]string {
 
 // ingestManifest is snook-load's own chain-closing record.
 type ingestManifest struct {
-	Tool            string   `json:"tool"`
-	Mode            string   `json:"mode"`
+	Tool string `json:"tool"`
+	Mode string `json:"mode"`
+	// PartitionColumn and PartitionValue say which partition a snapshot
+	// load replaced.
+	PartitionColumn string   `json:"partition_column,omitempty"`
+	PartitionValue  string   `json:"partition_value,omitempty"`
 	TableFormat     string   `json:"table_format"`
 	CatalogProvider string   `json:"catalog_provider"`
 	Table           string   `json:"table"`
@@ -341,17 +347,32 @@ func randHex(n int) (string, error) {
 
 // ── append ────────────────────────────────────────────────────────────
 
-func runAppend(args []string) int {
-	fs := flag.NewFlagSet("append", flag.ExitOnError)
+func runAppend(args []string) int { return runAppendLike("append", args) }
+
+// runSnapshot is an append that owns one partition: the table is partitioned
+// by -partition-column (created so if absent), and the run replaces the
+// rows whose value is -partition-value before adding its own. A day's full
+// snapshot, loaded twice, is one day's rows, not two.
+func runSnapshot(args []string) int { return runAppendLike("snapshot", args) }
+
+func runAppendLike(mode string, args []string) int {
+	fs := flag.NewFlagSet(mode, flag.ExitOnError)
 	c := addCommon(fs)
 	objectPrefix := fs.String("object-prefix", "", "object prefix where the files were landed")
+	partitionColumn := fs.String("partition-column", "", "snapshot: the column the table is partitioned by")
+	partitionValue := fs.String("partition-value", "", "snapshot: this run's value of the partition column; its partition is replaced")
 	_ = fs.Parse(args)
 	if err := c.validate(); err != nil {
-		fmt.Fprintln(os.Stderr, "append:", err)
+		fmt.Fprintln(os.Stderr, mode+":", err)
 		return 2
 	}
 	if *objectPrefix == "" {
-		fmt.Fprintln(os.Stderr, "append requires -object-prefix")
+		fmt.Fprintln(os.Stderr, mode+" requires -object-prefix")
+		return 2
+	}
+	snapshot := mode == "snapshot"
+	if snapshot && (*partitionColumn == "" || *partitionValue == "") {
+		fmt.Fprintln(os.Stderr, "snapshot requires -partition-column and -partition-value")
 		return 2
 	}
 
@@ -360,7 +381,7 @@ func runAppend(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if done, code := nothingToIngest(m, "append", c); done {
+	if done, code := nothingToIngest(m, mode, c); done {
 		return code
 	}
 	prefix := strings.TrimRight(*objectPrefix, "/")
@@ -387,12 +408,15 @@ func runAppend(args []string) int {
 	// table from: before a push the bytes exist only locally.
 	localSources := readableLocally(sources)
 
-	im, err := newIngestManifest("append", c)
+	im, err := newIngestManifest(mode, c)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	im.Files = appendable
+	if snapshot {
+		im.PartitionColumn, im.PartitionValue = *partitionColumn, *partitionValue
+	}
 
 	ctx := context.Background()
 	switch c.tableFormat {
@@ -408,13 +432,20 @@ func runAppend(args []string) int {
 		if len(localSources) == len(sources) {
 			createFrom = localSources
 		}
-		if err := ensureTable(ctx, c, catalogType, props, createFrom); err != nil {
+		if err := ensureTablePartitioned(ctx, c, catalogType, props, createFrom, *partitionColumn); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		h, err := ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if snapshot && !hasColumn(h.PartitionColumns(), *partitionColumn) {
+			// A snapshot into an unpartitioned table would delete by a full
+			// scan and rewrite, which is not what was asked for.
+			fmt.Fprintf(os.Stderr, "snapshot: %s is partitioned by %v, not by %s; a snapshot load owns one partition of the column it names\n",
+				c.table, h.PartitionColumns(), *partitionColumn)
 			return 1
 		}
 		// A retried load must not double-append. The commit records which
@@ -468,7 +499,22 @@ func runAppend(args []string) int {
 		if pushed > 0 {
 			fmt.Printf("snook-load: pushed %d file(s) to %s\n", pushed, prefix)
 		}
-		if len(appendable) > 0 {
+		if snapshot {
+			filter, err := h.PartitionEqual(*partitionColumn, *partitionValue)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "snapshot:", err)
+				return 1
+			}
+			// One commit: the day's old rows leave and its new files join,
+			// so a reader never sees the day empty or doubled.
+			if err := h.MergeDelete(ctx, filter, appendable, map[string]string{
+				ice.InputManifestProp: im.InputSHA256,
+			}); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			fmt.Printf("snook-load: replaced partition %s=%s of %s\n", *partitionColumn, *partitionValue, c.table)
+		} else if len(appendable) > 0 {
 			if err := h.AppendFiles(ctx, appendable, map[string]string{
 				ice.InputManifestProp: im.InputSHA256,
 			}); err != nil {
@@ -478,6 +524,10 @@ func runAppend(args []string) int {
 		}
 		publishClassification(ctx, h, c.declaredProvider(), c.table, c.contractName, c.classification, props)
 	case "delta":
+		if snapshot {
+			fmt.Fprintln(os.Stderr, "snapshot: partition replacement is implemented for iceberg tables only")
+			return 2
+		}
 		tableURI, err := c.deltaTableURI()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "append:", err)
@@ -528,6 +578,15 @@ func runAppend(args []string) int {
 	}
 	fmt.Printf("snook-load: appended %d files to %s\nmanifest: %s\n", len(appendable), c.table, c.ingestManifest)
 	return 0
+}
+
+func hasColumn(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 // ── upsert ────────────────────────────────────────────────────────────
@@ -1156,6 +1215,14 @@ func evolveTable(ctx context.Context, c *commonFlags, catalogType string,
 
 func ensureTable(ctx context.Context, c *commonFlags, catalogType string,
 	props map[string]string, paths []string) error {
+	return ensureTablePartitioned(ctx, c, catalogType, props, paths, "")
+}
+
+// ensureTablePartitioned is ensureTable with an identity partition on
+// partitionColumn when the table has to be created; an existing table is
+// left as it is and checked by the caller.
+func ensureTablePartitioned(ctx context.Context, c *commonFlags, catalogType string,
+	props map[string]string, paths []string, partitionColumn string) error {
 	if !c.createIfAbsent || len(paths) == 0 {
 		return nil
 	}
@@ -1168,6 +1235,13 @@ func ensureTable(ctx context.Context, c *commonFlags, catalogType string,
 		return err
 	}
 	if exists {
+		return nil
+	}
+	if partitionColumn != "" {
+		if err := ice.CreateFromParquetPartitioned(ctx, cat, c.table, paths[0], partitionColumn); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "snook-load: created %s from the written schema, partitioned by %s\n", c.table, partitionColumn)
 		return nil
 	}
 	if err := ice.CreateFromParquet(ctx, cat, c.table, paths[0]); err != nil {

@@ -223,6 +223,10 @@ class Draft:
     # anything beyond that is optional.
     env_paths: dict[str, dict] = field(default_factory=dict)
     load_mode: str = "append"
+    # For load_mode snapshot: the column the table is partitioned by and the
+    # run owns one value of — an added business_date, so a full daily
+    # snapshot replaces its own day and no other.
+    partition_by: str | None = None
     # What a run may do when the file has columns the table lacks:
     # none (refuse), add (append them), force (also permit incompatible ones).
     schema_evolution: str = "none"
@@ -490,6 +494,8 @@ def render(draft: Draft) -> dict[str, Any]:
     }
     if draft.load_mode == "upsert" and draft.load_keys:
         destination["load"]["keys"] = draft.load_keys
+    if draft.load_mode == "snapshot" and (draft.partition_by or "").strip():
+        destination["load"]["partition_by"] = draft.partition_by
     # An upsert carries the history block. This is the whole of it now that
     # mode scd2 is gone: the engine accepts load.scd2 on an upsert, defaults
     # its columns and validates its column references, and rendering it only
@@ -801,6 +807,7 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         env_paths=dict(doc.get("paths") or {}),
         create_if_absent=bool(dest.get("create_if_absent", False)),
         load_mode=load.get("mode", "append"),
+        partition_by=load.get("partition_by"),
         load_keys=load.get("keys", []) or [],
         scd2_effective_from=(load.get("scd2") or {}).get("effective_from"),
         scd2_track_columns=(load.get("scd2") or {}).get("track_columns", []) or [],

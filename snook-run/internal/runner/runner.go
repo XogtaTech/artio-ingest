@@ -571,7 +571,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 			return fail(fmt.Errorf("flow %s requires a manifest next to source files (%s)", flow, alt))
 		}
 	}
-	argv, env, err := ingestArgv(c, inputManifest, ingestManifestPath, extractM != nil)
+	argv, env, err := ingestArgv(c, opts.RunValues, inputManifest, ingestManifestPath, extractM != nil)
 	if err != nil {
 		return fail(err)
 	}
@@ -1053,7 +1053,7 @@ func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []
 	return argv, env, nil
 }
 
-func ingestArgv(c *contract.Contract, inputManifest, manifestOut string, extracted bool) ([]string, []string, error) {
+func ingestArgv(c *contract.Contract, values contract.RunValues, inputManifest, manifestOut string, extracted bool) ([]string, []string, error) {
 	props, err := contract.ResolveRef(c.Destination.Catalog.PropsRef)
 	if err != nil && c.Destination.Catalog.PropsRef != "" {
 		return nil, nil, err
@@ -1099,6 +1099,16 @@ func ingestArgv(c *contract.Contract, inputManifest, manifestOut string, extract
 			return nil, nil, fmt.Errorf("load mode append requires destination.landed_prefix (until snook-load append -local lands)")
 		}
 		argv = append([]string{"append", "-object-prefix", c.Destination.LandedPrefix}, common...)
+	case "snapshot":
+		if c.Destination.LandedPrefix == "" {
+			return nil, nil, fmt.Errorf("load mode snapshot requires destination.landed_prefix")
+		}
+		value, err := values.Resolve(c.SnapshotPartitionValue())
+		if err != nil {
+			return nil, nil, fmt.Errorf("load.partition_value: %w", err)
+		}
+		argv = append([]string{"snapshot", "-object-prefix", c.Destination.LandedPrefix,
+			"-partition-column", c.Destination.Load.PartitionBy, "-partition-value", value}, common...)
 	case "upsert":
 		argv = append([]string{"upsert", "-key", strings.Join(targetKeys(c), ",")}, common...)
 	case "scd2":
