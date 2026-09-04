@@ -130,6 +130,12 @@ func newBlobSink(prefix, base string) (*blobSink, error) {
 	bucketURL := u.Scheme + "://" + u.Host
 	if q := u.RawQuery; q != "" {
 		bucketURL += "?" + q
+	} else if u.Scheme == "s3" {
+		// The platform's own S3 properties — SNOOK_S3_PROPS, the same
+		// endpoint, region and credentials the loader uses — rather than
+		// the AWS SDK's environment alone, so a mirror on MinIO or any
+		// S3-compatible store resolves without a region invented for it.
+		bucketURL += s3QueryFromProps(os.Getenv("SNOOK_S3_PROPS"))
 	}
 	b, err := blob.OpenBucket(context.Background(), bucketURL)
 	if err != nil {
@@ -162,4 +168,52 @@ func shardName(base string, n int) string {
 		return base + ".parquet"
 	}
 	return fmt.Sprintf("%s-%05d.parquet", base, n)
+}
+
+// s3QueryFromProps renders SNOOK_S3_PROPS (k=v, comma-separated; the
+// iceberg-go property names) as the query gocloud's S3 opener reads, and
+// puts the credentials where the AWS SDK looks for them if nothing is
+// there already. Empty when there are no properties: the SDK's own
+// environment then applies, which is right on a host with a role.
+func s3QueryFromProps(props string) string {
+	if strings.TrimSpace(props) == "" {
+		return ""
+	}
+	kv := map[string]string{}
+	for _, part := range strings.Split(props, ",") {
+		if i := strings.Index(part, "="); i > 0 {
+			kv[strings.TrimSpace(part[:i])] = strings.TrimSpace(part[i+1:])
+		}
+	}
+	q := url.Values{}
+	region := kv["s3.region"]
+	if region == "" {
+		region = kv["client.region"]
+	}
+	if region == "" && kv["s3.endpoint"] != "" {
+		region = "us-east-1" // an S3-compatible store does not care, and the SDK insists
+	}
+	if region != "" {
+		q.Set("region", region)
+	}
+	if ep := kv["s3.endpoint"]; ep != "" {
+		q.Set("endpoint", ep)
+		if strings.HasPrefix(ep, "http://") {
+			q.Set("disable_https", "true")
+		}
+	}
+	if strings.EqualFold(kv["s3.path-style-access"], "true") {
+		q.Set("use_path_style", "true")
+	}
+	if ak := kv["s3.access-key-id"]; ak != "" && os.Getenv("AWS_ACCESS_KEY_ID") == "" {
+		os.Setenv("AWS_ACCESS_KEY_ID", ak)
+		os.Setenv("AWS_SECRET_ACCESS_KEY", kv["s3.secret-access-key"])
+		if tok := kv["s3.session-token"]; tok != "" {
+			os.Setenv("AWS_SESSION_TOKEN", tok)
+		}
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "?" + q.Encode()
 }

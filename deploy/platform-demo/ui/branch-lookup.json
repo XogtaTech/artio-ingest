@@ -1,6 +1,6 @@
 {
   "name": "branch-lookup",
-  "description": "Branch reference data for reporting. Owner: retail-banking data office. A full snapshot every business day, one partition per day.",
+  "description": "Branch reference data for reporting. Owner: retail-banking data office. A full snapshot every business day, one partition per day. Every shard is also written to a second bucket, and the second catalog is told: one load, two lakes.",
   "accepted_by": "rajesh (platform demo)",
   "source": {
     "kind": "postgres",
@@ -37,7 +37,16 @@
     "flow": "direct-ingest",
     "load_mode": "snapshot",
     "partition_by": "business_date",
-    "landed_prefix": "s3://warehouse/landed/branch"
+    "landed_prefix": "s3://warehouse/landed/branch",
+    "mirrors": [
+      "s3://warehouse-b/landed/branch"
+    ],
+    "catalogs_also": [
+      {
+        "catalog": "lake-b",
+        "mirror": "s3://warehouse-b/landed/branch"
+      }
+    ]
   },
   "row_count_min": true,
   "added": [

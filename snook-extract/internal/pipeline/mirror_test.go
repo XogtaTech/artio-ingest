@@ -16,9 +16,23 @@ func mirrorDirs(t *testing.T, n int) []string {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		outs[i] = filepath.Join(d, "part.parquet")
+		// The primary names the file; a mirror is a location, and the copy
+		// under it carries the primary's shard name.
+		if i == 0 {
+			outs[i] = filepath.Join(d, "part.parquet")
+		} else {
+			outs[i] = d
+		}
 	}
 	return outs
+}
+
+// copyAt is where a mirror holds the primary's shard.
+func copyAt(out, primaryShard string, i int) string {
+	if i == 0 {
+		return primaryShard
+	}
+	return filepath.Join(out, filepath.Base(primaryShard))
 }
 
 // The point of writing at once rather than running the extract twice: every
@@ -44,13 +58,14 @@ func TestEveryLocationGetsTheSameBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, out := range outs {
-		got, err := os.ReadFile(out)
+	for i, out := range outs {
+		at := copyAt(out, name, i)
+		got, err := os.ReadFile(at)
 		if err != nil {
-			t.Fatalf("%s: %v", out, err)
+			t.Fatalf("%s: %v", at, err)
 		}
 		if string(got) != string(payload) {
-			t.Errorf("%s holds %q, want %q", out, got, payload)
+			t.Errorf("%s holds %q, want %q", at, got, payload)
 		}
 	}
 }

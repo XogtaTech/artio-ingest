@@ -1,7 +1,8 @@
 contract: 1
 name: branch-lookup
 description: 'Branch reference data for reporting. Owner: retail-banking data office.
-  A full snapshot every business day, one partition per day.'
+  A full snapshot every business day, one partition per day. Every shard is also written
+  to a second bucket, and the second catalog is told: one load, two lakes.'
 source:
   kind: sql
   engine: postgres
@@ -94,6 +95,15 @@ destination:
     mode: snapshot
     partition_by: business_date
   landed_prefix: s3://warehouse/landed/branch
+  mirrors:
+  - s3://warehouse-b/landed/branch
+  catalogs_also:
+  - name: lake-b
+    catalog:
+      provider: rest
+      uri: http://localhost:8183
+      props_ref: env:CATALOG_PROPS
+    mirror: s3://warehouse-b/landed/branch
   create_if_absent: true
 policy:
   schema_check: fingerprint

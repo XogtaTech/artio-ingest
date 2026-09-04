@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -34,17 +35,44 @@ func NewMirrorSink(outs []string) (Sink, string, error) {
 	m := &MirrorSink{}
 	var base string
 	for i, out := range outs {
-		s, b, err := SinkForOutput(out)
+		var s Sink
+		var err error
+		if i == 0 {
+			// The primary names the shards; the manifest records them.
+			s, base, err = SinkForOutput(out)
+		} else {
+			// A mirror is a location, and the copy under it carries the
+			// primary's shard name: byte-identical and same-named, so a
+			// catalog told about the mirror finds each file where the
+			// manifest says it is, and a loader sent to the mirror finds
+			// the copy already there instead of pushing it again.
+			s, err = NewSink(mirrorPrefix(out), base)
+		}
 		if err != nil {
 			return nil, "", fmt.Errorf("destination %s: %w", out, err)
-		}
-		if i == 0 {
-			base = b
 		}
 		m.sinks = append(m.sinks, s)
 		m.names = append(m.names, out)
 	}
 	return m, base, nil
+}
+
+// mirrorPrefix is a mirror as the location it is: a URL kept whole (its
+// query is how an object store is reached), a local path as a directory.
+func mirrorPrefix(out string) string {
+	out = strings.TrimSpace(out)
+	if remote(out) {
+		u, err := url.Parse(out)
+		if err != nil {
+			return strings.TrimSuffix(out, "/")
+		}
+		p := u.Scheme + "://" + u.Host + strings.TrimSuffix(u.Path, "/")
+		if u.RawQuery != "" {
+			p += "?" + u.RawQuery
+		}
+		return p
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(out, "file://"), "/")
 }
 
 // Writing a location twice would have two writers racing for one object, and
