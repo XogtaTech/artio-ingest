@@ -1,0 +1,15 @@
+{
+  "pipeline": "probe_branch_performance",
+  "runId": "go-1788491113702269000",
+  "startedAt": "2026-09-04T03:05:13Z",
+  "durationMs": "127",
+  "status": "failed",
+  "nodeRowCounts": {},
+  "targets": null,
+  "inputs": null,
+  "error": {
+    "code": "READ_FAILED",
+    "message": "CONNECTION_UNAVAILABLE: cannot load gold.branch_performance — has the upstream pipeline run? (NoSuchTableException: Table does not exist: gold.branch_performance)",
+    "retryable": true
+  }
+}

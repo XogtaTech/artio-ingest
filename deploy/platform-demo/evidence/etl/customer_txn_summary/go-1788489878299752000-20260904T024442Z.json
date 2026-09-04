@@ -1,0 +1,37 @@
+{
+  "pipeline": "customer_txn_summary",
+  "runId": "go-1788489878299752000",
+  "startedAt": "2026-09-04T02:44:38Z",
+  "durationMs": "4469",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "declines": 0,
+    "df_dim": 10000000,
+    "df_txn": 0,
+    "enriched": 0,
+    "purchases": 0,
+    "returns": 0,
+    "summary": 0,
+    "with_returns": 0
+  },
+  "targets": [
+    {
+      "table": "gold.customer_txn_summary",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/etl-warehouse/gold/customer_txn_summary/part-1788489878727474000-00002.csv"
+      ],
+      "rowCount": 0,
+      "bytes": 162
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.card_txn",
+    "iceberg://lake/silver.customer_dim"
+  ],
+  "rowsRead": {
+    "df_dim": 10000000,
+    "df_txn": 0
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "pipeline": "customer_dim_versions",
+  "runId": "go-1788491111877613000",
+  "startedAt": "2026-09-04T03:05:11Z",
+  "durationMs": "0",
+  "status": "failed",
+  "nodeRowCounts": {},
+  "targets": null,
+  "inputs": null,
+  "error": {
+    "code": "MISSING_PARAMETER",
+    "message": "block df: MISSING_PARAMETER: \"CUSTOMER_ID IN (${ids})\" names parameter(s) ids; supply them with --param name=value or declare a default",
+    "retryable": false
+  }
+}

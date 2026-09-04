@@ -1,0 +1,30 @@
+{
+  "pipeline": "branch_performance",
+  "runId": "go-1788491233172807000",
+  "startedAt": "2026-09-04T03:07:13Z",
+  "durationMs": "3758",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "by_branch": 60,
+    "df_branch": 60,
+    "df_txn": 2000000
+  },
+  "targets": [
+    {
+      "table": "gold.branch_performance",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 60,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.card_txn",
+    "iceberg://lake/raw.branch"
+  ],
+  "rowsRead": {
+    "df_branch": 60,
+    "df_txn": 2000000
+  }
+}

@@ -51,6 +51,9 @@
             "fn": "count",
             "alias": "versions"
           }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
         ]
       }
     ],

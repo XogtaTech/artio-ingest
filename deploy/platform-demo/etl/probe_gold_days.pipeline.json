@@ -74,6 +74,9 @@
             "fn": "sum",
             "alias": "purchases"
           }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
         ]
       },
       {
@@ -94,6 +97,9 @@
             "fn": "sum",
             "alias": "net"
           }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
         ]
       },
       {

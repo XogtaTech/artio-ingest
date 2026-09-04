@@ -147,7 +147,8 @@
         "load": {
           "mode": "overwrite",
           "overwriteFilter": "business_date = '${business_date}'"
-        }
+        },
+        "catalog": "lake"
       }
     ],
     "parameters": [

@@ -1,0 +1,15 @@
+{
+  "pipeline": "probe_customer_txn_summary",
+  "runId": "go-1788491113473879000",
+  "startedAt": "2026-09-04T03:05:13Z",
+  "durationMs": "162",
+  "status": "failed",
+  "nodeRowCounts": {},
+  "targets": null,
+  "inputs": null,
+  "error": {
+    "code": "READ_FAILED",
+    "message": "CONNECTION_UNAVAILABLE: cannot load gold.customer_txn_summary — has the upstream pipeline run? (NoSuchTableException: Table does not exist: gold.customer_txn_summary)",
+    "retryable": true
+  }
+}

@@ -74,7 +74,9 @@ commit, so a day loaded twice is one day's rows and a reader never sees
 the day empty or doubled. A snapshot into a table partitioned some other
 way is refused with the table's actual spec.
 
-{{CONTRACT_UI}}
+In the authoring UI the same choice is the contract page's load mode,
+`snapshot (full load, one partition per day)`, with a *Partition by* field
+beside it; the API renders `load.partition_by` from it and reads it back.
 
 ## 2. Raaga's graph
 
@@ -207,19 +209,134 @@ had consumed the dimension's completion.
 
 ## 5. Day 3
 
-{{DAY3}}
+Day 3 is the day to judge by: the same two operator actions, and from
+there not one request typed. Every ETL and every estate transition was
+released by its dependencies completing, with the business day inherited
+from the ingestion that started it.
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| estate-phase-2 | the operator | | 19 s |
+| oracle-day-changes | the operator, `business_date=2026-09-03` | 100,000 profiles changed | 32 s |
+| ingest-customer-profile | `customer_profile_2026-09-03.ctl` | 10,000,000 → partition 2026-09-03 | 340 s |
+| etl-customer-dim-scd2 | the ingestion completing | 9,906,712 unchanged; 93,288 closed on 2026-09-03 and reopened | 127 s |
+| estate-phase-3 | the SCD2 build completing | | 25 s |
+| ingest-card-txn | `card_txn_2026-09-03.ctl` | 2,000,000 → partition 2026-09-03 | 55 s |
+| estate-phase-4 | the card feed completing | | 9 s |
+| ingest-branch | `branch_2026-09-03.ctl` | 60 → partition 2026-09-03 | 2 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,546,292 customers with activity | 14 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 4 s |
+| estate-phase-5 | both gold jobs completing | | 4 s |
+
+From the first control file to the estate closed: eleven minutes, of
+which the operator spent none waiting on a console.
+
+![Runs: day 3](evidence/raaga/runs-day3.png)
+
+One correction after the three days: the gold pipelines I had rewritten
+named their tables without the lake catalog, so days 1 to 3 of gold had
+gone to snook-etl's local warehouse. With `catalog: lake` on the targets,
+both gold jobs were run again for each of the three days through Raaga
+with `business_date` as the run parameter, six runs of 4 to 14 s, each
+replacing only its own day's rows.
 
 ## 6. What a reader sees
 
-{{TABLES}}
+Every probe below is a snook-etl pipeline in `etl/` run against the lake
+after day 3, rendered by `evidence.py tables`.
+
+**The bronze tables, one partition per business day** (`probe_bronze_partitions`):
+
+| business_date | card_txn_rows | customer_profile_rows | branch_rows |
+|---|---|---|---|
+| 2026-09-01 | 2000000 | 10000000 | 60 |
+| 2026-09-02 | 2000000 | 10000000 | 60 |
+| 2026-09-03 | 2000000 | 10000000 | 60 |
+
+![bronze partitions](evidence/tables/table-probe.bronze_partitions.png)
+
+**The silver dimension's versions by the day they started** (`probe_silver_versions`):
+9,813,452 customers still on their day-1 version, 93,260 opened on day 2
+and 93,288 on day 3, and 186,548 day-1 versions closed — the changed
+customers' first versions. Ten million rows are current; nothing was
+deleted by absence, because no customer left the snapshots.
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-01 | false | false | 186548 |
+| 2026-09-02 | true | false | 93260 |
+| 2026-09-03 | true | false | 93288 |
+| 2026-09-01 | true | false | 9813452 |
+
+![silver versions](evidence/tables/table-probe.silver_versions.png)
+
+**A few customers' histories** (`probe_customer_dim_versions`, the changed
+customers 97, 197 and 297): each has a version closed on the day it
+changed and an open one that started that day, with `business_date` as
+the effective-from.
+
+![customer histories](evidence/tables/table-probe.customer_dim_versions.png)
+
+**The gold tables, one day per run** (`probe_gold_days`): each day's rows
+are the day's card activity per customer and per branch; a rerun of a day
+replaces that day and no other.
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
+| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
+
+![gold days](evidence/tables/table-probe.gold_days.png)
+
+**What a reader of the card feed sees for day 3** (`probe_card_txn`): the
+PAN a token, the business day a column:
+
+![raw.card_txn, day 3](evidence/tables/table-probe.card_txn.png)
+
+![gold.customer_txn_summary](evidence/tables/table-probe.customer_txn_summary.png)
+
+![gold.branch_performance](evidence/tables/table-probe.branch_performance.png)
 
 ## 7. Lineage and metrics
 
-{{LINEAGE}}
+Every snook-run ingestion emits OpenLineage to Marquez, and since this
+run the run's nominal window is its business day, so Marquez lists a feed
+read after midnight under the day it was for.
+
+![Marquez: raw.customer_profile](evidence/lineage/marquez-lineage-raw.customer_profile.png)
+
+![Marquez: raw.card_txn](evidence/lineage/marquez-lineage-raw.card_txn.png)
+
+snook-run pushes its metrics to the Pushgateway at the end of every run
+and snook-etl at the end of every pipeline; Grafana has a dashboard for
+each.
+
+![Grafana: snook platform](evidence/observability/grafana-snook-platform.png)
+
+![Grafana: snooketl pipelines](evidence/observability/grafana-snooketl-pipelines.png)
+
+![Tempo: a snook-run trace](evidence/observability/tempo-trace-snook-run.png)
 
 ## 8. The estate, and what it cost
 
-{{ESTATE}}
+The estate moved between its phases twelve times over the three days,
+every transition but the first of each day released by the work that
+needed it completing. Phase 2 (Oracle and Keyring) for the profile
+snapshot, phase 3 (Custody) for the card feed, phase 4 (branch Postgres)
+for the branch master, phase 5 (the constant plane alone) at the close;
+peak use under the profile snapshot stayed under 8 GB of the 16 GB the
+Colima VM has.
+
+What the run cost, per day, on this machine:
+
+| Day | Operator actions | Runs | Wall, first control file to phase 5 |
+|---|---|---|---|
+| 1 | 6 (phase 2, the Oracle load, three control files, the branch seed) | 10 plus the faults' retries | 17 min including the faults |
+| 2 | 5 (phase 2, the day's changes, three control files) plus one summary by hand | 11 plus the faults' retries | 15 min after the merge fix |
+| 3 | 5 | 11 | 11 min |
+
+The estate itself is closed at phase 5 as this is written.
 
 ## 9. What the run found
 

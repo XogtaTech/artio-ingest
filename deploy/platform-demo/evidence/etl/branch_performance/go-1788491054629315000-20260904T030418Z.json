@@ -1,0 +1,32 @@
+{
+  "pipeline": "branch_performance",
+  "runId": "go-1788491054629315000",
+  "startedAt": "2026-09-04T03:04:14Z",
+  "durationMs": "4221",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "by_branch": 60,
+    "df_branch": 60,
+    "df_txn": 2000000
+  },
+  "targets": [
+    {
+      "table": "gold.branch_performance",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/etl-warehouse/gold/branch_performance/part-1788491058849868000-00002.csv"
+      ],
+      "rowCount": 60,
+      "bytes": 6743
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.card_txn",
+    "iceberg://lake/raw.branch"
+  ],
+  "rowsRead": {
+    "df_branch": 60,
+    "df_txn": 2000000
+  }
+}

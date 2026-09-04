@@ -412,8 +412,57 @@ Findings during the run:
    under the day-2 card feed: "vault unreachable" at record 8,192, from
    the estate's own hand this time. Every dependency must now have
    completed since the job's own last outcome.
-THIRD_RUN_FINDINGS
 
 Every run of the three days, as Raaga recorded it:
 
-THIRD_RUN_TABLE
+| Job | Started | Outcome | Wall | If it failed, why |
+|---|---|---|---|---|
+| estate-phase-2 | 01:03:23Z | SUCCESS | 11 s |  |
+| ingest-customer-profile | 01:08:01Z | SUCCESS | 429 s |  |
+| etl-customer-dim-scd2 | 01:15:11Z | SUCCESS | 135 s |  |
+| estate-phase-3 | 01:17:28Z | SUCCESS | 119 s |  |
+| ingest-card-txn | 01:19:37Z | FAILED | 6 s | day 1: the card contract lacked create_if_absent (finding 4) |
+| ingest-card-txn | 01:20:13Z | SUCCESS | 66 s |  |
+| etl-customer-txn-summary | 01:21:20Z | FAILED | 3 s | day 1: a pushed-down alias panicked the dimension scan (finding 5) |
+| estate-phase-4 | 01:21:20Z | SUCCESS | 8 s | day 1: a pushed-down alias panicked the dimension scan (finding 5) |
+| ingest-branch | 01:23:24Z | SUCCESS | 1 s |  |
+| etl-branch-performance | 01:23:27Z | FAILED | 0 s | day 1: the branch block filtered on an undeclared column |
+| etl-customer-txn-summary | 01:24:26Z | SUCCESS | 12 s |  |
+| etl-branch-performance | 01:24:49Z | SUCCESS | 4 s |  |
+| estate-phase-5 | 01:24:56Z | SUCCESS | 4 s |  |
+| estate-phase-2 | 01:36:39Z | SUCCESS | 19 s |  |
+| oracle-day-changes | 01:47:35Z | SUCCESS | 31 s |  |
+| ingest-customer-profile | 01:48:19Z | SUCCESS | 336 s |  |
+| etl-customer-dim-scd2 | 01:53:56Z | FAILED | 2918 s | day 2: the merge scanned its superseded rows once per incoming row (finding 6); killed after 48 min |
+| etl-customer-dim-scd2 | 02:42:37Z | SUCCESS | 120 s |  |
+| estate-phase-3 | 02:44:37Z | SUCCESS | 29 s |  |
+| etl-customer-txn-summary | 02:44:38Z | SUCCESS | 5 s | day 2: released by the dimension alone, before the card feed (finding 8) |
+| estate-phase-5 | 02:45:07Z | SUCCESS | 5 s | day 2: released by that premature summary; stopped Custody under the card feed (finding 8) |
+| ingest-card-txn | 02:45:23Z | FAILED | 27 s | day 2: Custody stopped underneath it by that phase 5 |
+| estate-phase-3 | 02:47:33Z | SUCCESS | 11 s |  |
+| ingest-card-txn | 02:51:00Z | SUCCESS | 58 s |  |
+| estate-phase-4 | 02:52:00Z | SUCCESS | 8 s |  |
+| etl-customer-txn-summary | 02:52:07Z | SUCCESS | 12 s |  |
+| ingest-branch | 02:52:21Z | SUCCESS | 3 s |  |
+| etl-branch-performance | 02:52:26Z | SUCCESS | 4 s |  |
+| estate-phase-5 | 02:52:32Z | SUCCESS | 4 s |  |
+| estate-phase-2 | 02:53:14Z | SUCCESS | 19 s |  |
+| oracle-day-changes | 02:53:41Z | SUCCESS | 32 s |  |
+| ingest-customer-profile | 02:54:26Z | SUCCESS | 340 s |  |
+| etl-customer-dim-scd2 | 03:00:08Z | SUCCESS | 127 s |  |
+| estate-phase-3 | 03:02:17Z | SUCCESS | 25 s |  |
+| ingest-card-txn | 03:02:53Z | SUCCESS | 55 s |  |
+| estate-phase-4 | 03:03:51Z | SUCCESS | 9 s |  |
+| etl-customer-txn-summary | 03:03:51Z | SUCCESS | 14 s |  |
+| ingest-branch | 03:04:13Z | SUCCESS | 2 s |  |
+| etl-branch-performance | 03:04:14Z | SUCCESS | 4 s |  |
+| estate-phase-5 | 03:04:20Z | SUCCESS | 4 s |  |
+| etl-customer-txn-summary | 03:06:58Z | SUCCESS | 13 s |  |
+| etl-branch-performance | 03:07:13Z | SUCCESS | 4 s |  |
+| estate-phase-5 | 03:07:19Z | SUCCESS | 5 s |  |
+| etl-customer-txn-summary | 03:07:19Z | SUCCESS | 14 s |  |
+| etl-branch-performance | 03:07:40Z | SUCCESS | 4 s |  |
+| etl-customer-txn-summary | 03:07:49Z | SUCCESS | 14 s |  |
+| estate-phase-5 | 03:08:06Z | SUCCESS | 4 s |  |
+| etl-branch-performance | 03:08:06Z | SUCCESS | 4 s |  |
+

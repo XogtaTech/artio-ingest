@@ -1,0 +1,15 @@
+{
+  "pipeline": "branch_performance",
+  "runId": "go-1788485007581826000",
+  "startedAt": "2026-09-04T01:23:27Z",
+  "durationMs": "0",
+  "status": "failed",
+  "nodeRowCounts": {},
+  "targets": null,
+  "inputs": null,
+  "error": {
+    "code": "SCHEMA_INVALID",
+    "message": "COLUMN_NOT_FOUND: df_branch: filter references unknown column \"business_date\"",
+    "retryable": false
+  }
+}

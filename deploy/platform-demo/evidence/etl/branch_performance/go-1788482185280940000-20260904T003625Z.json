@@ -1,0 +1,15 @@
+{
+  "pipeline": "branch_performance",
+  "runId": "go-1788482185280940000",
+  "startedAt": "2026-09-04T00:36:25Z",
+  "durationMs": "0",
+  "status": "failed",
+  "nodeRowCounts": {},
+  "targets": null,
+  "inputs": null,
+  "error": {
+    "code": "MISSING_PARAMETER",
+    "message": "block df_txn: MISSING_PARAMETER: \"business_date = '${business_date}'\" names parameter(s) business_date; supply them with --param name=value or declare a default",
+    "retryable": false
+  }
+}
