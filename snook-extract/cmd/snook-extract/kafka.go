@@ -39,6 +39,8 @@ func runKafka(args []string) int {
 		"previous manifest whose recorded end offsets become this run's start")
 	maxMessages := fs.Int64("max-messages", 0, "stop after N messages (0: the whole window)")
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added): the business day a control file named, stamped on every row of the window")
+	var mirrors repeatable
+	fs.Var(&mirrors, "mirror", "a further location every shard is written to, in the same pass; repeatable")
 	emit := fs.String("emit", "", "json: print up to -max-messages decoded messages as a JSON array and stop; "+
 		"a sample for whoever is authoring the contract, with the columns the messages carry. No Parquet, no manifest")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
@@ -169,7 +171,9 @@ func runKafka(args []string) int {
 		}
 	}
 
-	sink, _, err := pipeline.SinkForOutput(*out)
+	// The window to the primary and to every mirror in one pass, as the
+	// unload path does: one read of the topic, N writes, byte-identical.
+	sink, _, err := pipeline.NewMirrorSink(append([]string{*out}, mirrors...))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open output: %v\n", err)
 		return 1
@@ -195,6 +199,7 @@ func runKafka(args []string) int {
 
 	size, digest := recordShards(m, w.Shards(), *out, *topic)
 	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, int(rows)
+	m.Output.Mirrors = mirrors
 	recordTokenization(m, stage)
 	dqFailed := recordDQ(m, validate)
 

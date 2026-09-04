@@ -94,13 +94,15 @@ func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int6
 	// The added columns — the business day above all — ride on the reader,
 	// so the writer's schema and the manifest carry them from the first row.
 	var r pipeline.Reader = base
-	if o := applyOptions(opts); len(o.added) > 0 {
+	o := applyOptions(opts)
+	if len(o.added) > 0 {
 		if r, err = withAdded(base, o.added); err != nil {
 			return 0, nil, nil, err
 		}
 	}
 
-	sink, _, err := pipeline.SinkForOutput(outPath)
+	// The primary and every mirror in one pass, as the unload path does.
+	sink, _, err := pipeline.NewMirrorSink(append([]string{outPath}, o.mirrors...))
 	if err != nil {
 		return 0, r.Fields(), nil, err
 	}

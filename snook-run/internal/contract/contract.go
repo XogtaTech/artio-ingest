@@ -313,6 +313,26 @@ type Catalog struct {
 	PropsRef string `yaml:"props_ref"`
 }
 
+// AlsoCatalog is a further catalog the same load is committed into, over
+// the copy of the run's files that one of the destination's mirrors holds.
+//
+// A mirror is a store, not a catalog: the extract writes every shard to it
+// in the same pass as the primary, byte-identical, and nothing there is a
+// table until a catalog is told. This is the telling. Each entry is a
+// catalog by its own provider, endpoint and properties, and the mirror it
+// reads from, which must be one of destination.mirrors. The load runs once
+// more per entry with that catalog and that prefix: the same table name,
+// the same partition replaced, the same schema evolution, the same name
+// mapping upkeep, the same classification onto the catalog's own column
+// metadata. It fails closed like a mirror does — a catalog that did not get
+// the commit fails the run and is named — because a table believed to be
+// in a catalog and absent from it is worse than one nobody claimed.
+type AlsoCatalog struct {
+	Name    string  `yaml:"name"`
+	Catalog Catalog `yaml:"catalog"`
+	Mirror  string  `yaml:"mirror"`
+}
+
 // PathsFor is where a location differs from the machine it was authored on.
 //
 // Every field is optional: what an environment does not state, it inherits.
@@ -352,6 +372,10 @@ type Destination struct {
 	// failing fails the run — a copy believed to exist and absent is worse
 	// than no copy at all.
 	Mirrors []string `yaml:"mirrors,omitempty"`
+
+	// CatalogsAlso are further catalogs the same load is committed into,
+	// each over one of the mirrors. See AlsoCatalog.
+	CatalogsAlso []AlsoCatalog `yaml:"catalogs_also,omitempty"`
 
 	// SchemaEvolution says what a run may do when the written file carries a
 	// column the table does not have: none (fail, the default), add (append
@@ -597,6 +621,16 @@ func (c *Contract) applyDefaults() {
 	}
 	if c.Destination.Format == "" {
 		c.Destination.Format = "iceberg"
+	}
+	for i := range c.Destination.CatalogsAlso {
+		a := &c.Destination.CatalogsAlso[i]
+		if a.Catalog.Provider == "" {
+			a.Catalog.Provider = a.Catalog.Type
+		}
+		if a.Catalog.Provider == "" {
+			a.Catalog.Provider = "rest"
+		}
+		a.Catalog.Type = a.Catalog.Provider
 	}
 	if c.Destination.Catalog.Provider == "" {
 		c.Destination.Catalog.Provider = c.Destination.Catalog.Type
@@ -882,6 +916,34 @@ func (c *Contract) validate(caps Capabilities) error {
 			return fmt.Errorf("destination.mirrors[%d] %q is named twice", i, m)
 		}
 		seenMirror[key] = true
+	}
+	seenAlso := map[string]bool{}
+	for i, a := range c.Destination.CatalogsAlso {
+		name := strings.TrimSpace(a.Name)
+		if name == "" {
+			return fmt.Errorf("destination.catalogs_also[%d] has no name", i)
+		}
+		if seenAlso[name] {
+			return fmt.Errorf("destination.catalogs_also[%d] %q is named twice", i, name)
+		}
+		seenAlso[name] = true
+		if strings.TrimSpace(a.Catalog.URI) == "" && strings.TrimSpace(a.Catalog.Provider) != "path" {
+			return fmt.Errorf("destination.catalogs_also[%d] %q needs catalog.uri", i, name)
+		}
+		mirror := strings.TrimSuffix(strings.TrimSpace(a.Mirror), "/")
+		if mirror == "" {
+			return fmt.Errorf("destination.catalogs_also[%d] %q needs mirror: the copy of the files it commits", i, name)
+		}
+		if !seenMirror[mirror] {
+			return fmt.Errorf(
+				"destination.catalogs_also[%d] %q reads mirror %q, which is not one of "+
+					"destination.mirrors: a catalog can only be told about files that were written",
+				i, name, a.Mirror)
+		}
+		if len(c.Destination.Mirrors) > 0 && c.Source.Kind == "sql" {
+			// Left as a note rather than a refusal: the SQL extract mirrors
+			// as the unload does; both go through the same sink.
+		}
 	}
 	switch c.Source.RecordFormat {
 	case "", "fixed", "rdw", "bdw":

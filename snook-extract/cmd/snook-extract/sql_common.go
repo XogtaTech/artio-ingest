@@ -56,6 +56,8 @@ func runSQL(args []string) int {
 	since := fs.String("since-manifest", "", "previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (reads no rows)")
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added): the business day a control file named, stamped on every row")
+	var mirrors repeatable
+	fs.Var(&mirrors, "mirror", "a further location every shard is written to, in the same pass; repeatable")
 	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
 	listTables := fs.Bool("list-tables", false,
 		"print the readable tables as JSON and exit, for the authoring UI")
@@ -217,6 +219,9 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		}
 		extractOpts = append(extractOpts, sqlextract.WithAdded(cols))
 	}
+	if len(mirrors) > 0 {
+		extractOpts = append(extractOpts, sqlextract.WithMirrors(mirrors))
+	}
 
 	m := manifest.New("sql", *label)
 	m.Description = *description
@@ -232,6 +237,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		m.Schema.Fingerprint = manifest.Fingerprint(fields)
 		m.Output.Path, m.Output.Bytes, m.Output.Rows, m.Output.SHA256 = *out, sumBytes, rows, combined
 		m.Output.Parts = parts
+		m.Output.Mirrors = mirrors
 		recordTokenization(m, stage)
 		dqFailed := recordDQ(m, validate)
 		if err := m.Finalize(*manifestPath, *prev); err != nil {

@@ -583,6 +583,28 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return fail(err)
 	}
 
+	// The same load into every further catalog, over the copy of the files
+	// its mirror holds. One step each, named for the catalog, with its own
+	// ingest manifest; the first to fail fails the run, as a mirror does,
+	// and its name is in the step. The loader finds the shards already at
+	// the mirror and commits them; nothing is uploaded twice.
+	for _, also := range c.Destination.CatalogsAlso {
+		step := "ingest:" + also.Name
+		manifestPath := filepath.Join(runDir, "ingest."+also.Name+".manifest.json")
+		argv, env, err := ingestArgvFor(c, opts.RunValues, inputManifest, manifestPath, extractM != nil,
+			also.Catalog, also.Mirror)
+		if err != nil {
+			return fail(fmt.Errorf("%s: %w", step, err))
+		}
+		if err := execStep(ctx, opts, rm, stream, step, bin(opts, "snook-load"), argv, env); err != nil {
+			_ = attachStepManifest(manifestPath, step, rm)
+			return fail(fmt.Errorf("%s: %w", step, err))
+		}
+		if err := attachStepManifest(manifestPath, step, rm); err != nil {
+			return fail(err)
+		}
+	}
+
 	return succeed()
 }
 
@@ -627,6 +649,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	switch c.Source.Kind {
 	case "sql":
 		argv = []string{"sql", "-driver", c.Source.Engine, "-dsn", "${PARQ_DSN}", "-out", out}
+		for _, m := range c.Destination.Mirrors {
+			argv = append(argv, "-mirror", m)
+		}
 		if c.Source.Query != "" {
 			// The query may name the run's values — ${run.business_date}
 			// above all, so a table extract "for the day" reads the day the
@@ -690,6 +715,9 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		argv = []string{"kafka", "-brokers", c.Source.Brokers,
 			"-topic", c.Source.Topic, "-out", out,
 			"-columns", strings.Join(sourceColumnNames(c), ",")}
+		for _, m := range c.Destination.Mirrors {
+			argv = append(argv, "-mirror", m)
+		}
 		// A stream is read in bounded windows and the windows do not
 		// overlap: the reader stops at the end offsets it saw at start, and
 		// the messages after them belong to the next run — so the next run
@@ -1061,15 +1089,22 @@ func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []
 }
 
 func ingestArgv(c *contract.Contract, values contract.RunValues, inputManifest, manifestOut string, extracted bool) ([]string, []string, error) {
-	props, err := contract.ResolveRef(c.Destination.Catalog.PropsRef)
-	if err != nil && c.Destination.Catalog.PropsRef != "" {
+	return ingestArgvFor(c, values, inputManifest, manifestOut, extracted, c.Destination.Catalog, c.Destination.LandedPrefix)
+}
+
+// ingestArgvFor is the load into one catalog over one prefix: the
+// destination's own, or a further catalog over the mirror it reads.
+func ingestArgvFor(c *contract.Contract, values contract.RunValues, inputManifest, manifestOut string, extracted bool,
+	catalog contract.Catalog, prefix string) ([]string, []string, error) {
+	props, err := contract.ResolveRef(catalog.PropsRef)
+	if err != nil && catalog.PropsRef != "" {
 		return nil, nil, err
 	}
 	env := []string{}
 	common := []string{
 		"-table-format", c.Destination.Format,
-		"-catalog-provider", c.Destination.Catalog.Provider,
-		"-catalog-uri", c.Destination.Catalog.URI,
+		"-catalog-provider", catalog.Provider,
+		"-catalog-uri", catalog.URI,
 		"-table", c.Destination.Table,
 		"-input-manifest", inputManifest,
 		"-ingest-manifest", manifestOut,
@@ -1102,19 +1137,19 @@ func ingestArgv(c *contract.Contract, values contract.RunValues, inputManifest, 
 	var argv []string
 	switch c.Destination.Load.Mode {
 	case "append":
-		if c.Destination.LandedPrefix == "" {
+		if prefix == "" {
 			return nil, nil, fmt.Errorf("load mode append requires destination.landed_prefix (until snook-load append -local lands)")
 		}
-		argv = append([]string{"append", "-object-prefix", c.Destination.LandedPrefix}, common...)
+		argv = append([]string{"append", "-object-prefix", prefix}, common...)
 	case "snapshot":
-		if c.Destination.LandedPrefix == "" {
+		if prefix == "" {
 			return nil, nil, fmt.Errorf("load mode snapshot requires destination.landed_prefix")
 		}
 		value, err := values.Resolve(c.SnapshotPartitionValue())
 		if err != nil {
 			return nil, nil, fmt.Errorf("load.partition_value: %w", err)
 		}
-		argv = append([]string{"snapshot", "-object-prefix", c.Destination.LandedPrefix,
+		argv = append([]string{"snapshot", "-object-prefix", prefix,
 			"-partition-column", c.Destination.Load.PartitionBy, "-partition-value", value}, common...)
 	case "upsert":
 		argv = append([]string{"upsert", "-key", strings.Join(targetKeys(c), ",")}, common...)

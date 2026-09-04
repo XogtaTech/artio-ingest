@@ -557,6 +557,11 @@ class DraftIn(BaseModel):
         description="Further locations every shard is written to, at the same "
                     "time as the primary. One read of the source; any location "
                     "failing fails the run.")
+    catalogs_also: list[dict] = Field(
+        default_factory=list,
+        description="Further catalogs the same load is committed into, each over "
+                    "one of the mirrors: [{catalog: <registered name>, mirror: <location>}]. "
+                    "A mirror is a copy; this makes the copy a table there.")
     layout: list[dict] = Field(
         default_factory=list,
         description="Column positions for a positional file: "

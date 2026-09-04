@@ -28,7 +28,14 @@ type AddedColumn struct {
 type Option func(*options)
 
 type options struct {
-	added []AddedColumn
+	added   []AddedColumn
+	mirrors []string
+}
+
+// WithMirrors writes every shard to these further locations in the same
+// pass as the primary: one read of the source, byte-identical copies.
+func WithMirrors(outs []string) Option {
+	return func(o *options) { o.mirrors = append(o.mirrors, outs...) }
 }
 
 // WithAdded appends constant columns to every record written and to the

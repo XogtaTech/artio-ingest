@@ -427,6 +427,25 @@ func (h *Handle) PlanDataFiles(ctx context.Context) ([]DataFileInfo, error) {
 
 // ReadFile opens a table data file for reading through the table's FileIO
 // (so object-store credentials come from catalog/table config).
+// ObjectSize reports the size of an object the table's FileIO can reach,
+// and false when there is no such object or it cannot say.
+func (h *Handle) ObjectSize(ctx context.Context, path string) (int64, bool) {
+	fs, err := h.Tbl.FS(ctx)
+	if err != nil {
+		return 0, false
+	}
+	f, err := fs.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return 0, false
+	}
+	return st.Size(), true
+}
+
 func (h *Handle) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	// SEAM: FileIO access. v0.6.0: table.FS() (or .IO()) returns an
 	// iceio.IO with Open(path) -> File (io.ReadCloser + ReaderAt).

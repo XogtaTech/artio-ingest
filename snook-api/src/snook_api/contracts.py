@@ -217,6 +217,10 @@ class Draft:
     # Further locations every shard is written to, in the same pass as the
     # primary. One read of the source, and any location failing fails the run.
     mirrors: list[str] = field(default_factory=list)
+    # Further catalogs the same load is committed into, each over one of the
+    # mirrors: [{"catalog": "<registered catalog name>", "mirror": "gs://…"}].
+    # A mirror is a store; this is what makes the copy a table there too.
+    catalogs_also: list[dict] = field(default_factory=list)
     # Where locations differ from the machine this was authored on, keyed by
     # environment: {"prod": {"data": "/mnt/...", "landed_prefix": "s3://..."}}.
     # The authored paths are the default and what every environment uses;
@@ -493,7 +497,7 @@ def render(draft: Draft) -> dict[str, Any]:
         }
 
     # --- destination ----------------------------------------------------
-    from .catalogs import resolve as resolve_catalog
+    from .catalogs import CatalogStore, resolve as resolve_catalog
 
     cat = resolve_catalog(draft)
     catalog: dict[str, Any] = {"provider": cat.provider}
@@ -537,6 +541,24 @@ def render(draft: Draft) -> dict[str, Any]:
     mirrors = [m.strip() for m in (draft.mirrors or []) if (m or "").strip()]
     if mirrors:
         destination["mirrors"] = mirrors
+    also = []
+    for entry in draft.catalogs_also or []:
+        name = (entry.get("catalog") or "").strip()
+        mirror = (entry.get("mirror") or "").strip()
+        if not name:
+            continue
+        other = CatalogStore().get(name)
+        if other is None:
+            raise ValueError(f"catalogs_also names catalog {name!r}, which is not registered")
+        entry_catalog: dict[str, Any] = {"provider": other.provider}
+        if other.uri:
+            entry_catalog["uri"] = other.uri
+        if other.props_ref:
+            secretref.require_ref(other.props_ref, "props_ref")
+            entry_catalog["props_ref"] = other.props_ref
+        also.append({"name": name, "catalog": entry_catalog, "mirror": mirror})
+    if also:
+        destination["catalogs_also"] = also
     if draft.create_if_absent:
         destination["create_if_absent"] = True
     if (draft.schema_evolution or "none") != "none":
@@ -823,6 +845,8 @@ def import_contract(path: str, name: str | None = None) -> tuple[Draft, list[str
         catalog_props_ref=catalog.get("props_ref"),
         landed_prefix=dest.get("landed_prefix"),
         mirrors=list(dest.get("mirrors") or []),
+        catalogs_also=[{"catalog": a.get("name", ""), "mirror": a.get("mirror", "")}
+                       for a in (dest.get("catalogs_also") or [])],
         env_paths=dict(doc.get("paths") or {}),
         create_if_absent=bool(dest.get("create_if_absent", False)),
         load_mode=load.get("mode", "append"),

@@ -68,10 +68,13 @@ down_raaga_db() { stop_if raaga-pg; }
 # can reach the same containers; it has to exist before compose will start.
 up_lake() {
   docker network inspect snookbench >/dev/null 2>&1 || docker network create snookbench >/dev/null
-  $COMPOSE -f "$COMPOSE_SRC" up -d minio minio-init iceberg-rest 2>&1 | grep -iv "^\s*$\|running\|created\|started\|pulled" || true
+  $COMPOSE -f "$COMPOSE_SRC" up -d minio minio-init iceberg-rest iceberg-rest-b 2>&1 | grep -iv "^\s*$\|running\|created\|started\|pulled" || true
   wait_http http://localhost:8182/v1/config lake
+  # The second catalog over the second bucket: the local stand-in for a
+  # second cloud, so a load committed into two catalogs is proven here first.
+  wait_http http://localhost:8183/v1/config lake-b
 }
-down_lake() { stop_if snook-iceberg-rest snook-minio; }
+down_lake() { stop_if snook-iceberg-rest-b snook-iceberg-rest snook-minio; }
 
 # --------------------------------------------------------------------- obs --
 up_obs()   { $COMPOSE -f "$COMPOSE_OBS" up -d >/dev/null 2>&1; wait_http http://127.0.0.1:9093/-/ready pushgateway; }

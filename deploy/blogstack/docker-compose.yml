@@ -35,6 +35,7 @@ services:
       /bin/sh -c "
       mc alias set local http://snook-minio:9000 minioadmin minioadmin;
       mc mb --ignore-existing local/warehouse;
+      mc mb --ignore-existing local/warehouse-b;
       mc mb --ignore-existing local/landing;
       echo 'buckets ready';
       "
@@ -47,6 +48,24 @@ services:
     ports: ["8182:8181"]
     environment:
       CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://snook-minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_REGION: us-east-1
+
+  # A second catalog over a second bucket: the local stand-in for a second
+  # cloud, so that one load committed into two catalogs can be proven here
+  # before it is proven there.
+  iceberg-rest-b:
+    image: apache/iceberg-rest-fixture:latest
+    container_name: snook-iceberg-rest-b
+    depends_on:
+      minio: { condition: service_healthy }
+    ports: ["8183:8181"]
+    environment:
+      CATALOG_WAREHOUSE: s3://warehouse-b/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://snook-minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"

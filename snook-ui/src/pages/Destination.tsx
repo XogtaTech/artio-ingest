@@ -33,6 +33,19 @@ export function DestinationPanel({
 
   const chosen = draft.catalog ?? "";
   const mirrors = draft.mirrors ?? [];
+  const also = draft.catalogs_also ?? [];
+  const writtenMirrors = mirrors.map((m) => m.trim().replace(/\/$/, "")).filter(Boolean);
+  // A catalog can only be told about files that were written: the mirror
+  // an entry reads has to be one of the locations above, and a catalog is
+  // told once.
+  const alsoProblem =
+    also.some((a) => a.catalog && a.catalog === chosen)
+      ? "That is the catalog this pipeline already commits to."
+      : also.some((a, i) => a.catalog && also.findIndex((b) => b.catalog === a.catalog) !== i)
+        ? "A catalog is named twice; it would be told about the same files twice."
+        : also.some((a) => a.mirror && !writtenMirrors.includes(a.mirror.trim().replace(/\/$/, "")))
+          ? "An entry reads a location that is not one of the mirrors above."
+          : null;
 
   // The same two clashes the contract refuses at load. Said here instead, while
   // the person who typed it is still looking at it.
@@ -231,6 +244,76 @@ export function DestinationPanel({
                 className="danger-button"
                 onClick={() =>
                   onChange({ mirrors: mirrors.filter((_, j) => j !== i) })}
+              >
+                Remove
+              </button>
+            </div>
+          ))
+        )}
+
+        <header className="section-header" style={{ marginTop: 18 }}>
+          <div>
+            <p className="eyebrow">Also commit into</p>
+            <p className="status-text" style={{ margin: 0, fontWeight: 400 }}>
+              A mirror is a copy. Naming a catalog here makes that copy a table
+              there too: the same load, the same partition replaced, the same
+              schema evolution, committed into each catalog over the mirror it
+              reads. Any catalog not told fails the run, and is named.
+            </p>
+          </div>
+          <button
+            className="secondary-button"
+            disabled={writtenMirrors.length === 0}
+            title={writtenMirrors.length === 0 ? "Add a mirror location first" : ""}
+            onClick={() => onChange({ catalogs_also: [...also, { catalog: "", mirror: writtenMirrors[0] ?? "" }] })}
+          >
+            Add catalog
+          </button>
+        </header>
+        {alsoProblem && <p className="status-text" style={{ color: "var(--danger, #a8402f)" }}>{alsoProblem}</p>}
+        {also.length === 0 ? (
+          <p className="empty-inline">
+            No further catalog. The mirrors above are copies and nothing more.
+          </p>
+        ) : (
+          also.map((a, i) => (
+            <div
+              className="repeat-row"
+              key={i}
+              style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto" }}
+            >
+              <label>
+                Catalog
+                <select
+                  value={a.catalog}
+                  onChange={(e) =>
+                    onChange({
+                      catalogs_also: also.map((x, j) => (j === i ? { ...x, catalog: e.target.value } : x)),
+                    })}
+                >
+                  <option value="">choose a catalog</option>
+                  {catalogs.filter((c) => c.name !== chosen).map((c) => (
+                    <option key={c.name} value={c.name}>{c.name} · {c.provider}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Over the mirror
+                <select
+                  value={a.mirror}
+                  onChange={(e) =>
+                    onChange({
+                      catalogs_also: also.map((x, j) => (j === i ? { ...x, mirror: e.target.value } : x)),
+                    })}
+                >
+                  {writtenMirrors.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="danger-button"
+                onClick={() => onChange({ catalogs_also: also.filter((_, j) => j !== i) })}
               >
                 Remove
               </button>

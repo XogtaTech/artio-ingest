@@ -260,6 +260,37 @@ def main():
                 vals = [o.get_attribute("value") for o in sels.nth(i).locator("option").all()]
                 if "add" in vals and "force" in vals:
                     sels.nth(i).select_option(value=dst["schema_evolution"]); pg.wait_for_timeout(300); break
+        # Mirrors: further locations every shard is written to in the same
+        # pass; and the catalogs told about those copies. An opened contract
+        # already has its own, so only what is missing is added.
+        present = [v for v in pg.get_by_placeholder("gs://dr/customer").all_inner_texts()] if False else []
+        boxes = pg.get_by_placeholder("gs://dr/customer")
+        present = [boxes.nth(i).input_value().strip().rstrip("/") for i in range(boxes.count())]
+        for m in dst.get("mirrors", []):
+            if m.rstrip("/") in present:
+                continue
+            pg.get_by_role("button", name="Add location").click(); pg.wait_for_timeout(300)
+            boxes = pg.get_by_placeholder("gs://dr/customer")
+            boxes.nth(boxes.count() - 1).fill(m); pg.wait_for_timeout(400)
+        for a in dst.get("catalogs_also", []):
+            rows = pg.locator("select", has=pg.locator("option", has_text="choose a catalog"))
+            chosen = [rows.nth(i).input_value() for i in range(rows.count())]
+            if a["catalog"] in chosen:
+                continue
+            pg.get_by_role("button", name="Add catalog").click(); pg.wait_for_timeout(300)
+            rows = pg.locator("select", has=pg.locator("option", has_text="choose a catalog"))
+            row = rows.nth(rows.count() - 1)
+            opts = [o.strip() for o in row.locator("option").all_inner_texts()]
+            row.select_option(label=[o for o in opts if o.startswith(a["catalog"])][0]); pg.wait_for_timeout(300)
+            # the mirror select sits right after the catalog select in the row
+            allsel = pg.locator("select")
+            for i in range(allsel.count()):
+                vals = [o.get_attribute("value") for o in allsel.nth(i).locator("option").all()]
+                if a["mirror"].rstrip("/") in vals and "choose a catalog" not in [o.strip() for o in allsel.nth(i).locator("option").all_inner_texts()]:
+                    allsel.nth(i).select_option(value=a["mirror"].rstrip("/")); break
+            pg.wait_for_timeout(300)
+        if dst.get("mirrors") or dst.get("catalogs_also"):
+            shot(pg, "mirrors-and-catalogs")
         for key in dst.get("keys", []):
             pg.locator("button.pill", has_text=key).first.click(); pg.wait_for_timeout(300)
         if dst.get("watermark"):

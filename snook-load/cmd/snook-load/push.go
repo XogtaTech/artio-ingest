@@ -96,6 +96,18 @@ func pushFiles(ctx context.Context, h *ice.Handle, prefix string, srcs []string)
 		if err != nil {
 			return pushed, fmt.Errorf("push %s: %w", filepath.Base(src), err)
 		}
+		// Already there, the same size: the extract mirrored it in the same
+		// pass as the primary, and this load is a further catalog being told
+		// about that copy. Uploading it again would cost the transfer and
+		// change nothing; a different size is a different file, and is
+		// replaced.
+		if st, err := f.Stat(); err == nil {
+			if have, ok := h.ObjectSize(ctx, dst); ok && have == st.Size() {
+				_ = f.Close()
+				fmt.Fprintf(os.Stderr, "snook-load: %s already at %s, not pushed again\n", filepath.Base(src), dst)
+				continue
+			}
+		}
 		_, err = h.WriteFrom(ctx, dst, f)
 		_ = f.Close()
 		if err != nil {
