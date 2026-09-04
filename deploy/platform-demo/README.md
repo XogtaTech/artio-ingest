@@ -382,6 +382,12 @@ Findings during the run:
    card-txn.yaml`). Its table had existed since the first run; from nothing,
    the first snapshot was refused for want of a table. The contract says it
    now, as the other two always had.
+5. **A pushed-down join filter named an alias the table did not have**
+   (`snooketl` 16800ad). The gold summary reads the silver dimension with
+   `CUSTOMER_ID` aliased to `customer_id` to join the card feed; the planner
+   pushed a clause on the key into the dimension's scan in the exposed name,
+   and the Iceberg scan panicked binding `customer_id` against
+   `CUSTOMER_ID`. Both spellings resolve to the source column now.
 THIRD_RUN_FINDINGS
 
 Every run of the three days, as Raaga recorded it:

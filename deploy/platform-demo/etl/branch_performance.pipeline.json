@@ -84,6 +84,11 @@
             "name": "branch_type",
             "type": "string",
             "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
           }
         ],
         "filters": [
