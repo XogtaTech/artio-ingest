@@ -152,3 +152,14 @@ func TestBusinessDateIsTheControlFilesDayOrTheRuns(t *testing.T) {
 		t.Fatal("the reference must be documented with the others")
 	}
 }
+
+func TestAQueryMayNameTheBusinessDate(t *testing.T) {
+	v := RunValues{StartedAt: time.Date(2026, 9, 8, 1, 0, 0, 0, time.UTC), BusinessDate: "2026-09-07"}
+	got, err := v.Resolve("select * from txn where txn_date = date '${run.business_date}'")
+	if err != nil || got != "select * from txn where txn_date = date '2026-09-07'" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := v.Resolve("select ${run.busines_date}"); err == nil {
+		t.Fatal("a misspelt reference must be refused")
+	}
+}

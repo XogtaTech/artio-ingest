@@ -628,7 +628,14 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	case "sql":
 		argv = []string{"sql", "-driver", c.Source.Engine, "-dsn", "${PARQ_DSN}", "-out", out}
 		if c.Source.Query != "" {
-			argv = append(argv, "-query", c.Source.Query)
+			// The query may name the run's values — ${run.business_date}
+			// above all, so a table extract "for the day" reads the day the
+			// control file or the operator said, not the day it ran.
+			query, err := opts.RunValues.Resolve(c.Source.Query)
+			if err != nil {
+				return nil, nil, fmt.Errorf("source.query: %w", err)
+			}
+			argv = append(argv, "-query", query)
 		} else {
 			argv = append(argv, "-from-table", c.Source.Table)
 		}

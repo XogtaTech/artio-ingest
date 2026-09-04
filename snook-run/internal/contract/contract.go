@@ -7,6 +7,7 @@ package contract
 import (
 	"context"
 	"sync"
+	"time"
 
 	"crypto/sha256"
 	"encoding/hex"
@@ -766,6 +767,13 @@ func (c *Contract) validate(caps Capabilities) error {
 	}
 	if err := c.validateColumnReferences(); err != nil {
 		return err
+	}
+	if c.Source.Query != "" {
+		// A ${...} in the query is resolved at run time; an unknown one is
+		// refused here, at authoring, not mid-run.
+		if _, err := (RunValues{StartedAt: time.Unix(0, 0)}).Resolve(c.Source.Query); err != nil {
+			return fmt.Errorf("source.query: %w", err)
+		}
 	}
 	if err := c.validateAdded(); err != nil {
 		return err
