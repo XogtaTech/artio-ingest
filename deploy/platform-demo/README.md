@@ -468,6 +468,69 @@ changed:
     edit that can silently drop a protection is the kind of fault this
     platform exists to prevent, and the UI was the place it lived.
 
+16. **Keyring refused to re-onboard an erased subject** (by design, and
+    it stopped the day). Customer 97 was erased on day 3; the day-4
+    snapshot from Oracle still carried the customer, and the extract
+    stopped at the first column to be encrypted under that subject:
+    `keyring: subject customer:97 was erased at 2026-09-04T12:50:11Z`. That
+    is the right answer — an erasure that could be undone by the next
+    snapshot is no erasure — and the wrong place for the bank to learn
+    that its system of record had not acted on the deletion request. The
+    source deleted the customer and the day was run again; the dimension
+    closes the customer's version by absence. Whether a contract should be
+    able to say *skip the row* or *write the protected fields as null*
+    instead of stopping is a policy question for the product, not one
+    the demo answers.
+
+17. **The estate closed on day 4 before the branch feed had landed**
+    (`raaga`). Phase 5 waits for both gold tables. The day-3 branch
+    performance had been re-run by hand (finding 13) *after* day 3's
+    close, so when the day-4 customer summary completed, both
+    dependencies were newer than phase 5's last run and it fired — and
+    stopped the branch Postgres four seconds before the branch control
+    file arrived. Dependencies carry the parameters a dependent run
+    inherits, and two that disagree on `business_date` are not the same
+    day: the slot now needs them to agree. Day 4 was finished by reopening
+    phase 4 by hand, landing the branch file again, and closing by hand,
+    since the close had already spent the day's summary.
+
+18. **A column added by schema evolution read back as null** (`snook-load`).
+    The day-4 profile snapshot landed `LOYALTY_TIER` and the card feed
+    `auth_channel`; both were in the table schemas (schema 1, one column
+    added, the retired one kept) and both read as null from every row of
+    the new partition. The files this loader commits carry no Iceberg
+    field ids, so readers resolve columns through the table's name
+    mapping, which iceberg-go writes once at the first commit from the
+    schema of that moment; a column added later was in the schema and not
+    in the mapping. No engine reported anything: the values were simply
+    absent. The loader now brings the mapping up to the schema before
+    every commit, and day 4 was run again. The schema-evolution probe is
+    what caught it, and it stays in the evidence for every day from now
+    on.
+
+19. **The erased customer's last version closed on the zero date**
+    (`snooketl`). A version deleted by absence from a snapshot ends at the
+    snapshot instant, which arrives as the text of the `business_date`
+    parameter; written as it came into the date column `effective_to`, it
+    became 0001-01-01. The instant is now converted to the column's kind.
+    The dimension was rebuilt from its four partitions so the record reads
+    right: customer 97's last version closed on 2026-09-04, deleted.
+
+20. **The card feed's new column was read as a different column**
+    (`snook-extract`, `snook-load`). With finding 18 fixed, the profile's
+    new column read correctly and the card feed's still did not. The
+    unload path stamps Iceberg field ids into its Parquet by position,
+    which agrees with the table for the file the table was created from
+    and with nothing after the source gains a column in the middle: a
+    reader trusts a file's ids over the name mapping, so on day 4
+    `auth_channel` (id 41 in the file) was read as `ref_code_01` (id 41 on
+    the table), every reference code after it as its neighbour, and the
+    new column as null. The loader had a comment saying it refuses a file
+    whose ids disagree with the table's; it did not. It does now
+    (`FIELD_ID_MISMATCH`), the unload path writes no ids, and the day-4
+    card partition was landed a third time. The schema-evolution probe
+    caught this one too; a probe that only counted rows would not have.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
@@ -508,3 +571,50 @@ UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 | etl-branch-performance | 12:50:08Z | SUCCESS | 5 s |  |
 | estate-phase-5 | 12:50:14Z | SUCCESS | 4 s |  |
 | etl-branch-performance | 12:53:54Z | SUCCESS | 4 s |  |
+
+Day 4, as Raaga recorded it — the schema-evolution day, run three times
+(findings 16 to 20; the dimension rebuilt from its four partitions after
+finding 19, which is the four `etl-customer-dim-scd2` runs the operator
+started, each followed by a phase 3 the dependency rule released):
+
+| Job | Started | Outcome | Wall | If it failed or ran wrong, why |
+|---|---|---|---|---|
+| estate-phase-2 | 13:04:09Z | SUCCESS | 17 s |  |
+| oracle-day-changes | 13:04:28Z | SUCCESS | 28 s |  |
+| oracle-schema-change | 13:04:59Z | SUCCESS | 111 s |  |
+| ingest-customer-profile | 13:37:31Z | FAILED | 4 s | Keyring refused an erased subject (finding 16) |
+| ingest-customer-profile | 13:51:48Z | SUCCESS | 350 s |  |
+| etl-customer-dim-scd2 | 13:57:39Z | SUCCESS | 146 s |  |
+| estate-phase-3 | 14:00:05Z | SUCCESS | 25 s |  |
+| ingest-card-txn | 14:00:35Z | SUCCESS | 54 s |  |
+| etl-customer-txn-summary | 14:01:32Z | SUCCESS | 14 s |  |
+| estate-phase-4 | 14:01:32Z | SUCCESS | 21 s |  |
+| estate-phase-5 | 14:01:55Z | SUCCESS | 4 s |  |
+| ingest-branch | 14:02:06Z | FAILED | 1 s | the branch Postgres was down: phase 5 had fired early (finding 17) |
+| estate-phase-4 | 14:04:44Z | SUCCESS | 16 s |  |
+| ingest-branch | 14:07:15Z | SUCCESS | 1 s |  |
+| etl-branch-performance | 14:14:44Z | SUCCESS | 4 s |  |
+| estate-phase-5 | 14:14:55Z | SUCCESS | 5 s |  |
+| estate-phase-2 | 14:16:59Z | SUCCESS | 17 s |  |
+| ingest-customer-profile | 14:17:44Z | SUCCESS | 336 s |  |
+| etl-customer-dim-scd2 | 14:23:20Z | SUCCESS | 139 s |  |
+| estate-phase-3 | 14:25:40Z | SUCCESS | 26 s |  |
+| ingest-card-txn | 14:26:16Z | FAILED | 1 s | the card data file had been archived by the first run; restored and re-landed |
+| ingest-card-txn | 14:26:56Z | SUCCESS | 48 s |  |
+| estate-phase-4 | 14:27:46Z | SUCCESS | 20 s |  |
+| etl-customer-txn-summary | 14:27:46Z | SUCCESS | 14 s |  |
+| ingest-branch | 14:28:20Z | SUCCESS | 1 s |  |
+| etl-branch-performance | 14:28:22Z | SUCCESS | 4 s |  |
+| estate-phase-5 | 14:28:29Z | SUCCESS | 4 s |  |
+| etl-customer-dim-scd2 | 14:28:58Z | SUCCESS | 613 s |  |
+| estate-phase-3 | 14:39:12Z | SUCCESS | 37 s |  |
+| etl-customer-dim-scd2 | 14:39:20Z | SUCCESS | 137 s |  |
+| estate-phase-3 | 14:41:39Z | SUCCESS | 9 s |  |
+| etl-customer-dim-scd2 | 14:41:45Z | SUCCESS | 150 s |  |
+| estate-phase-3 | 14:44:15Z | SUCCESS | 9 s |  |
+| etl-customer-dim-scd2 | 14:44:22Z | SUCCESS | 241 s |  |
+| ingest-card-txn | 14:44:35Z | SUCCESS | 123 s |  |
+| estate-phase-4 | 14:46:39Z | SUCCESS | 78 s |  |
+| etl-customer-txn-summary | 14:48:25Z | SUCCESS | 14 s |  |
+| estate-phase-3 | 14:48:26Z | SUCCESS | 14 s |  |
+| estate-phase-5 | 14:49:18Z | SUCCESS | 5 s |  |

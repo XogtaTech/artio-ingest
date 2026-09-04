@@ -1,0 +1,28 @@
+{
+  "pipeline": "probe_customer_profile",
+  "runId": "go-1788533510398645000",
+  "startedAt": "2026-09-04T14:51:50Z",
+  "durationMs": "12393",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df": 3
+  },
+  "targets": [
+    {
+      "table": "probe.customer_profile",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/etl-warehouse/probe/customer_profile/part-1788533510585162000-00002.csv"
+      ],
+      "rowCount": 3,
+      "bytes": 1250
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.customer_profile"
+  ],
+  "rowsRead": {
+    "df": 3
+  }
+}

@@ -307,45 +307,190 @@ again. Nothing was authored from scratch.
     ../../snook-api/.venv/bin/python ui/journey.py ui/customer-profile-kyc.json evidence/ui/customer-profile-kyc-day4 contracts/customer-profile-kyc.yaml --edit
     ../../snook-api/.venv/bin/python ui/journey.py ui/card-txn.json            evidence/ui/card-txn-day4            contracts/card-txn.yaml            --edit
 
-DAY4_EDIT_BLOCK
+What the edit looked like, for the profile contract. The classifier ran
+over all 49 columns again; `LOYALTY_TIER` was among them and, being a
+tier and not a person, drew no proposal — it went into the contract
+in the clear, which is the right answer and one the reviewer confirmed
+by leaving it so. Every one of the thirteen decisions from day 1 stood:
+the five columns under Keyring encryption, the two format-preserved, the
+four masked, the pseudonymised e-mail, the city left in the clear on the
+record. `CREDIT_SCORE` was proposed again as a card number on the
+strength of its name alone and again declined.
 
-DAY4_RUN_BLOCK
+![day 4: the profile decisions after re-classification](evidence/ui/customer-profile-kyc-day4/06-decisions.png)
+
+![day 4: the profile contract validated again](evidence/ui/customer-profile-kyc-day4/10-validated.png)
+
+The card contract's edit was the same walk with a new copybook: the
+source read again from `card_txn_v2.cpy`, `auth_channel` appearing where
+`ref_code_20` had been, the PAN still going to the Custody vault, the
+customer id still classified as personal data and left in the clear.
+
+![day 4: the card feed read on its second copybook](evidence/ui/card-txn-day4/04-schema-read.png)
+
+![day 4: the card contract written again](evidence/ui/card-txn-day4/09-contract.png)
+
+This edit found the fault recorded as README finding 15: the first time
+it was run, re-classifying replaced every decision with the classifier's
+proposals, and the four columns the reviewer had declared by hand on
+day 1 came out of the edit unprotected. The classify step now keeps a
+decision for every column the source still has and takes proposals only
+for columns without one. The screenshots above are from the second run.
+
+The contracts are the same two files, one per source, with their
+history in git: the diff of each is the source change and nothing else.
+
+    $ git diff HEAD~1 -- contracts/customer-profile-kyc.yaml | grep '^[-+]'
+    -  A full snapshot every business day, one partition per day.'
+    +  A full snapshot every business day, one partition per day. From day 4 the table
+    +  carries LOYALTY_TIER and no longer PREFERRED_LANG.'
+    -  - name: PREFERRED_LANG
+    -    type: char(2)
+    -    nullable: true
+    -    physical_type: utf8
+    -    iceberg_type: string
+    +  - name: LOYALTY_TIER
+    +    type: nchar
+    +    nullable: true
+    +    physical_type: utf8
+    +    iceberg_type: string
+    +  schema_evolution: add
+
+    $ git diff HEAD~1 -- contracts/card-txn.yaml | grep '^[-+]'
+    -  partition per day.'
+    +  partition per day. From day 4 the feed is on its second copybook: AUTH-CHANNEL added,
+    +  REF-CODE-20 retired.'
+    -  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn.cpy
+    +  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn_v2.cpy
+    +  - name: auth_channel
+    +    type: display:cat0:x3
+    +    nullable: false
+    +    physical_type: utf8
+    +    iceberg_type: string
+    -  - name: ref_code_20
+    -    type: display:cat0:x8
+    -    nullable: false
+    -    physical_type: utf8
+    -    iceberg_type: string
+    +  schema_evolution: add
+
+**The run.** Day 4 was run three times before its record was right, and
+each time the platform, not a reader, said what was wrong.
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| estate-phase-2 | the operator | | 20 s |
+| oracle-day-changes | the operator, `business_date=2026-09-04` | 100,000 profiles changed | 28 s |
+| oracle-schema-change | the operator | `ADD loyalty_tier`, `DROP COLUMN preferred_lang` | 111 s |
+| ingest-customer-profile | `customer_profile_2026-09-04.ctl` | **refused**: `keyring: subject customer:97 was erased at 2026-09-04T12:50:11Z` (README finding 16) | 4 s |
+| ingest-customer-profile | the same file, after the source deleted customer 97 | 9,999,999 rows → partition 2026-09-04; `LOYALTY_TIER` added to the table | 350 s |
+| etl-customer-dim-scd2 | the ingestion completing | 9,906,668 unchanged; 93,332 versions closed and reopened; customer 97 closed by absence | 146 s |
+| estate-phase-3 | the SCD2 build completing | | 25 s |
+| ingest-card-txn | `card_txn_2026-09-04.ctl` | 2,000,000 rows → partition 2026-09-04; `auth_channel` added to the table | 54 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,656 customers with activity | 14 s |
+| estate-phase-4 | the card feed completing | | 21 s |
+| estate-phase-5 | **fired early** on the summary alone (README finding 17) | stopped the branch Postgres | 4 s |
+| ingest-branch | `branch_2026-09-04.ctl` | **refused**: the branch Postgres was down | 1 s |
+| estate-phase-4 | the operator, after the Raaga fix | | 20 s |
+| ingest-branch | `branch_2026-09-04.ctl`, re-sent | 60 rows → partition 2026-09-04 | 2 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 4 s |
+| estate-phase-5 | the operator | | 4 s |
+
+That closed the day, and the schema-evolution probe then showed both new
+columns null on the new partition (findings 18 and 20: the loader's name
+mapping had not followed the schema, and the card feed's Parquet carried
+field ids numbered by position). With both fixed, the day was run again
+from phase 2 — the same control files — and the card partition landed a
+third time after the second fix; the dimension was rebuilt from its four
+partitions so the erased customer's last version closed on the right day
+(finding 19).
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| estate-phase-2 | the operator | | 17 s |
+| ingest-customer-profile | `customer_profile_2026-09-04.ctl` | 9,999,999 rows → partition 2026-09-04 replaced; `name mapping of raw.customer_profile now covers LOYALTY_TIER` | 336 s |
+| etl-customer-dim-scd2 | the ingestion completing | nothing changed since the first run | 139 s |
+| estate-phase-3 | the SCD2 build completing | | 26 s |
+| ingest-card-txn | `card_txn_2026-09-04.ctl` | 2,000,000 rows → partition replaced; `name mapping of raw.card_txn now covers auth_channel` | 48 s |
+| etl-customer-txn-summary, estate-phase-4 | the card feed completing | | 14 s, 20 s |
+| ingest-branch | `branch_2026-09-04.ctl` | 60 rows → partition replaced | 1 s |
+| etl-branch-performance | the branch and card ingestions completing | | 4 s |
+| estate-phase-5 | both gold jobs completing | | 4 s |
+| etl-customer-dim-scd2 ×4 | the operator, `business_date` 09-01 to 09-04, on an empty table | the dimension rebuilt: 10,000,000 opened; 93,260, 93,288 and 93,332 closed and reopened; one deleted | 137–150 s each |
+| estate-phase-3, ingest-card-txn | the operator; the card file, a third time | the partition replaced from a file without field ids | 37 s, 123 s |
+| estate-phase-4, etl-customer-txn-summary | the card feed completing | | 20 s, 14 s |
+| estate-phase-5 | the operator | | 4 s |
+
+![Runs: day 4](evidence/raaga/runs-day4.png)
+
+**What schema evolution left behind.** The catalog's record, and the probe
+that reads every partition for the columns that changed
+(`probe_schema_evolution`):
+
+```
+raw.customer_profile: schemas [0, 1] -> current 1 | partitioned by ['business_date']
+  schema 0 had 51 columns; current has 52 | added: ['LOYALTY_TIER'] | kept: ['PREFERRED_LANG']
+  name mapping covers every column: True
+raw.card_txn: schemas [0, 1] -> current 1 | partitioned by ['business_date']
+  schema 0 had 101 columns; current has 102 | added: ['auth_channel'] | kept: ['ref_code_20']
+  name mapping covers every column: True
+```
+
+| business_date | profile_rows | preferred_lang_present | loyalty_tier_present | card_rows | ref_code_20_present | auth_channel_present |
+|---|---|---|---|---|---|---|
+| 2026-09-01 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-02 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-03 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-04 | 9999999 | 0 | 9999999 | 2000000 | 0 | 2000000 |
+
+![schema evolution](evidence/tables/table-probe.schema_evolution.png)
+
+The new columns are populated on the partition that brought them and
+null before it; the retired columns are kept, populated up to day 3 and
+null on day 4. Nothing downstream was told: the SCD2 build, the gold
+tables and every probe read the same tables as before, and the contract
+that changed is the only file that changed.
 
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake
-after day 3, rendered by `evidence.py tables`.
+after day 4, rendered by `evidence.py tables`.
 
 **The bronze tables, one partition per business day** (`probe_bronze_partitions`):
+day 4 has one profile fewer, the customer the bank deleted.
 
 | business_date | card_txn_rows | customer_profile_rows | branch_rows |
 |---|---|---|---|
 | 2026-09-01 | 2000000 | 10000000 | 60 |
 | 2026-09-02 | 2000000 | 10000000 | 60 |
 | 2026-09-03 | 2000000 | 10000000 | 60 |
+| 2026-09-04 | 2000000 | 9999999 | 60 |
 
 ![bronze partitions](evidence/tables/table-probe.bronze_partitions.png)
 
 **The silver dimension's versions by the day they started**
-(`probe_silver_versions`): 9,813,452 customers still on their day-1
-version, 93,260 opened on day 2 and 93,288 on day 3, and 186,548 day-1
-versions closed. Ten million rows are current.
+(`probe_silver_versions`): 9,720,121 customers still on their day-1
+version; 93,260, 93,287 and 93,331 current versions opened on days 2, 3
+and 4; 279,879 day-1 versions closed; one version, opened on day 3,
+closed on day 4 as deleted.
 
 | business_date | is_current | is_deleted | versions |
 |---|---|---|---|
-| 2026-09-01 | false | false | 186548 |
-| 2026-09-03 | true | false | 93288 |
+| 2026-09-01 | false | false | 279879 |
+| 2026-09-01 | true | false | 9720121 |
 | 2026-09-02 | true | false | 93260 |
-| 2026-09-01 | true | false | 9813452 |
+| 2026-09-03 | true | false | 93287 |
+| 2026-09-03 | false | true | 1 |
+| 2026-09-04 | true | false | 93331 |
 
 ![silver versions](evidence/tables/table-probe.silver_versions.png)
 
 **Three customers' histories** (`probe_customer_dim_versions`, customers
 97, 197 and 297): each has a version closed on the day it changed and an
 open one that started that day, `business_date` the effective-from.
-Customer 97 is the customer erased on day 3: the history is intact, the
-versions are there, and the protected columns in them can no longer be
-read by anyone.
+Customer 97 is the customer erased on day 3 and deleted at the source on
+day 4: both versions closed, the second on 2026-09-04 as deleted, the
+history intact, and the protected columns in it unreadable by anyone.
 
 ![customer histories](evidence/tables/table-probe.customer_dim_versions.png)
 
@@ -353,22 +498,23 @@ read by anyone.
 
 | business_date | customers_with_activity | purchases | branches | net |
 |---|---|---|---|---|
-| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
 | 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
 | 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
+| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
 
 ![gold days](evidence/tables/table-probe.gold_days.png)
 
-**What a reader of the card feed sees for day 3** (`probe_card_txn`): the
+**What a reader of the card feed sees for day 4** (`probe_card_txn`): the
 PAN a token, the business day a column:
 
-![raw.card_txn, day 3](evidence/tables/table-probe.card_txn.png)
+![raw.card_txn, day 4](evidence/tables/table-probe.card_txn.png)
 
 **What a reader of the profile sees** (`probe_customer`): a different key
 per customer on the encrypted columns, the SSN with its shape, the
 pseudonym, the phone keeping its last four:
 
-![raw.customer_profile, day 3](evidence/tables/table-probe.customer_profile.png)
+![raw.customer_profile, day 4](evidence/tables/table-probe.customer_profile.png)
 
 ![gold.customer_txn_summary](evidence/tables/table-probe.customer_txn_summary.png)
 
@@ -475,7 +621,7 @@ each.
 
 ## 8. The estate, and what it cost
 
-The estate moved between its phases fifteen times over the three days,
+The estate moved between its phases fifteen times over the first three days,
 every transition but the first of each day released by the work that
 needed it completing. Phase 2 (Oracle and Keyring) for the profile
 snapshot, phase 3 (Custody) for the card feed, phase 4 (branch Postgres,
@@ -487,8 +633,13 @@ plane alone) at the close.
 | 1 | 6 (phase 2, the Oracle load, three control files, the branch seed) plus phase 4 again after finding 12 | 12 | 15 min |
 | 2 | 5 (phase 2, the day's changes, three control files) | 11 | 11.5 min |
 | 3 | 5, plus one branch performance by hand after finding 13 | 11 | 11.5 min |
+| 4 | 6 (phase 2, the day's changes, the schema change, three control files), plus phase 4 and phase 5 by hand after finding 17; then the day again after findings 18–20 | 17, then 23 | 11 min; the whole of day 4, first control file to last close, 72 min |
 
 ## 9. What the run found
 
 The README's findings list what this run found and what changed because
-of it: `README.md`.
+of it: `README.md`. Day 4 alone found five (16 to 20): an erasure the
+source had not honoured, an estate that closed early, and three ways a
+column added by schema evolution can be read wrong — and every one was
+caught by the platform's own refusal or by a probe in this record, not by
+a reader of the tables.

@@ -1,0 +1,6 @@
+raw.customer_profile: schemas [0, 1] -> current 1 | partitioned by ['business_date']
+  schema 0 had 51 columns; current has 52 | added: ['LOYALTY_TIER'] | kept: ['PREFERRED_LANG']
+  name mapping covers every column: True
+raw.card_txn: schemas [0, 1] -> current 1 | partitioned by ['business_date']
+  schema 0 had 101 columns; current has 102 | added: ['auth_channel'] | kept: ['ref_code_20']
+  name mapping covers every column: True

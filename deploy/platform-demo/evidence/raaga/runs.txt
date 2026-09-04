@@ -33,3 +33,44 @@ ingest-branch                12:50:07Z SUCCESS      3 s c90d28c9
 etl-branch-performance       12:50:08Z SUCCESS      5 s 82b06ced
 estate-phase-5               12:50:14Z SUCCESS      4 s d994465f
 etl-branch-performance       12:53:54Z SUCCESS      4 s f44caf87
+
+# day 4 (39 runs)
+2026-09-04T13:04:09Z estate-phase-2 SUCCESS 17s 
+2026-09-04T13:04:28Z oracle-day-changes SUCCESS 28s 
+2026-09-04T13:04:59Z oracle-schema-change SUCCESS 111s 
+2026-09-04T13:37:31Z ingest-customer-profile FAILED 4s 
+2026-09-04T13:51:48Z ingest-customer-profile SUCCESS 350s 
+2026-09-04T13:57:39Z etl-customer-dim-scd2 SUCCESS 146s 
+2026-09-04T14:00:05Z estate-phase-3 SUCCESS 25s 
+2026-09-04T14:00:35Z ingest-card-txn SUCCESS 54s 
+2026-09-04T14:01:32Z etl-customer-txn-summary SUCCESS 14s 
+2026-09-04T14:01:32Z estate-phase-4 SUCCESS 21s 
+2026-09-04T14:01:55Z estate-phase-5 SUCCESS 4s 
+2026-09-04T14:02:06Z ingest-branch FAILED 1s 
+2026-09-04T14:04:44Z estate-phase-4 SUCCESS 16s 
+2026-09-04T14:07:15Z ingest-branch SUCCESS 1s 
+2026-09-04T14:14:44Z etl-branch-performance SUCCESS 4s 
+2026-09-04T14:14:55Z estate-phase-5 SUCCESS 5s 
+2026-09-04T14:16:59Z estate-phase-2 SUCCESS 17s 
+2026-09-04T14:17:44Z ingest-customer-profile SUCCESS 336s 
+2026-09-04T14:23:20Z etl-customer-dim-scd2 SUCCESS 139s 
+2026-09-04T14:25:40Z estate-phase-3 SUCCESS 26s 
+2026-09-04T14:26:16Z ingest-card-txn FAILED 1s 
+2026-09-04T14:26:56Z ingest-card-txn SUCCESS 48s 
+2026-09-04T14:27:46Z estate-phase-4 SUCCESS 20s 
+2026-09-04T14:27:46Z etl-customer-txn-summary SUCCESS 14s 
+2026-09-04T14:28:20Z ingest-branch SUCCESS 1s 
+2026-09-04T14:28:22Z etl-branch-performance SUCCESS 4s 
+2026-09-04T14:28:29Z estate-phase-5 SUCCESS 4s 
+2026-09-04T14:28:58Z etl-customer-dim-scd2 SUCCESS 613s 
+2026-09-04T14:39:12Z estate-phase-3 SUCCESS 37s 
+2026-09-04T14:39:20Z etl-customer-dim-scd2 SUCCESS 137s 
+2026-09-04T14:41:39Z estate-phase-3 SUCCESS 9s 
+2026-09-04T14:41:45Z etl-customer-dim-scd2 SUCCESS 150s 
+2026-09-04T14:44:15Z estate-phase-3 SUCCESS 9s 
+2026-09-04T14:44:22Z etl-customer-dim-scd2 SUCCESS 241s 
+2026-09-04T14:44:35Z ingest-card-txn SUCCESS 123s 
+2026-09-04T14:46:39Z estate-phase-4 SUCCESS 78s 
+2026-09-04T14:48:25Z etl-customer-txn-summary SUCCESS 14s 
+2026-09-04T14:48:26Z estate-phase-3 SUCCESS 14s 
+2026-09-04T14:49:18Z estate-phase-5 SUCCESS 5s 

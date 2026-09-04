@@ -1,0 +1,34 @@
+{
+  "pipeline": "probe_schema_evolution",
+  "runId": "go-1788530912801456000",
+  "startedAt": "2026-09-04T14:08:32Z",
+  "durationMs": "72120",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "all_days": 4,
+    "card": 8000000,
+    "card_days": 4,
+    "prof": 39999999,
+    "prof_days": 4
+  },
+  "targets": [
+    {
+      "table": "probe.schema_evolution",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/etl-warehouse/probe/schema_evolution/part-1788530984921269000-00002.csv"
+      ],
+      "rowCount": 4,
+      "bytes": 304
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.customer_profile",
+    "iceberg://lake/raw.card_txn"
+  ],
+  "rowsRead": {
+    "card": 8000000,
+    "prof": 39999999
+  }
+}

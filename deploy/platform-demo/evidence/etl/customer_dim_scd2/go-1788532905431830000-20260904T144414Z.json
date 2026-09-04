@@ -1,0 +1,37 @@
+{
+  "pipeline": "customer_dim_scd2",
+  "runId": "go-1788532905431830000",
+  "startedAt": "2026-09-04T14:41:45Z",
+  "durationMs": "149167",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df_profile": 10000000
+  },
+  "targets": [
+    {
+      "table": "silver.customer_dim",
+      "format": "iceberg",
+      "mode": "scd2",
+      "files": null,
+      "rowCount": 186576,
+      "bytes": 0
+    }
+  ],
+  "merges": [
+    {
+      "table": "customer_dim",
+      "encoding": "merge-on-read",
+      "formatVersion": 2,
+      "rowsWritten": 186576,
+      "rowsClosed": 93288,
+      "rowsUnchanged": 9906712,
+      "deleteFiles": 1
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.customer_profile"
+  ],
+  "rowsRead": {
+    "df_profile": 10000000
+  }
+}

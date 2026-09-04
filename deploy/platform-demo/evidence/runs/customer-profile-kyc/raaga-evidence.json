@@ -2,130 +2,130 @@
   "schema_version": "1.1.0",
   "project_id": "retail-banking",
   "dataset_id": "raw.customer_profile_kyc",
-  "native_run_id": "snook-run-8f06f25b1e83961aa56e2506",
-  "business_date": "2026-09-03",
+  "native_run_id": "snook-run-5210019ddf5dbacd40174f65",
+  "business_date": "2026-09-04",
   "artifacts": [
     {
-      "artifact_id": "snook-run-8f06f25b1e83961aa56e2506:run-manifest",
+      "artifact_id": "snook-run-5210019ddf5dbacd40174f65:run-manifest",
       "tenant_id": "xogta",
       "kind": "run_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260904T124013.180457000Z/run.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260904T141744.410563000Z/run.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "acf8fe30f61ec9d0cd4411fd83f74011d8d6a2491aea36a6c79bdb8f08ac214c",
-      "producer_run_id": "snook-run-8f06f25b1e83961aa56e2506",
+      "digest_value": "7a8e100e2c1ff6efc33ed82a34953dce28fd2d7cb8239edcfeff41f28a51c4e0",
+      "producer_run_id": "snook-run-5210019ddf5dbacd40174f65",
       "retention_class": "standard",
-      "created_at": "2026-09-04T12:45:51.461715267Z",
-      "size_bytes": 6672,
-      "schema_fingerprint": "sha256:f5b42092b4b9252c1e63dacab9580e501e0ac3d512df5a2f315e398b45d19488",
+      "created_at": "2026-09-04T14:23:18.99322797Z",
+      "size_bytes": 6787,
+      "schema_fingerprint": "sha256:353f0d2526251d4d8408f600356aee36c0bdd48c9818b878b684f4a11cb2d5c0",
       "classification": "pii"
     },
     {
-      "artifact_id": "snook-run-8f06f25b1e83961aa56e2506:extract-manifest",
+      "artifact_id": "snook-run-5210019ddf5dbacd40174f65:extract-manifest",
       "tenant_id": "xogta",
       "kind": "extract_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260904T124013.180457000Z/extract.manifest.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260904T141744.410563000Z/extract.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "91edf1d1d3de91607e6b6344eb00f4a82cbe156af8fb584ad7e73cddc11aacef",
-      "producer_run_id": "snook-run-8f06f25b1e83961aa56e2506",
+      "digest_value": "912e66609d13639c637065c781ca340ee970a78acd17feba18c440b8e8ad1032",
+      "producer_run_id": "snook-run-5210019ddf5dbacd40174f65",
       "retention_class": "standard",
-      "created_at": "2026-09-04T12:45:38.577648324Z",
-      "size_bytes": 20879,
-      "schema_fingerprint": "sha256:f5b42092b4b9252c1e63dacab9580e501e0ac3d512df5a2f315e398b45d19488",
+      "created_at": "2026-09-04T14:23:05.019440467Z",
+      "size_bytes": 20945,
+      "schema_fingerprint": "sha256:353f0d2526251d4d8408f600356aee36c0bdd48c9818b878b684f4a11cb2d5c0",
       "classification": "pii"
     },
     {
-      "artifact_id": "snook-run-8f06f25b1e83961aa56e2506:ingest-manifest",
+      "artifact_id": "snook-run-5210019ddf5dbacd40174f65:ingest-manifest",
       "tenant_id": "xogta",
       "kind": "ingest_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260904T124013.180457000Z/ingest.manifest.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260904T141744.410563000Z/ingest.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "8449b637340fc99079491e634b01aa79977887d14c3a12d199826abecd36b913",
-      "producer_run_id": "snook-run-8f06f25b1e83961aa56e2506",
+      "digest_value": "d652acda54bf6cad7dbabdad94b626edabc03d51442d4b0b75755aa2bab312fd",
+      "producer_run_id": "snook-run-5210019ddf5dbacd40174f65",
       "retention_class": "standard",
-      "created_at": "2026-09-04T12:45:51.394573045Z",
+      "created_at": "2026-09-04T14:23:18.952839678Z",
       "size_bytes": 4110,
-      "schema_fingerprint": "sha256:f5b42092b4b9252c1e63dacab9580e501e0ac3d512df5a2f315e398b45d19488",
+      "schema_fingerprint": "sha256:353f0d2526251d4d8408f600356aee36c0bdd48c9818b878b684f4a11cb2d5c0",
       "classification": "pii"
     }
   ],
   "dataset_versions": [
     {
-      "dataset_version_id": "snook-run-8f06f25b1e83961aa56e2506:dataset",
+      "dataset_version_id": "snook-run-5210019ddf5dbacd40174f65:dataset",
       "tenant_id": "xogta",
-      "producer_run_id": "snook-run-8f06f25b1e83961aa56e2506",
-      "schema_fingerprint": "sha256:f5b42092b4b9252c1e63dacab9580e501e0ac3d512df5a2f315e398b45d19488",
+      "producer_run_id": "snook-run-5210019ddf5dbacd40174f65",
+      "schema_fingerprint": "sha256:353f0d2526251d4d8408f600356aee36c0bdd48c9818b878b684f4a11cb2d5c0",
       "definition_version": "customer-profile-kyc/1",
-      "created_at": "2026-09-04T12:45:51.461715267Z"
+      "created_at": "2026-09-04T14:23:18.99322797Z"
     }
   ],
   "evidence_events": [
     {
-      "event_id": "snook-run-8f06f25b1e83961aa56e2506:extract",
+      "event_id": "snook-run-5210019ddf5dbacd40174f65:extract",
       "tenant_id": "xogta",
       "correlation_id": "91c7ae60-d408-4804-9443-ab607a3e2019",
       "component_name": "snook-extract",
       "component_version": "snook-run/0.1.0",
-      "native_run_id": "snook-run-8f06f25b1e83961aa56e2506",
+      "native_run_id": "snook-run-5210019ddf5dbacd40174f65",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
       "operation_type": "EXTRACT",
       "status": "SUCCEEDED",
       "input_artifact_ids": [],
       "output_artifact_ids": [
-        "snook-run-8f06f25b1e83961aa56e2506:extract-manifest"
+        "snook-run-5210019ddf5dbacd40174f65:extract-manifest"
       ],
       "consumed_dataset_version_ids": [],
       "produced_dataset_version_ids": [],
-      "native_manifest_artifact_id": "snook-run-8f06f25b1e83961aa56e2506:extract-manifest",
+      "native_manifest_artifact_id": "snook-run-5210019ddf5dbacd40174f65:extract-manifest",
       "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
-      "occurred_at": "2026-09-04T12:45:38Z"
+      "occurred_at": "2026-09-04T14:23:05Z"
     },
     {
-      "event_id": "snook-run-8f06f25b1e83961aa56e2506:ingest",
+      "event_id": "snook-run-5210019ddf5dbacd40174f65:ingest",
       "tenant_id": "xogta",
       "correlation_id": "91c7ae60-d408-4804-9443-ab607a3e2019",
       "component_name": "snook-load",
       "component_version": "snook-run/0.1.0",
-      "native_run_id": "snook-run-8f06f25b1e83961aa56e2506",
+      "native_run_id": "snook-run-5210019ddf5dbacd40174f65",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
       "operation_type": "INGEST",
       "status": "SUCCEEDED",
       "input_artifact_ids": [],
       "output_artifact_ids": [
-        "snook-run-8f06f25b1e83961aa56e2506:ingest-manifest",
-        "snook-run-8f06f25b1e83961aa56e2506:run-manifest"
+        "snook-run-5210019ddf5dbacd40174f65:ingest-manifest",
+        "snook-run-5210019ddf5dbacd40174f65:run-manifest"
       ],
       "consumed_dataset_version_ids": [],
       "produced_dataset_version_ids": [
-        "snook-run-8f06f25b1e83961aa56e2506:dataset"
+        "snook-run-5210019ddf5dbacd40174f65:dataset"
       ],
-      "native_manifest_artifact_id": "snook-run-8f06f25b1e83961aa56e2506:ingest-manifest",
+      "native_manifest_artifact_id": "snook-run-5210019ddf5dbacd40174f65:ingest-manifest",
       "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
-      "occurred_at": "2026-09-04T12:45:51Z"
+      "occurred_at": "2026-09-04T14:23:18Z"
     }
   ],
   "openlineage_events": [
     {
-      "eventTime": "2026-09-04T12:40:13.180457Z",
+      "eventTime": "2026-09-04T14:17:44.410563Z",
       "eventType": "START",
       "run": {
-        "runId": "a5488695-e667-44d8-9d12-5d14f13566dc",
+        "runId": "f4d0c570-0fc7-489d-ac63-49b06ba49015",
         "facets": {
           "nominalTime": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
-            "nominalEndTime": "2026-09-04T00:00:00Z",
-            "nominalStartTime": "2026-09-03T00:00:00Z"
+            "nominalEndTime": "2026-09-05T00:00:00Z",
+            "nominalStartTime": "2026-09-04T00:00:00Z"
           },
           "snookLineage": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
-            "contractFingerprint": "sha256:f5b42092b4b9252c1e63dacab9580e501e0ac3d512df5a2f315e398b45d19488",
-            "columnLineageDigest": "a58efa70331570cfa17774f04a0fd208829953e73e822e74f904c420f6f85392",
+            "contractFingerprint": "sha256:353f0d2526251d4d8408f600356aee36c0bdd48c9818b878b684f4a11cb2d5c0",
+            "columnLineageDigest": "f6407bbd542e892c0fb481f143f18f37ca597890e6692b4b9a2bd1e365311adf",
             "maskedColumns": [
               "ADDR_LINE1",
               "DOB",
@@ -330,10 +330,6 @@
                   "type": "utf8"
                 },
                 {
-                  "name": "PREFERRED_LANG",
-                  "type": "utf8"
-                },
-                {
                   "name": "CONSENT_MARKETING",
                   "type": "utf8"
                 },
@@ -351,6 +347,10 @@
                 },
                 {
                   "name": "CREATED_TS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LOYALTY_TIER",
                   "type": "utf8"
                 }
               ]
@@ -544,10 +544,6 @@
                   "type": "string"
                 },
                 {
-                  "name": "PREFERRED_LANG",
-                  "type": "string"
-                },
-                {
                   "name": "CONSENT_MARKETING",
                   "type": "string"
                 },
@@ -565,6 +561,10 @@
                 },
                 {
                   "name": "CREATED_TS",
+                  "type": "string"
+                },
+                {
+                  "name": "LOYALTY_TIER",
                   "type": "string"
                 },
                 {
@@ -1109,6 +1109,25 @@
                   "transformationDescription": "encrypted by Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
                   "transformationType": "TRANSFORMATION"
                 },
+                "LOYALTY_TIER": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:8b86ea6a35c552e16f9f2d32",
+                      "name": "KYC.CUSTOMER_PROFILE",
+                      "field": "LOYALTY_TIER",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
                 "MARITAL_STATUS": {
                   "inputFields": [
                     {
@@ -1286,25 +1305,6 @@
                       "namespace": "urn:xogta:source:oracle:8b86ea6a35c552e16f9f2d32",
                       "name": "KYC.CUSTOMER_PROFILE",
                       "field": "POSTAL_CD",
-                      "transformations": [
-                        {
-                          "type": "DIRECT",
-                          "subtype": "IDENTITY",
-                          "description": "carried through unchanged",
-                          "masking": false
-                        }
-                      ]
-                    }
-                  ],
-                  "transformationDescription": "carried through unchanged",
-                  "transformationType": "IDENTITY"
-                },
-                "PREFERRED_LANG": {
-                  "inputFields": [
-                    {
-                      "namespace": "urn:xogta:source:oracle:8b86ea6a35c552e16f9f2d32",
-                      "name": "KYC.CUSTOMER_PROFILE",
-                      "field": "PREFERRED_LANG",
                       "transformations": [
                         {
                           "type": "DIRECT",
@@ -1536,22 +1536,22 @@
       "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
     },
     {
-      "eventTime": "2026-09-04T12:45:51Z",
+      "eventTime": "2026-09-04T14:23:18Z",
       "eventType": "COMPLETE",
       "run": {
-        "runId": "a5488695-e667-44d8-9d12-5d14f13566dc",
+        "runId": "f4d0c570-0fc7-489d-ac63-49b06ba49015",
         "facets": {
           "nominalTime": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
-            "nominalEndTime": "2026-09-04T00:00:00Z",
-            "nominalStartTime": "2026-09-03T00:00:00Z"
+            "nominalEndTime": "2026-09-05T00:00:00Z",
+            "nominalStartTime": "2026-09-04T00:00:00Z"
           },
           "snookLineage": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
-            "contractFingerprint": "sha256:f5b42092b4b9252c1e63dacab9580e501e0ac3d512df5a2f315e398b45d19488",
-            "columnLineageDigest": "a58efa70331570cfa17774f04a0fd208829953e73e822e74f904c420f6f85392",
+            "contractFingerprint": "sha256:353f0d2526251d4d8408f600356aee36c0bdd48c9818b878b684f4a11cb2d5c0",
+            "columnLineageDigest": "f6407bbd542e892c0fb481f143f18f37ca597890e6692b4b9a2bd1e365311adf",
             "maskedColumns": [
               "ADDR_LINE1",
               "DOB",
@@ -1756,10 +1756,6 @@
                   "type": "utf8"
                 },
                 {
-                  "name": "PREFERRED_LANG",
-                  "type": "utf8"
-                },
-                {
                   "name": "CONSENT_MARKETING",
                   "type": "utf8"
                 },
@@ -1777,6 +1773,10 @@
                 },
                 {
                   "name": "CREATED_TS",
+                  "type": "utf8"
+                },
+                {
+                  "name": "LOYALTY_TIER",
                   "type": "utf8"
                 }
               ]
@@ -1970,10 +1970,6 @@
                   "type": "string"
                 },
                 {
-                  "name": "PREFERRED_LANG",
-                  "type": "string"
-                },
-                {
                   "name": "CONSENT_MARKETING",
                   "type": "string"
                 },
@@ -1991,6 +1987,10 @@
                 },
                 {
                   "name": "CREATED_TS",
+                  "type": "string"
+                },
+                {
+                  "name": "LOYALTY_TIER",
                   "type": "string"
                 },
                 {
@@ -2535,6 +2535,25 @@
                   "transformationDescription": "encrypted by Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
                   "transformationType": "TRANSFORMATION"
                 },
+                "LOYALTY_TIER": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:oracle:8b86ea6a35c552e16f9f2d32",
+                      "name": "KYC.CUSTOMER_PROFILE",
+                      "field": "LOYALTY_TIER",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
                 "MARITAL_STATUS": {
                   "inputFields": [
                     {
@@ -2712,25 +2731,6 @@
                       "namespace": "urn:xogta:source:oracle:8b86ea6a35c552e16f9f2d32",
                       "name": "KYC.CUSTOMER_PROFILE",
                       "field": "POSTAL_CD",
-                      "transformations": [
-                        {
-                          "type": "DIRECT",
-                          "subtype": "IDENTITY",
-                          "description": "carried through unchanged",
-                          "masking": false
-                        }
-                      ]
-                    }
-                  ],
-                  "transformationDescription": "carried through unchanged",
-                  "transformationType": "IDENTITY"
-                },
-                "PREFERRED_LANG": {
-                  "inputFields": [
-                    {
-                      "namespace": "urn:xogta:source:oracle:8b86ea6a35c552e16f9f2d32",
-                      "name": "KYC.CUSTOMER_PROFILE",
-                      "field": "PREFERRED_LANG",
                       "transformations": [
                         {
                           "type": "DIRECT",

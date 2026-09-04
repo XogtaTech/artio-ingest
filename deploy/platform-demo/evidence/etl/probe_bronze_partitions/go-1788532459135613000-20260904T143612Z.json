@@ -1,0 +1,39 @@
+{
+  "pipeline": "probe_bronze_partitions",
+  "runId": "go-1788532459135613000",
+  "startedAt": "2026-09-04T14:34:19Z",
+  "durationMs": "113619",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "all_days": 4,
+    "br": 240,
+    "br_days": 4,
+    "days": 4,
+    "prof": 39999999,
+    "prof_days": 4,
+    "txn": 8000000,
+    "txn_days": 4
+  },
+  "targets": [
+    {
+      "table": "probe.bronze_partitions",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/etl-warehouse/probe/bronze_partitions/part-1788532572740053000-00002.csv"
+      ],
+      "rowCount": 4,
+      "bytes": 185
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.card_txn",
+    "iceberg://lake/raw.customer_profile",
+    "iceberg://lake/raw.branch"
+  ],
+  "rowsRead": {
+    "br": 240,
+    "prof": 39999999,
+    "txn": 8000000
+  }
+}

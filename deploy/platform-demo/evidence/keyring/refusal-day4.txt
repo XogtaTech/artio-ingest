@@ -1,0 +1,5 @@
+# day 4, first attempt: the profile ingestion, refused by Keyring
+# (snook-run log for run snook-run-31fc29cbeebc078f83d862aa, released by customer_profile_2026-09-04.ctl at 13:37:31Z)
+extract: tokenize: column FIRST_NAME: tokstage: column FIRST_NAME: keyring: subject customer:97 was erased at 2026-09-04T12:50:11Z
+
+# the source of record honours the erasure: customer 97 deleted from KYC.CUSTOMER_PROFILE, 9,999,999 rows remain

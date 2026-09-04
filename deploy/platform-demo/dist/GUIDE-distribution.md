@@ -1,0 +1,533 @@
+# The platform, one business day at a time
+
+A retail bank's day, on one machine, from nothing: three source systems,
+three ingestions released by control files, a customer dimension that
+remembers every version, two gold tables, every step driven by Raaga and
+every touchpoint on the record. Every contract was authored in the snook
+UI, every pipeline in the snooketl editor; every kind of protection the
+platform offers is applied on the way in, and two services — Custody for
+cardholder data, Keyring for the person — leave evidence a reader can
+check.
+
+**The shape.** Every ingestion is a *full daily snapshot* of its source,
+landed in a bronze table partitioned by the business day the control file
+named. The silver customer dimension is SCD2 over the day's snapshot, its
+versions dated by that ingested day. The gold tables aggregate the day's
+partitions and the dimension's current rows, and own one day of themselves
+per run.
+
+| Layer | Table | Built by | Keyed on the day how |
+|---|---|---|---|
+| bronze | `raw.customer_profile` | snook-run, from Oracle, `load.mode: snapshot` | partition `business_date` |
+| bronze | `raw.card_txn` | snook-run, from the mainframe EBCDIC feed, PAN tokenised | partition `business_date` |
+| bronze | `raw.branch` | snook-run, from Postgres | partition `business_date` |
+| silver | `silver.customer_dim` | snook-etl SCD2 | `effectiveFrom: business_date`; absent keys closed on the day |
+| gold | `gold.customer_txn_summary` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
+| gold | `gold.branch_performance` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
+
+**Who drives it.** Raaga. The operator starts a day (the estate's phase 2)
+and, from day 2, applies the day's source changes; after that the day is
+Raaga's. A control file releases each ingestion and hands its
+`business_date` to the run; the ETL that depends on an ingestion runs once
+when it completes, with the same `business_date`, because a dependent run
+inherits the parameters of the runs it waited for; and the estate moves
+between phases as the work that needs them completes.
+
+## 1. Start from nothing
+
+    ./estate.sh purge          # every container, volume and the demo's state
+    ./estate.sh 1              # the constant plane: Raaga, the lake, metrics, lineage, authoring
+    SNOOK_BIN=$HOME/.snook/bin ../../../raaga/.venv/bin/python raaga/register.py
+
+![Raaga after registration: eleven jobs, no runs](evidence/raaga/overview-day1.png)
+
+## 2. The contracts, authored in the snook UI
+
+Nothing here was written by hand into a contract. A reviewer walks the
+authoring UI for each source; the contract at the end is composed by the
+page, validated by `snook-run validate` inside it, and written to
+`contracts/` by the API. The walk is scripted (`ui/journey.py`) so that
+every step is on the record as a screenshot.
+
+**2.1 The KYC customer profile (Oracle).** A connection by reference — the
+DSN named by its environment variable `KYC_DSN`, never typed into the
+page — the table, and a schema read of 200 sample rows across the 50
+fields.
+
+![The source, through a connection by reference](evidence/ui/customer-profile-kyc/02-source.png)
+![Schema read](evidence/ui/customer-profile-kyc/03-schema-read.png)
+
+**2.2 Classification, and what to do about it.** Nineteen recognisers
+across Canada and the United States propose a class for each column; the
+reviewer decides, column by column, and every kind of protection the
+platform has is used on this one table:
+
+| Columns | Class | Decision | Done by |
+|---|---|---|---|
+| FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 | pii | **encrypt**, under the customer's own key (subject `customer`, keyed by CUSTOMER_ID) | Keyring: one key per person, so one person can be erased |
+| SSN, ID_DOC_NUMBER | pii | **format-preserving encryption**, column tweak | snook, FF1 under the dataset key: still looks like an SSN, joins and validates as one |
+| EMAIL | pii | **pseudonymize**, dataset scope | snook: the same address gives the same pseudonym across the dataset, so joins survive |
+| PHONE_MOBILE, PHONE_HOME, PHONE_WORK | pii | **mask**, last 4 kept | snook |
+| POSTAL_CD | pii | **mask**, last 3 kept | snook |
+| CITY | pii | in the clear, by decision | |
+
+![Classified](evidence/ui/customer-profile-kyc/04-classified.png)
+![Decisions](evidence/ui/customer-profile-kyc/05-decisions.png)
+
+**2.3 The added column, the snapshot, the partition.** On the Contract
+page the mapping panel adds `business_date` from `${run.business_date}`;
+the load mode is `snapshot` with *Partition by* `business_date`; the table
+is not in the catalog yet, so *Create it on the first run* is ticked.
+
+![Added column](evidence/ui/customer-profile-kyc/06-added-column.png)
+![Contract](evidence/ui/customer-profile-kyc/08-contract.png)
+![Validated and saved](evidence/ui/customer-profile-kyc/09-validated.png)
+
+**2.4 The card feed (mainframe EBCDIC).** The source is a landing pattern
+and a copybook; snook-decode reads a bounded sample from the file to
+propose the schema; the classifier finds the PAN, and the decision is
+**vault-token**: the PAN leaves the extract as a token issued by Custody,
+and nothing downstream ever holds cardholder data.
+
+![Card: source](evidence/ui/card-txn/02-source.png)
+![Card: classified](evidence/ui/card-txn/04-classified.png)
+![Card: decisions](evidence/ui/card-txn/05-decisions.png)
+![Card: contract](evidence/ui/card-txn/08-contract.png)
+
+**2.5 The branch master (Postgres).** Sixty rows, and still three
+decisions: the manager's name encrypted under the branch's key, the
+manager's email pseudonymised, the phone masked.
+
+![Branch: decisions](evidence/ui/branch-lookup/05-decisions.png)
+![Branch: contract](evidence/ui/branch-lookup/08-contract.png)
+
+What the three contracts have in common, as the page composed it:
+
+```yaml
+schema:
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
+destination:
+  load:
+    mode: snapshot
+    partition_by: business_date
+  create_if_absent: true
+```
+
+## 3. The pipelines, authored in the snooketl editor
+
+The silver and gold pipelines were built in snooketl's editor — the
+canvas, the inspector, Save — against a control plane that keeps the
+pipelines in `etl/` and lets snook-etl judge every save. The walk is
+scripted too (`ui/etl-journey.py`): Add source, columns, filters, Add
+join, Group and aggregate, Add target load, the run parameters, Save.
+
+**The customer dimension (SCD2).** One source, the day's partition of
+`raw.customer_profile`; the target load `scd2` keyed on CUSTOMER_ID,
+tracking city, state, postal code, branch, segment, KYC status and
+rating, status; *Effective from* `business_date`; deletes arrive by
+absence from a full snapshot, dated by the `business_date` parameter.
+
+![SCD2: the source block](evidence/ui/etl/customer_dim_scd2/02-block-df_profile.png)
+![SCD2: the target load](evidence/ui/etl/customer_dim_scd2/03-target-silver-customer_dim.png)
+
+**The customer transaction summary.** The day's card feed, three
+passthroughs grouped by day and customer (purchases, returns, declines),
+two left joins, a fourth join to the dimension's current rows for the
+segment, and an overwrite that owns only the day's rows.
+
+![Summary: purchases](evidence/ui/etl/customer_txn_summary/04-join-purchases.png)
+![Summary: the target load](evidence/ui/etl/customer_txn_summary/10-target-gold-customer_txn_summary.png)
+
+**Branch performance.** The day's card feed joined to the day's branch
+snapshot, grouped by branch.
+
+![Branch performance: the join](evidence/ui/etl/branch_performance/04-join-by_branch.png)
+
+## 4. Raaga's graph
+
+Eleven jobs and their schedules:
+
+| Job | Released by | Waits for | Then |
+|---|---|---|---|
+| estate-phase-2 | the operator | | Oracle and Keyring up |
+| oracle-day-changes | the operator, `business_date=…` | | a day's changes in Oracle |
+| ingest-customer-profile | `customer_profile_*.ctl` | estate-phase-2 | `raw.customer_profile`, one partition |
+| etl-customer-dim-scd2 | its dependency completing | ingest-customer-profile | `silver.customer_dim` |
+| estate-phase-3 | its dependency completing | etl-customer-dim-scd2 | Custody up, Oracle and Keyring stopped |
+| ingest-card-txn | `card_txn_*.ctl` | estate-phase-3 | `raw.card_txn`, one partition |
+| estate-phase-4 | its dependency completing | ingest-card-txn | branch Postgres up, Custody stopped |
+| ingest-branch | `branch_*.ctl` | estate-phase-4 | `raw.branch`, one partition |
+| etl-customer-txn-summary | its dependencies completing | ingest-card-txn, etl-customer-dim-scd2 | `gold.customer_txn_summary` |
+| etl-branch-performance | its dependencies completing | ingest-branch, ingest-card-txn | `gold.branch_performance` |
+| estate-phase-5 | its dependencies completing | both gold jobs | only the constant plane left up |
+
+Two things in Raaga make "its dependency completing" mean what it says.
+A job that only waits for others has no clock: its slot is the moment the
+latest of its dependencies last finished, the ledger's claim on that slot
+makes it one run, and the upstream finishing again tomorrow makes a new
+slot. And a dependent run inherits the parameters of the runs it waited
+for: the Agent reports every `RAAGA_PARAM_*` a run had in its outcome, the
+scheduler keeps them, and a dispatch for a dependent job carries them as
+its own, so the SCD2 build runs for the day the control file named without
+anyone typing it again.
+
+A control file is a small JSON marker the sending system drops beside the
+data when the data is complete. It names the business day, optionally the
+data file and a record count or hash for reconciliation, and it is renamed
+`.used` when the run it released succeeds:
+
+```json
+{ "business_date": "2026-09-01", "sender": "kyc-operations", "note": "day-1 close: the full KYC profile snapshot is ready to be read" }
+```
+
+![The jobs page](evidence/raaga/jobs-graph.png)
+
+## 5. Day 1
+
+The operator's part of day 1: phase 2, the Oracle table itself (day 1
+only), three control files, and the branch table's seed (day 1 only).
+Everything between is Raaga's.
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| estate-phase-2 | the operator | Oracle and Keyring up | 12 s |
+| ingest-customer-profile | `customer_profile_2026-09-01.ctl` | 10,000,000 rows → `raw.customer_profile`, partition 2026-09-01; five names, birth date and address encrypted per customer, SSN and ID document format-preserved, email pseudonymised, phones and postal code masked | 445 s |
+| etl-customer-dim-scd2 | the ingestion completing | 10,000,000 versions opened on 2026-09-01 | 104 s |
+| estate-phase-3 | the SCD2 build completing | Custody built and up | 122 s |
+| ingest-card-txn | `card_txn_2026-09-01.ctl` | 2,000,000 rows → `raw.card_txn`, partition 2026-09-01; every PAN a Custody token | 67 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,810 customers with activity | 14 s |
+| estate-phase-4 | the card feed completing | branch Postgres up | 17 s |
+| ingest-branch | `branch_2026-09-01.ctl` | 60 rows → `raw.branch`, partition 2026-09-01; the manager's name encrypted, email pseudonymised, phone masked | 1 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 5 s |
+| estate-phase-5 | both gold jobs completing | the constant plane alone | 5 s |
+
+After the profile snapshot, Keyring held 10,000,000 subjects and
+10,000,000 sightings, and knew this about one of them:
+
+```
+customer:97: live — operational key available
+  seen in customer-profile-kyc
+```
+
+After the card feed, Custody's vault held 1,171,542 PANs — the distinct
+cards behind the day's 2,000,000 transactions — each represented in the
+feed by its token.
+
+## 6. Day 2
+
+Two operator actions — phase 2 and the day's source changes — and three
+control files. Nothing else was typed; every ETL and every estate move
+was released by its dependencies completing, with the business day
+inherited from the ingestion that started it.
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| estate-phase-2 | the operator | | 18 s |
+| oracle-day-changes | the operator, `business_date=2026-09-02` | 100,000 profiles moved, changed segment or closed in Oracle | 37 s |
+| ingest-customer-profile | `customer_profile_2026-09-02.ctl` | 10,000,000 rows → partition 2026-09-02, every protection applied again | 349 s |
+| etl-customer-dim-scd2 | the ingestion completing | 9,906,740 unchanged; 93,260 versions closed on 2026-09-02 and reopened; 186,520 rows written | 134 s |
+| estate-phase-3 | the SCD2 build completing | | 24 s |
+| ingest-card-txn | `card_txn_2026-09-02.ctl` | 2,000,000 rows → partition 2026-09-02, PANs tokenised | 61 s |
+| estate-phase-4 | the card feed completing | | 26 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | the day's customers with activity, segments as the dimension now has them | 15 s |
+| ingest-branch | `branch_2026-09-02.ctl` | 60 rows → partition 2026-09-02 | 3 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 6 s |
+| estate-phase-5 | both gold jobs completing | | 5 s |
+
+Oracle stamped 100,000 profiles as updated; the dimension opened a
+version for exactly those whose tracked columns differed and left the
+rest alone. From the first control file to the estate closed: eleven
+and a half minutes.
+
+![Runs: day 2](evidence/raaga/runs-day2.png)
+
+## 7. Day 3
+
+The same two operator actions and three control files.
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| estate-phase-2 | the operator | | 20 s |
+| oracle-day-changes | the operator, `business_date=2026-09-03` | 100,000 profiles changed | 36 s |
+| ingest-customer-profile | `customer_profile_2026-09-03.ctl` | 10,000,000 rows → partition 2026-09-03 | 340 s |
+| etl-customer-dim-scd2 | the ingestion completing | 9,906,712 unchanged; 93,288 versions closed on 2026-09-03 and reopened | 114 s |
+| estate-phase-3 | the SCD2 build completing | | 30 s |
+| ingest-card-txn | `card_txn_2026-09-03.ctl` | 2,000,000 rows → partition 2026-09-03 | 55 s |
+| estate-phase-4 | the card feed completing | | 26 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,546,292 customers with activity | 14 s |
+| ingest-branch | `branch_2026-09-03.ctl` | 60 rows → partition 2026-09-03 | 3 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 5 s |
+| estate-phase-5 | both gold jobs completing | | 4 s |
+
+## 8. Day 4: the sources change, the contracts are edited
+
+A source does not keep its shape. On day 4 the KYC table gained a column
+the business wanted (`LOYALTY_TIER`) and lost one nobody downstream used
+(`PREFERRED_LANG`); the card feed arrived on its second copybook,
+`REF-CODE-20` retired and `AUTH-CHANNEL` added after `CHANNEL`. Both are
+ordinary source events, and both contracts were edited where they were
+authored: opened from *Open existing*, the source read again, the
+classifier run over the new columns, the destination's schema evolution
+set to *add missing columns*, validated and written again. Nothing was
+authored from scratch, and every decision made on day 1 stood.
+
+![day 4: the profile decisions after re-classification](evidence/ui/customer-profile-kyc-day4/06-decisions.png)
+
+![day 4: the card feed read on its second copybook](evidence/ui/card-txn-day4/04-schema-read.png)
+
+The contracts are the same two files, one per source, with their history
+in git; the diff of each is the source change and nothing else:
+
+    $ git diff HEAD~1 -- contracts/customer-profile-kyc.yaml | grep '^[-+]'
+    -  - name: PREFERRED_LANG
+    +  - name: LOYALTY_TIER
+    +  schema_evolution: add
+
+    $ git diff HEAD~1 -- contracts/card-txn.yaml | grep '^[-+]'
+    -  copybook: …/card_txn.cpy
+    +  copybook: …/card_txn_v2.cpy
+    +  - name: auth_channel
+    -  - name: ref_code_20
+    +  schema_evolution: add
+
+The day then ran as every day does: the same operator actions and the
+same three control files.
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| estate-phase-2 | the operator | | 17 s |
+| oracle-day-changes | the operator, `business_date=2026-09-04` | 100,000 profiles changed | 28 s |
+| oracle-schema-change | the operator | `ADD loyalty_tier`, `DROP COLUMN preferred_lang` | 111 s |
+| ingest-customer-profile | `customer_profile_2026-09-04.ctl` | 9,999,999 rows → partition 2026-09-04; `LOYALTY_TIER` added to the table | 336 s |
+| etl-customer-dim-scd2 | the ingestion completing | 9,906,668 unchanged; 93,332 versions closed and reopened; the deleted customer closed by absence | 139 s |
+| estate-phase-3 | the SCD2 build completing | | 26 s |
+| ingest-card-txn | `card_txn_2026-09-04.ctl` | 2,000,000 rows → partition 2026-09-04; `auth_channel` added to the table | 48 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,656 customers with activity | 14 s |
+| estate-phase-4 | the card feed completing | | 20 s |
+| ingest-branch | `branch_2026-09-04.ctl` | 60 rows → partition 2026-09-04 | 1 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 4 s |
+| estate-phase-5 | both gold jobs completing | | 4 s |
+
+**What schema evolution left behind.** The catalog's record, and a probe
+that reads every partition for the columns that changed:
+
+```
+raw.customer_profile: schemas [0, 1] -> current 1 | partitioned by ['business_date']
+  schema 0 had 51 columns; current has 52 | added: ['LOYALTY_TIER'] | kept: ['PREFERRED_LANG']
+  name mapping covers every column: True
+raw.card_txn: schemas [0, 1] -> current 1 | partitioned by ['business_date']
+  schema 0 had 101 columns; current has 102 | added: ['auth_channel'] | kept: ['ref_code_20']
+  name mapping covers every column: True
+```
+
+| business_date | profile_rows | preferred_lang_present | loyalty_tier_present | card_rows | ref_code_20_present | auth_channel_present |
+|---|---|---|---|---|---|---|
+| 2026-09-01 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-02 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-03 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-04 | 9999999 | 0 | 9999999 | 2000000 | 0 | 2000000 |
+
+![schema evolution](evidence/tables/table-probe.schema_evolution.png)
+
+The new columns are populated on the partition that brought them and null
+before it; the retired columns are kept, populated up to day 3 and null on
+day 4. Nothing downstream was told: the SCD2 build, the gold tables and
+every probe read the same tables as before, and the contract that changed
+is the only file that changed.
+
+## 9. What a reader sees
+
+Every probe below is a snook-etl pipeline run against the lake after
+day 4.
+
+**The bronze tables, one partition per business day**: day 4 has one
+profile fewer, the customer the bank deleted.
+
+| business_date | card_txn_rows | customer_profile_rows | branch_rows |
+|---|---|---|---|
+| 2026-09-01 | 2000000 | 10000000 | 60 |
+| 2026-09-02 | 2000000 | 10000000 | 60 |
+| 2026-09-03 | 2000000 | 10000000 | 60 |
+| 2026-09-04 | 2000000 | 9999999 | 60 |
+
+![bronze partitions](evidence/tables/table-probe.bronze_partitions.png)
+
+**The silver dimension's versions by the day they started**: 9,720,121
+customers still on their day-1 version; 93,260, 93,287 and 93,331 current
+versions opened on days 2, 3 and 4; 279,879 day-1 versions closed; one
+version, opened on day 3, closed on day 4 as deleted.
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-01 | false | false | 279879 |
+| 2026-09-01 | true | false | 9720121 |
+| 2026-09-02 | true | false | 93260 |
+| 2026-09-03 | true | false | 93287 |
+| 2026-09-03 | false | true | 1 |
+| 2026-09-04 | true | false | 93331 |
+
+![silver versions](evidence/tables/table-probe.silver_versions.png)
+
+**Three customers' histories** (customers 97, 197 and 297): each has a
+version closed on the day it changed and an open one that started that
+day, `business_date` the effective-from. Customer 97 is the customer
+erased on day 3 and deleted at the source on day 4: both versions closed,
+the second on 2026-09-04 as deleted, the history intact, and the
+protected columns in it unreadable by anyone.
+
+![customer histories](evidence/tables/table-probe.customer_dim_versions.png)
+
+**The gold tables, one day per run**:
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
+| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
+| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
+
+![gold days](evidence/tables/table-probe.gold_days.png)
+
+**What a reader of the card feed sees for day 4**: the PAN a token, the
+business day a column:
+
+![raw.card_txn, day 4](evidence/tables/table-probe.card_txn.png)
+
+**What a reader of the profile sees**: a different key per customer on the
+encrypted columns, the SSN with its shape, the pseudonym, the phone
+keeping its last four:
+
+![raw.customer_profile, day 4](evidence/tables/table-probe.customer_profile.png)
+
+![gold.customer_txn_summary](evidence/tables/table-probe.customer_txn_summary.png)
+
+![gold.branch_performance](evidence/tables/table-probe.branch_performance.png)
+
+## 10. Custody and Keyring: what protected the data, on the record
+
+Two services do the protection the contracts asked for, and both leave
+evidence a reader can check.
+
+**Custody, for the PAN.** Every card row's PAN went out of the extract as
+a 16-hex-character token from Custody's vault, over the batch door, 10,000
+values a request. The token is the same for the same PAN every day, so
+the feed still joins on it; the PAN itself is in the vault and nowhere
+else.
+
+After day 1 the vault held 1,171,542 PANs, the distinct cards behind the
+day's 2,000,000 transactions, each represented in `raw.card_txn` by a
+token. Who may turn a token back into a PAN is a matter of principal and
+capability at Custody's gateway, and three test principals show it. One
+token from the day-2 feed, presented by each (the PAN masked here; the
+settlement principal received it whole):
+
+```
+checkout     /v1/detokenize   -> 403 {"error":"forbidden"}
+settlement   /v1/detokenize   -> 200 {"entries": [{"token": "9b51edebd1f70e33", "pan": "555555******3359"}]}
+display-app  /v1/detokenize   -> 403 {"error":"forbidden"}
+
+checkout     /v1/lookup       -> 400 {"error":"malformed request body"}
+settlement   /v1/lookup       -> 403 {"error":"forbidden"}
+display-app  /v1/lookup       -> 403 {"error":"forbidden"}
+
+checkout     /v1/attributes   -> 403 {"error":"forbidden"}
+settlement   /v1/attributes   -> 403 {"error":"forbidden"}
+display-app  /v1/attributes   -> 200 {"attributes": [{"token": "9b51edebd1f70e33", "last4": "3359", "brand": "mastercard"}]}
+```
+
+Only the principal attested to the cardholder-data environment with
+`api:detokenize` gets the PAN; the display principal gets the last four
+and the brand, which is all a statement needs; the checkout principal,
+which may tokenise and look up, gets nothing back.
+
+**Keyring, for the person.** Every profile row's names, birth date and
+address are encrypted under the customer's own key; Keyring holds one
+subject per customer and a sighting for every dataset the customer's
+data landed in. That is what makes an erasure possible: destroy one
+person's key and their data, wherever it was copied, is ciphertext with
+no key — the copy need not be found.
+
+After day 1's profile snapshot Keyring held 10,000,000 subjects and
+10,000,000 sightings; after the branch master, sixty more subjects, the
+branches whose managers' names are encrypted under the branch's key.
+On day 3 a deletion request arrived for customer 97, and the custodian
+acted on it with the operator's own tool, which writes its attestation
+before it reports success:
+
+```
+$ keyring-custodian status -subject customer:97
+customer:97: live — operational key available
+  seen in customer-profile-kyc
+
+$ keyring-custodian erase -subject customer:97 -reason "deletion request DR-2026-0903-097" -requested 2026-09-03 -evidence-dir evidence/keyring/erasure
+customer:97: erased
+  across customer-profile-kyc
+  1 key(s) destroyed: dek-aNfuxhz9dDlU
+  actioned in 1 of 30 days — within the statutory window
+  evidence: evidence/keyring/erasure/erase-customer_97-20260904T125011.857Z.json
+
+$ keyring-custodian status -subject customer:97
+customer:97: erased — operational key destroyed at 2026-09-04T12:50:11Z
+  seen in customer-profile-kyc
+```
+
+Keyring's tables afterwards: `subject: 10000060, dataset_sighting: 10000060, erasure_event: 1`. Customer 97's rows are still in three
+bronze partitions and in the dimension's history — nothing was found and
+deleted — and the names, birth date and address in them are ciphertext
+whose key no longer exists.
+
+An erasure holds against the next snapshot, too. When the day-4 profile
+snapshot arrived still carrying customer 97, Keyring refused to encrypt
+for an erased subject and the ingestion stopped at the first such column:
+
+```
+extract: tokenize: column FIRST_NAME: keyring: subject customer:97 was erased at 2026-09-04T12:50:11Z
+```
+
+The system of record deleted the customer, the day was run again, and the
+dimension closed the customer's version by absence. An erasure that the
+next feed could undo would be no erasure.
+
+## 11. Lineage and metrics
+
+Every snook-run ingestion emits OpenLineage to Marquez, and the run's
+nominal window is its business day, so Marquez lists a feed read after
+midnight under the day it was for.
+
+![Marquez: raw.customer_profile](evidence/lineage/marquez-lineage-raw.customer_profile.png)
+
+![Marquez: raw.card_txn](evidence/lineage/marquez-lineage-raw.card_txn.png)
+
+snook-run pushes its metrics to the Pushgateway at the end of every run
+and snook-etl at the end of every pipeline; Grafana has a dashboard for
+each.
+
+![Grafana: snook platform](evidence/observability/grafana-snook-platform.png)
+
+![Grafana: snooketl pipelines](evidence/observability/grafana-snooketl-pipelines.png)
+
+![Tempo: a snook-run trace](evidence/observability/tempo-trace-snook-run.png)
+
+## 12. The estate, and what it cost
+
+The estate moves between its phases every day, every transition but the
+first of each day released by the work that needed it completing. Phase 2
+(Oracle and Keyring) for the profile snapshot, phase 3 (Custody) for the
+card feed, phase 4 (branch Postgres and Keyring) for the branch master,
+phase 5 (the constant plane alone) at the close.
+
+| Day | Operator actions | Runs released by dependencies | First control file to phase 5 |
+|---|---|---|---|
+| 1 | 6 (phase 2, the Oracle load, three control files, the branch seed) | 6 | 15 min |
+| 2 | 5 (phase 2, the day's changes, three control files) | 6 | 11.5 min |
+| 3 | 5 | 6 | 11.5 min |
+| 4 | 6 (phase 2, the day's changes, the schema change, three control files) | 6 | 11 min |
+
+Eleven jobs, four days, the same graph every day; the operator's part of
+a day is starting it and dropping three files, and the platform's is the
+rest.
+
+![The jobs page](evidence/raaga/jobs-graph.png)

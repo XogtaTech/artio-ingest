@@ -1,0 +1,145 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_schema_evolution",
+    "parameters": [],
+    "blocks": [
+      {
+        "name": "prof",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.customer_profile"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "PREFERRED_LANG",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "LOYALTY_TIER",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ]
+      },
+      {
+        "name": "card",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "lake",
+          "table": "raw.card_txn"
+        },
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "ref_code_20",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "auth_channel",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "prof_days",
+        "left": "prof",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "CUSTOMER_ID",
+            "fn": "count",
+            "alias": "profile_rows"
+          },
+          {
+            "column": "PREFERRED_LANG",
+            "fn": "count",
+            "alias": "preferred_lang_present"
+          },
+          {
+            "column": "LOYALTY_TIER",
+            "fn": "count",
+            "alias": "loyalty_tier_present"
+          }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
+        ]
+      },
+      {
+        "name": "card_days",
+        "left": "card",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "card_rows"
+          },
+          {
+            "column": "ref_code_20",
+            "fn": "count",
+            "alias": "ref_code_20_present"
+          },
+          {
+            "column": "auth_channel",
+            "fn": "count",
+            "alias": "auth_channel_present"
+          }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
+        ]
+      },
+      {
+        "name": "all_days",
+        "left": "prof_days",
+        "right": "card_days",
+        "type": "full",
+        "using": [
+          "business_date"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "all_days",
+        "table": "probe.schema_evolution",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}
