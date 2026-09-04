@@ -212,100 +212,41 @@ resolver's login and nothing else; a 403 when the AppRole reads outside its
 policy; the rotation case — a DSN's password changed in Vault, the next run
 using it, nothing edited.
 
-## Sequence
+## Sequence, as decided
 
-1. The bucket and the Glue database; Run 1 pre-checks; Run 1 from
-   nothing; the guide and the PDF updated.
-2. EKS, ECR, RDS, Secrets Manager; Raaga master and bus on EKS from the
-   overlay; this machine's agent re-pointed; one day's ingestion run from
-   here to prove nothing changed.
-3. The snooketl image, the cluster agent and the `aws-eks` environment;
-   the four ETL jobs moved; Run 2 from the day-1 SCD2 build; the guide and
-   the PDF updated.
+1. **Before any credential arrives** — the work that does not wait:
+   `destination.catalogs_also` in snook-load, proven here against MinIO
+   and a second local REST catalog; snooketl's Dockerfile and its
+   `dsn_ref` / `properties_ref` through snook-secrets; Vault into the
+   estate's constant plane and every existing secret moved in; the target
+   profiles in `env.sh`; the `cloud/` directory with the EKS and GKE
+   overlay values, the IAM and IRSA policies, the GKE workload-identity
+   bindings; the second and third Raaga environments in `register.py`;
+   the credential-reference field in the snook UI's connection form.
+2. **Ingestion to every cloud at once.** Run 1 from nothing: the primary on
+   S3 under Glue, mirrors on GCS and ADLS, the same commit into BigLake and
+   Polaris, Snowflake and Databricks registered over the S3 copy. Every
+   day's bronze partition counted from Athena, BigQuery, Polaris, Snowflake
+   and Databricks SQL — five readers, one number, one manifest with three
+   copies under one digest.
+3. **ETL on EKS.** Run 2: the Raaga master and bus on EKS, this machine's
+   agent re-pointed, the four ETL jobs in the `aws-eks` environment as
+   snooketl pods reading Glue and writing silver and gold to it; the branch
+   master on RDS as the cloud source.
+4. **The same ETL on GKE, against GCP.** The pipelines re-pointed at the
+   BigLake catalog and the cloud source at its GCP counterpart (Cloud SQL
+   for the branch master), the jobs in a `gcp-gke` environment from the
+   `gke` overlay, the same image from Artifact Registry. The evidence that
+   carries the argument: `git diff` of each pipeline between the two runs
+   is the catalog name and the connection name and nothing else; the gold
+   tables agree row for row across the two clouds; the Raaga runs page
+   shows the same graph in two environments.
 
-## All five at once: AWS, GCP, Azure, Snowflake, Databricks
-
-The user's point stands: one ingestion can land in several places at
-once, and the run should prove it rather than do the clouds one after
-another. What the contract does today, and what it needs, are two
-different sentences, so here are both.
-
-**What exists.** `destination.mirrors` — one read, every shard written
-concurrently to further object-store locations, the copies byte-identical
-by construction (the digest is taken above the fan-out), fails closed if
-any location fails, and the manifest records every copy beside the digest
-that covers them. Verified to three locations. A mirror is a store, not a
-catalog: the table is committed once, to `destination.catalog`.
-
-**What is missing, and small.** The same commit into more than one
-catalog. The loader already turns a written file into a table in a catalog
-(`add_files`, then the classification onto the catalog's own column
-metadata); doing it again for each mirror's copy in that cloud's catalog is
-a loop over a list — `destination.catalogs_also`, each entry a catalog by
-name with the mirror it reads from — with the same replace-partition and
-schema-evolution behaviour and the same name-mapping upkeep. Fails closed
-like mirrors: a catalog that did not get the commit fails the run and is
-named. One to two days of work plus the tests, and it is the feature the
-multi-cloud claim rests on, so it is built before the run, not during.
-
-**The targets, and what each one is.**
-
-| Target | Store (mirror) | Catalog (commit) | Silver and gold | Reads the result as |
-|---|---|---|---|---|
-| **AWS** (primary) | S3, the `landed_prefix` | Glue, `provider: glue` | snooketl pods on **EKS**, Raaga's `eks` overlay | Athena, or anything on Glue |
-| **GCP** | GCS, `gs://…`, a mirror | BigLake Metastore's Iceberg REST endpoint, `provider: rest` | snooketl pods on **GKE**, the `gke` overlay, if the compute is to be shown on three clouds; otherwise EKS only and GCP is a landing | **BigQuery**, the tables as BigLake Iceberg; policy tags for the classification |
-| **Azure** | ADLS Gen2, `abfss://…`, a mirror | Apache Polaris on AKS, `provider: polaris` — Azure has no native Iceberg catalog, the platform brings one | snooketl pods on **AKS**, the `aks` overlay, same condition | Synapse serverless or Fabric over the ADLS files; Polaris for any Iceberg engine |
-| **Snowflake** | none of its own: it reads the S3 copy | none of its own: a *catalog integration* onto Glue (or Polaris) and an *external volume* onto the bucket — configuration, not code; ran before as a direct write (`docs/cloud-test-plan.md`) | none: Snowflake is a consumer here, and a **source** for snooketl (driver compiled in) — the demo's cloud source can be a Snowflake table | Snowflake SQL over the Iceberg tables; tags would need a provider like Unity's, not built |
-| **Databricks** | the table's own storage location, which Unity Catalog dictates | Unity Catalog, `provider: unity` — a *managed Iceberg* table, external data access on, `EXTERNAL USE SCHEMA` granted, credential vending; the loader's `landed_prefix` must resolve to the table's location, a change noted in the test plan; column tags land through the Unity provider (23 tests, met the service once, "through a hop") | none, or Databricks SQL as a **source** for snooketl | Databricks SQL and notebooks over the managed table |
-
-Snowflake and Databricks are not stores or clusters to land on; they are
-catalogs and query engines over the same files, and that is the more
-interesting sentence for a bank: the data lands once, protected, and every
-engine the bank runs reads it where it is.
-
-**The run, with all five.** Run 1 as above with the primary on S3 and Glue
-and mirrors on GCS and ADLS; `catalogs_also` committing the same partition
-to BigLake and Polaris; Snowflake's integration and Databricks' managed
-table registered once before day 1 and refreshed by the commits; the
-manifest of every day's run showing three copies under one digest. The
-evidence per day: the bronze partition counted from Athena, BigQuery,
-Snowflake, Databricks SQL and Polaris — five readers, one number. Run 2 on
-EKS as above; GKE and AKS are the same charts with the other two overlays
-if the compute is to be shown three times, and the plan recommends showing
-it once and landing it five times, because the compute is the same
-container everywhere and the landing is the claim.
-
-**Credentials for all five**, each in `.state/cloud.env`, each least
-privilege on a thing made for this demo:
-
-- AWS — as above.
-- GCP — a project with BigQuery and BigLake enabled, a bucket, a
-  service-account key with Storage Object Admin on that bucket and BigLake
-  and BigQuery Data Editor on one dataset.
-- Azure — a resource group, a storage account with the hierarchical
-  namespace and one container, an AKS cluster for Polaris (two small
-  nodes), an Azure Database for PostgreSQL for Polaris's metastore, a
-  service principal with Storage Blob Data Contributor on the container.
-- Snowflake — an account, a warehouse (X-Small, auto-suspend), a database
-  and schema, a role that can create an external volume and a catalog
-  integration, and the AWS IAM trust the external volume needs.
-- Databricks — a workspace with Unity Catalog, external data access on for
-  the metastore, a catalog and schema with `EXTERNAL USE SCHEMA` granted,
-  a token, and `SNOOK_UNITY_HOST`, `SNOOK_UNITY_TOKEN`,
-  `SNOOK_UNITY_WAREHOUSE_ID`.
-
-**Pre-checks**, in the order that retires the most risk: `catalogs_also`
-against MinIO and a second local REST catalog here, before any cloud; Glue
-create, evolve and replace-partition; BigLake the same three; Polaris the
-same three; Snowflake reading a Glue table; Databricks' managed Iceberg
-table accepting one commit with vended credentials — the last is the one
-the test plan flagged as most likely to change a line of the loader.
-
-**Cost**, list price, a day of running: the object stores and catalogs are
-cents; EKS, GKE and AKS control planes are a few dollars a day each and
-the runtime nodes the same; a Snowflake X-Small for the hours it is queried;
-a Databricks SQL warehouse likewise. Under a hundred dollars for the run if
-the warehouses auto-suspend, and the largest risk is one that does not.
+That is the platform-agnostic claim made as a record rather than a slide:
+the same contracts landed on five targets in one run, the same pipelines
+computed on two clouds with a two-line diff, and a CDO who can move the
+compute or the lake between clouds without touching the logic has
+something to negotiate with.
 
 ## If only one
 
