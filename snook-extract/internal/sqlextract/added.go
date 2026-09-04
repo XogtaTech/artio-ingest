@@ -53,6 +53,11 @@ func withAdded(r pipeline.Reader, cols []AddedColumn) (pipeline.Reader, error) {
 	}
 	base := r.Schema()
 	fields := append([]arrow.Field{}, base.Fields()...)
+	// The manifest's fields, and so the fingerprint drift is judged by, stay
+	// the SOURCE columns — as the file path keeps them — so that adding a
+	// column to a running contract does not read as the source changing.
+	// The written file carries the added columns; the table is created
+	// from the file.
 	mfields := append([]manifest.Field{}, r.Fields()...)
 	values := make([]func(int) (arrow.Array, error), len(cols))
 	for i, c := range cols {
@@ -126,8 +131,8 @@ func withAdded(r pipeline.Reader, cols []AddedColumn) (pipeline.Reader, error) {
 		default:
 			return nil, fmt.Errorf("added column %s: type %q is not string, long, date or timestamp", name, c.Type)
 		}
+		_ = desc
 		fields = append(fields, arrow.Field{Name: name, Type: dt, Nullable: false})
-		mfields = append(mfields, manifest.Field{Name: name, Type: desc, Nullable: false})
 		values[i] = build
 	}
 	return &addedReader{inner: r, schema: arrow.NewSchema(fields, nil), fields: mfields, values: values}, nil

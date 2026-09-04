@@ -46,7 +46,9 @@ func TestAddedColumnsRideOnEveryRecordAndTheManifest(t *testing.T) {
 	if n := len(r.Schema().Fields()); n != 4 {
 		t.Fatalf("schema has %d fields", n)
 	}
-	if f := r.Fields(); len(f) != 4 || f[1].Name != "business_date" || f[1].Type != "date" || f[2].Type != "string" || f[3].Type != "int64" {
+	// The manifest keeps the source fields only: the fingerprint drift is
+	// judged by must not change because a column was added.
+	if f := r.Fields(); len(f) != 1 || f[0].Name != "id" {
 		t.Fatalf("manifest fields: %+v", f)
 	}
 	out, err := r.Next()
