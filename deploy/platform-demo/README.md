@@ -388,6 +388,30 @@ Findings during the run:
    pushed a clause on the key into the dimension's scan in the exposed name,
    and the Iceberg scan panicked binding `customer_id` against
    `CUSTOMER_ID`. Both spellings resolve to the source column now.
+6. **The SCD2 merge scanned its superseded rows once per incoming row**
+   (`snooketl` 9819598). Day 1's build, all inserts, took 135 s; day 2's
+   first real merge had not committed after forty minutes at five cores.
+   A sample of the process showed the time in key-string building and the
+   garbage collector: for every unchanged incoming row the merge asked
+   whether its key was among the open rows being replaced by scanning the
+   supersede frame, rebuilding each row's key as an Iceberg expression on
+   the way — ten million rows times a hundred thousand. The keys being
+   superseded are a set now, and a row's signature is built without an
+   expression. The build was stopped and run again on the fixed engine.
+7. **A merge in progress ignores a stop** (`snooketl`, open). SIGTERM
+   closes snook-etl's cursors through its context, but the SCD2 merge loop
+   never looks at the context, so the day-2 build carried on for eight
+   minutes after it was told to stop, holding Raaga's one-run-at-a-time
+   slot and the rerun behind it; it took SIGKILL. The merge should check
+   for cancellation between rows.
+8. **One dependency completing was taken for the day starting again**
+   (`raaga` ee76b48). The first version of the dependency slot fired a job
+   when the latest of its dependencies completed. On day 2 the rebuilt
+   dimension released the customer summary before the card feed had run,
+   the summary's completion released phase 5, and phase 5 stopped Custody
+   under the day-2 card feed: "vault unreachable" at record 8,192, from
+   the estate's own hand this time. Every dependency must now have
+   completed since the job's own last outcome.
 THIRD_RUN_FINDINGS
 
 Every run of the three days, as Raaga recorded it:
