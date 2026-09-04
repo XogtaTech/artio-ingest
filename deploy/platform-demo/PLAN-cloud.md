@@ -214,7 +214,8 @@ using it, nothing edited.
 
 ## Sequence, as decided
 
-1. **Before any credential arrives** — the work that does not wait:
+1. **Before any credential arrives** — the work that does not wait
+   (done, on this machine, 2026-09-04; see the guide's section 5d):
    `destination.catalogs_also` in snook-load, proven here against MinIO
    and a second local REST catalog; snooketl's Dockerfile and its
    `dsn_ref` / `properties_ref` through snook-secrets; Vault into the

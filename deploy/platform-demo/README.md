@@ -553,6 +553,18 @@ changed:
     the contract that the three older sources had by hand; the stream got
     its own.
 
+23. **A mirror's copy carried a different name from the primary's**
+    (`snook-extract`). The first load into a second catalog over a mirror
+    found the copy under `landed/branch.parquet` while the manifest, and
+    the loader sent to the mirror, named `landed/branch/branch-lookup-<run>.parquet`,
+    so the loader pushed the shard again. A mirror is a location now and
+    the copy under it carries the primary's shard name: byte-identical and
+    same-named, so a catalog told about the mirror finds each file where
+    the manifest says it is, and the loader finds it already there. The
+    extract's S3 sink also learned the platform's own S3 properties; it
+    had taken the AWS environment alone and could not name a region for
+    MinIO.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

@@ -574,6 +574,81 @@ hand, and the extract's Kafka path did not know the flag that stamps the
 business day on every row. Both are fixed; the first window was refused
 until the second was, and every window after it read correctly.
 
+## 5d. One load, several catalogs — and the estate's Vault
+
+The cloud runs land the same day on five targets at once. Two things
+make that a record rather than a claim, and both were built and proven
+here first, against a second local catalog over a second bucket — the
+stand-in for a second cloud.
+
+**A mirror is a copy; a catalog is told.** A contract's `mirrors` are
+further locations every shard is written to in the same pass as the
+primary: one read of the source, byte-identical copies, the digest taken
+above the fan-out, any location failing failing the run. New in this
+pass, `catalogs_also` names the catalogs that are told about those
+copies: the run loads once more per entry, with that catalog over that
+mirror — the same partition replaced, the same schema evolution, the
+same name-mapping upkeep, the classification onto that catalog's own
+column metadata — and fails closed, naming the catalog, if any commit
+does not land. Authored in the UI beside the mirrors:
+
+![The branch contract: a mirror on a second bucket, and the second catalog told](evidence/ui/branch-lookup-also/09-mirrors-and-catalogs.png)
+
+The branch feed then ran through Raaga as on any day. The run's log, the
+extract manifest and the two ingest manifests are in
+`evidence/multi/one-load-two-catalogs.txt`; the part that matters:
+
+```
+snook-extract: 60 rows -> …/branch-lookup-20260904T221730.parquet
+snook-load: pushed 1 file(s) to s3://warehouse/landed/branch
+snook-load: replaced partition business_date=2026-09-04 of raw.branch
+snook-load: branch-lookup-20260904T221730.parquet already at s3://warehouse-b/landed/branch/…, not pushed again
+snook-load: replaced partition business_date=2026-09-04 of raw.branch
+```
+
+One read, two buckets, two catalogs, one digest; the second catalog was
+told about the copy the extract had already written and nothing was
+uploaded twice. Both catalogs, asked directly, hold `raw.branch`
+partitioned by the business day with the same classification on its
+columns. The first attempt found README finding 23 on the way — the
+copy carried a different name from the primary's and the loader pushed
+it again — and a mirror is a location now, its copy named as the
+primary's shard.
+
+**The estate's Vault.** Every credential the demo has held in an
+environment variable now lives in a HashiCorp Vault that joins the
+estate's constant plane: file storage, so it survives a restart;
+initialised once, unsealed on start; one policy over `secret/snook/*`; an
+AppRole for each tool, its ids in `.state` at mode 600 and never printed.
+The demo's own secrets were moved in — the KYC and branch DSNs, the
+lake's properties, Keyring's restricted capability, the channels' brokers
+— and a cloud's credentials go in through `vault/put.sh`, which prompts
+and echoes nothing. The AppRole reads its policy's paths and is refused
+outside them (a 403 on `secret/other/thing`, on the record); the Vault
+was restarted, came back sealed, and was unsealed with the secrets
+intact.
+
+Then the branch contract was re-pointed at it, in the UI: a new
+connection with a *credential reference* — `vault:secret/data/snook/branch#dsn` —
+where the environment variable's name used to go, the contract validated
+and written again, and the day-4 branch feed run through Raaga on it.
+
+![A connection by Vault reference](evidence/ui/branch-lookup-vault/03-source.png)
+
+```
+$ grep dsn_ref contracts/branch-lookup.yaml
+  dsn_ref: vault:secret/data/snook/branch#dsn
+ingest-branch with a Vault reference: SUCCESS
+password in the run log: 0
+```
+
+The run resolved the reference itself, logged in by AppRole, and the
+password appears nowhere: not in the contract, not in the environment
+file, not in the run's log. The same reference works from the authoring
+API, which lists the table's columns through it, and from snook-ship and
+snooketl, whose connections and catalogs carry references of the same
+form.
+
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake

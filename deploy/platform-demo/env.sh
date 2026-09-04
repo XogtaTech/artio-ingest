@@ -21,6 +21,16 @@ export SNOOK_S3_PROPS="$CATALOG_PROPS"
 # snook-ship log in with to resolve vault: references. The ids are written by
 # vault/up.sh into .state (mode 600) and never appear here.
 [ -f "$D/.state/vault/approle-snook-run.env" ] && . "$D/.state/vault/approle-snook-run.env" && export VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
+# The target: local (the default), aws, gcp or azure. The contracts name
+# their catalogs and mirrors themselves and carry references, so the target
+# changes only what the environment-fed tools see — the extract's mirror
+# sinks and snook-ship — which come from that cloud's secret in Vault.
+export SNOOK_TARGET="${SNOOK_TARGET:-local}"
+case "$SNOOK_TARGET" in
+  local) ;;
+  aws|gcp|azure) . "$D/vault/env.sh" "cloud/$SNOOK_TARGET" ;;
+  *) echo "SNOOK_TARGET=$SNOOK_TARGET is not local, aws, gcp or azure" >&2 ;;
+esac
 export SNOOK_STATE_DIR="$D/.state/snook-api"
 export SNOOK_BROWSE_ROOTS="$D"
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318

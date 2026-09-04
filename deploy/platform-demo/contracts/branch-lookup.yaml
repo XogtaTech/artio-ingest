@@ -6,7 +6,7 @@ description: 'Branch reference data for reporting. Owner: retail-banking data of
 source:
   kind: sql
   engine: postgres
-  dsn_ref: env:BRANCH_DSN
+  dsn_ref: vault:secret/data/snook/branch#dsn
   table: public.branch
 schema:
   fields:
@@ -114,6 +114,9 @@ dq:
     column: timezone
     pattern: ^(?!.*\b\d{13,19}\b).*$
     on_fail: warn
+  - check: row_count_min
+    value: 1
+    on_fail: fail
 run:
   flow: direct-ingest
 tokenization:

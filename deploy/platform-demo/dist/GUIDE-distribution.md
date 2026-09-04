@@ -455,7 +455,49 @@ payments counted:
 
 ![digital engagement by day](evidence/tables/table-probe.digital_days.png)
 
-## 10. What a reader sees
+## 10. One load, several catalogs — and a Vault for every credential
+
+The cloud runs land the same day on five targets at once. Two things
+make that a record rather than a claim, and both are proven here first,
+against a second local catalog over a second bucket.
+
+**A mirror is a copy; a catalog is told.** A contract's mirrors are
+further locations every shard is written to in the same pass as the
+primary: one read of the source, byte-identical copies, the digest taken
+above the fan-out, any location failing failing the run. The catalogs
+named beside them are told about those copies: the run loads once more
+per catalog, over its mirror — the same partition replaced, the same
+schema evolution, the classification onto that catalog's own column
+metadata — and fails closed, naming the catalog, if any commit does not
+land. Authored in the UI beside the mirrors:
+
+![The branch contract: a mirror on a second bucket, and the second catalog told](evidence/ui/branch-lookup-also/09-mirrors-and-catalogs.png)
+
+The branch feed then ran through Raaga as on any day:
+
+```
+snook-extract: 60 rows -> …/branch-lookup-20260904T221730.parquet
+snook-load: pushed 1 file(s) to s3://warehouse/landed/branch
+snook-load: replaced partition business_date=2026-09-04 of raw.branch
+snook-load: branch-lookup-20260904T221730.parquet already at s3://warehouse-b/landed/branch/…, not pushed again
+snook-load: replaced partition business_date=2026-09-04 of raw.branch
+```
+
+One read, two buckets, two catalogs, one digest; the second catalog was
+told about the copy the extract had already written and nothing was
+uploaded twice. Both catalogs hold `raw.branch` partitioned by the
+business day with the same classification on its columns.
+
+**A Vault for every credential.** Every credential the platform reads
+lives in a HashiCorp Vault in the estate: one policy over the platform's
+paths, an AppRole for each tool, the ids on disk at mode 600 and never
+printed. A contract carries a reference — `vault:secret/data/snook/branch#dsn`
+— and the run resolves it; the authoring UI takes the reference in the
+connection form and never a value. The AppRole reads its policy's paths
+and is refused outside them; the Vault survives a restart with its
+secrets intact.
+
+## 11. What a reader sees
 
 Every probe below is a snook-etl pipeline run against the lake after
 day 4.
@@ -523,7 +565,7 @@ keeping its last four:
 
 ![gold.branch_performance](evidence/tables/table-probe.branch_performance.png)
 
-## 11. Custody and Keyring: what protected the data, on the record
+## 12. Custody and Keyring: what protected the data, on the record
 
 Two services do the protection the contracts asked for, and both leave
 evidence a reader can check.
@@ -608,7 +650,7 @@ The system of record deleted the customer, the day was run again, and the
 dimension closed the customer's version by absence. An erasure that the
 next feed could undo would be no erasure.
 
-## 12. Lineage and metrics
+## 13. Lineage and metrics
 
 Every snook-run ingestion emits OpenLineage to Marquez, and the run's
 nominal window is its business day, so Marquez lists a feed read after
@@ -628,7 +670,7 @@ each.
 
 ![Tempo: a snook-run trace](evidence/observability/tempo-trace-snook-run.png)
 
-## 13. The estate, and what it cost
+## 14. The estate, and what it cost
 
 The estate moves between its phases every day, every transition but the
 first of each day released by the work that needed it completing. Phase 2
