@@ -19,6 +19,8 @@ case "$kind" in
     exec "$D/estate.sh" "$1" ;;
   oracle-day2)
     exec "$D/oracle/day2.sh" ;;
+  oracle-schema)
+    exec "$D/oracle/day4-schema.sh" ;;
 esac
 . "$D/env.sh"
 export PATH="${SNOOK_BIN:-$HOME/.snook/bin}:$PATH"

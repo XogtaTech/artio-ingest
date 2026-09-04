@@ -99,6 +99,7 @@ JOBS = [
     # the estate moves between phases as the work that needs them completes.
     ("estate-phase-2", "Estate: phase 2 — Raaga, lake, metrics, Oracle, Keyring (stops the rest)", ["estate", "2"], []),
     ("oracle-day-changes", "Source: apply a day's changes to 100,000 KYC profiles in Oracle (business_date=YYYY-MM-DD)", ["oracle-day2"], []),
+    ("oracle-schema-change", "Source: the KYC table's schema changes — LOYALTY_TIER added, PREFERRED_LANG retired (day 4)", ["oracle-schema"], []),
     ("ingest-customer-profile", "Ingest: KYC customer profile — the day's full snapshot from Oracle, one partition per business_date (raw.customer_profile)",
      ["ingest", "customer-profile-kyc"], ["estate-phase-2"]),
     ("etl-customer-dim-scd2", "Silver: customer dimension SCD2 from the day's snapshot, versions dated by the ingested business_date (silver.customer_dim)",

@@ -1,7 +1,13 @@
 """Author one ingestion contract through the snook UI, in a real browser, and
 photograph every step.
 
-    python3 journey.py <pipeline.json> <shots dir> <contract out path>
+    python3 journey.py <pipeline.json> <shots dir> <contract out path> [--edit]
+
+--edit opens the existing draft of the same name instead of starting one:
+the source is re-read (a new copybook, a changed table), the classifier
+runs again over the new columns, the decisions are applied, the schema
+evolution the destination allows is set, and the contract is validated
+and written again — the way a contract changes when its source does.
 
 The pipeline file says what a person would type: the source, the
 jurisdictions, the classification decisions (including columns the
@@ -34,6 +40,7 @@ def main():
     spec = json.load(open(sys.argv[1]))
     shots = sys.argv[2]
     out = sys.argv[3]
+    edit = "--edit" in sys.argv[4:]
     name = spec["name"]
     n = [0]
 
@@ -57,9 +64,17 @@ def main():
         pg.goto(UI); pg.wait_for_timeout(1500)
         shot(pg, "pipelines")
 
-        # ---- name it
-        pg.get_by_role("button", name="New pipeline").first.click(); pg.wait_for_timeout(500)
-        pg.locator("input").nth(0).fill(name); pg.wait_for_timeout(300)
+        if edit:
+            # ---- open the existing draft: the change starts from what is there
+            pg.get_by_role("button", name="Open existing").first.click(); pg.wait_for_timeout(600)
+            row = pg.locator("tr", has=pg.locator("strong", has_text=name)).first
+            row.get_by_role("button").first.click(); pg.wait_for_timeout(800)
+            shot(pg, "opened-existing")
+            pg.locator("button.nav-item", has_text="Sources").click(); pg.wait_for_timeout(800)
+        else:
+            # ---- name it
+            pg.get_by_role("button", name="New pipeline").first.click(); pg.wait_for_timeout(500)
+            pg.locator("input").nth(0).fill(name); pg.wait_for_timeout(300)
 
         # ---- source
         pg.get_by_role("button", name="Sources").click(); pg.wait_for_timeout(800)
@@ -204,6 +219,13 @@ def main():
         if dst.get("partition_by"):
             # snapshot: the column the table is partitioned by and the run owns one value of
             pg.get_by_placeholder("business_date").fill(dst["partition_by"]); pg.wait_for_timeout(300)
+        if dst.get("schema_evolution"):
+            # what a run may do when the file has columns the table lacks
+            sels = pg.locator("select")
+            for i in range(sels.count()):
+                vals = [o.get_attribute("value") for o in sels.nth(i).locator("option").all()]
+                if "add" in vals and "force" in vals:
+                    sels.nth(i).select_option(value=dst["schema_evolution"]); pg.wait_for_timeout(300); break
         for key in dst.get("keys", []):
             pg.locator("button.pill", has_text=key).first.click(); pg.wait_for_timeout(300)
         if dst.get("watermark"):

@@ -59,7 +59,7 @@ func (f field) pic() string {
 }
 
 // layout is the 100-field record. Order matters: it is the copybook.
-var layout = func() []field {
+func buildLayout() []field {
 	l := []field{
 		{"TXN-ID", num, 15}, {"TXN-DATE", num, 8}, {"TXN-TIME", num, 6}, {"POST-DATE", num, 8},
 		{"CUSTOMER-ID", num, 10}, {"CARD-NUMBER", text, 16}, {"CARD-EXPIRY", num, 4}, {"CARD-TYPE", text, 2},
@@ -78,6 +78,25 @@ var layout = func() []field {
 	for i := 1; i <= 20; i++ {
 		l = append(l, field{fmt.Sprintf("REF-CODE-%02d", i), text, 8})
 	}
+	if layoutVersion == 2 {
+		// The feed's second layout, the way a mainframe feed actually
+		// changes: one field the receiving side never used is retired
+		// (REF-CODE-20) and one the business now wants arrives
+		// (AUTH-CHANNEL, after CHANNEL). Still 100 fields, a new copybook.
+		kept := l[:0]
+		for _, f := range l {
+			if f.name != "REF-CODE-20" {
+				kept = append(kept, f)
+			}
+		}
+		l = kept
+		for i, f := range l {
+			if f.name == "CHANNEL" {
+				l = append(l[:i+1], append([]field{{"AUTH-CHANNEL", text, 3}}, l[i+1:]...)...)
+				break
+			}
+		}
+	}
 	for i := 1; i <= 20; i++ {
 		l = append(l, field{fmt.Sprintf("IND-%02d", i), num, 4})
 	}
@@ -85,7 +104,12 @@ var layout = func() []field {
 		l = append(l, field{fmt.Sprintf("AMT-%02d", i), packed, 9})
 	}
 	return l
-}()
+}
+
+var layout []field
+
+// layoutVersion is which copybook the feed is written to: 1, or 2 from day 4.
+var layoutVersion = 1
 
 var (
 	merchants = []string{"MAPLE GROCERS", "NORTHERN FUEL", "LAKEVIEW PHARMACY", "SUMMIT HARDWARE", "HARBOUR CAFE", "PRAIRIE AIRLINES", "COASTAL HOTELS", "BOREAL ELECTRONICS", "AURORA FASHION", "CAPITAL TRANSIT", "RIVER BOOKS", "PINE DINERS", "CEDAR CINEMAS", "ELM FURNITURE", "BAY TELECOM", "KING STREET GYM"}
@@ -222,8 +246,11 @@ func main() {
 	day := flag.Int("day", 1, "business day: 1 or 2; day 2 continues the transaction ids")
 	data := flag.String("data", "card_txn.dat", "output data file")
 	copybook := flag.String("copybook", "card_txn.cpy", "output copybook")
+	layoutFlag := flag.Int("layout", 1, "the feed's record layout: 1, or 2 (REF-CODE-20 retired, AUTH-CHANNEL added after CHANNEL) — a new copybook")
 	marker := flag.String("marker", "", "also write a JSON control file here: the data file's name, business date, record count, size and sha256 — what a sender writes after the data to say it is complete")
 	flag.Parse()
+	layoutVersion = *layoutFlag
+	layout = buildLayout()
 
 	recordBytes := 0
 	for _, f := range layout {
@@ -290,6 +317,7 @@ func main() {
 			"RESPONSE-CD": resp, "REASON-CD": "0000", "ENTRY-MODE": []string{"CHP", "CTL", "MAG", "ECM"}[r.Intn(4)], "POS-CONDITION": "00",
 			"CARD-PRESENT": []string{"Y", "Y", "N"}[r.Intn(3)], "NETWORK": network, "ORIG-TXN-ID": fmt.Sprint(orig), "RETURN-FLAG": ret,
 			"DISPUTE-FLAG": "N", "FRAUD-SCORE": fmt.Sprint(r.Intn(1000)), "RISK-BAND": []string{"LOW", "LOW", "MEDIUM", "HIGH"}[r.Intn(4)], "CHANNEL": []string{"POS", "ECOM", "ATM"}[r.Intn(3)],
+			"AUTH-CHANNEL": []string{"APP", "WEB", "IVR", "POS"}[r.Intn(4)],
 		}
 		off := 0
 		for _, f := range layout {
