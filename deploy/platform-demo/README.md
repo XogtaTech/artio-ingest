@@ -413,6 +413,27 @@ Findings during the run:
    the estate's own hand this time. Every dependency must now have
    completed since the job's own last outcome.
 
+What the second pass — authoring everything in the UIs — found and
+changed:
+
+9. **A connection saved in the page was "no connection" at write time**
+   (`snook` 74de265). The API kept a new connection in memory and the
+   contract render opened the store fresh from disk. The render uses the
+   API's live store now.
+10. **The editor could not say what the engine could do** (`snooketl`
+    f38e589, 523a488, 08bc71b). Block filters, run parameters and an
+    overwrite's filter had no place in the inspector or the schema; the
+    editor also had no control plane to save to outside production. All
+    three edit now, the schema allows the filter, and a directory-backed
+    control plane answers the editor's contract with snook-etl judging
+    every save.
+11. **A contract authored against a full catalog is not the contract that
+    runs from nothing**. With last night's tables still in the lake the UI
+    never offered *Create it on the first run*, and the contract it wrote
+    would have been refused by the first load after the purge. The tables
+    were dropped and the three contracts authored again against an empty
+    catalog.
+
 Every run of the three days, as Raaga recorded it:
 
 | Job | Started | Outcome | Wall | If it failed, why |

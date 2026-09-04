@@ -1,8 +1,9 @@
 contract: 1
 name: customer-profile-kyc
-description: 'KYC customer profile from the core banking Oracle, a full snapshot
-  every business day, one partition per day. Owner: retail-banking data office. Names and addresses encrypted per customer with Keyring; SSN and ID
-  document number format-preserved; email pseudonymised for joins; phones masked.'
+description: 'KYC customer profile from the core banking Oracle. Owner: retail-banking
+  data office. Names and addresses encrypted per customer with Keyring; SSN and ID
+  document number format-preserved; email pseudonymised for joins; phones masked.
+  A full snapshot every business day, one partition per day.'
 source:
   kind: sql
   engine: oracle

@@ -2,7 +2,8 @@ contract: 1
 name: card-txn
 description: 'Card transactions from the mainframe daily feed: one contract, a run
   per file that lands. The PAN is tokenised by Custody before it leaves the extract;
-  nothing downstream holds cardholder data.'
+  nothing downstream holds cardholder data. A full snapshot every business day, one
+  partition per day.'
 source:
   kind: unload
   data: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing/card_txn_*.dat

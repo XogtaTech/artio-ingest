@@ -1,0 +1,22 @@
+# HELP http_requests_total HTTP requests served, by method, route and status code.
+# TYPE http_requests_total counter
+http_requests_total{method="GET",route="GET /readyz",code="200"} 2
+# HELP http_request_duration_seconds HTTP request latency in seconds, by method and route.
+# TYPE http_request_duration_seconds histogram
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.005"} 0
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.01"} 0
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.025"} 0
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.05"} 0
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.1"} 0
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.25"} 0
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.5"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="1"} 2
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="2.5"} 2
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="5"} 2
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="10"} 2
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="+Inf"} 2
+http_request_duration_seconds_sum{method="GET",route="GET /readyz"} 1.216950196
+http_request_duration_seconds_count{method="GET",route="GET /readyz"} 2
+# HELP http_requests_in_flight HTTP requests currently being served.
+# TYPE http_requests_in_flight gauge
+http_requests_in_flight 0

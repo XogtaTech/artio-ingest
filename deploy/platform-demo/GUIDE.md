@@ -43,14 +43,71 @@ volume a `docker run` container keeps its data in.
 
 ![Raaga after registration: eleven jobs, no runs](evidence/raaga/overview-day1.png)
 
-## 1. The contracts: a snapshot a day, one partition per day
+## 1. The contracts, authored in the snook UI
 
-Three lines make an ingestion a daily snapshot. `schema.added` stamps the
-business day on every row from `${run.business_date}`, which is what the
-control file said (`business_date`, or `effective_date`, or `as_of`), else
-the operator's `-business-date`, else the run's own date; `load.mode:
-snapshot` with `partition_by` makes the load own that day's partition and
-no other.
+Nothing in this run was written by hand into a contract. `ui/journey.py`
+drives a real browser through the authoring UI for each source, taking a
+screenshot at every step; `ui/<name>.json` holds the choices a reviewer
+would make; the contract at the end is composed by the page, validated by
+`snook-run validate` inside it, and written to `contracts/` by the API.
+
+    ../../snook-api/.venv/bin/python ui/journey.py ui/customer-profile-kyc.json evidence/ui/customer-profile-kyc contracts/customer-profile-kyc.yaml
+    ../../snook-api/.venv/bin/python ui/journey.py ui/card-txn.json            evidence/ui/card-txn            contracts/card-txn.yaml
+    ../../snook-api/.venv/bin/python ui/journey.py ui/branch-lookup.json       evidence/ui/branch-lookup       contracts/branch-lookup.yaml
+
+**1.1 The KYC customer profile (Oracle).** A connection by reference — the
+DSN named by its environment variable `KYC_DSN`, never typed into the
+page — the table, and a schema read of 200 sample rows across the 50
+fields.
+
+![The source, through a connection by reference](evidence/ui/customer-profile-kyc/02-source.png)
+![Schema read](evidence/ui/customer-profile-kyc/03-schema-read.png)
+
+**1.2 Classification, and what to do about it.** Nineteen recognisers
+across Canada and the United States propose a class for each column; the
+reviewer decides, column by column, and every kind of protection the
+platform has is used on this one table:
+
+| Columns | Class | Decision | Done by |
+|---|---|---|---|
+| FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 | pii | **encrypt**, under the customer's own key (subject `customer`, keyed by CUSTOMER_ID) | Keyring: one key per person, so one person can be erased |
+| SSN, ID_DOC_NUMBER | pii | **format-preserving encryption**, column tweak | snook, FF1 under the dataset key: still looks like an SSN, joins and validates as one |
+| EMAIL | pii | **pseudonymize**, dataset scope | snook: the same address gives the same pseudonym across the dataset, so joins survive |
+| PHONE_MOBILE, PHONE_HOME, PHONE_WORK | pii | **mask**, last 4 kept | snook |
+| POSTAL_CD | pii | **mask**, last 3 kept | snook |
+| CITY | pii | in the clear, by decision | |
+
+![Classified](evidence/ui/customer-profile-kyc/04-classified.png)
+![Decisions](evidence/ui/customer-profile-kyc/05-decisions.png)
+
+**1.3 The added column, the snapshot, the partition.** On the Contract
+page the mapping panel adds `business_date` from `${run.business_date}`;
+the load mode is `snapshot` with *Partition by* `business_date`; the table
+is not in the catalog yet, so *Create it on the first run* is ticked.
+
+![Added column](evidence/ui/customer-profile-kyc/06-added-column.png)
+![Contract](evidence/ui/customer-profile-kyc/08-contract.png)
+![Validated and saved](evidence/ui/customer-profile-kyc/09-validated.png)
+
+**1.4 The card feed (mainframe EBCDIC).** The source is a landing pattern
+and a copybook; snook-decode reads a bounded sample from the file to
+propose the schema; the classifier finds the PAN, and the decision is
+**vault-token**: the PAN leaves the extract as a token issued by Custody,
+and nothing downstream ever holds cardholder data.
+
+![Card: source](evidence/ui/card-txn/02-source.png)
+![Card: classified](evidence/ui/card-txn/04-classified.png)
+![Card: decisions](evidence/ui/card-txn/05-decisions.png)
+![Card: contract](evidence/ui/card-txn/08-contract.png)
+
+**1.5 The branch master (Postgres).** Sixty rows, and still three
+decisions: the manager's name encrypted under the branch's key, the
+manager's email pseudonymised, the phone masked.
+
+![Branch: decisions](evidence/ui/branch-lookup/05-decisions.png)
+![Branch: contract](evidence/ui/branch-lookup/08-contract.png)
+
+What the three contracts have in common, as the page composed it:
 
 ```yaml
 schema:
@@ -62,21 +119,50 @@ destination:
   load:
     mode: snapshot
     partition_by: business_date
+  create_if_absent: true
 ```
 
-The card feed (`contracts/card-txn.yaml`, EBCDIC, PAN tokenised by
-Custody), the KYC profile (`contracts/customer-profile-kyc.yaml`, Oracle,
-no watermark any more: the whole table every day) and the branch master
-(`contracts/branch-lookup.yaml`, Postgres) all say it. snook-load creates
-the table with an identity partition on the column the first time, and
-every run after that deletes the day's rows and adds its files in one
-commit, so a day loaded twice is one day's rows and a reader never sees
-the day empty or doubled. A snapshot into a table partitioned some other
-way is refused with the table's actual spec.
+## 1b. The pipelines, authored in the snooketl editor
 
-In the authoring UI the same choice is the contract page's load mode,
-`snapshot (full load, one partition per day)`, with a *Partition by* field
-beside it; the API renders `load.partition_by` from it and reads it back.
+The silver and gold pipelines were built in snooketl's editor — the
+canvas, the inspector, Save — against a control plane that keeps the
+pipelines in `etl/` and lets snook-etl judge every save
+(`snooketl/services/api/control_plane.py`; the editor on :5175 proxies
+`/v1` to it). `ui/etl-journey.py` clicks the pipeline in from its JSON:
+Add source, columns, filters, Add join, Group and aggregate, Add target
+load, the run parameters, Save.
+
+    python3 ../../../snooketl/services/api/control_plane.py --pipelines etl --connections etl/connections.json --manifests evidence/etl --port 8000
+    (cd ../../../snooketl/ui && npm run dev -- --port 5175)
+    ../../snook-api/.venv/bin/python ui/etl-journey.py <pipeline.json> evidence/ui/etl/<name>
+
+**The customer dimension (SCD2).** One source, the day's partition of
+`raw.customer_profile`; the target load `scd2` keyed on CUSTOMER_ID,
+tracking city, state, postal code, branch, segment, KYC status and
+rating, status; *Effective from* `business_date`; deletes arrive by
+absence from a full snapshot, dated by the `business_date` parameter.
+
+![SCD2: the source block](evidence/ui/etl/customer_dim_scd2/02-block-df_profile.png)
+![SCD2: the target load](evidence/ui/etl/customer_dim_scd2/03-target-silver-customer_dim.png)
+
+**The customer transaction summary.** The day's card feed, three
+passthroughs grouped by day and customer (purchases, returns, declines),
+two left joins, a fourth join to the dimension's current rows for the
+segment, and an overwrite that owns only the day's rows.
+
+![Summary: purchases](evidence/ui/etl/customer_txn_summary/04-join-purchases.png)
+![Summary: the target load](evidence/ui/etl/customer_txn_summary/10-target-gold-customer_txn_summary.png)
+
+**Branch performance.** The day's card feed joined to the day's branch
+snapshot, grouped by branch.
+
+![Branch performance: the join](evidence/ui/etl/branch_performance/04-join-by_branch.png)
+
+Three things the editor could not say until this run, and can now: a
+block's own filters (pushed into the read: the day's partition), the run
+parameters a pipeline declares, and an overwrite's filter. The saved
+pipelines are equivalent to the ones the previous night ran by hand,
+except that the editor writes `strategy: table` on an overwrite.
 
 ## 2. Raaga's graph
 
@@ -297,6 +383,28 @@ PAN a token, the business day a column:
 ![gold.customer_txn_summary](evidence/tables/table-probe.customer_txn_summary.png)
 
 ![gold.branch_performance](evidence/tables/table-probe.branch_performance.png)
+
+## 6b. Custody and Keyring: what protected the data, on the record
+
+Two services do the protection the contracts asked for, and both leave
+evidence a reader can check.
+
+**Custody, for the PAN.** Every card row's PAN went out of the extract as
+a 16-hex-character token from Custody's vault, over the batch door, 10,000
+values a request. The token is the same for the same PAN every day, so
+the feed still joins on it; the PAN itself is in the vault and nowhere
+else.
+
+CUSTODY_BLOCK
+
+**Keyring, for the person.** Every profile row's names, birth date and
+address are encrypted under the customer's own key; Keyring holds one
+subject per customer and a sighting for every dataset the customer's
+data landed in. That is what makes an erasure possible: destroy one
+person's key and their data, wherever it was copied, is ciphertext with
+no key — the copy need not be found.
+
+KEYRING_BLOCK
 
 ## 7. Lineage and metrics
 

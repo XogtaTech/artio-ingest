@@ -1,6 +1,7 @@
 contract: 1
 name: branch-lookup
-description: 'Branch reference data for reporting. Owner: retail-banking data office.'
+description: 'Branch reference data for reporting. Owner: retail-banking data office.
+  A full snapshot every business day, one partition per day.'
 source:
   kind: sql
   engine: postgres
@@ -111,13 +112,18 @@ tokenization:
   columns:
   - name: manager_email
     class: pii
-    mode: none
+    mode: pseudonymize
+    tweak_scope: dataset
     classified_by: both
   - name: manager_name
     class: pii
-    mode: none
+    mode: encrypt
+    subject_column: branch_code
+    subject_type: branch
+    determinism: subject
     classified_by: values
   - name: phone
     class: pii
-    mode: none
+    mode: mask
+    mask_keep_last: 4
     classified_by: both
