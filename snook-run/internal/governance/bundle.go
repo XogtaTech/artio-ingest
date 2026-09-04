@@ -120,12 +120,17 @@ type Step struct {
 }
 
 type Run struct {
-	NativeRunID       string
-	OpenLineageRunID  string
-	JobName           string
-	Outcome           string
-	StartedAt         string
-	CompletedAt       string
+	NativeRunID      string
+	OpenLineageRunID string
+	JobName          string
+	Outcome          string
+	StartedAt        string
+	CompletedAt      string
+	// BusinessDate is the day the run's data is for, YYYY-MM-DD: what the
+	// control file or the operator said, or the run's own date. It is the
+	// run's nominal window in lineage, and a field of the evidence bundle,
+	// whether or not the contract used it.
+	BusinessDate      string
 	SchemaFingerprint string
 	RunManifestPath   string
 	Steps             []Step
@@ -261,6 +266,7 @@ type Bundle struct {
 	ProjectID         string                `json:"project_id"`
 	DatasetID         string                `json:"dataset_id"`
 	NativeRunID       string                `json:"native_run_id"`
+	BusinessDate      string                `json:"business_date,omitempty"`
 	Artifacts         []Artifact            `json:"artifacts"`
 	DatasetVersions   []DatasetVersion      `json:"dataset_versions"`
 	EvidenceEvents    []EvidenceEvent       `json:"evidence_events"`
@@ -276,6 +282,7 @@ func Write(path string, context *Context, run Run) error {
 		ProjectID:     context.ProjectID,
 		DatasetID:     context.DatasetID,
 		NativeRunID:   run.NativeRunID,
+		BusinessDate:  run.BusinessDate,
 		Artifacts:     []Artifact{}, DatasetVersions: []DatasetVersion{}, EvidenceEvents: []EvidenceEvent{},
 		OpenLineageEvents: openLineageEvents(context, run),
 	}
@@ -350,7 +357,13 @@ func openLineageEvents(context *Context, run Run) []OpenLineageRunEvent {
 
 	newEvent := func(eventType, eventTime string) OpenLineageRunEvent {
 		runFacets := map[string]json.RawMessage{}
-		if f := buildNominalTimeFacet(producer, run.StartedAt, run.CompletedAt); f != nil {
+		// The nominal window is the business day when the run has one — a
+		// feed read at 00:12 is still yesterday's — and the clock otherwise.
+		nominalStart, nominalEnd := run.StartedAt, run.CompletedAt
+		if bs, be, ok := businessDayWindow(run.BusinessDate); ok {
+			nominalStart, nominalEnd = bs, be
+		}
+		if f := buildNominalTimeFacet(producer, nominalStart, nominalEnd); f != nil {
 			runFacets["nominalTime"] = f
 		}
 		if f := buildParentRunFacet(producer, run.Parent); f != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Run and job facets, so that a lineage UI is also a pipeline-status UI.
@@ -197,4 +198,14 @@ type ParentRun struct {
 	RunID        string
 	JobNamespace string
 	JobName      string
+}
+
+// businessDayWindow is the nominal window for a run that is for a business
+// day: that day, midnight to midnight UTC.
+func businessDayWindow(businessDate string) (start, end string, ok bool) {
+	t, err := time.Parse("2006-01-02", businessDate)
+	if err != nil {
+		return "", "", false
+	}
+	return t.Format(time.RFC3339), t.AddDate(0, 0, 1).Format(time.RFC3339), true
 }

@@ -174,3 +174,16 @@ func TestNominalTimeAndDocumentation(t *testing.T) {
 		t.Errorf("description = %q", doc["description"])
 	}
 }
+
+func TestNominalWindowIsTheBusinessDayWhenTheRunHasOne(t *testing.T) {
+	start, end, ok := businessDayWindow("2026-09-08")
+	if !ok || start != "2026-09-08T00:00:00Z" || end != "2026-09-09T00:00:00Z" {
+		t.Fatalf("%s %s %v", start, end, ok)
+	}
+	if _, _, ok := businessDayWindow(""); ok {
+		t.Fatal("no business date, no window")
+	}
+	if _, _, ok := businessDayWindow("today"); ok {
+		t.Fatal("a non-date is not a window")
+	}
+}
