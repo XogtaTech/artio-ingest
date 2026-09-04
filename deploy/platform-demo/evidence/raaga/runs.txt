@@ -74,3 +74,16 @@ etl-branch-performance       12:53:54Z SUCCESS      4 s f44caf87
 2026-09-04T14:48:25Z etl-customer-txn-summary SUCCESS 14s 
 2026-09-04T14:48:26Z estate-phase-3 SUCCESS 14s 
 2026-09-04T14:49:18Z estate-phase-5 SUCCESS 5s 
+
+# the stream, four days caught up (11 runs)
+2026-09-04T16:55:31Z ingest-customer-events FAILED 0s
+2026-09-04T16:56:32Z ingest-customer-events FAILED 1s
+2026-09-04T16:57:46Z ingest-customer-events SUCCESS 61s
+2026-09-04T16:58:52Z etl-digital-engagement SUCCESS 7s
+2026-09-04T16:59:39Z ingest-customer-events SUCCESS 61s
+2026-09-04T17:00:45Z etl-digital-engagement SUCCESS 7s
+2026-09-04T17:01:31Z ingest-customer-events SUCCESS 60s
+2026-09-04T17:02:37Z etl-digital-engagement SUCCESS 6s
+2026-09-04T17:03:24Z ingest-customer-events SUCCESS 60s
+2026-09-04T17:12:15Z etl-digital-engagement SUCCESS 7s
+2026-09-04T17:12:58Z estate-phase-5 SUCCESS 5s

@@ -531,6 +531,28 @@ changed:
     card partition was landed a third time. The schema-evolution probe
     caught this one too; a probe that only counted rows would not have.
 
+21. **A stream's schema could not be read before its columns were typed**
+    (`snook` UI). Read schema was off for a Kafka source until every column
+    had been named by hand, on the grounds that a topic cannot be re-read
+    to discover them — true of a run, whose columns must be the contract's,
+    and beside the point for the person writing that contract, who has to
+    see the messages first. The classifier was already sampling the topic
+    for its values. Read schema now samples the topic the way a run reads
+    it (`snook-extract kafka -emit json`), fills the columns, and the
+    reviewer keeps, renames or removes them; the run still reads only what
+    the contract declares.
+
+22. **The stream's first window was refused for the business-date column
+    it was asked to carry** (`snook-extract`). The run passes the
+    contract's added column to the extract as `-add`; the SQL and unload
+    paths took it, the Kafka path did not know the flag, and the window
+    stopped at usage text. The wrapper that stamps the business day on
+    every row is one reader around another and never depended on the
+    source; it now wraps the stream too, and the manifest's fields stay
+    the source's. Before that, the run had wanted a Raaga context file for
+    the contract that the three older sources had by hand; the stream got
+    its own.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
@@ -618,3 +640,19 @@ started, each followed by a phase 3 the dependency rule released):
 | etl-customer-txn-summary | 14:48:25Z | SUCCESS | 14 s |  |
 | estate-phase-3 | 14:48:26Z | SUCCESS | 14 s |  |
 | estate-phase-5 | 14:49:18Z | SUCCESS | 5 s |  |
+
+The stream, its four days caught up after day 4 (findings 21 and 22):
+
+| Job | Started | Outcome | Wall | If it failed or ran wrong, why |
+|---|---|---|---|---|
+| ingest-customer-events | 16:55:31Z | FAILED | 0 s | no Raaga context file for the contract (finding 22); then the Kafka extract did not know -add (finding 22) |
+| ingest-customer-events | 16:56:32Z | FAILED | 1 s | no Raaga context file for the contract (finding 22); then the Kafka extract did not know -add (finding 22) |
+| ingest-customer-events | 16:57:46Z | SUCCESS | 61 s |  |
+| etl-digital-engagement | 16:58:52Z | SUCCESS | 7 s |  |
+| ingest-customer-events | 16:59:39Z | SUCCESS | 61 s |  |
+| etl-digital-engagement | 17:00:45Z | SUCCESS | 7 s |  |
+| ingest-customer-events | 17:01:31Z | SUCCESS | 60 s |  |
+| etl-digital-engagement | 17:02:37Z | SUCCESS | 6 s |  |
+| ingest-customer-events | 17:03:24Z | SUCCESS | 60 s |  |
+| etl-digital-engagement | 17:12:15Z | SUCCESS | 7 s |  |
+| estate-phase-5 | 17:12:58Z | SUCCESS | 5 s |  |

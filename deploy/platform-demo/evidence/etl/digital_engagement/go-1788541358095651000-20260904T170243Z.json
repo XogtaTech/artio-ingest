@@ -1,0 +1,35 @@
+{
+  "pipeline": "digital_engagement",
+  "runId": "go-1788541358095651000",
+  "startedAt": "2026-09-04T17:02:38Z",
+  "durationMs": "5839",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df_dim": 9999999,
+    "df_events": 1000000,
+    "digital": 17,
+    "engagement": 17,
+    "failures": 17,
+    "payments": 15,
+    "with_failures": 17,
+    "with_segment": 1000000
+  },
+  "targets": [
+    {
+      "table": "gold.digital_engagement",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 17,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.customer_event",
+    "iceberg://lake/silver.customer_dim"
+  ],
+  "rowsRead": {
+    "df_dim": 9999999,
+    "df_events": 1000000
+  }
+}

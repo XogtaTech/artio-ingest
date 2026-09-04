@@ -183,7 +183,7 @@ data file and a record count or hash for reconciliation, and it is renamed
 { "business_date": "2026-09-01", "sender": "kyc-operations", "note": "day-1 close: the full KYC profile snapshot is ready to be read" }
 ```
 
-![The jobs page](evidence/raaga/jobs-graph.png)
+![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)
 
 ## 5. Day 1
 
@@ -338,7 +338,124 @@ day 4. Nothing downstream was told: the SCD2 build, the gold tables and
 every probe read the same tables as before, and the contract that changed
 is the only file that changed.
 
-## 9. What a reader sees
+## 9. A fifth source: a Kafka stream
+
+The bank's digital channels emit a stream of customer events all day —
+logins, balance views, transfers, card locks, support chats — to a Kafka
+topic, `retail.customer-events`, a million messages a day. A stream is a
+source like any other on this platform: the same contract, the same
+protections, the same daily partition. What differs is how the day is
+bounded. A topic has no end, so the run takes the end offset of every
+partition when it starts and stops there; the messages after them belong
+to the next run, and the next run continues from exactly there. One
+control file a day releases it, and the day's window replaces the day's
+partition.
+
+    # the source joins the estate: one broker, in phase 4 beside the branch Postgres
+    ./estate.sh 4
+    ./.state/gen-events -brokers 127.0.0.1:9094 -topic retail.customer-events -day 1 -events 1000000
+
+**The contract, authored in the snook UI.** A stream is connection-shaped:
+the brokers on a connection shared between pipelines, the topic on the job.
+*Read schema* takes a bounded sample of the topic the way a run reads it
+and proposes the fourteen keys the messages carry; the reviewer keeps them
+as the declared schema, and the classifier sees the same sample.
+
+![The stream source: brokers on the connection, the topic on the job](evidence/ui/customer-events/02-source.png)
+![The schema, read from a sample of the topic](evidence/ui/customer-events/03-schema-read.png)
+
+Five decisions, four of them protections a stream needs as much as a
+table does:
+
+| Column | Class | Decision |
+|---|---|---|
+| email | pii | **pseudonymize**, dataset scope: the same address, the same pseudonym, so sessions still join |
+| ip_address | pii | **mask**, last 3 kept |
+| device | pii | **pseudonymize**, dataset scope |
+| session_id | pii | **pseudonymize**, dataset scope |
+| customer_id | pii | in the clear, by decision: the join key to the dimension |
+
+![The stream's decisions](evidence/ui/customer-events/05-decisions.png)
+![The contract: a topic, a snapshot partitioned by the business day](evidence/ui/customer-events/08-contract.png)
+
+**The gold table, in the snooketl editor.** The day's window of the
+stream joined to the dimension's current rows for the customer's segment,
+then three passthroughs — engagement, failures, payments — grouped by
+day, segment and channel, and an overwrite that owns only the day's rows:
+`gold.digital_engagement`.
+
+![Digital engagement: the stream block](evidence/ui/etl/digital_engagement/02-block-df_events.png)
+![Digital engagement: the target load](evidence/ui/etl/digital_engagement/10-target-gold-digital_engagement.png)
+
+**Raaga.** Two more jobs: `ingest-customer-events`, released by
+`customer_events_*.ctl` and waiting for phase 4, and
+`etl-digital-engagement`, released by the ingestion and the SCD2 build
+completing; the estate's close now waits for three gold tables.
+
+**The stream's four days.** The stream joined after day 4, so its four
+days were caught up back to back: a day's events produced, the day's
+control file dropped, the window read. Each window began exactly where
+the previous one ended, on every partition — the offsets are in the
+extract manifests — and each held the day's million events and no other
+day's. The gold table for a caught-up day was requested by the operator
+with its `business_date`, since the dimension had not moved since the
+previous window; from day 5 the ingestion completing releases it.
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| ingest-customer-events | `customer_events_2026-09-01.ctl` | 1,000,000 messages → partition 2026-09-01; `raw.customer_event` created, partitioned by the day | 61 s |
+| etl-digital-engagement | the operator, `business_date=2026-09-01` | 15 segment×channel rows for the day | 7 s |
+| ingest-customer-events | `customer_events_2026-09-02.ctl` | 1,000,000 messages → partition 2026-09-02, from the offsets the first window ended at | 61 s |
+| etl-digital-engagement | the operator, `business_date=2026-09-02` | | 7 s |
+| ingest-customer-events | `customer_events_2026-09-03.ctl` | 1,000,000 messages → partition 2026-09-03 | 60 s |
+| etl-digital-engagement | the operator, `business_date=2026-09-03` | | 6 s |
+| ingest-customer-events | `customer_events_2026-09-04.ctl` | 1,000,000 messages → partition 2026-09-04 | 60 s |
+| etl-digital-engagement | the operator, `business_date=2026-09-04` | | 6 s |
+| estate-phase-5 | the operator | | 5 s |
+
+```
+# raw.customer_event: the four windows, as the extract manifests recorded them (offsets first..last, last exclusive)
+20260904T165746 rows ? | offsets p0:0-166298 p1:0-166850 p2:0-165880 p3:0-166936 p4:0-167446 p5:0-166590
+20260904T165939 rows ? | offsets p0:166298-332735 p1:166850-333310 p2:165880-332534 p3:166936-333904 p4:167446-334272 p5:166590-333245
+20260904T170131 rows ? | offsets p0:332735-499163 p1:333310-499765 p2:332534-499713 p3:333904-500186 p4:334272-501237 p5:333245-499936
+20260904T170324 rows ? | offsets p0:499163-665717 p1:499765-666469 p2:499713-666058 p3:500186-667105 p4:501237-668165 p5:499936-666486
+```
+
+![Runs: the stream's four days](evidence/raaga/runs-stream.png)
+
+**What a reader sees.** The windows, one per business day, and the first
+and last event each holds (`probe_stream_windows`):
+
+| business_date | events | first_event_ts | last_event_ts |
+|---|---|---|---|
+| 2026-09-01 | 1000000 | 2026-09-01T00:00:00Z | 2026-09-01T23:59:59Z |
+| 2026-09-02 | 1000000 | 2026-09-02T00:00:00Z | 2026-09-02T23:59:59Z |
+| 2026-09-03 | 1000000 | 2026-09-03T00:00:00Z | 2026-09-03T23:59:59Z |
+| 2026-09-04 | 1000000 | 2026-09-04T00:00:00Z | 2026-09-04T23:59:59Z |
+
+![stream windows](evidence/tables/table-probe.stream_windows.png)
+
+The stream's table for day 4 (`probe_customer_event`): the email, device
+and session pseudonymised, the IP address masked to its last three
+digits, the customer id in the clear for the join, the business day a
+column:
+
+![raw.customer_event, day 4](evidence/tables/table-probe.customer_event.png)
+
+The gold table, one day per run (`probe_digital_days`): a million events
+a day over fifteen segment-and-channel rows, the failures and the
+payments counted:
+
+| business_date | segment_channel_rows | events | failed_events | payments | payment_cents |
+|---|---|---|---|---|---|
+| 2026-09-01 | 15 | 1000000 | 299457 | 99731 | 12471890065 |
+| 2026-09-02 | 15 | 1000000 | 299352 | 100112 | 12595044052 |
+| 2026-09-03 | 15 | 1000000 | 299851 | 100186 | 12583946334 |
+| 2026-09-04 | 15 | 1000000 | 300977 | 99509 | 12475029486 |
+
+![digital engagement by day](evidence/tables/table-probe.digital_days.png)
+
+## 10. What a reader sees
 
 Every probe below is a snook-etl pipeline run against the lake after
 day 4.
@@ -406,7 +523,7 @@ keeping its last four:
 
 ![gold.branch_performance](evidence/tables/table-probe.branch_performance.png)
 
-## 10. Custody and Keyring: what protected the data, on the record
+## 11. Custody and Keyring: what protected the data, on the record
 
 Two services do the protection the contracts asked for, and both leave
 evidence a reader can check.
@@ -491,7 +608,7 @@ The system of record deleted the customer, the day was run again, and the
 dimension closed the customer's version by absence. An erasure that the
 next feed could undo would be no erasure.
 
-## 11. Lineage and metrics
+## 12. Lineage and metrics
 
 Every snook-run ingestion emits OpenLineage to Marquez, and the run's
 nominal window is its business day, so Marquez lists a feed read after
@@ -511,7 +628,7 @@ each.
 
 ![Tempo: a snook-run trace](evidence/observability/tempo-trace-snook-run.png)
 
-## 12. The estate, and what it cost
+## 13. The estate, and what it cost
 
 The estate moves between its phases every day, every transition but the
 first of each day released by the work that needed it completing. Phase 2
@@ -526,8 +643,8 @@ phase 5 (the constant plane alone) at the close.
 | 3 | 5 | 6 | 11.5 min |
 | 4 | 6 (phase 2, the day's changes, the schema change, three control files) | 6 | 11 min |
 
-Eleven jobs, four days, the same graph every day; the operator's part of
+Eleven jobs, thirteen with the stream, four days, the same graph every day; the operator's part of
 a day is starting it and dropping three files, and the platform's is the
 rest.
 
-![The jobs page](evidence/raaga/jobs-graph.png)
+![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)

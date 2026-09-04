@@ -45,6 +45,13 @@ func applyOptions(opts []Option) options {
 	return o
 }
 
+// WrapAdded wraps any reader so its schema and every record carry the added
+// columns: a stream's window gets the business day its control file named
+// exactly as a table's snapshot does. No added columns, no wrapping.
+func WrapAdded(r pipeline.Reader, cols []AddedColumn) (pipeline.Reader, error) {
+	return withAdded(r, cols)
+}
+
 // withAdded wraps a reader so its schema and every record carry the added
 // columns. No added columns, no wrapping.
 func withAdded(r pipeline.Reader, cols []AddedColumn) (pipeline.Reader, error) {

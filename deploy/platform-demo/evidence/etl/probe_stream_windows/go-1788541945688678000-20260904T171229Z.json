@@ -1,0 +1,29 @@
+{
+  "pipeline": "probe_stream_windows",
+  "runId": "go-1788541945688678000",
+  "startedAt": "2026-09-04T17:12:25Z",
+  "durationMs": "3469",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "ev": 4000000,
+    "windows": 4
+  },
+  "targets": [
+    {
+      "table": "probe.stream_windows",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/etl-warehouse/probe/stream_windows/part-1788541949157750000-00002.csv"
+      ],
+      "rowCount": 4,
+      "bytes": 294
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.customer_event"
+  ],
+  "rowsRead": {
+    "ev": 4000000
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/XogtaTech/snook-extract/internal/kafkaread"
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 	"github.com/XogtaTech/snook-extract/internal/pipeline"
+	"github.com/XogtaTech/snook-extract/internal/sqlextract"
 )
 
 // The kafka command: a bounded window of a topic, through the same stages as
@@ -37,6 +38,7 @@ func runKafka(args []string) int {
 	since := fs.String("since-manifest", "",
 		"previous manifest whose recorded end offsets become this run's start")
 	maxMessages := fs.Int64("max-messages", 0, "stop after N messages (0: the whole window)")
+	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added): the business day a control file named, stamped on every row of the window")
 	emit := fs.String("emit", "", "json: print up to -max-messages decoded messages as a JSON array and stop; "+
 		"a sample for whoever is authoring the contract, with the columns the messages carry. No Parquet, no manifest")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
@@ -148,13 +150,32 @@ func runKafka(args []string) int {
 	}
 	defer r.Close()
 
+	// The added columns ride on the reader, as they do for a table: in the
+	// file and the table, not in the manifest's source fields.
+	added, err := parseAdded(*addSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "add: %v\n", err)
+		return 2
+	}
+	var src pipeline.Reader = r
+	if len(added) > 0 {
+		cols := make([]sqlextract.AddedColumn, len(added))
+		for i, a := range added {
+			cols[i] = sqlextract.AddedColumn{Name: a.Name, Type: a.Type, Value: a.Value}
+		}
+		if src, err = sqlextract.WrapAdded(r, cols); err != nil {
+			fmt.Fprintf(os.Stderr, "add: %v\n", err)
+			return 2
+		}
+	}
+
 	sink, _, err := pipeline.SinkForOutput(*out)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open output: %v\n", err)
 		return 1
 	}
-	w := pipeline.NewShardedWriter(sink, r.Schema(), *shardBytes)
-	rows, err := pipeline.Run(r, stages, w)
+	w := pipeline.NewShardedWriter(sink, src.Schema(), *shardBytes)
+	rows, err := pipeline.Run(src, stages, w)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

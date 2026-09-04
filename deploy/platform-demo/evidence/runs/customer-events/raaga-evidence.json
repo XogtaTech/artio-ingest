@@ -1,0 +1,1003 @@
+{
+  "schema_version": "1.1.0",
+  "project_id": "retail-banking",
+  "dataset_id": "raw.customer_event",
+  "native_run_id": "snook-run-21a2a2e56f194bc99a853440",
+  "business_date": "2026-09-04",
+  "artifacts": [
+    {
+      "artifact_id": "snook-run-21a2a2e56f194bc99a853440:run-manifest",
+      "tenant_id": "xogta",
+      "kind": "run_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-events/runs/20260904T170324.929986000Z/run.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "180ff24c8268890c632c103fce0bde29210e307e83ba8b9ee623670f4bc9737d",
+      "producer_run_id": "snook-run-21a2a2e56f194bc99a853440",
+      "retention_class": "standard",
+      "created_at": "2026-09-04T17:04:24.194923265Z",
+      "size_bytes": 5504,
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "classification": "pii"
+    },
+    {
+      "artifact_id": "snook-run-21a2a2e56f194bc99a853440:extract-manifest",
+      "tenant_id": "xogta",
+      "kind": "extract_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-events/runs/20260904T170324.929986000Z/extract.manifest.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "f0f20b34524df174c62b578db20896dd36f8805209c2cb109e712b8118823978",
+      "producer_run_id": "snook-run-21a2a2e56f194bc99a853440",
+      "retention_class": "standard",
+      "created_at": "2026-09-04T17:04:23.673272413Z",
+      "size_bytes": 3350,
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "classification": "pii"
+    },
+    {
+      "artifact_id": "snook-run-21a2a2e56f194bc99a853440:ingest-manifest",
+      "tenant_id": "xogta",
+      "kind": "ingest_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-events/runs/20260904T170324.929986000Z/ingest.manifest.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "4205702052135158494311a68ba913861a0a408ec782489131c07327b1bc5554",
+      "producer_run_id": "snook-run-21a2a2e56f194bc99a853440",
+      "retention_class": "standard",
+      "created_at": "2026-09-04T17:04:24.188142835Z",
+      "size_bytes": 645,
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "classification": "pii"
+    }
+  ],
+  "dataset_versions": [
+    {
+      "dataset_version_id": "snook-run-21a2a2e56f194bc99a853440:dataset",
+      "tenant_id": "xogta",
+      "producer_run_id": "snook-run-21a2a2e56f194bc99a853440",
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "definition_version": "customer-events/1",
+      "created_at": "2026-09-04T17:04:24.194923265Z"
+    }
+  ],
+  "evidence_events": [
+    {
+      "event_id": "snook-run-21a2a2e56f194bc99a853440:extract",
+      "tenant_id": "xogta",
+      "correlation_id": "ac18160c-65f3-482b-9ac6-a35ca36caee6",
+      "component_name": "snook-extract",
+      "component_version": "snook-run/0.1.0",
+      "native_run_id": "snook-run-21a2a2e56f194bc99a853440",
+      "environment_id": "platform-demo",
+      "identity_audit_handle": "rajesh@xogtatech",
+      "operation_type": "EXTRACT",
+      "status": "SUCCEEDED",
+      "input_artifact_ids": [],
+      "output_artifact_ids": [
+        "snook-run-21a2a2e56f194bc99a853440:extract-manifest"
+      ],
+      "consumed_dataset_version_ids": [],
+      "produced_dataset_version_ids": [],
+      "native_manifest_artifact_id": "snook-run-21a2a2e56f194bc99a853440:extract-manifest",
+      "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
+      "occurred_at": "2026-09-04T17:04:23Z"
+    },
+    {
+      "event_id": "snook-run-21a2a2e56f194bc99a853440:ingest",
+      "tenant_id": "xogta",
+      "correlation_id": "ac18160c-65f3-482b-9ac6-a35ca36caee6",
+      "component_name": "snook-load",
+      "component_version": "snook-run/0.1.0",
+      "native_run_id": "snook-run-21a2a2e56f194bc99a853440",
+      "environment_id": "platform-demo",
+      "identity_audit_handle": "rajesh@xogtatech",
+      "operation_type": "INGEST",
+      "status": "SUCCEEDED",
+      "input_artifact_ids": [],
+      "output_artifact_ids": [
+        "snook-run-21a2a2e56f194bc99a853440:ingest-manifest",
+        "snook-run-21a2a2e56f194bc99a853440:run-manifest"
+      ],
+      "consumed_dataset_version_ids": [],
+      "produced_dataset_version_ids": [
+        "snook-run-21a2a2e56f194bc99a853440:dataset"
+      ],
+      "native_manifest_artifact_id": "snook-run-21a2a2e56f194bc99a853440:ingest-manifest",
+      "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
+      "occurred_at": "2026-09-04T17:04:24Z"
+    }
+  ],
+  "openlineage_events": [
+    {
+      "eventTime": "2026-09-04T17:03:24.929986Z",
+      "eventType": "START",
+      "run": {
+        "runId": "81cc32d9-2f5a-4828-a27b-600af13de403",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-09-05T00:00:00Z",
+            "nominalStartTime": "2026-09-04T00:00:00Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+            "columnLineageDigest": "5aff1dbe0e2dd6ce98c836590dfc277337e100a66ae46fc41213586a586133ac",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:xogta:retail-banking",
+        "name": "customer-events",
+        "facets": {}
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+          "name": "raaga",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "utf8"
+                },
+                {
+                  "name": "channel",
+                  "type": "utf8"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "device",
+                  "type": "utf8"
+                },
+                {
+                  "name": "email",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_type",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "utf8"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "utf8"
+                },
+                {
+                  "name": "outcome",
+                  "type": "utf8"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "utf8"
+                },
+                {
+                  "name": "session_id",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8182",
+          "name": "raw.customer_event",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "string"
+                },
+                {
+                  "name": "channel",
+                  "type": "string"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "string"
+                },
+                {
+                  "name": "device",
+                  "type": "string"
+                },
+                {
+                  "name": "email",
+                  "type": "string"
+                },
+                {
+                  "name": "event_id",
+                  "type": "string"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "event_type",
+                  "type": "string"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "string"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "string"
+                },
+                {
+                  "name": "outcome",
+                  "type": "string"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "string"
+                },
+                {
+                  "name": "session_id",
+                  "type": "string"
+                },
+                {
+                  "name": "business_date",
+                  "type": "date"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "amount_cents": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "amount_cents",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "branch_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "channel": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "channel",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "customer_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "customer_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "device": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "device",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "email": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "email",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "event_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "event_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_type": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "event_type",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ip_address": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "ip_address",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "latency_ms": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "latency_ms",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "outcome": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "outcome",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "risk_score": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "risk_score",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "session_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "session_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-09-04T17:04:24Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "81cc32d9-2f5a-4828-a27b-600af13de403",
+        "facets": {
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-09-05T00:00:00Z",
+            "nominalStartTime": "2026-09-04T00:00:00Z"
+          },
+          "snookLineage": {
+            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+            "contractFingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+            "columnLineageDigest": "5aff1dbe0e2dd6ce98c836590dfc277337e100a66ae46fc41213586a586133ac",
+            "derivedFrom": "contract"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:xogta:retail-banking",
+        "name": "customer-events",
+        "facets": {}
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+          "name": "raaga",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "utf8"
+                },
+                {
+                  "name": "channel",
+                  "type": "utf8"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "device",
+                  "type": "utf8"
+                },
+                {
+                  "name": "email",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_type",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "utf8"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "utf8"
+                },
+                {
+                  "name": "outcome",
+                  "type": "utf8"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "utf8"
+                },
+                {
+                  "name": "session_id",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8182",
+          "name": "raw.customer_event",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "string"
+                },
+                {
+                  "name": "channel",
+                  "type": "string"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "string"
+                },
+                {
+                  "name": "device",
+                  "type": "string"
+                },
+                {
+                  "name": "email",
+                  "type": "string"
+                },
+                {
+                  "name": "event_id",
+                  "type": "string"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "event_type",
+                  "type": "string"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "string"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "string"
+                },
+                {
+                  "name": "outcome",
+                  "type": "string"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "string"
+                },
+                {
+                  "name": "session_id",
+                  "type": "string"
+                },
+                {
+                  "name": "business_date",
+                  "type": "date"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "amount_cents": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "amount_cents",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "branch_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "channel": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "channel",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "customer_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "customer_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "device": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "device",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "email": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "email",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "event_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "event_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_type": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "event_type",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ip_address": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "ip_address",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "latency_ms": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "latency_ms",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "outcome": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "outcome",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "risk_score": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "risk_score",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "session_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo",
+                      "name": "raaga",
+                      "field": "session_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}
