@@ -37,9 +37,9 @@ between phases as the work that needs them completes.
     SNOOK_BIN=$HOME/.snook/bin ../../../raaga/.venv/bin/python raaga/register.py
 
 The purge takes Raaga's Postgres and Marquez's data volumes with it now
-(`docker rm -f -v`, then a volume prune): the first purge of this run left
-65 runs of history behind, because `rm -f` alone leaves the anonymous
-volume a `docker run` container keeps its data in.
+(`docker rm -f -v`, then a volume prune), and continues past a failed
+phase 0: the first purge of this run had left 65 runs of history, the
+lineage and the lake's tables behind.
 
 ![Raaga after registration: eleven jobs, no runs](evidence/raaga/overview-day1.png)
 
@@ -259,36 +259,32 @@ and a half minutes.
 
 ## 5. Day 3
 
-Day 3 is the day to judge by: the same two operator actions, and from
-there not one request typed. Every ETL and every estate transition was
-released by its dependencies completing, with the business day inherited
-from the ingestion that started it.
+The same two operator actions and three control files. Every ETL and
+every estate move was released by its dependencies completing.
 
 | Run | Released by | What it did | Wall |
 |---|---|---|---|
-| estate-phase-2 | the operator | | 19 s |
-| oracle-day-changes | the operator, `business_date=2026-09-03` | 100,000 profiles changed | 32 s |
-| ingest-customer-profile | `customer_profile_2026-09-03.ctl` | 10,000,000 → partition 2026-09-03 | 340 s |
-| etl-customer-dim-scd2 | the ingestion completing | 9,906,712 unchanged; 93,288 closed on 2026-09-03 and reopened | 127 s |
-| estate-phase-3 | the SCD2 build completing | | 25 s |
-| ingest-card-txn | `card_txn_2026-09-03.ctl` | 2,000,000 → partition 2026-09-03 | 55 s |
-| estate-phase-4 | the card feed completing | | 9 s |
-| ingest-branch | `branch_2026-09-03.ctl` | 60 → partition 2026-09-03 | 2 s |
+| estate-phase-2 | the operator | | 20 s |
+| oracle-day-changes | the operator, `business_date=2026-09-03` | 100,000 profiles changed | 36 s |
+| ingest-customer-profile | `customer_profile_2026-09-03.ctl` | 10,000,000 rows → partition 2026-09-03 | 340 s |
+| etl-customer-dim-scd2 | the ingestion completing | 9,906,712 unchanged; 93,288 versions closed on 2026-09-03 and reopened | 114 s |
+| estate-phase-3 | the SCD2 build completing | | 30 s |
+| ingest-card-txn | `card_txn_2026-09-03.ctl` | 2,000,000 rows → partition 2026-09-03 | 55 s |
+| estate-phase-4 | the card feed completing | | 26 s |
 | etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,546,292 customers with activity | 14 s |
-| etl-branch-performance | the branch and card ingestions completing | 60 branches | 4 s |
+| ingest-branch | `branch_2026-09-03.ctl` | 60 rows → partition 2026-09-03 | 3 s |
+| etl-branch-performance | the branch and card ingestions completing | ran for 2026-09-02 (README finding 13); run again by hand for 2026-09-03 | 5 s |
 | estate-phase-5 | both gold jobs completing | | 4 s |
 
-From the first control file to the estate closed: eleven minutes, of
-which the operator spent none waiting on a console.
+Day 3 found the last fault of this pass: the estate jobs pass their
+parameters down the chain, and a watch job's environment had put those
+inherited values above the control file that had just released it, so
+the branch performance ran for the day before. Inherited parameters are
+marked as such now and sit lowest, the control file above them, the
+run's own request on top. The card ingestion itself was never wrong:
+snook-run reads the control file it was released by.
 
 ![Runs: day 3](evidence/raaga/runs-day3.png)
-
-One correction after the three days: the gold pipelines I had rewritten
-named their tables without the lake catalog, so days 1 to 3 of gold had
-gone to snook-etl's local warehouse. With `catalog: lake` on the targets,
-both gold jobs were run again for each of the three days through Raaga
-with `business_date` as the run parameter, six runs of 4 to 14 s, each
-replacing only its own day's rows.
 
 ## 6. What a reader sees
 
@@ -305,36 +301,35 @@ after day 3, rendered by `evidence.py tables`.
 
 ![bronze partitions](evidence/tables/table-probe.bronze_partitions.png)
 
-**The silver dimension's versions by the day they started** (`probe_silver_versions`):
-9,813,452 customers still on their day-1 version, 93,260 opened on day 2
-and 93,288 on day 3, and 186,548 day-1 versions closed — the changed
-customers' first versions. Ten million rows are current; nothing was
-deleted by absence, because no customer left the snapshots.
+**The silver dimension's versions by the day they started**
+(`probe_silver_versions`): 9,813,452 customers still on their day-1
+version, 93,260 opened on day 2 and 93,288 on day 3, and 186,548 day-1
+versions closed. Ten million rows are current.
 
 | business_date | is_current | is_deleted | versions |
 |---|---|---|---|
 | 2026-09-01 | false | false | 186548 |
-| 2026-09-02 | true | false | 93260 |
 | 2026-09-03 | true | false | 93288 |
+| 2026-09-02 | true | false | 93260 |
 | 2026-09-01 | true | false | 9813452 |
 
 ![silver versions](evidence/tables/table-probe.silver_versions.png)
 
-**A few customers' histories** (`probe_customer_dim_versions`, the changed
-customers 97, 197 and 297): each has a version closed on the day it
-changed and an open one that started that day, with `business_date` as
-the effective-from.
+**Three customers' histories** (`probe_customer_dim_versions`, customers
+97, 197 and 297): each has a version closed on the day it changed and an
+open one that started that day, `business_date` the effective-from.
+Customer 97 is the customer erased on day 3: the history is intact, the
+versions are there, and the protected columns in them can no longer be
+read by anyone.
 
 ![customer histories](evidence/tables/table-probe.customer_dim_versions.png)
 
-**The gold tables, one day per run** (`probe_gold_days`): each day's rows
-are the day's card activity per customer and per branch; a rerun of a day
-replaces that day and no other.
+**The gold tables, one day per run** (`probe_gold_days`):
 
 | business_date | customers_with_activity | purchases | branches | net |
 |---|---|---|---|---|
-| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
 | 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
 | 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
 
 ![gold days](evidence/tables/table-probe.gold_days.png)
@@ -343,6 +338,12 @@ replaces that day and no other.
 PAN a token, the business day a column:
 
 ![raw.card_txn, day 3](evidence/tables/table-probe.card_txn.png)
+
+**What a reader of the profile sees** (`probe_customer`): a different key
+per customer on the encrypted columns, the SSN with its shape, the
+pseudonym, the phone keeping its last four:
+
+![raw.customer_profile, day 3](evidence/tables/table-probe.customer_profile.png)
 
 ![gold.customer_txn_summary](evidence/tables/table-probe.customer_txn_summary.png)
 
@@ -359,7 +360,36 @@ values a request. The token is the same for the same PAN every day, so
 the feed still joins on it; the PAN itself is in the vault and nowhere
 else.
 
-CUSTODY_BLOCK
+After day 1 the vault held 1,171,542 PANs, the distinct cards behind the
+day's 2,000,000 transactions, each represented in `raw.card_txn` by a
+token. Who may turn a token back into a PAN is a matter of principal and
+capability at Custody's gateway, and the demo's three test principals show
+it. One token from the day-2 feed, presented by each (the PAN masked here;
+the settlement principal received it whole):
+
+```
+checkout     /v1/detokenize   -> 403 {"error":"forbidden"}
+
+settlement   /v1/detokenize   -> 200 {"entries": [{"token": "9b51edebd1f70e33", "pan": "555555******3359"}]}
+display-app  /v1/detokenize   -> 403 {"error":"forbidden"}
+
+checkout     /v1/lookup       -> 400 {"error":"malformed request body"}
+
+settlement   /v1/lookup       -> 403 {"error":"forbidden"}
+
+display-app  /v1/lookup       -> 403 {"error":"forbidden"}
+
+checkout     /v1/attributes   -> 403 {"error":"forbidden"}
+
+settlement   /v1/attributes   -> 403 {"error":"forbidden"}
+
+display-app  /v1/attributes   -> 200 {"attributes": [{"token": "9b51edebd1f70e33", "last4": "3359", "brand": "mastercard"}]}
+```
+
+Only the principal attested to the cardholder-data environment with
+`api:detokenize` gets the PAN; the display principal gets the last four
+and the brand, which is all a statement needs; the checkout principal,
+which may tokenise and look up, gets nothing back.
 
 **Keyring, for the person.** Every profile row's names, birth date and
 address are encrypted under the customer's own key; Keyring holds one
@@ -368,7 +398,35 @@ data landed in. That is what makes an erasure possible: destroy one
 person's key and their data, wherever it was copied, is ciphertext with
 no key — the copy need not be found.
 
-KEYRING_BLOCK
+After day 1's profile snapshot Keyring held 10,000,000 subjects and
+10,000,000 sightings; after the branch master, sixty more subjects, the
+branches whose managers' names are encrypted under the branch's key.
+On day 3 a deletion request arrived for customer 97, and the custodian
+acted on it with the operator's own tool, which writes its attestation
+before it reports success:
+
+```
+$ keyring-custodian status -subject customer:97
+customer:97: live — operational key available
+  seen in customer-profile-kyc
+
+$ keyring-custodian erase -subject customer:97 -reason "deletion request DR-2026-0903-097" -requested 2026-09-03 -evidence-dir evidence/keyring/erasure
+customer:97: erased
+  across customer-profile-kyc
+  1 key(s) destroyed: dek-aNfuxhz9dDlU
+  actioned in 1 of 30 days — within the statutory window
+  evidence: evidence/keyring/erasure/erase-customer_97-20260904T125011.857Z.json
+
+$ keyring-custodian status -subject customer:97
+customer:97: erased — operational key destroyed at 2026-09-04T12:50:11Z
+  seen in customer-profile-kyc
+```
+
+Keyring's tables afterwards: `subject: 10000060, dataset_sighting: 10000060, erasure_event: 1`. Customer 97's rows are still in three
+bronze partitions and in the dimension's history — nothing was found and
+deleted — and the names, birth date and address in them are ciphertext
+whose key no longer exists. The attestation is
+`evidence/keyring/erasure/erase-customer_97-20260904T125011.857Z.json`.
 
 ## 7. Lineage and metrics
 
@@ -392,23 +450,18 @@ each.
 
 ## 8. The estate, and what it cost
 
-The estate moved between its phases twelve times over the three days,
+The estate moved between its phases fifteen times over the three days,
 every transition but the first of each day released by the work that
 needed it completing. Phase 2 (Oracle and Keyring) for the profile
-snapshot, phase 3 (Custody) for the card feed, phase 4 (branch Postgres)
-for the branch master, phase 5 (the constant plane alone) at the close;
-peak use under the profile snapshot stayed under 8 GB of the 16 GB the
-Colima VM has.
+snapshot, phase 3 (Custody) for the card feed, phase 4 (branch Postgres,
+and Keyring since this pass) for the branch master, phase 5 (the constant
+plane alone) at the close.
 
-What the run cost, per day, on this machine:
-
-| Day | Operator actions | Runs | Wall, first control file to phase 5 |
+| Day | Operator actions | Runs | First control file to phase 5 |
 |---|---|---|---|
-| 1 | 6 (phase 2, the Oracle load, three control files, the branch seed) | 10 plus the faults' retries | 17 min including the faults |
-| 2 | 5 (phase 2, the day's changes, three control files) plus one summary by hand | 11 plus the faults' retries | 15 min after the merge fix |
-| 3 | 5 | 11 | 11 min |
-
-The estate itself is closed at phase 5 as this is written.
+| 1 | 6 (phase 2, the Oracle load, three control files, the branch seed) plus phase 4 again after finding 12 | 12 | 15 min |
+| 2 | 5 (phase 2, the day's changes, three control files) | 11 | 11.5 min |
+| 3 | 5, plus one branch performance by hand after finding 13 | 11 | 11.5 min |
 
 ## 9. What the run found
 

@@ -1,0 +1,28 @@
+{
+  "pipeline": "probe_card_txn",
+  "runId": "go-1788525504797787000",
+  "startedAt": "2026-09-04T12:38:24Z",
+  "durationMs": "1050",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df": 5
+  },
+  "targets": [
+    {
+      "table": "probe.card_txn",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/etl-warehouse/probe/card_txn/part-1788525505088701000-00002.csv"
+      ],
+      "rowCount": 5,
+      "bytes": 682
+    }
+  ],
+  "inputs": [
+    "iceberg://lake/raw.card_txn"
+  ],
+  "rowsRead": {
+    "df": 5
+  }
+}

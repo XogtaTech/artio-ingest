@@ -441,56 +441,51 @@ changed:
     the days when the branch master went in the clear. A phase is defined
     by what its contracts need; phase 4 keeps Keyring now.
 
-Every run of the three days, as Raaga recorded it:
+13. **An inherited value outranked the control file** (`raaga` 225caca).
+    Day 3's branch performance ran for 2026-09-02: the estate jobs pass
+    parameters down the chain, and a watch job's environment put those
+    inherited values above the control file that had just released it.
+    Inherited parameters are marked as such now and sit lowest; the
+    control file, then the run's own request, outrank them. The day-3
+    branch performance was run again by hand with the right day.
 
-| Job | Started | Outcome | Wall | If it failed, why |
+Every run of the three days, as Raaga recorded it (the fourth pass, on the
+UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
+
+| Job | Started | Outcome | Wall | If it failed or ran wrong, why |
 |---|---|---|---|---|
-| estate-phase-2 | 01:03:23Z | SUCCESS | 11 s |  |
-| ingest-customer-profile | 01:08:01Z | SUCCESS | 429 s |  |
-| etl-customer-dim-scd2 | 01:15:11Z | SUCCESS | 135 s |  |
-| estate-phase-3 | 01:17:28Z | SUCCESS | 119 s |  |
-| ingest-card-txn | 01:19:37Z | FAILED | 6 s | day 1: the card contract lacked create_if_absent (finding 4) |
-| ingest-card-txn | 01:20:13Z | SUCCESS | 66 s |  |
-| etl-customer-txn-summary | 01:21:20Z | FAILED | 3 s | day 1: a pushed-down alias panicked the dimension scan (finding 5) |
-| estate-phase-4 | 01:21:20Z | SUCCESS | 8 s | day 1: a pushed-down alias panicked the dimension scan (finding 5) |
-| ingest-branch | 01:23:24Z | SUCCESS | 1 s |  |
-| etl-branch-performance | 01:23:27Z | FAILED | 0 s | day 1: the branch block filtered on an undeclared column |
-| etl-customer-txn-summary | 01:24:26Z | SUCCESS | 12 s |  |
-| etl-branch-performance | 01:24:49Z | SUCCESS | 4 s |  |
-| estate-phase-5 | 01:24:56Z | SUCCESS | 4 s |  |
-| estate-phase-2 | 01:36:39Z | SUCCESS | 19 s |  |
-| oracle-day-changes | 01:47:35Z | SUCCESS | 31 s |  |
-| ingest-customer-profile | 01:48:19Z | SUCCESS | 336 s |  |
-| etl-customer-dim-scd2 | 01:53:56Z | FAILED | 2918 s | day 2: the merge scanned its superseded rows once per incoming row (finding 6); killed after 48 min |
-| etl-customer-dim-scd2 | 02:42:37Z | SUCCESS | 120 s |  |
-| estate-phase-3 | 02:44:37Z | SUCCESS | 29 s |  |
-| etl-customer-txn-summary | 02:44:38Z | SUCCESS | 5 s | day 2: released by the dimension alone, before the card feed (finding 8) |
-| estate-phase-5 | 02:45:07Z | SUCCESS | 5 s | day 2: released by that premature summary; stopped Custody under the card feed (finding 8) |
-| ingest-card-txn | 02:45:23Z | FAILED | 27 s | day 2: Custody stopped underneath it by that phase 5 |
-| estate-phase-3 | 02:47:33Z | SUCCESS | 11 s |  |
-| ingest-card-txn | 02:51:00Z | SUCCESS | 58 s |  |
-| estate-phase-4 | 02:52:00Z | SUCCESS | 8 s |  |
-| etl-customer-txn-summary | 02:52:07Z | SUCCESS | 12 s |  |
-| ingest-branch | 02:52:21Z | SUCCESS | 3 s |  |
-| etl-branch-performance | 02:52:26Z | SUCCESS | 4 s |  |
-| estate-phase-5 | 02:52:32Z | SUCCESS | 4 s |  |
-| estate-phase-2 | 02:53:14Z | SUCCESS | 19 s |  |
-| oracle-day-changes | 02:53:41Z | SUCCESS | 32 s |  |
-| ingest-customer-profile | 02:54:26Z | SUCCESS | 340 s |  |
-| etl-customer-dim-scd2 | 03:00:08Z | SUCCESS | 127 s |  |
-| estate-phase-3 | 03:02:17Z | SUCCESS | 25 s |  |
-| ingest-card-txn | 03:02:53Z | SUCCESS | 55 s |  |
-| estate-phase-4 | 03:03:51Z | SUCCESS | 9 s |  |
-| etl-customer-txn-summary | 03:03:51Z | SUCCESS | 14 s |  |
-| ingest-branch | 03:04:13Z | SUCCESS | 2 s |  |
-| etl-branch-performance | 03:04:14Z | SUCCESS | 4 s |  |
-| estate-phase-5 | 03:04:20Z | SUCCESS | 4 s |  |
-| etl-customer-txn-summary | 03:06:58Z | SUCCESS | 13 s |  |
-| etl-branch-performance | 03:07:13Z | SUCCESS | 4 s |  |
-| estate-phase-5 | 03:07:19Z | SUCCESS | 5 s |  |
-| etl-customer-txn-summary | 03:07:19Z | SUCCESS | 14 s |  |
-| etl-branch-performance | 03:07:40Z | SUCCESS | 4 s |  |
-| etl-customer-txn-summary | 03:07:49Z | SUCCESS | 14 s |  |
-| estate-phase-5 | 03:08:06Z | SUCCESS | 4 s |  |
-| etl-branch-performance | 03:08:06Z | SUCCESS | 4 s |  |
-
+| estate-phase-2 | 11:57:16Z | SUCCESS | 12 s |  |
+| ingest-customer-profile | 12:00:48Z | SUCCESS | 445 s |  |
+| etl-customer-dim-scd2 | 12:08:14Z | SUCCESS | 104 s |  |
+| estate-phase-3 | 12:10:00Z | SUCCESS | 122 s |  |
+| ingest-card-txn | 12:12:16Z | SUCCESS | 67 s |  |
+| etl-customer-txn-summary | 12:13:26Z | SUCCESS | 14 s |  |
+| estate-phase-4 | 12:13:26Z | SUCCESS | 10 s |  |
+| ingest-branch | 12:13:48Z | FAILED | 6 s | day 1: Keyring was stopped by phase 4 under a contract that encrypts (finding 12) |
+| estate-phase-4 | 12:14:37Z | SUCCESS | 17 s | day 1: phase 4 again, now keeping Keyring |
+| ingest-branch | 12:15:07Z | SUCCESS | 1 s |  |
+| etl-branch-performance | 12:15:09Z | SUCCESS | 5 s |  |
+| estate-phase-5 | 12:15:16Z | SUCCESS | 5 s |  |
+| estate-phase-2 | 12:25:56Z | SUCCESS | 18 s |  |
+| oracle-day-changes | 12:26:17Z | SUCCESS | 37 s |  |
+| ingest-customer-profile | 12:27:01Z | SUCCESS | 349 s |  |
+| etl-customer-dim-scd2 | 12:32:52Z | SUCCESS | 134 s |  |
+| estate-phase-3 | 12:35:06Z | SUCCESS | 24 s |  |
+| ingest-card-txn | 12:35:38Z | SUCCESS | 61 s |  |
+| estate-phase-4 | 12:36:40Z | SUCCESS | 26 s |  |
+| etl-customer-txn-summary | 12:36:41Z | SUCCESS | 15 s |  |
+| ingest-branch | 12:37:19Z | SUCCESS | 3 s |  |
+| etl-branch-performance | 12:37:24Z | SUCCESS | 6 s |  |
+| estate-phase-5 | 12:37:32Z | SUCCESS | 5 s |  |
+| estate-phase-2 | 12:38:59Z | SUCCESS | 20 s |  |
+| oracle-day-changes | 12:39:28Z | SUCCESS | 36 s |  |
+| ingest-customer-profile | 12:40:13Z | SUCCESS | 340 s |  |
+| etl-customer-dim-scd2 | 12:45:55Z | SUCCESS | 114 s |  |
+| estate-phase-3 | 12:47:51Z | SUCCESS | 30 s |  |
+| ingest-card-txn | 12:48:31Z | SUCCESS | 55 s |  |
+| estate-phase-4 | 12:49:27Z | SUCCESS | 26 s |  |
+| etl-customer-txn-summary | 12:49:28Z | SUCCESS | 16 s |  |
+| ingest-branch | 12:50:07Z | SUCCESS | 3 s |  |
+| etl-branch-performance | 12:50:08Z | SUCCESS | 5 s |  |
+| estate-phase-5 | 12:50:14Z | SUCCESS | 4 s |  |
+| etl-branch-performance | 12:53:54Z | SUCCESS | 4 s |  |

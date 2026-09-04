@@ -1,0 +1,32 @@
+{
+  "canonical": "customer:97",
+  "compliance": {
+    "actioned_at": "2026-09-04T12:50:11Z",
+    "due_by": "2026-10-03T00:00:00Z",
+    "elapsed_days": 1,
+    "measured": true,
+    "requested_at": "2026-09-03T00:00:00Z",
+    "window_days": 30,
+    "within_window": true
+  },
+  "datasets_affected": [
+    "customer-profile-kyc"
+  ],
+  "erased_at": "2026-09-04T12:50:11Z",
+  "identities_covered": [
+    "customer:97"
+  ],
+  "keys_destroyed": [
+    "dek-aNfuxhz9dDlU"
+  ],
+  "propagation": {
+    "in_force_everywhere_by": "2026-09-05T12:50:11Z",
+    "note": "The key is destroyed in the vault at erased_at. Every vault process stops issuing it by the time above — typically within a second, guaranteed within the stated window whether or not any notification is delivered."
+  },
+  "reason": "deletion request DR-2026-0903-097",
+  "retained": {
+    "note": "No copy is retained. The key existed only under the operational KEK.",
+    "under_hold": false
+  },
+  "subject": "customer:97"
+}

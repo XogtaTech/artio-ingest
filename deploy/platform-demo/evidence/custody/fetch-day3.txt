@@ -1,0 +1,16 @@
+checkout     /v1/detokenize   -> 403 {"error":"forbidden"}
+
+settlement   /v1/detokenize   -> 200 {"entries": [{"token": "9b51edebd1f70e33", "pan": "555555******3359"}]}
+display-app  /v1/detokenize   -> 403 {"error":"forbidden"}
+
+checkout     /v1/lookup       -> 400 {"error":"malformed request body"}
+
+settlement   /v1/lookup       -> 403 {"error":"forbidden"}
+
+display-app  /v1/lookup       -> 403 {"error":"forbidden"}
+
+checkout     /v1/attributes   -> 403 {"error":"forbidden"}
+
+settlement   /v1/attributes   -> 403 {"error":"forbidden"}
+
+display-app  /v1/attributes   -> 200 {"attributes": [{"token": "9b51edebd1f70e33", "last4": "3359", "brand": "mastercard"}]}

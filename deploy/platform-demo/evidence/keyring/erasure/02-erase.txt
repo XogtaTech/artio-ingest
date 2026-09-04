@@ -1,0 +1,5 @@
+customer:97: erased
+  across customer-profile-kyc
+  1 key(s) destroyed: dek-aNfuxhz9dDlU
+  actioned in 1 of 30 days — within the statutory window
+  evidence: evidence/keyring/erasure/erase-customer_97-20260904T125011.857Z.json
