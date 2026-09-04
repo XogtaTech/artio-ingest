@@ -52,19 +52,19 @@ type column struct {
 // The stages are the caller's: it knows what the contract asked for. This
 // package only knows how to read a result set.
 func Extract(db *sql.DB, query, outPath string, batchSize int,
-	stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
-	return ExtractSharded(db, query, outPath, batchSize, 0, stages)
+	stages []pipeline.Transform, opts ...Option) (int, []manifest.Field, []pipeline.Shard, error) {
+	return ExtractSharded(db, query, outPath, batchSize, 0, stages, opts...)
 }
 
 // ExtractSharded runs query and writes the result as bounded shards.
 func ExtractSharded(db *sql.DB, query, outPath string, batchSize int,
-	shardBytes int64, stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
+	shardBytes int64, stages []pipeline.Transform, opts ...Option) (int, []manifest.Field, []pipeline.Shard, error) {
 	rows, err := db.Query(query)
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
-	return RunToSharded(rows, outPath, batchSize, shardBytes, stages)
+	return RunToSharded(rows, outPath, batchSize, shardBytes, stages, opts...)
 }
 
 // RunTo streams an opened result set through the stages into one Parquet file.
@@ -73,8 +73,8 @@ func ExtractSharded(db *sql.DB, query, outPath string, batchSize int,
 // rows and its output file, and the stages are shared and safe for concurrent
 // use.
 func RunTo(rows *sql.Rows, outPath string, batchSize int,
-	stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
-	return RunToSharded(rows, outPath, batchSize, 0, stages)
+	stages []pipeline.Transform, opts ...Option) (int, []manifest.Field, []pipeline.Shard, error) {
+	return RunToSharded(rows, outPath, batchSize, 0, stages, opts...)
 }
 
 // RunToSharded streams the result set to outPath as one or more bounded
@@ -85,12 +85,20 @@ func RunTo(rows *sql.Rows, outPath string, batchSize int,
 // neither a full copy of the table nor, for a protected column, anything
 // recoverable from local disk.
 func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int64,
-	stages []pipeline.Transform) (int, []manifest.Field, []pipeline.Shard, error) {
-	r, err := NewReader(rows, batchSize)
+	stages []pipeline.Transform, opts ...Option) (int, []manifest.Field, []pipeline.Shard, error) {
+	base, err := NewReader(rows, batchSize)
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	defer r.Close()
+	defer base.Close()
+	// The added columns — the business day above all — ride on the reader,
+	// so the writer's schema and the manifest carry them from the first row.
+	var r pipeline.Reader = base
+	if o := applyOptions(opts); len(o.added) > 0 {
+		if r, err = withAdded(base, o.added); err != nil {
+			return 0, nil, nil, err
+		}
+	}
 
 	sink, _, err := pipeline.SinkForOutput(outPath)
 	if err != nil {

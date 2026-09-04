@@ -39,7 +39,7 @@ type PartResult struct {
 // partCol must be a numeric (integer) column of the query's result. Rows
 // where partCol IS NULL are captured by worker 0's predicate.
 func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize int, forced Strategy,
-	stages []pipeline.Transform) (int, []PartResult, []manifest.Field, error) {
+	stages []pipeline.Transform, opts ...Option) (int, []PartResult, []manifest.Field, error) {
 	if parts < 1 {
 		return 0, nil, nil, fmt.Errorf("parts must be >= 1")
 	}
@@ -101,7 +101,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 				return
 			}
 			defer rows.Close()
-			n, f, _, err := RunTo(rows, partPath, batchSize, stages)
+			n, f, _, err := RunTo(rows, partPath, batchSize, stages, opts...)
 			if err != nil {
 				setErr(&mu, &firstErr, fmt.Errorf("part %d: %w", i, err))
 				return

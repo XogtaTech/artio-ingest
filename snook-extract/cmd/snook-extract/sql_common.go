@@ -55,6 +55,7 @@ func runSQL(args []string) int {
 	wmCol := fs.String("watermark-column", "", "monotonic non-NULL column; bounds this run at its current MAX and records it in the manifest")
 	since := fs.String("since-manifest", "", "previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (reads no rows)")
+	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added): the business day a control file named, stamped on every row")
 	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
 	listTables := fs.Bool("list-tables", false,
 		"print the readable tables as JSON and exit, for the authoring UI")
@@ -203,6 +204,19 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return 2
 	}
 	stages := assembleStages(validate, stage)
+	added, err := parseAdded(*addSpec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sql: -add: %v\n", err)
+		return 2
+	}
+	var extractOpts []sqlextract.Option
+	if len(added) > 0 {
+		cols := make([]sqlextract.AddedColumn, len(added))
+		for i, a := range added {
+			cols[i] = sqlextract.AddedColumn{Name: a.Name, Type: a.Type, Value: a.Value}
+		}
+		extractOpts = append(extractOpts, sqlextract.WithAdded(cols))
+	}
 
 	m := manifest.New("sql", *label)
 	m.Description = *description
@@ -247,7 +261,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		}
 		total, parts, fields, err := sqlextract.ExtractParallel(
 			db, effQ, *partCol, *out, *parallel, *batch,
-			sqlextract.Strategy(*splitStrategy), stages)
+			sqlextract.Strategy(*splitStrategy), stages, extractOpts...)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "extract: %v\n", err)
 			return 1
@@ -273,10 +287,14 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		if err := bulkAvailable(drv); err != nil {
 			return 2
 		}
+		if len(added) > 0 {
+			fmt.Fprintln(os.Stderr, "sql: -add is not supported with -bulk")
+			return 2
+		}
 		rows, fields, err = bulkRead(context.Background(), db, effQ, *out, *batch, stages)
 	} else {
 		rows, fields, shards, err = sqlextract.ExtractSharded(
-			db, effQ, *out, *batch, *shardBytes, stages)
+			db, effQ, *out, *batch, *shardBytes, stages, extractOpts...)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "extract: %v\n", err)
