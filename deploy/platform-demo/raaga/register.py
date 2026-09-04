@@ -106,7 +106,7 @@ JOBS = [
     ("estate-phase-3", "Estate: phase 3 — Custody up; Oracle and Keyring stopped", ["estate", "3"], ["etl-customer-dim-scd2"]),
     ("ingest-card-txn", "Ingest: card transactions — the day's mainframe EBCDIC feed, PAN tokenised, one partition per business_date (raw.card_txn)",
      ["ingest", "card-txn"], ["estate-phase-3"]),
-    ("estate-phase-4", "Estate: phase 4 — branch Postgres up; Custody stopped", ["estate", "4"], ["ingest-card-txn"]),
+    ("estate-phase-4", "Estate: phase 4 — branch Postgres up, Keyring kept for the branch contract's encryption; Custody stopped", ["estate", "4"], ["ingest-card-txn"]),
     ("ingest-branch", "Ingest: branch lookup — the day's full snapshot from Postgres, one partition per business_date (raw.branch)",
      ["ingest", "branch-lookup"], ["estate-phase-4"]),
     ("etl-customer-txn-summary", "Gold: the day's card activity per customer with the customer's current segment (gold.customer_txn_summary)",

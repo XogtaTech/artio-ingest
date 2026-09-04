@@ -196,56 +196,38 @@ anyone typing it again.
 
 ## 3. Day 1
 
-The operator's part of day 1 is three commands and three files. Everything
-between them is Raaga's.
+The operator's part of day 1, with everything authored: phase 2, the
+Oracle table itself (day 1 only), three control files, and the branch
+table's seed (day 1 only). Everything between is Raaga's.
 
-    # the estate's phase 2 from the console (Run now) or the API
-    ./oracle/load.sh 10000000                              # day 1 only: the KYC table itself
-    cp .state/data/customer_profile_2026-09-01.ctl .state/landing/    # → ingest, SCD2, phase 3
-    cp .state/data/card_txn_2026-09-01.dat .state/landing/            # data first,
-    cp .state/data/card_txn_2026-09-01.ctl .state/landing/            # then the marker → ingest, phase 4
-    docker exec -i snook-src-pg psql -U snook -d sourcedb < postgres/branches.sql   # day 1 only
-    cp .state/data/branch_2026-09-01.ctl .state/landing/              # → ingest, both gold tables, phase 5
-
-| Run | Released by | Rows | Wall |
+| Run | Released by | What it did | Wall |
 |---|---|---|---|
-| estate-phase-2 | the operator | | 11 s |
-| ingest-customer-profile | `customer_profile_2026-09-01.ctl` | 10,000,000 → `raw.customer_profile`, partition 2026-09-01 | 429 s |
-| etl-customer-dim-scd2 | the ingestion completing, `business_date` inherited | 10,000,000 versions opened on 2026-09-01 | 135 s |
-| estate-phase-3 | the SCD2 build completing | | 119 s |
-| ingest-card-txn | `card_txn_2026-09-01.ctl` (size, sha256 and count reconciled) | 2,000,000 → `raw.card_txn`, partition 2026-09-01 | 66 s |
-| estate-phase-4 | the card feed completing | | 8 s |
-| ingest-branch | `branch_2026-09-01.ctl` | 60 → `raw.branch`, partition 2026-09-01 | 1 s |
-| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,810 customers with activity, each with the segment the dimension holds for them | 12 s |
-| etl-branch-performance | the branch and card ingestions completing | 60 branches | 4 s |
-| estate-phase-5 | both gold jobs completing | | 4 s |
+| estate-phase-2 | the operator | Oracle and Keyring up | 12 s |
+| ingest-customer-profile | `customer_profile_2026-09-01.ctl` | 10,000,000 rows → `raw.customer_profile`, partition 2026-09-01; five names, birth date and address encrypted per customer, SSN and ID document format-preserved, email pseudonymised, phones and postal code masked | 445 s |
+| etl-customer-dim-scd2 | the ingestion completing | 10,000,000 versions opened on 2026-09-01 | 104 s |
+| estate-phase-3 | the SCD2 build completing | Custody built and up | 122 s |
+| ingest-card-txn | `card_txn_2026-09-01.ctl` | 2,000,000 rows → `raw.card_txn`, partition 2026-09-01; every PAN a Custody token | 67 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,810 customers with activity | 14 s |
+| estate-phase-4 | the card feed completing | branch Postgres up | 10 s |
+| ingest-branch | `branch_2026-09-01.ctl` | refused: Keyring was down (README finding 12) | 6 s |
+| estate-phase-4, again | the operator, after the fix | branch Postgres and Keyring up | 17 s |
+| ingest-branch | `branch_2026-09-01.ctl`, re-sent | 60 rows → `raw.branch`, partition 2026-09-01; the manager's name encrypted, email pseudonymised, phone masked | 1 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 5 s |
+| estate-phase-5 | both gold jobs completing | the constant plane alone | 5 s |
 
-The bronze tables were created by their first load, each with an identity
-partition on `business_date`; the loader's own words on the record:
+After the profile snapshot, Keyring held 10,000,000 subjects and
+10,000,000 sightings, and knew this about one of them:
 
 ```
-snook-load: created raw.customer_profile from the written schema, partitioned by business_date
-snook-load: pushed 33 file(s) to s3://warehouse/landed/customer_profile
-snook-load: replaced partition business_date=2026-09-01 of raw.customer_profile
+customer:97: live — operational key available
+  seen in customer-profile-kyc
 ```
 
-Day 1 also found four faults on the way, each fixed and committed before
-the run went on (README findings 1, 4 and 5, and the `-add` the SQL extract
-had never had): the profile snapshot ran twice for nothing before its
-added column stopped reading as schema drift, the card feed's first run
-was refused for want of `create_if_absent`, the customer summary panicked
-on a pushed-down alias, and the branch pipeline filtered a block on a
-column it had not declared. The runs page carries all of it:
+After the card feed, Custody's vault held 1,171,542 PANs — the distinct
+cards behind the day's 2,000,000 transactions — each represented in the
+feed by its token.
 
 ![Runs: day 1](evidence/raaga/runs-day1.png)
-
-The landing folder after the day: the card feed archived by its contract,
-the two table jobs' markers marked used by the Agent.
-
-```
-.state/archive:  card_txn_2026-09-01.ctl  card_txn_2026-09-01.dat
-.state/landing:  branch_2026-09-01.ctl.used  customer_profile_2026-09-01.ctl.used
-```
 
 ## 4. Day 2
 

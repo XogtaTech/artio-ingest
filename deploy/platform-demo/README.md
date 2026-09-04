@@ -434,6 +434,13 @@ changed:
     were dropped and the three contracts authored again against an empty
     catalog.
 
+12. **Phase 4 stopped Keyring under a contract that encrypts** (`estate.sh`).
+    The branch contract, now protecting its manager's name under the
+    branch's key, met "connection refused" from Keyring on its first run:
+    phase 4 had been "branch Postgres up, everything else stopped" since
+    the days when the branch master went in the clear. A phase is defined
+    by what its contracts need; phase 4 keeps Keyring now.
+
 Every run of the three days, as Raaga recorded it:
 
 | Job | Started | Outcome | Wall | If it failed, why |

@@ -38,7 +38,7 @@ phase_services() {
     1) echo "raaga-db lake obs lineage raaga authoring" ;;
     2) echo "raaga-db lake obs lineage raaga authoring oracle keyring" ;;
     3) echo "raaga-db lake obs lineage raaga authoring custody" ;;
-    4) echo "raaga-db lake obs lineage raaga authoring src-pg" ;;
+    4) echo "raaga-db lake obs lineage raaga authoring src-pg keyring" ;;
     5) echo "raaga-db lake obs lineage raaga" ;;
     *) echo "estate.sh: no phase $1" >&2; exit 2 ;;
   esac

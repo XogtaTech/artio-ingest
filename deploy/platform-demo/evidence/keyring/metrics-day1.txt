@@ -1,0 +1,58 @@
+# HELP keyring_values_total Values encrypted and decrypted, by operation.
+# TYPE keyring_values_total counter
+keyring_values_total{op="encrypt"} 4.6667359e+07
+# HELP keyring_keys_minted_total Data encryption keys minted for new subjects.
+# TYPE keyring_keys_minted_total counter
+keyring_keys_minted_total 1e+07
+# HELP http_requests_total HTTP requests served, by method, route and status code.
+# TYPE http_requests_total counter
+http_requests_total{method="GET",route="GET /readyz",code="200"} 1
+http_requests_total{method="POST",route="POST /v1/encrypt",code="200"} 10000
+http_requests_total{method="GET",route="GET /v1/subject",code="200"} 1
+# HELP http_request_duration_seconds HTTP request latency in seconds, by method and route.
+# TYPE http_request_duration_seconds histogram
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.005"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.01"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.025"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.05"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.1"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.25"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="0.5"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="1"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="2.5"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="5"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="10"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /readyz",le="+Inf"} 1
+http_request_duration_seconds_sum{method="GET",route="GET /readyz"} 0.003565502
+http_request_duration_seconds_count{method="GET",route="GET /readyz"} 1
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="0.005"} 0
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="0.01"} 0
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="0.025"} 8
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="0.05"} 4399
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="0.1"} 7979
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="0.25"} 9962
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="0.5"} 9998
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="1"} 10000
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="2.5"} 10000
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="5"} 10000
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="10"} 10000
+http_request_duration_seconds_bucket{method="POST",route="POST /v1/encrypt",le="+Inf"} 10000
+http_request_duration_seconds_sum{method="POST",route="POST /v1/encrypt"} 730.2034831910019
+http_request_duration_seconds_count{method="POST",route="POST /v1/encrypt"} 10000
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="0.005"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="0.01"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="0.025"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="0.05"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="0.1"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="0.25"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="0.5"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="1"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="2.5"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="5"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="10"} 1
+http_request_duration_seconds_bucket{method="GET",route="GET /v1/subject",le="+Inf"} 1
+http_request_duration_seconds_sum{method="GET",route="GET /v1/subject"} 0.004779912
+http_request_duration_seconds_count{method="GET",route="GET /v1/subject"} 1
+# HELP http_requests_in_flight HTTP requests currently being served.
+# TYPE http_requests_in_flight gauge
+http_requests_in_flight 0
