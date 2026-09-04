@@ -2,7 +2,6 @@
   "version": "1.4",
   "pipeline": {
     "name": "customer_txn_summary",
-    "description": "Per-customer card activity from the protected transaction feed: purchase volume and value, returns, declines. The PAN is a custody token here, so the summary never holds cardholder data.",
     "blocks": [
       {
         "name": "df_txn",
@@ -93,6 +92,26 @@
         "filters": [
           "is_current = true"
         ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "enriched",
+        "format": "iceberg",
+        "catalog": "lake",
+        "table": "gold.customer_txn_summary",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "description": "Per-customer card activity from the protected transaction feed: purchase volume and value, returns, declines. The PAN is a custody token here, so the summary never holds cardholder data.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
       }
     ],
     "joins": [
@@ -202,24 +221,6 @@
         "using": [
           "customer_id"
         ]
-      }
-    ],
-    "targets": [
-      {
-        "block": "enriched",
-        "table": "gold.customer_txn_summary",
-        "load": {
-          "mode": "overwrite",
-          "overwriteFilter": "business_date = '${business_date}'"
-        },
-        "catalog": "lake"
-      }
-    ],
-    "parameters": [
-      {
-        "name": "business_date",
-        "type": "date",
-        "description": "the business day, as the ingestion's control file said it; Raaga hands it down from the ingestion run as RAAGA_PARAM_BUSINESS_DATE"
       }
     ]
   }

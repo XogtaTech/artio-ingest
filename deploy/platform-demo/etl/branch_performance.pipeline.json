@@ -2,7 +2,6 @@
   "version": "1.4",
   "pipeline": {
     "name": "branch_performance",
-    "description": "Transaction performance by branch: the protected card feed joined to the branch lookup in Postgres, aggregated per branch and region.",
     "blocks": [
       {
         "name": "df_txn",
@@ -96,6 +95,26 @@
         ]
       }
     ],
+    "targets": [
+      {
+        "block": "by_branch",
+        "format": "iceberg",
+        "catalog": "lake",
+        "table": "gold.branch_performance",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "description": "Transaction performance by branch: the protected card feed joined to the branch lookup in Postgres, aggregated per branch and region.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
     "joins": [
       {
         "name": "by_branch",
@@ -138,24 +157,6 @@
             "alias": "active_customers"
           }
         ]
-      }
-    ],
-    "targets": [
-      {
-        "block": "by_branch",
-        "table": "gold.branch_performance",
-        "load": {
-          "mode": "overwrite",
-          "overwriteFilter": "business_date = '${business_date}'"
-        },
-        "catalog": "lake"
-      }
-    ],
-    "parameters": [
-      {
-        "name": "business_date",
-        "type": "date",
-        "description": "the business day, as the ingestion's control file said it; Raaga hands it down from the ingestion run as RAAGA_PARAM_BUSINESS_DATE"
       }
     ]
   }

@@ -1,0 +1,70 @@
+E
+Snook ETL
+BY XOGTATECH
+Overview
+Pipelines
+Connections
+Runs
+Settings
+CONTROL PLANE
+live
+PIPELINE DESIGNER
+Pipelines
+customer_dim_scd2
+customer_txn_summary
+new_pipeline
+New
++ Add source
+jdbc
+odbc
+file
+iceberg
+delta
++ Add join
++ Add passthrough
+3 dataframes
+1 joins
+1 targets
+unsaved
+schema valid
+Canvas
+JSON
+Download
+Save as new
+df_txn
+iceberg
+FROM
+lake.raw.card_txn
+CATALOG
+lake
+7/7 cols
+df_branch
+iceberg
+FROM
+lake.raw.branch
+CATALOG
+lake
+5/6 cols
+by_branch
+inner join
+USING
+branch_code
+INPUTS
+df_txn · df_branch
+1 filter
+overwrite
+source block
+join
+target load
+PIPELINE
+branch_performance
+DEFINITION
+Name
+Description
+Parameters
+
+Run parameters are supplied at launch and referenced as ${name} in source SQL, paths and join filters — never pasted in as text.
+
+EDITING
+
+Select a block or a join on the canvas to configure it, or use Add source and Add join in the toolbar to create one. Dragging a node stores its position in pipeline.design, which the engine preserves and ignores.

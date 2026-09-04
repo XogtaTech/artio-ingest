@@ -1,15 +1,7 @@
 {
-  "version": "1.4",
+  "version": "1.0",
   "pipeline": {
     "name": "customer_dim_scd2",
-    "description": "The customer dimension with history: each day's protected profile snapshot is merged so a move, a segment change or a closure opens a new version and closes the old one. Names and addresses arrive encrypted under the customer's own Keyring key, so the dimension is erasable per person.",
-    "parameters": [
-      {
-        "name": "business_date",
-        "type": "date",
-        "description": "the business day, as the ingestion's control file said it; Raaga hands it down from the ingestion run as RAAGA_PARAM_BUSINESS_DATE"
-      }
-    ],
     "blocks": [
       {
         "name": "df_profile",
@@ -18,9 +10,6 @@
           "catalog": "lake",
           "table": "raw.customer_profile"
         },
-        "filters": [
-          "business_date = '${business_date}'"
-        ],
         "columns": [
           {
             "name": "CUSTOMER_ID",
@@ -92,6 +81,9 @@
             "type": "date",
             "keep": true
           }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
         ]
       }
     ],
@@ -126,6 +118,14 @@
           }
         }
       }
-    ]
+    ],
+    "description": "The customer dimension with history: each day's protected profile snapshot is merged so a move, a segment change or a closure opens a new version and closes the old one. Names and addresses arrive encrypted under the customer's own Keyring key, so the dimension is erasable per person.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "joins": []
   }
 }
