@@ -45,7 +45,7 @@ part.
 | **AWS** (first) | AWS Glue Data Catalog, `provider: glue` | S3 | a bucket, a Glue database; an IAM principal with S3 read/write on the bucket and Glue create/get/update on the database |
 | Azure | an Iceberg REST catalog fronting ADLS (Apache Polaris or Lakekeeper, run here or there); snook-load's `polaris` provider | ADLS Gen2, `adls.*` properties or snook-ship with a SAS | the REST catalog itself; snooketl reads it as `rest` |
 | Databricks | Unity Catalog, `provider: unity` (`SNOOK_UNITY_HOST`, `SNOOK_UNITY_TOKEN`) | the workspace's external location (S3 or ADLS) | a catalog and schema, an external location; snooketl would read through Unity's Iceberg REST endpoint as `rest` |
-| GCP | an Iceberg REST catalog (BigLake Metastore's Iceberg REST, or Polaris) | GCS, `gcs.*` properties | the REST endpoint; a service-account key |
+| GCP / BigQuery | BigLake: Iceberg on GCS, the tables registered in BigLake and queried from BigQuery (run before — `docs/cloud-test-plan.md`, direct writes; `snook.gcp_protected` is in the local Marquez); the catalog is BigLake Metastore's Iceberg REST endpoint, `provider: rest` | GCS, `gcs.*` properties | a project with BigQuery, a bucket, a service-account key; BigQuery policy tags are the classification equivalent. Bigtable is not involved: BigQuery is not backed by it, and neither tool reads or writes Bigtable |
 
 ## What changes in the repo (Shape A, AWS)
 
