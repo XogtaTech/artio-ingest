@@ -35,15 +35,15 @@ KEYRING_MEM=${KEYRING_MEM:-6g}
 phase_services() {
   case "$1" in
     0) echo "" ;;
-    1) echo "raaga-db lake obs lineage raaga authoring" ;;
-    2) echo "raaga-db lake obs lineage raaga authoring oracle keyring" ;;
-    3) echo "raaga-db lake obs lineage raaga authoring custody" ;;
-    4) echo "raaga-db lake obs lineage raaga authoring src-pg kafka keyring" ;;
-    5) echo "raaga-db lake obs lineage raaga" ;;
+    1) echo "raaga-db lake obs lineage raaga vault authoring" ;;
+    2) echo "raaga-db lake obs lineage raaga vault authoring oracle keyring" ;;
+    3) echo "raaga-db lake obs lineage raaga vault authoring custody" ;;
+    4) echo "raaga-db lake obs lineage raaga vault authoring src-pg kafka keyring" ;;
+    5) echo "raaga-db lake obs lineage raaga vault" ;;
     *) echo "estate.sh: no phase $1" >&2; exit 2 ;;
   esac
 }
-ALL="raaga-db lake obs lineage raaga authoring oracle keyring custody src-pg kafka"
+ALL="raaga-db lake obs lineage raaga vault authoring oracle keyring custody src-pg kafka"
 has() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
@@ -119,6 +119,11 @@ down_authoring() {
   pkill -f "uvicorn snook_api.app:app" 2>/dev/null || true
   pkill -f "snook-ui/node_modules/.bin/vite" 2>/dev/null || true
 }
+
+# ------------------------------------------------------------------- vault --
+# The estate's HashiCorp Vault: every credential the runs read, by reference.
+up_vault()   { "$D/vault/up.sh" >/dev/null && echo "  vault up"; }
+down_vault() { "$D/vault/down.sh"; }
 
 # ------------------------------------------------------------------- raaga --
 # Host processes. Raaga is in every phase but 0, and this script is what

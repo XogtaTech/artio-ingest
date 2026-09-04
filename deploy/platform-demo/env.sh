@@ -17,6 +17,10 @@ export SNOOK_KEYRING_URI=http://127.0.0.1:18090
 export BRANCH_DSN='postgres://snook:snookpw@127.0.0.1:5433/sourcedb?sslmode=disable'
 export CATALOG_PROPS='warehouse=s3://warehouse/,s3.endpoint=http://localhost:9000,s3.access-key-id=minioadmin,s3.secret-access-key=minioadmin,s3.path-style-access=true,s3.region=us-east-1'
 export SNOOK_S3_PROPS="$CATALOG_PROPS"
+# The estate's Vault, by AppRole: what snook-run, the authoring API and
+# snook-ship log in with to resolve vault: references. The ids are written by
+# vault/up.sh into .state (mode 600) and never appear here.
+[ -f "$D/.state/vault/approle-snook-run.env" ] && . "$D/.state/vault/approle-snook-run.env" && export VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
 export SNOOK_STATE_DIR="$D/.state/snook-api"
 export SNOOK_BROWSE_ROOTS="$D"
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318

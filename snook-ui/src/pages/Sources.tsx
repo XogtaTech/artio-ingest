@@ -648,6 +648,7 @@ export function SourcesPage({
                 ? connField("brokers", "Brokers", "localhost:9092")
                 : (
                   <>
+                    {connField("dsn_ref", "Credential reference", "vault:secret/data/snook/kyc#dsn")}
                     {connField("dsn_env", "DSN env var", "SNOOK_DSN_WAREHOUSE")}
                     {connField("dsn", "Literal DSN", "this session only")}
                   </>

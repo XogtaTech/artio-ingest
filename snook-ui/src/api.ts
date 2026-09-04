@@ -17,6 +17,9 @@ export type Connection = {
   code_page?: string;
   dsn?: string;
   dsn_env?: string;
+  /** A credential by reference in any scheme the run resolves — vault:<mount>/data/<path>#<key>,
+   *  awssm:<name>#<key>, azkv:<vault>/<secret>, file:<path>; dsn_env is the env: shorthand. */
+  dsn_ref?: string;
   /** Bootstrap brokers for a stream. An address, not a credential. */
   brokers?: string;
   credential?: "resolved" | "env-missing" | "runtime" | "missing" | "not-required";

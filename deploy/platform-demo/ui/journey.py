@@ -111,13 +111,18 @@ def main():
                 use.click(); pg.wait_for_timeout(1500)
             pg.get_by_placeholder("claims-stream").fill(src["topic"]); pg.wait_for_timeout(400)
         else:
-            if src.get("dsn_env") and pg.locator("tr", has_text=src["connection"]).count() == 0:
+            if (src.get("dsn_env") or src.get("dsn_ref")) and pg.locator("tr", has_text=src["connection"]).count() == 0:
                 # The connection is declared in the page, by reference: the
                 # DSN's environment variable, never the DSN.
                 pg.get_by_role("button", name="New connection").click(); pg.wait_for_timeout(400)
                 pg.get_by_placeholder("warehouse-dev").fill(src["connection"])
                 pg.get_by_label("Engine").select_option(src["kind"])
-                pg.get_by_placeholder("SNOOK_DSN_WAREHOUSE").fill(src["dsn_env"])
+                if src.get("dsn_ref"):
+                    # A credential by reference — the estate's Vault — rather
+                    # than an environment variable's name; never a value.
+                    pg.get_by_placeholder("vault:secret/data/snook/kyc#dsn").fill(src["dsn_ref"])
+                else:
+                    pg.get_by_placeholder("SNOOK_DSN_WAREHOUSE").fill(src["dsn_env"])
                 shot(pg, "new-connection")
                 pg.get_by_role("button", name="Save connection").click(); pg.wait_for_timeout(1200)
                 shot(pg, "connection-saved")

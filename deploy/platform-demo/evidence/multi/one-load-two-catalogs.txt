@@ -1,0 +1,51 @@
+# One load, two catalogs: the branch feed, edited in the UI with a mirror on a second bucket and the second catalog named
+# run dir: .state/runs/branch-lookup/runs/20260904T221730.383222000Z/
+
+## the contract's destination (authored in the UI)
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8182
+    props_ref: env:CATALOG_PROPS
+  table: raw.branch
+  load:
+    mode: snapshot
+    partition_by: business_date
+  landed_prefix: s3://warehouse/landed/branch
+  mirrors:
+  - s3://warehouse-b/landed/branch
+  catalogs_also:
+  - name: lake-b
+    catalog:
+      provider: rest
+      uri: http://localhost:8183
+      props_ref: env:CATALOG_PROPS
+    mirror: s3://warehouse-b/landed/branch
+  create_if_absent: true
+
+## the run's log
+snook-extract: 60 rows -> /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/branch-lookup/runs/20260904T221730.383222000Z/branch-lookup-20260904T221730.383222000Z.parquet (11942 b
+snook-load: pushed 1 file(s) to s3://warehouse/landed/branch
+snook-load: replaced partition business_date=2026-09-04 of raw.branch
+snook-load: classification unchanged for 3 column(s)
+snook-load: appended 1 files to raw.branch
+snook-load: branch-lookup-20260904T221730.383222000Z.parquet already at s3://warehouse-b/landed/branch/branch-lookup-20260904T221730.383222000Z.parquet, not pushed again
+snook-load: replaced partition business_date=2026-09-04 of raw.branch
+snook-load: classification unchanged for 3 column(s)
+snook-load: appended 1 files to raw.branch
+
+## the extract manifest: one digest, two locations
+path    /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/branch-lookup/runs/20260904T221730.383222000Z/branch-lookup-20260904T221730.383222000Z.parquet
+mirrors ['s3://warehouse-b/landed/branch']
+sha256  sha256:ccbe7043389417fdba2d730edc0e27c1a8439d892da29ffb426753c3f1dd4810
+rows    60
+
+## the two ingest manifests: the same shard name, one under each bucket
+minio-lake ['s3://warehouse/landed/branch/branch-lookup-20260904T221730.383222000Z.parquet']
+lake-b     ['s3://warehouse-b/landed/branch/branch-lookup-20260904T221730.383222000Z.parquet']
+partition  business_date 2026-09-04 | business_date 2026-09-04
+
+## both catalogs, asked directly
+:8182 raw.branch location s3://warehouse/raw/branch | partitioned by ['business_date'] | snapshots 14 | classification {'snook.classification.column.manager_email': 'pii:pseudonymize', 'snook.classification.column.manager_name': 'pii:encrypt', 'snook.classification.column.phone': 'pii:mask'}
+:8183 raw.branch location s3://warehouse-b/raw/branch | partitioned by ['business_date'] | snapshots 4 | classification {'snook.classification.column.manager_email': 'pii:pseudonymize', 'snook.classification.column.manager_name': 'pii:encrypt', 'snook.classification.column.phone': 'pii:mask'}

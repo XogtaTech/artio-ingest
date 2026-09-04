@@ -78,6 +78,17 @@ def schedule(job_id, deps):
     return s
 
 
+# Where the ETL jobs run: this machine by default; a cluster's agent when
+# RAAGA_ETL_ENVIRONMENT names one (aws-eks, gcp-gke). The ingestion and the
+# estate always run here, where the sources and the control files are. The
+# job definitions do not change between the two — only the environment a
+# dispatch lands on, which is the point the cloud runs make.
+ETL_ENVIRONMENT = os.environ.get("RAAGA_ETL_ENVIRONMENT", "platform-demo")
+CLOUD_ENVS = {
+    "aws-eks": {"environment_id": "aws-eks", "name": "EKS: snooketl as pods, IRSA, Glue over S3", "kind": "K8S_CLUSTER"},
+    "gcp-gke": {"environment_id": "gcp-gke", "name": "GKE: snooketl as pods, workload identity, BigLake over GCS", "kind": "K8S_CLUSTER"},
+}
+
 ENV = {"environment_id": "platform-demo", "name": "This Mac: snook, snooketl and every service", "kind": "K8S_CLUSTER",
        "region": "local", "runtime_identity_ref": "spiffe://xogta.local/platform-demo/mac-host",
        "serving_agents": ["mac-host-agent"],
@@ -128,9 +139,14 @@ if __name__ == "__main__":
     print(f"resource {ESTATE_RESOURCE}: capacity 1 ({s})")
     s, _ = call("POST", f"/projects/{P}/environments", ENV)
     print("environment platform-demo:", "registered" if s == 201 else f"kept ({s})")
+    for env_id, env in CLOUD_ENVS.items():
+        s, _ = call("POST", f"/projects/{P}/environments", {**ENV, **env})
+        print(f"environment {env_id}:", "registered" if s == 201 else f"kept ({s})")
+    print(f"ETL jobs dispatch to: {ETL_ENVIRONMENT}")
     for jid, name, args, deps in JOBS:
         body = {"job_id": jid, "name": name, "job_type": "batch",
-                "launch_spec": {"runtime_type": "SHELL", "target_environment_ref": "platform-demo",
+                "launch_spec": {"runtime_type": "SHELL",
+                                "target_environment_ref": (ETL_ENVIRONMENT if args[0] == "etl" else "platform-demo"),
                                 "execution_mode": "LOCAL_POD", "image": "host",
                                 "command": [os.path.join(D, "raaga", "run-job.sh")] + args, "env": {"SNOOK_BIN": BIN},
                                 "resources": {"max_concurrent": 1}},
