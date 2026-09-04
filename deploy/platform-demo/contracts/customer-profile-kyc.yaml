@@ -3,7 +3,8 @@ name: customer-profile-kyc
 description: 'KYC customer profile from the core banking Oracle. Owner: retail-banking
   data office. Names and addresses encrypted per customer with Keyring; SSN and ID
   document number format-preserved; email pseudonymised for joins; phones masked.
-  A full snapshot every business day, one partition per day.'
+  A full snapshot every business day, one partition per day. From day 4 the table
+  carries LOYALTY_TIER and no longer PREFERRED_LANG.'
 source:
   kind: sql
   engine: oracle
@@ -231,11 +232,6 @@ schema:
     nullable: true
     physical_type: utf8
     iceberg_type: string
-  - name: PREFERRED_LANG
-    type: char(2)
-    nullable: true
-    physical_type: utf8
-    iceberg_type: string
   - name: CONSENT_MARKETING
     type: char(1)
     nullable: true
@@ -261,6 +257,11 @@ schema:
     nullable: true
     physical_type: utf8
     iceberg_type: string
+  - name: LOYALTY_TIER
+    type: nchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   added:
   - name: business_date
     type: date
@@ -277,6 +278,7 @@ destination:
     partition_by: business_date
   landed_prefix: s3://warehouse/landed/customer_profile
   create_if_absent: true
+  schema_evolution: add
 policy:
   schema_check: fingerprint
   on_drift: fail

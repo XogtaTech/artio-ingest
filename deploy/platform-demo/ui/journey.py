@@ -66,9 +66,16 @@ def main():
 
         if edit:
             # ---- open the existing draft: the change starts from what is there
-            pg.get_by_role("button", name="Open existing").first.click(); pg.wait_for_timeout(600)
-            row = pg.locator("tr", has=pg.locator("strong", has_text=name)).first
-            row.get_by_role("button").first.click(); pg.wait_for_timeout(800)
+            pg.get_by_role("button", name="Open existing").first.click(); pg.wait_for_timeout(1500)
+            # A saved draft opens by name; a contract on disk is loaded from
+            # the files the API found under the browse roots.
+            draft_row = pg.locator("tr", has=pg.locator("strong", has_text=name))
+            if draft_row.count():
+                draft_row.first.get_by_role("button").first.click()
+            else:
+                pg.get_by_placeholder("Filter files…").fill(f"contracts/{name}.yaml"); pg.wait_for_timeout(1500)
+                pg.locator("tr").filter(has_text=f"contracts/{name}.yaml").first.get_by_role("button", name="Load").click()
+            pg.wait_for_timeout(2500)
             shot(pg, "opened-existing")
             pg.locator("button.nav-item", has_text="Sources").click(); pg.wait_for_timeout(800)
         else:
@@ -99,8 +106,10 @@ def main():
                 shot(pg, "new-connection")
                 pg.get_by_role("button", name="Save connection").click(); pg.wait_for_timeout(1200)
                 shot(pg, "connection-saved")
-            pg.locator("tr", has_text=src["connection"]).get_by_role("button", name="Use").click()
-            pg.wait_for_timeout(1500)
+            use = pg.locator("tr", has_text=src["connection"]).get_by_role("button", name="Use")
+            if use.count():
+                use.click(); pg.wait_for_timeout(1500)
+            # (an opened contract already uses its connection: nothing to click)
             select_by_label(pg, 2, src["table"])
         shot(pg, "source")
         pg.get_by_role("button", name="Read schema").click()
@@ -130,6 +139,13 @@ def main():
         shot(pg, "classified")
         for col, d in spec.get("decisions", {}).items():
             row = pg.locator("tr", has=pg.locator("td strong", has_text=col)).filter(has_text=col).first
+            if row.count() == 0 or (row.locator("select").count() == 0
+                                     and row.get_by_role("button", name="classify by hand").count() == 0):
+                # An opened contract's decisions are already made and shown
+                # decided; only a column the classifier newly proposes, or one
+                # the reviewer declares by hand, is open.
+                print(f"[{name}] {col}: already decided, left as it is")
+                continue
             # Rows the classifier said nothing about are declared by hand.
             if row.get_by_role("button", name="classify by hand").count():
                 row.get_by_role("button", name="classify by hand").click(); pg.wait_for_timeout(300)
@@ -153,6 +169,9 @@ def main():
         # ---- the columns the pipeline adds that the record does not carry (the Contract page's mapping panel)
         if spec.get("added"):
             for a in spec["added"]:
+                # An opened contract already carries its added columns.
+                if pg.locator(f'input[value="{a["name"]}"]').count():
+                    continue
                 pg.get_by_role("button", name="Add column").click(); pg.wait_for_timeout(300)
                 pg.get_by_placeholder("processed_ts").last.fill(a["name"])
                 row = pg.locator("tr, div", has=pg.get_by_placeholder("processed_ts").last).last
@@ -237,7 +256,10 @@ def main():
         pg.get_by_placeholder("what this pipeline is for, and who owns it").fill(spec.get("description", ""))
         pg.get_by_placeholder("who reviewed the classification").fill(spec.get("accepted_by", ""))
         if spec.get("row_count_min"):
-            pg.locator("div", has_text="row_count_min").get_by_role("button", name="Add").last.click(); pg.wait_for_timeout(400)
+            # An opened contract may carry the guard already; then there is nothing to add.
+            add = pg.locator("div", has_text="row_count_min").get_by_role("button", name="Add").last
+            if add.count() and add.is_enabled():
+                add.click(); pg.wait_for_timeout(400)
         pg.wait_for_timeout(500)
         shot(pg, "contract")
         pg.get_by_role("button", name="Validate and save").click()

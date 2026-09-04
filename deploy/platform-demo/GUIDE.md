@@ -286,6 +286,31 @@ snook-run reads the control file it was released by.
 
 ![Runs: day 3](evidence/raaga/runs-day3.png)
 
+## 5b. Day 4: the sources change, the contracts are edited
+
+A source does not keep its shape. On day 4 the KYC table gained a column
+the business wanted (`LOYALTY_TIER`, from the credit score) and lost one
+nobody downstream used (`PREFERRED_LANG`); the card feed arrived on its
+second copybook, `REF-CODE-20` retired and `AUTH-CHANNEL` added after
+`CHANNEL`. Both changes are ordinary source events, and both contracts
+were edited in the UI to match — opened from *Open existing*, the source
+read again, the classifier run over the new columns, the destination's
+schema evolution set to *add missing columns*, validated and written
+again. Nothing was authored from scratch.
+
+    # the source changes, as Raaga jobs the operator starts
+    oracle-day-changes   business_date=2026-09-04
+    oracle-schema-change                                  # ALTER TABLE … ADD loyalty_tier; DROP COLUMN preferred_lang
+    ./.state/gen-txn -rows 2000000 -day 4 -layout 2 -data … -copybook .state/data/card_txn_v2.cpy -marker …
+
+    # the contracts, edited where they were authored
+    ../../snook-api/.venv/bin/python ui/journey.py ui/customer-profile-kyc.json evidence/ui/customer-profile-kyc-day4 contracts/customer-profile-kyc.yaml --edit
+    ../../snook-api/.venv/bin/python ui/journey.py ui/card-txn.json            evidence/ui/card-txn-day4            contracts/card-txn.yaml            --edit
+
+DAY4_EDIT_BLOCK
+
+DAY4_RUN_BLOCK
+
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake

@@ -449,6 +449,25 @@ changed:
     control file, then the run's own request, outrank them. The day-3
     branch performance was run again by hand with the right day.
 
+14. **The UI could not find its own contracts** (`snook` discovery). The
+    API's draft store lives in the state directory the purge wipes, so the
+    drafts authored before the purge were gone; the contracts were on disk,
+    and *Open existing* did not list them because discovery scanned a fixed
+    test bed rather than the deployment's browse roots. It scans the browse
+    roots first now, and day 4's edits started from the files.
+
+15. **Re-classifying a contract forgot the reviewer's decisions** (`snook`
+    UI). On day 4 the profile contract was edited after its table changed;
+    running the classifier again replaced every decision with the
+    classifier's proposals, and the four columns the reviewer had declared
+    by hand — DOB and address encrypted, the ID document format-preserved,
+    the postal code masked — came out of the edit unprotected, as did the
+    card feed's customer_id classification. The classify step now keeps
+    every decision for a column the source still has and takes proposals
+    only for columns without one; the edits were run again. A contract
+    edit that can silently drop a protection is the kind of fault this
+    platform exists to prevent, and the UI was the place it lived.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

@@ -315,13 +315,24 @@ export default function App() {
     try {
       const r = await api.classify(selectedRegions, jobSource());
       setResult(r);
+      // A decision already made stands, for every column the source still
+      // has: a contract re-classified after its source changed must keep
+      // what the reviewer declared — by hand or otherwise — and only take
+      // proposals for columns that have none. Running the classifier again
+      // is how a new column gets looked at, not how the old ones get
+      // forgotten.
+      const present = new Set((draft.fields ?? []).map((f) => f.name));
       const next: Record<string, Decision> = {};
+      for (const [name, d] of Object.entries(decisions)) {
+        if (present.has(name)) next[name] = d;
+      }
       for (const p of r.columns) {
         // Class alone is enough. A column can be personal data with no
         // protection proposed — a person's name is the ordinary case — and
         // dropping those here is why the contract used to say nothing about
         // them at all. Presidio identified them; we discarded it.
         if (!p.class) continue;
+        if (next[p.column]) continue;
         // Never pre-accepted. A screen that opens with everything ticked
         // collects a click, not a declaration.
         next[p.column] = {
