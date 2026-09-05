@@ -826,25 +826,35 @@ replica prefix. The replicas are the same tables in namespaces with a
 suffix, `raw_replica`, `silver_replica`, `gold_replica`, beside the day-6
 tables the synchronous pass and the GKE run wrote.
 
-**One pass, from this machine**:
+**One pass, from a pod in the cloud.** The replicator runs where the
+target lake is: a Job on the GKE cluster, the agent's Workload Identity
+for GCS and BigLake, the demo user's AWS keys from Vault for the source. Into fresh namespaces,
+`raw_dr`, `silver_dr`, `gold_dr`, so every byte is copied again and the
+duration stands on its own:
 
 | Table | Snapshots applied | Files copied | Wall |
 |---|---|---|---|
-| gold.branch_performance | 6 | 6 (34 KB) | 11 s |
-| gold.customer_txn_summary | 6 | 6 (176 MB) | 24 s |
-| gold.digital_engagement | 6 | 6 (24 KB) | 9 s |
-| raw.branch | 12 | 6 (72 KB) | 14 s |
-| raw.card_txn | 12 | 6 (5.47 GB) | 6 min 38 s |
-| raw.customer_event | 12 | 6 (472 MB) | 52 s |
-| raw.customer_profile | 12 | 198 (26.28 GB) | 24 min 42 s |
-| silver.customer_dim | 11 | 11 (1.24 GB) | 1 min 52 s |
+| gold.branch_performance | 6 | 6 (34 KB) | 9 s |
+| gold.customer_txn_summary | 6 | 6 (176 MB) | 17 s |
+| gold.digital_engagement | 6 | 6 (24 KB) | 7 s |
+| raw.branch | 12 | 6 (72 KB) | 11 s |
+| raw.card_txn | 12 | 6 (5.47 GB) | 3 min 54 s |
+| raw.customer_event | 12 | 6 (472 MB) | 32 s |
+| raw.customer_profile | 12 | 198 (26.28 GB) | 4 min 13 s |
+| silver.customer_dim | 11 | 11 (1.24 GB) | 1 min 8 s |
+
+The whole lake, 34 GB and every snapshot of eight tables, in 10 minutes
+35 seconds from a pod beside the target — the profile snapshots at
+about 100 MB/s. The same pass had first been run from this machine, into
+`raw_replica` and the rest, in 35 minutes, the profile snapshots alone
+taking 25 through the laptop's link:
+which is why a replicator belongs in the cloud, and why nothing about it
+had to change to go there.
 
 Every snapshot, not only the current one: the replicas carry the six
 days' history — twelve snapshots on each bronze table, one append and
 one partition replace per day — so time travel on the replica answers
-as the primary does. The copies ran through this machine's link at about
-14 MB/s; a replicator in the cloud, on a pod beside either lake, would
-run at the buckets' speed.
+as the primary does.
 
 **What the replica reads back.** The same probes, against the replica
 namespaces on BigLake (`evidence/cloud/replica/tables/`):
@@ -859,7 +869,8 @@ namespaces on BigLake (`evidence/cloud/replica/tables/`):
 | 2026-09-06 | 1545871 | 2286154371.630044 | 60 | 1959443813.26 |
 
 Six rows, the same as Glue's six to the cent — read from files Artio
-copied and manifests it rewrote, through a catalog it registered.
+copied and manifests it rewrote, through a catalog it registered; the
+`_dr` namespaces the cloud pass wrote read the same.
 
 The bronze replicas, six partitions each of the same sizes; the silver
 replica's versions by the day they started, the same counts Glue's

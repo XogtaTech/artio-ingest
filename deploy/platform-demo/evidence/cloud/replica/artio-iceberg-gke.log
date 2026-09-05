@@ -1,0 +1,12 @@
+job artio-iceberg started 20:07:08Z
+artio-iceberg: 2026/09/05 20:07:19 gold.branch_performance: 6 snapshot(s) applied, 6 file(s) (33956 B) copied, registered in 9s
+artio-iceberg: 2026/09/05 20:07:35 gold.customer_txn_summary: 6 snapshot(s) applied, 6 file(s) (176.4 MB) copied, registered in 17s
+artio-iceberg: 2026/09/05 20:07:43 gold.digital_engagement: 6 snapshot(s) applied, 6 file(s) (23521 B) copied, registered in 7s
+artio-iceberg: 2026/09/05 20:07:54 raw.branch: 12 snapshot(s) applied, 6 file(s) (71652 B) copied, registered in 11s
+artio-iceberg: 2026/09/05 20:11:48 raw.card_txn: 12 snapshot(s) applied, 6 file(s) (5.47 GB) copied, registered in 3m54s
+artio-iceberg: 2026/09/05 20:12:20 raw.customer_event: 12 snapshot(s) applied, 6 file(s) (471.7 MB) copied, registered in 32s
+artio-iceberg: 2026/09/05 20:16:32 raw.customer_profile: 12 snapshot(s) applied, 198 file(s) (26.28 GB) copied, registered in 4m13s
+artio-iceberg: 2026/09/05 20:17:41 silver.customer_dim: 11 snapshot(s) applied, 11 file(s) (1.24 GB) copied, registered in 1m8s
+job artio-iceberg: start=2026-09-05T20:07:08Z end=2026-09-05T20:17:43Z succeeded=1
+NAME                  READY   STATUS      RESTARTS   AGE   IP           NODE                                  NOMINATED NODE   READINESS GAT
+artio-iceberg-256w7   0/1     Completed   0          10m   10.71.0.87   gk3-snook-demo-pool-1-bc22a48c-q65j   <none>           <none>
