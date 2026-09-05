@@ -910,6 +910,18 @@ DR's Iceberg replicator, every snapshot of every table, in
     — the graph re-registered with the primary. A dependency names a job;
     which cloud runs the job is a property of the day.
 
+59. **A schedule re-registered mid-day** (`raaga`, the scheduler;
+    `platform-demo`, `register.py`). Re-registering the estate's phases for
+    the primary switch (finding 58) while day 8's profile snapshot was
+    being read gave the new schedules a first evaluation, and a
+    dependency-only job's first slot is "the last time my dependencies
+    finished" — which for phase 3 was the GKE dimension build of day 6.
+    Phase 3 ran at once, stopped Oracle and Keyring, and the extract in
+    flight failed after 336 s; a gold build fired the same way for a day
+    already built. A newly registered dependency-only schedule should start
+    from now, not from history; until then, the graph is re-registered
+    before a day starts, never during one.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
