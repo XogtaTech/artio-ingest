@@ -836,6 +836,19 @@ BigLake, in `evidence/cloud/runs-day6.txt` and
     caps, which has to be known: a pod that spills declares its scratch the
     way it declares its memory.
 
+52. **One pod, three jobs** (`raaga`, the agent; `platform-demo`,
+    `register.py`). The moment the GKE agent appeared, the scheduler
+    released everything whose inputs were complete — the branch table, and
+    after the dimension, the two gold builds together with a second
+    dimension build the dependency rule owed it — and the agent ran every
+    dispatch it was handed at once. Three snook-etl processes in a 6.8 GiB
+    pod were killed together, and their leases brought them back together.
+    A job's `max_concurrent` is per job, not per agent, and the agent has no
+    ceiling of its own. The demo puts every cluster environment's ETL jobs
+    on a scheduler resource of capacity one, `pod-<environment>`, so the
+    master hands a pod one job at a time; an agent ought to be able to say
+    how many it takes.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
