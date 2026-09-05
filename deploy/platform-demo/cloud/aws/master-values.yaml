@@ -6,6 +6,9 @@ master:
   # scheduler's state, the bus — as the laptop runs it. The SQLite backend
   # wants one writer on one volume, and the chart's master is three pods.
   storageBackend: postgres
+  # Two nodes, no room for a second master beside the first: the old pod
+  # goes before the new one comes (finding 65).
+  updateStrategy: Recreate
   registry:
     postgres:
       enabled: true
