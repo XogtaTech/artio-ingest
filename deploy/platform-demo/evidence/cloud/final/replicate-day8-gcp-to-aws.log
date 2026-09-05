@@ -1,0 +1,7 @@
+pushed 749771281141.dkr.ecr.us-east-1.amazonaws.com/snook-etl:artio-drd
+job artio-iceberg started 21:42:55Z
+artio-iceberg: 2026/09/05 21:43:01 gold.branch_performance: 2 snapshot(s) applied, 2 file(s) (11369 B) copied in 2s
+artio-iceberg: 2026/09/05 21:43:03 gold.customer_txn_summary: 1 snapshot(s) applied, 1 file(s) (29.4 MB) copied in 2s
+artio-iceberg: 2026/09/05 21:43:05 gold.digital_engagement: 2 snapshot(s) applied, 2 file(s) (7835 B) copied in 2s
+artio-iceberg: 2026/09/05 21:43:09 silver.customer_dim: 2 snapshot(s) applied, 2 file(s) (11.8 MB) copied in 4s
+job: succeeded= failed= start=2026-09-05T21:42:55Z end=
