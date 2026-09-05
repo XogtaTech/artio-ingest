@@ -28,7 +28,7 @@ from .store import state_dir
 # Which catalogs are addressed over HTTP, and so need a URL rather than a
 # region or a metastore address. Mirrors the contract validator.
 HTTP_PROVIDERS = ("rest", "polaris", "unity")
-PROVIDERS = ("rest", "polaris", "unity", "glue", "hive", "sql", "path")
+PROVIDERS = ("rest", "polaris", "unity", "glue", "biglake", "hive", "sql", "path")
 
 
 @dataclass

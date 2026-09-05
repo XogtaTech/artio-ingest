@@ -1009,8 +1009,9 @@ func (c *Contract) validate(caps Capabilities) error {
 	switch c.Destination.Catalog.Provider {
 	case "rest", "polaris", "unity":
 		// These are addressed over HTTP. Glue and hive take a region or a
-		// metastore address instead, and path is a filesystem location, so
-		// none of those is required to look like a URL.
+		// metastore address instead, path is a filesystem location, and
+		// biglake has one endpoint the loader knows, so none of those is
+		// required to look like a URL.
 		u, err := url.Parse(c.Destination.Catalog.URI)
 		if err != nil || u.Scheme == "" || u.Host == "" {
 			return fmt.Errorf(
@@ -1026,7 +1027,7 @@ func (c *Contract) validate(caps Capabilities) error {
 	switch c.Destination.Format {
 	case "iceberg":
 		switch c.Destination.Catalog.Provider {
-		case "rest", "polaris", "unity", "glue", "sql", "hive":
+		case "rest", "polaris", "unity", "glue", "biglake", "sql", "hive":
 		default:
 			return fmt.Errorf("catalog provider %q does not support iceberg", c.Destination.Catalog.Provider)
 		}

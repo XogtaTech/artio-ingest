@@ -36,7 +36,7 @@ Usage:
 
 Common options:
 	-table-format string      iceberg | delta (default iceberg)
-	-catalog-provider string  rest | polaris | unity | glue | sql | hive | path
+	-catalog-provider string  rest | polaris | unity | glue | biglake | sql | hive | path
 	-catalog-type string      deprecated alias for -catalog-provider
   -catalog-uri string    catalog endpoint
   -catalog-props string  extra catalog properties: k=v[,k=v...] (credentials etc.)

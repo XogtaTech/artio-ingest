@@ -20,7 +20,7 @@ import (
 
 func runCatalog(args []string) int {
 	fs := flag.NewFlagSet("catalog", flag.ContinueOnError)
-	provider := fs.String("catalog-provider", "rest", "rest | glue | sql | hive")
+	provider := fs.String("catalog-provider", "rest", "rest | glue | biglake | sql | hive")
 	uri := fs.String("catalog-uri", "", "catalog endpoint")
 	namespace := fs.String("namespace", "", "list the tables in this namespace")
 	tableName := fs.String("table", "", "report this table's columns (namespace.table)")

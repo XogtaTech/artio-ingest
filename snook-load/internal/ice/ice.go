@@ -64,7 +64,7 @@ type Handle struct {
 
 // Open loads a catalog and table.
 //
-//	catalogType: "rest" | "glue" | "sql" | "hive"
+//	catalogType: "rest" | "glue" | "sql" | "hive" | "biglake" (rest with Google credentials)
 //	uri:         catalog endpoint (REST URI, metastore URI, ...)
 //	ident:       namespace.table (dots separate levels)
 //	props:       extra catalog properties (credentials, warehouse, ...)
@@ -74,6 +74,9 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 		p[k] = v
 	}
 	awsEnvFrom(p)
+	if err := gcpFrom(ctx, p); err != nil {
+		return nil, err
+	}
 	// SEAM: catalog loading. v0.6.0 registers implementations under type
 	// names and loads by properties. If this signature drifted, the
 	// replacement is catalog.LoadCatalog(ctx, name, props) or the

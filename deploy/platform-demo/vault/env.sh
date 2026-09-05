@@ -18,4 +18,18 @@ eval "$(curl -s -H "X-Vault-Token: $_TOK" "$VAULT_ADDR/v1/secret/data/snook/$1" 
 import sys,json,shlex
 d=json.load(sys.stdin).get('data',{}).get('data',{})
 for k,v in d.items(): print('export %s=%s' % (k, shlex.quote(v)))")"
+# GCP: the service account's key travels as one base64 line and becomes a
+# file only the operator can read; the catalog and the landed prefix are
+# derived from the project, the catalog and the bucket, so the secret holds
+# only what CloudShell produced.
+if [ -n "${GOOGLE_APPLICATION_CREDENTIALS_B64:-}" ]; then
+  _KEY="$_D/.state/vault/gcp-key.json"
+  ( umask 077; printf '%s' "$GOOGLE_APPLICATION_CREDENTIALS_B64" | base64 -d > "$_KEY" )
+  export GOOGLE_APPLICATION_CREDENTIALS="$_KEY"
+  export CATALOG_URI="${CATALOG_URI:-https://biglake.googleapis.com/iceberg/v1/restcatalog}"
+  export CATALOG_PROPS="${CATALOG_PROPS:-warehouse=bl://projects/$GCP_PROJECT/catalogs/$GCP_BIGLAKE_CATALOG,gcp.project=$GCP_PROJECT,gcp.catalog=$GCP_BIGLAKE_CATALOG,gcp.credentials-file=$_KEY}"
+  export SNOOK_CLOUD_BUCKET="${SNOOK_CLOUD_BUCKET:-$SNOOK_GCS_BUCKET}"
+  export LANDED_PREFIX="${LANDED_PREFIX:-gs://$SNOOK_GCS_BUCKET/landed}"
+  unset _KEY
+fi
 unset _TOK _D

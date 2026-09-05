@@ -25,7 +25,9 @@ func Iceberg(provider string, props map[string]string) (string, map[string]strin
 	switch provider {
 	case "polaris", "unity":
 		return "rest", normalized, nil
-	case "rest", "glue", "sql", "hive":
+	case "rest", "glue", "biglake", "sql", "hive":
+		// biglake stays biglake here: the loader opens it as rest once it
+		// has minted Google's token and named the warehouse.
 		return provider, normalized, nil
 	default:
 		return "", nil, fmt.Errorf("catalog provider %q does not support iceberg", provider)

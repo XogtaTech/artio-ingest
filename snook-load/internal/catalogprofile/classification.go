@@ -57,7 +57,10 @@ type ClassificationSupport struct {
 // Classification reports what the named provider can carry.
 func Classification(provider string) ClassificationSupport {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "", "rest":
+	case "", "rest", "biglake":
+		// BigLake speaks Iceberg REST; table properties land as they do on
+		// any REST catalog. Its column-level policy tags live in BigQuery's
+		// own API, which this endpoint is not.
 		return ClassificationSupport{Properties: true}
 
 	case "polaris":
