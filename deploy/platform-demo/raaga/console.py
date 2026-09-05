@@ -4,6 +4,7 @@ photograph the run as it lands.
 
     python3 console.py <shots dir> [job_id ...]
 """
+import os
 import json
 import urllib.request
 import sys
@@ -11,7 +12,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-API = "http://127.0.0.1:8080"
+API = os.environ.get("RAAGA_API", "http://127.0.0.1:8080")
 UI = "http://127.0.0.1:5174/"
 PROJECT = "retail-banking"
 OPERATOR = "rajesh"

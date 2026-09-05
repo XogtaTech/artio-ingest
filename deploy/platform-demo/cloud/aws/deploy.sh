@@ -11,9 +11,8 @@ D=$(cd "$(dirname "$0")/../.." && pwd); RAAGA="$D/../../../raaga"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text); REG="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
 CLUSTER="${CLUSTER:-snook-demo}"
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REG" >/dev/null
-for pair in "raaga-master:demo raaga-master" "raaga-agent-snook:demo raaga-agent" "snook-etl:local snook-etl"; do
-  set -- $pair; docker tag "$1" "$REG/$2:demo"; docker push -q "$REG/$2:demo" && echo "pushed $REG/$2:demo"
-done
+push() { docker tag "$1" "$REG/$2:demo"; docker push -q "$REG/$2:demo" >/dev/null && echo "pushed $REG/$2:demo"; }
+push raaga-master:demo raaga-master; push raaga-agent-snook:demo raaga-agent; push snook-etl:local snook-etl
 aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER" >/dev/null
 kubectl apply -f "$D/cloud/aws/k8s/namespace-and-storage.yaml"
 if ! kubectl -n raaga get secret raaga-bus-database >/dev/null 2>&1; then
