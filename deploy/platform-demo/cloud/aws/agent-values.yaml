@@ -6,11 +6,13 @@ agent:
   tenantId: xogta
   projectId: retail-banking
   childAirflowRef: none
+  # The pod's AWS identity comes from an EKS Pod Identity association on
+  # this service account (cloud/aws/README.md), not from an IRSA annotation:
+  # the cluster has no OIDC provider, and an annotation would make the SDK
+  # try a web identity that does not exist before anything else.
   serviceAccount:
     create: true
     name: raaga-agent
-    annotations:
-      eks.amazonaws.com/role-arn: arn:aws:iam::REPLACE_ACCOUNT:role/snook-demo-raaga-agent
   image:
     repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/raaga-agent
     tag: demo

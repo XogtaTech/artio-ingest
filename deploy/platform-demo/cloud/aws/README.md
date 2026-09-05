@@ -10,10 +10,12 @@ the bucket and those four databases, nothing else. Put the credentials in Vault:
 
     vault/put.sh cloud/aws AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY SNOOK_CLOUD_BUCKET SNOOK_GLUE_DATABASE
 
-**Run 2 (EKS).** Raaga's `raaga/deploy/overlays/eks` with the tokens
-replaced (`eks-values.md` lists them); the runtime pods' IRSA role gets
-the same policy as above plus `secretsmanager:GetSecretValue` on the
-demo's secrets, or Vault on the cluster with Kubernetes auth. The
+**Run 2 (EKS).** The values in this directory (`master-values.yaml`,
+`agent-values.yaml`, `k8s/`) and `deploy.sh`. The agent's pod reaches the
+lake through an **EKS Pod Identity** association on its service account,
+`raaga/raaga-agent`, to the role `snook-demo-raaga-agent` carrying the
+lake policy — no OIDC provider, no key in the cluster. The EBS driver runs
+on the node role for the master's state volume. The
 snooketl image goes to ECR:
 
     cd ../../../.. && docker build -f snooketl/Dockerfile -t REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/snook-etl:demo .
