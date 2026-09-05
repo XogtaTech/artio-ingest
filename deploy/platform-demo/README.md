@@ -641,6 +641,16 @@ changed:
     and nothing about its shape changes. An hour to learn the name of an
     instance type; the account, not the platform.
 
+32. **The EBS driver had no credentials on a cluster without an OIDC
+    provider** (the account's shape, again). Its controller pods cannot
+    borrow the node's role through the instance metadata service — the
+    hop limit stops a pod — and with no OIDC provider they have no web
+    identity either, so every volume stayed pending and the master's
+    state disk with it. A Pod Identity association on the driver's
+    service account, as the agent already had, is what a cluster in this
+    shape needs; noted in `cloud/aws/README.md` so the next cluster gets
+    it on the first day.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
