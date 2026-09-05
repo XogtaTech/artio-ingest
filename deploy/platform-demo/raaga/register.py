@@ -84,6 +84,12 @@ def schedule(job_id, deps):
 # job definitions do not change between the two — only the environment a
 # dispatch lands on, which is the point the cloud runs make.
 ETL_ENVIRONMENT = os.environ.get("RAAGA_ETL_ENVIRONMENT", "platform-demo")
+# A second cloud's ETL, beside the first: RAAGA_ETL_ALSO="gcp-gke:gcp"
+# registers every ETL job again as <job>-gcp in environment gcp-gke, its
+# dependencies the same ingestion jobs (which land in every cloud at once)
+# and the suffixed builds of its own kind. The estate's phases wait on the
+# first cloud's gold; the second cloud's runs beside, on its own pod.
+ETL_ALSO = [tuple(x.split(":", 1)) for x in os.environ.get("RAAGA_ETL_ALSO", "").split() if ":" in x]
 CLOUD_ENVS = {
     # Served by the agent that runs inside that cluster (cloud/*/agent-values.yaml);
     # the endpoints are the cloud's own services, reached with the pod's identity.
@@ -185,3 +191,30 @@ if __name__ == "__main__":
             call("DELETE", f"/projects/{P}/jobs/{jid}/schedule" + (f"?expected_version={version}" if version else ""))
             s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps))
         print(f"{jid}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")
+    etl_ids = {jid for jid, _, args, _ in JOBS if args[0] == "etl"}
+    for env_id, suffix in ETL_ALSO:
+        print(f"ETL jobs also dispatch to: {env_id} (as *-{suffix})")
+        for jid, name, args, deps in JOBS:
+            if args[0] != "etl":
+                continue
+            jid2 = f"{jid}-{suffix}"
+            deps2 = [f"{d}-{suffix}" if d in etl_ids else d for d in deps]
+            body = {"job_id": jid2, "name": f"{name} — on {env_id}", "job_type": "batch",
+                    "launch_spec": {"runtime_type": "SHELL", "target_environment_ref": env_id,
+                                    "execution_mode": "LOCAL_POD", "image": "host",
+                                    "command": ["/opt/platform-demo/raaga/run-job-eks.sh"] + args,
+                                    "env": {"SNOOK_BIN": "/opt/snook/bin"},
+                                    "resources": {"max_concurrent": 1}},
+                    "dependencies": deps2, "priority": 0, "retries": 0, "timeout_seconds": 7200,
+                    "extra_attributes_base64": "", "enabled": True}
+            s, _ = call("POST", f"/projects/{P}/jobs", body)
+            if s != 201:
+                _, current = call("GET", f"/projects/{P}/jobs/{jid2}")
+                s, _ = call("PUT", f"/projects/{P}/jobs/{jid2}?expected_version={current['version']}", body)
+            s2, _ = call("POST", f"/projects/{P}/jobs/{jid2}/schedule", schedule(jid2, deps2))
+            if s2 != 201:
+                _, current = call("GET", f"/projects/{P}/jobs/{jid2}/schedule")
+                version = current.get("version") if isinstance(current, dict) else None
+                call("DELETE", f"/projects/{P}/jobs/{jid2}/schedule" + (f"?expected_version={version}" if version else ""))
+                s2, _ = call("POST", f"/projects/{P}/jobs/{jid2}/schedule", schedule(jid2, deps2))
+            print(f"{jid2}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")
