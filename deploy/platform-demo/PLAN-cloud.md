@@ -280,4 +280,5 @@ catalog and the overlay do.
 - GCP set up: BigLake as a provider in every tool, pre-checks passed (`evidence/cloud/gcp-prechecks.txt`), findings 46–47.
 - Run 3 (day 6 to both clouds at once, ETL on EKS): done, guide 5g; findings 48–49.
 - Run 4 (day 6's ETL on GKE against BigLake, the same pipelines with the catalog's name changed, a third agent under the same master): done, guide 5h; the gold identical to the cent; findings 50–53.
-- Next: Artio DR for the asynchronous shape (S3/Glue → GCS/BigLake); Azure, Snowflake, Databricks as their secrets arrive.
+- Artio DR, the asynchronous shape: `artio-drd iceberg` replicated the eight tables, 34 GB, every snapshot, from Glue over S3 to BigLake over GCS in one pass; every replica probe equals Glue's (guide 5i; finding 54).
+- Next: Azure, Snowflake, Databricks as their secrets arrive; the replicator's continuous mode exercised by a day landing after the replica exists.

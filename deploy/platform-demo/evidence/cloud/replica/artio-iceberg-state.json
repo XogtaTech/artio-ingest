@@ -1,0 +1,44 @@
+{
+  "tables": {
+    "gold.branch_performance": {
+      "lastSnapshotId": 7758521026757096076,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/gold.db/branch_performance/metadata/00006-49d3d388-1315-46a6-b319-487b24f88436.metadata.json",
+      "updatedAt": "2026-09-05T19:00:23.947996Z"
+    },
+    "gold.customer_txn_summary": {
+      "lastSnapshotId": 5401033668577690359,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/gold.db/customer_txn_summary/metadata/00006-b4dc63e7-7dff-4036-b862-d2ae128a59dd.metadata.json",
+      "updatedAt": "2026-09-05T19:00:48.09046Z"
+    },
+    "gold.digital_engagement": {
+      "lastSnapshotId": 9191986622252530724,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/gold.db/digital_engagement/metadata/00006-a031623b-1d4b-48de-a0ed-3b0f945202ed.metadata.json",
+      "updatedAt": "2026-09-05T19:00:57.152179Z"
+    },
+    "raw.branch": {
+      "lastSnapshotId": 2668166480771779063,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/raw.db/branch/metadata/00007-ae171e98-acfa-4fb5-a3c7-892220802794.metadata.json",
+      "updatedAt": "2026-09-05T19:00:57.570275Z"
+    },
+    "raw.card_txn": {
+      "lastSnapshotId": 112482028003500606,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/raw.db/card_txn/metadata/00009-2e3058cf-3a8a-412a-830b-30570115d06b.metadata.json",
+      "updatedAt": "2026-09-05T19:07:35.494758Z"
+    },
+    "raw.customer_event": {
+      "lastSnapshotId": 6982196680365204056,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/raw.db/customer_event/metadata/00007-1d0c111e-55ba-4586-b2bc-0d8f406c86f0.metadata.json",
+      "updatedAt": "2026-09-05T19:08:27.125625Z"
+    },
+    "raw.customer_profile": {
+      "lastSnapshotId": 6360979391054420109,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/raw.db/customer_profile/metadata/00009-04643538-645e-41f3-a784-28b29fdab35c.metadata.json",
+      "updatedAt": "2026-09-05T19:33:08.747384Z"
+    },
+    "silver.customer_dim": {
+      "lastSnapshotId": 2010446100747230074,
+      "metadataLocation": "s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/00006-9f086ec8-02c0-45f6-a11d-4234d34f2d86.metadata.json",
+      "updatedAt": "2026-09-05T19:35:01.197161Z"
+    }
+  }
+}

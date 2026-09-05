@@ -797,6 +797,104 @@ clouds' catalogs. That is the platform-agnostic claim as a record: the
 CDO who holds these two tables can move the work to whichever cloud
 offers the better terms, and the answer does not change.
 
+## 11e. The asynchronous shape: the lake replicated from AWS to GCP
+
+The ninth pass is the other way to keep two clouds in step. Day 6 showed
+the synchronous shape — one load, two commits, the writer paying for both
+clouds. Artio DR is the asynchronous one: a primary lake, replicas that
+trail it by the time the link takes, nothing changed in the jobs that
+write. Artio DR mirrors Hadoop clusters from their change events rather
+than from scans; an Iceberg lake carries its own change events in its
+metadata — every snapshot names the manifests and every manifest names
+the data files it added or removed — so the same principle needed a new
+source and a new sink, not a new product.
+
+`artio-drd iceberg` walks every Iceberg table of the source catalog:
+for each snapshot the replica lacks, in order, its manifests and manifest
+list are rewritten from the source bucket's locations to the target's and
+its data files copied when the target does not already hold them; then
+the table is registered in the target catalog from the rewritten metadata,
+or the new snapshots committed to it. The source here is Glue over S3,
+read with a SigV4 signer; the target is BigLake over GCS, written with a
+Google token; the credentials come from the estate's Vault through the
+same environment file as every other run (`cloud/artio/iceberg.yaml`,
+`cloud/artio/run.sh`). BigLake taught one rule on the first attempt
+(finding 54): a registered table's metadata must live under the catalog's
+own warehouse by namespace and table, so a table's location is rewritten
+to where the target wants it and only the landed data files follow the
+replica prefix. The replicas are the same tables in namespaces with a
+suffix, `raw_replica`, `silver_replica`, `gold_replica`, beside the day-6
+tables the synchronous pass and the GKE run wrote.
+
+**One pass, from this machine**:
+
+| Table | Snapshots applied | Files copied | Wall |
+|---|---|---|---|
+| gold.branch_performance | 6 | 6 (34 KB) | 11 s |
+| gold.customer_txn_summary | 6 | 6 (176 MB) | 24 s |
+| gold.digital_engagement | 6 | 6 (24 KB) | 9 s |
+| raw.branch | 12 | 6 (72 KB) | 14 s |
+| raw.card_txn | 12 | 6 (5.47 GB) | 6 min 38 s |
+| raw.customer_event | 12 | 6 (472 MB) | 52 s |
+| raw.customer_profile | 12 | 198 (26.28 GB) | 24 min 42 s |
+| silver.customer_dim | 11 | 11 (1.24 GB) | 1 min 52 s |
+
+Every snapshot, not only the current one: the replicas carry the six
+days' history — twelve snapshots on each bronze table, one append and
+one partition replace per day — so time travel on the replica answers
+as the primary does. The copies ran through this machine's link at about
+14 MB/s; a replicator in the cloud, on a pod beside either lake, would
+run at the buckets' speed.
+
+**What the replica reads back.** The same probes, against the replica
+namespaces on BigLake (`evidence/cloud/replica/tables/`):
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
+| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
+| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
+| 2026-09-05 | 1546333 | 2286265654.979978 | 60 | 1960018871.0600004 |
+| 2026-09-06 | 1545871 | 2286154371.630044 | 60 | 1959443813.26 |
+
+Six rows, the same as Glue's six to the cent — read from files Artio
+copied and manifests it rewrote, through a catalog it registered.
+
+The bronze replicas, six partitions each of the same sizes; the silver
+replica's versions by the day they started, the same counts Glue's
+dimension shows after day 6; the digital and stream probes the same:
+
+| business_date | card_txn_rows | customer_profile_rows | branch_rows |
+|---|---|---|---|
+| 2026-09-01 | 2000000 | 10000000 | 60 |
+| 2026-09-02 | 2000000 | 10000000 | 60 |
+| 2026-09-03 | 2000000 | 10000000 | 60 |
+| 2026-09-04 | 2000000 | 10000000 | 60 |
+| 2026-09-05 | 2000000 | 10000000 | 60 |
+| 2026-09-06 | 2000000 | 10000000 | 60 |
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-01 | false | false | 466526 |
+| 2026-09-01 | true | false | 9533474 |
+| 2026-09-02 | true | false | 93260 |
+| 2026-09-03 | true | false | 93288 |
+| 2026-09-04 | true | false | 93331 |
+| 2026-09-05 | true | false | 93297 |
+| 2026-09-06 | true | false | 93350 |
+
+![silver versions on the replica](evidence/cloud/replica/tables/table-probe.silver_versions.png)
+
+
+What this pass adds to the argument: the two shapes are complements, and
+the contract chooses. A table that must agree everywhere at the moment of
+commit is written to every catalog by the load; everything else, and every
+lake's disaster-recovery copy, follows a primary asynchronously with no
+change to the jobs. Either way the tables are Iceberg, the catalogs are
+whichever cloud offers them, and nothing in the platform knows the
+difference.
+
 ## 12. What a reader sees
 
 Every probe below is a snook-etl pipeline run against the lake after

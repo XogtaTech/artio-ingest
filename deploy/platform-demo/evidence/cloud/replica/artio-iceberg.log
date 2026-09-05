@@ -1,0 +1,8 @@
+artio-iceberg: 2026/09/05 15:00:23 gold.branch_performance: 6 snapshot(s) applied, 6 file(s) (33956 B) copied, registered in 11s
+artio-iceberg: 2026/09/05 15:00:48 gold.customer_txn_summary: 6 snapshot(s) applied, 6 file(s) (176.4 MB) copied, registered in 24s
+artio-iceberg: 2026/09/05 15:00:57 gold.digital_engagement: 6 snapshot(s) applied, 6 file(s) (23521 B) copied, registered in 9s
+artio-iceberg: 2026/09/05 15:00:57 raw.branch: 0 snapshot(s) applied, 0 file(s) (0 B) copied in 0s
+artio-iceberg: 2026/09/05 15:07:35 raw.card_txn: 12 snapshot(s) applied, 6 file(s) (5.47 GB) copied, registered in 6m38s
+artio-iceberg: 2026/09/05 15:08:27 raw.customer_event: 12 snapshot(s) applied, 6 file(s) (471.7 MB) copied, registered in 52s
+artio-iceberg: 2026/09/05 15:33:08 raw.customer_profile: 12 snapshot(s) applied, 198 file(s) (26.28 GB) copied, registered in 24m42s
+artio-iceberg: 2026/09/05 15:35:01 silver.customer_dim: 11 snapshot(s) applied, 11 file(s) (1.24 GB) copied, registered in 1m52s
