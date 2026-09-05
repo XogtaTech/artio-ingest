@@ -28,12 +28,22 @@ export SNOOK_S3_PROPS="$CATALOG_PROPS"
 # The operator's switch: `echo aws > .state/target` and every run from then
 # on — the agent's included, which has no environment of its own to set —
 # carries that cloud's secret from Vault. Absent, local.
+# Several targets at once — "aws gcp" — for the passes where one load lands
+# on every cloud: every named cloud's secret is loaded, the first named last,
+# so the generic names (CATALOG_URI, CATALOG_PROPS, LANDED_PREFIX) are the
+# primary's. The contracts name each cloud's catalog by reference anyway.
 export SNOOK_TARGET="${SNOOK_TARGET:-$(cat "$D/.state/target" 2>/dev/null || echo local)}"
-case "$SNOOK_TARGET" in
-  local) ;;
-  aws|gcp|azure) . "$D/vault/env.sh" "cloud/$SNOOK_TARGET" ;;
-  *) echo "SNOOK_TARGET=$SNOOK_TARGET is not local, aws, gcp or azure" >&2 ;;
-esac
+_primary=""
+eval "set -- $SNOOK_TARGET"   # split the words the same way in sh and zsh
+for _t in "$@"; do
+  case "$_t" in
+    local) ;;
+    aws|gcp|azure) [ -z "$_primary" ] && _primary="$_t" || . "$D/vault/env.sh" "cloud/$_t" ;;
+    *) echo "SNOOK_TARGET=$_t is not local, aws, gcp or azure" >&2 ;;
+  esac
+done
+[ -n "$_primary" ] && . "$D/vault/env.sh" "cloud/$_primary"
+unset _t _primary
 export SNOOK_STATE_DIR="$D/.state/snook-api"
 export SNOOK_BROWSE_ROOTS="$D"
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
