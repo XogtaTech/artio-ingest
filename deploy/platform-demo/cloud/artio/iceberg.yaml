@@ -1,0 +1,30 @@
+# Artio DR, the Iceberg shape: the lake on S3 under Glue replicated to GCS
+# under BigLake from the tables' own snapshot logs. Every ${NAME} is read
+# from the environment the run starts with — the estate's env.sh, both
+# clouds' secrets from Vault — so this file holds no credential.
+#
+#   cloud/artio/run.sh [--once]
+source:
+  catalog: { kind: glue, region: ${AWS_REGION} }
+  s3:
+    bucket: ${SNOOK_CLOUD_BUCKET}
+    region: ${AWS_REGION}
+    accessKeyId: ${AWS_ACCESS_KEY_ID}
+    secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
+  namespaces: [raw, silver, gold]
+  tables: []                      # every Iceberg table of those namespaces
+target:
+  catalog:
+    uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
+    warehouse: bl://projects/${GCP_PROJECT}/catalogs/${GCP_BIGLAKE_CATALOG}
+    project: ${GCP_PROJECT}
+    serviceAccountKey: ${GOOGLE_APPLICATION_CREDENTIALS}
+    location: gs://${SNOOK_GCS_BUCKET}/warehouse   # a registered table's metadata must live under it
+  gcs:
+    bucket: ${SNOOK_GCS_BUCKET}
+    prefix: replica
+    serviceAccountKey: ${GOOGLE_APPLICATION_CREDENTIALS}
+  namespaceSuffix: _replica       # raw → raw_replica, beside the day-6 tables the fan-out wrote
+stateFile: ${PLATFORM_DEMO_STATE}/artio-iceberg.json
+pollIntervalMs: 30000
+copyWorkers: 8
