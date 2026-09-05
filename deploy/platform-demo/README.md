@@ -615,6 +615,13 @@ changed:
     secret from Vault. The pre-check had passed because the shell that ran
     it had the environment. The day was run again from the control file.
 
+29. **The first cloud dimension build was refused at the namespace**
+    (`snooketl`). The same shape as finding 24 on the writing side:
+    snooketl's Iceberg target created the namespace before asking whether
+    it existed, and the demo's principal may use `silver` but not make
+    databases. Asked first now; the build was requested again by hand,
+    since its dependency had completed before the failure.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
