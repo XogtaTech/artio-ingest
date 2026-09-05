@@ -1,0 +1,4 @@
+artio-iceberg: 2026/09/05 20:50:22 gold.branch_performance: 0 snapshot(s) applied, 0 file(s) (0 B) copied in 1s
+artio-iceberg: 2026/09/05 20:50:23 gold.customer_txn_summary: 0 snapshot(s) applied, 0 file(s) (0 B) copied in 1s
+artio-iceberg: 2026/09/05 20:50:23 gold.digital_engagement: 0 snapshot(s) applied, 0 file(s) (0 B) copied in 0s
+artio-iceberg: 2026/09/05 20:51:10 silver.customer_dim: 11 snapshot(s) applied, 11 file(s) (1.24 GB) copied, registered in 47s

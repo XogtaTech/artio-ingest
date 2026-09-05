@@ -1,0 +1,16 @@
+# Day 7 (2026-09-07), AWS primary: ingestion to both clouds, the ETL on EKS, then silver and gold's delta replicated to BigLake by the GKE Job
+
+started  job                          environment   status    seconds  two clouds
+20:40:15 estate-phase-2               platform-demo SUCCESS      21.5  
+20:40:45 oracle-day-changes           platform-demo SUCCESS      45.3  
+20:41:40 ingest-customer-profile      platform-demo SUCCESS     555.2  S3+Glue, GCS+BigLake
+20:51:02 etl-customer-dim-scd2        aws-eks       SUCCESS     168.8  
+20:54:02 estate-phase-3               platform-demo SUCCESS      13.0  
+20:54:27 ingest-card-txn              platform-demo SUCCESS     124.8  S3+Glue, GCS+BigLake
+20:56:48 etl-customer-txn-summary     aws-eks       SUCCESS      60.0  
+20:56:49 estate-phase-4               platform-demo SUCCESS      21.8  
+20:58:36 ingest-branch                platform-demo SUCCESS       9.3  S3+Glue, GCS+BigLake
+20:58:37 ingest-customer-events       platform-demo SUCCESS      72.0  S3+Glue, GCS+BigLake
+20:58:48 etl-branch-performance       aws-eks       SUCCESS      24.2  
+21:00:03 etl-digital-engagement       aws-eks       SUCCESS      33.4  
+21:00:49 estate-phase-5               platform-demo SUCCESS       6.4  
