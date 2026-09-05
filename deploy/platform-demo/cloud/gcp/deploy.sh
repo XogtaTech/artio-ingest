@@ -37,7 +37,7 @@ export KUBECONFIG="$KUBE"
 # The image: Artifact Registry takes the key as a password.
 if [ "${PUSH:-1}" = 1 ]; then
   cat "$GOOGLE_APPLICATION_CREDENTIALS" | docker login -u _json_key --password-stdin "https://$REGION-docker.pkg.dev" >/dev/null
-  docker tag raaga-agent-snook:demo "$REG/raaga-agent:demo"; docker push -q "$REG/raaga-agent:demo" >/dev/null && echo "pushed $REG/raaga-agent:demo"
+  docker tag raaga-agent-snook:gke "$REG/raaga-agent:demo"; docker push -q "$REG/raaga-agent:demo" >/dev/null && echo "pushed $REG/raaga-agent:demo"
 fi
 kubectl get namespace raaga >/dev/null 2>&1 || kubectl create namespace raaga
 # The bus: the EKS bus's DSN with its public address in place of the cluster one.
