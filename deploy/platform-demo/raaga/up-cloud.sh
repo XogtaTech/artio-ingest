@@ -15,7 +15,10 @@ PP=${RAAGA_PYTHONPATH:-$RAAGA/master/src:$RAAGA/agent/src:$RAAGA/libs/raaga_core
 ST="$DEMO/.state/raaga"; mkdir -p "$ST/logs" "$ST/agent-logs"
 CLUSTER="${CLUSTER:-snook-demo}"
 aws eks update-kubeconfig --region "${AWS_REGION:?}" --name "$CLUSTER" >/dev/null
-for p in bus api; do [ -f "$ST/forward-$p.pid" ] && kill "$(cat "$ST/forward-$p.pid")" 2>/dev/null; rm -f "$ST/forward-$p.pid"; done
+# A stale pid file (the forward died with the pod it was attached to) must
+# not stop the restart: the kill is allowed to find nothing.
+for p in bus api; do [ -f "$ST/forward-$p.pid" ] && { kill "$(cat "$ST/forward-$p.pid")" 2>/dev/null || true; }; rm -f "$ST/forward-$p.pid"; done
+[ -f "$ST/agent.pid" ] && { kill "$(cat "$ST/agent.pid")" 2>/dev/null || true; }
 nohup kubectl -n raaga port-forward svc/raaga-bus 5439:5432 > "$ST/logs/forward-bus.log" 2>&1 & echo $! > "$ST/forward-bus.pid"
 nohup kubectl -n raaga port-forward svc/raaga-master-api 8080:8080 > "$ST/logs/forward-api.log" 2>&1 & echo $! > "$ST/forward-api.pid"
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8080/health/ready >/dev/null 2>&1 && break; sleep 1; done
