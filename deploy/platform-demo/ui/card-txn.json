@@ -24,12 +24,12 @@
     }
   },
   "destination": {
-    "catalog": "minio-lake",
+    "catalog": "aws-glue",
     "namespace": "raw",
     "table": "raw.card_txn",
     "flow": "direct-ingest",
     "load_mode": "snapshot",
-    "landed_prefix": "s3://warehouse/landed/card_txn",
+    "landed_prefix": "s3://snook-demo-749771281141-260905/landed/card_txn",
     "partition_by": "business_date",
     "schema_evolution": "add"
   },

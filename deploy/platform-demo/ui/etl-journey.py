@@ -22,7 +22,9 @@ EDITOR = "http://127.0.0.1:5175/"
 def main():
     spec = json.load(open(sys.argv[1]))
     shots = sys.argv[2]
-    editor = sys.argv[3] if len(sys.argv) > 3 else EDITOR
+    extra = [a for a in sys.argv[3:] if not a.startswith("--")]
+    editor = extra[0] if extra else EDITOR
+    editing = "--edit" in sys.argv
     os.makedirs(shots, exist_ok=True)
     pl = spec["pipeline"]
     name = pl["name"]
@@ -45,8 +47,8 @@ def main():
         have = [t.strip() for t in pg.locator(".field-row label").all_inner_texts()]
         raise RuntimeError(f"no field labelled {labels}; the inspector has {have}")
 
-    def set_text(pg, label, value):
-        el = field(pg, label, "input, textarea")
+    def set_text(pg, label, value, last=True):
+        el = field(pg, label, "input, textarea", last)
         el.fill(str(value)); pg.keyboard.press("Tab"); pg.wait_for_timeout(150)
 
     def set_select(pg, label, value, last=True):
@@ -57,16 +59,47 @@ def main():
         pg = b.new_page(viewport={"width": 1440, "height": 1000})
         pg.goto(editor); pg.wait_for_timeout(1500)
         pg.get_by_role("button", name="Pipelines").first.click(); pg.wait_for_timeout(600)
-        pg.get_by_role("button", name="New").click(); pg.wait_for_timeout(600)
+        if editing:
+            # Open the saved pipeline in the picker — the editor then holds the
+            # commit it was opened at, and a save is a change to that, not a
+            # second pipeline of the same name — and re-point every block and
+            # target at the catalog the JSON names. The rest of the document
+            # is left as the editor has it: the diff on disk is the catalog.
+            pick = pg.locator("select", has=pg.locator("option", has_text=name)).first
+            pick.select_option(label=name); pg.wait_for_timeout(1200)
+            shot(pg, "opened-existing")
+            for blk in pl["blocks"]:
+                cat = blk["source"].get("catalog")
+                if not cat:
+                    continue
+                node = pg.locator(".react-flow__node", has_text=blk["name"]).first
+                node.evaluate("el => el.scrollIntoView({block: 'center', inline: 'center'})"); pg.wait_for_timeout(300)
+                node.locator(".node-name").first.click(force=True); pg.wait_for_timeout(400)
+                # The source's catalog is the first such field in the inspector;
+                # the target's, when the same node writes, is the last.
+                set_text(pg, ["Catalog", "Connection"], cat, last=False)
+                shot(pg, f"block-{blk['name']}-catalog")
+            for t in pl.get("targets", []):
+                if not t.get("catalog"):
+                    continue
+                node = pg.locator(".react-flow__node", has_text=t["block"]).first
+                node.evaluate("el => el.scrollIntoView({block: 'center', inline: 'center'})"); pg.wait_for_timeout(300)
+                node.locator(".node-name").first.click(force=True); pg.wait_for_timeout(400)
+                set_text(pg, "Catalog", t["catalog"])
+                shot(pg, f"target-{t['table'].replace('.', '-')}-catalog")
+            pl = {"name": name, "blocks": [], "joins": [], "targets": []}
+        else:
+            pg.get_by_role("button", name="New").click(); pg.wait_for_timeout(600)
 
-        # ---- the pipeline itself: name, description, run parameters
-        set_text(pg, "Name", name)
-        set_text(pg, "Description", pl.get("description", ""))
-        if pl.get("parameters"):
-            set_text(pg, "Parameters", "\n".join(f"{x['name']}: {x.get('type','string')}" for x in pl["parameters"]))
-        shot(pg, "new-pipeline")
+        if not editing:
+            # ---- the pipeline itself: name, description, run parameters
+            set_text(pg, "Name", name)
+            set_text(pg, "Description", pl.get("description", ""))
+            if pl.get("parameters"):
+                set_text(pg, "Parameters", "\n".join(f"{x['name']}: {x.get('type','string')}" for x in pl["parameters"]))
+            shot(pg, "new-pipeline")
 
-        # ---- blocks: sources with their columns and filters
+            # ---- blocks: sources with their columns and filters
         for blk in pl["blocks"]:
             pg.get_by_role("button", name="+ Add source").click(); pg.wait_for_timeout(500)
             pg.get_by_label("Dataframe name").fill(blk["name"]); pg.wait_for_timeout(200)

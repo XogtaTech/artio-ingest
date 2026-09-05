@@ -84,13 +84,13 @@
     }
   },
   "destination": {
-    "catalog": "minio-lake",
+    "catalog": "aws-glue",
     "namespace": "raw",
     "table": "raw.customer_profile",
     "flow": "direct-ingest",
     "load_mode": "snapshot",
     "partition_by": "business_date",
-    "landed_prefix": "s3://warehouse/landed/customer_profile",
+    "landed_prefix": "s3://snook-demo-749771281141-260905/landed/customer_profile",
     "schema_evolution": "add"
   },
   "row_count_min": true,

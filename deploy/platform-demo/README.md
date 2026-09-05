@@ -591,6 +591,18 @@ changed:
     manifest. The catalog's properties now seed the SDK's environment when
     nothing is there; a pod with a role keeps its own.
 
+27. **A contract re-pointed at another catalog kept its old endpoint**
+    (`snook` API). Opening a contract loads its provider and endpoint onto
+    the draft as the job's own values, and those won over the catalog the
+    reviewer then picked — the card contract came out naming the Glue
+    catalog's landed prefix and the local REST catalog's endpoint. A named
+    catalog now wins over the job's own provider and endpoint; the job's
+    values still carry a draft that names no catalog. The landed prefix
+    stays the job's, since it is per pipeline. Beside it, the editor
+    journey had no edit mode: it created a second pipeline under a saved
+    name and the control plane refused the save as a conflict, which is
+    the control plane being right.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

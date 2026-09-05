@@ -521,14 +521,14 @@ schema:
 destination:
   format: iceberg
   catalog:
-    provider: rest
-    uri: http://localhost:8182
-    props_ref: env:CATALOG_PROPS
+    provider: glue
+    uri: glue://us-east-1
+    props_ref: vault:secret/data/snook/cloud/aws#CATALOG_PROPS
   table: raw.card_txn
   load:
     mode: snapshot
     partition_by: business_date
-  landed_prefix: s3://warehouse/landed/card_txn
+  landed_prefix: s3://snook-demo-749771281141-260905/landed/card_txn
   create_if_absent: true
   schema_evolution: add
 policy:

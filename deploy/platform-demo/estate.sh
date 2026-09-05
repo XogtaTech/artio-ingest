@@ -272,8 +272,17 @@ purge() {
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_OBS" down -v >/dev/null 2>&1 || true
   docker volume prune -f >/dev/null 2>&1 || true
-  rm -rf "$ST"
-  echo "purged: every container, volume and .state of the demo"
+  # The Vault's store and its AppRole ids survive a purge: a purge is the
+  # demo starting from nothing, and the credentials the runs read are not
+  # the demo's — they were put there by hand, once, and are not typed again.
+  if [ -d "$ST/vault" ]; then
+    keep=$(mktemp -d); cp -R "$ST/vault" "$keep/vault"
+    rm -rf "$ST"; mkdir -p "$ST"; cp -R "$keep/vault" "$ST/vault"; rm -rf "$keep"
+    echo "purged: every container, volume and .state of the demo — the Vault's store kept"
+  else
+    rm -rf "$ST"
+    echo "purged: every container, volume and .state of the demo"
+  fi
 }
 
 case "${1:-}" in

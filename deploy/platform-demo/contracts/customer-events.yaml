@@ -86,14 +86,14 @@ schema:
 destination:
   format: iceberg
   catalog:
-    provider: rest
-    uri: http://localhost:8182
-    props_ref: env:CATALOG_PROPS
+    provider: glue
+    uri: glue://us-east-1
+    props_ref: vault:secret/data/snook/cloud/aws#CATALOG_PROPS
   table: raw.customer_event
   load:
     mode: snapshot
     partition_by: business_date
-  landed_prefix: s3://warehouse/landed/customer_event
+  landed_prefix: s3://snook-demo-749771281141-260905/landed/customer_event
   create_if_absent: true
 policy:
   schema_check: fingerprint

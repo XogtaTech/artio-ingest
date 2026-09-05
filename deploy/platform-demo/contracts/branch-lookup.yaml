@@ -87,23 +87,14 @@ schema:
 destination:
   format: iceberg
   catalog:
-    provider: rest
-    uri: http://localhost:8182
-    props_ref: env:CATALOG_PROPS
+    provider: glue
+    uri: glue://us-east-1
+    props_ref: vault:secret/data/snook/cloud/aws#CATALOG_PROPS
   table: raw.branch
   load:
     mode: snapshot
     partition_by: business_date
-  landed_prefix: s3://warehouse/landed/branch
-  mirrors:
-  - s3://warehouse-b/landed/branch
-  catalogs_also:
-  - name: lake-b
-    catalog:
-      provider: rest
-      uri: http://localhost:8183
-      props_ref: env:CATALOG_PROPS
-    mirror: s3://warehouse-b/landed/branch
+  landed_prefix: s3://snook-demo-749771281141-260905/landed/branch
   create_if_absent: true
 policy:
   schema_check: fingerprint

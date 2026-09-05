@@ -7,7 +7,7 @@
         "name": "df_profile",
         "source": {
           "kind": "iceberg",
-          "catalog": "lake",
+          "catalog": "aws-glue",
           "table": "raw.customer_profile"
         },
         "columns": [
@@ -91,7 +91,7 @@
       {
         "block": "df_profile",
         "format": "iceberg",
-        "catalog": "lake",
+        "catalog": "aws-glue",
         "table": "silver.customer_dim",
         "load": {
           "mode": "scd2",

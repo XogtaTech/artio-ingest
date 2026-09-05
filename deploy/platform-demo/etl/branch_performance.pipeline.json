@@ -7,7 +7,7 @@
         "name": "df_txn",
         "source": {
           "kind": "iceberg",
-          "catalog": "lake",
+          "catalog": "aws-glue",
           "table": "raw.card_txn"
         },
         "columns": [
@@ -55,7 +55,7 @@
         "name": "df_branch",
         "source": {
           "kind": "iceberg",
-          "catalog": "lake",
+          "catalog": "aws-glue",
           "table": "raw.branch"
         },
         "columns": [
@@ -99,7 +99,7 @@
       {
         "block": "by_branch",
         "format": "iceberg",
-        "catalog": "lake",
+        "catalog": "aws-glue",
         "table": "gold.branch_performance",
         "load": {
           "mode": "overwrite",

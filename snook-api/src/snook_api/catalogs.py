@@ -131,6 +131,16 @@ def resolve(draft, store: CatalogStore | None = None) -> Catalog:
         named = (store or CatalogStore()).get(d["catalog"])
 
     def pick(job_key, cat_attr, default=None):
+        # A named catalog wins over the job's own provider and endpoint: those
+        # came from the document the draft was opened from, and a draft that
+        # has since picked a different catalog must land there, not where it
+        # used to. The job's own values still carry a draft that names no
+        # catalog — one written before catalogs existed — where it always went.
+        # The landed prefix stays the job's: it is per pipeline, not per catalog.
+        if named is not None and job_key != "landed_prefix":
+            v = getattr(named, cat_attr, None)
+            if v:
+                return v
         v = d.get(job_key)
         if v:
             return v

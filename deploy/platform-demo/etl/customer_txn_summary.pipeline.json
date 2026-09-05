@@ -7,7 +7,7 @@
         "name": "df_txn",
         "source": {
           "kind": "iceberg",
-          "catalog": "lake",
+          "catalog": "aws-glue",
           "table": "raw.card_txn"
         },
         "columns": [
@@ -55,7 +55,7 @@
         "name": "df_dim",
         "source": {
           "kind": "iceberg",
-          "catalog": "lake",
+          "catalog": "aws-glue",
           "table": "silver.customer_dim"
         },
         "columns": [
@@ -98,7 +98,7 @@
       {
         "block": "enriched",
         "format": "iceberg",
-        "catalog": "lake",
+        "catalog": "aws-glue",
         "table": "gold.customer_txn_summary",
         "load": {
           "mode": "overwrite",

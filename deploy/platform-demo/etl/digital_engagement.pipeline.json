@@ -13,7 +13,7 @@
         "name": "df_events",
         "source": {
           "kind": "iceberg",
-          "catalog": "lake",
+          "catalog": "aws-glue",
           "table": "raw.customer_event"
         },
         "columns": [
@@ -66,7 +66,7 @@
         "name": "df_dim",
         "source": {
           "kind": "iceberg",
-          "catalog": "lake",
+          "catalog": "aws-glue",
           "table": "silver.customer_dim"
         },
         "columns": [
@@ -206,7 +206,7 @@
       {
         "block": "digital",
         "format": "iceberg",
-        "catalog": "lake",
+        "catalog": "aws-glue",
         "table": "gold.digital_engagement",
         "load": {
           "mode": "overwrite",
