@@ -649,6 +649,52 @@ API, which lists the table's columns through it, and from snook-ship and
 snooketl, whose connections and catalogs carry references of the same
 form.
 
+## 5e. The same days, on AWS: bronze, silver and gold on S3 under Glue
+
+The fifth pass. The estate purged and started from nothing, the Vault's
+store the only thing kept; the same sources rebuilt; the five contracts
+re-pointed in the snook UI at a catalog registered as `aws-glue` — the
+Glue Data Catalog, its properties by Vault reference — with their landed
+prefixes on a bucket made for the demo; the four pipelines re-pointed in
+the snooketl editor at the same catalog, a diff of one field per block.
+Then the days, from the same control files, with Raaga releasing every
+step as before. The credentials came from CloudShell into the estate's
+Vault through `vault/put.sh` and appear in no file of this repository.
+
+**Before the first day, from this machine**: the loader created a
+partitioned table through Glue, replaced its partition, and evolved its
+schema; snooketl read it back from a catalogs file that carries only
+references; a shard went up the uplink at 20 MB/s, which paces a profile
+snapshot at about four minutes. The pre-checks found three things —
+README findings 24 to 26 — and passed once they were fixed
+(`evidence/cloud/aws-prechecks.txt`).
+
+**Day 1.** Two more refusals on the way, both the platform's own and both
+the same shape: a region the loader took from an environment the agent
+does not have (finding 28), and a namespace snooketl created before asking
+whether it existed (finding 29). Then the day as every day:
+
+| Run | Released by | What it did | Wall |
+|---|---|---|---|
+| ingest-customer-profile | `customer_profile_2026-09-01.ctl` | 10,000,000 rows → `raw.customer_profile` on S3, partition 2026-09-01; 33 shards; 13 protections; the classification onto Glue's column parameters | 559 s |
+| etl-customer-dim-scd2 | the operator, after finding 29 | 10,000,000 versions opened, read from S3, written to `silver.customer_dim` on Glue | 238 s |
+| estate-phase-3 | the SCD2 build completing | | 111 s |
+| ingest-card-txn | `card_txn_2026-09-01.ctl` | 2,000,000 rows → `raw.card_txn`, PANs tokenised | 120 s |
+| estate-phase-4 | the card feed completing | | 26 s |
+| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,810 customers with activity — the same number as the local pass | 46 s |
+| ingest-branch | `branch_2026-09-01.ctl` | 60 rows → `raw.branch` | 6 s |
+| ingest-customer-events | `customer_events_2026-09-01.ctl` | 1,000,000 messages → `raw.customer_event` | 70 s |
+| etl-branch-performance | the branch and card ingestions completing | 60 branches | 30 s |
+| etl-digital-engagement | the stream and the SCD2 build completing | 15 segment×channel rows | 23 s |
+| estate-phase-5 | the three gold jobs completing | | 6 s |
+
+The profile snapshot took 559 s against 445 s locally: the difference is
+the upload. The gold table for the day has exactly the row count the
+local pass had, which is the first line of the multi-cloud argument: the
+same contract, the same pipeline, the same answer, a different lake.
+
+CLOUD_DAYS_BLOCK
+
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake

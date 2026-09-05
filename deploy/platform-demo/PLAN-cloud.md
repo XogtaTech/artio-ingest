@@ -224,7 +224,9 @@ using it, nothing edited.
    overlay values, the IAM and IRSA policies, the GKE workload-identity
    bindings; the second and third Raaga environments in `register.py`;
    the credential-reference field in the snook UI's connection form.
-2. **Ingestion to every cloud at once.** Run 1 from nothing: the primary on
+2. **Ingestion to every cloud at once.** Run 1 from nothing (AWS alone
+   started 2026-09-05 01:00Z; day 1 closed at 01:44Z; GCP and Azure join
+   as their secrets arrive): the primary on
    S3 under Glue, mirrors on GCS and ADLS, the same commit into BigLake and
    Polaris, Snowflake and Databricks registered over the S3 copy. Every
    day's bronze partition counted from Athena, BigQuery, Polaris, Snowflake
