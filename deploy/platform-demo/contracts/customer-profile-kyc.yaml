@@ -277,6 +277,15 @@ destination:
     mode: snapshot
     partition_by: business_date
   landed_prefix: s3://snook-demo-749771281141-260905/landed/customer_profile
+  mirrors:
+  - gs://snook-demo-snook-demo-260905-260905/landed/customer_profile
+  catalogs_also:
+  - name: gcp-biglake
+    catalog:
+      provider: biglake
+      uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
+      props_ref: vault:secret/data/snook/cloud/gcp#CATALOG_PROPS
+    mirror: gs://snook-demo-snook-demo-260905-260905/landed/customer_profile
   create_if_absent: true
   schema_evolution: add
 policy:
