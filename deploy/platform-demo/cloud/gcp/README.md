@@ -45,10 +45,25 @@ schema; snooketl read it back through `etl/catalogs.gcp.json`, which
 names the catalog by kind `biglake` and carries only references; the
 uplink to GCS ran at 16 MB/s. Every step passed the first time.
 
-**Run 2 (GKE).** The same Raaga master on EKS can serve a GKE agent, or a
-second master runs on GKE: the `gcp-gke` environment is registered
-already, served by `gke-agent`. Workload Identity binds the agent's
-Kubernetes service account to the Google service account above; the
-image comes from Artifact Registry; the pipelines change one field per
-block — the catalog name — and the branch master's connection moves to
-its Cloud SQL address.
+**Run 2 (GKE).** The ETL for GCP's lake runs in GCP: a second Raaga agent,
+`gke-agent`, in a GKE Autopilot cluster, serving the environment `gcp-gke`
+the master already knows, reaching BigLake and the bucket through
+Workload Identity — the agent's Kubernetes service account bound to the
+Google service account above, no key in the cluster. The pipelines are
+the same files with the catalog name changed to `gcp-biglake`. In Cloud
+Shell, with `PROJECT`, `REGION` and `SA` as before:
+
+    gcloud services enable container.googleapis.com artifactregistry.googleapis.com
+    gcloud artifacts repositories create snook-demo --repository-format=docker --location=$REGION
+    gcloud container clusters create-auto snook-demo --region $REGION --release-channel regular
+    gcloud iam service-accounts add-iam-policy-binding $SA --role roles/iam.workloadIdentityUser \
+        --member "serviceAccount:$PROJECT.svc.id.goog[raaga/raaga-agent]"
+    gcloud artifacts repositories add-iam-policy-binding snook-demo --location=$REGION \
+        --member serviceAccount:$SA --role roles/artifactregistry.reader
+
+Autopilot bills the pods' requests, not nodes: the agent's 6 Gi and half a
+CPU come to about $0.25/h while it runs, nothing while it is scaled to
+zero. This machine then pushes the agent image to
+`$REGION-docker.pkg.dev/$PROJECT/snook-demo` and installs the agent chart
+with `cloud/gcp/deploy.sh`, pointed at the master on EKS through the same
+bus the EKS agent uses.
