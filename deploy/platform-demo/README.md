@@ -874,6 +874,15 @@ DR's Iceberg replicator, every snapshot of every table, in
     under a replica prefix. A replica is not a copy of a path; it is a table
     the other catalog owns.
 
+55. **One name in two secrets** (`platform-demo`, Vault, `cloud/artio`).
+    The replicator's first run on the cluster refused every table: "is not
+    in the source bucket". The GCP secret had been given a copy of the
+    generic name `SNOOK_CLOUD_BUCKET` for convenience, so which bucket the
+    name meant depended on which secret was loaded last, and the deploy
+    script had loaded GCP's. The generic name now lives in one secret, the
+    primary's; a cloud's own names are prefixed with the cloud. A name that
+    two secrets both define is a race the operator runs by hand.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
