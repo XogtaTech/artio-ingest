@@ -849,6 +849,15 @@ BigLake, in `evidence/cloud/runs-day6.txt` and
     master hands a pod one job at a time; an agent ought to be able to say
     how many it takes.
 
+53. **A cancelled run is the latest run** (`raaga`, the master). Cancelling
+    the three runs that had been killed together left the dimension job's
+    latest run CANCELLED, and a manual Run now of the gold builds waited
+    forever on a dependency whose latest run was not SUCCESS — though the
+    run before it had built the dimension and nothing had changed since.
+    The dimension was built again to unblock them. A cancellation of a
+    duplicate ought not to count as the dependency's outcome; the last
+    *completed* run is what a dependant should ask about.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
