@@ -12,14 +12,18 @@ kind=$1; shift; name=$1; shift
 D=${PLATFORM_DEMO:-/opt/platform-demo}
 export PATH="${SNOOK_BIN:-/opt/snook/bin}:$PATH"
 [ "$kind" = etl ] || { echo "run-job-eks.sh runs etl jobs only; got $kind" >&2; exit 2; }
-params=""
-for kv in $(env | grep '^RAAGA_PARAM_' | sort); do
-  k=$(echo "$kv" | sed 's/^RAAGA_PARAM_//; s/=.*//' | tr 'A-Z' 'a-z'); v=${kv#*=}
-  params="$params --param $k=$v"
-done
-echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-aws-eks}: $name$params"
+# Every RAAGA_PARAM_* becomes --param, one argument each, whatever it holds:
+# the inherited parameters include the control file's note, a sentence.
+set --
+while IFS= read -r kv; do
+  [ -n "$kv" ] || continue
+  k=$(printf '%s' "${kv%%=*}" | sed 's/^RAAGA_PARAM_//' | tr 'A-Z' 'a-z'); v=${kv#*=}
+  set -- "$@" --param "$k=$v"
+done <<EOF
+$(env | grep '^RAAGA_PARAM_' | sort)
+EOF
+echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-aws-eks}: $name $*"
 # Nothing is written beside the code: the image is read-only, and the run's
 # evidence is its log, which the agent ships to the master.
-# shellcheck disable=SC2086
 exec snook-etl run --file "$D/etl/$name.pipeline.json" --connections-file "$D/etl/connections.eks.json" \
-  --catalogs-file "$D/etl/catalogs.eks.json" --warehouse /tmp/etl-warehouse $params
+  --catalogs-file "$D/etl/catalogs.eks.json" --warehouse /tmp/etl-warehouse "$@"
