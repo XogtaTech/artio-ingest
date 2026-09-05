@@ -36,7 +36,10 @@ PY
 export KUBECONFIG="$KUBE"
 if [ "${PUSH:-1}" = 1 ]; then
   cat "$GOOGLE_APPLICATION_CREDENTIALS" | docker login -u _json_key --password-stdin "https://$REGION-docker.pkg.dev" >/dev/null
-  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
+  # The build is retried once: buildx has been seen to fail a first attempt
+  # on a fresh base image and pass the second.
+  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null 2>&1 \
+    || docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
   docker tag artio-drd:demo "$REG/artio-drd:demo"; docker push -q "$REG/artio-drd:demo" >/dev/null && echo "pushed $REG/artio-drd:demo"
 fi
 kubectl -n raaga delete secret artio-source-aws >/dev/null 2>&1 || true

@@ -14,7 +14,10 @@ aws eks update-kubeconfig --region "$AWS_REGION" --name "${CLUSTER:-snook-demo}"
 if [ "${PUSH:-1}" = 1 ]; then
   aws ecr describe-repositories --repository-names artio-drd >/dev/null 2>&1 || aws ecr create-repository --repository-name artio-drd >/dev/null
   aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REG" >/dev/null
-  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
+  # The build is retried once: buildx has been seen to fail a first attempt
+  # on a fresh base image and pass the second.
+  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null 2>&1 \
+    || docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
   docker tag artio-drd:demo "$REG/artio-drd:demo"; docker push -q "$REG/artio-drd:demo" >/dev/null && echo "pushed $REG/artio-drd:demo"
 fi
 kubectl -n raaga delete secret artio-source-gcp >/dev/null 2>&1 || true
