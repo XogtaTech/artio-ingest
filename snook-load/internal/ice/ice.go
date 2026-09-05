@@ -74,14 +74,17 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 		p[k] = v
 	}
 	awsEnvFrom(p)
-	if err := gcpFrom(ctx, p); err != nil {
+	cat, isBigLake, err := openBigLake(ctx, "snook-load", p)
+	if err != nil {
 		return nil, err
+	}
+	if !isBigLake {
+		cat, err = catalog.Load(ctx, "snook-load", p)
 	}
 	// SEAM: catalog loading. v0.6.0 registers implementations under type
 	// names and loads by properties. If this signature drifted, the
 	// replacement is catalog.LoadCatalog(ctx, name, props) or the
 	// per-implementation constructor (e.g. rest.NewCatalog).
-	cat, err := catalog.Load(ctx, "snook-load", p)
 	if err != nil {
 		return nil, fmt.Errorf("load catalog (%s %s): %w", catalogType, uri, err)
 	}

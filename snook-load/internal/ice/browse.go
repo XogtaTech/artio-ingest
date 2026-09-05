@@ -35,10 +35,14 @@ func OpenCatalog(ctx context.Context, catalogType, uri string, props map[string]
 		p[k] = v
 	}
 	awsEnvFrom(p)
-	if err := gcpFrom(ctx, p); err != nil {
+	cat, isBigLake, err := openBigLake(ctx, "snook-load", p)
+	if err != nil {
 		return nil, err
 	}
-	cat, err := catalog.Load(ctx, "snook-load", p)
+	if isBigLake {
+		return cat, nil
+	}
+	cat, err = catalog.Load(ctx, "snook-load", p)
 	if err != nil {
 		return nil, fmt.Errorf("load catalog (%s %s): %w", catalogType, uri, err)
 	}
