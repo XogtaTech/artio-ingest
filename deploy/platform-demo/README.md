@@ -901,6 +901,15 @@ DR's Iceberg replicator, every snapshot of every table, in
     file had named. Every image the demo reuses a tag for is pulled on each
     run now; a tag is a name, not a version.
 
+58. **The estate followed one cloud** (`platform-demo`, `register.py`).
+    With GCP made primary for day 8, the day would have stopped after the
+    profile ingest: the estate's phase 3 waited on `etl-customer-dim-scd2`,
+    the AWS build, which was disabled for the day; the GKE build,
+    `etl-customer-dim-scd2-gcp`, was nobody's dependency. The estate's
+    phases now wait on the primary cloud's builds, whichever cloud that is
+    — the graph re-registered with the primary. A dependency names a job;
+    which cloud runs the job is a property of the day.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
