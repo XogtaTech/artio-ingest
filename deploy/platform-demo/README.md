@@ -930,6 +930,16 @@ DR's Iceberg replicator, every snapshot of every table, in
     `artio-drd` its own. The least privilege that runs a demo is also the
     one that notices every new tool.
 
+61. **A client that knew keys, not pods** (`artio-dr`, `internal/cloud`).
+    The reverse replication's Job on EKS signed every Glue call with an
+    empty key: "The security token included in the request is invalid".
+    The daemon's own S3 and Glue clients are hand-rolled, and they read
+    static keys from the config and nothing else — a pod under Pod
+    Identity or IRSA has no keys; it has a credentials endpoint and a token
+    file. The clients now resolve credentials the way the SDK's chain
+    does for those two cases, so the same config runs from a laptop with
+    keys and from a pod with none.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
