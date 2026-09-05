@@ -18,7 +18,8 @@ for kv in $(env | grep '^RAAGA_PARAM_' | sort); do
   params="$params --param $k=$v"
 done
 echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-aws-eks}: $name$params"
-mkdir -p "$D/evidence/etl/$name"
+# Nothing is written beside the code: the image is read-only, and the run's
+# evidence is its log, which the agent ships to the master.
 # shellcheck disable=SC2086
 exec snook-etl run --file "$D/etl/$name.pipeline.json" --connections-file "$D/etl/connections.eks.json" \
   --catalogs-file "$D/etl/catalogs.eks.json" --warehouse /tmp/etl-warehouse $params
