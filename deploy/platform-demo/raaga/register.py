@@ -60,10 +60,15 @@ WATCH = {"ingest-card-txn": watch("card_txn_*.ctl"),
 ESTATE_RESOURCE = "estate-transition"
 
 
-def schedule(job_id, deps):
+def schedule(job_id, deps, resource=None):
     s = {"tenant_id": "xogta", "child_airflow_ref": "none", "environment_name": "platform-demo",
          "dependencies": [{"condition": "SUCCESS", "job_id": d} for d in deps],
          "dependency_logic": "ALL", "local_trigger_details": {}, "actions": [], "misfire_policy": "SKIP"}
+    if resource:
+        # One pod, one job at a time: a cluster agent runs every dispatch it
+        # is handed at once, and three ETL jobs in a 6.8 GiB pod were killed
+        # together. The scheduler holds the others until the resource frees.
+        s["global_resource"] = {"resource": resource, "amount": 1}
     if job_id in WATCH:
         s["local_trigger_details"] = WATCH[job_id]
     elif not deps:
@@ -152,6 +157,10 @@ JOBS = [
 if __name__ == "__main__":
     s, _ = call("PUT", f"/projects/{P}/resources/{ESTATE_RESOURCE}", {"capacity": 1})
     print(f"resource {ESTATE_RESOURCE}: capacity 1 ({s})")
+    for env_id in [ETL_ENVIRONMENT] + [e for e, _ in ETL_ALSO]:
+        if env_id != "platform-demo":
+            s, _ = call("PUT", f"/projects/{P}/resources/pod-{env_id}", {"capacity": 1})
+            print(f"resource pod-{env_id}: capacity 1 ({s})")
     s, _ = call("POST", f"/projects/{P}/environments", ENV)
     print("environment platform-demo:", "registered" if s == 201 else f"kept ({s})")
     for env_id, env in CLOUD_ENVS.items():
@@ -184,12 +193,13 @@ if __name__ == "__main__":
             # and all, rather than leaving yesterday's graph in place.
             _, current = call("GET", f"/projects/{P}/jobs/{jid}")
             s, _ = call("PUT", f"/projects/{P}/jobs/{jid}?expected_version={current['version']}", body)
-        s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps))
+        pod = f"pod-{ETL_ENVIRONMENT}" if args[0] == "etl" and ETL_ENVIRONMENT != "platform-demo" else None
+        s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps, pod))
         if s2 != 201:
             _, current = call("GET", f"/projects/{P}/jobs/{jid}/schedule")
             version = current.get("version") if isinstance(current, dict) else None
             call("DELETE", f"/projects/{P}/jobs/{jid}/schedule" + (f"?expected_version={version}" if version else ""))
-            s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps))
+            s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps, pod))
         print(f"{jid}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")
     etl_ids = {jid for jid, _, args, _ in JOBS if args[0] == "etl"}
     for env_id, suffix in ETL_ALSO:
@@ -211,10 +221,10 @@ if __name__ == "__main__":
             if s != 201:
                 _, current = call("GET", f"/projects/{P}/jobs/{jid2}")
                 s, _ = call("PUT", f"/projects/{P}/jobs/{jid2}?expected_version={current['version']}", body)
-            s2, _ = call("POST", f"/projects/{P}/jobs/{jid2}/schedule", schedule(jid2, deps2))
+            s2, _ = call("POST", f"/projects/{P}/jobs/{jid2}/schedule", schedule(jid2, deps2, f"pod-{env_id}"))
             if s2 != 201:
                 _, current = call("GET", f"/projects/{P}/jobs/{jid2}/schedule")
                 version = current.get("version") if isinstance(current, dict) else None
                 call("DELETE", f"/projects/{P}/jobs/{jid2}/schedule" + (f"?expected_version={version}" if version else ""))
-                s2, _ = call("POST", f"/projects/{P}/jobs/{jid2}/schedule", schedule(jid2, deps2))
+                s2, _ = call("POST", f"/projects/{P}/jobs/{jid2}/schedule", schedule(jid2, deps2, f"pod-{env_id}"))
             print(f"{jid2}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")
