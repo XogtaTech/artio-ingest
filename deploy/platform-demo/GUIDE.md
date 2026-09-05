@@ -1143,6 +1143,162 @@ change to the jobs. Either way the tables are Iceberg, the catalogs are
 whichever cloud offers them, and nothing in the platform knows the
 difference.
 
+## 5j. Three days with the primary moving: AWS, then GCP, then AWS again
+
+The tenth pass is the final shape, and it is the one the earlier passes
+were built toward. Raw is ingested to both clouds by the load itself, the
+synchronous shape of day 6, so raw is never replicated. Silver and gold
+are built once a day, in whichever cloud is primary that day, and Artio
+DR carries the day's delta to the other cloud — forward to BigLake when
+AWS is primary, back to Glue when GCP is. The primary moves three times:
+day 7 under AWS, day 8 under GCP, day 9 under AWS again. What crosses
+each time is only what the day added; what each cloud reads at the end
+is the same lineage.
+
+**Three things were missing, and were built.** The replicator had one
+direction; it now has two, source and target each a catalog plus a store,
+Glue over S3 or BigLake over GCS on either side, a Glue target committing
+the way Glue's Iceberg tables commit, by pointing the table at the
+rewritten metadata (`artio-dr/artio-drd/internal/icebergrepl`). The
+rewrite maps each table's location to where the target catalog wants it,
+so the reverse map lands a table's earlier files back on their original
+paths and copies only what is new. And Raaga gained a switch:
+`RAAGA_ETL_PRIMARY=aws-eks|gcp-gke` in `raaga/register.py` enables one
+cloud's four ETL jobs and disables the other's, and points the estate's
+phases at the primary's jobs so the day waits on the builds that are
+actually running (finding 58). Ingestion's contracts did not change:
+they already wrote to both catalogs.
+
+**Baseline.** BigLake's own silver and gold from the GKE run gave way to
+replicas of Glue's, in the same `silver` and `gold` namespaces so one
+lineage continues on either side: the three gold tables, six snapshots
+each, in 28 seconds; the dimension's eleven snapshots, 1.24 GB, in 47
+seconds, from the GKE Job (`evidence/cloud/final/replicate-baseline-aws-to-gcp.log`).
+
+**Day 7, AWS primary** (`evidence/cloud/final/runs-day7.txt`): every
+ingestion to S3 and GCS, the four ETL jobs on EKS, the same durations as
+day 5 within a few seconds. Then the forward delta, the GKE Job again
+(`replicate-day7-aws-to-gcp.log`):
+
+| Table | Snapshots applied | Files copied | Wall |
+|---|---|---|---|
+| gold.branch_performance | 1 | 1 (5.7 KB) | 4 s |
+| gold.customer_txn_summary | 1 | 1 (29.4 MB) | 5 s |
+| gold.digital_engagement | 1 | 1 (3.9 KB) | 3 s |
+| silver.customer_dim | 2 | 2 (11.8 MB) | 6 s |
+
+Forty-one megabytes, twenty-seven seconds: one day's gold and the
+dimension's two snapshots of the day (the closes and the opens), nothing
+of the six days already there. The replicator finds the delta the way
+Iceberg records it — the snapshots the target lacks, in order — and
+copies the files those snapshots added.
+
+**Day 8, GCP primary** (`runs-day8.txt`): the registration flipped, the
+GKE jobs enabled and the EKS jobs disabled, and the day ran with the
+ETL on GKE on top of the replicated silver and gold. The SCD2 build on
+GKE closed 93,205 versions and wrote 186,410 rows — continuing the
+lineage Artio had brought over, the eleven snapshots of the dimension
+now twelve and thirteen on BigLake. The day's first attempt at the
+profile ingest failed at once: re-registering the schedules while the
+day was under way fired the dependency-only jobs immediately, phase 3
+among them, which stopped Oracle under the extract (finding 59); phase
+2 was rerun and the day continued. The registration is now a thing done
+before a day starts.
+
+Then the reverse delta, a Job on EKS beside Glue, Pod Identity for S3
+and Glue, the Google key from Vault for the source
+(`cloud/artio/eks/`, `cloud/artio/deploy-eks.sh`;
+`replicate-day8-gcp-to-aws.log`):
+
+| Table | Snapshots applied | Files copied | Wall |
+|---|---|---|---|
+| gold.branch_performance | 2 | 2 (11 KB) | 2 s |
+| gold.customer_txn_summary | 1 | 1 (29.4 MB) | 2 s |
+| gold.digital_engagement | 2 | 2 (7.8 KB) | 2 s |
+| silver.customer_dim | 2 | 2 (11.8 MB) | 4 s |
+
+The first run of this Job reached the S3 write and was refused: the
+replicator's S3 client sends a Content-MD5 with every upload and had
+never signed it, which MinIO and the test fake forgave and S3 does not
+(finding 63). Two more findings came from getting the Job there at all:
+the demo user may push to the repositories it was given and create
+none, so the image lives under one of them (finding 60); and the
+replicator's hand-rolled AWS clients had to learn the pod's credentials
+(finding 61).
+
+Glue after the reverse delta, the probes against `aws-glue`
+(`evidence/cloud/final/tables/*.after-day8.aws.csv`): gold has eight
+days, the eighth 1,545,856 customers with activity and a net of
+1,961,240,198.59; the dimension's versions by the day they started end
+with day 8's 93,205 — the number the GKE build reported. The eighth day
+of silver and gold was computed in GCP and read back from AWS.
+
+**Day 9, AWS primary again** (`runs-day9.txt`): the switch back, before
+the day started this time — and the AWS ETL jobs fired at once all the
+same, the SCD2 build on day 8's feed, phase 3 on the SCD2 build, Oracle
+stopped under the day-9 extract. Finding 59 had the observation and the
+wrong lesson: a job that only waits on others keeps the slot of its
+dependencies' last completion, and while the job was disabled nothing
+claimed it, so enabling it was, to the scheduler, a slot come due. The
+scheduler now settles a slot that comes due while the job is disabled,
+and enabling a job is no longer a request to catch up on the day it sat
+out (finding 64); the fix went to the cluster's master in the middle of
+the day (findings 65 and 66 came from getting it there), and the day
+was run again from phase 2 — the ETL on EKS on top of the dimension
+that GCP's build had advanced and Artio had brought back. The day itself, once it ran: the profile ingest to both clouds in 8
+minutes 18 seconds, the SCD2 build on EKS closing 93,368 versions and
+writing 186,736 rows — the fourteenth and fifteenth snapshots of a
+dimension whose twelfth and thirteenth were computed on GKE — the card
+feed in 2 minutes, its summary of 1,545,414 customers in 62 seconds,
+the branch and event feeds and their two gold tables, phase 5 at 22:28.
+
+Then the forward delta once more (`replicate-day9-aws-to-gcp.log`):
+
+| Table | Snapshots applied | Files copied | Wall |
+|---|---|---|---|
+| gold.branch_performance | 2 | 2 (11 KB) | 5 s |
+| gold.customer_txn_summary | 2 | 2 (58.8 MB) | 7 s |
+| gold.digital_engagement | 2 | 2 (7.8 KB) | 5 s |
+| silver.customer_dim | 2 | 2 (11.8 MB) | 6 s |
+
+Two snapshots on each gold table rather than one: the day-8 partitions
+the spurious 21:50 runs rewrote, and day 9's. The replicator carried
+what Iceberg recorded, the rewrite included — a delta is what changed,
+not what should have.
+
+**What each cloud reads at the end.** The same probes against Glue and
+against BigLake after day 9's delta
+(`evidence/cloud/final/tables/probe.*.after-day9.{aws,gcp}.csv`) — the
+two answers are byte-identical, so one table serves for both:
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-07 | 1545057 | 2286830581.649871 | 60 | 1959811767.0199988 |
+| 2026-09-08 | 1545856 | 2288084090.1700234 | 60 | 1961240198.5899997 |
+| 2026-09-09 | 1545414 | 2286440246.9798975 | 60 | 1959670299.0500011 |
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-01 | false | false | 746321 |
+| 2026-09-01 | true | false | 9253679 |
+| 2026-09-07 | true | false | 93222 |
+| 2026-09-08 | true | false | 93205 |
+| 2026-09-09 | true | false | 93368 |
+
+Nine days of gold on either side, the seventh and ninth computed on EKS
+and the eighth on GKE; a dimension whose versions were closed by three
+builds in two clouds, read back the same from both. The tables do not
+know which cloud built them.
+
+**What the three days say.** A lake that lives in two clouds needs the
+raw layer written twice and the derived layers computed once; the load
+does the first and the primary's ETL the second, and the replicator's
+only job is the day's delta in whichever direction the day needs. The
+primary moved twice and nothing recomputed: each side's tables carry
+one lineage, the snapshots numbered in order, some computed here and
+some there. Pointing the estate at a cloud is one variable in a
+registration; the tables do not know which cloud built them.
+
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake

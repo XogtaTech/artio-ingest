@@ -906,6 +906,118 @@ change to the jobs. Either way the tables are Iceberg, the catalogs are
 whichever cloud offers them, and nothing in the platform knows the
 difference.
 
+## 11f. Three days with the primary moving: AWS, then GCP, then AWS again
+
+The final shape. Raw is ingested to both clouds by the load itself, so
+raw is never replicated. Silver and gold are built once a day, in
+whichever cloud is primary that day, and Artio DR carries the day's
+delta to the other cloud — forward to BigLake when AWS is primary, back
+to Glue when GCP is. The primary moves three times: day 7 under AWS,
+day 8 under GCP, day 9 under AWS again.
+
+The replicator works in both directions, source and target each a
+catalog plus a store — Glue over S3 or BigLake over GCS on either side.
+The rewrite maps each table's location to where the target catalog
+wants it, so a table's earlier files land back on their original paths
+and only what is new is copied. Raaga has a switch, the primary cloud
+for the day: one cloud's four ETL jobs enabled, the other's disabled,
+the estate's phases waiting on the primary's builds. Ingestion's
+contracts did not change: they already wrote to both catalogs.
+
+**Baseline.** BigLake's silver and gold became replicas of Glue's, in
+the same namespaces so one lineage continues on either side: the three
+gold tables, six snapshots each, in 28 seconds; the dimension's eleven
+snapshots, 1.24 GB, in 47 seconds, from a Job on GKE.
+
+**Day 7, AWS primary.** Every ingestion to S3 and GCS, the four ETL
+jobs on EKS. Then the forward delta from the GKE Job:
+
+| Table | Snapshots applied | Files copied | Wall |
+|---|---|---|---|
+| gold.branch_performance | 1 | 1 (5.7 KB) | 4 s |
+| gold.customer_txn_summary | 1 | 1 (29.4 MB) | 5 s |
+| gold.digital_engagement | 1 | 1 (3.9 KB) | 3 s |
+| silver.customer_dim | 2 | 2 (11.8 MB) | 6 s |
+
+Forty-one megabytes, twenty-seven seconds: one day's gold and the
+dimension's two snapshots of the day, nothing of the six days already
+there. The replicator finds the delta the way Iceberg records it — the
+snapshots the target lacks, in order — and copies the files those
+snapshots added.
+
+**Day 8, GCP primary.** The GKE jobs enabled and the EKS jobs disabled;
+the ETL on GKE on top of the replicated silver and gold. The SCD2 build
+on GKE closed 93,205 versions and wrote 186,410 rows, continuing the
+lineage Artio had brought over. Then the reverse delta, a Job on EKS
+beside Glue:
+
+| Table | Snapshots applied | Files copied | Wall |
+|---|---|---|---|
+| gold.branch_performance | 2 | 2 (11 KB) | 2 s |
+| gold.customer_txn_summary | 1 | 1 (29.4 MB) | 2 s |
+| gold.digital_engagement | 2 | 2 (7.8 KB) | 2 s |
+| silver.customer_dim | 2 | 2 (11.8 MB) | 4 s |
+
+Glue after it: gold has eight days, the eighth 1,545,856 customers with
+activity and a net of 1,961,240,198.59; the dimension's versions by the
+day they started end with day 8's 93,205 — the number the GKE build
+reported. The eighth day of silver and gold was computed in GCP and read
+back from AWS.
+
+**Day 9, AWS primary again.** The switch back; the ETL on EKS on top of
+the dimension that GCP's build had advanced and Artio had brought back.
+The day itself, once it ran: the profile ingest to both clouds in 8
+minutes 18 seconds, the SCD2 build on EKS closing 93,368 versions and
+writing 186,736 rows — the fourteenth and fifteenth snapshots of a
+dimension whose twelfth and thirteenth were computed on GKE — the card
+feed in 2 minutes, its summary of 1,545,414 customers in 62 seconds,
+the branch and event feeds and their two gold tables, phase 5 at 22:28.
+
+Then the forward delta once more:
+
+| Table | Snapshots applied | Files copied | Wall |
+|---|---|---|---|
+| gold.branch_performance | 2 | 2 (11 KB) | 5 s |
+| gold.customer_txn_summary | 2 | 2 (58.8 MB) | 7 s |
+| gold.digital_engagement | 2 | 2 (7.8 KB) | 5 s |
+| silver.customer_dim | 2 | 2 (11.8 MB) | 6 s |
+
+Two snapshots on each gold table rather than one: day 9's, and the
+day-8 partitions rewritten by ETL runs that fired when the primary was
+switched. The replicator carried what Iceberg recorded, the rewrite
+included — a delta is what changed, not what should have.
+
+**What each cloud reads at the end.** The same probes against Glue and
+against BigLake after day 9's delta
+— the
+two answers are byte-identical, so one table serves for both:
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-07 | 1545057 | 2286830581.649871 | 60 | 1959811767.0199988 |
+| 2026-09-08 | 1545856 | 2288084090.1700234 | 60 | 1961240198.5899997 |
+| 2026-09-09 | 1545414 | 2286440246.9798975 | 60 | 1959670299.0500011 |
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-01 | false | false | 746321 |
+| 2026-09-01 | true | false | 9253679 |
+| 2026-09-07 | true | false | 93222 |
+| 2026-09-08 | true | false | 93205 |
+| 2026-09-09 | true | false | 93368 |
+
+Nine days of gold on either side, the seventh and ninth computed on EKS
+and the eighth on GKE; a dimension whose versions were closed by three
+builds in two clouds, read back the same from both. The tables do not
+know which cloud built them.
+
+A lake that lives in two clouds needs the raw layer written twice and
+the derived layers computed once; the load does the first and the
+primary's ETL the second, and the replicator's only job is the day's
+delta in whichever direction the day needs. The primary moved twice and
+nothing recomputed: each side's tables carry one lineage, the snapshots
+numbered in order, some computed here and some there.
+
 ## 12. What a reader sees
 
 Every probe below is a snook-etl pipeline run against the lake after
