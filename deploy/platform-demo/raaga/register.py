@@ -85,8 +85,14 @@ def schedule(job_id, deps):
 # dispatch lands on, which is the point the cloud runs make.
 ETL_ENVIRONMENT = os.environ.get("RAAGA_ETL_ENVIRONMENT", "platform-demo")
 CLOUD_ENVS = {
-    "aws-eks": {"environment_id": "aws-eks", "name": "EKS: snooketl as pods, IRSA, Glue over S3", "kind": "K8S_CLUSTER"},
-    "gcp-gke": {"environment_id": "gcp-gke", "name": "GKE: snooketl as pods, workload identity, BigLake over GCS", "kind": "K8S_CLUSTER"},
+    # Served by the agent that runs inside that cluster (cloud/*/agent-values.yaml);
+    # the endpoints are the cloud's own services, reached with the pod's identity.
+    "aws-eks": {"environment_id": "aws-eks", "name": "EKS: snooketl on the cluster's agent, Pod Identity, Glue over S3", "kind": "K8S_CLUSTER",
+                "region": "us-east-1", "runtime_identity_ref": "eks-pod-identity://snook-demo/raaga/raaga-agent",
+                "serving_agents": ["eks-agent"], "endpoints": {"catalog": "glue://us-east-1", "lake": "s3://"}},
+    "gcp-gke": {"environment_id": "gcp-gke", "name": "GKE: snooketl on the cluster's agent, workload identity, BigLake over GCS", "kind": "K8S_CLUSTER",
+                "region": "us-central1", "runtime_identity_ref": "gke-workload-identity://snook-demo/raaga/raaga-agent",
+                "serving_agents": ["gke-agent"], "endpoints": {"catalog": "biglake://us-central1", "lake": "gs://"}},
 }
 
 ENV = {"environment_id": "platform-demo", "name": "This Mac: snook, snooketl and every service", "kind": "K8S_CLUSTER",
@@ -140,8 +146,14 @@ if __name__ == "__main__":
     s, _ = call("POST", f"/projects/{P}/environments", ENV)
     print("environment platform-demo:", "registered" if s == 201 else f"kept ({s})")
     for env_id, env in CLOUD_ENVS.items():
-        s, _ = call("POST", f"/projects/{P}/environments", {**ENV, **env})
-        print(f"environment {env_id}:", "registered" if s == 201 else f"kept ({s})")
+        body = {**ENV, **env}
+        s, _ = call("POST", f"/projects/{P}/environments", body)
+        if s == 201:
+            print(f"environment {env_id}: registered")
+        else:  # already there: bring it to this file
+            _, cur = call("GET", f"/projects/{P}/environments/{env_id}")
+            s, _ = call("PUT", f"/projects/{P}/environments/{env_id}?expected_version={cur['version']}", body)
+            print(f"environment {env_id}:", "updated" if s == 200 else f"kept ({s})")
     print(f"ETL jobs dispatch to: {ETL_ENVIRONMENT}")
     for jid, name, args, deps in JOBS:
         body = {"job_id": jid, "name": name, "job_type": "batch",

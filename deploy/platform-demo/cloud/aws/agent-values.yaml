@@ -5,7 +5,9 @@ agent:
   id: eks-agent
   tenantId: xogta
   projectId: retail-banking
-  childAirflowRef: none
+  # The master keeps one heartbeat per child reference; the cluster agent
+  # needs its own, or the laptop agent's (none) hides it.
+  childAirflowRef: eks
   # The pod's AWS identity comes from an EKS Pod Identity association on
   # this service account (cloud/aws/README.md), not from an IRSA annotation:
   # the cluster has no OIDC provider, and an annotation would make the SDK
