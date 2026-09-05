@@ -25,9 +25,11 @@ agent:
   logs:
     enabled: true
     path: /var/lib/raaga/logs
+  # Sized for a Free Tier account: two t3.micro nodes, a gigabyte each. The
+  # gold jobs fit; the ten-million-row dimension build stays on the laptop.
   resources:
-    requests: { cpu: "1", memory: 2Gi }
-    limits: { cpu: "2", memory: 6Gi }
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { cpu: "1", memory: 700Mi }
 transport: postgres
 bus:
   postgres:

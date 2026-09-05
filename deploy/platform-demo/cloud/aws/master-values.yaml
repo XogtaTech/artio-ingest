@@ -20,6 +20,10 @@ master:
   notifications:
     secretName: raaga-notification-webhooks
     secretKey: webhooks.json
+  # Sized for a Free Tier account's two t3.micro nodes.
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { cpu: "1", memory: 600Mi }
 transport: postgres
 bus:
   postgres:
