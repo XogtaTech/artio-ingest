@@ -817,6 +817,15 @@ BigLake, in `evidence/cloud/runs-day6.txt` and
     every DSN `sslmode=verify-full`, or the agents would meet the master over
     a private link.
 
+50. **An editor without its control plane** (`platform-demo`, `estate.sh`).
+    Re-pointing the four pipelines at BigLake in the snooketl editor failed
+    at the first click: the picker listed nothing. The editor was up, the
+    control plane it proxies to — the process that holds the pipelines and
+    lets snook-etl judge a save — was not, because the estate's authoring
+    plane never started it; it had been started by hand on the day the
+    pipelines were first authored and had not survived. Both are the
+    authoring plane's now, up and down with it.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
