@@ -701,6 +701,14 @@ changed:
     `azure-wi`, `spiffe`). The API ought to refuse a scheme the broker cannot
     mint at registration, and the scheduler ought to fail the run, not the loop.
 
+39. **The first job on the cluster's pod** (`platform-demo`,
+    `raaga/run-job-eks.sh`). It reached the pod, printed its line and failed
+    in 241 ms on `mkdir … evidence/etl: Read-only file system` — the runner
+    copied from the laptop's still made an evidence directory beside the
+    code, and the agent's image is read-only by the chart's security
+    context. A pod's evidence is its log, which the agent ships to the
+    master; the line is gone.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
