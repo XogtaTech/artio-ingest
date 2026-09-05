@@ -19,7 +19,7 @@ the catalog is regional and the bucket must be in its region):
     gcloud services enable biglake.googleapis.com storage.googleapis.com bigquery.googleapis.com
     gcloud storage buckets create gs://$BUCKET --location=$REGION --uniform-bucket-level-access
     gcloud biglake iceberg catalogs create snook_demo --project $PROJECT --catalog-type biglake \
-        --default-location gs://$BUCKET/warehouse --credential-mode CREDENTIAL_MODE_END_USER
+        --default-location gs://$BUCKET/warehouse --credential-mode end-user
     gcloud iam service-accounts create snook-demo-runner --display-name "snook demo runner"
     export SA=snook-demo-runner@$PROJECT.iam.gserviceaccount.com
     gcloud projects add-iam-policy-binding $PROJECT --member serviceAccount:$SA --role roles/biglake.admin
