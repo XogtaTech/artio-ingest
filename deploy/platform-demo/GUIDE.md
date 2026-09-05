@@ -714,7 +714,67 @@ else moved.
 
 ![Runs: the four days on AWS](evidence/cloud/runs-cloud.png)
 
-CLOUD_PROBES_BLOCK
+**What a reader sees, on Glue.** The same probes as section 6, run from
+this machine against the cloud catalog (`evidence/cloud/tables/`).
+
+The bronze tables, one partition per business day:
+
+| business_date | card_txn_rows | customer_profile_rows | branch_rows |
+|---|---|---|---|
+| 2026-09-01 | 2000000 | 10000000 | 60 |
+| 2026-09-02 | 2000000 | 10000000 | 60 |
+| 2026-09-03 | 2000000 | 10000000 | 60 |
+| 2026-09-04 | 2000000 | 10000000 | 60 |
+
+![bronze partitions on Glue](evidence/cloud/tables/table-probe.bronze_partitions.png)
+
+Schema evolution on the cloud tables — the new columns populated on the
+partition that brought them and null before it, the retired ones kept:
+
+| business_date | profile_rows | preferred_lang_present | loyalty_tier_present | card_rows | ref_code_20_present | auth_channel_present |
+|---|---|---|---|---|---|---|
+| 2026-09-01 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-02 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-03 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-04 | 10000000 | 0 | 10000000 | 2000000 | 0 | 2000000 |
+
+The dimension's versions by the day they started, and the gold table's
+four days:
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-01 | false | false | 279879 |
+| 2026-09-01 | true | false | 9720121 |
+| 2026-09-02 | true | false | 93260 |
+| 2026-09-03 | true | false | 93288 |
+| 2026-09-04 | true | false | 93331 |
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
+| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
+| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
+
+![gold days on Glue](evidence/cloud/tables/table-probe.gold_days.png)
+
+The stream's four windows, each a day's million events and no other
+day's:
+
+| business_date | events | first_event_ts | last_event_ts |
+|---|---|---|---|
+| 2026-09-01 | 1000000 | 2026-09-01T00:00:00Z | 2026-09-01T23:59:59Z |
+| 2026-09-02 | 1000000 | 2026-09-02T00:00:00Z | 2026-09-02T23:59:59Z |
+| 2026-09-03 | 1000000 | 2026-09-03T00:00:00Z | 2026-09-03T23:59:59Z |
+| 2026-09-04 | 1000000 | 2026-09-04T00:00:00Z | 2026-09-04T23:59:59Z |
+
+Set the gold table's four rows beside section 6's: the customers with
+activity, the purchases, the net — every value is the same to the cent.
+The dimension's version counts are the same. The bronze partitions are
+the same. Two lakes, on two kinds of catalog, in two places, from one set
+of contracts and one set of pipelines: that is the multi-cloud argument
+as a record, and the only thing a CDO needs to hold in order to change a
+cloud is the catalog's name.
 
 ## 6. What a reader sees
 

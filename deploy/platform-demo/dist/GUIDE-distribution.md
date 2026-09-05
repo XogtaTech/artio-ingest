@@ -497,7 +497,70 @@ connection form and never a value. The AppRole reads its policy's paths
 and is refused outside them; the Vault survives a restart with its
 secrets intact.
 
-## 11. What a reader sees
+## 11. The same days, on AWS
+
+The estate started from nothing, the same sources rebuilt, the five
+contracts re-pointed in the snook UI at the Glue Data Catalog with their
+landing on a bucket, the four pipelines re-pointed in the snooketl editor
+at the same catalog — one field per block — and the days run from the
+same control files, Raaga releasing every step. The credentials came from
+the account into the estate's Vault and appear in no file.
+
+| Day | Profile snapshot to S3 | Dimension on Glue | What the dimension found |
+|---|---|---|---|
+| 1 | 559 s | 238 s | 10,000,000 versions opened |
+| 2 | 582 s | 314 s | 93,260 versions closed and reopened |
+| 3 | 609 s | 438 s | 93,288 |
+| 4 | 598 s | 430 s | 93,331; `LOYALTY_TIER` added to the profile table and `auth_channel` to the card table through Glue |
+
+The profile snapshot took about 600 s a day against 340 to 445 s locally,
+which is the upload; the dimension build 240 to 440 s against 105 to
+146 s, which is reading 4.7 GB back from S3. Nothing else moved: the
+same reading on every day.
+
+![Runs: the four days on AWS](evidence/cloud/runs-cloud.png)
+
+**What a reader sees, on Glue.** The same probes, run against the cloud
+catalog.
+
+| business_date | card_txn_rows | customer_profile_rows | branch_rows |
+|---|---|---|---|
+| 2026-09-01 | 2000000 | 10000000 | 60 |
+| 2026-09-02 | 2000000 | 10000000 | 60 |
+| 2026-09-03 | 2000000 | 10000000 | 60 |
+| 2026-09-04 | 2000000 | 10000000 | 60 |
+
+| business_date | profile_rows | preferred_lang_present | loyalty_tier_present | card_rows | ref_code_20_present | auth_channel_present |
+|---|---|---|---|---|---|---|
+| 2026-09-01 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-02 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-03 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
+| 2026-09-04 | 10000000 | 0 | 10000000 | 2000000 | 0 | 2000000 |
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
+| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
+| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
+
+![gold days on Glue](evidence/cloud/tables/table-probe.gold_days.png)
+
+| business_date | events | first_event_ts | last_event_ts |
+|---|---|---|---|
+| 2026-09-01 | 1000000 | 2026-09-01T00:00:00Z | 2026-09-01T23:59:59Z |
+| 2026-09-02 | 1000000 | 2026-09-02T00:00:00Z | 2026-09-02T23:59:59Z |
+| 2026-09-03 | 1000000 | 2026-09-03T00:00:00Z | 2026-09-03T23:59:59Z |
+| 2026-09-04 | 1000000 | 2026-09-04T00:00:00Z | 2026-09-04T23:59:59Z |
+
+Set the gold table's four rows beside the local lake's in the section
+above: every value is the same to the cent. The dimension's version
+counts are the same. The bronze partitions are the same. Two lakes, on
+two kinds of catalog, in two places, from one set of contracts and one
+set of pipelines — and the only thing that changed hands to move between
+them was the catalog's name.
+
+## 12. What a reader sees
 
 Every probe below is a snook-etl pipeline run against the lake after
 day 4.
@@ -565,7 +628,7 @@ keeping its last four:
 
 ![gold.branch_performance](evidence/tables/table-probe.branch_performance.png)
 
-## 12. Custody and Keyring: what protected the data, on the record
+## 13. Custody and Keyring: what protected the data, on the record
 
 Two services do the protection the contracts asked for, and both leave
 evidence a reader can check.
@@ -650,7 +713,7 @@ The system of record deleted the customer, the day was run again, and the
 dimension closed the customer's version by absence. An erasure that the
 next feed could undo would be no erasure.
 
-## 13. Lineage and metrics
+## 14. Lineage and metrics
 
 Every snook-run ingestion emits OpenLineage to Marquez, and the run's
 nominal window is its business day, so Marquez lists a feed read after
@@ -670,7 +733,7 @@ each.
 
 ![Tempo: a snook-run trace](evidence/observability/tempo-trace-snook-run.png)
 
-## 14. The estate, and what it cost
+## 15. The estate, and what it cost
 
 The estate moves between its phases every day, every transition but the
 first of each day released by the work that needed it completing. Phase 2
