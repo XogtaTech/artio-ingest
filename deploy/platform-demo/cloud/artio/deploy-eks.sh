@@ -1,0 +1,30 @@
+#!/bin/sh
+# The reverse replication (GCP → AWS) as a Job on the EKS cluster: the
+# image into ECR, the Google key as a Secret, the config as a ConfigMap,
+# the Job, its log. Reads both clouds' secrets from Vault; prints no secret.
+#
+#   cloud/artio/deploy-eks.sh          (PUSH=0 to leave the image alone)
+set -eu
+D=$(cd "$(dirname "$0")/../.." && pwd); ARTIO="$D/../../../artio-dr"
+. "$D/vault/env.sh" cloud/gcp
+. "$D/vault/env.sh" cloud/aws
+: "${AWS_REGION:?}" "${SNOOK_CLOUD_BUCKET:?}" "${SNOOK_GCS_BUCKET:?}" "${GCP_PROJECT:?}" "${GCP_BIGLAKE_CATALOG:?}" "${GOOGLE_APPLICATION_CREDENTIALS:?}"
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text); REG="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+aws eks update-kubeconfig --region "$AWS_REGION" --name "${CLUSTER:-snook-demo}" >/dev/null
+if [ "${PUSH:-1}" = 1 ]; then
+  aws ecr describe-repositories --repository-names artio-drd >/dev/null 2>&1 || aws ecr create-repository --repository-name artio-drd >/dev/null
+  aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REG" >/dev/null
+  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
+  docker tag artio-drd:demo "$REG/artio-drd:demo"; docker push -q "$REG/artio-drd:demo" >/dev/null && echo "pushed $REG/artio-drd:demo"
+fi
+kubectl -n raaga delete secret artio-source-gcp >/dev/null 2>&1 || true
+kubectl -n raaga create secret generic artio-source-gcp --from-file=key.json="$GOOGLE_APPLICATION_CREDENTIALS" >/dev/null
+kubectl -n raaga delete configmap artio-target artio-iceberg-config >/dev/null 2>&1 || true
+kubectl -n raaga create configmap artio-target --from-literal=AWS_REGION="$AWS_REGION" --from-literal=SNOOK_CLOUD_BUCKET="$SNOOK_CLOUD_BUCKET" --from-literal=SNOOK_GCS_BUCKET="$SNOOK_GCS_BUCKET" --from-literal=GCP_PROJECT="$GCP_PROJECT" --from-literal=GCP_BIGLAKE_CATALOG="$GCP_BIGLAKE_CATALOG" >/dev/null
+kubectl -n raaga create configmap artio-iceberg-config --from-file=iceberg.yaml="$D/cloud/artio/eks/iceberg.yaml" >/dev/null
+kubectl -n raaga delete job artio-iceberg >/dev/null 2>&1 || true
+sed "s|REPLACE_IMAGE|$REG/artio-drd:demo|" "$D/cloud/artio/eks/job.yaml" | kubectl apply -f - >/dev/null
+echo "job artio-iceberg started $(date -u +%H:%M:%SZ)"
+for _ in $(seq 1 60); do kubectl -n raaga get pods -l app=artio-iceberg -o jsonpath='{.items[0].status.phase}' 2>/dev/null | grep -q "Running\|Succeeded\|Failed" && break; sleep 5; done
+kubectl -n raaga logs -f job/artio-iceberg 2>&1 | cut -c1-200
+kubectl -n raaga get job artio-iceberg -o jsonpath='job: succeeded={.status.succeeded} failed={.status.failed} start={.status.startTime} end={.status.completionTime}'; echo

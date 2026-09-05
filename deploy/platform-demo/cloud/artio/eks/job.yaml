@@ -1,0 +1,36 @@
+# One pass of the reverse replication on the EKS cluster: the agent's
+# service account (Pod Identity to the role with the lake policy), the
+# config as a ConfigMap, the Google key as a Secret mounted read-only.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: artio-iceberg
+  namespace: raaga
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: artio-iceberg }
+    spec:
+      serviceAccountName: raaga-agent
+      restartPolicy: Never
+      containers:
+        - name: replicator
+          image: REPLACE_IMAGE
+          args: ["iceberg", "/config/iceberg.yaml", "--once"]
+          envFrom:
+            - configMapRef: { name: artio-target }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: gcp, mountPath: /gcp, readOnly: true }
+            - { name: state, mountPath: /state }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { cpu: "1", memory: 3Gi }
+      volumes:
+        - name: config
+          configMap: { name: artio-iceberg-config }
+        - name: gcp
+          secret: { secretName: artio-source-gcp, items: [{ key: key.json, path: key.json }] }
+        - name: state
+          emptyDir: {}
