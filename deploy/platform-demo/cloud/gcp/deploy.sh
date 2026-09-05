@@ -41,11 +41,14 @@ if [ "${PUSH:-1}" = 1 ]; then
 fi
 kubectl get namespace raaga >/dev/null 2>&1 || kubectl create namespace raaga
 # The bus: the EKS bus's DSN with its public address in place of the cluster one.
-BUS_HOST="${RAAGA_BUS_PUBLIC_HOST:?set RAAGA_BUS_PUBLIC_HOST to the EKS bus's public address (cloud/aws/k8s/bus-public.yaml)}"
-DSN=$(aws eks update-kubeconfig --region "${AWS_REGION:?}" --name snook-demo --kubeconfig "$D/.state/vault/eks.kubeconfig" >/dev/null && kubectl --kubeconfig "$D/.state/vault/eks.kubeconfig" -n raaga get secret raaga-bus-database -o jsonpath='{.data.dsn}' | base64 -d | sed "s#@raaga-bus.raaga.svc.cluster.local:5432#@$BUS_HOST:5432#")
+[ -n "${RAAGA_BUS_PUBLIC_HOST:-}" ] || { echo "set RAAGA_BUS_PUBLIC_HOST to the EKS bus's public address (cloud/aws/k8s/bus-public.yaml)" >&2; exit 2; }
+EKS_KUBE="$D/.state/vault/eks.kubeconfig"
+aws eks update-kubeconfig --region "${AWS_REGION:?}" --name snook-demo --kubeconfig "$EKS_KUBE" >/dev/null
+DSN=$(kubectl --kubeconfig "$EKS_KUBE" -n raaga get secret raaga-bus-database -o jsonpath='{.data.dsn}' | base64 -d)
+DSN=$(printf '%s' "$DSN" | sed "s|@raaga-bus.raaga.svc.cluster.local:5432|@$RAAGA_BUS_PUBLIC_HOST:5432|")
 kubectl -n raaga delete secret raaga-bus-database >/dev/null 2>&1 || true
 kubectl -n raaga create secret generic raaga-bus-database --from-literal=dsn="$DSN"
-sed "s#REPLACE_SA#$SA#g; s#REPLACE_REGION#$REGION#g; s#REPLACE_PROJECT#$GCP_PROJECT#g" "$D/cloud/gcp/agent-values.yaml" > "$D/.state/vault/gke-agent-values.yaml"
+sed "s|REPLACE_SA|$SA|g; s|REPLACE_REGION|$REGION|g; s|REPLACE_PROJECT|$GCP_PROJECT|g" "$D/cloud/gcp/agent-values.yaml" > "$D/.state/vault/gke-agent-values.yaml"
 helm dependency build "$RAAGA/deploy/helm/agent" >/dev/null 2>&1 || true
 helm upgrade --install raaga-agent "$RAAGA/deploy/helm/agent" -n raaga -f "$D/.state/vault/gke-agent-values.yaml" --wait --timeout 15m
 kubectl -n raaga get pods
