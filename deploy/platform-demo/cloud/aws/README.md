@@ -1,8 +1,12 @@
 # AWS
 
-**Run 1 (this machine).** `policy-this-machine.json`, attached to one IAM
-user or role made for the demo: the bucket and the Glue database, nothing
-else. Put the credentials in Vault:
+**Run 1 (this machine).** The lake's four namespaces exist as Glue
+databases — `raw`, `silver`, `gold`, `probe` — so a table keeps its name
+across lakes (`raw.customer_profile` here is `raw.customer_profile`
+there), which is what the two-line diff between clouds rests on. The
+principal is allowed to use them and not to make them.
+`policy-this-machine.json`, attached to one IAM user made for the demo:
+the bucket and those four databases, nothing else. Put the credentials in Vault:
 
     vault/put.sh cloud/aws AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY SNOOK_CLOUD_BUCKET SNOOK_GLUE_DATABASE
 

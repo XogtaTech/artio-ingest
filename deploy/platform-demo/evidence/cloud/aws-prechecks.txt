@@ -1,0 +1,47 @@
+# AWS pre-checks from this machine, 2026-09-05T00:40Z: Glue Data Catalog over S3, credentials from the estate's Vault
+
+## the loader: create, replace, evolve
+-- run 1
+{
+ "table": "snook_demo.branch",
+ "files": [
+  "s3://snook-demo-749771281141-260905/landed/branch/branch-lookup-20260904T223103.054596000Z.parquet"
+ ],
+ "partition_column": "business_date",
+ "partition_value": "2026-09-04"
+}
+-- run 4
+{
+ "table": "snook_demo.branch",
+ "files": [
+  "s3://snook-demo-749771281141-260905/landed/branch/branch-evolved.parquet"
+ ],
+ "partition_column": "business_date",
+ "partition_value": "2026-09-04"
+}
+created snook_demo.branch from the written schema, partitioned by business_date; replaced partition business_date=2026-09-04; the same input manifest refused a second time (replay guard);
+added to snook_demo.branch: region_cd; name mapping now covers region_cd; partition replaced with the evolved file.
+
+## snooketl reading the Glue table from a catalogs file of references
+{
+  "aws-glue": {
+    "kind": "glue",
+    "warehouse": "s3://snook-demo-749771281141-260905/",
+    "access": "readwrite",
+    "propertiesRef": {
+      "glue.region": "vault:secret/data/snook/cloud/aws#AWS_REGION",
+      "s3.region": "vault:secret/data/snook/cloud/aws#AWS_REGION",
+      "glue.access-key-id": "vault:secret/data/snook/cloud/aws#AWS_ACCESS_KEY_ID",
+      "glue.secret-access-key": "vault:secret/data/snook/cloud/aws#AWS_SECRET_ACCESS_KEY",
+      "s3.access-key-id": "vault:secret/data/snook/cloud/aws#AWS_ACCESS_KEY_ID",
+      "s3.secret-access-key": "vault:secret/data/snook/cloud/aws#AWS_SECRET_ACCESS_KEY"
+    }
+  }
+}
+business_date,branches,region_cd_present
+2026-09-04,60,60
+
+## the uplink
+uploaded 136 MB in 6.8 s = 20.1 MB/s; a 4.7 GB profile snapshot ~ 4 min
+
+## what the pre-checks found: README findings 24, 25, 26

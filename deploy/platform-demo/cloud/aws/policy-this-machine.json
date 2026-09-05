@@ -1,14 +1,46 @@
 {
   "Version": "2012-10-17",
   "Statement": [
-    {"Sid": "LandingBucket", "Effect": "Allow",
-     "Action": ["s3:ListBucket"], "Resource": "arn:aws:s3:::REPLACE_BUCKET"},
-    {"Sid": "LandingObjects", "Effect": "Allow",
-     "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::REPLACE_BUCKET/*"},
-    {"Sid": "GlueDatabase", "Effect": "Allow",
-     "Action": ["glue:GetDatabase", "glue:GetTables", "glue:GetTable", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable"],
-     "Resource": ["arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:catalog",
-                  "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:database/REPLACE_GLUE_DATABASE",
-                  "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:table/REPLACE_GLUE_DATABASE/*"]}
+    {
+      "Sid": "LandingBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::REPLACE_BUCKET"
+    },
+    {
+      "Sid": "LandingObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::REPLACE_BUCKET/*"
+    },
+    {
+      "Sid": "GlueDatabase",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTables",
+        "glue:GetTable",
+        "glue:CreateTable",
+        "glue:UpdateTable",
+        "glue:DeleteTable"
+      ],
+      "Resource": [
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:catalog",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:database/raw",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:database/silver",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:database/gold",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:database/probe",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:table/raw/*",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:table/silver/*",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:table/gold/*",
+        "arn:aws:glue:REPLACE_REGION:REPLACE_ACCOUNT:table/probe/*"
+      ]
+    }
   ]
 }
