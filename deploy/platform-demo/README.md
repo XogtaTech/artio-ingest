@@ -974,6 +974,15 @@ DR's Iceberg replicator, every snapshot of every table, in
     no longer a request to catch up on the day it sat out. The register
     ordering of finding 59 was a superstition that happened to hold once.
 
+65. **The master's rolling update on a cluster with no room** (`raaga`,
+    `deploy/helm/master`; `cloud/aws/master-values.yaml`). The chart
+    rolls the master on Postgres, where a second replica can stand beside
+    the first; on the demo's two nodes the new pod sat Pending, cpu and
+    memory both short, while the old kept running the day. The same as the
+    agent's rollout earlier, and the same cure: `master.updateStrategy`
+    now overrides the backend's default, and the demo sets Recreate. A
+    chart's sensible default assumes a cluster with headroom.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
