@@ -87,11 +87,14 @@ ETL_ENVIRONMENT = os.environ.get("RAAGA_ETL_ENVIRONMENT", "platform-demo")
 CLOUD_ENVS = {
     # Served by the agent that runs inside that cluster (cloud/*/agent-values.yaml);
     # the endpoints are the cloud's own services, reached with the pod's identity.
+    # The identity reference's scheme must be one the master's broker knows
+    # (irsa, gke-wi, azure-wi, spiffe) or the scheduler cannot dispatch; the
+    # EKS role is granted through Pod Identity, and named under irsa.
     "aws-eks": {"environment_id": "aws-eks", "name": "EKS: snooketl on the cluster's agent, Pod Identity, Glue over S3", "kind": "K8S_CLUSTER",
-                "region": "us-east-1", "runtime_identity_ref": "eks-pod-identity://snook-demo/raaga/raaga-agent",
+                "region": "us-east-1", "runtime_identity_ref": "irsa:arn:aws:iam::749771281141:role/snook-demo-raaga-agent",
                 "serving_agents": ["eks-agent"], "endpoints": {"catalog": "glue://us-east-1", "lake": "s3://"}},
     "gcp-gke": {"environment_id": "gcp-gke", "name": "GKE: snooketl on the cluster's agent, workload identity, BigLake over GCS", "kind": "K8S_CLUSTER",
-                "region": "us-central1", "runtime_identity_ref": "gke-workload-identity://snook-demo/raaga/raaga-agent",
+                "region": "us-central1", "runtime_identity_ref": "gke-wi:raaga-agent@snook-demo.iam.gserviceaccount.com",
                 "serving_agents": ["gke-agent"], "endpoints": {"catalog": "biglake://us-central1", "lake": "gs://"}},
 }
 

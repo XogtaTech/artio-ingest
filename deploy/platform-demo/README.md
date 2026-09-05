@@ -690,6 +690,17 @@ changed:
     source-side simulation has to follow the source's schema the way the
     contract did.
 
+38. **An identity scheme the broker does not know stops the scheduler**
+    (`raaga`, the master; `platform-demo`, `register.py`). The EKS
+    environment was registered with a runtime identity of a made-up scheme
+    (`eks-pod-identity://…`); the API accepted it, and the first dispatch
+    into that environment raised inside the scheduler's loop, every cycle,
+    with no run recorded and nothing on the runs page — the day simply stopped
+    after the profile ingest. The environment now names the role under
+    `irsa:`, one of the four schemes the broker serves (`irsa`, `gke-wi`,
+    `azure-wi`, `spiffe`). The API ought to refuse a scheme the broker cannot
+    mint at registration, and the scheduler ought to fail the run, not the loop.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
