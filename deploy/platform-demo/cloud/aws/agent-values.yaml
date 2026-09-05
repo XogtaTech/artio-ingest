@@ -1,0 +1,35 @@
+# Raaga agent on EKS for the demo: the aws-eks environment, the image that
+# carries snook-etl and the pipelines, the pod's role for the lake, the
+# Postgres bus in the cluster, no Airflow — a dispatch runs in this pod.
+agent:
+  id: eks-agent
+  tenantId: xogta
+  projectId: retail-banking
+  childAirflowRef: none
+  serviceAccount:
+    create: true
+    name: raaga-agent
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::REPLACE_ACCOUNT:role/snook-demo-raaga-agent
+  image:
+    repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/raaga-agent
+    tag: demo
+    pullPolicy: Always
+  targetEnvironments:
+    - aws-eks
+  state:
+    storageClassName: gp3
+    size: 2Gi
+  logs:
+    enabled: true
+    path: /var/lib/raaga/logs
+  resources:
+    requests: { cpu: "1", memory: 2Gi }
+    limits: { cpu: "2", memory: 6Gi }
+transport: postgres
+bus:
+  postgres:
+    secretName: raaga-bus-database
+    secretKey: dsn
+airflow:
+  enabled: false

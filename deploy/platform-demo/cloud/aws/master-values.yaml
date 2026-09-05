@@ -1,0 +1,29 @@
+# Raaga master on EKS for the demo: SQLite state on gp3, the Postgres bus in
+# the cluster, header auth as the laptop's console uses, no Airflow.
+master:
+  tenantId: xogta
+  storageBackend: sqlite
+  serviceAccount:
+    create: true
+    name: raaga-master
+  state:
+    storageClassName: gp3
+    size: 20Gi
+  backup:
+    enabled: false
+  auth:
+    mode: header
+  image:
+    repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/raaga-master
+    tag: demo
+    pullPolicy: Always
+  notifications:
+    secretName: raaga-notification-webhooks
+    secretKey: webhooks.json
+transport: postgres
+bus:
+  postgres:
+    secretName: raaga-bus-database
+    secretKey: dsn
+airflow:
+  enabled: false
