@@ -148,7 +148,12 @@ if __name__ == "__main__":
                 "launch_spec": {"runtime_type": "SHELL",
                                 "target_environment_ref": (ETL_ENVIRONMENT if args[0] == "etl" else "platform-demo"),
                                 "execution_mode": "LOCAL_POD", "image": "host",
-                                "command": [os.path.join(D, "raaga", "run-job.sh")] + args, "env": {"SNOOK_BIN": BIN},
+                                # On a cluster the same job runs from the paths inside the agent's image.
+                                "command": (["/opt/platform-demo/raaga/run-job-eks.sh"] + args
+                                            if args[0] == "etl" and ETL_ENVIRONMENT != "platform-demo"
+                                            else [os.path.join(D, "raaga", "run-job.sh")] + args),
+                                "env": ({"SNOOK_BIN": "/opt/snook/bin"} if args[0] == "etl" and ETL_ENVIRONMENT != "platform-demo"
+                                        else {"SNOOK_BIN": BIN}),
                                 "resources": {"max_concurrent": 1}},
                 "dependencies": deps, "priority": 0, "retries": 0, "timeout_seconds": 7200,
                 "extra_attributes_base64": "", "enabled": True}

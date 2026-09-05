@@ -1,0 +1,11 @@
+{
+  "aws-glue": {
+    "kind": "glue",
+    "warehouse": "s3://snook-demo-749771281141-260905/",
+    "access": "readwrite",
+    "properties": {
+      "glue.region": "us-east-1",
+      "s3.region": "us-east-1"
+    }
+  }
+}

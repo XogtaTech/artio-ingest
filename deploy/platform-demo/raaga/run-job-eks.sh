@@ -1,0 +1,24 @@
+#!/bin/sh
+# What a Raaga agent on a cluster runs for an ETL job: the same snook-etl,
+# the same pipeline definition, the same inherited business day. Where this
+# differs from run-job.sh is only where things live in the pod and how the
+# lake is reached — by the pod's own role, so the catalogs file names a
+# region and no key — and that no source outside the lake is reachable, so
+# the connections file is empty.
+#
+#   run-job-eks.sh etl <pipeline>          (RAAGA_PARAM_BUSINESS_DATE from the dispatch)
+set -eu
+kind=$1; shift; name=$1; shift
+D=${PLATFORM_DEMO:-/opt/platform-demo}
+export PATH="${SNOOK_BIN:-/opt/snook/bin}:$PATH"
+[ "$kind" = etl ] || { echo "run-job-eks.sh runs etl jobs only; got $kind" >&2; exit 2; }
+params=""
+for kv in $(env | grep '^RAAGA_PARAM_' | sort); do
+  k=$(echo "$kv" | sed 's/^RAAGA_PARAM_//; s/=.*//' | tr 'A-Z' 'a-z'); v=${kv#*=}
+  params="$params --param $k=$v"
+done
+echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-aws-eks}: $name$params"
+mkdir -p "$D/evidence/etl/$name"
+# shellcheck disable=SC2086
+exec snook-etl run --file "$D/etl/$name.pipeline.json" --connections-file "$D/etl/connections.eks.json" \
+  --catalogs-file "$D/etl/catalogs.eks.json" --warehouse /tmp/etl-warehouse $params

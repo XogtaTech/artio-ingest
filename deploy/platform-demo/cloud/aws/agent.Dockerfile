@@ -1,0 +1,16 @@
+# The Raaga agent for the aws-eks environment: the agent image with snook-etl
+# and the demo's pipelines inside, so an ETL dispatch runs here as it runs on
+# the laptop — the same binary, the same definitions, the same inherited
+# business day — reaching the lake by the pod's role.
+#
+#   cd ../../../.. && docker build -f snook/deploy/platform-demo/cloud/aws/agent.Dockerfile -t raaga-agent-snook:demo .
+ARG BASE=raaga-agent:demo
+FROM snook-etl:local AS etl
+FROM ${BASE}
+USER root
+COPY --from=etl /snook-etl /opt/snook/bin/snook-etl
+COPY snook/deploy/platform-demo/etl /opt/platform-demo/etl
+COPY snook/deploy/platform-demo/raaga/run-job-eks.sh /opt/platform-demo/raaga/run-job-eks.sh
+RUN chmod +x /opt/platform-demo/raaga/run-job-eks.sh /opt/snook/bin/snook-etl && mkdir -p /opt/platform-demo/evidence /tmp/etl-warehouse && chmod -R a+rwX /opt/platform-demo/evidence /tmp/etl-warehouse
+ENV SNOOK_BIN=/opt/snook/bin PLATFORM_DEMO=/opt/platform-demo
+USER 1000
