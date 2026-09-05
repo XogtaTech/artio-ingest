@@ -894,6 +894,13 @@ DR's Iceberg replicator, every snapshot of every table, in
     memory per worker, the way the daemon's own object sink already copies
     from HDFS; the pod's request is what it uses.
 
+57. **A tag a node remembered** (`platform-demo`, `cloud/artio`). A Job
+    pulled `artio-drd:demo` and ran a binary from two builds earlier: the
+    node had the tag cached and the pod's pull policy let it. The replicator
+    then read a config it did not understand and asked for a bucket the
+    file had named. Every image the demo reuses a tag for is pulled on each
+    run now; a tag is a name, not a version.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
