@@ -122,7 +122,7 @@ def main():
             "<style>%s</style></head><body>"
             "<section class='cover'><p class='eyebrow'>Snook · snooketl · Raaga · Custody · Keyring</p><h1>%s</h1>"
             "<p>A retail bank's day on one machine, from nothing: full daily snapshots partitioned by the business day, a customer dimension that remembers every version, gold tables that own one day each, every step released by Raaga, and every kind of protection the platform has applied on the way in.</p>"
-            "<p class='who'>XogtaTech · platform demonstration · business days 2026-09-01 to 2026-09-04</p></section>%s"
+            "<p class='who'>XogtaTech · platform demonstration · business days 2026-09-01 to 2026-09-05</p></section>%s"
             "</body></html>") % (H.escape(title), CSS, inline(title), body)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
