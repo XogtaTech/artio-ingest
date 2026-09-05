@@ -693,7 +693,28 @@ the upload. The gold table for the day has exactly the row count the
 local pass had, which is the first line of the multi-cloud argument: the
 same contract, the same pipeline, the same answer, a different lake.
 
-CLOUD_DAYS_BLOCK
+**Days 2, 3 and 4** went as the local pass went, from the same control
+files, with the day's changes in Oracle first and, on day 4, the schema
+change and the two contracts edited in the UI at their new shapes.
+
+| Day | Profile snapshot to S3 | Dimension on Glue | What the dimension found |
+|---|---|---|---|
+| 2 | 582 s | 314 s | 93,260 versions closed and reopened — the local pass's number |
+| 3 | 609 s | 438 s | 93,288 — the local pass's number |
+| 4 | 598 s | 430 s | 93,331 — the local pass's number; `LOYALTY_TIER` added to `raw.customer_profile` and `auth_channel` to `raw.card_txn` through Glue, the name mapping following |
+
+Every run of the four days is in `evidence/cloud/runs-day1.txt` to
+`runs-day4.txt`. The reading is the same as on the local pass, which is
+the point: the platform did not know it had changed clouds. The profile
+snapshot took about 600 s a day against 340 to 445 s locally — the
+upload — and the dimension build 314 to 438 s against 105 to 146 s, which
+is reading 4.7 GB back from S3 rather than from a disk beside it, and
+writing the closed and reopened versions there. Nothing
+else moved.
+
+![Runs: the four days on AWS](evidence/cloud/runs-cloud.png)
+
+CLOUD_PROBES_BLOCK
 
 ## 6. What a reader sees
 
