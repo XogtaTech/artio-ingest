@@ -20,7 +20,7 @@ docker cp -q .state/day2.csv snook-src-oracle:/tmp/day2.csv
 # schema change the file still carries PREFERRED_LANG, which the table no
 # longer has: that field is then skipped (FILLER), and LOYALTY_TIER, derived
 # from a column the day's changes do not touch, needs no value from the file.
-HAS_LANG=$(docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL' | tr -d ' \r'
+HAS_LANG=$(docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL' | tr -d ' \t\r\n'
 set pages 0 feed off head off
 SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'CUSTOMER_PROFILE' AND column_name = 'PREFERRED_LANG';
 exit
