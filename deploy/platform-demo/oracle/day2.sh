@@ -16,7 +16,18 @@ echo "oracle: applying the day-$DAY changes ($BUSINESS_DATE) to $CHANGED of $ROW
 ./.state/gen-customers -rows "$ROWS" -day2 -day "$DAY" -changed "$CHANGED" -only-changed -out .state/day2.csv 2>/dev/null
 chmod 644 .state/day2.csv
 docker cp -q .state/day2.csv snook-src-oracle:/tmp/day2.csv
-sed -e 's/APPEND INTO TABLE customer_profile/TRUNCATE INTO TABLE customer_profile_day2/' customer_profile.ctl > .state/day2.ctl
+# The staging table takes the source's shape as it is today. After day 4's
+# schema change the file still carries PREFERRED_LANG, which the table no
+# longer has: that field is then skipped (FILLER), and LOYALTY_TIER, derived
+# from a column the day's changes do not touch, needs no value from the file.
+HAS_LANG=$(docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL' | tr -d ' \r'
+set pages 0 feed off head off
+SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'CUSTOMER_PROFILE' AND column_name = 'PREFERRED_LANG';
+exit
+SQL
+)
+SKIP=""; [ "$HAS_LANG" = 0 ] && SKIP='s/preferred_lang,/preferred_lang FILLER,/' && echo "oracle: PREFERRED_LANG is gone from the table; the file's field is skipped"
+sed -e 's/APPEND INTO TABLE customer_profile/TRUNCATE INTO TABLE customer_profile_day2/' -e "$SKIP" customer_profile.ctl > .state/day2.ctl
 docker cp -q .state/day2.ctl snook-src-oracle:/tmp/day2.ctl
 docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL' >/dev/null
 whenever sqlerror continue
