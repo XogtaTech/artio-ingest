@@ -949,6 +949,16 @@ DR's Iceberg replicator, every snapshot of every table, in
     copies it in; nothing is compiled under emulation. The agent images
     still are, and have not crashed, which is luck rather than design.
 
+63. **What MinIO forgave** (`artio-dr`, `internal/cloud`). The reverse
+    replication's first write to S3 was refused: "There were headers
+    present in the request which were not signed: content-md5". The
+    daemon's S3 client sends a Content-MD5 with every upload so the store
+    verifies what it received, and its SigV4 signer had never signed it —
+    which MinIO in the test harness and the in-process fake both accepted,
+    and S3 itself does not. The signer now signs the header when it is
+    there. A compatible store is a fine place to develop and a poor place
+    to be certain.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
