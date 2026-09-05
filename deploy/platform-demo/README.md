@@ -960,6 +960,20 @@ DR's Iceberg replicator, every snapshot of every table, in
     covering whatever the caller added, and a test pins it. A compatible
     store is a fine place to develop and a poor place to be certain.
 
+64. **What a disabled job remembers** (`raaga`, `master/scheduler_loop.py`).
+    Finding 59 had the observation and the wrong lesson. Day 9 began with
+    the primary switched back to AWS before anything else moved, and the
+    AWS ETL jobs fired at once all the same — the SCD2 build on a day-8
+    feed, then phase 3 on the SCD2 build, stopping Oracle under the day-9
+    extract. A job that only waits on others runs once per completion of
+    what it waits for: its slot is the moment its dependencies last
+    finished, and the ledger's claim on that slot is what makes it once.
+    While the job was disabled nothing claimed the slot, so enabling it
+    was, to the scheduler, a slot come due. A slot that comes due while
+    the job is disabled is now settled as skipped, and enabling a job is
+    no longer a request to catch up on the day it sat out. The register
+    ordering of finding 59 was a superstition that happened to hold once.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
