@@ -95,6 +95,11 @@ ETL_ENVIRONMENT = os.environ.get("RAAGA_ETL_ENVIRONMENT", "platform-demo")
 # and the suffixed builds of its own kind. The estate's phases wait on the
 # first cloud's gold; the second cloud's runs beside, on its own pod.
 ETL_ALSO = [tuple(x.split(":", 1)) for x in os.environ.get("RAAGA_ETL_ALSO", "").split() if ":" in x]
+# Which cloud's ETL is primary today: RAAGA_ETL_PRIMARY names an environment
+# (aws-eks, gcp-gke). Its ETL jobs are enabled and every other cloud's are
+# disabled, so the day's silver and gold are built once, in one cloud, and
+# replicated to the others; the ingestion lands in every cloud regardless.
+ETL_PRIMARY = os.environ.get("RAAGA_ETL_PRIMARY", "")
 CLOUD_ENVS = {
     # Served by the agent that runs inside that cluster (cloud/*/agent-values.yaml);
     # the endpoints are the cloud's own services, reached with the pod's identity.
@@ -172,7 +177,7 @@ if __name__ == "__main__":
             _, cur = call("GET", f"/projects/{P}/environments/{env_id}")
             s, _ = call("PUT", f"/projects/{P}/environments/{env_id}?expected_version={cur['version']}", body)
             print(f"environment {env_id}:", "updated" if s == 200 else f"kept ({s})")
-    print(f"ETL jobs dispatch to: {ETL_ENVIRONMENT}")
+    print(f"ETL jobs dispatch to: {ETL_ENVIRONMENT}" + (f"; primary today: {ETL_PRIMARY}" if ETL_PRIMARY else ""))
     for jid, name, args, deps in JOBS:
         body = {"job_id": jid, "name": name, "job_type": "batch",
                 "launch_spec": {"runtime_type": "SHELL",
@@ -186,7 +191,8 @@ if __name__ == "__main__":
                                         else {"SNOOK_BIN": BIN}),
                                 "resources": {"max_concurrent": 1}},
                 "dependencies": deps, "priority": 0, "retries": 0, "timeout_seconds": 7200,
-                "extra_attributes_base64": "", "enabled": True}
+                "extra_attributes_base64": "",
+                "enabled": (ETL_PRIMARY in ("", ETL_ENVIRONMENT) if args[0] == "etl" and ETL_ENVIRONMENT != "platform-demo" else True)}
         s, _ = call("POST", f"/projects/{P}/jobs", body)
         if s != 201:
             # Already registered: bring it to this definition, dependencies
@@ -216,7 +222,7 @@ if __name__ == "__main__":
                                     "env": {"SNOOK_BIN": "/opt/snook/bin"},
                                     "resources": {"max_concurrent": 1}},
                     "dependencies": deps2, "priority": 0, "retries": 0, "timeout_seconds": 7200,
-                    "extra_attributes_base64": "", "enabled": True}
+                    "extra_attributes_base64": "", "enabled": ETL_PRIMARY in ("", env_id)}
             s, _ = call("POST", f"/projects/{P}/jobs", body)
             if s != 201:
                 _, current = call("GET", f"/projects/{P}/jobs/{jid2}")
