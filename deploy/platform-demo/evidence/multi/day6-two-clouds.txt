@@ -1,0 +1,27 @@
+# Day 6 (2026-09-06): one load, two clouds — every shard to S3 and to GCS, one commit into Glue and one into BigLake, as Raaga recorded the ingestion runs
+
+## ingest-customer-profile 17:18:54 SUCCESS 698 s
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260905T171855.135739000Z/extract.manifest.json
+  snook-load: pushed 33 file(s) to s3://snook-demo-749771281141-260905/landed/customer_profile
+  snook-load: replaced partition business_date=2026-09-06 of raw.customer_profile
+  snook-load: classification unchanged for 13 column(s)
+  snook-load: Glue column parameters set on 13 column(s)
+  snook-load: appended 33 files to raw.customer_profile
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260905T171855.135739000Z/ingest.manifest.json
+  snook-load: replaced partition business_date=2026-09-06 of raw.customer_profile
+  snook-load: classification published for 13 column(s)
+  snook-load: appended 33 files to raw.customer_profile
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260905T171855.135739000Z/ingest.gcp-biglake.manifest.json
+
+## ingest-card-txn 17:34:19 SUCCESS 129 s
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260905T173420.131648000Z/extract.manifest.json
+  snook-load: pushed 1 file(s) to s3://snook-demo-749771281141-260905/landed/card_txn
+  snook-load: replaced partition business_date=2026-09-06 of raw.card_txn
+  snook-load: classification unchanged for 2 column(s)
+  snook-load: Glue column parameters set on 2 column(s)
+  snook-load: appended 1 files to raw.card_txn
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260905T173420.131648000Z/ingest.manifest.json
+  snook-load: replaced partition business_date=2026-09-06 of raw.card_txn
+  snook-load: classification published for 2 column(s)
+  snook-load: appended 1 files to raw.card_txn
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260905T173420.131648000Z/ingest.gcp-biglake.manifest.json
