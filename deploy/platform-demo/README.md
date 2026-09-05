@@ -749,6 +749,16 @@ changed:
     table takes its schema from the fields without building a record at all.
     The laptop never noticed because it had the memory to spare.
 
+44. **The merge held the whole dimension** (`snooketl`, `internal/targets`,
+    `internal/sources`). The batched write was not enough either: the pod
+    still peaked at 6.9 GB. A history merge read every open row of the
+    dimension into one frame — ten million rows of seventeen columns — to
+    compare them with the ten million incoming ones, and the laptop's dry
+    run never showed it because a dry run stops before the merge. The scan
+    now hands the merge one Arrow batch at a time and the merge keeps only
+    the rows it closes; the table itself is never held. What a laptop with
+    memory to spare hides, a pod with a limit finds.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
