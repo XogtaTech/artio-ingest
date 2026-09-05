@@ -1,0 +1,28 @@
+# The replicator in the cloud: the same replication as cloud/artio/iceberg.yaml,
+# run on a GKE pod beside the target lake. The pod's Google identity comes
+# from Workload Identity (no key named); the source's AWS keys come from a
+# Kubernetes secret the deploy script makes from Vault. Into fresh namespaces
+# (_dr) and a fresh prefix, so every byte is copied again and the duration
+# cloud to cloud stands on its own.
+source:
+  catalog: { kind: glue, region: ${AWS_REGION} }
+  s3:
+    bucket: ${SNOOK_CLOUD_BUCKET}
+    region: ${AWS_REGION}
+    accessKeyId: ${AWS_ACCESS_KEY_ID}
+    secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
+  namespaces: [raw, silver, gold]
+  tables: []
+target:
+  catalog:
+    uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
+    warehouse: bl://projects/${GCP_PROJECT}/catalogs/${GCP_BIGLAKE_CATALOG}
+    project: ${GCP_PROJECT}
+    location: gs://${SNOOK_GCS_BUCKET}/warehouse
+  gcs:
+    bucket: ${SNOOK_GCS_BUCKET}
+    prefix: dr
+  namespaceSuffix: _dr
+stateFile: /state/artio-iceberg.json
+pollIntervalMs: 30000
+copyWorkers: 8

@@ -1,0 +1,36 @@
+# One pass of the replicator on the cluster: a Job, the agent's service
+# account (bound to the demo's Google service account through Workload
+# Identity), the config as a ConfigMap, the AWS keys as a Secret, the state
+# in the pod's scratch space — a continuous replicator would keep it on a
+# volume and run as a Deployment.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: artio-iceberg
+  namespace: raaga
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: artio-iceberg }
+    spec:
+      serviceAccountName: raaga-agent
+      restartPolicy: Never
+      containers:
+        - name: replicator
+          image: REPLACE_IMAGE
+          args: ["iceberg", "/config/iceberg.yaml", "--once"]
+          envFrom:
+            - secretRef: { name: artio-source-aws }
+            - configMapRef: { name: artio-target }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: state, mountPath: /state }
+          resources:
+            requests: { cpu: "1", memory: 2Gi, ephemeral-storage: 2Gi }
+            limits: { cpu: "2", memory: 4Gi, ephemeral-storage: 2Gi }
+      volumes:
+        - name: config
+          configMap: { name: artio-iceberg-config }
+        - name: state
+          emptyDir: {}
