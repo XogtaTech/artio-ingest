@@ -8,7 +8,7 @@ description: 'Card transactions from the mainframe daily feed: one contract, a r
 source:
   kind: unload
   data: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing/card_txn_*.dat
-  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn.cpy
+  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn_v2.cpy
   encoding: ebcdic
   code_page: cp037
   archive_to: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/archive
@@ -214,6 +214,11 @@ schema:
     nullable: false
     physical_type: utf8
     iceberg_type: string
+  - name: auth_channel
+    type: display:cat0:x3
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
   - name: ref_code_01
     type: display:cat0:x8
     nullable: false
@@ -305,11 +310,6 @@ schema:
     physical_type: utf8
     iceberg_type: string
   - name: ref_code_19
-    type: display:cat0:x8
-    nullable: false
-    physical_type: utf8
-    iceberg_type: string
-  - name: ref_code_20
     type: display:cat0:x8
     nullable: false
     physical_type: utf8
