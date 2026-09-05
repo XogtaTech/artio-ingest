@@ -462,6 +462,10 @@ func runAppendLike(mode string, args []string) int {
 				return 1
 			}
 		}
+		if err := fileColumnsFollow(ctx, c, catalogType, props, createFrom, &h); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 			added, eerr := evolveTable(ctx, c, catalogType, props, createFrom)
 			if eerr != nil {
@@ -695,6 +699,10 @@ func runUpsert(args []string) int {
 			fmt.Fprintln(os.Stderr, "schema check:", err)
 			return 1
 		}
+	}
+	if err := fileColumnsFollow(ctx, c, catalogType, props, batchLocal, &h); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
 	}
 	if err := ingest.CheckSchema(m.Schema.Fields, h.SchemaFields()); err != nil {
 		added, eerr := evolveTable(ctx, c, catalogType, props, batchLocal)
@@ -1223,6 +1231,40 @@ func evolveTable(ctx context.Context, c *commonFlags, catalogType string,
 		return nil, err
 	}
 	return ice.AddMissingColumns(ctx, cat, c.table, paths[0], mode)
+}
+
+// fileColumnsFollow evolves the table for columns the written file carries
+// and the table lacks — the contract's added columns, which the manifest's
+// source fields do not list — under the contract's schema_evolution, and
+// reopens the handle on the evolved table. A column the table lacks with
+// evolution off is refused here, before the upload, with the setting named.
+func fileColumnsFollow(ctx context.Context, c *commonFlags, catalogType string,
+	props map[string]string, paths []string, h **ice.Handle) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	missing, err := ice.FileColumnsMissingFrom(paths[0], (*h).SchemaFields())
+	if err != nil {
+		return fmt.Errorf("schema check: %w", err)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	added, err := evolveTable(ctx, c, catalogType, props, paths)
+	if err != nil {
+		return fmt.Errorf("evolve: %w", err)
+	}
+	if len(added) == 0 {
+		return fmt.Errorf("schema check: the file carries columns the table lacks (%s); "+
+			"destination.schema_evolution: add would append them", strings.Join(missing, ", "))
+	}
+	fmt.Printf("snook-load: added to %s: %s\n", c.table, strings.Join(added, ", "))
+	nh, err := ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
+	if err != nil {
+		return err
+	}
+	*h = nh
+	return nil
 }
 
 func ensureTable(ctx context.Context, c *commonFlags, catalogType string,

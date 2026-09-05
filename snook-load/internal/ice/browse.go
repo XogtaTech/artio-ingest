@@ -204,10 +204,20 @@ func Create(ctx context.Context, cat catalog.Catalog, ident string, schema *iceb
 	// The namespace may not exist either. Creating it is part of creating the
 	// table someone asked for, and a catalog that already has it says so
 	// rather than failing.
-	if err := cat.CreateNamespace(ctx, ns, nil); err != nil {
-		low := strings.ToLower(err.Error())
-		if !strings.Contains(low, "exists") && !strings.Contains(low, "409") {
-			return fmt.Errorf("create namespace %s: %w", strings.Join(ns, "."), err)
+	// Asked before created: a principal allowed to use a database and not
+	// to make one — the least privilege a governed catalog hands out — was
+	// refused here on a database that already existed, because the create
+	// came first and its refusal was not "exists".
+	present, err := cat.CheckNamespaceExists(ctx, ns)
+	if err != nil {
+		return fmt.Errorf("check namespace %s: %w", strings.Join(ns, "."), err)
+	}
+	if !present {
+		if err := cat.CreateNamespace(ctx, ns, nil); err != nil {
+			low := strings.ToLower(err.Error())
+			if !strings.Contains(low, "exists") && !strings.Contains(low, "409") {
+				return fmt.Errorf("create namespace %s: %w", strings.Join(ns, "."), err)
+			}
 		}
 	}
 	if _, err := cat.CreateTable(ctx, parts, schema, opts...); err != nil {

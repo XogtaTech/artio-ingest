@@ -79,3 +79,49 @@ func CheckFileFieldIDs(parquetPath string, fields []SchemaField) error {
 		"  A reader trusts a file's ids over the table's name mapping, so this file would be read as the wrong "+
 		"columns. Write it without field ids, or with the table's own.", strings.Join(wrong, "\n  "))
 }
+
+// FileColumnsMissingFrom names the top-level columns a written file carries
+// that the table does not, case-insensitively.
+//
+// The manifest's fields are the source's, and drift is judged against them;
+// the file is what is committed, and it can carry more — the columns the
+// contract added, the business day above all. A table that lacks one of
+// those refuses the commit at the name mapping, after the upload, so the
+// question is asked of the file before the load rather than of the manifest
+// alone.
+func FileColumnsMissingFrom(parquetPath string, fields []SchemaField) ([]string, error) {
+	local, ok := localFile(parquetPath)
+	if !ok {
+		return nil, nil
+	}
+	f, err := os.Open(local)
+	if err != nil {
+		return nil, fmt.Errorf("open %s to read its columns: %w", local, err)
+	}
+	defer f.Close()
+	pf, err := file.NewParquetReader(f)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", parquetPath, err)
+	}
+	defer pf.Close()
+	reader, err := pqarrow.NewFileReader(pf, pqarrow.ArrowReadProperties{}, memory.DefaultAllocator)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", parquetPath, err)
+	}
+	sch, err := reader.Schema()
+	if err != nil {
+		return nil, fmt.Errorf("schema of %s: %w", parquetPath, err)
+	}
+	have := map[string]bool{}
+	for _, tf := range fields {
+		have[strings.ToUpper(tf.Name)] = true
+	}
+	var missing []string
+	for _, af := range sch.Fields() {
+		if !have[strings.ToUpper(af.Name)] {
+			missing = append(missing, af.Name)
+		}
+	}
+	sort.Strings(missing)
+	return missing, nil
+}

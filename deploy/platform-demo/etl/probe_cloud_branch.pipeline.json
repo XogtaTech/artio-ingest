@@ -1,0 +1,68 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "probe_cloud_branch",
+    "parameters": [],
+    "blocks": [
+      {
+        "name": "br",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "aws-glue",
+          "table": "snook_demo.branch"
+        },
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "region_cd",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "days",
+        "left": "br",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date"
+        ],
+        "aggregates": [
+          {
+            "column": "branch_code",
+            "fn": "count",
+            "alias": "branches"
+          },
+          {
+            "column": "region_cd",
+            "fn": "count",
+            "alias": "region_cd_present"
+          }
+        ],
+        "filters": [
+          "business_date IS NOT NULL"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "days",
+        "table": "probe.cloud_branch",
+        "load": {
+          "mode": "overwrite"
+        }
+      }
+    ]
+  }
+}

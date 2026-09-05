@@ -565,6 +565,32 @@ changed:
     had taken the AWS environment alone and could not name a region for
     MinIO.
 
+24. **The loader created the namespace before asking whether it existed**
+    (`snook-load`, the first Glue pre-check). A principal allowed to use a
+    Glue database and not to create one — the least privilege a governed
+    catalog hands out — was refused with `AccessDeniedException` on a
+    database that already existed, because the create came first and its
+    refusal was not "exists". The namespace is checked before it is
+    created.
+
+25. **A column the contract added was not evolved into the table**
+    (`snook-load`, the Glue evolution pre-check). Drift is judged against
+    the manifest's source fields, and the columns the contract adds — the
+    business day above all — are not among them; so a table that lacked
+    one was never evolved for it, and the commit failed at the name
+    mapping after the upload. The written file's columns are now compared
+    with the table's before the load, and evolved under the contract's
+    `schema_evolution`; with evolution off, the refusal names the columns
+    and the setting, before anything is uploaded.
+
+26. **snooketl could not read a Glue table from its catalog properties
+    alone** (`snooketl`). A Glue catalog resolves its tables' files through
+    the AWS SDK's own configuration, not the catalog properties, so a
+    catalogs file that named the region and the keys by reference from
+    Vault still read "region was not a valid DNS name" at the first
+    manifest. The catalog's properties now seed the SDK's environment when
+    nothing is there; a pod with a role keeps its own.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
