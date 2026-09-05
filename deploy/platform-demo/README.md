@@ -940,6 +940,15 @@ DR's Iceberg replicator, every snapshot of every table, in
     does for those two cases, so the same config runs from a laptop with
     keys and from a pod with none.
 
+62. **A compiler under emulation** (`artio-dr`, `Dockerfile`;
+    `platform-demo`, `cloud/artio`). The replicator's image failed to build
+    one time in three with no message from the build and, on the fourth
+    look, `compile: signal: segmentation fault` — Go's compiler running
+    amd64 under CPU emulation on this machine's buildx builder. The image
+    now takes a binary cross-compiled here, which Go does natively, and
+    copies it in; nothing is compiled under emulation. The agent images
+    still are, and have not crashed, which is luck rather than design.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
