@@ -26,8 +26,11 @@ echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-aws-eks}: $na
 # Nothing is written beside the code: the image is read-only, and the run's
 # evidence is its log, which the agent ships to the master.
 # The pod has a memory limit (agent-values.yaml); the run is told what it may
-# use, under that limit, and spills its joins to the pod's scratch space
-# rather than be killed. The laptop's runner leaves this unbounded.
+# use, well under that limit, and spills its joins to the pod's scratch space
+# rather than be killed. The Go runtime is told the same ceiling, so its
+# collector works harder as the limit nears instead of letting the heap
+# grow to twice the live data first. The laptop's runner leaves both unbounded.
+export GOMEMLIMIT="${GOMEMLIMIT:-4500MiB}"
 exec snook-etl run --file "$D/etl/$name.pipeline.json" --connections-file "$D/etl/connections.eks.json" \
   --catalogs-file "$D/etl/catalogs.eks.json" --warehouse /tmp/etl-warehouse \
-  -memory "${SNOOK_ETL_MEMORY:-4GiB}" -spill-dir /tmp/etl-spill "$@"
+  -memory "${SNOOK_ETL_MEMORY:-2GiB}" -spill-dir /tmp/etl-spill "$@"
