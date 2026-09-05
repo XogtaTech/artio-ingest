@@ -635,12 +635,11 @@ changed:
     the demo user could not see EC2 to say why, and the account owner's
     console finally could: `The specified instance type is not eligible
     for Free Tier`. The account is on the Free Tier plan, which lets only
-    free-tier instance types launch, and `t3.large` is not one. Run 2 is
-    sized to two `t3.micro` nodes: the master and the agent under 700 MB
-    each, the gold jobs on the cluster, the ten-million-row dimension
-    build kept on the laptop. The dispatch through the master-agent
-    relationship is the thing being shown, and it does not need a large
-    node to be shown.
+    free-tier instance types launch, and `t3.large` is not one. The
+    eligible list has `m7i-flex.large` on it — two vCPUs, eight gigabytes
+    — which is more than the demo needs, so Run 2 runs on two of those
+    and nothing about its shape changes. An hour to learn the name of an
+    instance type; the account, not the platform.
 
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
