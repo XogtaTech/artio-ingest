@@ -12,8 +12,31 @@ D=$(cd "$(dirname "$0")/.." && pwd); ST="$D/.state/vault"
 p="$1"; shift
 . "$ST/root.env"
 args=""
+# The terminal's line editor holds at most 1024 characters of one line (macOS
+# MAX_CANON), which a pasted service-account key exceeds: the line is cut and
+# Return never arrives. The prompt therefore reads the terminal itself with
+# canonical mode and echo off — any length, nothing shown, Backspace honoured,
+# Ctrl-C still Ctrl-C — and restores the terminal when done.
+readsecret() {
+  python3 -c '
+import sys, termios
+f = open("/dev/tty", "rb+", buffering=0); fd = f.fileno()
+old = termios.tcgetattr(fd); new = termios.tcgetattr(fd)
+new[3] = new[3] & ~(termios.ECHO | termios.ICANON)
+termios.tcsetattr(fd, termios.TCSANOW, new)
+buf = b""
+try:
+    while True:
+        c = f.read(1)
+        if not c or c in (b"\n", b"\r"): break
+        if c in (b"\x7f", b"\x08"): buf = buf[:-1]; continue
+        buf += c
+finally:
+    termios.tcsetattr(fd, termios.TCSANOW, old)
+sys.stdout.write(buf.decode())'
+}
 for k in "$@"; do
-  printf '%s: ' "$k" >&2; stty -echo; read -r v; stty echo; printf '\n' >&2
+  printf '%s: ' "$k" >&2; v=$(readsecret); printf '\n' >&2
   args="$args $k=$v"
 done
 # shellcheck disable=SC2086
