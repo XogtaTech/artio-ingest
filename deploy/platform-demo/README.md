@@ -665,6 +665,15 @@ changed:
     chart's own README recommends for more than one pod; the notifier
     also refuses an empty channel map, and gets an inert channel.
 
+35. **The workers' health probes and a small node** (`raaga`, the charts).
+    Every Raaga worker answers its readiness and liveness probes with a
+    Python program that reads a heartbeat file; the kubelet's default gives a
+    probe one second, and starting an interpreter on an m7i-flex.large took
+    longer, so the scheduler, the notifier and the outcome consumer were
+    killed every two minutes as healthy processes (`Completed`, exit 0). The
+    charts now set the probes' timeout from a value, `health.probeTimeoutSeconds`,
+    five seconds by default.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
