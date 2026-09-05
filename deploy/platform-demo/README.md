@@ -860,6 +860,17 @@ on GKE against BigLake, the gold the same to the cent, in
     duplicate ought not to count as the dependency's outcome; the last
     *completed* run is what a dependant should ask about.
 
+54. **Where a registered table may live** (`artio-dr`, the Iceberg
+    replicator; BigLake). The first register of a replicated table was
+    refused: "Invalid metadata location … does not start with the expected
+    prefix gs://…/warehouse/raw_replica/branch/metadata, or any of catalog
+    locations". BigLake accepts a table's metadata only under its own
+    warehouse, by namespace and table. The replicator therefore rewrites a
+    table's location to where the *target* catalog wants it, and the rest
+    of the bucket — the landed data files, which no catalog constrains —
+    under a replica prefix. A replica is not a copy of a path; it is a table
+    the other catalog owns.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
