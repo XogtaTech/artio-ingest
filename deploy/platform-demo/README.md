@@ -709,6 +709,24 @@ changed:
     context. A pod's evidence is its log, which the agent ships to the
     master; the line is gone.
 
+40. **An inherited parameter is a sentence** (`platform-demo`,
+    `raaga/run-job-eks.sh`). The ETL job inherits its dependency's
+    parameters, and the profile ingest's include the control file's note —
+    "day-5 close: the full KYC profile snapshot is ready to be read". The
+    pod's runner split the environment on whitespace and handed snook-etl
+    `--param the=the --param full=full …`. It now passes each parameter as
+    one argument, whatever it holds; the laptop's runner never had the
+    problem because it reads the same values in a different way.
+
+41. **Ten million rows in a pod** (`platform-demo`, `raaga/run-job-eks.sh`,
+    `cloud/aws/agent-values.yaml`). The SCD2 build over the day's full
+    snapshot was killed at the container's 6 GiB limit — twice, because the
+    agent's lease re-delivered the same dispatch to the restarted pod. The
+    laptop's run had the machine's memory and never spilled. snook-etl takes
+    the memory it may use and spills its joins to disk under it; the pod's
+    runner now gives it 4 GiB and the pod's scratch space, and the agent asks
+    the scheduler for 4 Gi so it lands where that exists.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
