@@ -1,0 +1,100 @@
+E
+Snook ETL
+BY XOGTATECH
+Overview
+Pipelines
+Connections
+Runs
+Settings
+CONTROL PLANE
+live
+PIPELINE DESIGNER
+Pipelines
+branch_performance
+customer_dim_scd2
+customer_txn_summary
+digital_engagement
+New
++ Add source
+jdbc
+odbc
+file
+iceberg
+delta
++ Add join
++ Add passthrough
+8 dataframes
+6 joins
+1 targets
+unsaved
+schema valid
+Canvas
+JSON
+Download
+Save
+df_events
+iceberg
+FROM
+gcp-biglake.raw.customer_event
+CATALOG
+gcp-biglake
+8/8 cols
+df_dim
+iceberg
+FROM
+gcp-biglake.silver.customer_dim
+CATALOG
+gcp-biglake
+2/3 cols
+with_segment
+left join
+USING
+customer_id
+INPUTS
+df_events · df_dim
+engagement
+passthrough
+WHERE
+event_id IS NOT NULL
+FROM
+with_segment
+failures
+passthrough
+WHERE
+outcome <> 'OK'
+FROM
+with_segment
+payments
+passthrough
+WHERE
+event_type IN ('TRANSFER','BILL_PAY') AND outcome = 'OK'
+FROM
+with_segment
+with_failures
+left join
+USING
+business_date, segment, channel
+INPUTS
+engagement · failures
+digital
+left join
+USING
+business_date, segment, channel
+INPUTS
+with_failures · payments
+overwrite
+source block
+join
+target load
+PIPELINE
+digital_engagement
+DEFINITION
+Name
+Description
+Parameters
+
+Run parameters are supplied at launch and referenced as ${name} in source SQL, paths and join filters — never pasted in as text.
+
+EDITING
+
+Select a block or a join on the canvas to configure it, or use Add source and Add join in the toolbar to create one. Dragging a node stores its position in pipeline.design, which the engine preserves and ignores.
