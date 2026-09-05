@@ -5,9 +5,13 @@
 # run the Job, follow its log. Reads both clouds' secrets from Vault; prints
 # no secret.
 #
-#   . vault/env.sh cloud/aws && . vault/env.sh cloud/gcp && cloud/artio/deploy-gke.sh
+#   cloud/artio/deploy-gke.sh          (PUSH=0 to leave the image alone)
 set -eu
 D=$(cd "$(dirname "$0")/../.." && pwd); ARTIO="$D/../../../artio-dr"
+# Both clouds' secrets, the source's (AWS) last so the generic names — the
+# bucket the tables live in — are the source's.
+. "$D/vault/env.sh" cloud/gcp
+. "$D/vault/env.sh" cloud/aws
 : "${GCP_PROJECT:?}" "${GOOGLE_APPLICATION_CREDENTIALS:?}" "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_REGION:?}" "${SNOOK_CLOUD_BUCKET:?}" "${SNOOK_GCS_BUCKET:?}" "${GCP_BIGLAKE_CATALOG:?}"
 REGION="${GCP_REGION:-us-central1}"; CLUSTER="${CLUSTER:-snook-demo}"
 REG="$REGION-docker.pkg.dev/$GCP_PROJECT/snook-demo"
