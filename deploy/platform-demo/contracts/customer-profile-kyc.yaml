@@ -232,6 +232,11 @@ schema:
     nullable: true
     physical_type: utf8
     iceberg_type: string
+  - name: PREFERRED_LANG
+    type: char(2)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: CONSENT_MARKETING
     type: char(1)
     nullable: true
@@ -257,11 +262,6 @@ schema:
     nullable: true
     physical_type: utf8
     iceberg_type: string
-  - name: LOYALTY_TIER
-    type: nchar
-    nullable: true
-    physical_type: utf8
-    iceberg_type: string
   added:
   - name: business_date
     type: date
@@ -269,14 +269,14 @@ schema:
 destination:
   format: iceberg
   catalog:
-    provider: rest
-    uri: http://localhost:8182
-    props_ref: env:CATALOG_PROPS
+    provider: glue
+    uri: glue://us-east-1
+    props_ref: vault:secret/data/snook/cloud/aws#CATALOG_PROPS
   table: raw.customer_profile
   load:
     mode: snapshot
     partition_by: business_date
-  landed_prefix: s3://warehouse/landed/customer_profile
+  landed_prefix: s3://snook-demo-749771281141-260905/landed/customer_profile
   create_if_absent: true
   schema_evolution: add
 policy:

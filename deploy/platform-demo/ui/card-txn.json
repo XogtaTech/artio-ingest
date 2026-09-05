@@ -5,7 +5,7 @@
   "source": {
     "kind": "copybook",
     "path": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing/card_txn_*.dat",
-    "copybook": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn_v2.cpy",
+    "copybook": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn.cpy",
     "code_page": "cp037",
     "archive_to": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/archive"
   },

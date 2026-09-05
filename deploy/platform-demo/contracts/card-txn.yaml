@@ -8,7 +8,7 @@ description: 'Card transactions from the mainframe daily feed: one contract, a r
 source:
   kind: unload
   data: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing/card_txn_*.dat
-  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn_v2.cpy
+  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn.cpy
   encoding: ebcdic
   code_page: cp037
   archive_to: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/archive
@@ -214,11 +214,6 @@ schema:
     nullable: false
     physical_type: utf8
     iceberg_type: string
-  - name: auth_channel
-    type: display:cat0:x3
-    nullable: false
-    physical_type: utf8
-    iceberg_type: string
   - name: ref_code_01
     type: display:cat0:x8
     nullable: false
@@ -310,6 +305,11 @@ schema:
     physical_type: utf8
     iceberg_type: string
   - name: ref_code_19
+    type: display:cat0:x8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: ref_code_20
     type: display:cat0:x8
     nullable: false
     physical_type: utf8
@@ -538,6 +538,13 @@ dq:
   rules:
   - check: matches_pattern
     column: txn_time
+    pattern: ^(?!.*\b\d{13,19}\b).*$
+    on_fail: warn
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+  - check: matches_pattern
+    column: txn_amount
     pattern: ^(?!.*\b\d{13,19}\b).*$
     on_fail: warn
 run:
