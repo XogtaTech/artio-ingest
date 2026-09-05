@@ -888,9 +888,11 @@ DR's Iceberg replicator, every snapshot of every table, in
     node was low on resource: memory … container was using 2.9 GB, request
     is 2Gi". The replicator reads each object whole and writes it whole,
     eight at a time, which is fine for a laptop and a lie to a scheduler
-    that placed the pod by its request. The pod now asks for what four
-    copies hold; the honest fix is a streaming copy, which the daemon's own
-    object sink already does for HDFS and the replicator should share.
+    that placed the pod by its request — and at four workers in 3 GiB the
+    dimension's files still overflowed it, the target client buffering
+    each object again. The copies now stream end to end, a chunk in
+    memory per worker, the way the daemon's own object sink already copies
+    from HDFS; the pod's request is what it uses.
 
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
