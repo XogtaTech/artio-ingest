@@ -796,6 +796,15 @@ cluster's pods and nodes under `evidence/cloud/eks/`.
     own options with a token source that refreshes itself, and hand the same
     key to the GCS file IO.
 
+48. **`set --` in a sourced file** (`platform-demo`, `env.sh`). Loading
+    two clouds' secrets at once, the environment file split its target list
+    with `set --`, which replaces the positional parameters of the script
+    that sourced it: the runner then handed snook-run `aws gcp` in place of
+    the contract's path, and day 6's first ingestion failed in under a
+    second with `unexpected argument "gcp"`. The words are now walked with
+    parameter expansion and the arguments left alone. Sourcing is sharing a
+    shell; a file meant to be sourced may set only what it is asked to.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
