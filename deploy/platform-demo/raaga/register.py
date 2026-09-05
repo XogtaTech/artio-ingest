@@ -208,6 +208,20 @@ if __name__ == "__main__":
             s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps, pod))
         print(f"{jid}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")
     etl_ids = {jid for jid, _, args, _ in JOBS if args[0] == "etl"}
+    # The estate's phases wait on the primary cloud's builds: when the
+    # primary is a second cloud, an estate job's ETL dependencies are that
+    # cloud's suffixed jobs, or the day would never move past phase 3.
+    primary_suffix = {env: suf for env, suf in ETL_ALSO}.get(ETL_PRIMARY)
+    if primary_suffix and ETL_PRIMARY != ETL_ENVIRONMENT:
+        for jid, name, args, deps in JOBS:
+            if args[0] != "estate" or not any(d in etl_ids for d in deps):
+                continue
+            deps2 = [f"{d}-{primary_suffix}" if d in etl_ids else d for d in deps]
+            _, current = call("GET", f"/projects/{P}/jobs/{jid}/schedule")
+            version = current.get("version") if isinstance(current, dict) else None
+            call("DELETE", f"/projects/{P}/jobs/{jid}/schedule" + (f"?expected_version={version}" if version else ""))
+            s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", schedule(jid, deps2))
+            print(f"{jid}: waits on {deps2} ({s2})")
     for env_id, suffix in ETL_ALSO:
         print(f"ETL jobs also dispatch to: {env_id} (as *-{suffix})")
         for jid, name, args, deps in JOBS:
