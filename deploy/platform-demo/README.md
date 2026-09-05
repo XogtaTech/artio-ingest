@@ -759,6 +759,21 @@ changed:
     the rows it closes; the table itself is never held. What a laptop with
     memory to spare hides, a pod with a limit finds.
 
+45. **The history merge streams** (`snooketl`, `internal/targets`,
+    `internal/runner`). Walking the open rows in batches still peaked at
+    6.5 GB, because the incoming day was still whole and so were the merge's
+    key maps. A history merge is a join by key, and the engine's grace join
+    already knew how to do a join without holding either side: both sides are
+    now partitioned by key onto the run's spill directory as they stream
+    past — the day as it arrives from the source, the open rows as the
+    table's scan yields them — and each partition is merged with only its
+    two halves resident, the result spilled again and read back into the
+    table a batch at a time. What stays in memory is one partition of each
+    side, the rows the merge supersedes and one partition's key maps. The
+    runner hands an ungated Iceberg target its stream instead of a collected
+    frame, so appends and overwrites stream too. Memory now follows
+    `-memory`, not the size of the day — on the laptop as much as in the pod.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
