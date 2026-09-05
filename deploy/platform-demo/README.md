@@ -651,6 +651,11 @@ changed:
     shape needs; noted in `cloud/aws/README.md` so the next cluster gets
     it on the first day.
 
+33. **The images were built for the wrong machine** (the demo). Built on
+    this laptop, they were arm64; the nodes are x86, and the master's
+    containers died at `exec format error`. Every image is built for
+    linux/amd64 now, whatever machine builds it, and the Dockerfiles say so.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
