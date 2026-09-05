@@ -826,6 +826,16 @@ BigLake, in `evidence/cloud/runs-day6.txt` and
     pipelines were first authored and had not survived. Both are the
     authoring plane's now, up and down with it.
 
+51. **Autopilot's gigabyte** (`platform-demo`, `cloud/gcp/agent-values.yaml`).
+    The first SCD2 build on GKE was evicted twice: "ephemeral local storage
+    usage exceeds the total limit of containers 1Gi". Autopilot gives a pod
+    one gigabyte of scratch unless it asks for more, and the streamed merge
+    spills five to the pod's `/tmp` — the very thing that keeps it inside
+    the memory limit. The agent now asks for 10 Gi of ephemeral storage.
+    What EKS's node disk gave for free, Autopilot bills, which is fair, and
+    caps, which has to be known: a pod that spills declares its scratch the
+    way it declares its memory.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
