@@ -1,0 +1,17 @@
+{
+  "pipeline": "customer_dim_scd2",
+  "runId": "go-1788571734528375000",
+  "startedAt": "2026-09-05T01:28:54Z",
+  "durationMs": "206140",
+  "status": "failed",
+  "nodeRowCounts": {},
+  "targets": null,
+  "inputs": [
+    "iceberg://aws-glue/raw.customer_profile"
+  ],
+  "error": {
+    "code": "WRITE_FAILED",
+    "message": "WRITE_FAILED: namespace silver: failed to create database silver: operation error Glue: CreateDatabase, https response error StatusCode: 400, RequestID: ec309829-789a-47ac-9f55-83f85297a542, api error AccessDeniedException: User: arn:aws:iam::749771281141:user/snook-demo-runner is not authorized to perform: glue:CreateDatabase on resource: arn:aws:glue:us-east-1:749771281141:catalog because no identity-based policy allows the glue:CreateDatabase action",
+    "retryable": true
+  }
+}
