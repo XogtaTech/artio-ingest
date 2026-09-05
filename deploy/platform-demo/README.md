@@ -656,6 +656,15 @@ changed:
     containers died at `exec format error`. Every image is built for
     linux/amd64 now, whatever machine builds it, and the Dockerfiles say so.
 
+34. **The master chart's SQLite backend and its three pods** (`raaga`, the
+    chart). With `storageBackend: sqlite` the chart's control pod, its
+    outcome consumer and its notifier each opened the same file on one
+    ReadWriteOnce volume, and none could: `unable to open database file`.
+    The demo's master runs on `postgres`, every durable thing in the
+    cluster's Postgres as the laptop's master does, which is what the
+    chart's own README recommends for more than one pod; the notifier
+    also refuses an empty channel map, and gets an inert channel.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

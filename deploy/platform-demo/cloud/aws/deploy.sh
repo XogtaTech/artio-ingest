@@ -11,6 +11,8 @@ D=$(cd "$(dirname "$0")/../.." && pwd); RAAGA="$D/../../../raaga"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text); REG="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
 CLUSTER="${CLUSTER:-snook-demo}"
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REG" >/dev/null
+# The nodes are x86; this machine may not be. Every image is built for
+# linux/amd64 before it is pushed (see the Dockerfiles' --platform).
 push() { docker tag "$1" "$REG/$2:demo"; docker push -q "$REG/$2:demo" >/dev/null && echo "pushed $REG/$2:demo"; }
 push raaga-master:demo raaga-master; push raaga-agent-snook:demo raaga-agent; push snook-etl:local snook-etl
 aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER" >/dev/null
@@ -20,7 +22,11 @@ if ! kubectl -n raaga get secret raaga-bus-database >/dev/null 2>&1; then
   kubectl -n raaga create secret generic raaga-bus-database --from-literal=password="$PW" \
     --from-literal=dsn="postgresql://raaga:$PW@raaga-bus.raaga.svc.cluster.local:5432/raaga"
 fi
-kubectl -n raaga get secret raaga-notification-webhooks >/dev/null 2>&1 || kubectl -n raaga create secret generic raaga-notification-webhooks --from-literal=webhooks.json='[]'
+# The registry and state share the bus's Postgres; the notification delivery
+# wants at least one channel, so it gets an inert one.
+DSN=$(kubectl -n raaga get secret raaga-bus-database -o jsonpath='{.data.dsn}' | base64 -d)
+kubectl -n raaga get secret raaga-master-registry >/dev/null 2>&1 || kubectl -n raaga create secret generic raaga-master-registry --from-literal=dsn="$DSN"
+kubectl -n raaga delete secret raaga-notification-webhooks >/dev/null 2>&1; kubectl -n raaga create secret generic raaga-notification-webhooks --from-literal=webhooks.json='{"demo":"http://raaga-bus.raaga.svc.cluster.local:9/"}'
 kubectl apply -f "$D/cloud/aws/k8s/bus-postgres.yaml"
 kubectl -n raaga rollout status deployment/raaga-bus --timeout=180s
 sed "s/REPLACE_ACCOUNT/$ACCOUNT/g; s/REPLACE_REGION/$AWS_REGION/g" "$D/cloud/aws/master-values.yaml" > /tmp/raaga-master-values.yaml

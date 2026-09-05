@@ -2,13 +2,18 @@
 # the cluster, header auth as the laptop's console uses, no Airflow.
 master:
   tenantId: xogta
-  storageBackend: sqlite
+  # Every durable thing in the cluster's Postgres — the registry, the
+  # scheduler's state, the bus — as the laptop runs it. The SQLite backend
+  # wants one writer on one volume, and the chart's master is three pods.
+  storageBackend: postgres
+  registry:
+    postgres:
+      enabled: true
+      secretName: raaga-master-registry
+      secretKey: dsn
   serviceAccount:
     create: true
     name: raaga-master
-  state:
-    storageClassName: gp3
-    size: 20Gi
   backup:
     enabled: false
   auth:

@@ -4,8 +4,12 @@
 # business day — reaching the lake by the pod's role.
 #
 #   cd ../../../.. && docker build -f snook/deploy/platform-demo/cloud/aws/agent.Dockerfile -t raaga-agent-snook:demo .
+# Both bases come from a registry, because a cross-platform builder cannot
+# see this machine's local images: raaga-agent:base and snook-etl:demo as
+# deploy.sh pushes them.
 ARG BASE=raaga-agent:demo
-FROM snook-etl:local AS etl
+ARG ETL=snook-etl:local
+FROM ${ETL} AS etl
 FROM ${BASE}
 USER root
 COPY --from=etl /snook-etl /opt/snook/bin/snook-etl
