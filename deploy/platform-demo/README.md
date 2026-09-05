@@ -738,6 +738,17 @@ changed:
     addressed to another; better, the target belongs in the topic or the
     key.
 
+43. **The write held the frame twice** (`snooketl`, `internal/targets`).
+    Bounding the joins' memory and telling the Go runtime the pod's ceiling
+    did not save the SCD2 build: the pod peaked at 6.9 GB against a 6.8 GiB
+    limit three more times, while a dry run of the same day on the laptop
+    peaked at 4.8 GB. The difference was the write: the merge built one Arrow
+    record for the whole outgoing frame — ten million rows as the frame and
+    again as Arrow — before handing it to the table. Writes now stream the
+    frame in records of a million rows built one at a time, and creating a
+    table takes its schema from the fields without building a record at all.
+    The laptop never noticed because it had the memory to spare.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
