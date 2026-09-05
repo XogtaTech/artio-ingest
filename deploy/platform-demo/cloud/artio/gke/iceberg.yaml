@@ -29,4 +29,4 @@ target:
   namespaceSuffix: ""
 stateFile: /state/artio-iceberg.json
 pollIntervalMs: 30000
-copyWorkers: 4   # each copy holds its object in memory; four of the dimension's files fit the pod
+copyWorkers: 8
