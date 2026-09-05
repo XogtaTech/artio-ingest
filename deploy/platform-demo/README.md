@@ -953,11 +953,12 @@ DR's Iceberg replicator, every snapshot of every table, in
     replication's first write to S3 was refused: "There were headers
     present in the request which were not signed: content-md5". The
     daemon's S3 client sends a Content-MD5 with every upload so the store
-    verifies what it received, and its SigV4 signer had never signed it —
+    verifies what it received, but it signed each request as it was built
+    and added the header afterwards, so the signature never covered it —
     which MinIO in the test harness and the in-process fake both accepted,
-    and S3 itself does not. The signer now signs the header when it is
-    there. A compatible store is a fine place to develop and a poor place
-    to be certain.
+    and S3 itself does not. Signing now happens when the request is sent,
+    covering whatever the caller added, and a test pins it. A compatible
+    store is a fine place to develop and a poor place to be certain.
 
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
