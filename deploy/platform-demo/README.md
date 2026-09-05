@@ -674,6 +674,22 @@ changed:
     charts now set the probes' timeout from a value, `health.probeTimeoutSeconds`,
     five seconds by default.
 
+36. **One heartbeat per child reference** (`raaga`, the master). The master
+    keeps an agent's heartbeat under its *child Airflow reference*, not its
+    agent id; two agents with the reference `none` share one row, and the
+    laptop's, reporting every five seconds, hid the cluster's. The EKS agent
+    reports under its own reference (`eks`, `childAirflowRef` in its values).
+    The identity of a heartbeat ought to be the agent.
+
+37. **The day's changes after the schema change** (`platform-demo`,
+    `oracle/day2.sh`). The job that applies a day's KYC changes loaded its
+    staging table through the original control file, which still named
+    `PREFERRED_LANG`; on day 5, the first day after that column was
+    retired, SQL*Loader refused. The script now asks the table which columns
+    it has and skips the file's field for a column that is gone — the
+    source-side simulation has to follow the source's schema the way the
+    contract did.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
