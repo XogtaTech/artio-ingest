@@ -622,6 +622,14 @@ changed:
     databases. Asked first now; the build was requested again by hand,
     since its dependency had completed before the failure.
 
+30. **Phase 2 of cloud day 2 failed in the estate script** (the demo).
+    The helper that exports a cloud's secret from Vault into the
+    environment derived the demo directory from the sourcing script's
+    path, which is right at a shell and wrong when `estate.sh` sources
+    `env.sh`; it looked for the AppRole ids one directory up and the
+    authoring API never started. It takes the directory `env.sh` already
+    knows. The phase was requested again.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
