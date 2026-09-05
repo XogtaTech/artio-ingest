@@ -780,6 +780,22 @@ the master on EKS — the ETL in the cluster's pod, the rest here — in
 `evidence/cloud/runs-day5.txt`, with the pod's own run logs and the
 cluster's pods and nodes under `evidence/cloud/eks/`.
 
+46. **A browse that forgot the Vault** (`snook-api`, `catalogbrowse.py`).
+    Registering the BigLake catalog in the UI went through, but browsing it
+    answered "Unsupported warehouse name format. Provided:" — nothing. The
+    API resolved a catalog's properties for a browse only when the reference
+    was `env:`; a `vault:` reference, which every cloud catalog in this demo
+    carries, was dropped, and Glue had never noticed because its region came
+    from the environment anyway. The browse now resolves whatever scheme the
+    reference names, the way the contract run already did.
+
+47. **A token as a property** (`snook-load`, `snooketl`, the REST catalog
+    library). Google's Iceberg REST catalog takes an OAuth2 bearer token, and
+    the library accepts `token` as a catalog property — and ignores it when a
+    catalog is loaded by name. Both tools open BigLake through the library's
+    own options with a token source that refreshes itself, and hand the same
+    key to the GCS file IO.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
