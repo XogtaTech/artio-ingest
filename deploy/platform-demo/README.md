@@ -630,6 +630,18 @@ changed:
     authoring API never started. It takes the directory `env.sh` already
     knows. The phase was requested again.
 
+31. **The cluster had no nodes for an hour** (the account, not the
+    platform). Three nodegroups sat in "creating" and vanished or failed;
+    the demo user could not see EC2 to say why, and the account owner's
+    console finally could: `The specified instance type is not eligible
+    for Free Tier`. The account is on the Free Tier plan, which lets only
+    free-tier instance types launch, and `t3.large` is not one. Run 2 is
+    sized to two `t3.micro` nodes: the master and the agent under 700 MB
+    each, the gold jobs on the cluster, the ten-million-row dimension
+    build kept on the laptop. The dispatch through the master-agent
+    relationship is the thing being shown, and it does not need a large
+    node to be shown.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
