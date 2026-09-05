@@ -33,17 +33,20 @@ export SNOOK_S3_PROPS="$CATALOG_PROPS"
 # so the generic names (CATALOG_URI, CATALOG_PROPS, LANDED_PREFIX) are the
 # primary's. The contracts name each cloud's catalog by reference anyway.
 export SNOOK_TARGET="${SNOOK_TARGET:-$(cat "$D/.state/target" 2>/dev/null || echo local)}"
-_primary=""
-eval "set -- $SNOOK_TARGET"   # split the words the same way in sh and zsh
-for _t in "$@"; do
+# The words are walked without touching the positional parameters: a script
+# that sources this file (run-job.sh) still holds its own arguments after.
+_primary=""; _rest="$SNOOK_TARGET"
+while [ -n "$_rest" ]; do
+  _t="${_rest%% *}"
+  case "$_rest" in *" "*) _rest="${_rest#* }" ;; *) _rest="" ;; esac
   case "$_t" in
-    local) ;;
+    local|"") ;;
     aws|gcp|azure) [ -z "$_primary" ] && _primary="$_t" || . "$D/vault/env.sh" "cloud/$_t" ;;
     *) echo "SNOOK_TARGET=$_t is not local, aws, gcp or azure" >&2 ;;
   esac
 done
 [ -n "$_primary" ] && . "$D/vault/env.sh" "cloud/$_primary"
-unset _t _primary
+unset _t _rest _primary
 export SNOOK_STATE_DIR="$D/.state/snook-api"
 export SNOOK_BROWSE_ROOTS="$D"
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
