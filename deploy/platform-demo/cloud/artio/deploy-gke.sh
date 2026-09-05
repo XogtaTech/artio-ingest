@@ -36,10 +36,10 @@ PY
 export KUBECONFIG="$KUBE"
 if [ "${PUSH:-1}" = 1 ]; then
   cat "$GOOGLE_APPLICATION_CREDENTIALS" | docker login -u _json_key --password-stdin "https://$REGION-docker.pkg.dev" >/dev/null
-  # The build is retried once: buildx has been seen to fail a first attempt
-  # on a fresh base image and pass the second.
-  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null 2>&1 \
-    || docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
+  # The binary is cross-compiled here and copied into the image: the Go
+  # compiler under CPU emulation in buildx was seen to crash.
+  ( cd "$ARTIO/artio-drd" && mkdir -p build && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o build/artio-drd-linux-amd64 ./cmd/artio-drd )
+  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
   docker tag artio-drd:demo "$REG/artio-drd:demo"; docker push -q "$REG/artio-drd:demo" >/dev/null && echo "pushed $REG/artio-drd:demo"
 fi
 kubectl -n raaga delete secret artio-source-aws >/dev/null 2>&1 || true

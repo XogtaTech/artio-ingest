@@ -18,10 +18,10 @@ IMAGE="$REG/artio-drd:demo"
 aws ecr describe-repositories --repository-names artio-drd >/dev/null 2>&1 || aws ecr create-repository --repository-name artio-drd >/dev/null 2>&1 || IMAGE="$REG/snook-etl:artio-drd"
 if [ "${PUSH:-1}" = 1 ]; then
   aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REG" >/dev/null
-  # The build is retried once: buildx has been seen to fail a first attempt
-  # on a fresh base image and pass the second.
-  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null 2>&1 \
-    || docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
+  # The binary is cross-compiled here and copied into the image: the Go
+  # compiler under CPU emulation in buildx was seen to crash.
+  ( cd "$ARTIO/artio-drd" && mkdir -p build && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o build/artio-drd-linux-amd64 ./cmd/artio-drd )
+  docker buildx build --platform linux/amd64 --load -q -f "$ARTIO/artio-drd/Dockerfile" -t artio-drd:demo "$ARTIO/artio-drd" >/dev/null
   docker tag artio-drd:demo "$IMAGE"; docker push -q "$IMAGE" >/dev/null && echo "pushed $IMAGE"
 fi
 kubectl -n raaga delete secret artio-source-gcp >/dev/null 2>&1 || true
