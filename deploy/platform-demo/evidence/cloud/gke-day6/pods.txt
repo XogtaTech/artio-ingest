@@ -1,0 +1,2 @@
+NAME                           READY   STATUS    RESTARTS   AGE   IP           NODE                                  NOMINATED NODE   READINESS GATES
+raaga-agent-79666d59cd-wc7gk   1/1     Running   0          16m   10.71.0.85   gk3-snook-demo-pool-1-bc22a48c-q65j   <none>           <none>

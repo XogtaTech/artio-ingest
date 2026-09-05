@@ -1,0 +1,16 @@
+# Day 6's ETL on GKE (2026-09-06): the same four pipelines, the catalog name changed, in the gcp-gke environment under the master on EKS
+
+started  job                            environment  status     seconds  what
+18:08:13 etl-customer-dim-scd2-gcp      gcp-gke      SUCCESS      785.5  rowsWritten: 10000000 rowCount: 10000000 
+18:08:14 etl-branch-performance-gcp     gcp-gke      SUCCESS       51.4  rowCount: 60 
+18:21:20 etl-digital-engagement-gcp     gcp-gke      CANCELLED    537.2  
+18:21:21 etl-customer-txn-summary-gcp   gcp-gke      CANCELLED    535.9  
+18:21:21 etl-customer-dim-scd2-gcp      gcp-gke      CANCELLED    534.6  
+18:39:53 etl-customer-dim-scd2-gcp      gcp-gke      SUCCESS      197.0  rowsWritten: 0 rowsUnchanged: 10000000 rowCount: 0 
+18:43:24 etl-customer-txn-summary-gcp   gcp-gke      SUCCESS       59.6  rowCount: 1545871 
+18:44:40 etl-digital-engagement-gcp     gcp-gke      SUCCESS       29.1  rowCount: 15 
+
+# agents
+eks-agent        ref=eks    reported_at=2026-09-05T18:45:38.099000Z
+gke-agent        ref=gke    reported_at=2026-09-05T18:45:55.780000Z
+mac-host-agent   ref=none   reported_at=2026-09-05T18:46:02.374000Z

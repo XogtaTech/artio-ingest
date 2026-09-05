@@ -781,7 +781,9 @@ the master on EKS — the ETL in the cluster's pod, the rest here — in
 cluster's pods and nodes under `evidence/cloud/eks/`; and day 6, every
 ingestion to S3 and GCS at once with a commit into Glue and one into
 BigLake, in `evidence/cloud/runs-day6.txt` and
-`evidence/multi/day6-two-clouds.txt`.
+`evidence/multi/day6-two-clouds.txt`; and day 6's ETL run a second time
+on GKE against BigLake, the gold the same to the cent, in
+`evidence/cloud/runs-day6-gke.txt` and `evidence/cloud/gke-day6/`.
 
 46. **A browse that forgot the Vault** (`snook-api`, `catalogbrowse.py`).
     Registering the BigLake catalog in the UI went through, but browsing it

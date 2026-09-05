@@ -279,4 +279,5 @@ catalog and the overlay do.
 - Run 2 (day 5 under the master on EKS, the ETL in the pod): done, guide 5f; findings 34–45, the history merge now streams.
 - GCP set up: BigLake as a provider in every tool, pre-checks passed (`evidence/cloud/gcp-prechecks.txt`), findings 46–47.
 - Run 3 (day 6 to both clouds at once, ETL on EKS): done, guide 5g; findings 48–49.
-- Next: the GKE agent under the same master (`cloud/gcp/deploy.sh`, the bus public), day 6's ETL on GKE against BigLake; then Artio DR for the asynchronous shape; Azure, Snowflake, Databricks as their secrets arrive.
+- Run 4 (day 6's ETL on GKE against BigLake, the same pipelines with the catalog's name changed, a third agent under the same master): done, guide 5h; the gold identical to the cent; findings 50–53.
+- Next: Artio DR for the asynchronous shape (S3/Glue → GCS/BigLake); Azure, Snowflake, Databricks as their secrets arrive.

@@ -956,6 +956,83 @@ The compute is not the unit: it belongs where the lake is, which is why
 GCP's silver and gold wait for the agent on GKE rather than being written
 from the EKS pod across clouds.
 
+## 5h. Day 6 again, on GKE: the same pipelines, the catalog's name changed
+
+The eighth pass runs day 6's ETL a second time, in GCP, against the
+bronze that day 6's ingestion had already put there. Nothing about the
+pipelines changed except the catalog they name. The four were opened in
+the snooketl editor, each block's and each target's catalog set to
+`gcp-biglake`, saved, and kept beside the Glue ones (`etl/gke/`); the
+diff of each is the catalog's name and nothing else:
+
+    $ diff etl/customer_dim_scd2.pipeline.json etl/gke/customer_dim_scd2.pipeline.json
+    10c10
+    <           "catalog": "aws-glue",
+    ---
+    >           "catalog": "gcp-biglake",
+    94c94
+    <         "catalog": "aws-glue",
+    ---
+    >         "catalog": "gcp-biglake",
+
+The compute went where the lake is. A GKE Autopilot cluster from Cloud
+Shell; a third Raaga agent, `gke-agent`, in it, serving the environment
+`gcp-gke` under the *same master on EKS* — it joins the bus over a public
+address the EKS cluster now exposes (finding 49) — and reaching BigLake
+and the bucket through Workload Identity, its Kubernetes service account
+bound to the demo's Google service account, no key in the cluster. The
+agent's image is the EKS one built again for its cloud: the same
+snook-etl, the same runner, `SNOOK_CLOUD=gke` choosing the re-pointed
+pipelines and the GKE catalogs file, which names the catalog by kind and
+carries no credential at all. This machine has no gcloud: the deploy
+script mints a token from the key in Vault, reads the cluster's address
+from the GKE API into a kubeconfig of its own, and pushes the image with
+the key as the registry password. The ETL jobs were registered a second
+time, as `<job>-gcp` in `gcp-gke`, depending on the same ingestion jobs.
+
+![three environments, three agents, one master](evidence/cloud/gke/raaga-03-environments.png)
+
+**The runs.** The first dimension build reached the pod and was evicted
+twice — Autopilot gives a pod one gigabyte of scratch unless it asks for
+more, and the streamed merge spills five (finding 51) — then ran; the
+scheduler released the three other jobs the moment their inputs were
+complete, together, into one pod, which was killed (finding 52); one job
+at a time per pod since, the rest ran in turn.
+
+| Started | Run | Environment | What it did | Wall |
+|---|---|---|---|---|
+| 18:08 | etl-customer-dim-scd2-gcp | **gcp-gke** | 10,000,000 versions opened in `silver.customer_dim` on BigLake, merge-on-read; evicted twice for scratch space on the way (finding 51) | 786 s |
+| 18:08 | etl-branch-performance-gcp | **gcp-gke** | 60 branches, the first gold table a pod in GCP wrote | 51 s |
+| 18:21 | three jobs at once | **gcp-gke** | **killed** together in one pod (finding 52); cancelled, the jobs put on a one-per-pod resource | — |
+| 18:39 | etl-customer-dim-scd2-gcp | **gcp-gke** | built again to release its dependants (finding 53): 10,000,000 unchanged, nothing written | 197 s |
+| 18:43 | etl-customer-txn-summary-gcp | **gcp-gke** | 1,545,871 customers with activity | 60 s |
+| 18:44 | etl-digital-engagement-gcp | **gcp-gke** | 15 segment×channel rows | 29 s |
+
+![the runs page: three environments](evidence/cloud/gke-day6/raaga-05-runs.png)
+
+**The answer.** Day 6's gold on BigLake, built by a pod in GCP from the
+bronze the ingestion landed there, beside day 6's gold on Glue, built by
+a pod in AWS from the bronze it landed there
+(`evidence/cloud/gcp/tables/`, `evidence/cloud/tables/`):
+
+| lake | business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|---|
+| Glue, from EKS | 2026-09-06 | 1545871 | 2286154371.630044 | 60 | 1959443813.26 |
+| BigLake, from GKE | 2026-09-06 | 1545871 | 2286154371.630044 | 60 | 1959443813.26 |
+
+| lake | business_date | segment_channel_rows | events | failed_events | payments | payment_cents |
+|---|---|---|---|---|---|---|
+| Glue, from EKS | 2026-09-06 | 15 | 1000000 | 300213 | 99794 | 12530344834 |
+| BigLake, from GKE | 2026-09-06 | 15 | 1000000 | 300213 | 99794 | 12530344834 |
+
+![gold days on BigLake](evidence/cloud/gcp/tables/table-probe.gold_days.png)
+
+Every value the same, to the cent, from one set of contracts, one set of
+pipelines whose only difference is a name, two clouds' compute, two
+clouds' catalogs. That is the platform-agnostic claim as a record: the
+CDO who holds these two tables can move the work to whichever cloud
+offers the better terms, and the answer does not change.
+
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake

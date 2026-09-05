@@ -1,0 +1,114 @@
+== /var/lib/raaga/logs/2bf5a173-e7f4-5e13-a36f-310e27146ded.log
+snook-etl on raaga-agent-79666d59cd-wc7gk in environment gke (cloud gke): customer_dim_scd2 --param business_date=2026-09-06 --param note=day-6 close: the full KYC profile snapshot is ready to be read --param sender=kyc-operations
+{
+  "pipeline": "customer_dim_scd2",
+  "runId": "go-1788633593902727657",
+  "startedAt": "2026-09-05T18:39:53Z",
+  "durationMs": "195922",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df_profile": 10000000
+  },
+  "targets": [
+    {
+      "table": "silver.customer_dim",
+      "format": "iceberg",
+      "mode": "scd2",
+      "files": null,
+      "rowCount": 0,
+      "bytes": 0
+    }
+  ],
+  "merges": [
+    {
+      "table": "customer_dim",
+      "encoding": "merge-on-read",
+      "formatVersion": 2,
+      "rowsWritten": 0,
+      "rowsUnchanged": 10000000
+    }
+  ],
+  "inputs": [
+    "iceberg://gcp-biglake/raw.customer_profile"
+  ],
+  "rowsRead": {
+    "df_profile": 10000000
+  }
+}
+
+== /var/lib/raaga/logs/6b8900f9-0bd8-5bb5-8f4d-4436fdd25b07.log
+snook-etl on raaga-agent-79666d59cd-wc7gk in environment gke (cloud gke): customer_txn_summary --param business_date=2026-09-06 --param bytes=1226000000 --param complete=true --param data_file=card_txn_2026-09-06.dat --param note=day-6 close: the full KYC profile snapshot is ready to be read --param records=2000000 --param sender=kyc-operations --param sha256=a6ec83b7533630e789e10b6e9e962a85844b3a4bda7a293a78d9c364983b892a
+{
+  "pipeline": "customer_txn_summary",
+  "runId": "go-1788633805332009103",
+  "startedAt": "2026-09-05T18:43:25Z",
+  "durationMs": "58845",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "declines": 79508,
+    "df_dim": 10000000,
+    "df_txn": 2000000,
+    "enriched": 1545871,
+    "purchases": 1545871,
+    "returns": 246608,
+    "summary": 1545871,
+    "with_returns": 1545871
+  },
+  "targets": [
+    {
+      "table": "gold.customer_txn_summary",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 1545871,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://gcp-biglake/raw.card_txn",
+    "iceberg://gcp-biglake/silver.customer_dim"
+  ],
+  "rowsRead": {
+    "df_dim": 10000000,
+    "df_txn": 2000000
+  }
+}
+
+== /var/lib/raaga/logs/ad5a364d-2846-5f05-bd17-edffa56c9105.log
+snook-etl on raaga-agent-79666d59cd-wc7gk in environment gke (cloud gke): digital_engagement --param business_date=2026-09-06 --param bytes=1226000000 --param complete=true --param data_file=card_txn_2026-09-06.dat --param note=day-6 close: the full KYC profile snapshot is ready to be read --param records=2000000 --param sender=kyc-operations --param sha256=a6ec83b7533630e789e10b6e9e962a85844b3a4bda7a293a78d9c364983b892a
+{
+  "pipeline": "digital_engagement",
+  "runId": "go-1788633880888883720",
+  "startedAt": "2026-09-05T18:44:40Z",
+  "durationMs": "28129",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df_dim": 10000000,
+    "df_events": 1000000,
+    "digital": 15,
+    "engagement": 15,
+    "failures": 15,
+    "payments": 15,
+    "with_failures": 15,
+    "with_segment": 1000000
+  },
+  "targets": [
+    {
+      "table": "gold.digital_engagement",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 15,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://gcp-biglake/raw.customer_event",
+    "iceberg://gcp-biglake/silver.customer_dim"
+  ],
+  "rowsRead": {
+    "df_dim": 10000000,
+    "df_events": 1000000
+  }
+}
+
