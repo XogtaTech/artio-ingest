@@ -1,0 +1,149 @@
+== /var/lib/raaga/logs/1bd6e4ca-a1be-53d1-81e6-ad3577dfd41a.log
+snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks: customer_txn_summary --param business_date=2026-09-05 --param bytes=1226000000 --param complete=true --param data_file=card_txn_2026-09-05.dat --param note=day-5 close: the full KYC profile snapshot is ready to be read --param records=2000000 --param sender=kyc-operations --param sha256=3285a9ed24d03b14408d45618d2028575c299da5cbf8a38a8fe1389e80152d04
+{
+  "pipeline": "customer_txn_summary",
+  "runId": "go-1788622675635659334",
+  "startedAt": "2026-09-05T15:37:55Z",
+  "durationMs": "59312",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "declines": 79486,
+    "df_dim": 10000000,
+    "df_txn": 2000000,
+    "enriched": 1546333,
+    "purchases": 1546333,
+    "returns": 246742,
+    "summary": 1546333,
+    "with_returns": 1546333
+  },
+  "targets": [
+    {
+      "table": "gold.customer_txn_summary",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 1546333,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://aws-glue/raw.card_txn",
+    "iceberg://aws-glue/silver.customer_dim"
+  ],
+  "rowsRead": {
+    "df_dim": 10000000,
+    "df_txn": 2000000
+  }
+}
+
+== /var/lib/raaga/logs/46139319-e9ee-5a93-a3d9-fe4eea3d4272.log
+snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks: customer_dim_scd2 --param business_date=2026-09-05 --param note=day-5 close: the full KYC profile snapshot is ready to be read --param sender=kyc-operations
+{
+  "pipeline": "customer_dim_scd2",
+  "runId": "go-1788622373779619369",
+  "startedAt": "2026-09-05T15:32:53Z",
+  "durationMs": "173230",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df_profile": 10000000
+  },
+  "targets": [
+    {
+      "table": "silver.customer_dim",
+      "format": "iceberg",
+      "mode": "scd2",
+      "files": null,
+      "rowCount": 186594,
+      "bytes": 0
+    }
+  ],
+  "merges": [
+    {
+      "table": "customer_dim",
+      "encoding": "merge-on-read",
+      "formatVersion": 2,
+      "rowsWritten": 186594,
+      "rowsClosed": 93297,
+      "rowsUnchanged": 9906703,
+      "deleteFiles": 1
+    }
+  ],
+  "inputs": [
+    "iceberg://aws-glue/raw.customer_profile"
+  ],
+  "rowsRead": {
+    "df_profile": 10000000
+  }
+}
+
+== /var/lib/raaga/logs/55819cbe-d8f7-5133-a5bb-a16cdee7c08b.log
+snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks: digital_engagement --param business_date=2026-09-05 --param bytes=1226000000 --param complete=true --param data_file=card_txn_2026-09-05.dat --param note=day-5 close: the full KYC profile snapshot is ready to be read --param records=2000000 --param sender=kyc-operations --param sha256=3285a9ed24d03b14408d45618d2028575c299da5cbf8a38a8fe1389e80152d04
+{
+  "pipeline": "digital_engagement",
+  "runId": "go-1788622810811645847",
+  "startedAt": "2026-09-05T15:40:10Z",
+  "durationMs": "33955",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "df_dim": 10000000,
+    "df_events": 1000000,
+    "digital": 15,
+    "engagement": 15,
+    "failures": 15,
+    "payments": 15,
+    "with_failures": 15,
+    "with_segment": 1000000
+  },
+  "targets": [
+    {
+      "table": "gold.digital_engagement",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 15,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://aws-glue/raw.customer_event",
+    "iceberg://aws-glue/silver.customer_dim"
+  ],
+  "rowsRead": {
+    "df_dim": 10000000,
+    "df_events": 1000000
+  }
+}
+
+== /var/lib/raaga/logs/8dea45db-f79c-5068-a889-b17b39e567c1.log
+snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks: branch_performance --param business_date=2026-09-05 --param bytes=1226000000 --param complete=true --param data_file=card_txn_2026-09-05.dat --param note=day-5 close: the full KYC profile snapshot is ready to be read --param records=2000000 --param sender=cards-mainframe --param sha256=3285a9ed24d03b14408d45618d2028575c299da5cbf8a38a8fe1389e80152d04
+{
+  "pipeline": "branch_performance",
+  "runId": "go-1788622750636433511",
+  "startedAt": "2026-09-05T15:39:10Z",
+  "durationMs": "22204",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "by_branch": 60,
+    "df_branch": 60,
+    "df_txn": 2000000
+  },
+  "targets": [
+    {
+      "table": "gold.branch_performance",
+      "format": "iceberg",
+      "mode": "overwrite",
+      "files": null,
+      "rowCount": 60,
+      "bytes": 0
+    }
+  ],
+  "inputs": [
+    "iceberg://aws-glue/raw.card_txn",
+    "iceberg://aws-glue/raw.branch"
+  ],
+  "rowsRead": {
+    "df_branch": 60,
+    "df_txn": 2000000
+  }
+}
+

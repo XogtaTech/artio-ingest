@@ -1,0 +1,9 @@
+NAME                                             READY   STATUS    RESTARTS      AGE     IP               NODE                             NOMINATED NODE   READINESS GATES
+raaga-agent-5d8489cbdb-tx262                     1/1     Running   0             8m45s   192.168.49.191   ip-192-168-49-16.ec2.internal    <none>           <none>
+raaga-bus-b8f846448-gx8tg                        1/1     Running   0             145m    192.168.8.78     ip-192-168-30-193.ec2.internal   <none>           <none>
+raaga-master-control-85c8864fb7-7598j            3/3     Running   5 (89m ago)   117m    192.168.14.209   ip-192-168-30-193.ec2.internal   <none>           <none>
+raaga-master-outcome-consumer-67d474fc75-czwb6   1/1     Running   0             117m    192.168.54.186   ip-192-168-49-16.ec2.internal    <none>           <none>
+
+NAME                             STATUS   ROLES    AGE    VERSION                INTERNAL-IP      EXTERNAL-IP    OS-IMAGE                        KERNEL-VERSION                    CONTAINER-RUNTIME
+ip-192-168-30-193.ec2.internal   Ready    <none>   165m   v1.31.14-eks-cb19647   192.168.30.193   54.205.55.12   Amazon Linux 2023.12.20260817   6.1.180-225.360.amzn2023.x86_64   containerd://2.2.5+unknown
+ip-192-168-49-16.ec2.internal    Ready    <none>   165m   v1.31.14-eks-cb19647   192.168.49.16    3.236.99.251   Amazon Linux 2023.12.20260817   6.1.180-225.360.amzn2023.x86_64   containerd://2.2.5+unknown

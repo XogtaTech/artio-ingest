@@ -776,6 +776,74 @@ of contracts and one set of pipelines: that is the multi-cloud argument
 as a record, and the only thing a CDO needs to hold in order to change a
 cloud is the catalog's name.
 
+## 5f. Day 5: the master on EKS, the ETL in a pod, the lake unchanged
+
+The sixth pass moves Raaga itself. The master, its scheduler, its
+outcome consumer and its bus now run on an EKS cluster
+(`cloud/aws/deploy.sh`: two `m7i-flex.large` nodes, the largest type a
+Free Tier account may launch; the master on the cluster's own Postgres;
+images built for x86 from this machine and pushed to ECR). Two agents
+report to it. The cluster's agent, `eks-agent`, carries snooketl in its
+image and reaches the lake through an EKS Pod Identity association on
+its service account — no key in the cluster, no OIDC provider. This
+machine's agent, `mac-host-agent`, connects outbound through two port
+forwards and serves the environment `platform-demo`, where the sources,
+the estate and the ingestion still live. The four ETL jobs were
+re-registered with one environment variable changed
+(`RAAGA_ETL_ENVIRONMENT=aws-eks`); nothing in a pipeline changed.
+
+![the three environments, and who serves each](evidence/cloud/eks/raaga-03-environments.png)
+
+**Day 5**, from the same control files, with a fifth day of changes in
+Oracle and a fifth card feed on the second copybook. The master on EKS
+released every step: the estate and the ingestion ran here, the four
+ETL jobs ran in the pod.
+
+| Started | Run | Environment | What it did | Wall |
+|---|---|---|---|---|
+| 13:56 | estate-phase-2 | platform-demo | Oracle and Keyring up | 23 s |
+| 13:57 | oracle-day-changes | platform-demo | **refused**, twice: the staging loader still named `PREFERRED_LANG`, retired on day 4 (finding 37) | 3 s |
+| 13:59 | oracle-day-changes | platform-demo | 100,000 profiles changed for 2026-09-05 | 26 s |
+| 13:59 | ingest-customer-profile | platform-demo | 10,000,000 rows → `raw.customer_profile` on S3, partition 2026-09-05 | 593 s |
+| 14:13 | etl-customer-dim-scd2 | **aws-eks** | **refused** in the pod: a directory beside the code in a read-only image (finding 39) | 0.2 s |
+| 14:14 | etl-customer-dim-scd2 | **aws-eks** | **killed**, five times over an hour, at the pod's memory limit (findings 41–45) | — |
+| 15:32 | etl-customer-dim-scd2 | **aws-eks** | 10,000,000 rows read from S3; 93,297 versions closed, 186,594 rows written to `silver.customer_dim`, merge-on-read; 5.2 GB spilled to the pod's scratch space | 174 s |
+| 15:35 | estate-phase-3 | platform-demo | | 14 s |
+| 15:36 | ingest-card-txn | platform-demo | 2,000,000 rows → `raw.card_txn`, PANs tokenised | 86 s |
+| 15:37 | etl-customer-txn-summary | **aws-eks** | the day's card activity per customer | 60 s |
+| 15:37 | estate-phase-4 | platform-demo | Postgres, Kafka up | 21 s |
+| 15:38 | ingest-customer-events | platform-demo | 1,000,000 messages → `raw.customer_event` | 65 s |
+| 15:38 | ingest-branch | platform-demo | 60 rows → `raw.branch` | 4 s |
+| 15:39 | etl-branch-performance | **aws-eks** | 60 branches | 23 s |
+| 15:40 | etl-digital-engagement | **aws-eks** | 15 segment×channel rows | 34 s |
+| 15:40 | estate-phase-5 | platform-demo | | 7 s |
+
+![the runs page: one master, two environments](evidence/cloud/eks/raaga-05-runs.png)
+
+The pod's own log of each run begins with the line the runner prints —
+`snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks:
+customer_dim_scd2 --param business_date=2026-09-05 …` — and the agent
+ships it to the master (`evidence/cloud/eks/pod-run-logs.txt`).
+
+**What the pod found.** The SCD2 build that takes 139 s on this machine
+was killed at the pod's limit five times. Not the hardware — the same
+job needs the same memory in both places — but the ceiling: this machine
+has memory to spare and never measured it; the pod has 6.8 GiB. The
+merge held the day three times over — the ten million incoming rows, the
+ten million open rows it read from the dimension to compare them with,
+and one Arrow record of the whole result for the write. Bounding the
+joins' memory did not reach any of the three; telling the Go runtime the
+ceiling did not either. The engine changed instead, in three steps that
+each proved insufficient until the last: the write in batches of a
+million rows (finding 43), the open rows walked a batch at a time
+(finding 44), and finally the whole history merge as the join it is —
+both sides partitioned by key onto the pod's scratch space as they
+stream past, one partition merged at a time with only its two halves
+resident, the result read back into the table in batches (finding 45).
+Memory now follows `-memory`, not the size of the day, on this machine
+as much as in the pod. A pod with a limit found what a laptop with room
+never would have.
+
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake

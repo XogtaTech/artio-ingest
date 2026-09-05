@@ -560,6 +560,57 @@ two kinds of catalog, in two places, from one set of contracts and one
 set of pipelines — and the only thing that changed hands to move between
 them was the catalog's name.
 
+## 11b. The control plane in the cloud, the work in a pod
+
+The next pass moves Raaga itself. The master, its scheduler, its
+outcome consumer and its bus run on an EKS cluster of two small nodes,
+the master's state in the cluster's own Postgres, the images built for
+x86 and pushed to the account's registry. Two agents report to it. The
+cluster's agent carries snooketl in its image and reaches the lake
+through an EKS Pod Identity association on its service account: no key
+in the cluster, no OIDC provider. The laptop's agent connects outbound
+through two port forwards and serves the environment where the
+sources, the estate and the ingestion still live. The four ETL jobs
+were re-registered with one environment variable changed; nothing in a
+pipeline changed.
+
+![the three environments, and who serves each](evidence/cloud/eks/raaga-03-environments.png)
+
+**Day 5**, from the same control files, with a fifth day of changes in
+Oracle and a fifth card feed on the second copybook. The master on EKS
+released every step: the estate and the ingestion ran on the laptop,
+the four ETL jobs ran in the pod.
+
+| Started | Run | Environment | What it did | Wall |
+|---|---|---|---|---|
+| 13:56 | estate-phase-2 | platform-demo | Oracle and Keyring up | 23 s |
+| 13:59 | oracle-day-changes | platform-demo | 100,000 profiles changed for 2026-09-05 | 26 s |
+| 13:59 | ingest-customer-profile | platform-demo | 10,000,000 rows → `raw.customer_profile` on S3, partition 2026-09-05 | 593 s |
+| 15:32 | etl-customer-dim-scd2 | **aws-eks** | 10,000,000 rows read from S3; 93,297 versions closed, 186,594 rows written to `silver.customer_dim`; 5.2 GB spilled to the pod's scratch space | 174 s |
+| 15:35 | estate-phase-3 | platform-demo | | 14 s |
+| 15:36 | ingest-card-txn | platform-demo | 2,000,000 rows → `raw.card_txn`, PANs tokenised | 86 s |
+| 15:37 | etl-customer-txn-summary | **aws-eks** | the day's card activity per customer | 60 s |
+| 15:37 | estate-phase-4 | platform-demo | Postgres, Kafka up | 21 s |
+| 15:38 | ingest-customer-events | platform-demo | 1,000,000 messages → `raw.customer_event` | 65 s |
+| 15:38 | ingest-branch | platform-demo | 60 rows → `raw.branch` | 4 s |
+| 15:39 | etl-branch-performance | **aws-eks** | 60 branches | 23 s |
+| 15:40 | etl-digital-engagement | **aws-eks** | 15 segment×channel rows | 34 s |
+| 15:40 | estate-phase-5 | platform-demo | | 7 s |
+
+![the runs page: one master, two environments](evidence/cloud/eks/raaga-05-runs.png)
+
+The pod's own log of each run begins with the line the runner prints —
+`snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks:
+customer_dim_scd2 --param business_date=2026-09-05 …` — and the agent
+ships it to the master.
+
+A pod has a memory limit where a laptop has room, and the day's SCD2
+build over ten million rows met it. The engine now does what a join
+engine does: both sides of a history merge stream to disk partitioned by
+key, one partition is merged at a time, and the result streams back into
+the table. Memory follows the run's `-memory` setting, not the size of
+the day, on a laptop as much as in a pod.
+
 ## 12. What a reader sees
 
 Every probe below is a snook-etl pipeline run against the lake after

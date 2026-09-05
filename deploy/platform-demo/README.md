@@ -774,6 +774,12 @@ changed:
     frame, so appends and overwrites stream too. Memory now follows
     `-memory`, not the size of the day — on the laptop as much as in the pod.
 
+The cloud passes are recorded the same way: the four days on S3 under Glue
+from this machine in `evidence/cloud/runs-day1..4.txt`, and day 5 under
+the master on EKS — the ETL in the cluster's pod, the rest here — in
+`evidence/cloud/runs-day5.txt`, with the pod's own run logs and the
+cluster's pods and nodes under `evidence/cloud/eks/`.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

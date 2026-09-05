@@ -1,0 +1,29 @@
+# Day 5 (2026-09-05) under the Raaga master on EKS: every run, the agent's environment, duration
+
+started  job                        environment    status    seconds
+13:56:43 estate-phase-2             platform-demo  SUCCESS      23.4
+13:57:13 oracle-day-changes         platform-demo  FAILED        2.6
+13:58:13 oracle-day-changes         platform-demo  FAILED        2.5
+13:59:13 oracle-day-changes         platform-demo  SUCCESS      26.3
+13:59:55 ingest-customer-profile    platform-demo  SUCCESS     592.8
+14:13:06 etl-customer-dim-scd2      aws-eks        FAILED        0.2
+14:14:36 etl-customer-dim-scd2      aws-eks        FAILED     4504.8
+15:32:53 etl-customer-dim-scd2      aws-eks        SUCCESS     173.8
+15:35:54 estate-phase-3             platform-demo  SUCCESS      13.9
+15:36:25 ingest-card-txn            platform-demo  SUCCESS      86.1
+15:37:55 etl-customer-txn-summary   aws-eks        SUCCESS      59.9
+15:37:56 estate-phase-4             platform-demo  SUCCESS      21.0
+15:38:53 ingest-customer-events     platform-demo  SUCCESS      65.0
+15:38:54 ingest-branch              platform-demo  SUCCESS       4.2
+15:39:10 etl-branch-performance     aws-eks        SUCCESS      22.6
+15:40:10 etl-digital-engagement     aws-eks        SUCCESS      34.4
+15:40:56 estate-phase-5             platform-demo  SUCCESS       7.1
+
+# agents heartbeating to the master on EKS
+eks-agent        ref=eks    reported_at=2026-09-05T15:40:58.088000Z
+mac-host-agent   ref=none   reported_at=2026-09-05T15:41:02.297000Z
+
+# environments
+aws-eks        served by ['eks-agent']  identity irsa:arn:aws:iam::749771281141:role/snook-demo-raaga-agent
+gcp-gke        served by ['gke-agent']  identity gke-wi:raaga-agent@snook-demo.iam.gserviceaccount.com
+platform-demo  served by ['mac-host-agent']  identity spiffe://xogta.local/platform-demo/mac-host
