@@ -37,7 +37,16 @@
     "flow": "direct-ingest",
     "load_mode": "snapshot",
     "partition_by": "business_date",
-    "landed_prefix": "s3://snook-demo-749771281141-260905/landed/branch"
+    "landed_prefix": "s3://snook-demo-749771281141-260905/landed/branch",
+    "mirrors": [
+      "gs://snook-demo-snook-demo-260905-260905/landed/branch"
+    ],
+    "catalogs_also": [
+      {
+        "catalog": "gcp-biglake",
+        "mirror": "gs://snook-demo-snook-demo-260905-260905/landed/branch"
+      }
+    ]
   },
   "row_count_min": true,
   "added": [

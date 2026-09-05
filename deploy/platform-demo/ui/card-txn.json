@@ -31,7 +31,16 @@
     "load_mode": "snapshot",
     "landed_prefix": "s3://snook-demo-749771281141-260905/landed/card_txn",
     "partition_by": "business_date",
-    "schema_evolution": "add"
+    "schema_evolution": "add",
+    "mirrors": [
+      "gs://snook-demo-snook-demo-260905-260905/landed/card_txn"
+    ],
+    "catalogs_also": [
+      {
+        "catalog": "gcp-biglake",
+        "mirror": "gs://snook-demo-snook-demo-260905-260905/landed/card_txn"
+      }
+    ]
   },
   "row_count_min": true,
   "added": [

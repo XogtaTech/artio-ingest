@@ -91,7 +91,16 @@
     "load_mode": "snapshot",
     "partition_by": "business_date",
     "landed_prefix": "s3://snook-demo-749771281141-260905/landed/customer_profile",
-    "schema_evolution": "add"
+    "schema_evolution": "add",
+    "mirrors": [
+      "gs://snook-demo-snook-demo-260905-260905/landed/customer_profile"
+    ],
+    "catalogs_also": [
+      {
+        "catalog": "gcp-biglake",
+        "mirror": "gs://snook-demo-snook-demo-260905-260905/landed/customer_profile"
+      }
+    ]
   },
   "row_count_min": true,
   "added": [
