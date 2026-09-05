@@ -19,6 +19,7 @@ spec:
       containers:
         - name: replicator
           image: REPLACE_IMAGE
+          imagePullPolicy: Always   # a tag reused across builds must be pulled, not remembered
           args: ["iceberg", "/config/iceberg.yaml", "--once"]
           envFrom:
             - secretRef: { name: artio-source-aws }
