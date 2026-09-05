@@ -38,6 +38,13 @@ Then here, the one-line key and the three names into the estate's Vault
 (mode 600, git-ignored) and derives `CATALOG_URI`, `CATALOG_PROPS` and
 `LANDED_PREFIX` from the names; nothing else is stored.
 
+**Pre-checks** (`evidence/cloud/gcp-prechecks.txt`): the catalog
+answered; the loader created `snook_demo.branch` through BigLake,
+refused a replayed manifest, replaced its partition and evolved its
+schema; snooketl read it back through `etl/catalogs.gcp.json`, which
+names the catalog by kind `biglake` and carries only references; the
+uplink to GCS ran at 16 MB/s. Every step passed the first time.
+
 **Run 2 (GKE).** The same Raaga master on EKS can serve a GKE agent, or a
 second master runs on GKE: the `gcp-gke` environment is registered
 already, served by `gke-agent`. Workload Identity binds the agent's

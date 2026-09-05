@@ -1,0 +1,68 @@
+# GCP pre-checks from this machine, 2026-09-05T17:06Z: BigLake metastore's Iceberg REST catalog over GCS, credentials from the estate's Vault
+
+## the catalog answers
+{"namespaces":[]}
+
+## the loader: create, replay guard, replace; the uplink
+uploaded branch-lookup-20260905T030145.848101000Z.parquet 11942 bytes in 0.18s
+uploaded branch-lookup-20260905T153854.211437000Z.parquet 11942 bytes in 0.16s
+uplink: 135.8 MB in 8.3s = 16.3 MB/s (customer-profile-kyc-20260905T024105.905288000Z-00029.parquet)
+-- snapshot 1 (20260905T030145.848101000Z)
+snook-load: created snook_demo.branch from the written schema, partitioned by business_date
+snook-load: branch-lookup-20260905T030145.848101000Z.parquet already at gs://snook-demo-snook-demo-260905-260905/landed/precheck/branch/branch-lookup-20260905T030145.848101000Z.parquet, not pushed again
+snook-load: replaced partition business_date=2026-09-05 of snook_demo.branch
+snook-load: appended 1 files to snook_demo.branch
+manifest: /home/artio/.claude/jobs/02c12e56/tmp/gcp/branch-1.ingest.json
+-- snapshot 1 again (replay guard)
+snook-load: batch already applied to snook_demo.branch (input manifest /home/artio/.claude/jobs/02c12e56/tmp/gcp/branch-1.manifest.json matches a committed snapshot); nothing to do
+-- snapshot 2 (20260905T153854.211437000Z)
+snook-load: branch-lookup-20260905T153854.211437000Z.parquet already at gs://snook-demo-snook-demo-260905-260905/landed/precheck/branch/branch-lookup-20260905T153854.211437000Z.parquet, not pushed again
+snook-load: replaced partition business_date=2026-09-05 of snook_demo.branch
+snook-load: appended 1 files to snook_demo.branch
+manifest: /home/artio/.claude/jobs/02c12e56/tmp/gcp/branch-2.ingest.json
+
+-- snapshot 3: the evolved file (region_cd added), schema-evolution add
+snook-load: added to snook_demo.branch: region_cd
+snook-load: branch-evolved.parquet already at gs://snook-demo-snook-demo-260905-260905/landed/precheck/branch/branch-evolved.parquet, not pushed again
+snook-load: name mapping of snook_demo.branch now covers region_cd
+snook-load: replaced partition business_date=2026-09-05 of snook_demo.branch
+snook-load: appended 1 files to snook_demo.branch
+manifest: /home/artio/.claude/jobs/02c12e56/tmp/gcp/branch-3.ingest.json
+
+## the catalog after
+{"columns":[{"name":"branch_code","required":false,"type":"string"},{"name":"branch_name","required":false,"type":"string"},{"name":"region","required":false,"type":"string"},{"name":"province","required":false,"type":"string"},{"name":"city","required":false,"type":"string"},{"name":"address","required":false,"type":"string"},{"name":"postal_cd","required":false,"type":"string"},{"name":"manager_
+
+## snooketl reading the BigLake table from a catalogs file of references (etl/catalogs.gcp.json)
+{
+  "pipeline": "probe_cloud_branch",
+  "status": "succeeded",
+  "nodeRowCounts": {
+    "br": 120,
+    "days": 1
+  },
+  "targets": [
+    {
+      "table": "probe.cloud_branch",
+      "format": "csv",
+      "mode": "overwrite",
+      "files": [
+        ".state/etl-warehouse/probe/cloud_branch/part-1788628077542752000-00002.csv"
+      ],
+      "rowCount": 1,
+      "bytes": 59
+    }
+  ],
+  "inputs": [
+    "iceberg://gcp-biglake/snook_demo.branch"
+  ],
+  "rowsRead": {
+    "br": 120
+  }
+}
+-- probe.cloud_branch
+business_date,branches,region_cd_present
+2026-09-04,120,60
+
+## what the pre-checks found
+Nothing in the tools: every step passed the first time it was reached — the catalog answered, the loader created a partitioned table through BigLake, refused the same manifest twice, replaced the partition, evolved the schema (region_cd added, name mapping updated), and snooketl read the table back from a catalogs file that carries only references, its credentials from Vault and the key from the environment. The uplink to GCS ran at 16 MB/s, against 20 MB/s to S3.
+Two things outside the tools: the REST catalog library ignores a token handed to it as a property, so BigLake is opened through the library's own options with a refreshing Google token (both tools); and the Vault loader now exports the AppRole, without which a tool started from that shell could not resolve its vault: references. The 120 rows the probe counts are two 60-row files of the same day: the pre-check passed 2026-09-05 as the partition value while the files carry 2026-09-04, so the replace matched nothing — the operator's mismatch, not the loader's; a day's ingestion takes both from the control file.

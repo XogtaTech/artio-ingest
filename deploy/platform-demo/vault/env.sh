@@ -13,6 +13,9 @@
 # script that sourced env.sh, wherever that lives — else this file's parent.
 _D="${D:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}"; [ -n "$_D" ] || _D="$PWD"
 . "$_D/.state/vault/approle-snook-run.env"
+# The AppRole is exported too: a tool started from this shell resolves its
+# own vault: references with it (snooketl's catalogs file, the contracts).
+export VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
 _TOK=$(curl -s -X POST "$VAULT_ADDR/v1/auth/approle/login" -d "{\"role_id\":\"$VAULT_ROLE_ID\",\"secret_id\":\"$VAULT_SECRET_ID\"}" | python3 -c "import sys,json; print(json.load(sys.stdin)['auth']['client_token'])")
 eval "$(curl -s -H "X-Vault-Token: $_TOK" "$VAULT_ADDR/v1/secret/data/snook/$1" | python3 -c "
 import sys,json,shlex
