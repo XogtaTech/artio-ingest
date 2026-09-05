@@ -25,3 +25,28 @@
   snook-load: classification published for 2 column(s)
   snook-load: appended 1 files to raw.card_txn
   manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260905T173420.131648000Z/ingest.gcp-biglake.manifest.json
+## ingest-branch 17:42:57 SUCCESS 25 s
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/branch-lookup/runs/20260905T174257.612715000Z/extract.manifest.json
+  snook-load: pushed 1 file(s) to s3://snook-demo-749771281141-260905/landed/branch
+  snook-load: replaced partition business_date=2026-09-06 of raw.branch
+  snook-load: classification unchanged for 3 column(s)
+  snook-load: Glue column parameters set on 3 column(s)
+  snook-load: appended 1 files to raw.branch
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/branch-lookup/runs/20260905T174257.612715000Z/ingest.manifest.json
+  snook-load: replaced partition business_date=2026-09-06 of raw.branch
+  snook-load: classification published for 3 column(s)
+  snook-load: appended 1 files to raw.branch
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/branch-lookup/runs/20260905T174257.612715000Z/ingest.gcp-biglake.manifest.json
+
+## ingest-customer-events 17:42:57 SUCCESS 76 s
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-events/runs/20260905T174257.974780000Z/extract.manifest.json
+  snook-load: pushed 1 file(s) to s3://snook-demo-749771281141-260905/landed/customer_event
+  snook-load: replaced partition business_date=2026-09-06 of raw.customer_event
+  snook-load: classification unchanged for 5 column(s)
+  snook-load: Glue column parameters set on 5 column(s)
+  snook-load: appended 1 files to raw.customer_event
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-events/runs/20260905T174257.974780000Z/ingest.manifest.json
+  snook-load: replaced partition business_date=2026-09-06 of raw.customer_event
+  snook-load: classification published for 5 column(s)
+  snook-load: appended 1 files to raw.customer_event
+  manifest: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-events/runs/20260905T174257.974780000Z/ingest.gcp-biglake.manifest.json

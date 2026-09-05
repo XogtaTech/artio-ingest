@@ -1,0 +1,17 @@
+# Day 6 (2026-09-06) under the Raaga master on EKS: ingestion to two clouds from this machine, the ETL in the EKS pod
+
+started  job                        environment    status    seconds  two clouds
+17:11:38 estate-phase-2             platform-demo  SUCCESS      18.3  
+17:12:38 oracle-day-changes         platform-demo  SUCCESS      36.9  
+17:17:26 ingest-customer-profile    platform-demo  FAILED        0.4  
+17:18:54 ingest-customer-profile    platform-demo  SUCCESS     698.0  S3+Glue, GCS+BigLake
+17:30:41 etl-customer-dim-scd2      aws-eks        SUCCESS     170.3  
+17:33:41 estate-phase-3             platform-demo  SUCCESS      13.4  
+17:34:19 ingest-card-txn            platform-demo  SUCCESS     129.5  S3+Glue, GCS+BigLake
+17:36:42 etl-customer-txn-summary   aws-eks        SUCCESS      59.5  
+17:36:42 estate-phase-4             platform-demo  SUCCESS      21.8  
+17:42:57 ingest-branch              platform-demo  SUCCESS      25.3  S3+Glue, GCS+BigLake
+17:42:57 ingest-customer-events     platform-demo  SUCCESS      75.9  S3+Glue, GCS+BigLake
+17:43:28 etl-branch-performance     aws-eks        SUCCESS      26.6  
+17:44:28 etl-digital-engagement     aws-eks        SUCCESS      33.3  
+17:45:13 estate-phase-5             platform-demo  SUCCESS       6.6  
