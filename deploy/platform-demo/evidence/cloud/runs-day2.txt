@@ -1,0 +1,14 @@
+# cloud day 2 (S3 under Glue), as Raaga recorded it
+01:49:28Z estate-phase-2 SUCCESS 17s 
+01:49:48Z oracle-day-changes SUCCESS 32s 
+01:50:32Z ingest-customer-profile SUCCESS 582s 
+02:00:15Z etl-customer-dim-scd2 SUCCESS 314s 
+02:05:30Z estate-phase-3 SUCCESS 25s 
+02:06:07Z ingest-card-txn SUCCESS 138s 
+02:08:28Z etl-customer-txn-summary SUCCESS 51s 
+02:08:29Z estate-phase-4 SUCCESS 27s 
+02:09:38Z ingest-branch SUCCESS 4s 
+02:09:38Z ingest-customer-events SUCCESS 70s 
+02:09:45Z etl-branch-performance SUCCESS 31s 
+02:10:50Z etl-digital-engagement SUCCESS 23s 
+02:11:14Z estate-phase-5 SUCCESS 6s 
