@@ -105,6 +105,17 @@ up_authoring() {
     ( cd "$SNOOK/snook-ui"; exec nohup npm run dev -- --host 127.0.0.1 > "$ST/authoring/ui.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/authoring/ui.pid"
   fi
+  # snooketl's editor and its control plane: the pipelines in etl/, every
+  # save judged by snook-etl. Part of the authoring plane since the day the
+  # editor's picker came up empty because the control plane was not running.
+  if ! curl -sf http://127.0.0.1:8000/v1/pipelines >/dev/null 2>&1; then
+    ( cd "$D"; exec nohup python3 "$X/snooketl/services/api/control_plane.py" --pipelines etl --connections etl/connections.json --manifests evidence/etl --port 8000 > "$ST/authoring/control-plane.log" 2>&1 < /dev/null ) &
+    echo $! > "$ST/authoring/control-plane.pid"
+  fi
+  if ! curl -sf http://127.0.0.1:5175/ >/dev/null 2>&1; then
+    ( cd "$X/snooketl/ui"; exec nohup npm run dev -- --host 127.0.0.1 --port 5175 > "$ST/authoring/etl-ui.log" 2>&1 < /dev/null ) &
+    echo $! > "$ST/authoring/etl-ui.pid"
+  fi
   wait_http http://127.0.0.1:5173/ snook-ui 30 && wait_http http://127.0.0.1:8081/docs snook-api 90
   # The lake, as the authoring plane knows it: by name, with its properties
   # held in an environment variable the API reads at run time. Registered
@@ -113,8 +124,8 @@ up_authoring() {
     -d '{"name":"minio-lake","provider":"rest","uri":"http://localhost:8182","props_ref":"env:CATALOG_PROPS","landed_prefix":"s3://warehouse/landed","environment":"dev"}'
 }
 down_authoring() {
-  for p in api ui; do
-    if [ -f "$ST/authoring/$p.pid" ]; then kill "$(cat "$ST/authoring/$p.pid")" 2>/dev/null && echo "  stopped snook-$p"; rm -f "$ST/authoring/$p.pid"; fi
+  for p in api ui control-plane etl-ui; do
+    if [ -f "$ST/authoring/$p.pid" ]; then kill "$(cat "$ST/authoring/$p.pid")" 2>/dev/null && echo "  stopped $p"; rm -f "$ST/authoring/$p.pid"; fi
   done
   pkill -f "uvicorn snook_api.app:app" 2>/dev/null || true
   pkill -f "snook-ui/node_modules/.bin/vite" 2>/dev/null || true
