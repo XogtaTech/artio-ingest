@@ -611,6 +611,47 @@ key, one partition is merged at a time, and the result streams back into
 the table. Memory follows the run's `-memory` setting, not the size of
 the day, on a laptop as much as in a pod.
 
+**What a reader sees, after day 5.** The same probes as the section below, run
+from this machine against Glue (`evidence/cloud/tables/`). The bronze
+tables carry five partitions of the same sizes; the dimension's versions
+by the day they started, 93,297 of them opened on day 5 and as many day-1
+versions closed:
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-01 | false | false | 373176 |
+| 2026-09-01 | true | false | 9626824 |
+| 2026-09-02 | true | false | 93260 |
+| 2026-09-03 | true | false | 93288 |
+| 2026-09-04 | true | false | 93331 |
+| 2026-09-05 | true | false | 93297 |
+
+![silver versions on Glue, after day 5](evidence/cloud/tables/table-probe.silver_versions.png)
+
+The gold table's fifth row, built in the pod, beside the four built on
+this machine:
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
+| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
+| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
+| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
+| 2026-09-05 | 1546333 | 2286265654.979978 | 60 | 1960018871.0600004 |
+
+![gold days on Glue, after day 5](evidence/cloud/tables/table-probe.gold_days.png)
+
+The stream's fifth window, a day's million events and no other day's;
+the digital engagement table's fifth day, 300,187 failed events and
+100,150 payments; and the schema probe, which finds `LOYALTY_TIER` and
+`AUTH_CHANNEL` on days 4 and 5 and their retired predecessors on days 1
+to 3 (`evidence/cloud/tables/`).
+
+Nothing about the lake knows where the job ran. The pod wrote the fifth
+day into the same tables, through the same catalog, under the same
+contract, as the laptop wrote the first four; the only record of the
+move is Raaga's, which names the environment on every run.
+
 ## 12. What a reader sees
 
 Every probe below is a snook-etl pipeline run against the lake after
@@ -804,3 +845,21 @@ a day is starting it and dropping three files, and the platform's is the
 rest.
 
 ![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)
+
+
+**What the cloud passes cost.** The demo's IAM user cannot read the
+account's bill, so these are list prices in us-east-1 against the
+resources the runs used, to be checked against Cost Explorer from an
+account that can :
+
+| Pass | What it used | Estimate |
+|---|---|---|
+| Run 1: four days from this machine to S3 under Glue | 28 GB stored on S3 ($0.023/GB-month); uploads free; the Glue Data Catalog inside its free tier; the ETL's reads of raw and silver from S3 to this machine, the one metered line — roughly 4–5 GB a day at $0.09/GB | about $0.02 a day of storage and $1.50–2.00 of egress for the four days |
+| Run 2: day 5 under the master on EKS | the control plane, $0.10/h from the cluster's creation; two `m7i-flex.large` nodes at about $0.096/h each from 12:55 UTC; a 10 GiB gp3 volume and two root volumes, cents; the pod's reads inside the region, free; 1.4 GB in ECR, cents | about $0.30/h while the cluster is up — $0.50 for the day's hour and three quarters, $2.70 for the cluster's first thirteen hours |
+
+The whole of the cloud work so far fits inside a Free Tier account's
+credit. The egress in Run 1 is the only line that scales with the data,
+and Run 2 shows how to make it zero: put the compute where the lake is.
+Stopping the nodegroup  ends
+the hourly charge; the control plane's $0.10/h ends with the cluster.
+
