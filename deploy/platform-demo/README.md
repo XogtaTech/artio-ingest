@@ -922,6 +922,14 @@ DR's Iceberg replicator, every snapshot of every table, in
     from now, not from history; until then, the graph is re-registered
     before a day starts, never during one.
 
+60. **A repository per tool** (`platform-demo`, `cloud/artio/deploy-eks.sh`).
+    The reverse replication's Job on EKS needed the replicator's image in
+    ECR, and the demo user may push to the three repositories it was given
+    and make none: `ecr:CreateRepository` was refused. The image goes under
+    one of those it may push to, tagged by what it is, until an owner makes
+    `artio-drd` its own. The least privilege that runs a demo is also the
+    one that notices every new tool.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

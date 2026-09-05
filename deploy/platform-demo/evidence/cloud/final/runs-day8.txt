@@ -1,0 +1,23 @@
+# Day 8 (2026-09-08), GCP primary: ingestion to both clouds, the ETL on GKE on top of the replicated silver and gold, then the day's delta replicated back to Glue by the EKS Job
+
+started  job                            environment   status     seconds  what
+21:03:05 etl-branch-performance-gcp     gcp-gke       SUCCESS       46.8  rowCount: 60 
+21:03:06 estate-phase-2                 platform-demo SUCCESS       16.1  
+21:03:35 oracle-day-changes             platform-demo SUCCESS       28.2  
+21:04:05 etl-customer-dim-scd2-gcp      gcp-gke       SUCCESS      337.4  rowsWritten: 0 rowCount: 0 
+21:04:19 ingest-customer-profile        platform-demo FAILED       335.8  {"time":"2026-09-05T17:04:19.526201-04:00","level":"INFO","msg":"run started","s
+21:09:51 etl-customer-txn-summary-gcp   gcp-gke       CANCELLED     65.6  
+21:09:51 estate-phase-3                 platform-demo SUCCESS       12.7  
+21:10:51 estate-phase-2                 platform-demo SUCCESS       18.7  
+21:11:06 etl-digital-engagement-gcp     gcp-gke       SUCCESS       72.2  rowCount: 15 
+21:11:25 ingest-customer-profile        platform-demo SUCCESS      513.2  S3+Glue, GCS+BigLake{"time":"2026-09-05T17:11:25.749752-04:00","level":"INFO","msg":"run started","s
+21:20:07 etl-customer-dim-scd2-gcp      gcp-gke       SUCCESS      350.4  rowsClosed: 93205 rowsWritten: 186410 rowCount: 186410 
+21:26:08 estate-phase-3                 platform-demo SUCCESS       11.3  
+21:26:34 ingest-card-txn                platform-demo SUCCESS      125.4  S3+Glue, GCS+BigLake{"time":"2026-09-05T17:26:34.568491-04:00","level":"INFO","msg":"run started","s
+21:28:55 estate-phase-4                 platform-demo SUCCESS       21.4  
+21:28:57 etl-customer-txn-summary-gcp   gcp-gke       SUCCESS      128.1  rowCount: 1545856 
+21:31:51 ingest-branch                  platform-demo SUCCESS        9.2  S3+Glue, GCS+BigLake{"time":"2026-09-05T17:31:51.878748-04:00","level":"INFO","msg":"run started","s
+21:31:52 ingest-customer-events         platform-demo SUCCESS       73.5  S3+Glue, GCS+BigLake{"time":"2026-09-05T17:31:52.248121-04:00","level":"INFO","msg":"run started","s
+21:32:11 etl-branch-performance-gcp     gcp-gke       SUCCESS       40.7  rowCount: 60 
+21:33:11 etl-digital-engagement-gcp     gcp-gke       SUCCESS       76.9  rowCount: 15 
+21:34:40 estate-phase-5                 platform-demo SUCCESS        6.3  
