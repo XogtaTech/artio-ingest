@@ -727,6 +727,17 @@ changed:
     runner now gives it 4 GiB and the pod's scratch space, and the agent asks
     the scheduler for 4 Gi so it lands where that exists.
 
+42. **Two agents, one dispatch topic** (`raaga`, the agent). A project's
+    work goes on one topic and every agent of the project reads all of it;
+    an agent that reads another agent's dispatch raises (`work targets
+    eks-agent, not mac-host-agent`), retries it with backoff and finally
+    dead-letters it. With two agents, each of the day's dispatches becomes a
+    dead letter for the agent it was not for. Nothing is lost — the right
+    agent runs it — but the dead-letter topic is noise, and with many agents
+    the noise is quadratic. An agent ought to acknowledge, not fail, work
+    addressed to another; better, the target belongs in the topic or the
+    key.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
