@@ -2,20 +2,20 @@
   "schema_version": "1.1.0",
   "project_id": "retail-banking",
   "dataset_id": "raw.customer_profile_kyc",
-  "native_run_id": "snook-run-0530f917e50ff432c2c2f2e0",
+  "native_run_id": "snook-run-97cfdee4147655abe2f9b16f",
   "business_date": "2026-09-09",
   "artifacts": [
     {
-      "artifact_id": "snook-run-0530f917e50ff432c2c2f2e0:run-manifest",
+      "artifact_id": "snook-run-97cfdee4147655abe2f9b16f:run-manifest",
       "tenant_id": "xogta",
       "kind": "run_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260905T214809.705586000Z/run.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/customer-profile-kyc/runs/20260905T220938.002187000Z/run.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "9ad1252f4e75c1609aa595502650396b6b0281c25bfd88b63abe524f2fca95ef",
-      "producer_run_id": "snook-run-0530f917e50ff432c2c2f2e0",
+      "digest_value": "fb92c65294270a36d260a574867972ed238c848b8f8d0407295a659a8d892755",
+      "producer_run_id": "snook-run-97cfdee4147655abe2f9b16f",
       "retention_class": "standard",
-      "created_at": "2026-09-05T21:50:30.848799579Z",
+      "created_at": "2026-09-05T22:09:38.229803399Z",
       "size_bytes": 4882,
       "schema_fingerprint": "sha256:353f0d2526251d4d8408f600356aee36c0bdd48c9818b878b684f4a11cb2d5c0",
       "classification": "pii"
@@ -24,12 +24,12 @@
   "dataset_versions": [],
   "evidence_events": [
     {
-      "event_id": "snook-run-0530f917e50ff432c2c2f2e0:extract",
+      "event_id": "snook-run-97cfdee4147655abe2f9b16f:extract",
       "tenant_id": "xogta",
       "correlation_id": "91c7ae60-d408-4804-9443-ab607a3e2019",
       "component_name": "snook-extract",
       "component_version": "snook-run/0.1.0",
-      "native_run_id": "snook-run-0530f917e50ff432c2c2f2e0",
+      "native_run_id": "snook-run-97cfdee4147655abe2f9b16f",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
       "operation_type": "EXTRACT",
@@ -42,15 +42,15 @@
       "error_code": "PARQ_STEP_FAILED",
       "error_category": "EXTRACT",
       "retryable": true,
-      "occurred_at": "2026-09-05T21:50:30Z"
+      "occurred_at": "2026-09-05T22:09:38Z"
     }
   ],
   "openlineage_events": [
     {
-      "eventTime": "2026-09-05T21:48:09.705586Z",
+      "eventTime": "2026-09-05T22:09:38.002187Z",
       "eventType": "START",
       "run": {
-        "runId": "14e8222e-59f1-4e37-a703-4611318f3983",
+        "runId": "866c504a-cfab-4d70-8487-ab37ec592bf5",
         "facets": {
           "nominalTime": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
@@ -1473,10 +1473,10 @@
       "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
     },
     {
-      "eventTime": "2026-09-05T21:50:30Z",
+      "eventTime": "2026-09-05T22:09:38Z",
       "eventType": "FAIL",
       "run": {
-        "runId": "14e8222e-59f1-4e37-a703-4611318f3983",
+        "runId": "866c504a-cfab-4d70-8487-ab37ec592bf5",
         "facets": {
           "errorMessage": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",

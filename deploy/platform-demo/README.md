@@ -983,6 +983,18 @@ DR's Iceberg replicator, every snapshot of every table, in
     now overrides the backend's default, and the demo sets Recreate. A
     chart's sensible default assumes a cluster with headroom.
 
+66. **An agent on a port-forward** (`platform-demo`, `raaga/up-cloud.sh`).
+    This machine's agent reaches the bus on the cluster through a kubectl
+    port-forward. At 21:53 the forward reported "lost connection to pod",
+    the agent's Postgres session died with it, the agent exited, and for
+    the next quarter of an hour nothing on this machine ran: day 9's phase
+    2 sat dispatched on the bus with no one to take it. The restart script
+    then refused to run because the dead forward's pid file was still
+    there. The script tolerates stale pids now; the bus's public listener
+    (finding 49) was built for exactly this and the laptop's agent should
+    be on it. A transport that is a developer's convenience is not one an
+    agent should be left on.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
