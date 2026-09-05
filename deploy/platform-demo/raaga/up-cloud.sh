@@ -17,8 +17,8 @@ CLUSTER="${CLUSTER:-snook-demo}"
 aws eks update-kubeconfig --region "${AWS_REGION:?}" --name "$CLUSTER" >/dev/null
 for p in bus api; do [ -f "$ST/forward-$p.pid" ] && kill "$(cat "$ST/forward-$p.pid")" 2>/dev/null; rm -f "$ST/forward-$p.pid"; done
 nohup kubectl -n raaga port-forward svc/raaga-bus 5439:5432 > "$ST/logs/forward-bus.log" 2>&1 & echo $! > "$ST/forward-bus.pid"
-nohup kubectl -n raaga port-forward svc/raaga-master-api 8090:8080 > "$ST/logs/forward-api.log" 2>&1 & echo $! > "$ST/forward-api.pid"
-for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8090/health/ready >/dev/null 2>&1 && break; sleep 1; done
+nohup kubectl -n raaga port-forward svc/raaga-master-api 8080:8080 > "$ST/logs/forward-api.log" 2>&1 & echo $! > "$ST/forward-api.pid"
+for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8080/health/ready >/dev/null 2>&1 && break; sleep 1; done
 # The bus DSN as the cluster's secret holds it, re-addressed to the forward.
 DSN=$(kubectl -n raaga get secret raaga-bus-database -o jsonpath='{.data.dsn}' | base64 -d | sed 's#@raaga-bus.raaga.svc.cluster.local:5432#@127.0.0.1:5439#')
 ( export PYTHONPATH="$PP" RAAGA_TENANT_ID=xogta RAAGA_REPOSITORY_ROOT="$RAAGA" \
@@ -28,5 +28,5 @@ DSN=$(kubectl -n raaga get secret raaga-bus-database -o jsonpath='{.data.dsn}' |
     RAAGA_TARGET_ENVIRONMENTS=platform-demo RAAGA_STATE_DATABASE="$ST/agent-cloud.db" \
     RAAGA_AGENT_LOG_DIRECTORY="$ST/agent-logs" RAAGA_HEARTBEAT_SECONDS=5 RAAGA_MANAGED_RUNTIMES=
   nohup "$VENV/bin/python" -m raaga_agent > "$ST/logs/agent.log" 2>&1 & echo $! > "$ST/agent.pid" )
-curl -s http://127.0.0.1:8090/health/ready; echo
-echo "master on the cluster at :8090 (forwarded); bus at :5439 (forwarded); this machine's agent mac-host-agent in platform-demo; logs in $ST/logs"
+curl -s http://127.0.0.1:8080/health/ready; echo
+echo "master on the cluster at :8080 (forwarded — the console, register.py and every driver see it where the local one was); bus at :5439 (forwarded); this machine's agent mac-host-agent in platform-demo; logs in $ST/logs"
