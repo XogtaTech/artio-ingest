@@ -1,0 +1,16 @@
+# The bus reachable from outside the cluster: the GKE agent joins the same
+# master over this address. Password authentication as inside; for the demo
+# no TLS on the wire, which a production bus would add (a certificate on the
+# Postgres, sslmode=verify-full in every DSN) — noted in README finding 49.
+apiVersion: v1
+kind: Service
+metadata:
+  name: raaga-bus-public
+  namespace: raaga
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+spec:
+  type: LoadBalancer
+  selector: { app: raaga-bus }
+  ports: [{ port: 5432, targetPort: pg, name: pg }]

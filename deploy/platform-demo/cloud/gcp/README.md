@@ -59,11 +59,15 @@ Shell, with `PROJECT`, `REGION` and `SA` as before:
     gcloud iam service-accounts add-iam-policy-binding $SA --role roles/iam.workloadIdentityUser \
         --member "serviceAccount:$PROJECT.svc.id.goog[raaga/raaga-agent]"
     gcloud artifacts repositories add-iam-policy-binding snook-demo --location=$REGION \
-        --member serviceAccount:$SA --role roles/artifactregistry.reader
+        --member serviceAccount:$SA --role roles/artifactregistry.writer
+    gcloud projects add-iam-policy-binding $PROJECT --member serviceAccount:$SA --role roles/container.developer
 
 Autopilot bills the pods' requests, not nodes: the agent's 6 Gi and half a
 CPU come to about $0.25/h while it runs, nothing while it is scaled to
-zero. This machine then pushes the agent image to
-`$REGION-docker.pkg.dev/$PROJECT/snook-demo` and installs the agent chart
-with `cloud/gcp/deploy.sh`, pointed at the master on EKS through the same
-bus the EKS agent uses.
+zero. This machine has no gcloud: `cloud/gcp/deploy.sh` mints a token from
+the key, reads the cluster's address and CA from the GKE API into a
+kubeconfig of its own, pushes the agent image to
+`$REGION-docker.pkg.dev/$PROJECT/snook-demo` with the key as the registry
+password, and installs the agent chart pointed at the master on EKS
+through the bus's public address (`cloud/aws/k8s/bus-public.yaml`, an
+NLB in front of the bus; password authentication, no TLS for the demo).
