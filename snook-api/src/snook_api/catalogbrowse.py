@@ -14,6 +14,8 @@ import pathlib
 import shutil
 import subprocess
 
+from . import secretref
+
 
 class CatalogError(RuntimeError):
     """The catalog could not answer. Often a permission rather than a fault."""
@@ -45,10 +47,13 @@ def browse_catalog(cat, namespace: str | None = None,
         cmd += ["-namespace", namespace]
 
     env = dict(os.environ)
-    if cat.props_ref and cat.props_ref.startswith("env:"):
-        # Resolved here and handed over as the loader's own variable, so the
-        # value stays out of the command line and out of any process listing.
-        value = os.environ.get(cat.props_ref[4:])
+    if cat.props_ref:
+        # Resolved here — env:, vault:, file:, whatever the reference names —
+        # and handed over as the loader's own variable, so the value stays
+        # out of the command line and out of any process listing. A catalog
+        # whose warehouse lives in its properties (BigLake) cannot be browsed
+        # without them.
+        value = secretref.resolve(cat.props_ref)
         if value:
             env["PUSHPARQ_CATALOG_PROPS"] = value
 
