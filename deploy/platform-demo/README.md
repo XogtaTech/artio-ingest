@@ -778,7 +778,10 @@ The cloud passes are recorded the same way: the four days on S3 under Glue
 from this machine in `evidence/cloud/runs-day1..4.txt`, and day 5 under
 the master on EKS — the ETL in the cluster's pod, the rest here — in
 `evidence/cloud/runs-day5.txt`, with the pod's own run logs and the
-cluster's pods and nodes under `evidence/cloud/eks/`.
+cluster's pods and nodes under `evidence/cloud/eks/`; and day 6, every
+ingestion to S3 and GCS at once with a commit into Glue and one into
+BigLake, in `evidence/cloud/runs-day6.txt` and
+`evidence/multi/day6-two-clouds.txt`.
 
 46. **A browse that forgot the Vault** (`snook-api`, `catalogbrowse.py`).
     Registering the BigLake catalog in the UI went through, but browsing it
@@ -804,6 +807,15 @@ cluster's pods and nodes under `evidence/cloud/eks/`.
     second with `unexpected argument "gcp"`. The words are now walked with
     parameter expansion and the arguments left alone. Sourcing is sharing a
     shell; a file meant to be sourced may set only what it is asked to.
+
+49. **A bus on the internet** (`platform-demo`, `cloud/aws/k8s/bus-public.yaml`).
+    For the GKE agent to serve the same master, the EKS bus got a public
+    address through an NLB: password authentication as inside the cluster,
+    and no TLS on the wire — the stock Postgres image carries no
+    certificate. Acceptable for a demo whose bus holds dispatches and
+    heartbeats and no data; a production bus would carry a certificate and
+    every DSN `sslmode=verify-full`, or the agents would meet the master over
+    a private link.
 
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):

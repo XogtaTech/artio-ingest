@@ -885,6 +885,77 @@ day into the same tables, through the same catalog, under the same
 contract, as the laptop wrote the first four; the only record of the
 move is Raaga's, which names the environment on every run.
 
+## 5g. Day 6: one load, two clouds — the ingestion fans out, the ETL stays where the lake is
+
+The seventh pass adds a second cloud without adding a second pipeline.
+A GCP project was set up from Cloud Shell the way the AWS account was —
+a bucket, a BigLake metastore catalog with an Iceberg REST endpoint, a
+service account with the least roles that work, its key into the estate's
+Vault as one line — and the pre-checks from this machine passed every
+step the first time they were reached (`evidence/cloud/gcp-prechecks.txt`):
+the loader created a partitioned table through BigLake, refused a
+replayed manifest, replaced a partition and evolved a schema; snooketl
+read it back from a catalogs file of references. BigLake became a
+catalog provider in every tool on the way (findings 46, 47).
+
+Then the four contracts were edited in the snook UI, opened from *Open
+existing* as on day 4: under *Also write to*, the GCS mirror; under *Add
+catalog*, `gcp-biglake` over that mirror. Nothing else changed. The
+contracts now say what the description had promised since day 1: every
+shard is also written to a second bucket, and the second catalog is told.
+
+![the profile contract's destination: a second location, a second catalog](evidence/ui/customer-profile-kyc-gcp/09-mirrors-and-catalogs.png)
+
+**Day 6**, from the same control files, under the master on EKS. Each
+ingestion ran once, on this machine, and landed twice: shards to S3 and
+to GCS in the same pass, one commit into Glue and one into BigLake, two
+ingest manifests per run (`evidence/multi/day6-two-clouds.txt`). The
+four ETL jobs ran in the EKS pod against Glue, as on day 5 — the ETL runs
+where the lake it reads is, and GCP's lake gets its own ETL on GKE, next.
+
+| Started | Run | Environment | What it did | Wall |
+|---|---|---|---|---|
+| 17:11 | estate-phase-2 | platform-demo | Oracle and Keyring up | 18 s |
+| 17:12 | oracle-day-changes | platform-demo | 100,000 profiles changed for 2026-09-06 | 37 s |
+| 17:17 | ingest-customer-profile | platform-demo | **refused** in under a second: the estate's environment file had overwritten the runner's arguments while loading two clouds (finding 48) | 0.4 s |
+| 17:18 | ingest-customer-profile | platform-demo | 10,000,000 rows → `raw.customer_profile`: 33 shards to S3 **and** GCS, partition 2026-09-06 committed in Glue **and** in BigLake | 698 s |
+| 17:30 | etl-customer-dim-scd2 | **aws-eks** | 93,350 versions closed and opened on Glue, in the pod | 170 s |
+| 17:33 | estate-phase-3 | platform-demo | | 13 s |
+| 17:34 | ingest-card-txn | platform-demo | 2,000,000 rows → `raw.card_txn`, both lakes, both catalogs | 129 s |
+| 17:36 | etl-customer-txn-summary | **aws-eks** | 1,545,871 customers with activity | 59 s |
+| 17:36 | estate-phase-4 | platform-demo | Postgres, Kafka up | 22 s |
+| 17:42 | ingest-branch | platform-demo | 60 rows → `raw.branch`, both lakes, both catalogs | 25 s |
+| 17:42 | ingest-customer-events | platform-demo | 1,000,000 messages → `raw.customer_event`, both lakes, both catalogs | 76 s |
+| 17:43 | etl-branch-performance | **aws-eks** | 60 branches | 27 s |
+| 17:44 | etl-digital-engagement | **aws-eks** | 15 segment×channel rows | 33 s |
+| 17:45 | estate-phase-5 | platform-demo | | 7 s |
+
+![the runs page after day 6](evidence/cloud/eks-day6/raaga-05-runs.png)
+
+The profile snapshot took 698 s against 593 s on day 5: the second
+uplink, 4.4 GB to GCS at 16 MB/s, overlapped with the first and cost
+about a hundred seconds; BigLake's commit took 16 s after Glue's. The
+bronze on BigLake, probed from this machine (`evidence/cloud/gcp/tables/`):
+
+| business_date | card_txn_rows | customer_profile_rows | branch_rows |
+|---|---|---|---|
+| 2026-09-06 | 2000000 | 10000000 | 60 |
+
+![bronze partitions on BigLake](evidence/cloud/gcp/tables/table-probe.bronze_partitions.png)
+
+and the stream's window on BigLake, a day's million events and no
+other day's. On Glue, day 6 is the sixth row of every table — 93,350
+versions opened, 1,545,871 customers with activity, net 1,959,443,813.26
+— the tables in section 6 refreshed (`evidence/cloud/tables/`).
+
+What this pass shows is the shape of the multi-cloud argument, not its
+end. The contract is the unit of multi-cloud: a destination with two
+catalogs is one edit in the UI, and the run that follows lands in both
+lakes as one transaction of the operator's intent, two of the catalogs'.
+The compute is not the unit: it belongs where the lake is, which is why
+GCP's silver and gold wait for the agent on GKE rather than being written
+from the EKS pod across clouds.
+
 ## 6. What a reader sees
 
 Every probe below is a snook-etl pipeline in `etl/` run against the lake

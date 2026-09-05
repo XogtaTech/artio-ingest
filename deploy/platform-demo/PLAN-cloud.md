@@ -273,3 +273,10 @@ catalog and the overlay do.
   being readable there. That is a paragraph for the guide.
 - Moving the master is the one step that changes an operator's habits: the
   console's address. Everything else looks the same from the chair.
+
+## Status, 2026-09-05 evening
+- Run 1 (four days from this machine to S3 under Glue): done, guide 5e.
+- Run 2 (day 5 under the master on EKS, the ETL in the pod): done, guide 5f; findings 34–45, the history merge now streams.
+- GCP set up: BigLake as a provider in every tool, pre-checks passed (`evidence/cloud/gcp-prechecks.txt`), findings 46–47.
+- Run 3 (day 6 to both clouds at once, ETL on EKS): done, guide 5g; findings 48–49.
+- Next: the GKE agent under the same master (`cloud/gcp/deploy.sh`, the bus public), day 6's ETL on GKE against BigLake; then Artio DR for the asynchronous shape; Azure, Snowflake, Databricks as their secrets arrive.
