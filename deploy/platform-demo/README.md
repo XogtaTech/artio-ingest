@@ -883,6 +883,15 @@ DR's Iceberg replicator, every snapshot of every table, in
     primary's; a cloud's own names are prefixed with the cloud. A name that
     two secrets both define is a race the operator runs by hand.
 
+56. **A copy held whole** (`artio-dr`, the Iceberg replicator; Autopilot).
+    Replicating the silver dimension from a Job on GKE was evicted: "the
+    node was low on resource: memory … container was using 2.9 GB, request
+    is 2Gi". The replicator reads each object whole and writes it whole,
+    eight at a time, which is fine for a laptop and a lie to a scheduler
+    that placed the pod by its request. The pod now asks for what four
+    copies hold; the honest fix is a streaming copy, which the daemon's own
+    object sink already does for HDFS and the replicator should share.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
