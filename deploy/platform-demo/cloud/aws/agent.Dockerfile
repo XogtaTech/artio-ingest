@@ -16,5 +16,9 @@ COPY --from=etl /snook-etl /opt/snook/bin/snook-etl
 COPY snook/deploy/platform-demo/etl /opt/platform-demo/etl
 COPY snook/deploy/platform-demo/raaga/run-job-eks.sh /opt/platform-demo/raaga/run-job-eks.sh
 RUN chmod +x /opt/platform-demo/raaga/run-job-eks.sh /opt/snook/bin/snook-etl && mkdir -p /opt/platform-demo/evidence /tmp/etl-warehouse && chmod -R a+rwX /opt/platform-demo/evidence /tmp/etl-warehouse
-ENV SNOOK_BIN=/opt/snook/bin PLATFORM_DEMO=/opt/platform-demo
+# Which cloud the image serves: the runner takes the pipelines and the
+# catalogs file of that cloud (run-job-eks.sh). eks by default; gke for the
+# image cloud/gcp/deploy.sh pushes.
+ARG CLOUD=eks
+ENV SNOOK_BIN=/opt/snook/bin PLATFORM_DEMO=/opt/platform-demo SNOOK_CLOUD=${CLOUD}
 USER 1000

@@ -1,0 +1,11 @@
+{
+  "gcp-biglake": {
+    "kind": "biglake",
+    "warehouse": "bl://projects/snook-demo-260905/catalogs/snook_demo",
+    "access": "readwrite",
+    "properties": {
+      "gcp.project": "snook-demo-260905",
+      "gcp.catalog": "snook_demo"
+    }
+  }
+}

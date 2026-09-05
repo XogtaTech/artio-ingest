@@ -22,7 +22,13 @@ while IFS= read -r kv; do
 done <<EOF
 $(env | grep '^RAAGA_PARAM_' | sort)
 EOF
-echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-aws-eks}: $name $*"
+# Which cloud this pod is in decides which files it runs: the pipelines
+# re-pointed at that cloud's catalog (etl/<cloud>/, when the directory
+# exists; etl/ itself for the first cloud), that cloud's catalogs file and
+# its connections file. The image is the same; SNOOK_CLOUD is set at build.
+CLOUD="${SNOOK_CLOUD:-eks}"
+PIPES="$D/etl"; [ -d "$D/etl/$CLOUD" ] && PIPES="$D/etl/$CLOUD"
+echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-$CLOUD} (cloud $CLOUD): $name $*"
 # Nothing is written beside the code: the image is read-only, and the run's
 # evidence is its log, which the agent ships to the master.
 # The pod has a memory limit (agent-values.yaml); the run is told what it may
@@ -31,6 +37,6 @@ echo "snook-etl on $(hostname) in environment ${RAAGA_ENVIRONMENT:-aws-eks}: $na
 # collector works harder as the limit nears instead of letting the heap
 # grow to twice the live data first. The laptop's runner leaves both unbounded.
 export GOMEMLIMIT="${GOMEMLIMIT:-4500MiB}"
-exec snook-etl run --file "$D/etl/$name.pipeline.json" --connections-file "$D/etl/connections.eks.json" \
-  --catalogs-file "$D/etl/catalogs.eks.json" --warehouse /tmp/etl-warehouse \
+exec snook-etl run --file "$PIPES/$name.pipeline.json" --connections-file "$D/etl/connections.$CLOUD.json" \
+  --catalogs-file "$D/etl/catalogs.$CLOUD.json" --warehouse /tmp/etl-warehouse \
   -memory "${SNOOK_ETL_MEMORY:-2GiB}" -spill-dir /tmp/etl-spill "$@"
