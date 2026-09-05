@@ -4,7 +4,7 @@
 # master and the agent. Idempotent. Reads the demo user's credentials and the
 # region from the estate's Vault; prints no secret.
 #
-#   . vault/env.sh cloud/aws && cloud/aws/deploy.sh
+#   . vault/env.sh cloud/aws && cloud/aws/deploy.sh        (PUSH=0 to leave the images alone)
 set -eu
 D=$(cd "$(dirname "$0")/../.." && pwd); RAAGA="$D/../../../raaga"
 : "${AWS_REGION:?}" "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}"
@@ -14,7 +14,8 @@ aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS 
 # The nodes are x86; this machine may not be. Every image is built for
 # linux/amd64 before it is pushed (see the Dockerfiles' --platform).
 push() { docker tag "$1" "$REG/$2:demo"; docker push -q "$REG/$2:demo" >/dev/null && echo "pushed $REG/$2:demo"; }
-push raaga-master:demo raaga-master; push raaga-agent-snook:demo raaga-agent; push snook-etl:local snook-etl
+# PUSH=0 skips the images, for a change to the charts or the values alone.
+if [ "${PUSH:-1}" = 1 ]; then push raaga-master:demo raaga-master; push raaga-agent-snook:demo raaga-agent; push snook-etl:local snook-etl; fi
 aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER" >/dev/null
 kubectl apply -f "$D/cloud/aws/k8s/namespace-and-storage.yaml"
 if ! kubectl -n raaga get secret raaga-bus-database >/dev/null 2>&1; then

@@ -27,8 +27,11 @@ agent:
     path: /var/lib/raaga/logs
   # Two m7i-flex.large nodes, eight gigabytes each: the ten-million-row
   # dimension build fits beside the master.
+  # The request is half a CPU: a rolling update keeps two agents for a
+  # moment, and two m7i-flex.large nodes have under two allocatable CPUs each
+  # once the master's four containers are placed. The limit is the real ceiling.
   resources:
-    requests: { cpu: "1", memory: 2Gi }
+    requests: { cpu: 500m, memory: 1Gi }
     limits: { cpu: "2", memory: 6Gi }
 transport: postgres
 bus:
