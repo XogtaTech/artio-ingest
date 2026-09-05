@@ -1,0 +1,26 @@
+# Day 9 (2026-09-09), AWS primary again: ingestion to both clouds, the ETL on EKS on top of the dimension GCP's build advanced and Artio brought back, then the day's delta replicated to BigLake by the GKE Job
+# 21:46-21:52: the primary switch fired the disabled AWS ETL jobs at once and phase 3 stopped Oracle under the profile extract (finding 64); the scheduler was fixed and the master restarted; 21:53-22:09 this machine's agent was down (finding 66); the day was rerun from phase 2 at 22:09.
+
+started  job                            environment   status     seconds  what
+21:46:57 etl-branch-performance         aws-eks       SUCCESS       25.4  rowCount: 60 
+21:46:58 estate-phase-2                 platform-demo SUCCESS       20.9  
+21:47:27 etl-customer-dim-scd2          aws-eks       SUCCESS      168.4  rowsWritten: 0 rowCount: 0 
+21:47:28 oracle-day-changes             platform-demo SUCCESS       30.1  
+21:48:09 ingest-customer-profile        platform-demo FAILED       142.7  {"time":"2026-09-05T17:48:09.706356-04:00","level":"INFO","m
+21:50:28 etl-customer-txn-summary       aws-eks       SUCCESS       62.8  rowCount: 1545856 
+21:50:28 estate-phase-3                 platform-demo SUCCESS       11.6  
+21:51:43 etl-digital-engagement         aws-eks       SUCCESS       35.5  rowCount: 15 
+21:52:29 estate-phase-5                 platform-demo SUCCESS        7.0  
+22:09:33 estate-phase-2                 platform-demo SUCCESS       16.3  
+22:09:37 ingest-customer-profile        platform-demo FAILED         2.2  {"time":"2026-09-05T18:09:38.003718-04:00","level":"INFO","m
+22:10:05 ingest-customer-profile        platform-demo SUCCESS      498.1  S3+Glue, GCS+BigLake{"time":"2026-09-05T18:10:05.571795-04:00","level":"INFO","m
+22:18:31 etl-customer-dim-scd2          aws-eks       SUCCESS      172.7  rowsClosed: 93368 rowsWritten: 186736 rowCount: 186736 
+22:21:31 estate-phase-3                 platform-demo SUCCESS       11.4  
+22:21:50 ingest-card-txn                platform-demo SUCCESS      119.5  S3+Glue, GCS+BigLake{"time":"2026-09-05T18:21:50.872666-04:00","level":"INFO","m
+22:24:02 etl-customer-txn-summary       aws-eks       SUCCESS       62.3  rowCount: 1545414 
+22:24:03 estate-phase-4                 platform-demo SUCCESS       21.2  
+22:26:16 ingest-customer-events         platform-demo SUCCESS       73.1  S3+Glue, GCS+BigLake{"time":"2026-09-05T18:26:16.491599-04:00","level":"INFO","m
+22:26:16 ingest-branch                  platform-demo SUCCESS        8.8  S3+Glue, GCS+BigLake{"time":"2026-09-05T18:26:16.866572-04:00","level":"INFO","m
+22:26:33 etl-branch-performance         aws-eks       SUCCESS       24.8  rowCount: 60 
+22:27:34 etl-digital-engagement         aws-eks       SUCCESS       34.2  rowCount: 15 
+22:28:19 estate-phase-5                 platform-demo SUCCESS        6.5  
