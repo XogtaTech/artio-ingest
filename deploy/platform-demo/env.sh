@@ -25,7 +25,10 @@ export SNOOK_S3_PROPS="$CATALOG_PROPS"
 # their catalogs and mirrors themselves and carry references, so the target
 # changes only what the environment-fed tools see — the extract's mirror
 # sinks and snook-ship — which come from that cloud's secret in Vault.
-export SNOOK_TARGET="${SNOOK_TARGET:-local}"
+# The operator's switch: `echo aws > .state/target` and every run from then
+# on — the agent's included, which has no environment of its own to set —
+# carries that cloud's secret from Vault. Absent, local.
+export SNOOK_TARGET="${SNOOK_TARGET:-$(cat "$D/.state/target" 2>/dev/null || echo local)}"
 case "$SNOOK_TARGET" in
   local) ;;
   aws|gcp|azure) . "$D/vault/env.sh" "cloud/$SNOOK_TARGET" ;;

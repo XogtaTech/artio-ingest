@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +73,7 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 	for k, v := range props {
 		p[k] = v
 	}
+	awsEnvFrom(p)
 	// SEAM: catalog loading. v0.6.0 registers implementations under type
 	// names and loads by properties. If this signature drifted, the
 	// replacement is catalog.LoadCatalog(ctx, name, props) or the
@@ -635,4 +637,32 @@ func (h *Handle) PartitionEqual(column, value string) (iceberg.BooleanExpression
 		return iceberg.EqualTo(ref, value), nil
 	}
 	return nil, fmt.Errorf("column %s is %s; a snapshot partitions by a date, integer or string column", column, f.Type)
+}
+
+// awsEnvFrom puts a catalog's region and credentials where the AWS SDK's
+// default chain looks for them, when nothing is there already.
+//
+// A Glue catalog resolves its tables' files through the SDK's own
+// configuration rather than the catalog properties: the first cloud
+// snapshot had s3.region in its properties, by reference from Vault, and
+// its first shard was refused at CreateMultipartUpload with "region was not
+// a valid DNS name" — the properties were the declaration, and the SDK had
+// not seen them. A process that already has the environment (a pod with a
+// role) keeps it.
+func awsEnvFrom(props iceberg.Properties) {
+	set := func(env string, keys ...string) {
+		if os.Getenv(env) != "" {
+			return
+		}
+		for _, k := range keys {
+			if v := props[k]; v != "" {
+				os.Setenv(env, v)
+				return
+			}
+		}
+	}
+	set("AWS_REGION", "glue.region", "s3.region", "client.region")
+	set("AWS_ACCESS_KEY_ID", "glue.access-key-id", "s3.access-key-id")
+	set("AWS_SECRET_ACCESS_KEY", "glue.secret-access-key", "s3.secret-access-key")
+	set("AWS_SESSION_TOKEN", "glue.session-token", "s3.session-token")
 }

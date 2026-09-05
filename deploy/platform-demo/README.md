@@ -603,6 +603,18 @@ changed:
     name and the control plane refused the save as a conflict, which is
     the control plane being right.
 
+28. **The first cloud snapshot was refused at its first shard** (`snook-load`).
+    Ten million rows extracted and protected in eight minutes, the table
+    created in Glue, and the first upload refused with "region was not a
+    valid DNS name": the loader's object writer, like snooketl's reader
+    (finding 26), took its region from the AWS environment, which the Raaga
+    agent does not have, rather than from the catalog properties the
+    contract carries by reference. The loader now seeds the SDK from the
+    catalog's properties; and the estate gained its target switch,
+    `.state/target`, so every run's environment carries the chosen cloud's
+    secret from Vault. The pre-check had passed because the shell that ran
+    it had the environment. The day was run again from the control file.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

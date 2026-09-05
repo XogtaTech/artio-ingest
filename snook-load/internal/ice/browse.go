@@ -34,6 +34,7 @@ func OpenCatalog(ctx context.Context, catalogType, uri string, props map[string]
 	for k, v := range props {
 		p[k] = v
 	}
+	awsEnvFrom(p)
 	cat, err := catalog.Load(ctx, "snook-load", p)
 	if err != nil {
 		return nil, fmt.Errorf("load catalog (%s %s): %w", catalogType, uri, err)
