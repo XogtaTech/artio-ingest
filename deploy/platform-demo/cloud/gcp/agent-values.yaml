@@ -26,9 +26,11 @@ agent:
     path: /var/lib/raaga/logs
   # Autopilot bills what is requested; the SCD2 build over ten million rows
   # needs the same room it needed on EKS.
+  # Autopilot caps a pod's ephemeral storage at 1 GiB unless it asks for
+  # more, and evicts it past that: the history merge spills 5 GB to /tmp.
   resources:
-    requests: { cpu: 500m, memory: 6Gi }
-    limits: { cpu: "2", memory: 6800Mi }
+    requests: { cpu: 500m, memory: 6Gi, ephemeral-storage: 10Gi }
+    limits: { cpu: "2", memory: 6800Mi, ephemeral-storage: 10Gi }
 transport: postgres
 bus:
   postgres:
