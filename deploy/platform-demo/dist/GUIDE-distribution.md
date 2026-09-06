@@ -1,11 +1,13 @@
 # The platform, one business day at a time
 
 A retail bank's data platform, built from nothing and run for nine
-business days: first on one machine, then on AWS, then across AWS and
-Google Cloud at once. Every contract was authored in the snook UI, every
-pipeline in the snooketl editor, every step driven by Raaga, every kind of
-protection applied on the way in, and every claim below backed by a
-screenshot, a run manifest or a probe of the tables.
+business days. PCI tokenization and customer-level encryption happen
+during ingestion, before a row lands anywhere; ingestion lands in multiple
+clouds at the same time; disaster recovery runs on a different cloud
+provider; the workload is swapped to that provider for a day and switched
+back. Every contract was authored in the snook UI, every pipeline in the
+snooketl editor, every step driven by Raaga, and every claim below backed
+by a screenshot, a run manifest or a probe of the tables.
 
 ## What you will see
 
@@ -18,30 +20,42 @@ screenshot, a run manifest or a probe of the tables.
    card transactions and the branch master land as the day's partitions,
    the dimension closes and opens the versions that changed, and the gold
    tables own one day each. The numbers are read back after every day.
-3. **The sources change under a running platform** (8). A column
+3. **PCI tokenization and customer-level encryption during ingestion,
+   before landing on any cloud** (2, 5 to 7, 13). The card number is
+   tokenized through Custody and the person's names, birth date and address
+   are encrypted under the customer's own key through Keyring, inside the
+   extract stream, so no clear value reaches a disk, a
+   lake or a cloud; what each service did is on the record with evidence
+   a reader can check.
+4. **The sources change under a running platform** (8). A column
    arrives, a column is renamed, the contracts are edited in the UI, and
    day 4 lands without a rebuild.
-4. **A fifth source, a Kafka stream** (9). A topic is read as a
+5. **A fifth source, a Kafka stream** (9). A topic is read as a
    bounded daily window that starts where the previous one stopped.
-5. **One load, several catalogs, and a Vault for every credential** (10).
-   The same commit lands in two catalogs; no secret appears in a
-   contract, a process argument or a log.
-6. **The same days in the cloud** (11 to 11f). The lake on S3
+6. **Ingestion to multiple clouds at the same time** (10, 11c). One
+   load commits the same files into every catalog it is given: two
+   catalogs on one machine, then S3 with Glue and GCS with BigLake in a
+   single commit, with a Vault for every credential and no secret in a
+   contract, an argument or a log.
+7. **The same pipelines in the cloud** (11, 11b, 11d). The lake on S3
    under Glue with nothing changed in the pipelines; the control plane on
-   EKS and the work in a pod; one load fanning out to S3 and GCS in a
-   single commit; the same pipelines on GKE against BigLake, the gold
-   identical to the cent; the whole lake replicated by Artio DR in ten
-   and a half minutes; and three days with the primary cloud moving from
-   AWS to GCP and back, only the day's delta crossing, both clouds reading
-   the same tables.
-7. **The record** (12 to 15). What a reader sees in the tables,
-   what Custody and Keyring did to the data and the evidence they left,
+   EKS and the work in a pod; the same pipelines on GKE against BigLake,
+   the gold identical to the cent.
+8. **Disaster recovery on a different cloud provider** (11e). Artio DR
+   replicates the whole lake, every snapshot of every table, from AWS to
+   Google Cloud in ten and a half minutes, and the replica answers every
+   probe as the primary does.
+9. **Workload swap, and the switch back** (11f). Three days with the
+   primary cloud moving from AWS to GCP and back: the ETL runs where the
+   primary is, only the day's delta crosses in whichever direction the
+   day needs, and both clouds read the same tables at the end.
+10. **The record** (12 to 15). What a reader sees in the tables,
    lineage and metrics, and what the estate cost.
 
 Each section says what happens and ends with what a reader can check.
 Every number was measured on the run it describes; nothing is projected.
-For the argument alone, read this page, one of the days, and the cloud
-chapter; the rest is the record, and it is long because it is complete.
+For the argument alone, read this page, one of the days, and items 6 to
+9; the rest is the record, and it is long because it is complete.
 
 **The shape.** Every ingestion is a *full daily snapshot* of its source,
 landed in a bronze table partitioned by the business day the control file
