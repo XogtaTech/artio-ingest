@@ -4,9 +4,9 @@ A retail bank's data platform, built from nothing and run for nine
 business days. PCI tokenization and customer-level encryption happen
 during ingestion, before a row lands anywhere; the sources stay on
 premises and push the protected data to the cloud; ingestion lands in
-multiple clouds at the same time; disaster recovery runs on a different
-cloud provider; the workload is swapped to that provider for a day and switched
-back. Every contract was authored in the snook UI, every pipeline in the
+multiple clouds at the same time; disaster recovery of the ETL runs on a
+different cloud provider; the workload is swapped to that provider for a
+day and switched back. Every contract was authored in the snook UI, every pipeline in the
 snooketl editor, every step driven by Raaga, and every claim below backed
 by a screenshot, a run manifest or a probe of the tables.
 
@@ -44,14 +44,15 @@ by a screenshot, a run manifest or a probe of the tables.
    catalogs on one machine, then S3 with Glue and GCS with BigLake in a
    single commit, with a Vault for every credential and no secret in a
    contract, an argument or a log.
-8. **The same pipelines in the cloud** (11, 11b, 11d). The lake on S3
+8. **The same pipelines in the cloud** (11, 11b). The lake on S3
    under Glue with nothing changed in the pipelines; the ETL in a pod on
-   EKS beside the lake; the same pipelines on GKE against BigLake, the
-   gold identical to the cent.
-9. **Disaster recovery on a different cloud provider** (11e). Artio DR
-   replicates the whole lake, every snapshot of every table, from AWS to
-   Google Cloud in ten and a half minutes, and the replica answers every
-   probe as the primary does.
+   EKS beside the lake.
+9. **Disaster recovery of the ETL on a different cloud provider** (11d, 11e).
+   Artio DR replicates the whole lake, every snapshot of every table, from
+   AWS to Google Cloud in ten and a half minutes; the same pipelines run
+   on GKE against BigLake, the catalog's name the only change, and the
+   gold comes out identical to the cent: the ETL can run on the other
+   provider, which the switch in the next item relies on.
 10. **Workload swap, and the switch back** (11f). Three days with the
    primary cloud moving from AWS to GCP and back: the ETL runs where the
    primary is, only the day's delta crosses in whichever direction the

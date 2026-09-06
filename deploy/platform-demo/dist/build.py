@@ -131,7 +131,7 @@ def main():
             "<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap'>"
             "<style>%s</style></head><body>"
             "<section class='cover'><p class='eyebrow'>Snook · snooketl · Raaga · Custody · Keyring</p><h1>%s</h1>"
-            "<p>A retail bank's data platform built from nothing and run for nine business days: PCI tokenization and customer-level encryption during ingestion, before a row lands anywhere; the sources on premises pushing the protected data to the cloud; ingestion to multiple clouds at the same time; disaster recovery on a different cloud provider; the workload swapped to that provider and switched back. Every claim backed by a screenshot, a manifest or a probe of the tables.</p>"
+            "<p>A retail bank's data platform built from nothing and run for nine business days: PCI tokenization and customer-level encryption during ingestion, before a row lands anywhere; the sources on premises pushing the protected data to the cloud; ingestion to multiple clouds at the same time; disaster recovery of the ETL on a different cloud provider; the workload swapped to that provider and switched back. Every claim backed by a screenshot, a manifest or a probe of the tables.</p>"
             "<p class='who'>XogtaTech · platform demonstration · business days 2026-09-01 to 2026-09-09</p></section>%s"
             "</body></html>") % (H.escape(title), CSS, inline(title), body)
     from playwright.sync_api import sync_playwright
