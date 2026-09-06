@@ -116,5 +116,10 @@ export SNOOK_FPE_KEY=$(openssl rand -hex 16)
 ./harness/bench100.sh
 ```
 
+`bench100.sh` is pinned to the machine it ran on: it begins with a `cd` into
+a scratch directory and runs the `./snook-extract-new` build it found there,
+so edit those two lines (or build `snook-extract` and point at it) before
+running it from a checkout.
+
 The outputs are tens of GiB each and are deleted as soon as their numbers are
 recorded. Budget ~110 GiB of free space for the input plus one arm's output.

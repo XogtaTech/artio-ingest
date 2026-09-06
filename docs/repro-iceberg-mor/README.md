@@ -1,8 +1,9 @@
 # A merge-on-read delete over `AddFiles` removes nothing and reports success
 
-This is the reproduction behind the guard in `snook-load/cmd/snook-load/main.go`
-(`MergeOnReadUnsafe`). It is standalone: no snook code, only `iceberg-go`'s own
-API, so it can be filed upstream as it stands.
+This is the reproduction behind the guard `MergeOnReadUnsafe`, defined in
+`snook-load/internal/ice/ice.go` and applied in
+`snook-load/cmd/snook-load/main.go`. It is standalone: no snook code, only
+`iceberg-go`'s own API, so it can be filed upstream as it stands.
 
 ## What happens
 
@@ -76,4 +77,8 @@ go run . /path/to/base.parquet
 ```
 
 It creates `raw.probe_native_v2`, `raw.probe_added_v2` and their v3
-counterparts, prints the comparison, and leaves the tables for inspection.
+counterparts, prints the before/after comparison (the first table above; the
+snapshot properties in the second were read from the catalog afterwards),
+and leaves the tables for inspection. `@main` resolves to whatever is newest;
+to reproduce the row above exactly, pin
+`@v0.6.1-0.20260813112846-5f44b7d6f2c2`.

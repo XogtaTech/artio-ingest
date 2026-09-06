@@ -555,6 +555,15 @@ standby's *fsync*, which is what makes promotion safe. Not more apply streams.
 `SNOOK_VAULT_AUTH` and `TOKENIZE_BATCH_CREDENTIAL` from the environment and
 refuse to run without them.
 
+Two things to know before running them elsewhere. The scripts are pinned to
+the machine they ran on: each begins with a `cd` into a scratch directory
+and calls the binaries it finds there (`./snook-extract`,
+`./snook-extract-new`, `./filetokenize`, the last from snook-custody), so
+those lines need editing for another checkout. And the flag names are the
+ones that were current: snook-extract has since renamed `-vault-concurrency`
+to `-custody-concurrency`, and `-shard-bytes` takes a byte count (the
+`256MiB` and `64MiB` labels above were run as `268435456` and `67108864`).
+
 ```sh
 go build -o gen harness/main.go
 ./gen -rows 50000000 -cards 1000000 -data big.dat -copybook cust.cpy
