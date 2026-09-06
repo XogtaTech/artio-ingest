@@ -15,55 +15,63 @@ No JVM. No Python. No runtime dependencies. Just run the binary.
 
 ## Supported providers
 
-| Provider | `--provider` | Backend | Auth methods |
+| Provider | `--provider` | Default backend | Auth methods |
 |---|---|---|---|
-| Azure Data Lake Storage Gen2 | `azure` | azcopy | `sas`, `service_principal` |
-| Amazon S3 | `aws` | rclone | `access_key`, `iam_role` |
-| Google Cloud Storage | `gcs` | rclone | `hmac`, `service_account` |
-| MinIO / Wasabi / Backblaze B2 | `s3compat` | rclone | `access_key` |
+| Azure Data Lake Storage Gen2 | `azure` | azcopy (native on AIX) | `sas`, `service_principal` |
+| Amazon S3 | `aws` | rclone (native on AIX) | `access_key`, `iam_role` |
+| Google Cloud Storage | `gcs` | rclone (native on AIX) | `hmac`, `service_account` |
+| MinIO / Wasabi / Backblaze B2 | `s3compat` | rclone (native on AIX) | `access_key` (the auth method is not checked; the Vault fields are `s3_*`) |
 
 ---
 
 ## Quick start
 
-```bash
-# Download the right binary for your platform
-curl -LO https://github.com/XogtaTech/snook-ship/releases/latest/download/snook-ship-linux-amd64
-chmod +x snook-ship-linux-amd64
+There are no published release archives in this repository. Build the binary
+for the host, or cross-compile with `scripts/release.sh` (see
+[Build from source](#build-from-source)).
 
-# Azure ADLS Gen2
-./snook-ship-linux-amd64 \
+```bash
+CGO_ENABLED=0 go build -o snook-ship ./cmd/snook-ship
+
+# Azure ADLS Gen2 (default provider and default auth method sas).
+# The default Vault auth method is approle, so role and secret ids are required
+# unless --vault-auth-method token or kubernetes is chosen.
+./snook-ship \
   --provider      azure \
   --bucket        myaccount/raw \
   --dest-path     /landing/2024 \
   --source        /data/exports \
   --auth-method   sas \
   --vault-addr    https://vault.internal:8200 \
+  --vault-role-id "$VAULT_ROLE_ID" --vault-secret-id "$VAULT_SECRET_ID" \
   --vault-secret-path secret/data/snook-ship/azure
 
 # Amazon S3
-./snook-ship-linux-amd64 \
+./snook-ship \
   --provider      aws \
   --bucket        my-s3-bucket \
   --region        us-east-1 \
   --source        /data/exports \
   --auth-method   access_key \
+  --vault-role-id "$VAULT_ROLE_ID" --vault-secret-id "$VAULT_SECRET_ID" \
   --vault-secret-path secret/data/snook-ship/aws
 
 # Google Cloud Storage
-./snook-ship-linux-amd64 \
+./snook-ship \
   --provider      gcs \
   --bucket        my-gcs-bucket \
   --source        /data/exports \
   --auth-method   service_account \
+  --vault-role-id "$VAULT_ROLE_ID" --vault-secret-id "$VAULT_SECRET_ID" \
   --vault-secret-path secret/data/snook-ship/gcs
 
-# MinIO (S3-compatible)
-./snook-ship-linux-amd64 \
+# MinIO (S3-compatible); --endpoint is required for s3compat
+./snook-ship \
   --provider      s3compat \
   --bucket        my-minio-bucket \
   --endpoint      https://minio.internal:9000 \
   --source        /data/exports \
+  --vault-role-id "$VAULT_ROLE_ID" --vault-secret-id "$VAULT_SECRET_ID" \
   --vault-secret-path secret/data/snook-ship/minio
 ```
 
@@ -73,15 +81,19 @@ chmod +x snook-ship-linux-amd64
 
 | Backend | Binaries needed | Notes |
 |---|---|---|
-| `native` | **none** — cloud SDKs compiled in | The only backend on AIX; default there. Azure (SAS/SP), S3, s3compat, GCS via HMAC interop. No job-resume; GCS `service_account` not yet native (use rclone or hmac) |
-| `azcopy` | azcopy on PATH | Azure only; job resume, tuned throughput |
-| `rclone` | rclone on PATH | All providers |
+| `native` | **none**, cloud SDKs compiled in | The only backend on AIX; default there. Azure (SAS/SP) through azblob, S3, s3compat and GCS via HMAC interop through aws-sdk-go-v2. No job-resume (a failed run re-uploads); GCS `service_account` is refused (use rclone or hmac). Honours `--block-size-mb`, a numeric `--concurrency`, `--content-type`, and a single glob in `--include-pattern` / `--exclude-pattern`; other transfer flags are ignored |
+| `azcopy` | azcopy on PATH | Azure only; job resume, tuned throughput. Every transfer flag is passed through |
+| `rclone` | rclone on PATH | All providers. Honours overwrite, concurrency, bandwidth cap, include/exclude, time filters and checksum mode; block size, blob type, tier, content type and permissions are azcopy only |
 
 Select with `--backend native|azcopy|rclone`. Default: `native` on AIX,
 `azcopy` for Azure elsewhere, `rclone` otherwise. Azure SAS tokens used
-with the native backend must be valid for the **Blob** endpoint.
+with the native backend must be valid for the **Blob** endpoint (the SDK
+talks to `blob.core.windows.net`; azcopy uses `dfs.core.windows.net`).
 
 ## Platform binaries
+
+`scripts/release.sh` cross-compiles these targets into `dist/`, generates
+`checksums.sha256`, and packages each as `.tar.gz` (`.zip` on Windows):
 
 | Binary | Platform | Notes |
 |---|---|---|
@@ -90,9 +102,14 @@ with the native backend must be valid for the **Blob** endpoint.
 | `snook-ship-darwin-arm64` | macOS M1–M4 | Mach-O, native ARM64 |
 | `snook-ship-darwin-amd64` | macOS Intel | Mach-O |
 | `snook-ship-windows-amd64.exe` | Windows | PE |
-| `snook-ship-aix-ppc64` | AIX 7.x POWER | XCOFF, statically linked. DB2/EDW hosts — native backend only |
 
-All binaries: `CGO_ENABLED=0` — zero shared library dependencies.
+AIX is not in the release script. Build it directly, native backend only:
+
+```bash
+GOOS=aix GOARCH=ppc64 CGO_ENABLED=0 go build -o dist/snook-ship-aix-ppc64 ./cmd/snook-ship
+```
+
+All binaries: `CGO_ENABLED=0`, zero shared library dependencies.
 
 Verify on Linux:
 ```bash
@@ -105,23 +122,37 @@ file snook-ship-linux-amd64  # → "statically linked"
 ## How it works
 
 ```
-1.  Validate config
-2.  Convert ABFSS → HTTPS (Azure only, no-op for others)
-3.  Vault login     (AppRole / Token / Kubernetes)
-4.  Fetch credentials from Vault KV v2
-5.  Provider.BuildCredentials() assembles typed credentials
-6.  SHA-256 all source files   (streaming, pre-transfer)
-7.  Backend.Copy()             (azcopy or rclone, with retry)
+1.  Validate config, provider settings, and backend availability
+2.  Convert ABFSS → HTTPS (Azure only, no-op for others; abfs:// is refused)
+3.  Vault login     (AppRole / Token / Kubernetes), or --bypass-vault
+4.  Fetch the KV v2 secret; Provider.BuildCredentials() assembles typed credentials
+5.  SHA-256 all source files   (streaming, pre-transfer; local sources only,
+                                an HTTPS/ABFSS source is recorded as REMOTE)
+6.  Provider.BuildDestURL()
+7.  Backend.Copy()             (native, azcopy or rclone, with retry;
+                                a failed transfer writes a FAILED manifest locally)
 8.  Write manifest locally     (bytes + files + per-file SHA-256 + files_hash)
 9.  Provider.BuildManifestURL()
 10. Backend.CopyFile()  → _manifests/manifest_<jobId>.json  ← downstream trigger
-11. Revoke Vault token, zero all credential byte slices
-12. Send webhook (optional, fires after manifest confirmed)
+                          (object metadata manifest_sha256=<hash>)
+11. Delete local source        (optional, non-fatal)
+12. Send webhook               (optional, non-fatal, 10 s timeout)
+    Vault token revoked and credential byte slices zeroed on exit
 ```
+
+Exit codes: `0` ok, `1` configuration, `2` Vault, `3` transfer, `4` manifest
+upload. A manifest upload failure means the data landed but the trigger did
+not; the log names the local manifest to upload by hand.
+
+There is no `--input-manifest` chain link to a snook-extract manifest yet;
+snook-run carries that link itself.
 
 ---
 
 ## Vault secret structure
+
+Field names below are the defaults; `--vault-secret-key-prefix` prepends a
+prefix to every one of them.
 
 ### Azure SAS
 ```bash
@@ -145,6 +176,9 @@ vault kv put secret/snook-ship/aws \
   # aws_session_token optional (STS)
 ```
 
+`iam_role` reads no fields: the backend uses the ambient credential chain
+(instance profile, IRSA, environment).
+
 ### GCS HMAC
 ```bash
 vault kv put secret/snook-ship/gcs \
@@ -157,6 +191,9 @@ vault kv put secret/snook-ship/gcs \
 vault kv put secret/snook-ship/gcs \
   gcs_service_account_json=@/path/to/sa.json
 ```
+
+The JSON is written to a `0600` temp file and passed to rclone as
+`GOOGLE_APPLICATION_CREDENTIALS`; the native backend does not support it.
 
 ### S3-compatible (MinIO, Wasabi, Backblaze)
 ```bash
@@ -173,15 +210,20 @@ vault kv put secret/snook-ship/minio \
 snook-ship is designed for pipeline workflows. The manifest JSON file uploaded
 to `_manifests/` is the data contract between the copy job and downstream
 consumers. The manifest appears in cloud storage only after all data files
-have landed.
+have landed. It is written to `--log-dir` as `manifest_<jobId>.json` first.
 
 ```json
 {
   "schema_version": "2.0",
   "job_id": "20240315_143022_12345",
+  "timestamp": "2024-03-15T14:30:22Z",
   "status": "SUCCESS",
   "trigger_ready": true,
-  "manifest_sha256": "e3b0c44298fc...",
+  "source": "/data/exports",
+  "destination": "aws/my-s3-bucket/landing/2024",
+  "bytes_transferred": 4194304,
+  "files_transferred": 3,
+  "elapsed_seconds": 12,
   "checksum": {
     "algorithm": "SHA-256",
     "source_type": "LOCAL",
@@ -192,13 +234,24 @@ have landed.
       { "path": "part-00000.parquet", "size_bytes": 1048576,
         "sha256": "2cf24dba...", "last_modified": "2024-03-15T10:30:00Z" }
     ]
-  }
+  },
+  "manifest_sha256": "e3b0c44298fc..."
 }
 ```
 
+The full document also records the transfer options (`recursive`, `overwrite`,
+`block_size_mb`, patterns, time filters, `tier`, `put_md5`, `md5_validation`,
+`dry_run`), the backend's final status as `azcopy_status`, the auth method,
+Vault address and secret path (never values), and `log_file`. Status is one of
+`SUCCESS`, `FAILED`, `ABORTED`, `DRY_RUN`; `trigger_ready` is true only for
+`SUCCESS`. `manifest_sha256` is computed over every field before it. A remote
+source yields `source_type: REMOTE`, a null `files_hash`, an empty file list,
+and a `validation_note` pointing at Content-MD5.
+
 **Downstream validation** (three levels):
 1. Check `trigger_ready == true`
-2. Re-compute `files_hash` from the per-file entries — quick full-set check, no re-download
+2. Re-compute `files_hash` from the per-file entries (SHA-256 over the sorted
+   per-file hashes), a quick full-set check with no re-download
 3. After downloading: compute SHA-256 of each file, compare to `checksum.files[i].sha256`
 
 ---
@@ -210,7 +263,7 @@ have landed.
 |---|---|---|
 | `--provider` | `azure` | `azure` \| `aws` \| `gcs` \| `s3compat` |
 | `--auth-method` | `sas` | Credential type in Vault |
-| `--backend` | auto | `azcopy` (Azure) \| `rclone` (others) |
+| `--backend` | auto | `native` \| `azcopy` \| `rclone` (see [Backends](#backends)) |
 | `--backend-bin` | auto | Path to binary if not on PATH |
 
 ### Destination
@@ -218,8 +271,8 @@ have landed.
 |---|---|---|
 | `--bucket` | *required* | Azure: `account/container` \| Others: bucket name |
 | `--dest-path` | `/` | Path within bucket |
-| `--region` | | AWS/GCS region (e.g. `us-east-1`) |
-| `--endpoint` | | S3-compat endpoint (e.g. `https://minio.internal:9000`) |
+| `--region` | | AWS/GCS region (e.g. `us-east-1`); native backend falls back to `us-east-1` |
+| `--endpoint` | | S3-compat endpoint (e.g. `https://minio.internal:9000`); required for `s3compat` |
 | `--source` | *required* | Local path, HTTPS URL, or ABFSS URL |
 
 ### Vault
@@ -227,10 +280,13 @@ have landed.
 |---|---|---|
 | `--vault-addr` | `http://127.0.0.1:8200` | Vault server URL |
 | `--vault-auth-method` | `approle` | `token` \| `approle` \| `kubernetes` |
-| `--vault-token` | | Static token |
+| `--vault-token` | | Static token (never revoked) |
 | `--vault-role-id` | | AppRole role ID |
 | `--vault-secret-id` | | AppRole secret ID |
+| `--vault-approle-mount` | `approle` | AppRole auth mount |
 | `--vault-k8s-role` | | Kubernetes role name |
+| `--vault-k8s-mount` | `kubernetes` | Kubernetes auth mount |
+| `--vault-k8s-token-path` | `/var/run/secrets/kubernetes.io/serviceaccount/token` | Service account token file |
 | `--vault-secret-path` | *required* | KV v2 data path |
 | `--vault-secret-key-prefix` | | Field prefix in secret |
 | `--vault-namespace` | | Enterprise/HCP namespace |
@@ -240,16 +296,20 @@ have landed.
 | Flag | Default | Description |
 |---|---|---|
 | `--recursive` | `true` | Copy recursively |
-| `--overwrite` | `ifSourceNewer` | `true` \| `false` \| `ifSourceNewer` |
+| `--overwrite` | `ifSourceNewer` | `true` \| `false` \| `ifSourceNewer` \| `prompt` (rclone treats `prompt` as `true`) |
 | `--include-pattern` | | Semicolon-separated globs: `*.parquet;*.orc` |
 | `--exclude-pattern` | | Semicolon-separated globs: `*.tmp;*.log` |
 | `--include-after` | | ISO-8601 modified-after filter |
 | `--include-before` | | ISO-8601 modified-before filter |
-| `--block-size-mb` | `8` | Upload block size 1–100 MiB (azcopy only) |
+| `--block-size-mb` | `8` | Upload block or part size 1–100 MiB (azcopy and native) |
 | `--concurrency` | `AUTO` | Parallel transfers |
 | `--cap-mbps` | `0` | Bandwidth cap (0=uncapped) |
-| `--tier` | | `Hot` \| `Cool` \| `Archive` (Azure only) |
+| `--blob-type` | `Detect` | Blob type (azcopy only) |
+| `--tier` | | `Hot` \| `Cool` \| `Archive` (azcopy only) |
+| `--content-type` | | MIME type override (azcopy and native) |
 | `--put-md5` | `true` | Compute and store MD5 |
+| `--check-md5` | `FailIfDifferent` | MD5 validation mode (azcopy; rclone maps any value to `--checksum`) |
+| `--preserve-permissions` | `false` | Preserve POSIX ACLs (azcopy, ADLS HNS only) |
 
 ### Retry
 | Flag | Default | Description |
@@ -262,68 +322,86 @@ have landed.
 |---|---|---|
 | `--dry-run` | `false` | Preview without transferring |
 | `--upload-manifest` | `true` | Upload manifest as trigger |
-| `--delete-on-success` | `false` | Delete source after transfer |
+| `--delete-on-success` | `false` | Delete local source after transfer |
 | `--send-webhook` | `false` | POST manifest to webhook |
-| `--webhook-url` | | Webhook endpoint |
+| `--webhook-url` | | Webhook endpoint (required with `--send-webhook`) |
 | `--log-level` | `INFO` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `NONE` |
 | `--log-dir` | `/var/log/snook-ship` | Log and manifest directory |
-| `--job-id` | auto | Custom job identifier |
+| `--job-id` | auto | Custom job identifier (default `<UTC timestamp>_<pid>`) |
 | `--bypass-vault` | `false` | Read creds from env (dev only) |
+| `-v`, `--version` | | Print the version (set with `-ldflags "-X main.version=..."`) |
 
 ---
 
 ## Dev without Vault
 
+`--bypass-vault` skips Vault entirely; `--vault-secret-path` is then not
+required. Credentials are read from these environment variables:
+
+| Provider and auth | Variables |
+|---|---|
+| `azure` / `sas` | `SAS_TOKEN` |
+| `azure` / `service_principal` | `SP_TENANT_ID`, `SP_CLIENT_ID`, `SP_CLIENT_SECRET` |
+| `aws`, `s3compat` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_SESSION_TOKEN` |
+| `gcs` / `hmac` | `GCS_ACCESS_KEY_ID`, `GCS_SECRET_ACCESS_KEY` |
+| `gcs` / `service_account` | `GOOGLE_SA_JSON` (the JSON text) |
+
 ```bash
-echo ".env.test" >> .gitignore   # ALWAYS first
+echo ".env.test" >> .gitignore   # ALWAYS first (already listed in this repo)
 
 # Azure
-cat > .env.test << EOF
-export BYPASS_VAULT=true
+cat > .env.test << EOT
 export SAS_TOKEN="?sv=2024-..."
-EOF
+EOT
 
 source .env.test
-./snook-ship-darwin-arm64 \
+./snook-ship \
   --bypass-vault \
   --provider azure \
   --bucket myaccount/raw \
-  --source /tmp/testdata \
-  --vault-secret-path secret/data/snook-ship/azure
+  --source /tmp/testdata
 
 # AWS
 export AWS_ACCESS_KEY_ID=AKID
 export AWS_SECRET_ACCESS_KEY=SECRET
-./snook-ship-darwin-arm64 \
+./snook-ship \
   --bypass-vault \
   --provider aws \
   --bucket my-bucket --region us-east-1 \
-  --source /tmp/testdata \
-  --vault-secret-path secret/data/snook-ship/aws
+  --source /tmp/testdata
 ```
 
 ---
 
 ## Build from source
 
-Requires Go 1.22+.
+`go.mod` declares Go 1.25; `scripts/bootstrap.sh` and the module's own CI
+workflow still check for 1.22, and the Go toolchain resolves the difference
+by downloading 1.25 when `GOTOOLCHAIN` allows it.
 
 ```bash
-# First-time setup
+# First-time setup: download and verify modules, build, test
 ./scripts/bootstrap.sh
 
-# All platforms
-make all
+# Host binary
+CGO_ENABLED=0 go build -o snook-ship ./cmd/snook-ship
 
-# Single platform (for EDLR edge node)
-make linux-amd64
+# All release platforms, with checksums and archives, into dist/
+./scripts/release.sh
 
-# Verify static linking
-make verify-static
+# One platform (for an EDLR edge node)
+./scripts/release.sh linux-amd64
 
-# Full CI: test + coverage + lint + vuln + build
-make ci
+# Tests and static checks
+go test ./... -race -count=1
+go vet ./... && golangci-lint run ./...   # .golangci.yml
 ```
+
+The `Makefile` still names the retired `cloudcopy` command path
+(`./cmd/cloudcopy`), so its `all`, `linux-amd64`, `verify-static`, `ci` and
+`dist-aix-ppc64` targets do not build until it is updated; use the commands
+above. Integration tests in `internal/integration/` run only with
+`ADLS_INTEGRATION=true` against a dev Vault and Azurite.
 
 ---
 
@@ -331,17 +409,26 @@ make ci
 
 ```bash
 # Build Linux binary
-make linux-amd64
+./scripts/release.sh linux-amd64
 
-# Deploy to one or more edge nodes
+# Deploy to one or more edge nodes: installs /usr/local/bin/snook-ship,
+# provisions a per-node AppRole and writes its ids under /etc/adls-copy/
 chmod +x scripts/deploy_edlr.sh
 VAULT_ADDR=https://vault.internal:8200 \
 VAULT_TOKEN=$TOKEN \
 ./scripts/deploy_edlr.sh edge01.edlr.internal edge02.edlr.internal
+```
 
-# Run as systemd service
-sudo systemctl start snook-ship@landing-daily
-journalctl -u snook-ship@landing-daily -f
+The systemd unit `scripts/systemd/adls-copy@.service` predates the rename: it
+execs `/usr/local/bin/adls-copy` with the legacy `--storage-account` and
+`--container` flags and loads `/etc/adls-copy/profiles/<profile>.env`
+(`scripts/systemd/profiles/landing-daily.env.example`). `cmd/adls-copy` is a
+wrapper that translates those flags and execs `snook-ship --provider azure`
+from the same directory or PATH, so install both binaries next to each other:
+
+```bash
+sudo systemctl start adls-copy@landing-daily
+journalctl -u adls-copy@landing-daily -f
 ```
 
 ---
@@ -350,18 +437,21 @@ journalctl -u snook-ship@landing-daily -f
 
 ```
 snook-ship/
-├── cmd/snook-ship/main.go              CLI entry point + pipeline
+├── cmd/
+│   ├── snook-ship/main.go             CLI entry point + pipeline
+│   └── adls-copy/main.go              Legacy Azure-only wrapper, execs snook-ship
 ├── internal/
 │   ├── provider/                      Cloud storage provider interface
-│   │   ├── provider.go                Registry, Credentials, DestURL
+│   │   ├── provider.go                Registry, Credentials, DestURL, CopyOptions
 │   │   ├── azure/azure.go             ADLS Gen2 — SAS / Service Principal
 │   │   ├── aws/aws.go                 S3 — access key / IAM role
 │   │   ├── gcs/gcs.go                 GCS — HMAC / service account JSON
 │   │   └── s3compat/s3compat.go       MinIO, Wasabi, Backblaze — endpoint override
-│   ├── backend/                       Transfer binary abstraction
-│   │   ├── backend.go                 Registry, CopyResult
+│   ├── backend/                       Transfer backend abstraction
+│   │   ├── backend.go                 Registry, CopyResult, DefaultBackend, TransferContextSetter
 │   │   ├── azcopy/azcopy.go           Azure-optimised (azcopy binary)
-│   │   └── rclone/rclone.go           Universal (rclone binary)
+│   │   ├── rclone/rclone.go           Universal (rclone binary)
+│   │   └── native/native.go           SDK-native (azblob, aws-sdk-go-v2), AIX
 │   ├── config/config.go               Multi-cloud config + validation
 │   ├── vault/                         HashiCorp Vault HTTP client
 │   │   ├── client.go                  Login, FetchRawSecret, RevokeToken
@@ -369,18 +459,23 @@ snook-ship/
 │   ├── transfer/                      Checksummer, manifest, retry
 │   │   ├── checksummer.go             Streaming SHA-256, files_hash
 │   │   ├── manifest.go                JSON manifest + self-SHA-256 + trigger_ready
-│   │   ├── uploader.go                Manifest-as-trigger upload
+│   │   ├── uploader.go, runner.go     Pre-backend azcopy runner and uploader (kept for adls-copy tests)
+│   │   ├── env.go                     Minimal subprocess environment
 │   │   ├── abfss.go                   ABFSS → HTTPS converter
 │   │   └── retry.go                   Exponential backoff
+│   ├── integration/                   Opt-in end-to-end test (Vault + Azurite)
 │   └── logging/secure.go              Credential-redacting logger
 ├── scripts/
 │   ├── bootstrap.sh                   First-time setup
 │   ├── release.sh                     Cross-compile + checksum + archive
 │   ├── deploy_edlr.sh                 EDLR edge node deployment
 │   ├── vault/adls-copy.hcl            Vault policy HCL
-│   └── systemd/adls-copy@.service     Systemd parameterised service
-├── go.mod                             cobra only — all else is stdlib
-├── Makefile
+│   └── systemd/                       adls-copy@.service + profiles/*.env.example
+├── .github/workflows/ci.yml           Module CI (test matrix, lint, govulncheck, build, SBOM)
+├── .golangci.yml
+├── CONTRIBUTING.md
+├── go.mod                             cobra, azblob/azidentity and aws-sdk-go-v2 (native backend)
+├── Makefile                           Stale: still targets cmd/cloudcopy
 ├── LICENSE                            Apache 2.0
 └── README.md
 ```
@@ -390,7 +485,8 @@ snook-ship/
 ## Adding a new provider
 
 1. Create `internal/provider/<name>/<name>.go`
-2. Implement `provider.Provider` interface (6 methods)
+2. Implement `provider.Provider` interface (7 methods: `Name`, `VaultFields`,
+   `BuildCredentials`, `BuildDestURL`, `BuildManifestURL`, `Env`, `ValidateConfig`)
 3. Register via `init()`:
    ```go
    func init() {
@@ -401,7 +497,8 @@ snook-ship/
    ```
 4. Add blank import to `cmd/snook-ship/main.go`
 5. Add Vault secret schema to README
-6. Write tests — aim for 100% coverage of VaultFields, BuildCredentials, BuildDestURL, Env
+6. If the native backend should support it, add an uploader in `internal/backend/native/native.go`
+7. Write tests — aim for 100% coverage of VaultFields, BuildCredentials, BuildDestURL, Env
 
 ---
 

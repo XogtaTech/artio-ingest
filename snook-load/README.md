@@ -1,55 +1,90 @@
 # snook-load
 
-Go-native Iceberg and Delta ingest: commit landed Parquet files without Spark
-or a JVM. Part of the xogtatech data tooling family:
-snook-decode → snook-extract → snook-ship → snook-load.
+Go-native Iceberg ingest, with an append-only Delta adapter behind a build
+tag: commit Parquet files without Spark or a JVM. Part of the xogtatech data
+tooling family: snook-decode, snook-extract, snook-ship, snook-load.
 
 ## Modes
 
-- **`snook-load append`** — zero-rewrite ingest for Iceberg or Delta. Parquet
-  files must already be in table-reachable storage. Iceberg uses an AddFiles
-  snapshot; Delta uses append actions in a versioned transaction log.
-- **`snook-load upsert`** — copy-on-write CDC apply: builds the key set
+- **`snook-load append`**: zero-rewrite ingest. Files the extract left on this
+  machine are pushed to `-object-prefix` through the table's own FileIO and
+  catalog credentials (a file already there at the same size is not pushed
+  again); files that are already landed are referenced where they are.
+  Iceberg commits one AddFiles snapshot; Delta writes append actions to the
+  transaction log. A part with no rows is skipped, and an input manifest with
+  no rows still writes an ingest manifest saying nothing was committed.
+- **`snook-load snapshot`**: an append that owns one partition. With
+  `-partition-column` and `-partition-value`, the rows of that partition
+  leave and the batch's files join in a single commit, so a day's full
+  snapshot loaded twice is one day's rows. The table must be partitioned by
+  the named column (it is created that way under `-create-if-absent`).
+  Iceberg only.
+- **`snook-load upsert`**: copy-on-write CDC apply. It builds the key set
   from the change batch, prunes the table's data files by column
   min/max bounds on the key, rewrites only affected files with matching
   rows dropped, and commits (replaced files + rewritten files + batch
-  files) atomically in one `ReplaceDataFiles` update snapshot. This mode is
-  Iceberg only. General SCD and merge processing belongs in the transform
-  layer.
+  files) atomically in one `ReplaceDataFiles` update snapshot. When pruning
+  eliminates nothing, the keys are handed to Iceberg as a delete predicate
+  in one merge commit instead. Iceberg only.
+- **`snook-load catalog`**: read-only browsing for authoring. With only
+  `-catalog-uri` it lists namespaces; `-namespace` lists tables; `-table`
+  reports whether the table exists and its columns. Output is JSON.
+  Credentials come from `PUSHPARQ_CATALOG_PROPS`, never argv.
 
 Iceberg is read-write in this platform, not append-only. The current upsert
 strategy is copy-on-write and works with Iceberg table format versions 1, 2,
-and 3. `iceberg-go` v0.6.0 also provides `RowDelta`, equality deletes,
-position deletes, and merge-on-read delete operations for format-v2+ tables.
-Those APIs are suitable for a future opt-in merge-on-read strategy, where
-lower write amplification is worth the added read amplification and delete-file
-compaction requirements. They do not replace the current atomic update path.
+and 3. The predicate path honours the table's `write.delete.mode`, but a
+merge-on-read delete over files added by `add_files` (every file this loader
+writes) commits zero delete files and reports success under `iceberg-go`
+v0.6.0, leaving both versions of every superseded row. The loader detects
+that case, says so, and rewrites copy-on-write instead. Merge-on-read remains
+a future opt-in strategy, not the current one.
 
 ## Formats and catalogs
 
-| Table format | Catalog provider | Append | Upsert |
-| --- | --- | --- | --- |
-| Iceberg | REST, Polaris, Unity Catalog, Glue, SQL, Hive | Yes | Yes |
-| Delta | Direct path (`file`, `s3`) | Yes | No |
-| Delta | Unity Catalog with resolved `delta.table-uri` | Yes | No |
+| Table format | Catalog provider (`-catalog-provider`) | Append | Snapshot | Upsert |
+| --- | --- | --- | --- | --- |
+| Iceberg | `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive` | Yes | Yes | Yes |
+| Delta | `path` (`-catalog-uri` is a `file` or `s3` table URI) | Yes | No | No |
+| Delta | `unity` with resolved `delta.table-uri` | Yes | No | No |
 
-Polaris and Unity Catalog's Iceberg interfaces are normalized to the Iceberg
-REST protocol while their provider identity remains in the ingest manifest.
-For Unity Delta, a trusted catalog adapter must resolve the table location and
-temporary storage credentials before invoking `snook-load`; pass the location as
-`delta.table-uri` in catalog properties. The Unity endpoint remains
-`-catalog-uri` for identity and audit.
+`-catalog-type` is a deprecated alias for `-catalog-provider`; the default is
+`rest`. Polaris and Unity Catalog's Iceberg interfaces are normalized to the
+Iceberg REST protocol while their provider identity remains in the ingest
+manifest. For Unity Delta, a trusted catalog adapter must resolve the table
+location and temporary storage credentials before invoking `snook-load`; pass
+the location as `delta.table-uri` in catalog properties. The Unity endpoint
+remains `-catalog-uri` for identity and audit.
+
+**Delta is a separate build.** `rivian/delta-go` depends on `arrow/go/v14`
+and the Iceberg path on `arrow-go/v18`; both register `Flight.proto` and
+linking them together panics at process start. The default binary therefore
+has no Delta support and refuses a Delta table with a message saying so;
+`go build -tags delta ./cmd/snook-load` produces a Delta-capable binary. S3
+Delta needs `delta.log-store-table=<dynamodb-table>` in catalog properties
+(and honours an optional `region`); the adapter opens existing tables only.
+
+**BigLake** is Google's Iceberg REST catalog. Provider `biglake` opens it over
+REST with a refreshing Google OAuth2 token: the service-account key named by
+the `gcp.credentials-file` property or `GOOGLE_APPLICATION_CREDENTIALS`, else
+Application Default Credentials. `gcp.project` (or the key's project) sets the
+billing-project header; `warehouse` defaults to
+`bl://projects/<project>/catalogs/<gcp.catalog>`; `-catalog-uri` may be empty.
+The same key is handed to the GCS FileIO. On Glue, `glue.region`,
+`glue.access-key-id` and friends (or their `s3.` equivalents) are exported to
+the AWS environment when it is unset, so FileIO and catalog agree.
 
 ## Classification in the catalog
 
 The contract knows which columns are personal data and what, if anything, is
-done to them. `snook-load` publishes that after the rows commit, so the systems
-that could act on it — access policies, discovery tooling, people writing
-queries — can see it.
+done to them. snook-run passes that as `-classification name=class:mode[,...]`
+and `-contract-name`, and `snook-load` publishes it after the rows commit, so
+the systems that could act on it (access policies, discovery tooling, people
+writing queries) can see it.
 
 **Table properties**, on every Iceberg catalog: one entry per column under
-`snook.classification.`, plus the column list, the contract name, and the
-unprotected list. Destination names throughout, because a policy binds to what
+`snook.classification.column.`, plus `columns`, `contract`, `unprotected`
+and an `updated-at` written only when something changed. Destination names throughout, because a policy binds to what
 the table calls a column. Idempotent — an unchanged classification commits
 nothing, so the table history keeps meaning something. A column the contract
 stops classifying is tombstoned as `declassified` rather than deleted;
@@ -145,17 +180,41 @@ independent gate.
 
 S3 Delta commits require `delta.log-store-table=<dynamodb-table>` in catalog
 properties. `snook-load` refuses S3 Delta writes without it, because object-store
-rename alone is not a safe multi-writer transaction. An optional `region`
-property overrides the AWS SDK region. The current Delta adapter supports
-existing tables using protocol reader/writer version 1 and rejects newer table
-features through `delta-go` protocol checks.
+rename alone is not a safe multi-writer transaction.
 
 ## Chain of custody
 
-Both modes consume a snook-extract manifest (`-input-manifest`): input file
-digests are re-verified before ingest, the schema fingerprint is compared,
-and the ingest manifest records the input manifest's `self_sha256` —
-closing the extract → transfer → ingest chain end to end.
+Every mode consumes a snook-extract manifest (`-input-manifest`). Upsert
+re-verifies the input files' digests before ingest; every mode compares the
+manifest's schema against the table's, and the ingest manifest
+(`-ingest-manifest`, default `<input-manifest>.ingest.json`) records the input
+manifest's `self_sha256`, closing the extract, transfer, ingest chain.
+
+That same SHA is written into the Iceberg snapshot summary, and a run whose
+input manifest already appears anywhere in the table's history exits 0 with
+"batch already applied": a retried load cannot double-append or re-supersede.
+Commit conflicts (two writers on one parent snapshot) are retried up to five
+times with backoff after reloading the table, since only the REST catalog
+wraps them for `iceberg-go` to retry itself. Files an upsert wrote before a
+commit that never happened are deleted on the way out rather than left for
+`add_files` discovery to turn into duplicate rows.
+
+## Tables and schema
+
+- `-create-if-absent` creates the table from the first Parquet file's schema
+  when the catalog does not have it. Only a contract sets it; creating a
+  table in a governed catalog is a decision, not a convenience.
+- `-schema-evolution none|add|force` (default `none`) says what to do when
+  the file carries columns the table lacks: refuse and name the setting, add
+  them, or also permit changes Iceberg classes as incompatible. The table's
+  name mapping is brought up to its schema before every commit, because files
+  committed by `add_files` carry no field ids and a column missing from the
+  mapping reads as null in every engine. A file that does carry field ids is
+  checked against the table's before anything is uploaded.
+- `-dq '<json rules>'` evaluates the contract's column-scoped snook-dq rules
+  over the incoming files before the commit, reading each file from where it
+  is (local or through the table's FileIO). A failed rule leaves the table
+  untouched. snook-run sends this for flows that run no extract step.
 
 ## Design rules
 
@@ -168,5 +227,9 @@ closing the extract → transfer → ingest chain end to end.
 - CoW performance lives on pruning: partition and/or sort tables by the
   merge key. The degenerate case (keys scattered across all files) is a
   table-layout problem and is reported, not hidden.
-- Catalog properties are accepted through `PUSHPARQ_CATALOG_PROPS`; `snook-run`
-  uses this path so resolved secrets do not appear in process arguments.
+- Catalog properties are accepted through `PUSHPARQ_CATALOG_PROPS` (or
+  `-catalog-props`), as `k=v[,k=v]` or a JSON object, the latter because a GCP
+  key is a JSON document that a comma split would shred; `snook-run` uses the
+  environment path so resolved secrets do not appear in process arguments.
+- Exit code 2 is a usage or configuration error, 1 a failed run, 0 success
+  (including "nothing to do").

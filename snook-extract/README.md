@@ -1,103 +1,172 @@
 # snook-extract
 
-Raw database extraction to Parquet with chain-of-custody manifests.
-Part of the xogtatech data tooling family, alongside
-[snook-decode](https://github.com/XogtaTech/snook-decode).
+Raw extraction to Parquet with chain-of-custody manifests. Part of the
+xogtatech data tooling family: snook-decode (a sibling module in this
+repository, wired in through a `go.mod` replace) supplies the Parquet sink,
+snook-dq the column rules and snook-tokstage the in-stream protection.
 
 Mainframe parsing and decoding use
-[`github.com/XogtaTech/gomainframe`](https://github.com/XogtaTech/gomainframe)
-v0.1.1, published under Apache-2.0. snook-decode supplies the Parquet sink.
+[`github.com/xogtatech/gomainframe`](https://github.com/XogtaTech/gomainframe)
+v1.0.3, published under Apache-2.0.
 
 No transformations. Any processing happens on the source side; snook-extract
-moves data and proves what it moved.
+moves data and proves what it moved. The only things it does to a value on
+the way through are the ones a contract declares: column aliases (`-rename`),
+dropped columns (`-drop`), constant columns such as a business date (`-add`),
+column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
+(`-tokenize`: fpe, vault-token, encrypt, pseudonymize, mask; see below).
 
 ## Modes
 
-- **`snook-extract unload`** — DB2 z/OS bulk path. Consumes an UNLOAD dataset
-  plus its LOAD control card (SYSPUNCH) and writes Parquet via the
-  gomainframe decode engine and snook-decode Parquet writer. No database connection, no drivers, no
-  entitlements — a static binary reading files.
-- **`snook-extract sql`** — live-query path for Postgres, MySQL/MariaDB,
-  SQL Server, Oracle and Sybase ASE (all pure-Go drivers, always
-  available), DB2 (opt-in via `go build -tags db2sql`: CGO + IBM
-  clidriver), and any ODBC engine — Teradata foremost — via
-  `-driver odbc` (opt-in via `go build -tags odbcsql`: CGO + system
-  ODBC + the engine's ODBC driver). Default builds stay pure-Go static.
+- **`snook-extract unload`**: the mainframe file path. Exactly one schema
+  source: a DB2 UNLOAD LOAD control card (`-loadcard`, SYSPUNCH), a COBOL
+  copybook (`-copybook`), or a positional `-layout` JSON for a flat file
+  someone has positions for but no copybook. `-encoding ebcdic|ascii`
+  (`-ascii-charset ascii|latin1|windows-1252`) and `-record-format
+  fixed|rdw|bdw` are independent; the file's own descriptors are checked
+  against the declared framing and a contradiction is refused unless
+  `-skip-framing-check`. No database connection, no drivers, no
+  entitlements: a static binary reading files. `-decode-workers N` decodes
+  record ranges in parallel for fixed-length files; `-schema-only` prints
+  the manifest schema without reading data.
 
-  Teradata, honestly: the vendor's Go driver is an abandoned Go plugin,
-  so online access goes through ODBC; for bulk/decommissioning
-  extraction, the shop's existing FastExport/TPT export files decoded
-  off-host (snook-decode roadmap) are the right path — same pattern as DB2
-  UNLOAD.
-  `-driver` + `-dsn` select the engine; `${ENV_VARS}` in the DSN are
-  expanded so passwords stay in the environment, and credentials are
-  masked before the DSN enters the manifest.
+- **`snook-extract sql`**: live-query path. `-driver` selects the engine:
+  Postgres, MySQL/MariaDB, SQL Server, Oracle, Sybase ASE and SQLite are
+  pure-Go drivers, always available. DB2 needs `go build -tags db2sql`
+  (CGO + IBM clidriver) and any ODBC engine, Teradata foremost, needs
+  `-driver odbc` with `go build -tags odbcsql` (CGO + system ODBC + the
+  engine's ODBC driver); a default build refuses those two with a message
+  saying which tag to rebuild with. See docs/native-drivers.md.
 
-- **`snook-extract sql -bulk`** — the same read through Postgres'
+  Teradata, honestly: the vendor's Go driver is an abandoned Go plugin, so
+  online access goes through ODBC. For bulk or decommissioning extraction
+  the shop's FastExport/TPT export files decoded off-host through the
+  snook-decode path are the right shape, and that decoder is not built yet.
+
+  `-dsn` carries the connection string; `${ENV_VARS}` in it are expanded so
+  passwords stay in the environment, and credentials are masked before the
+  DSN enters the manifest. Exactly one of `-query` or `-from-table`.
+  `-schema-only`, `-sample N` and `-list-tables` serve the authoring UI and
+  read no data.
+
+  **Credential rotation**: when snook-run resolves the contract's `dsn_ref`
+  it exports the value as `PARQ_DSN` and, if the secrets backend still holds
+  the version before the last rotation, `PARQ_DSN_PREVIOUS`. An
+  authentication failure on the current credential (and only that; a
+  refused connection is not a rotation) is retried once with the previous
+  one.
+
+- **`snook-extract sql -bulk`**: the same read through Postgres'
   `COPY (query) TO STDOUT (FORMAT binary)`, streamed through the protocol
   connection and decoded to Parquet (exact NUMERIC via base-10000 decode;
   dates and timestamps as strings). Same query, same rows, same stages,
-  same manifest — verified byte-identical against the ordinary read — with
-  fewer conversions on the wire. Exclusive with `-parallel`: one COPY is a
-  single consistent view, and a parallel read is one query per range.
+  same manifest, fewer conversions on the wire. Postgres only; other
+  drivers refuse the flag rather than silently ignoring it. Exclusive with
+  `-parallel`: one COPY is a single consistent view, and a parallel read is
+  one query per range.
 
   This was a `snapshot` subcommand, which made an extraction technique look
-  like a concept. It is not one — the contract has no snapshot, a full load
-  is `load.mode: append` with no watermark column — and nothing in the API
+  like a concept. It is not one: the contract has no snapshot, a full load
+  is `load.mode: append` with no watermark column, and nothing in the API
   or the UI could author it. The SQL Server CETAS path went with it: the
   engine exported Parquet to object storage itself, so the platform never
   saw a row and could not tokenize it, check it, or digest it.
 
-- **`snook-extract kafka`** — a bounded window of a topic. The end offset of
-  every partition is taken at start and the run stops there, so a run is
-  repeatable and the next one continues from the recorded offsets. Columns
-  come from the contract: a topic cannot be re-read to discover them.
+- **`snook-extract files`**: a CSV, JSONL, Avro or Parquet file
+  (`-data`, format detected from the extension or forced with `-format`).
+  CSV takes `-delimiter` and `-no-header`; an already-Parquet source is
+  copied through unchanged and digested.
 
-- **`snook-extract verify`** — re-checks a manifest: every output/part digest,
-  the manifest's own self hash, and the chain link to a previous
-  manifest. The audit half of chain-of-custody.
+- **`snook-extract kafka`**: a bounded window of a topic (`-brokers`,
+  `-topic`). The end offset of every partition is taken at start and the
+  run stops there, so a run is repeatable and the next one, given
+  `-since-manifest`, continues from the recorded offsets. Columns come from
+  the contract (`-columns`): a topic cannot be re-read to discover them.
+  `-emit json` prints up to `-max-messages` decoded messages for whoever is
+  authoring the contract.
 
-  Type fidelity is raw-extract conservative: integers/floats map to
-  their Arrow types; DECIMAL/DECFLOAT and DATE/TIME/TIMESTAMP land as
-  exact strings (no rounding, no timezone reinterpretation); BLOB as
-  binary. Password comes from an env var (default
-  `PULLPARQ_DB2_PASSWORD`), never the command line, and never enters
-  the manifest.
+- **`snook-extract verify`**: re-checks a manifest: every output/part
+  digest and size, the manifest's own self hash, and with `-prev-manifest`
+  the chain link to the previous manifest. The audit half of
+  chain-of-custody.
+
+- **`snook-extract resync`**: pushes the shards a run had to hold locally
+  (unload's `-spill-dir`) because the destination was unreachable; works from the
+  manifest's `pending_sync` list, with `-dry-run` and `-keep-local`.
+  Delivery is repeatable and needs no source system, so retrying it never
+  means re-reading a mainframe.
+
+  **Type fidelity** is raw-extract conservative: integers/floats map to
+  their Arrow types; DECIMAL/DECFLOAT and DATE/TIME/TIMESTAMP land as exact
+  strings (no rounding, no timezone reinterpretation); BLOB as binary.
+  Passwords never come from the command line and never enter the manifest.
 
   **Incremental extraction** (`-watermark-column COL`, then
   `-since-manifest prev.manifest.json` on the next run): the tool pins
   MAX(COL) *before* extracting, bounds the run at `COL <= max`, and
   records the watermark in the manifest; the next run reads it back as an
-  exclusive lower bound. Rows arriving mid-run land in the next window —
+  exclusive lower bound. Rows arriving mid-run land in the next window:
   clean at-most-once window semantics per run, no tool-side state beyond
   the manifest. COL must be monotonic and non-NULL.
 
-  **Parallel reads** (`-parallel N -partition-column COL`): Spark-JDBC-style
-  numeric range partitioning. The tool queries MIN/MAX of COL, splits into
-  N contiguous ranges, and runs N workers — each on its own connection,
-  each writing `part-NNNNN.parquet` under `-out` (a directory in this
-  mode). Rows with a NULL partition key are captured by part 0; the last
-  range is inclusive. The manifest records every part's sha256, row count,
-  and the exact partition query, plus a combined digest pinning the set.
+  **Parallel reads** (`-parallel N -partition-column COL`): N workers, each
+  on its own connection, each writing `part-NNNNN.parquet` under `-out` (a
+  directory in this mode). The split is chosen from what the column looks
+  like, or forced with `-split-strategy`: `range` (equal-width bounds, for
+  a dense numeric key), `ntile` (percentile bounds, for a skewed one) or
+  `pagination` (row-number windows, for a key that is not numeric at all).
+  Bounds are computed once, up front; no per-partition query carries a
+  window function. Rows with a NULL partition key are captured by part 0;
+  the last range is inclusive. The manifest records every part's sha256,
+  row count, and the exact partition query, plus a combined digest pinning
+  the set.
 
   Caveat (inherent to parallel JDBC everywhere): N workers are N
-  independent transactions — no single consistent snapshot. Extract from
+  independent transactions, no single consistent snapshot. Extract from
   quiesced sources or partition on an immutable key when exactness
   matters.
 
+  **Shards and destinations**, on every extractor: `-shard-bytes` rolls to
+  a new output at about that size (the memory budget on the source system;
+  default 128 MB for sql/files/kafka, one file for unload). `-out` may be a
+  local path or an `s3://`, `gs://` or `azblob://` URL, in which case each
+  completed shard leaves the machine as soon as it is written; `-mirror`
+  (repeatable; unload, sql and kafka) writes every shard to further
+  locations in the same pass.
+  S3 endpoint, region and credentials come from `SNOOK_S3_PROPS`, the same
+  properties the loader uses, so a MinIO mirror needs no invented region.
+
   ```
-  export PULLPARQ_DB2_PASSWORD=...
-  snook-extract sql -host db2.example.com -port 50000 -database LOCDB \
-    -user extract -from-table SCHEMA.CUSTOMER -out customer.parquet \
-    -prev-manifest previous.manifest.json
+  export PARQ_DSN='postgres://extract:...@db.example.com:5432/locdb'
+  snook-extract sql -driver postgres -dsn '${PARQ_DSN}' \
+    -from-table public.customer -out customer.parquet \
+    -watermark-column updated_at -prev-manifest previous.manifest.json
   ```
+
+## Tokenization in the stream
+
+`-tokenize` takes the contract's tokenization columns as JSON and applies
+them to each batch before it is written. `fpe` needs `SNOOK_FPE_KEY` or a
+keyring (`SNOOK_KEYRING_URI`, `SNOOK_KEYRING_AUTH`); `vault-token` calls
+snook-custody at `SNOOK_VAULT_URI` (`SNOOK_VAULT_AUTH`, `SNOOK_VAULT_PATH`)
+and fails closed when the vault is unreachable. Budgets are flags, because
+this job runs on somebody's database host: `-tokenize-workers` (CPU),
+`-custody-concurrency` and `-keyring-concurrency` (requests in flight to
+each service, budgeted separately because they are different services),
+`-vault-window` (values per request, which is one vault transaction), and
+`-batch-rows` on unload for how much work one round trip carries.
 
 ## Every run emits a manifest
 
-`<output>.manifest.json` records: source identity, output file checksum
-(sha256) and row count, the schema with a canonical fingerprint, run
-timestamps, and a hash chain (`prev_manifest_sha256` -> `self_sha256`)
-so a sequence of extracts is tamper-evident.
+`<output>.manifest.json` (or `-manifest`) records: mode and tool version,
+source identity (masked DSN, driver, query, or data file and schema-source
+digests), a `-description` for lineage, output checksum (sha256), byte size
+and row count, per-part entries for sharded or parallel output with a
+combined digest, mirror locations and any `pending_sync` shards, the schema
+with a canonical fingerprint, the watermark, DQ verdicts, tokenization
+counts (values tokenized, empty, minted, looked up), run timestamps, and a
+hash chain (`prev_manifest_sha256` -> `self_sha256`) so a sequence of
+extracts is tamper-evident.
 
 ## Example
 

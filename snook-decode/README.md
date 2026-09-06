@@ -4,13 +4,11 @@ A pure-Go library and CLI that writes mainframe records to Apache Parquet.
 Parsing, framing, EBCDIC, COBOL, and DB2 decoding come from the published
 Apache-2.0 module `github.com/XogtaTech/gomainframe`; snook-decode owns the
 Arrow/Parquet schema and batch-writing layer. A single static binary emits
-Parquet directly — no Spark, no JVM, runs anywhere.
+Parquet directly: no Spark, no JVM, runs anywhere.
 
-Part of the xogtatech open-core tooling. Apache-2.0 licensed.
-
-> Rename note: the module path `github.com/XogtaTech/snook-decode` and the binary
-> name are placeholders. Change them with a single find-and-replace if you want
-> a different namespace or product name (e.g. under the Artio Ingest suite).
+Part of the xogtatech open-core tooling. Apache-2.0 licensed. The module
+path is `github.com/XogtaTech/snook-decode`; the pinned decoder is
+`github.com/xogtatech/gomainframe` v1.0.3.
 
 ---
 
@@ -18,7 +16,7 @@ Part of the xogtatech open-core tooling. Apache-2.0 licensed.
 
 - [Install](#install) · [Quick start](#quick-start)
 - Guides: [CLI](#guide-the-cli) · [Go library](#guide-the-go-library) · [Cookbook](#guide-cookbook)
-- Reference: [What it decodes](#what-it-decodes) · [Parquet types](#parquet-type-mapping) · [Record formats](#record-formats) · [Options](#option-reference)
+- Reference: [What it decodes](#gomainframe-decode-support) · [Parquet types](#parquet-type-mapping) · [Record formats](#record-formats) · [Options](#option-reference)
 - [Building & releases](#building--cross-platform-releases) · [Code pages](#adding-code-pages) · [Testing](#testing--validation) · [Security](#security--file-permissions) · [Project layout](#project-layout)
 
 ---
@@ -27,11 +25,11 @@ Part of the xogtatech open-core tooling. Apache-2.0 licensed.
 
 ```bash
 go mod tidy                 # resolves arrow-go/v18 and gomainframe
-go build ./cmd/snook-decode     # or: make build   (static, versioned binary)
+CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X main.version=<v>' ./cmd/snook-decode
 ```
 
-Requires Go 1.22+. The result is a single static binary with no runtime
-dependencies. Prebuilt cross-platform archives: see [releases](#building--cross-platform-releases).
+Requires Go 1.25 (per `go.mod`). The result is a single static binary with no
+runtime dependencies. Cross-compiling: see [releases](#building--cross-platform-releases).
 
 ## Quick start
 
@@ -54,14 +52,18 @@ That covers 90% of jobs. The rest of this README is task-oriented guides.
 
 ```bash
 snook-decode -copybook C -data D -out O [flags]
+snook-decode -loadcard C.ctl -data D -out O [flags]      # DB2 UNLOAD, no copybook
 ```
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-copybook` | (required) | Path to the COBOL copybook. |
+| `-copybook` | (required unless `-loadcard`) | Path to the COBOL copybook. |
+| `-loadcard` | | Path to a DB2 UNLOAD LOAD control card, the schema source instead of a copybook (see [DB2](#schema-source-copybook-or-db2-unload-no-copybook)). |
 | `-data` | (required for convert) | Path to the EBCDIC data file. |
-| `-out` | (required for convert) | Output `.parquet` path — or a directory when using `-target-part-mb`/`-shards`. |
+| `-out` | (required for convert) | Output `.parquet` path, or a directory when using `-target-part-mb`/`-shards`. |
 | `-reclen-only` | | Print the copybook's implied record length and exit (validate F/FB files). |
+| `-emit` | `parquet` | `parquet` writes `-out`; `json` prints decoded rows to stdout (copybook only; honours `-byte-range` and `-limit`, refuses `-index-slice`). |
+| `-limit` | `0` | With `-emit json`, stop after N records; reads only as far as those records reach. |
 | `-codepage` | `cp037` | EBCDIC code page (see [code pages](#adding-code-pages)). |
 | `-format` | `fixed` | `fixed` (FB) · `rdw` (V) · `bdw` (VB). |
 | `-reclen` | `0` | Override the fixed record length; `0` = derive from copybook. |
@@ -72,11 +74,14 @@ snook-decode -copybook C -data D -out O [flags]
 | `-byte-range` | | Convert one record-aligned byte range, e.g. `0:1048576`. |
 | `-index-slice` | | Convert slice `i/n` (e.g. `3/8`) for external orchestration. |
 | `-target-part-mb` | | Write a directory of ~N-MB `part-*.parquet` files. |
-| `-O key=value` | | Any of the ~60 ingestion options (repeatable) — see [Options](#option-reference). |
+| `-O key=value` | | Any of the ~60 ingestion options (repeatable), see [Options](#option-reference). |
+| `-allow-unimplemented` | `false` | Skip recognized-but-unimplemented `-O` options with a warning instead of erroring. |
 | `-version` | | Print version and exit. |
 
 Anything not exposed as a dedicated flag is available through `-O key=value`,
-e.g. `-O on_short=null -O improved_null_detection=true`.
+e.g. `-O on_short=null -O improved_null_detection=true`. `-O` wins over the
+friendly flags on conflict. `-shards`, `-target-part-mb`, `-byte-range` and
+`-index-slice` are mutually exclusive and apply to the copybook path only.
 
 ## Guide: the Go library
 
@@ -94,6 +99,9 @@ n, err := convert.RunFiles("cust.cpy", "cust.dat", "cust.parquet", opt)
 
 // Streaming (wire into an ingestion pipeline; no temp files):
 n, err = convert.Run(copybookText, reader, writer, opt)
+// Same, with a full config.Config: convert.RunWithConfig(copybookText, r, w, cfg).
+// Rolling output across several writers: convert.RunShardedWithConfig / RunDB2Sharded
+// take a ShardOpener and a target byte size instead of one writer.
 ```
 
 For the full option surface, build a `config.Config` and use the `*WithConfig`
@@ -188,17 +196,20 @@ field offsets and the DB2 types map onto decoders snook-decode already has.
 snook-decode -loadcard customer.ctl -data customer.dat -out customer.parquet
 ```
 
-Handled: `CHAR`/`VARCHAR`, `SMALLINT`/`INTEGER`/`BIGINT`, `DECIMAL(p,s)`,
-`FLOAT`/`REAL`/`DOUBLE` (HFP by default on z/OS), `DATE`/`TIME`/`TIMESTAMP`,
-`GRAPHIC`/`VARGRAPHIC` (DBCS), and nullable columns via `NULLIF(pos)=X'FF'`.
-Library entry points: `convert.RunDB2Files(cardPath, dataPath, outPath, cfg)`
-and `convert.RunDB2(cardText, in, out, cfg)`.
+Handled (parser in `gomainframe/db2`): `CHAR`/`VARCHAR`, `SMALLINT`/`INTEGER`/`BIGINT`,
+`DECIMAL(p,s)` packed or `EXTERNAL`/`ZONED`, `DECFLOAT` (decoded to a decimal
+string), `FLOAT`/`REAL`/`DOUBLE` (HFP by default on z/OS), `DATE`/`TIME`/`TIMESTAMP`
+`EXTERNAL`, `GRAPHIC`/`VARGRAPHIC` (DBCS), and nullable columns via `NULLIF(pos)=X'FF'`.
+Any other type is rejected. The load-card path writes one file: the sharding,
+range and slice flags do not apply to it. Library entry points:
+`convert.RunDB2Files(cardPath, dataPath, outPath, cfg)`,
+`convert.RunDB2(cardText, in, out, cfg)` and `convert.RunDB2Sharded`.
 
 ---
 
 ## gomainframe decode support
 
-The following decode capabilities are supplied by gomainframe v0.1.1 and
+The following decode capabilities are supplied by gomainframe v1.0.3 and
 mapped by snook-decode into Arrow/Parquet types.
 
 | COBOL construct | Handling |
@@ -246,17 +257,18 @@ documented in [PARAMETERS.md](PARAMETERS.md).
 ## Building & cross-platform releases
 
 ```bash
-make build                       # static binary for this host
-make release                     # all targets, packaged, + SHA256SUMS -> dist/
-make dist-aix-ppc64              # just one target
-make release PLATFORMS="linux/ppc64le aix/ppc64"   # a subset
+CGO_ENABLED=0 GOOS=aix GOARCH=ppc64 go build -trimpath -ldflags '-s -w' ./cmd/snook-decode
 make list-platforms              # what your Go toolchain can target
 ```
 
 Binaries are pure-Go and statically linked, so cross-compiling needs no
-toolchains. Targets: `linux/{amd64,arm64,ppc64le,ppc64}`, `aix/ppc64`,
-`windows/{amd64,arm64}`, `darwin/{amd64,arm64}`. Windows ships `.zip`, everything
-else `.tar.gz`, each bundling README/LICENSE/NOTICE.
+toolchains. The release matrix in the Makefile is `linux/{amd64,arm64,ppc64le,ppc64}`,
+`aix/ppc64`, `windows/{amd64,arm64}`, `darwin/{amd64,arm64}`; `make release`
+packages Windows as `.zip` and everything else as `.tar.gz` with README,
+LICENSE and NOTICE, plus `SHA256SUMS`. Note that the Makefile still names the
+binary and package `copyparq` (`./cmd/copyparq`, which no longer exists), so
+`make build`, `make release` and `make test` fail until it is updated; the `go`
+commands above are what works today.
 
 ## Adding code pages
 
@@ -279,9 +291,8 @@ hand-computed oracle. snook-decode's conformance suite exercises the published
 decoder through the Arrow/Parquet integration.
 
 ```bash
-make test           # config, conversion, indexing, writer, conformance
-make test-all       # full suite (needs Arrow)
-go test ./...       # all snook-decode integration and sink tests
+go test ./conformance/...   # copybook and DB2 UNLOAD fixtures vs the oracle, no Parquet
+go test ./...               # everything: config, convert, index, parquetw, CLI sampling
 ```
 
 The bundled `examples/customer.dat` is a real CP037 EBCDIC file; decoding it
@@ -309,12 +320,14 @@ See [HARNESS.md](HARNESS.md) for the conformance harness design.
 ## Project layout
 
 ```
-parquetw/   copybook AST → Arrow schema, record-batch writer (flat/nest/multiseg)
+parquetw/   copybook AST → Arrow schema, record-batch writer (flat/nest/multiseg/ODO, added columns, Iceberg field ids)
 index/      one-pass record-offset index + shard planning
-convert/    orchestration + options (single, sharded, ranged, parted)
+convert/    orchestration + options (single, sharded, ranged, parted, DB2 load card)
 config/     option map → typed config, honest gating
-conformance/ gomainframe-to-Parquet integration harness
-tools/      deterministic fixture/oracle scripts
+conformance/ gomainframe-to-Parquet integration harness (copybook + DB2 fixtures)
+testdata/   fixtures and oracles; testdata/db2/ for the UNLOAD card
+tools/      fixture/oracle generators, compare_oracle.py, ucm2go.py
+examples/   customer.cpy and customer.dat
 cmd/snook-decode/  CLI
 ```
 

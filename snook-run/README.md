@@ -1,27 +1,72 @@
 # snook-run
 
 Contract-driven orchestration for the xogtatech data tools. A contract is
-the per-JOB definition of one table's pipeline — source, schema, load
-semantics, DQ rules; a manifest is the per-RUN record of what actually
-happened. snook-run turns contracts into tool invocations and compares run
-evidence against the contract's declarations.
+the per-JOB definition of one table's pipeline: source, schema, load
+semantics, DQ rules, protection; a manifest is the per-RUN record of what
+actually happened. snook-run turns contracts into tool invocations and
+compares run evidence against the contract's declarations.
 
     snook-run scaffold -from-manifest extract.manifest.json -name customer
     snook-run validate contracts/customer.yaml
+    snook-run scan-secrets contracts/
     snook-run run contracts/customer.yaml -incremental
     snook-run status
+    snook-run archive contracts/customer.yaml -to /landing/archive
 
 snook-run adds no data-plane code: snook-extract extracts, snook-ship transfers,
-snook-load ingests. snook-run execs the binaries (PATH or -bin-dir), chains
-their manifests, keeps filesystem state (state/<contract>/runs/<ts>,
-latest symlink), performs drift detection (run fingerprint vs contract
-schema) and history-scoped DQ, and emits a run manifest as the
-chain-of-custody root.
+snook-load ingests. snook-run execs the binaries (PATH or `-bin-dir`), chains
+their manifests, keeps filesystem state (`state/<contract>/runs/<ts>` with a
+`latest` symlink, or a pointer file where symlinks are unavailable), performs
+drift detection (run fingerprint vs contract schema, or name-set comparison
+with `policy.schema_check: names`), evaluates the history-scoped DQ rules
+(`row_count_min`, `row_count_delta_pct_max`; column rules are evaluated by
+snook-extract and reported in its manifest), and emits `run.json` as the
+chain-of-custody root. Every run directory also holds `openlineage.json`,
+`metrics.prom`, and each step's manifest.
 
-Flows (inferred; run.flow overrides): source.kind=files + transfer ->
-transfer-ingest; files without transfer -> ingest-only; no transfer ->
-extract-ingest; otherwise extract-transfer-ingest. Legacy contract values
-`direct` and `ingest` are accepted and normalized to their canonical names.
+`validate` refuses a contract that holds a credential value, names a column
+the schema does not define, or asks for something the toolchain cannot do:
+`destination.format: delta` needs `-allow-delta` (validate and run), and
+`load.mode: scd2` is refused outright because snook-load has no such mode.
+`scan-secrets` runs the same credential scan over files or directories and
+exits 1 on a finding, so it can gate a commit.
+
+Flows (inferred; `run.flow` overrides). With no transfer block the default
+is `direct-ingest`: the extract writes Parquet at `destination.landed_prefix`
+and the loader commits it by reference, no local staging. With a transfer
+block: `extract-transfer-ingest`. A `files` source that is already Parquet
+infers `transfer-ingest` (with transfer) or `ingest-only` (without); a `files`
+source with `source.format` csv, jsonl or avro is converted, so it infers
+`extract-transfer-ingest` or `direct-ingest`. `extract-ingest` stages through
+the run directory and must be named explicitly. Legacy values `direct` and
+`ingest` are accepted and mean `extract-ingest` and `ingest-only`.
+
+## Run flags
+
+`run` takes `-incremental` (watermark continuation from the latest run),
+`-state`, `-bin-dir`, `-env` (or `SNOOK_ENV`: which entry of the contract's
+`paths` block to apply), `-source-file` (the file a file source reads on this
+run), `-marker` (or `RAAGA_MARKER_FILE`: the JSON control file that released
+the run; its `data_file` becomes the source and its records, bytes and digests
+are reconciled and recorded under `reconciliation` in `run.json`),
+`-business-date`, `-raaga-context`, `-evidence-out`, `-events-out` (evidence
+events streamed one JSON object per line as they happen), `-openlineage-url`
+(or `OPENLINEAGE_URL`), `-metrics-push` (or `SNOOK_PUSHGATEWAY`) and
+`-allow-delta`.
+
+The business date is the day the data is for, `YYYY-MM-DD`, from
+`-business-date`, else `RAAGA_PARAM_BUSINESS_DATE` or
+`RAAGA_PARAM_EFFECTIVE_DATE`, and a control file's `business_date` wins over
+both; with none of them it is the run's own date. It resolves
+`${run.business_date}` in added-column values, source queries and a snapshot
+partition value, is recorded on `run.json` with its source, is a field of the
+evidence bundle, and becomes the OpenLineage nominal-time window of the run.
+
+Logs are JSON on stderr with the pipeline and run id on every line. One trace
+is opened per run with a span per step, continued from a caller's
+`TRACEPARENT` and exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The
+run's gauges are always written to `<run dir>/metrics.prom` and pushed to a
+Pushgateway when one is configured.
 
 ## Table destinations
 
@@ -29,29 +74,56 @@ Table format and catalog provider are independent contract fields:
 
 ```yaml
 destination:
-    format: iceberg                 # iceberg | delta
+    format: iceberg                 # iceberg | delta (delta needs -allow-delta)
     catalog:
-        provider: polaris             # rest | polaris | unity | glue | sql | hive | path
+        provider: polaris             # rest | polaris | unity | glue | biglake | sql | hive | path
         uri: https://polaris.example/api/catalog
         props_ref: env:CATALOG_PROPS
-    table: raw.customer
+    table: raw.customer               # namespace.table
     load:
-        mode: append
+        mode: append                  # append | upsert | snapshot
     landed_prefix: s3://warehouse/raw/customer/data
+    create_if_absent: true            # create the table from schema.fields
+    schema_evolution: add             # none | add | force
+    mirrors: [gs://mirror/raw/customer/data]
+    catalogs_also:
+        - name: gcp
+          catalog: {provider: biglake, uri: ..., props_ref: env:BIGLAKE_PROPS}
+          mirror: gs://mirror/raw/customer/data
 ```
 
 Omitting `format` preserves the Iceberg default. The former `catalog.type`
 field remains a compatibility alias for `catalog.provider`. Iceberg supports
-append and atomic copy-on-write updates through `upsert`. The current
-`iceberg-go` dependency also supports row-delta merge-on-read operations for
-format-v2+ tables; that is a separate future execution strategy. Delta ingest
-is append-only; SCD and general merge semantics belong in the transform layer.
-Delta direct paths support local files and S3. Unity Delta requires
-`delta.table-uri` to be supplied by trusted catalog resolution, and S3 Delta
-additionally requires `delta.log-store-table`.
+`append`, atomic copy-on-write `upsert` (`load.keys` required) and `snapshot`
+(`load.partition_by`, usually an added `business_date` column, so a full daily
+snapshot replaces its own partition). The current `iceberg-go` dependency
+also supports row-delta merge-on-read operations for format-v2+ tables; that
+is a separate future execution strategy. Delta ingest is append-only, on the
+`path` and `unity` providers, and is refused unless the loader was built with
+delta enabled and the run passes `-allow-delta`; SCD and general merge
+semantics belong in the transform layer.
 
-`props_ref` remains an `env:`, `file:`, or `vault:` reference in the contract.
-Resolved properties are passed to `snook-load` through its environment, not argv.
+`mirrors` are further locations every shard is written to in the same pass
+as the primary; any mirror failing fails the run. `catalogs_also` commits the
+same load into further catalogs, each over one of those mirrors, as one more
+`ingest:<name>` step with its own manifest; the first to fail fails the run.
+A `paths` block keyed by environment overrides `data`, `copybook`,
+`loadcard`, `path`, `dest_path`, `landed_prefix` and `mirrors` for the
+environment named by `-env`. Other contract blocks: `schema.fields` with
+per-column `target`, `skip`, `physical_type` and `iceberg_type`;
+`schema.added` for constant destination columns; `extract` budgets
+(`parallel`, `partition_column`, `watermark_column`, `split_strategy`,
+`shard_bytes`, `tokenize_workers`, `vault_concurrency`, `decode_workers`,
+`batch_rows`, `vault_window`); `tokenization` (classified columns, modes,
+acknowledged downgrades); `dq.rules`; `source.archive_to` and a landing
+pattern in `source.path` (one file per run, oldest first, moved with
+`snook-run archive`).
+
+`dsn_ref`, `props_ref` and `auth_ref` are `env:`, `file:`, `vault:`, `awssm:`
+or `azkv:` references in the contract, resolved through snook-secrets at run
+time with the previous version alongside the current one for rotation.
+Resolved properties are passed to `snook-load` through its environment, not
+argv.
 
 ## Raaga scheduling
 
@@ -69,12 +141,19 @@ hints from contracts. A Raaga execution supplies non-secret run context:
     "trace_id": "trace-01",
     "environment_id": "onprem-prod",
     "identity_audit_handle": "sha256:identity-audit-record",
-    "component_version": "0.1.0",
+    "component_version": "snook-run/0.1.0",
     "definition_version": "git:abc123",
+    "container_image_digest": "sha256:<64 hex>",
     "retention_class": "audit-7y",
     "classification": "INTERNAL"
 }
 ```
+
+`container_image_digest` is required and checked against `sha256:<64 hex>`;
+`component_version` must be a URI path, because it becomes the OpenLineage
+producer. `schedule_instance_id`, `attempt_id`, `attempt_number` and
+`parent_attempt_id` are carried when present. `retention_class` and
+`classification` default as shown.
 
 ```bash
 snook-run run contracts/customer.yaml \
@@ -82,18 +161,34 @@ snook-run run contracts/customer.yaml \
     -evidence-out handoff/raaga-evidence.json
 ```
 
-The evidence bundle contains API-ready `ArtifactReference`, `DatasetVersion`,
-and `EvidenceEvent` payloads plus OpenLineage 2.0.2 `RunEvent` payloads. Each run
-collects `START` and `COMPLETE` or `FAIL` events with one UUID, the physical
-input and output datasets, and the contract schema facet. A trusted-side Raaga
-handoff registers governance records and posts each `openlineage_events` item to
-`/projects/{project_id}/governance/openlineage`. Raaga stores the standard JSON
-and can forward it to another OpenLineage-compatible backend. `snook-run` never needs
-a Raaga or lineage endpoint or token.
+The evidence bundle (schema 1.1.0) contains the business date and API-ready
+`ArtifactReference`, `DatasetVersion`, and `EvidenceEvent` payloads plus
+OpenLineage 2.0.2 `RunEvent` payloads. Each run collects `START` and
+`COMPLETE` or `FAIL` events with one UUID, the physical input and output
+datasets with the contract schema facet, a `columnLineage` facet on the output
+naming which input column each destination column came from and whether it was
+masked, and run facets: `nominalTime` (the business day), `parent` when an
+orchestrator run is known, `errorMessage` on `FAIL`, and `snookLineage`
+binding the run to its contract fingerprint and column-lineage digest. Without
+`-evidence-out` the bundle is written to the run directory as
+`raaga-evidence.json`; `-evidence-out` requires `-raaga-context`. A
+trusted-side Raaga handoff registers governance records and posts each
+`openlineage_events` item to `/projects/{project_id}/governance/openlineage`.
+Raaga stores the standard JSON and can forward it to another
+OpenLineage-compatible backend. `snook-run` never needs a Raaga endpoint or
+token.
 
-Dataset identities are inferred from the source kind and destination catalog.
-For secret-backed sources or aliases that need a globally stable physical
-identity, set both values explicitly:
+The same OpenLineage events are written on every run, with or without Raaga
+context, to `<run dir>/openlineage.json`, and POSTed to a collector such as
+Marquez when `-openlineage-url` or `OPENLINEAGE_URL` is set. A collector that
+cannot be reached is reported and does not fail the run.
+
+Dataset identities are inferred from the source kind and destination catalog:
+a SQL source becomes `urn:xogta:source:<engine>:<hash of dsn_ref>` with the
+table or a query hash as name, a file or unload source its directory and file
+name, and the destination the catalog URI and table. For secret-backed sources
+or aliases that need a globally stable physical identity, set both values
+explicitly:
 
 ```yaml
 source:
@@ -110,13 +205,17 @@ credentials.
 
 - `extract-transfer-ingest` runs where source credentials are available and
     transfers only Parquet plus native manifests out of that zone.
+- `direct-ingest` runs where the source and the destination prefix are both
+    reachable and writes the files once, at the prefix.
 - `transfer-ingest` starts from pre-existing files and manifests; it needs no
     source endpoint.
 - `ingest-only` runs in the cloud zone and needs no on-prem endpoint.
 - Source DSNs, cloud credentials, and catalog credentials remain environment,
-    file, or Vault references. They are never written into Raaga context.
+    file, Vault, AWS Secrets Manager or Azure Key Vault references. They are
+    never written into Raaga context.
 - OpenLineage events travel inside the same transport-neutral evidence bundle;
-    no on-prem process calls a cloud lineage service.
+    no on-prem process calls a cloud lineage service unless an
+    `-openlineage-url` collector is configured for it.
 
 For datasets governed under OCDS, register the dataset and its OCDS publication
 profile in Raaga before running `snook-run`. The profile pins OCDS version, publisher,
