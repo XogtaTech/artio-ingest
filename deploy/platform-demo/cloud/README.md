@@ -6,20 +6,25 @@ Vault (`vault/put.sh cloud/<cloud> …`) and reach the tools by reference.
 
 | Directory | Holds |
 |---|---|
-| `aws/` | the IAM policy for this machine's principal (Run 1), the runtime and agent roles for EKS (Run 2), and the values for Raaga's `eks` overlay |
-| `gcp/` | the service-account roles for this machine (Run 1), the workload-identity bindings for GKE (Run 2), and the values for Raaga's `gke` overlay |
-| `azure/` | the role assignments for this machine's service principal, and the Polaris chart values for AKS — the catalog the platform brings, since Azure has no native Iceberg catalog |
+| `aws/` | `policy-this-machine.json`, the IAM policy for this machine's principal (Run 1); for EKS (Run 2) `deploy.sh`, `down.sh`, the values for Raaga's master and agent charts (`master-values.yaml`, `agent-values.yaml`), the agent image with snook-etl in it (`agent.Dockerfile`) and the namespace, storage class and bus manifests under `k8s/` |
+| `gcp/` | the Cloud Shell commands for the service account, the bucket and the BigLake catalog (Run 1) and for the GKE cluster and its workload-identity binding (Run 2) in its README; `deploy.sh` and `agent-values.yaml` for the agent chart on GKE |
+| `azure/` | a note on the service principal and the Polaris catalog it would use; no scripts or values yet |
+| `artio/` | Artio DR's Iceberg replication between the two lakes: `iceberg.yaml` and `run.sh` for the first pass from this machine (every table into `*_replica` namespaces on GCP), and `gke/` and `eks/` with the config and the Kubernetes Job for one pass of silver and gold on a pod beside the target, applied by `deploy-gke.sh` (AWS to GCP) and `deploy-eks.sh` (GCP to AWS) |
 
 The Vault paths the runs read, one secret per cloud, each with the keys
 its tools expect:
 
     secret/snook/cloud/aws        AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY SNOOK_CLOUD_BUCKET SNOOK_GLUE_DATABASE
-    secret/snook/cloud/gcp        GOOGLE_APPLICATION_CREDENTIALS_JSON GCP_PROJECT SNOOK_GCS_BUCKET SNOOK_BIGLAKE_REST_URI
-    secret/snook/cloud/azure      AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET SNOOK_ADLS_ACCOUNT SNOOK_ADLS_CONTAINER SNOOK_ADLS_SAS SNOOK_POLARIS_URI SNOOK_POLARIS_CREDENTIAL
-    secret/snook/cloud/snowflake  SNOWFLAKE_ACCOUNT SNOWFLAKE_USER SNOWFLAKE_PASSWORD SNOWFLAKE_ROLE SNOWFLAKE_WAREHOUSE SNOWFLAKE_DATABASE
-    secret/snook/cloud/databricks SNOOK_UNITY_HOST SNOOK_UNITY_TOKEN SNOOK_UNITY_WAREHOUSE_ID DATABRICKS_CATALOG DATABRICKS_SCHEMA
+    secret/snook/cloud/gcp        GCP_PROJECT SNOOK_GCS_BUCKET GCP_BIGLAKE_CATALOG GOOGLE_APPLICATION_CREDENTIALS_B64
+    secret/snook/cloud/azure      the keys azure/README.md names; nothing reads them yet
 
-`env.sh` selects a target with `SNOOK_TARGET` (local, the default; aws;
-gcp; azure) and points `CATALOG_PROPS`, the store properties and the
-mirrors at that cloud by reference. The contracts and the pipelines are
-edited in the UIs to name the catalogs; nothing in them is a value.
+`vault/env.sh cloud/<cloud>` logs in with the snook-run AppRole and exports
+that secret's keys into the shell; for GCP it also writes the key file to
+`.state/vault/gcp-key.json` and derives `CATALOG_URI`, `CATALOG_PROPS` and
+`LANDED_PREFIX`. `env.sh` selects the target from `SNOOK_TARGET` or, absent
+that, `.state/target` (local, the default; aws; gcp; azure; or several,
+"aws gcp", in which case every named cloud's secret is loaded and the
+generic names are the first's). The contracts and the pipelines name the
+catalogs and the mirrors themselves and carry only references (Glue as the
+primary catalog, a BigLake mirror; `etl/catalogs.*.json` per lake); nothing
+in them is a value.

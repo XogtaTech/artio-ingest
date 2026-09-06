@@ -10,9 +10,12 @@ exists for.
     ./deploy/vault/verify.sh
     ./deploy/vault/down.sh
 
-`up.sh` writes the root token and the AppRole ids to `.state/` (mode 600,
-ignored by git) and prints neither. `verify.sh` proves three things against
-the real Vault, over AppRole and not the root token:
+`up.sh` runs `hashicorp/vault:latest` as `snook-vault` on `VAULT_PORT`
+(default 18300), writes the root token to `.state/root.env` and the AppRole
+ids to `.state/approle.env` (mode 600, ignored by git) and prints neither.
+`verify.sh` sources `.state/approle.env`, builds `snook-run` and
+`snook-extract` with Go, and proves four things against the real Vault,
+over AppRole and not the root token:
 
 1. `snook-secrets` returns version 2 as current and version 1 as previous,
    is refused with a 403 outside its policy, and reports a missing secret
@@ -32,5 +35,7 @@ the real Vault, over AppRole and not the root token:
    under its warehouse or manifests.
 
 The Postgres it expects is the keyring test database on 5455
-(`make test-db` in keyring), seeded by `seed.sql`; set `CLAIMS_DB` before
-`up.sh` to point elsewhere.
+(`make test-db` in keyring, container `keyring-test-pg`), seeded by
+`seed.sql`; set `CLAIMS_DB` (host:port/db, default
+`127.0.0.1:5455/keyring?sslmode=disable`) before `up.sh` to point
+elsewhere. `down.sh` removes the container and `.state/`.

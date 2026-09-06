@@ -66,8 +66,25 @@ Autopilot bills the pods' requests, not nodes: the agent's 6 Gi and half a
 CPU come to about $0.25/h while it runs, nothing while it is scaled to
 zero. This machine has no gcloud: `cloud/gcp/deploy.sh` mints a token from
 the key, reads the cluster's address and CA from the GKE API into a
-kubeconfig of its own, pushes the agent image to
-`$REGION-docker.pkg.dev/$PROJECT/snook-demo` with the key as the registry
-password, and installs the agent chart pointed at the master on EKS
-through the bus's public address (`cloud/aws/k8s/bus-public.yaml`, an
-NLB in front of the bus; password authentication, no TLS for the demo).
+kubeconfig of its own (`.state/vault/gke.kubeconfig`, mode 600), pushes
+the agent image to `$REGION-docker.pkg.dev/$PROJECT/snook-demo` with the
+key as the registry password, and installs the agent chart pointed at the
+master on EKS through the bus's public address
+(`cloud/aws/k8s/bus-public.yaml`, an NLB in front of the bus; password
+authentication, no TLS for the demo). Run it as
+
+    . vault/env.sh cloud/gcp && . vault/env.sh cloud/aws && RAAGA_BUS_PUBLIC_HOST=<the NLB's address> cloud/gcp/deploy.sh
+
+It needs the AWS secret too, to read the bus DSN from the EKS cluster's
+Secret; `GCP_REGION` (default `us-central1`) and `CLUSTER` (default
+`snook-demo`) name the cluster; `PUSH=0` leaves the image alone. The image
+it pushes is the local tag `raaga-agent-snook:gke`, built from
+`cloud/aws/agent.Dockerfile` with `--build-arg CLOUD=gke`, so that
+`raaga/run-job-eks.sh` takes `etl/gke/` (the pipelines re-pointed at
+`gcp-biglake`), `etl/catalogs.gke.json` (the catalog by the pod's identity,
+no key) and `etl/connections.gke.json` (empty). `agent-values.yaml` binds
+the service account `raaga/raaga-agent` to the Google service account and
+asks for 10 Gi of ephemeral storage, since the history merge spills to
+`/tmp`. The jobs are registered in Raaga with
+`RAAGA_ETL_ALSO="gcp-gke:gcp"` (every ETL job again as `<job>-gcp` in
+`gcp-gke`) and, when GCP is the primary, `RAAGA_ETL_PRIMARY=gcp-gke`.

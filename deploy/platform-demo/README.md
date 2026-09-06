@@ -1,10 +1,13 @@
 # Platform demonstration: snook ingests, snooketl aggregates, Raaga orchestrates
 
-One retail-banking estate, end to end, on one machine. Three sources, three
-protected ingestions authored in the snook UI, three ETL pipelines in
-snooketl, all of it registered as jobs in Raaga and run from Raaga's console.
-Every number below was measured here; the evidence directory holds the
-screenshots, run manifests and governance bundles that back them.
+One retail-banking estate, end to end, on one machine, and in the later
+runs on EKS and GKE as well. Four sources, four protected ingestions
+authored in the snook UI (`contracts/`), four ETL pipelines in snooketl
+(`etl/`), all of it registered as jobs in Raaga and run from Raaga's
+console. Every number below was measured here, on the second complete run;
+the third run and the cloud runs follow further down, and the evidence
+directory holds the screenshots, run manifests and governance bundles that
+back them.
 
 ## The estate
 
@@ -14,10 +17,100 @@ screenshots, run manifests and governance bundles that back them.
 | Card transactions | 100-field fixed-length EBCDIC (cp037) with COMP-3 amounts, described by a COBOL copybook: customer id, Luhn-valid PAN, merchant id/name/MCC/city, terminal, auth, response, amounts, flags | mainframe feed as files, day 1 and day 2 | 10,000,000 + 2,000,000 |
 | Branch lookup | 60 branches over 5 regions | Postgres (`snook-src-pg`) | 60 |
 
-Generators, DDL, loaders: `gen-customers/`, `gen-txn/`, `oracle/`, `postgres/`.
-The Oracle load runs through SQL*Loader in direct path from generated CSV
-chunks; the feed is written straight to EBCDIC by the generator that also
-emits its copybook, so the two cannot drift.
+A fourth source joined in the third run: digital-banking customer events
+(logins, balance views, transfers, card controls, support chats) as JSON on
+the Kafka topic `retail.customer-events` (`snook-src-kafka`, broker on
+9094), one business day per run from `gen-events/`, ingested by the
+`customer-events` contract into `raw.customer_event`.
+
+Generators, DDL, loaders: `gen-customers/`, `gen-txn/`, `gen-events/`,
+`oracle/`, `postgres/`. The Oracle load runs through SQL*Loader in direct
+path from generated CSV chunks; the feed is written straight to EBCDIC by
+the generator that also emits its copybook, so the two cannot drift.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `estate.sh` | the estate as phases; starts what a phase needs and stops the rest |
+| `env.sh` | sourced before anything runs: the environment every tool reads, no value in it |
+| `vault/` | the estate's HashiCorp Vault: `up.sh`, `put.sh`, `env.sh`, `seed.sh`, `down.sh`, `policy.hcl` |
+| `raaga/` | `up.sh` / `down.sh` (Raaga on this machine), `up-cloud.sh` / `down-cloud.sh` (this machine's agent against a master on EKS), `register.py`, `run-job.sh`, `run-job-eks.sh`, `console.py`, one Raaga context file per contract |
+| `contracts/`, `etl/` | the four snook contracts; the four snooketl pipelines, the probe pipelines, `catalogs*.json` and `connections*.json` per lake, `etl/gke/` re-pointed at BigLake |
+| `ui/` | `journey.py` and `etl-journey.py`, which author a contract or a pipeline in a real browser and photograph every step |
+| `cloud/` | what the multi-cloud runs need, by cloud, and `cloud/artio/` for the Iceberg replication Jobs (`cloud/README.md`) |
+| `evidence/`, `evidence.py` | the screenshots, manifests, bundles and rendered tables; `evidence.py` photographs the tables, the dashboards and the lineage |
+| `GUIDE.md`, `RUNBOOK.md`, `PLAN-cloud.md`, `dist/` | the third run's guide, the memory runbook, the cloud plan; `dist/build.py` renders the distribution guide to PDF |
+| `.state/` | git-ignored: generated keys, the Vault's store and AppRole ids, run state, the landing directory, `target` |
+
+## Running it
+
+`estate.sh <phase>` brings the machine to a phase and stops everything the
+phase does not name: 1 is the constant plane (Raaga and its console, the
+lake with its two REST catalogs, the observability stack, Marquez on 3001,
+the estate's Vault, the authoring UIs of snook and snooketl); 2 adds Oracle
+and Keyring; 3 Custody; 4 the branch Postgres, the Kafka broker and
+Keyring; 5 is the constant plane without the authoring UIs; 0 nothing.
+`estate.sh status` shows what is up and what it costs; `estate.sh purge`
+is the only thing that deletes, and it keeps the Vault's store.
+
+`. ./env.sh` before running anything by hand. It generates the FPE key
+once into `.state/fpe.env`, reads the Oracle DSN `oracle/load.sh` wrote,
+points the tools at Custody's batch door, Keyring, the lake, the
+Pushgateway, the collector and Marquez, and exports the snook-run AppRole
+so `vault:` references resolve. The target is `SNOOK_TARGET` or, absent
+that, `.state/target`: `echo aws > .state/target` and every run from then
+on, the Agent's included, carries that cloud's secret from Vault; `aws gcp`
+loads both with the first as primary.
+
+`vault/up.sh` starts the Vault (file storage under `.state/vault`,
+initialised once, unsealed on every start, port `VAULT_PORT` 18300) with
+the policy `snook-demo` and the AppRoles `snook-run`, `snook-ship` and
+`snook-etl`; `vault/put.sh <path> <key>...` writes a secret's keys under
+`secret/snook/<path>`, prompted and never echoed; `vault/seed.sh` moves the
+demo's own dev values (the Oracle and branch DSNs, the lake properties, the
+Keyring capability) into it; `. vault/env.sh cloud/<cloud>` exports one
+secret's keys into the shell for the tools that read their credentials from
+the environment (`cloud/README.md`).
+
+`raaga/up.sh` runs Raaga's Master API on 8080, the scheduler, the outcome
+consumer and the Agent `mac-host-agent` (environment `platform-demo`) as
+host processes over the Postgres bus on 5455, pids under `.state/raaga/`;
+it expects the raaga repository beside this one (`RAAGA_REPO`) with a venv
+(`RAAGA_VENV`). `raaga/up-cloud.sh` is the cloud shape: the master,
+scheduler and consumer on EKS (`cloud/aws/deploy.sh`), two `kubectl`
+port-forwards (the bus on 5439, the master's API on 8080) and this
+machine's agent against them, so the console and `register.py` see the
+master where the local one was; `raaga/down-cloud.sh` stops the agent and
+the forwards.
+
+`SNOOK_BIN=<dir holding snook-run and snook-etl> python3 raaga/register.py
+[master url]` registers the project's resources, environments and the
+jobs with their schedules and dependencies; it is idempotent and brings an
+existing job to this file's definition. The ingestions are released by
+control files in `.state/landing/` (`<source>_*.ctl`), the estate jobs by
+Run now, and each ETL job by the jobs it depends on. Three variables place
+the ETL: `RAAGA_ETL_ENVIRONMENT` (default `platform-demo`; `aws-eks` or
+`gcp-gke` sends the ETL jobs to that cluster's agent, running
+`raaga/run-job-eks.sh` from the agent image), `RAAGA_ETL_ALSO`
+(`"gcp-gke:gcp"` registers every ETL job again as `<job>-gcp` in a second
+cloud) and `RAAGA_ETL_PRIMARY` (the environment whose ETL jobs are enabled
+today; every other cloud's are disabled and the estate's phases wait on
+its builds). `raaga/run-job.sh <kind> ...` is what each job runs on this
+machine: `estate <phase>`, `ingest <contract>`, `etl <pipeline>`,
+`oracle-day2`, `oracle-schema`, `archive <contract>`.
+`python3 raaga/console.py <shots dir> [job id ...]` presses Run now in a
+real browser and photographs the run; `python3 ui/journey.py
+ui/<pipeline>.json evidence/ui/<pipeline> contracts/<pipeline>.yaml` authors
+a contract the same way.
+
+`cloud/` holds, by cloud, what the runs on AWS and GCP need: the IAM policy
+and the EKS deployment (`cloud/aws/`), the GKE deployment (`cloud/gcp/`),
+a note on Azure, and `cloud/artio/` with the Artio DR configuration and the
+Kubernetes Jobs that replicate silver and gold between the two lakes
+(`deploy-gke.sh` AWS to GCP, `deploy-eks.sh` GCP to AWS, `run.sh` the first
+pass from this machine). Every script there reads its credentials from
+Vault through `vault/env.sh` and prints none.
 
 ## Ingestion (snook)
 
@@ -73,8 +166,14 @@ at 12 GB before that policy existed.
 
 ## Aggregation (snooketl)
 
-`etl/` holds the pipelines and the catalog file; they read the protected
-Iceberg tables through the same REST catalog snook-load wrote to.
+`etl/` holds the pipelines and the catalogs files; they read the protected
+Iceberg tables through the same catalog snook-load wrote to. Today there
+are four (`digital_engagement` joined in the third run), the catalogs are
+named per lake (`catalogs.json` the local lake and Glue by Vault reference,
+`catalogs.aws.json`, `catalogs.gcp.json`, `catalogs.eks.json` and
+`catalogs.gke.json`), and the customer dimension is written to
+`silver.customer_dim`; the tables below are from the second run, when it
+was `gold.customer_dim`.
 
 | Pipeline | What | Target |
 |---|---|---|
@@ -99,7 +198,8 @@ Raaga's Master API, scheduler, outcome consumer and one Agent run on this
 machine over its Postgres bus (`raaga/up.sh`); the Agent executes each job's
 command as a local process, which is what makes `localhost` mean the
 services above. The jobs, their schedules and their dependencies are
-registered by `raaga/register.py`; `raaga/run-job.sh` is what each job runs.
+registered by `raaga/register.py`; `raaga/run-job.sh` is what each job runs
+here, `raaga/run-job-eks.sh` what an ETL job runs on a cluster's agent.
 The graph also carries the estate's lifecycle: `estate-phase-N` jobs run
 `estate.sh`, which starts what a phase needs and stops what it does not, and
 the work of each phase depends on its estate job while the next estate job
