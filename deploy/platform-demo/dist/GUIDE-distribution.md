@@ -1,4 +1,4 @@
-# The platform, one business day at a time
+# The Protected Data Plane: A Retail Bank Running Nine Business Days On Premises and Across Two Clouds
 
 A retail bank's data platform, built from nothing and run for nine
 business days. PCI tokenization and customer-level encryption happen
