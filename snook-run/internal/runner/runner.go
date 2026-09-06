@@ -797,7 +797,7 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 			argv = append(argv, "-tokenize-workers", strconv.Itoa(n))
 		}
 		if n := c.Extract.VaultConcurrency; n > 0 {
-			argv = append(argv, "-vault-concurrency", strconv.Itoa(n))
+			argv = append(argv, "-custody-concurrency", strconv.Itoa(n))
 		}
 		// Commit granularity of the assign path.
 		if n := c.Extract.VaultWindow; n > 0 {
