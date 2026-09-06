@@ -69,6 +69,13 @@ def render(md, imgs):
             t = "<table><thead><tr>" + "".join("<th>" + inline(c) + "</th>" for c in head) + "</tr></thead><tbody>"
             for r in body: t += "<tr>" + "".join("<td>" + inline(c) + "</td>" for c in r) + "</tr>"
             out.append(t + "</tbody></table>"); continue
+        if re.match(r"^\s*\d+\. ", l):
+            flush(); items = []
+            while i < len(lines) and (re.match(r"^\s*\d+\. ", lines[i]) or (lines[i].startswith("   ") and lines[i].strip())):
+                if re.match(r"^\s*\d+\. ", lines[i]): items.append(re.sub(r"^\s*\d+\. ", "", lines[i]))
+                else: items[-1] += " " + lines[i].strip()
+                i += 1
+            out.append("<ol>" + "".join("<li>" + inline(x) + "</li>" for x in items) + "</ol>"); continue
         if re.match(r"^\s*[-*] ", l):
             flush(); items = []
             while i < len(lines) and (re.match(r"^\s*[-*] ", lines[i]) or (lines[i].startswith("  ") and lines[i].strip())):
@@ -92,6 +99,7 @@ body { margin: 0; color: #1B2733; font-family: "Source Sans 3", "Helvetica Neue"
 .cover p { font-size: 12pt; color: #4C5A67; max-width: 34em; margin: 0 0 3mm; }
 .cover .who { font-family: "IBM Plex Mono", Menlo, monospace; font-size: 8.5pt; color: #7C8893; margin-top: 12mm; white-space: nowrap; }
 h2 { font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 17pt; line-height: 1.2; margin: 0 0 4mm; padding-top: 3mm; border-top: 1pt solid #D7DEE3; page-break-before: always; page-break-after: avoid; }
+body > h2:first-of-type { page-break-before: auto; border-top: none; padding-top: 0; margin-top: 6mm; }
 h3 { font-family: Fraunces, Georgia, serif; font-weight: 500; font-size: 12.5pt; margin: 6mm 0 2mm; page-break-after: avoid; }
 p { margin: 0 0 3mm; orphans: 3; widows: 3; }
 strong { font-weight: 600; }
@@ -105,6 +113,8 @@ figure { margin: 2mm 0 5mm; page-break-inside: avoid; }
 figure img { display: block; max-width: 100%; max-height: 225mm; height: auto; border: .5pt solid #D7DEE3; border-radius: 3pt; }
 figcaption { font-family: "IBM Plex Mono", Menlo, monospace; font-size: 7.5pt; color: #7C8893; margin-top: 1.5mm; }
 ul { padding-left: 5mm; margin: 0 0 3mm; }
+ol { padding-left: 6mm; margin: 0 0 4mm; }
+ol li { margin: 0 0 2mm; }
 """
 
 
@@ -121,8 +131,8 @@ def main():
             "<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap'>"
             "<style>%s</style></head><body>"
             "<section class='cover'><p class='eyebrow'>Snook · snooketl · Raaga · Custody · Keyring</p><h1>%s</h1>"
-            "<p>A retail bank's day on one machine, from nothing: full daily snapshots partitioned by the business day, a customer dimension that remembers every version, gold tables that own one day each, every step released by Raaga, and every kind of protection the platform has applied on the way in.</p>"
-            "<p class='who'>XogtaTech · platform demonstration · business days 2026-09-01 to 2026-09-05</p></section>%s"
+            "<p>A retail bank's data platform built from nothing and run for nine business days: on one machine, then on AWS, then across AWS and Google Cloud at once, with every claim backed by a screenshot, a manifest or a probe of the tables.</p>"
+            "<p class='who'>XogtaTech · platform demonstration · business days 2026-09-01 to 2026-09-09</p></section>%s"
             "</body></html>") % (H.escape(title), CSS, inline(title), body)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:

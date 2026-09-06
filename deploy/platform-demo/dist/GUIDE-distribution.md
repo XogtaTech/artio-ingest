@@ -1,13 +1,47 @@
 # The platform, one business day at a time
 
-A retail bank's day, on one machine, from nothing: three source systems,
-three ingestions released by control files, a customer dimension that
-remembers every version, two gold tables, every step driven by Raaga and
-every touchpoint on the record. Every contract was authored in the snook
-UI, every pipeline in the snooketl editor; every kind of protection the
-platform offers is applied on the way in, and two services — Custody for
-cardholder data, Keyring for the person — leave evidence a reader can
-check.
+A retail bank's data platform, built from nothing and run for nine
+business days: first on one machine, then on AWS, then across AWS and
+Google Cloud at once. Every contract was authored in the snook UI, every
+pipeline in the snooketl editor, every step driven by Raaga, every kind of
+protection applied on the way in, and every claim below backed by a
+screenshot, a run manifest or a probe of the tables.
+
+## What you will see
+
+1. **The platform assembled, from nothing** (1 to 4). The estate comes up,
+   four contracts are composed in the authoring UI without a line typed by
+   hand, four pipelines are drawn in the editor, and Raaga's graph shows
+   the jobs and what waits on what.
+2. **Three business days** (5 to 7). A control file releases each
+   ingestion and names the day; ten million customer rows, two million
+   card transactions and the branch master land as the day's partitions,
+   the dimension closes and opens the versions that changed, and the gold
+   tables own one day each. The numbers are read back after every day.
+3. **The sources change under a running platform** (8). A column
+   arrives, a column is renamed, the contracts are edited in the UI, and
+   day 4 lands without a rebuild.
+4. **A fifth source, a Kafka stream** (9). A topic is read as a
+   bounded daily window that starts where the previous one stopped.
+5. **One load, several catalogs, and a Vault for every credential** (10).
+   The same commit lands in two catalogs; no secret appears in a
+   contract, a process argument or a log.
+6. **The same days in the cloud** (11 to 11f). The lake on S3
+   under Glue with nothing changed in the pipelines; the control plane on
+   EKS and the work in a pod; one load fanning out to S3 and GCS in a
+   single commit; the same pipelines on GKE against BigLake, the gold
+   identical to the cent; the whole lake replicated by Artio DR in ten
+   and a half minutes; and three days with the primary cloud moving from
+   AWS to GCP and back, only the day's delta crossing, both clouds reading
+   the same tables.
+7. **The record** (12 to 15). What a reader sees in the tables,
+   what Custody and Keyring did to the data and the evidence they left,
+   lineage and metrics, and what the estate cost.
+
+Each section says what happens and ends with what a reader can check.
+Every number was measured on the run it describes; nothing is projected.
+For the argument alone, read this page, one of the days, and the cloud
+chapter; the rest is the record, and it is long because it is complete.
 
 **The shape.** Every ingestion is a *full daily snapshot* of its source,
 landed in a bronze table partitioned by the business day the control file
