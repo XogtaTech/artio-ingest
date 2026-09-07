@@ -1,0 +1,18 @@
+# Day 10 (2026-09-10), AWS primary: ingestion to three clouds (S3+Glue, GCS+BigLake, ADLS+Polaris) in one commit each, the ETL on EKS, then silver and gold replicated to BigLake by the GKE Job and to Polaris by the AKS Job
+# 02:24 the first profile ingest failed at once: the extract had no Azure identity (finding 69); 03:01 phase 3 started the local master beside the cloud one when the API tunnel dropped (finding 70); the local stack was stopped at 03:07 and the day continued.
+
+started  job                            environment   status     seconds  what
+02:22:02 estate-phase-2                 platform-demo SUCCESS       37.0  
+02:23:02 oracle-day-changes             platform-demo SUCCESS       60.5  
+02:24:18 ingest-customer-profile        platform-demo FAILED         3.5  
+02:29:38 ingest-customer-profile        platform-demo SUCCESS     1683.4  S3+Glue, GCS+BigLake, ADLS+Polaris 
+02:57:55 etl-customer-dim-scd2          aws-eks       SUCCESS      171.8  rowsClosed: 93196 rowsWritten: 186392 rowCount: 186392 
+03:00:55 estate-phase-3                 platform-demo SUCCESS       22.9  
+03:08:45 ingest-card-txn                platform-demo SUCCESS      613.3  S3+Glue, GCS+BigLake, ADLS+Polaris 
+03:19:00 etl-customer-txn-summary       aws-eks       SUCCESS       64.4  rowCount: 1545196 
+03:19:00 estate-phase-4                 platform-demo SUCCESS       24.2  
+03:21:10 ingest-branch                  platform-demo SUCCESS       17.4  S3+Glue, GCS+BigLake, ADLS+Polaris 
+03:21:10 ingest-customer-events         platform-demo SUCCESS       85.0  S3+Glue, GCS+BigLake, ADLS+Polaris 
+03:21:30 etl-branch-performance         aws-eks       SUCCESS       26.4  rowCount: 60 
+03:22:46 etl-digital-engagement         aws-eks       SUCCESS       34.7  rowCount: 15 
+03:23:32 estate-phase-5                 platform-demo SUCCESS        6.8  
