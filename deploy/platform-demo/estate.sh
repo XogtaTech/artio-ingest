@@ -141,6 +141,14 @@ down_vault() { "$D/vault/down.sh"; }
 # Raaga runs between jobs, so it must never stop Raaga from inside a job:
 # down_raaga is reached only from `estate.sh 0` at a shell.
 up_raaga() {
+  # When the master runs in a cloud (raaga/up-cloud.sh), a dead health check
+  # means the tunnel to it dropped, not that the master is gone: the tunnel
+  # is opened again. Starting the local master beside the cloud one gave
+  # the estate two schedulers for a quarter of an hour (README finding 70).
+  if [ -f "$ST/raaga/mode" ] && [ "$(cat "$ST/raaga/mode")" = cloud ]; then
+    curl -sf http://127.0.0.1:8080/health/ready >/dev/null 2>&1 || "$D/raaga/forward-cloud.sh" >/dev/null
+    return 0
+  fi
   curl -sf http://127.0.0.1:8080/health/ready >/dev/null 2>&1 || "$D/raaga/up.sh" >/dev/null
   # The console: Raaga's own UI, proxying /api to the Master.
   if ! curl -sf http://127.0.0.1:5174/ >/dev/null 2>&1; then
