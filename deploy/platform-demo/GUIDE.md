@@ -1,12 +1,12 @@
-# The Protected Data Plane: A Retail Bank Running Nine Business Days On Premises and Across Two Clouds
+# The Protected Data Plane: A Retail Bank Running Eleven Business Days On Premises and Across Three Clouds
 
-A retail bank's data platform, built from nothing and run for nine
+A retail bank's data platform, built from nothing and run for eleven
 business days. PCI tokenization and customer-level encryption happen
 during ingestion, before a row lands anywhere; the sources stay on
 premises and push the protected data to the cloud; ingestion lands in
-multiple clouds at the same time; disaster recovery of the ETL runs on a
-different cloud provider; the workload is swapped to that provider for a
-day and switched back. Every contract was authored in the snook UI, every pipeline in the
+three clouds at the same time, AWS, Google Cloud and Azure; disaster
+recovery of the ETL runs on a different cloud provider; the workload is
+swapped to that provider for a day and switched back. Every contract was authored in the snook UI, every pipeline in the
 snooketl editor, every step driven by Raaga, and every claim below backed
 by a screenshot, a run manifest or a probe of the tables. This is the third\ncomplete run on this machine; the two before it are in `GUIDE-previous.md`\nand in git.
 
@@ -39,11 +39,12 @@ by a screenshot, a run manifest or a probe of the tables. This is the third\ncom
    shards up the uplink to the cloud's landing prefix and commits them
    through the cloud's catalog, with the control plane on EKS releasing
    the work and this machine's agent connecting outbound only.
-7. **Ingestion to multiple clouds at the same time** (5d, 5g). One
-   load commits the same files into every catalog it is given: two
+7. **Ingestion to multiple clouds at the same time** (5d, 5g, 5k).
+   One load commits the same files into every catalog it is given: two
    catalogs on one machine, then S3 with Glue and GCS with BigLake in a
-   single commit, with a Vault for every credential and no secret in a
-   contract, an argument or a log.
+   single commit, then a third, ADLS with Apache Polaris, on every
+   ingestion of days 10 and 11 — with a Vault for every credential and no
+   secret in a contract, an argument or a log.
 8. **The same pipelines in the cloud** (5e, 5f). The lake on S3
    under Glue with nothing changed in the pipelines; the ETL in a pod on
    EKS beside the lake.
@@ -53,10 +54,11 @@ by a screenshot, a run manifest or a probe of the tables. This is the third\ncom
    on GKE against BigLake, the catalog's name the only change, and the
    gold comes out identical to the cent: the ETL can run on the other
    provider, which the switch in the next item relies on.
-10. **Workload swap, and the switch back** (5j). Three days with the
-   primary cloud moving from AWS to GCP and back: the ETL runs where the
-   primary is, only the day's delta crosses in whichever direction the
-   day needs, and both clouds read the same tables at the end.
+10. **Workload swap, and the switch back** (5j, 5k). Three days
+   with the primary cloud moving from AWS to GCP and back, then two more
+   with Azure joining: the ETL runs where the primary is, only the day's
+   delta crosses in whichever direction the day needs, and every cloud
+   reads the same tables at the end.
 11. **The record** (6 to 9). What a reader sees in the tables,
    lineage and metrics, and what the estate cost, then what the run found.
 
@@ -1357,6 +1359,119 @@ primary moved twice and nothing recomputed: each side's tables carry
 one lineage, the snapshots numbered in order, some computed here and
 some there. Pointing the estate at a cloud is one variable in a
 registration; the tables do not know which cloud built them.
+
+## 5k. A third cloud: ingestion to AWS, GCP and Azure at once, the ETL on AWS, then on Azure
+
+The eleventh pass adds Azure, and adds it as a buyer has it: ADLS Gen2
+as the landing, and, since Azure offers no Iceberg catalog of its own,
+Apache Polaris on AKS as the catalog the platform brings, with its own
+Postgres beside it and a fixed public name (`cloud/azure/`). The same
+Raaga agent image runs on AKS in a third environment, `azure-aks`, the
+service principal handed to the pod from a Secret the deploy script
+makes out of Vault. Nothing in the pipelines changed but the catalog's
+name; nothing in the contracts changed but a third mirror and a third
+catalog on every ingestion (`cloud/azure/wire.sh`).
+
+**What Azure needed from the tools.** Less than expected, and all of it
+found by a four-second pre-check rather than a day
+(`evidence/cloud/azure-prechecks.txt`): snook-extract learned to write
+`abfss://` destinations and mirrors, keeping the container and account
+through the sink; snook-load learned to seed a new table's schema from a
+file already landed on any object store, and to create a namespace with
+an empty property map rather than a null one, which Polaris reads as a
+custom, empty location and refuses (finding 68); Polaris itself wanted
+the catalog's base to be the container, not a directory in it (finding
+67). Artio DR, in your commit, had gained an `azure` store and OAuth
+client credentials; one path was wired on top, a plain `rest` catalog
+taking those credentials, since Polaris is one.
+
+**Day 10, AWS primary** (`evidence/cloud/final/runs-day10.txt`): every
+ingestion landed in S3 under Glue, in GCS under BigLake and in ADLS under
+Polaris, one commit into each catalog:
+
+| Run | Wall | Landed in |
+|---|---|---|
+| ingest-customer-profile | 28 min 3 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
+| ingest-card-txn | 10 min 13 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
+| ingest-branch | 17 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
+| ingest-customer-events | 85 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
+
+The profile snapshot took three times what it took with two clouds: the
+extract writes the two mirrors up this machine's uplink and the loader
+then pushes the primary's copy up the same link, 13 GB up one line for
+4.4 GB of data. The shape is right and the line is the cost; a bank's
+uplink is not a laptop's. The ETL ran on EKS as on day 9: the SCD2 build
+closed 93,196 versions, the summary counted 1,545,196 customers, and the
+delta went two ways at once, to BigLake from the GKE Job in 19 seconds
+and to Polaris from the AKS Job, which had nothing yet and took the whole
+lineage: the three gold tables, twelve snapshots each, and the
+dimension's nineteen snapshots, 1.29 GB, in 1 minute 34 seconds
+(`replicate-day10-aws-to-azure.log`). Polaris then read back ten days of
+gold and the dimension's versions to the cent and the row
+(`tables/probe.*.after-day10.azure.csv`).
+
+The day had two stumbles of its own. The first profile ingest failed in
+three seconds: the extract had no Azure identity, because this machine's
+agent inherits its environment from the shell that starts it and that
+shell had sourced AWS's secret and not Azure's (finding 69). And when the
+API tunnel to the EKS master dropped mid-day, the estate's phase 3 took a
+failed health check for a missing master and started the local one
+beside it, two schedulers for a quarter of an hour, caught before a
+control file landed (finding 70). Both are the demo's own habits; the
+platform did what it was told.
+
+**Day 11, Azure primary** (`runs-day11.txt`): the registration
+flipped to `RAAGA_ETL_PRIMARY=azure-aks` before the day, and this time
+nothing fired on the switch — the scheduler settles a disabled job's
+slots as they pass (finding 64) — so the day began on its control file.
+Every ingestion to three clouds again; then the four builds on AKS, on a
+single node with Polaris and its Postgres beside them, on top of the
+silver and gold Artio had brought from AWS the night before:
+
+| Run | Wall | On |
+|---|---|---|
+| ingest-customer-profile | 17 min 46 s | this machine, to three clouds |
+| etl-customer-dim-scd2-azure | 2 min 3 s | AKS: 93,302 versions closed, 186,604 rows written |
+| ingest-card-txn | 3 min 52 s | this machine, to three clouds |
+| etl-customer-txn-summary-azure | 46 s | AKS: 1,545,880 customers with activity |
+| etl-branch-performance-azure, etl-digital-engagement-azure | 17 s, 28 s | AKS |
+
+The dimension's fourteenth and fifteenth snapshots were computed on
+Azure over a lineage whose eleventh and twelfth had been computed on
+AWS and whose ninth and tenth on GCP. The day's first dispatch found the
+AKS agent dead: its connection to the bus on EKS runs through a public
+load balancer that drops an idle connection without saying so, and the
+agent's store used that connection after an hour's quiet and died on the
+first statement, five times over (finding 71). Keepalives on the DSN,
+a store that checks its connection before using it, and the dispatch was
+taken twenty minutes late.
+
+Then the delta back, from Polaris over ADLS: to Glue over S3 from the
+EKS Job in 8 seconds (`replicate-day11-azure-to-aws.log`), and to BigLake over GCS
+from the GKE Job in 19 seconds (`replicate-day11-azure-to-gcp.log`).
+Glue and Polaris read back the same eleventh day of gold to the cent
+(`tables/probe.*.after-day11.{aws,azure}.csv`):
+
+| business_date | customers_with_activity | purchases | branches | net |
+|---|---|---|---|---|
+| 2026-09-10 | 1545196 | 2286325492.2099714 | 60 | 1959365602.3500023 |
+| 2026-09-11 | 1545880 | 2285383188.8700256 | 60 | 1958259316.579999 |
+
+| business_date | is_current | is_deleted | versions |
+|---|---|---|---|
+| 2026-09-10 | true | false | 93196 |
+| 2026-09-11 | true | false | 93302 |
+
+**What the two days say.** A third cloud joined without a line of
+pipeline changing: a mirror and a catalog on each contract, an
+environment in the registration, an agent image built with one
+argument. The catalog Azure lacks was brought and the platform did not
+mind whose it was; the ETL moved to it for a day and the other two
+clouds read the result the next morning. What the third cloud cost was
+the uplink from this machine, and what it found was the demo's own
+habits: an agent whose identity is whatever shell started it, an estate
+that mistakes an unreachable master for a missing one, and a connection
+through a load balancer that no one had left idle for an hour before.
 
 ## 6. What a reader sees
 
