@@ -17,7 +17,7 @@ file of this repository or a chat.
       --hns true --allow-blob-public-access false --min-tls-version TLS1_2 -o none
     az storage container create -n lake --account-name $SA --auth-mode login -o none
     az acr create -n $ACR -g $RG --sku Basic -o none
-    az aks create -n snook-demo -g $RG -l $LOC --tier free --node-count 2 --node-vm-size Standard_D4s_v7 \
+    az aks create -n snook-demo -g $RG -l $LOC --tier free --node-count 1 --node-vm-size Standard_D4s_v7 \
       --attach-acr $ACR --generate-ssh-keys -o none
     # The demo's identity: one service principal that writes the container,
     # pushes to the registry, and reads nothing else.
@@ -29,6 +29,11 @@ file of this repository or a chat.
     az aks get-credentials -n snook-demo -g $RG --admin -f aks.kubeconfig --overwrite-existing
     base64 -w0 aks.kubeconfig; echo
     echo "ACR_LOGIN_SERVER=$(az acr show -n $ACR -g $RG --query loginServer -o tsv)  SNOOK_ADLS_ACCOUNT=$SA  AZURE_SUBSCRIPTION_ID=$(az account show --query id -o tsv)"
+
+One node: a new subscription's regional quota is four vCPUs, which is one
+D4 node; Polaris, its Postgres, the agent and the replicator's Job fit in
+its 16 GB together, since the demo never runs two of the heavy ones at
+once.
 
 The `create-for-rbac` output holds `appId` (the client id), `password`
 (the client secret) and `tenant`. The `base64` line is the kubeconfig.
