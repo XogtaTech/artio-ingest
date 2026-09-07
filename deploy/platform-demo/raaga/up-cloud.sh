@@ -6,7 +6,11 @@
 # ones must be down (raaga/down.sh). Ingestion and the estate keep running
 # here, in environment platform-demo; the ETL jobs go to aws-eks.
 #
-#   . vault/env.sh cloud/aws && raaga/up-cloud.sh
+#   . vault/env.sh cloud/aws && . vault/env.sh cloud/azure && raaga/up-cloud.sh
+#
+# Every cloud the ingestions land in is sourced first: the runs this agent
+# starts inherit its environment, and the ADLS identity (AZURE_*) is read
+# from there by snook-extract and snook-load, the way the AWS keys are.
 set -eu
 cd "$(dirname "$0")"
 HERE=$(pwd); DEMO=$(cd .. && pwd); RAAGA=${RAAGA_REPO:-$DEMO/../../../raaga}
