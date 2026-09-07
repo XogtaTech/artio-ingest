@@ -1201,6 +1201,21 @@ DR's Iceberg replicator, every snapshot of every table, in
     atomic form. A catalog's limits are part of its contract, and this one
     is not in any document we read.
 
+76. **A catalog that places its own tables** (`artio-dr`). Unity owns its
+    managed tables: it creates them, it decides where their files live,
+    and it will not register metadata a replicator wrote, which is how
+    every replica until now was made. It says so itself, in the endpoints
+    its configuration advertises, so the replicator asks rather than being
+    told which catalog it faces. Two further things the files needed: the
+    field ids their source did without, appended as a corrected footer
+    rather than by re-encoding, so the manifest's sizes and offsets still
+    describe the bytes they describe; and a string bound cut back to a
+    whole character. And one refusal that was ours all along: every
+    manifest this replicator ever wrote used Avro's canonical schema,
+    which drops the field ids and the map logical type, so every one of
+    them was malformed for a Java reader and only a Go reader had ever
+    looked.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
