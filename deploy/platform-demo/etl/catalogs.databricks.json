@@ -9,7 +9,7 @@
       "rest.authorization-url": "https://login.microsoftonline.com/94bb9825-8a58-4faf-aca3-f3b394c89d5b/oauth2/v2.0/token"
     },
     "propertiesRef": {
-      "credential": "env:CATALOG_CREDENTIAL"
+      "credential": "vault:secret/data/snook/cloud/databricks#CATALOG_CREDENTIAL"
     }
   }
 }

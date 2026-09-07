@@ -25,7 +25,7 @@ def catalogs(credref):
 
 # The credential is a pair Vault holds as two fields of the azure secret;
 # vault/env.sh joins them, so both files name that environment.
-for path, ref in (("etl/catalogs.databricks.json", "env:CATALOG_CREDENTIAL"),
+for path, ref in (("etl/catalogs.databricks.json", "vault:secret/data/snook/cloud/databricks#CATALOG_CREDENTIAL"),
                   ("etl/catalogs.dbx.json", "env:CATALOG_CREDENTIAL")):
     p=os.path.join(D, path)
     doc=catalogs(ref); doc["azure-unity"]["properties"]["rest.authorization-url"]=os.environ["OAUTH_URI"]
