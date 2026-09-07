@@ -65,11 +65,15 @@ s,d=call("POST","/api/management/v1/principals",{"principal":{"name":"snook"},"c
 if s==201:
     cred=d["credentials"]["clientId"]+":"+d["credentials"]["clientSecret"]
 elif s==409:
-    s2,d2=call("POST","/api/management/v1/principals/snook/rotate",None,tok)
-    if s2!=200: sys.exit("principal exists and could not be rotated: %s %s" % (s2,d2))
-    cred=d2["credentials"]["clientId"]+":"+d2["credentials"]["clientSecret"]
+    # Its secret was shown once, at creation; root may not rotate another
+    # principal's credential, so the principal is made again.
+    s2,d2=call("DELETE","/api/management/v1/principals/snook",None,tok)
+    if s2 not in (204,200): sys.exit("principal exists and could not be removed: %s %s" % (s2,d2))
+    s,d=call("POST","/api/management/v1/principals",{"principal":{"name":"snook"},"credentialRotationRequired":False},tok)
+    if s!=201: sys.exit("principal: %s %s" % (s,d))
+    cred=d["credentials"]["clientId"]+":"+d["credentials"]["clientSecret"]
 else: sys.exit("principal: %s %s" % (s,d))
-print("principal snook:", "created" if s==201 else "rotated", file=sys.stderr)
+print("principal snook: created", file=sys.stderr)
 for path,body in (("/api/management/v1/principal-roles",{"principalRole":{"name":"snook"}}),
                   ("/api/management/v1/catalogs/snook_demo/catalog-roles",{"catalogRole":{"name":"snook_all"}})):
     s,d=call("POST",path,body,tok); assert s in (201,409), (path,s,d)
