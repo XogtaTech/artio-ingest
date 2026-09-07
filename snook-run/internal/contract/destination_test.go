@@ -120,10 +120,11 @@ func TestOtherCatalogsStillTakeTwoParts(t *testing.T) {
 	}
 }
 
-func TestAUnityCatalogAlsoAlsoNeedsAThreePartTable(t *testing.T) {
-	// The further catalog publishes the same classification against the same
-	// destination.table, so it needs the name Unity can address just as much
-	// as a primary destination does.
+func TestAUnityCatalogAlsoTakesTheNameEveryRESTCatalogTakes(t *testing.T) {
+	// A further catalog is addressed over the Iceberg REST endpoint, which
+	// scopes the catalog by the prefix it advertises: the table there is
+	// namespace.table, the same name the primary destination uses, and the
+	// column tags are qualified from the catalog the properties name.
 	c := destContract("raw.customers", "https://cat", "rest")
 	c.Destination.Mirrors = []string{"abfss://landing@acct.dfs.core.windows.net/customer"}
 	c.Destination.CatalogsAlso = []AlsoCatalog{{
@@ -131,17 +132,8 @@ func TestAUnityCatalogAlsoAlsoNeedsAThreePartTable(t *testing.T) {
 		Catalog: Catalog{Provider: "unity", Type: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
 		Mirror:  "abfss://landing@acct.dfs.core.windows.net/customer",
 	}}
-	err := c.Validate()
-	if err == nil {
-		t.Fatal("a two-part table was accepted with a unity catalogs_also entry")
-	}
-	if !strings.Contains(err.Error(), "three parts") {
-		t.Errorf("error does not say what is wrong: %v", err)
-	}
-
-	c.Destination.Table = "main.raw.customers"
 	if err := c.Validate(); err != nil {
-		t.Fatalf("three-part table rejected with a unity catalogs_also entry: %v", err)
+		t.Fatalf("two-part table refused with a unity catalogs_also entry: %v", err)
 	}
 }
 

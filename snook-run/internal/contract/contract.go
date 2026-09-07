@@ -354,20 +354,14 @@ func catalogProvider(cat Catalog) string {
 	return strings.ToLower(p)
 }
 
-// unityDestination reports whether any catalog this contract commits to is
-// Unity — the destination's own, or a further catalog told about a mirror.
-// Either one publishes the classification as Unity column tags, and both use
-// destination.table to address the columns.
+// unityDestination reports whether the catalog this contract's table is
+// named for is Unity. Only the primary: an also-catalog is addressed over
+// the Iceberg REST endpoint, which scopes the catalog by the prefix it
+// advertises, so the table there is namespace.table like every other REST
+// catalog, and the column tags are qualified with the catalog the properties
+// name rather than with the table's own words.
 func unityDestination(c *Contract) bool {
-	if catalogProvider(c.Destination.Catalog) == "unity" {
-		return true
-	}
-	for _, a := range c.Destination.CatalogsAlso {
-		if catalogProvider(a.Catalog) == "unity" {
-			return true
-		}
-	}
-	return false
+	return catalogProvider(c.Destination.Catalog) == "unity"
 }
 
 // threePart reports whether a table is named catalog.schema.table, with

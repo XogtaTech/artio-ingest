@@ -15,18 +15,20 @@ import os, sys, re, json, glob
 D=sys.argv[1]; uri=os.environ["URI"]; cat=os.environ["CATALOG"]
 # A managed table's files live where Unity puts them; the contract says so
 # rather than naming a prefix of its own.
-PREFIX="@table"
+PREFIX='"@table"'
 
 def catalogs(credref):
     return {"azure-unity": {"kind": "unity", "warehouse": cat, "access": "readwrite",
-            "properties": {"uri": uri, "scope": "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default",
-                           "oauth2-server-uri": os.environ.get("OAUTH_URI", "")},
+            "properties": {"uri": uri, "scope": os.environ.get("CATALOG_SCOPE", ""),
+                           "rest.authorization-url": os.environ.get("OAUTH_URI", "")},
             "propertiesRef": {"credential": credref}}}
 
-for path, ref in (("etl/catalogs.databricks.json", "vault:secret/data/snook/cloud/databricks#CATALOG_CREDENTIAL"),
+# The credential is a pair Vault holds as two fields of the azure secret;
+# vault/env.sh joins them, so both files name that environment.
+for path, ref in (("etl/catalogs.databricks.json", "env:CATALOG_CREDENTIAL"),
                   ("etl/catalogs.dbx.json", "env:CATALOG_CREDENTIAL")):
     p=os.path.join(D, path)
-    doc=catalogs(ref); doc["azure-unity"]["properties"]["oauth2-server-uri"]=os.environ["OAUTH_URI"]
+    doc=catalogs(ref); doc["azure-unity"]["properties"]["rest.authorization-url"]=os.environ["OAUTH_URI"]
     json.dump(doc, open(p,"w"), indent=2); open(p,"a").write("\n"); print("wrote", path)
 
 # The pod's pipelines: the same files with the catalog's name changed.

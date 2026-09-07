@@ -279,7 +279,6 @@ destination:
   landed_prefix: s3://snook-demo-749771281141-260905/landed/customer_profile
   mirrors:
   - gs://snook-demo-snook-demo-260905-260905/landed/customer_profile
-  - abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/customer_profile
   catalogs_also:
   - name: gcp-biglake
     catalog:
@@ -287,12 +286,12 @@ destination:
       uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
       props_ref: vault:secret/data/snook/cloud/gcp#CATALOG_PROPS
     mirror: gs://snook-demo-snook-demo-260905-260905/landed/customer_profile
-  - name: azure-polaris
+  - name: azure-unity
     catalog:
-      provider: polaris
-      uri: http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog
-      props_ref: vault:secret/data/snook/cloud/azure#CATALOG_PROPS
-    mirror: abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/customer_profile
+      provider: unity
+      uri: https://adb-7405616010702955.15.azuredatabricks.net/api/2.1/unity-catalog/iceberg-rest
+      props_ref: vault:secret/data/snook/cloud/databricks#CATALOG_PROPS
+    mirror: "@table"
   create_if_absent: true
   schema_evolution: add
 policy:
