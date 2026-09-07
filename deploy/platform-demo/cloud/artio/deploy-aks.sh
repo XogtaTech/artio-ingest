@@ -10,6 +10,7 @@ D=$(cd "$(dirname "$0")/../.." && pwd); ARTIO="$D/../../../artio-dr"
 # Both clouds' secrets, the source's (AWS) last so the generic names — the
 # bucket the tables live in — are the source's.
 . "$D/vault/env.sh" cloud/azure
+[ "${TARGET:-polaris}" = unity ] && . "$D/vault/env.sh" cloud/databricks
 . "$D/vault/env.sh" cloud/aws
 : "${AKS_KUBECONFIG:?}" "${ACR_LOGIN_SERVER:?}" "${AZURE_CLIENT_ID:?}" "${AZURE_CLIENT_SECRET:?}" "${SNOOK_ADLS_ACCOUNT:?}" "${POLARIS_CREDENTIAL:?}" \
   "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_REGION:?}" "${SNOOK_CLOUD_BUCKET:?}"
