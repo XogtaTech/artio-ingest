@@ -1216,6 +1216,21 @@ DR's Iceberg replicator, every snapshot of every table, in
     them was malformed for a Java reader and only a Go reader had ever
     looked.
 
+77. **A format version is a reader's contract** (`platform-demo`,
+    `artio-dr`). Unity Catalog will not hold Iceberg delete files below
+    format version 3, so the dimension's replica had to be version 3 to
+    carry eleven days of history. Version 3 is not a free upgrade: Athena
+    and Glue read to version 2 today, and Athena reading the same number
+    as the other four engines is a claim this demo makes. Two consequences
+    followed. The dimension is built copy-on-write everywhere now, so no
+    delete file is ever written and nothing but that one historical
+    replica needs version 3; the encoding was never chosen, it was the
+    engine's default for a table that could hold deletes, and copy-on-write
+    produces the identical dimension. And a replica no longer carries its
+    source's version onto a target that already exists at a lower one,
+    because a replication that quietly upgrades a table is a replication
+    that stops a query engine reading it.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

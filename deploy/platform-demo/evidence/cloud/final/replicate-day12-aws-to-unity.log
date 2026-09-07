@@ -1,0 +1,11 @@
+artio-iceberg: 2026/09/07 17:26:47 s3://snook-demo-749771281141-260905/gold.db/digital_engagement/metadata/snap-4597383320846670330-0-85ef52c4-773e-421d-91c6-1c2f22512246.avro: the source wrote 20 of 
+artio-iceberg: 2026/09/07 17:27:18 gold.digital_engagement: 14 snapshot(s) applied, 14 file(s) (54910 B) copied, registered in 41s
+artio-iceberg: 2026/09/07 17:28:12 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/566c9933-6e30-4e4b-b048-287123c43385-m1.avro: the source wrote 41 of the schema's annotations awa
+artio-iceberg: 2026/09/07 17:28:12 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/snap-7109387447798184156-0-566c9933-6e30-4e4b-b048-287123c43385.avro: the source wrote 20 of the 
+artio-iceberg: 2026/09/07 17:28:13 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/270c343e-45c8-48d6-994e-5949d5208bb6-m1.avro: the source wrote 41 of the schema's annotations awa
+artio-iceberg: 2026/09/07 17:28:14 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/snap-2119293482072286389-0-270c343e-45c8-48d6-994e-5949d5208bb6.avro: the source wrote 20 of the 
+artio-iceberg: 2026/09/07 17:28:21 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/0565d2a5-6e88-4db6-89af-6c2ec2aa17d3-m1.avro: the source wrote 41 of the schema's annotations awa
+artio-iceberg: 2026/09/07 17:28:22 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/snap-8905727357640218477-0-0565d2a5-6e88-4db6-89af-6c2ec2aa17d3.avro: the source wrote 20 of the 
+artio-iceberg: 2026/09/07 17:28:22 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/178f41ea-4a2c-4cec-b219-86dd648e4d6d-m1.avro: the source wrote 41 of the schema's annotations awa
+artio-iceberg: 2026/09/07 17:28:24 s3://snook-demo-749771281141-260905/silver.db/customer_dim/metadata/snap-3989565545914664325-0-178f41ea-4a2c-4cec-b219-86dd648e4d6d.avro: the source wrote 20 of the 
+artio-iceberg: 2026/09/07 17:29:24 silver.customer_dim: 23 snapshot(s) applied, 23 file(s) (1.31 GB) copied, registered in 2m6s

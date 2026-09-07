@@ -1,0 +1,7 @@
+container "replicator" in pod "artio-iceberg-zk84x" is waiting to start: ContainerCreating
+container "replicator" in pod "artio-iceberg-zk84x" is waiting to start: ContainerCreating
+container "replicator" in pod "artio-iceberg-zk84x" is waiting to start: ContainerCreating
+artio-iceberg: 2026/09/07 16:05:43 gold.branch_performance: 0 snapshot(s) applied, 0 file(s) (0 B) copied in 1s
+artio-iceberg: 2026/09/07 16:05:44 gold.customer_txn_summary: 0 snapshot(s) applied, 0 file(s) (0 B) copied in 0s
+artio-iceberg: 2026/09/07 16:05:44 gold.digital_engagement: 0 snapshot(s) applied, 0 file(s) (0 B) copied in 1s
+artio-iceberg: 2026/09/07 16:05:51 silver.customer_dim: 2 snapshot(s) applied, 0 file(s) (0 B) copied in 7s
