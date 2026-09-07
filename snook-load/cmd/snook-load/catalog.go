@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/XogtaTech/snook-load/internal/catalogprofile"
 	"github.com/XogtaTech/snook-load/internal/ice"
 )
 
@@ -20,7 +21,7 @@ import (
 
 func runCatalog(args []string) int {
 	fs := flag.NewFlagSet("catalog", flag.ContinueOnError)
-	provider := fs.String("catalog-provider", "rest", "rest | glue | biglake | sql | hive")
+	provider := fs.String("catalog-provider", "rest", "rest | polaris | unity | glue | biglake | sql | hive")
 	uri := fs.String("catalog-uri", "", "catalog endpoint")
 	namespace := fs.String("namespace", "", "list the tables in this namespace")
 	tableName := fs.String("table", "", "report this table's columns (namespace.table)")
@@ -40,7 +41,14 @@ func runCatalog(args []string) int {
 	// a process listing and a shell history.
 	props := parseProps(os.Getenv("PUSHPARQ_CATALOG_PROPS"))
 
-	cat, err := ice.OpenCatalog(ctx, *provider, *uri, props)
+	// The provider's name as the contract spells it (polaris, unity are
+	// REST by another name), normalised the way the loads normalise it.
+	catalogType, props, err := catalogprofile.Iceberg(*provider, props)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	cat, err := ice.OpenCatalog(ctx, catalogType, *uri, props)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1

@@ -263,7 +263,10 @@ func Create(ctx context.Context, cat catalog.Catalog, ident string, schema *iceb
 		return fmt.Errorf("check namespace %s: %w", strings.Join(ns, "."), err)
 	}
 	if !present {
-		if err := cat.CreateNamespace(ctx, ns, nil); err != nil {
+		// An empty property map, not a nil one: nil goes out as JSON null,
+		// and Polaris reads a null property set as a custom, empty location
+		// and refuses the namespace.
+		if err := cat.CreateNamespace(ctx, ns, iceberg.Properties{}); err != nil {
 			low := strings.ToLower(err.Error())
 			if !strings.Contains(low, "exists") && !strings.Contains(low, "409") {
 				return fmt.Errorf("create namespace %s: %w", strings.Join(ns, "."), err)
