@@ -1137,6 +1137,18 @@ DR's Iceberg replicator, every snapshot of every table, in
     check re-opens the tunnel and starts nothing. A health check that
     cannot tell "gone" from "unreachable" should not be allowed to act.
 
+71. **A connection that did not know it was dead** (`raaga`, `agent`;
+    `platform-demo`, `cloud/*/deploy.sh`). The AKS agent reaches the bus
+    on EKS through the public load balancer, which drops a connection that
+    has been idle for a few minutes and tells neither end. The agent's
+    execution store held one such connection through the hour before day
+    11's first dispatch, used it, and the agent died on the first
+    statement — five times, once per redelivery. Two fixes, both kept: TCP
+    keepalives on the bus DSN wherever a load balancer is in the path, and
+    a store that asks its connection whether it is alive before each use
+    and replaces it when it is not. The GKE agent had the same connection
+    and never sat idle long enough to find out.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

@@ -114,6 +114,9 @@ EKS_KUBE="$D/.state/vault/eks.kubeconfig"
 aws eks update-kubeconfig --region "${AWS_REGION:?}" --name snook-demo --kubeconfig "$EKS_KUBE" >/dev/null
 DSN=$(kubectl --kubeconfig "$EKS_KUBE" -n raaga get secret raaga-bus-database -o jsonpath='{.data.dsn}' | base64 -d)
 DSN=$(printf '%s' "$DSN" | sed "s|@raaga-bus.raaga.svc.cluster.local:5432|@$RAAGA_BUS_PUBLIC_HOST:5432|")
+# Through a load balancer the connection is dropped when idle; keepalives
+# keep it, and the agent does not find it dead an hour later (finding 71).
+case "$DSN" in *keepalives*) ;; *\?*) DSN="$DSN&keepalives=1&keepalives_idle=60&keepalives_interval=10&keepalives_count=3" ;; *) DSN="$DSN?keepalives=1&keepalives_idle=60&keepalives_interval=10&keepalives_count=3" ;; esac
 kubectl -n raaga delete secret raaga-bus-database >/dev/null 2>&1 || true
 kubectl -n raaga create secret generic raaga-bus-database --from-literal=dsn="$DSN"
 sed "s|REPLACE_ACR|$ACR_LOGIN_SERVER|g" "$D/cloud/azure/agent-values.yaml" > "$D/.state/vault/aks-agent-values.yaml"
