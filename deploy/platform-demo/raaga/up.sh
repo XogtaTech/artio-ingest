@@ -43,3 +43,6 @@ echo "master api :8080, scheduler, outcome-consumer, agent mac-host-agent (envir
 # this script owns their lifetime.
 if [ "${RAAGA_UP_WAIT:-0}" = 1 ]; then wait; fi
 exit 0
+
+# The mode the estate reads: a local master, to be started again if it stops.
+echo local > "$ST/mode"
