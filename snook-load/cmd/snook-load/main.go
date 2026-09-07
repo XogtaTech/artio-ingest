@@ -47,7 +47,13 @@ Common options:
 
 append options:
   -object-prefix string  object-store prefix where snook-ship landed the files;
-                         each manifest part maps to <prefix>/<basename>
+                         each manifest part maps to <prefix>/<basename>.
+                         @table instead of a URI lands them under the
+                         destination table's own location (<location>/data),
+                         which the catalog is asked for — the only prefix a
+                         Unity Catalog managed table accepts. With
+                         -create-if-absent the table is created first and the
+                         location the catalog assigns is used.
 
 upsert options:
   -key string            merge key column(s), comma-separated
@@ -358,7 +364,9 @@ func runSnapshot(args []string) int { return runAppendLike("snapshot", args) }
 func runAppendLike(mode string, args []string) int {
 	fs := flag.NewFlagSet(mode, flag.ExitOnError)
 	c := addCommon(fs)
-	objectPrefix := fs.String("object-prefix", "", "object prefix where the files were landed")
+	objectPrefix := fs.String("object-prefix", "",
+		"object prefix where the files were landed, or "+ice.TablePrefix+
+			" to land them under the destination table's own location")
 	partitionColumn := fs.String("partition-column", "", "snapshot: the column the table is partitioned by")
 	partitionValue := fs.String("partition-value", "", "snapshot: this run's value of the partition column; its partition is replaced")
 	_ = fs.Parse(args)
@@ -384,25 +392,46 @@ func runAppendLike(mode string, args []string) int {
 	if done, code := nothingToIngest(m, mode, c); done {
 		return code
 	}
+	// @table lands the files wherever the catalog says the table lives, which
+	// is the only prefix a Unity Catalog managed table will accept: Unity
+	// chooses the location, and its REST write path refuses files from
+	// anywhere else. Resolving it needs the table open — and, when the
+	// contract asked for the table to be created, created first, because the
+	// catalog assigns the location at creation. So the layout of this batch
+	// onto the prefix waits until the iceberg branch below has both.
+	tableRelative := ice.IsTablePrefix(*objectPrefix)
 	prefix := strings.TrimRight(*objectPrefix, "/")
+
 	// sources are where the extract wrote; paths are where the table will read.
 	// They are the same location when the platform runs beside the warehouse,
 	// and different when it does not — which is the whole point: the extract
 	// runs on the source system and the destination is somewhere else.
-	var sources, paths, appendable, pushable []string
+	var sources []string
 	for _, p := range m.DataFiles() {
-		path := prefix + "/" + filepath.Base(p.Path)
 		sources = append(sources, p.Path)
-		paths = append(paths, path)
-		// An extract that found nothing still writes a Parquet file — header,
-		// schema, no row groups. Iceberg refuses to reference one ("record
-		// count must be greater than 0") and refuses the whole batch with it,
-		// so a watermark run on a quiet source would fail the pipeline. That
-		// is the ordinary case for incremental ingestion, not an error.
-		if p.Rows > 0 {
-			appendable = append(appendable, path)
-			pushable = append(pushable, p.Path)
+	}
+	// layout maps this batch's parts onto a landed prefix. Written once and
+	// called from two places rather than inlined, because the whole of @table
+	// is that the same mapping happens against a prefix nobody knew yet.
+	layout := func(prefix string) (paths, appendable, pushable []string) {
+		for _, p := range m.DataFiles() {
+			path := prefix + "/" + filepath.Base(p.Path)
+			paths = append(paths, path)
+			// An extract that found nothing still writes a Parquet file — header,
+			// schema, no row groups. Iceberg refuses to reference one ("record
+			// count must be greater than 0") and refuses the whole batch with it,
+			// so a watermark run on a quiet source would fail the pipeline. That
+			// is the ordinary case for incremental ingestion, not an error.
+			if p.Rows > 0 {
+				appendable = append(appendable, path)
+				pushable = append(pushable, p.Path)
+			}
 		}
+		return paths, appendable, pushable
+	}
+	var paths, appendable, pushable []string
+	if !tableRelative {
+		paths, appendable, pushable = layout(prefix)
 	}
 	// Whichever copy is readable here is the one to check and to create the
 	// table from: before a push the bytes exist only locally.
@@ -413,7 +442,6 @@ func runAppendLike(mode string, args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	im.Files = appendable
 	if snapshot {
 		im.PartitionColumn, im.PartitionValue = *partitionColumn, *partitionValue
 	}
@@ -427,9 +455,16 @@ func runAppendLike(mode string, args []string) int {
 			return 2
 		}
 		// Create from whichever copy is readable: before a push the bytes are
-		// only on this machine.
+		// only on this machine. Under @table there is no landed copy to read
+		// instead — the location it would be at is the answer the table has
+		// not been asked for yet — so the batch's own paths are used, which
+		// the schema read resolves through the FileIO for their scheme
+		// wherever they are.
 		createFrom := paths
-		if len(localSources) == len(sources) {
+		switch {
+		case tableRelative:
+			createFrom = sources
+		case len(localSources) == len(sources):
 			createFrom = localSources
 		}
 		if err := ensureTablePartitioned(ctx, c, catalogType, props, createFrom, *partitionColumn); err != nil {
@@ -438,8 +473,36 @@ func runAppendLike(mode string, args []string) int {
 		}
 		h, err := ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
 		if err != nil {
+			// Under @table a missing table is not just a failed load, it is
+			// the reason nowhere could be found to put the files — worth
+			// saying, because the operator gave no prefix to check.
+			if tableRelative && ice.IsTableNotFound(err) {
+				fmt.Fprintf(os.Stderr,
+					"%s: -object-prefix %s lands the files where the catalog says %s lives, "+
+						"and the catalog does not have that table.\n", mode, ice.TablePrefix, c.table)
+				if c.createIfAbsent {
+					fmt.Fprintf(os.Stderr,
+						"  -create-if-absent was given and the table was still not there afterwards: "+
+							"the batch carried no file to create it from.\n")
+				} else {
+					fmt.Fprintf(os.Stderr,
+						"  Create it first, or set destination.create_if_absent (-create-if-absent) "+
+							"so this run creates it and lands under the location the catalog assigns.\n")
+				}
+				return 1
+			}
 			fmt.Fprintln(os.Stderr, err)
 			return 1
+		}
+		if tableRelative {
+			landed, lerr := ice.LandingPrefix(*objectPrefix, h)
+			if lerr != nil {
+				fmt.Fprintln(os.Stderr, mode+":", lerr)
+				return 1
+			}
+			prefix = landed
+			paths, appendable, pushable = layout(prefix)
+			fmt.Printf("snook-load: -object-prefix %s resolved to %s\n", ice.TablePrefix, prefix)
 		}
 		if snapshot && !hasColumn(h.PartitionColumns(), *partitionColumn) {
 			// A snapshot into an unpartitioned table would delete by a full
@@ -497,11 +560,22 @@ func runAppendLike(mode string, args []string) int {
 		// Each file is read from where it actually lives: held shards locally,
 		// already-landed ones through the table's FileIO. One opener for the
 		// whole batch could not express that mix.
-		if err := checkDQ(c.dq, appendable, mixedOpener(ctx, h, readableLocally(pushable))); err != nil {
+		//
+		// Under @table the files are checked at their source rather than at
+		// the destination, because the destination is the table's own location
+		// and nothing has been copied there yet. Same bytes, read a step
+		// earlier — and the check still happens before the copy, which is the
+		// property that matters: a batch that fails its rules must not leave
+		// the source system.
+		dqPaths, dqOpen := appendable, mixedOpener(ctx, h, readableLocally(pushable))
+		if tableRelative {
+			dqPaths, dqOpen = pushable, sourceOpener(ctx, props, readableLocally(pushable))
+		}
+		if err := checkDQ(c.dq, dqPaths, dqOpen); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		pushed, err := pushFiles(ctx, h, prefix, pushable)
+		pushed, err := pushFiles(ctx, h, props, prefix, pushable)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -538,6 +612,15 @@ func runAppendLike(mode string, args []string) int {
 			fmt.Fprintln(os.Stderr, "snapshot: partition replacement is implemented for iceberg tables only")
 			return 2
 		}
+		if tableRelative {
+			// A Delta table's location comes from delta.table-uri, not from an
+			// Iceberg catalog, and guessing which is meant would land the files
+			// somewhere plausible and wrong.
+			fmt.Fprintf(os.Stderr,
+				"%s: -object-prefix %s is resolved from an Iceberg table's catalog location; "+
+					"give a literal prefix for a delta destination\n", mode, ice.TablePrefix)
+			return 2
+		}
 		tableURI, err := c.deltaTableURI()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "append:", err)
@@ -572,6 +655,10 @@ func runAppendLike(mode string, args []string) int {
 			im.TableVersion = &version
 		}
 	}
+	// Recorded after the branch, not before it: under @table the files' paths
+	// were not known until the catalog was asked where the table lives, and a
+	// manifest naming paths the run did not use is a broken chain of custody.
+	im.Files = appendable
 	if err := im.finalize(c.ingestManifest); err != nil {
 		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
 		return 1
@@ -605,9 +692,22 @@ func runUpsert(args []string) int {
 	fs := flag.NewFlagSet("upsert", flag.ExitOnError)
 	c := addCommon(fs)
 	keys := fs.String("key", "", "merge key column(s), comma-separated")
+	// An upsert has always written into the table's own data location — it
+	// rewrites the table's files, so there is nowhere else its output could
+	// go. The flag is accepted so a contract that says @table for its
+	// destination can say it in every load mode, and a literal prefix is
+	// refused rather than quietly ignored.
+	objectPrefix := fs.String("object-prefix", "",
+		"only "+ice.TablePrefix+": an upsert writes into the table's own data location")
 	_ = fs.Parse(args)
 	if err := c.validate(); err != nil {
 		fmt.Fprintln(os.Stderr, "upsert:", err)
+		return 2
+	}
+	if p := strings.TrimSpace(*objectPrefix); p != "" && !ice.IsTablePrefix(p) {
+		fmt.Fprintf(os.Stderr,
+			"upsert: -object-prefix %q: an upsert rewrites the table's own files and writes "+
+				"its output beside them, so only %s is accepted here\n", p, ice.TablePrefix)
 		return 2
 	}
 	if *keys == "" {
@@ -967,9 +1067,14 @@ func publishNativeTags(
 	if !configured {
 		// The common case for anyone not using Unity's governance features.
 		fmt.Fprintln(os.Stderr, "classification:", support.Note)
+		// The variables the client actually reads. This used to name
+		// SNOOK_UNITY_WAREHOUSE_ID, which nothing has ever read: the tag API
+		// needs no SQL warehouse, and an operator following the message
+		// provisioned one and still got no tags.
 		fmt.Fprintln(os.Stderr,
-			"classification: set SNOOK_UNITY_HOST, SNOOK_UNITY_TOKEN and "+
-				"SNOOK_UNITY_WAREHOUSE_ID to write them.")
+			"classification: set SNOOK_UNITY_HOST and either SNOOK_UNITY_TOKEN, or "+
+				"SNOOK_UNITY_CLIENT_ID and SNOOK_UNITY_CLIENT_SECRET for a service "+
+				"principal, to write them.")
 		return
 	}
 

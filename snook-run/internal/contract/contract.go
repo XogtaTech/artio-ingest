@@ -333,6 +333,58 @@ type AlsoCatalog struct {
 	Mirror  string  `yaml:"mirror"`
 }
 
+// TablePrefix is the mirror that names no location: the catalog is asked
+// where its table lives and the files land there. snook-load spells its
+// -object-prefix the same way, and the runner passes this through as one.
+const TablePrefix = "@table"
+
+// TableRelativeMirror reports whether a catalogs_also entry defers to its
+// table's own location instead of reading one of destination.mirrors.
+func TableRelativeMirror(mirror string) bool {
+	return strings.EqualFold(strings.TrimSpace(mirror), TablePrefix)
+}
+
+// catalogProvider is what a catalog block declares, with the deprecated type
+// standing in when provider is absent.
+func catalogProvider(cat Catalog) string {
+	p := strings.TrimSpace(cat.Provider)
+	if p == "" {
+		p = strings.TrimSpace(cat.Type)
+	}
+	return strings.ToLower(p)
+}
+
+// unityDestination reports whether any catalog this contract commits to is
+// Unity — the destination's own, or a further catalog told about a mirror.
+// Either one publishes the classification as Unity column tags, and both use
+// destination.table to address the columns.
+func unityDestination(c *Contract) bool {
+	if catalogProvider(c.Destination.Catalog) == "unity" {
+		return true
+	}
+	for _, a := range c.Destination.CatalogsAlso {
+		if catalogProvider(a.Catalog) == "unity" {
+			return true
+		}
+	}
+	return false
+}
+
+// threePart reports whether a table is named catalog.schema.table, with
+// nothing empty.
+func threePart(table string) bool {
+	parts := strings.Split(strings.TrimSpace(table), ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if strings.TrimSpace(p) == "" {
+			return false
+		}
+	}
+	return true
+}
+
 // PathsFor is where a location differs from the machine it was authored on.
 //
 // Every field is optional: what an environment does not state, it inherits.
@@ -934,7 +986,14 @@ func (c *Contract) validate(caps Capabilities) error {
 		if mirror == "" {
 			return fmt.Errorf("destination.catalogs_also[%d] %q needs mirror: the copy of the files it commits", i, name)
 		}
-		if !seenMirror[mirror] {
+		// @table is the one mirror that is not a location the run wrote to:
+		// it says this catalog decides where its own files go, and the load
+		// lands them under the table's own location. A Unity Catalog managed
+		// table is why it exists — Unity assigns the storage location and its
+		// REST endpoint accepts writes nowhere else, so the contract cannot
+		// name a prefix for one and must not be made to invent a mirror it
+		// would then have to keep in step.
+		if !TableRelativeMirror(mirror) && !seenMirror[mirror] {
 			return fmt.Errorf(
 				"destination.catalogs_also[%d] %q reads mirror %q, which is not one of "+
 					"destination.mirrors: a catalog can only be told about files that were written",
@@ -1004,6 +1063,22 @@ func (c *Contract) validate(caps Capabilities) error {
 		strings.TrimSpace(ns) == "" || strings.TrimSpace(name) == "" {
 		return fmt.Errorf(
 			"destination.table %q needs a namespace: namespace.table",
+			c.Destination.Table)
+	}
+	// Unity names things in three parts, and its column tags in four:
+	// catalog.schema.table.column. A two-part table leaves the catalog to be
+	// guessed, and a guess tags a column in whichever catalog happens to have
+	// a schema and table of that name — a mis-tag is worse than a refusal,
+	// because the mask or row filter bound to it then protects the wrong data
+	// while appearing to work. snook-load refuses to guess, but it refuses at
+	// tagging time, which is after the rows have landed. This is the same
+	// refusal while somebody is still looking at the contract.
+	if unityDestination(c) && !threePart(c.Destination.Table) {
+		return fmt.Errorf(
+			"destination.table %q needs three parts for a unity catalog "+
+				"(catalog.schema.table): Unity identifies a column as "+
+				"catalog.schema.table.column, and the classification's column tags "+
+				"cannot be written against a name that leaves the catalog out",
 			c.Destination.Table)
 	}
 	switch c.Destination.Catalog.Provider {

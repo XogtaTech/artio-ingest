@@ -42,13 +42,22 @@ func stripFileScheme(p string) string {
 // which is what happens when the platform does run beside the warehouse and the
 // extract wrote straight to the landed prefix. Copying a file onto itself
 // truncates it, so this is a correctness check, not an optimisation.
+//
+// The object-store case matters now that -object-prefix @table resolves the
+// destination from the catalog: a file that already sits inside the table's
+// own location is referenced where it is, and copying it onto itself through
+// the FileIO would at best rewrite it and at worst empty it.
 func samePlace(src, dst string) bool {
 	if !strings.Contains(dst, "://") || strings.HasPrefix(dst, "file://") {
 		a, err1 := filepath.Abs(stripFileScheme(src))
 		b, err2 := filepath.Abs(stripFileScheme(dst))
 		return err1 == nil && err2 == nil && a == b
 	}
-	return false
+	// Two URIs are the same object when they are the same URI. Nothing
+	// cleverer: a store's aliases (a path-style and a virtual-host form of one
+	// bucket) are not something this can decide, and guessing they differ
+	// costs a copy while guessing they match loses the file.
+	return src == dst
 }
 
 // joinPrefix places name inside prefix, keeping prefix's query string where it
@@ -78,21 +87,31 @@ func joinPrefix(prefix, name string) string {
 	return u.String()
 }
 
-// pushFiles copies local files to the landed prefix through the table's FileIO
-// and returns how many moved. Files already in place are left alone.
+// pushFiles copies a batch's files to the landed prefix through the table's
+// FileIO and returns how many moved. Files already in place are left alone.
+//
+// A source is read from wherever it actually is. Usually that is this machine,
+// because this usually runs beside the extract — but not always: a further
+// catalog is told about a copy that was landed on another cloud, and with
+// -object-prefix @table the destination is the table's own location on a
+// third. So the read goes through the FileIO for the source's scheme,
+// configured by the catalog properties, and the write through the table's own.
+// The alternative — refusing anything not on local disk — is what stopped a
+// Unity managed table being a destination at all, since it cannot be told
+// about files where they already are.
 //
 // The copy is streamed. Reading each file into memory first cost as much RAM as
 // the largest data file, which on an unsharded extract is the entire extract —
 // and the source system this runs on is somebody's database host, not a machine
 // sized for holding a copy of their table.
-func pushFiles(ctx context.Context, h *ice.Handle, prefix string, srcs []string) (int, error) {
+func pushFiles(ctx context.Context, h *ice.Handle, props map[string]string, prefix string, srcs []string) (int, error) {
 	pushed := 0
 	for _, src := range srcs {
 		dst := joinPrefix(prefix, filepath.Base(src))
 		if samePlace(src, dst) {
 			continue
 		}
-		f, err := os.Open(stripFileScheme(src))
+		f, size, err := ice.OpenSource(ctx, props, src)
 		if err != nil {
 			return pushed, fmt.Errorf("push %s: %w", filepath.Base(src), err)
 		}
@@ -100,9 +119,10 @@ func pushFiles(ctx context.Context, h *ice.Handle, prefix string, srcs []string)
 		// pass as the primary, and this load is a further catalog being told
 		// about that copy. Uploading it again would cost the transfer and
 		// change nothing; a different size is a different file, and is
-		// replaced.
-		if st, err := f.Stat(); err == nil {
-			if have, ok := h.ObjectSize(ctx, dst); ok && have == st.Size() {
+		// replaced. A store that will not say how big the source is (size < 0)
+		// is not evidence of a match, so the copy goes ahead.
+		if size >= 0 {
+			if have, ok := h.ObjectSize(ctx, dst); ok && have == size {
 				_ = f.Close()
 				fmt.Fprintf(os.Stderr, "snook-load: %s already at %s, not pushed again\n", filepath.Base(src), dst)
 				continue

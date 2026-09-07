@@ -2,6 +2,7 @@ package ice
 
 import (
 	"context"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -103,5 +104,46 @@ func TestALandedFileOnAnUnknownSchemeIsAnErrorNotAPanic(t *testing.T) {
 	_, err := openLanded(context.Background(), nil, "tape://vault/x.parquet")
 	if err == nil || !strings.Contains(err.Error(), "tape://vault/x.parquet") {
 		t.Fatalf("unknown scheme: %v", err)
+	}
+}
+
+// OpenSource is the reading half of landing a batch under a table's own
+// location: the bytes may be on this machine, or on the store the batch was
+// landed on, which under @table is not the store the table is on.
+func TestOpenSourceReadsAFileWhereverTheBatchHoldsIt(t *testing.T) {
+	p := writeParquet(t, []arrow.Field{withID("a", "1")})
+	onDisk, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := "fake://" + strings.TrimPrefix(filepath.Dir(p), "/") + "/" + filepath.Base(p)
+
+	for _, src := range []string{p, "file://" + p, elsewhere} {
+		f, size, err := OpenSource(context.Background(), nil, src)
+		if err != nil {
+			t.Fatalf("OpenSource(%s): %v", src, err)
+		}
+		if size != onDisk.Size() {
+			t.Errorf("%s: size %d, want %d", src, size, onDisk.Size())
+		}
+		body, err := io.ReadAll(f)
+		_ = f.Close()
+		if err != nil {
+			t.Fatalf("%s: read: %v", src, err)
+		}
+		if int64(len(body)) != onDisk.Size() {
+			t.Errorf("%s: read %d bytes of %d", src, len(body), onDisk.Size())
+		}
+	}
+}
+
+func TestOpenSourceOnAnUnreachableFileIsAnError(t *testing.T) {
+	// Reported here rather than as an empty push: a file the batch claims and
+	// no store has is a broken chain of custody, not a file to skip.
+	if _, _, err := OpenSource(context.Background(), nil, "tape://vault/x.parquet"); err == nil {
+		t.Fatal("an unknown scheme was opened")
+	}
+	if _, _, err := OpenSource(context.Background(), nil, filepath.Join(t.TempDir(), "absent.parquet")); err == nil {
+		t.Fatal("a missing local file was opened")
 	}
 }

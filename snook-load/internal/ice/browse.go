@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -94,9 +95,7 @@ func TableSchema(ctx context.Context, cat catalog.Catalog, ident string) (fields
 	tbl, err := cat.LoadTable(ctx, strings.Split(ident, "."))
 	if err != nil {
 		// The catalog answering "no such table" is not a failure of the call.
-		if strings.Contains(strings.ToLower(err.Error()), "nosuchtable") ||
-			strings.Contains(strings.ToLower(err.Error()), "does not exist") ||
-			strings.Contains(strings.ToLower(err.Error()), "not found") {
+		if IsTableNotFound(err) {
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("load table %s: %w", ident, err)
@@ -224,6 +223,36 @@ func openLanded(ctx context.Context, props map[string]string, p string) (landedF
 		return nil, fmt.Errorf("file io for %s: %w", p, err)
 	}
 	return fs.Open(p)
+}
+
+// OpenSource opens one of a batch's files where the batch actually holds it,
+// and reports its size.
+//
+// The batch is not always on this machine and not always where the table is.
+// A further catalog is told about a copy that was landed on another cloud
+// entirely, and a Unity managed table will only accept files under the
+// location Unity assigned — so the file has to be read from wherever it is
+// and written to where the table wants it, through two different FileIOs.
+// This is the reading half; Handle.WriteFrom is the writing half.
+//
+// The size is -1 when the store will not say. A caller comparing it against
+// what is already at the destination must treat that as "cannot tell" rather
+// than as a mismatch.
+func OpenSource(ctx context.Context, props map[string]string, path string) (io.ReadCloser, int64, error) {
+	f, err := openLanded(ctx, props, path)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Asserted rather than required of landedFile: an *os.File and the
+	// FileIO's File both have it, and a store that does not is answered with
+	// "cannot tell" instead of a failure to open.
+	size := int64(-1)
+	if s, ok := f.(interface{ Stat() (fs.FileInfo, error) }); ok {
+		if st, serr := s.Stat(); serr == nil {
+			size = st.Size()
+		}
+	}
+	return f, size, nil
 }
 
 // fileIOProps is props as the FileIO wants them: the BigLake catalog's key

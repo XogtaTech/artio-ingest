@@ -77,3 +77,104 @@ func TestTheScaleMatrixContractsStillValidate(t *testing.T) {
 		}
 	}
 }
+
+// Unity names things in three parts and its column tags in four. A two-part
+// table leaves the catalog to be guessed, and the guess would tag a column in
+// whichever catalog happens to have that schema and table — so a mask bound to
+// the tag protects the wrong data while appearing to work. snook-load refuses
+// to guess, but only once the rows have already landed.
+
+func TestAUnityDestinationNeedsAThreePartTable(t *testing.T) {
+	err := destContract("raw.customers", "https://w.cloud.databricks.com", "unity").Validate()
+	if err == nil {
+		t.Fatal("a two-part table was accepted for a unity catalog")
+	}
+	if !strings.Contains(err.Error(), "three parts") ||
+		!strings.Contains(err.Error(), "catalog.schema.table") {
+		t.Errorf("error does not say what is wrong: %v", err)
+	}
+}
+
+func TestAThreePartTableSatisfiesUnity(t *testing.T) {
+	c := destContract("main.raw.customers", "https://w.cloud.databricks.com", "unity")
+	if err := c.Validate(); err != nil {
+		t.Fatalf("main.raw.customers rejected for unity: %v", err)
+	}
+}
+
+func TestEmptyPartsOfAUnityTableAreRefused(t *testing.T) {
+	for _, table := range []string{"main..customers", ".raw.customers", "main.raw.", "main.raw.customers.card"} {
+		if err := destContract(table, "https://w.cloud.databricks.com", "unity").Validate(); err == nil {
+			t.Errorf("unity table %q was accepted", table)
+		}
+	}
+}
+
+func TestOtherCatalogsStillTakeTwoParts(t *testing.T) {
+	// The three-part rule is Unity's, not everyone's: a REST or Glue
+	// destination naming namespace.table is correct and must stay so.
+	for _, provider := range []string{"rest", "polaris", "glue", "hive", "sql"} {
+		if err := destContract("raw.customers", "https://cat", provider).Validate(); err != nil {
+			t.Errorf("%s rejected a two-part table: %v", provider, err)
+		}
+	}
+}
+
+func TestAUnityCatalogAlsoAlsoNeedsAThreePartTable(t *testing.T) {
+	// The further catalog publishes the same classification against the same
+	// destination.table, so it needs the name Unity can address just as much
+	// as a primary destination does.
+	c := destContract("raw.customers", "https://cat", "rest")
+	c.Destination.Mirrors = []string{"abfss://landing@acct.dfs.core.windows.net/customer"}
+	c.Destination.CatalogsAlso = []AlsoCatalog{{
+		Name:    "databricks",
+		Catalog: Catalog{Provider: "unity", Type: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
+		Mirror:  "abfss://landing@acct.dfs.core.windows.net/customer",
+	}}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("a two-part table was accepted with a unity catalogs_also entry")
+	}
+	if !strings.Contains(err.Error(), "three parts") {
+		t.Errorf("error does not say what is wrong: %v", err)
+	}
+
+	c.Destination.Table = "main.raw.customers"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("three-part table rejected with a unity catalogs_also entry: %v", err)
+	}
+}
+
+// A Unity managed table's location is Unity's to choose, so the contract
+// cannot name a prefix for it. @table is how a further catalog says so.
+
+func TestACatalogAlsoMayDeferToItsTablesOwnLocation(t *testing.T) {
+	c := destContract("main.raw.customers", "https://cat", "rest")
+	c.Destination.CatalogsAlso = []AlsoCatalog{{
+		Name:    "databricks",
+		Catalog: Catalog{Provider: "unity", Type: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
+		Mirror:  TablePrefix,
+	}}
+	// Deliberately no destination.mirrors: @table names no location the run
+	// wrote to, so requiring one to be declared would be requiring a mirror
+	// nobody writes.
+	if err := c.Validate(); err != nil {
+		t.Fatalf("@table mirror rejected: %v", err)
+	}
+}
+
+func TestALiteralMirrorStillHasToBeOneThatIsWritten(t *testing.T) {
+	c := destContract("main.raw.customers", "https://cat", "rest")
+	c.Destination.CatalogsAlso = []AlsoCatalog{{
+		Name:    "databricks",
+		Catalog: Catalog{Provider: "unity", Type: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
+		Mirror:  "abfss://landing@acct.dfs.core.windows.net/customer",
+	}}
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("a catalog over an unwritten mirror was accepted")
+	}
+	if !strings.Contains(err.Error(), "not one of") {
+		t.Errorf("error does not say what is wrong: %v", err)
+	}
+}

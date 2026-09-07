@@ -10,6 +10,14 @@ tooling family: snook-decode, snook-extract, snook-ship, snook-load.
   machine are pushed to `-object-prefix` through the table's own FileIO and
   catalog credentials (a file already there at the same size is not pushed
   again); files that are already landed are referenced where they are.
+  `-object-prefix @table` names no location: the catalog is asked where the
+  destination table lives and the files land under `<location>/data`, which is
+  the only prefix a Unity Catalog *managed* table accepts, since Unity assigns
+  the location. Under `-create-if-absent` the table is created first and the
+  location the catalog assigns is the one used; without it, a table the catalog
+  does not have is refused with what to do about it. A batch held anywhere else
+  — another prefix, another cloud — is streamed in through the two FileIOs
+  rather than referenced where it is.
   Iceberg commits one AddFiles snapshot; Delta writes append actions to the
   transaction log. A part with no rows is skipped, and an input manifest with
   no rows still writes an ingest manifest saying nothing was committed.
@@ -97,7 +105,14 @@ a column *tag*, and a policy written against a property matches nothing. Tags go
 through the Entity Tag Assignments API, which needs no SQL warehouse:
 
     export SNOOK_UNITY_HOST=https://<workspace>.cloud.databricks.com   # no /api suffix
-    export SNOOK_UNITY_TOKEN=<PAT or OAuth M2M token>
+    export SNOOK_UNITY_TOKEN=<personal access token>
+    # or, for a service principal, instead of SNOOK_UNITY_TOKEN:
+    export SNOOK_UNITY_CLIENT_ID=<client id> SNOOK_UNITY_CLIENT_SECRET=<secret>
+
+The client credentials are exchanged for a bearer through the workspace's
+`/oidc/v1/token` with scope `all-apis`, cached and renewed a minute before it
+expires; the secret travels only in that request's body. A static token, when
+set, is used as it stands and nothing is minted.
 
 Three keys per column — `snook_class`, `snook_protection`, `snook_contract` —
 because a policy binds to a key and a value, so `snook_class = 'pci'` is a rule

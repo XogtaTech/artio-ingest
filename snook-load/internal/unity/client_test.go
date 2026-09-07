@@ -3,11 +3,13 @@ package unity
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A real Databricks workspace is not reachable from a test, so what is
@@ -252,5 +254,303 @@ func TestHostWithApiSuffixIsRefused(t *testing.T) {
 	t.Setenv("SNOOK_UNITY_TOKEN", "tok")
 	if _, _, err := ConfigFromEnv(); err == nil {
 		t.Fatal("a host with an /api suffix was accepted")
+	}
+}
+
+// ── OAuth client credentials ──────────────────────────────────────────
+//
+// A workspace that has retired personal access tokens issues a service
+// principal instead, and the grant is the only way in. What is exercised here
+// is the same slice as above — everything up to the wire — plus the two things
+// that are silent when wrong: that the secret stays in the body, and that a
+// token is reused rather than minted per request.
+
+// oauthServer answers the token endpoint and the tag API from one handler, so
+// a test sees the whole exchange in order.
+type oauthServer struct {
+	mints    int
+	tags     int
+	form     url.Values
+	tokenURL string
+	auth     []string
+
+	// expires is what the token endpoint claims, and issued is the token it
+	// hands out (suffixed with the mint count, so reuse is visible).
+	expires int
+}
+
+func (s *oauthServer) handler(t *testing.T) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == tokenPath {
+			s.mints++
+			s.tokenURL = r.URL.String()
+			if err := r.ParseForm(); err != nil {
+				t.Errorf("token request body is not a form: %v", err)
+			}
+			s.form = r.PostForm
+			expires := s.expires
+			if expires == 0 {
+				expires = 3600
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"access_token":"minted-%d","token_type":"Bearer","expires_in":%d}`,
+				s.mints, expires)
+			return
+		}
+		s.tags++
+		s.auth = append(s.auth, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}
+}
+
+func oauthClient(t *testing.T, s *oauthServer) (*Client, func()) {
+	t.Helper()
+	server := httptest.NewServer(s.handler(t))
+	c := NewClient(Config{
+		Host:         server.URL,
+		ClientID:     "sp-1234",
+		ClientSecret: "very-secret",
+	})
+	c.http = server.Client()
+	return c, server.Close
+}
+
+func TestClientCredentialsMintABearer(t *testing.T) {
+	s := &oauthServer{}
+	c, done := oauthClient(t, s)
+	defer done()
+
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err != nil {
+		t.Fatalf("SetTag: %v", err)
+	}
+	if s.mints != 1 {
+		t.Fatalf("minted %d tokens for one call, want 1", s.mints)
+	}
+	if got := s.form.Get("grant_type"); got != "client_credentials" {
+		t.Errorf("grant_type = %q", got)
+	}
+	if got := s.form.Get("scope"); got != tokenScope {
+		t.Errorf("scope = %q, want %q", got, tokenScope)
+	}
+	if got := s.form.Get("client_id"); got != "sp-1234" {
+		t.Errorf("client_id = %q", got)
+	}
+	if got := s.form.Get("client_secret"); got != "very-secret" {
+		t.Errorf("client_secret did not travel in the body: %q", got)
+	}
+	if len(s.auth) != 1 || s.auth[0] != "Bearer minted-1" {
+		t.Fatalf("the API call did not present the minted token: %v", s.auth)
+	}
+}
+
+func TestTheClientSecretStaysOutOfTheURL(t *testing.T) {
+	// A query string is recorded by every proxy and access log on the path,
+	// which is the difference between a secret and a published one.
+	s := &oauthServer{}
+	c, done := oauthClient(t, s)
+	defer done()
+
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err != nil {
+		t.Fatalf("SetTag: %v", err)
+	}
+	if strings.Contains(s.tokenURL, "very-secret") || strings.Contains(s.tokenURL, "sp-1234") {
+		t.Fatalf("the credentials reached the URL: %s", s.tokenURL)
+	}
+	if s.tokenURL != tokenPath {
+		t.Errorf("token URL = %q, want %q", s.tokenURL, tokenPath)
+	}
+}
+
+func TestAMintedTokenIsReusedAcrossCalls(t *testing.T) {
+	// A classification publish is three tags per column. Minting per request
+	// would multiply every publish by two round trips and hit the token
+	// endpoint's rate limit long before the API's.
+	s := &oauthServer{}
+	c, done := oauthClient(t, s)
+	defer done()
+
+	n, err := c.SetColumnTags(context.Background(), "main.raw.customers",
+		[]Column{
+			{Name: "card_number", Class: "pci", Mode: "vault-token", Contract: "c"},
+			{Name: "last_name", Class: "pii", Mode: "fpe", Contract: "c"},
+		}, nil)
+	if err != nil {
+		t.Fatalf("SetColumnTags: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("tagged %d columns", n)
+	}
+	if s.mints != 1 {
+		t.Fatalf("minted %d tokens for %d API calls, want 1", s.mints, s.tags)
+	}
+}
+
+func TestTheTokenIsRenewedBeforeItExpires(t *testing.T) {
+	// A token that expires between the check and the request arrives as a
+	// 401, and the run would report a permission problem it does not have.
+	s := &oauthServer{expires: 3600}
+	c, done := oauthClient(t, s)
+	defer done()
+
+	now := time.Now()
+	c.now = func() time.Time { return now }
+
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err != nil {
+		t.Fatalf("first SetTag: %v", err)
+	}
+	// Still inside the cached window, a minute and a half from expiry.
+	now = now.Add(3600*time.Second - 90*time.Second)
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err != nil {
+		t.Fatalf("second SetTag: %v", err)
+	}
+	if s.mints != 1 {
+		t.Fatalf("minted %d tokens while the first was still good", s.mints)
+	}
+	// Inside the last minute: renewed rather than used until it fails.
+	now = now.Add(45 * time.Second)
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err != nil {
+		t.Fatalf("third SetTag: %v", err)
+	}
+	if s.mints != 2 {
+		t.Fatalf("minted %d tokens, want a second inside the refresh margin", s.mints)
+	}
+	if last := s.auth[len(s.auth)-1]; last != "Bearer minted-2" {
+		t.Fatalf("the renewed token was not used: %q", last)
+	}
+}
+
+func TestAStaticTokenMintsNothing(t *testing.T) {
+	// The path every existing deployment is on.
+	s := &oauthServer{}
+	server := httptest.NewServer(s.handler(t))
+	defer server.Close()
+	c := NewClient(Config{Host: server.URL, Token: "pat"})
+	c.http = server.Client()
+
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err != nil {
+		t.Fatalf("SetTag: %v", err)
+	}
+	if s.mints != 0 {
+		t.Fatalf("a static token still went to the token endpoint %d time(s)", s.mints)
+	}
+	if len(s.auth) != 1 || s.auth[0] != "Bearer pat" {
+		t.Fatalf("the static token was not presented: %v", s.auth)
+	}
+}
+
+func TestAStaticTokenWinsOverClientCredentials(t *testing.T) {
+	// Both configured is ambiguous, and the ambiguity is resolved the safe
+	// way: the identity a running pipeline already acts as does not change
+	// because somebody added credentials for a future migration.
+	s := &oauthServer{}
+	server := httptest.NewServer(s.handler(t))
+	defer server.Close()
+	c := NewClient(Config{
+		Host: server.URL, Token: "pat", ClientID: "sp", ClientSecret: "shh",
+	})
+	c.http = server.Client()
+
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err != nil {
+		t.Fatalf("SetTag: %v", err)
+	}
+	if s.mints != 0 || s.auth[0] != "Bearer pat" {
+		t.Fatalf("mints=%d auth=%v", s.mints, s.auth)
+	}
+}
+
+func TestTheClientSecretIsNeverInAnError(t *testing.T) {
+	// A refused grant is the most likely first failure of this path, and its
+	// error goes to logs and run manifests.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid_client","error_description":"secret expired"}`))
+	}))
+	defer server.Close()
+	c := NewClient(Config{Host: server.URL, ClientID: "sp-1234", ClientSecret: "very-secret"})
+	c.http = server.Client()
+
+	err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci")
+	if err == nil {
+		t.Fatal("a refused grant was treated as success")
+	}
+	if strings.Contains(err.Error(), "very-secret") {
+		t.Fatalf("the client secret leaked into an error: %v", err)
+	}
+	if !strings.Contains(err.Error(), "invalid_client") {
+		t.Fatalf("error loses the reason: %v", err)
+	}
+}
+
+func TestATokenResponseWithoutATokenIsAnError(t *testing.T) {
+	// Some gateways answer 200 with an error body. Presenting an empty bearer
+	// would blame the tag API for a 401 the grant caused.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"error":"unauthorized_client","error_description":"no"}`))
+	}))
+	defer server.Close()
+	c := NewClient(Config{Host: server.URL, ClientID: "sp", ClientSecret: "shh"})
+	c.http = server.Client()
+
+	if err := c.SetTag(context.Background(), "main.raw.t.c", ClassKey, "pci"); err == nil {
+		t.Fatal("an empty access_token was accepted")
+	}
+}
+
+func TestClientCredentialsAreReadFromTheEnvironment(t *testing.T) {
+	t.Setenv("SNOOK_UNITY_HOST", "https://w.cloud.databricks.com")
+	t.Setenv("SNOOK_UNITY_TOKEN", "")
+	t.Setenv("SNOOK_UNITY_CLIENT_ID", "sp-1234")
+	t.Setenv("SNOOK_UNITY_CLIENT_SECRET", "very-secret")
+
+	cfg, configured, err := ConfigFromEnv()
+	if err != nil || !configured {
+		t.Fatalf("client credentials rejected: configured=%v err=%v", configured, err)
+	}
+	if cfg.ClientID != "sp-1234" || cfg.ClientSecret != "very-secret" {
+		t.Fatalf("credentials not read: %+v", cfg.ClientID)
+	}
+	if !cfg.oauth() {
+		t.Fatal("a client-credentials config does not mint its own token")
+	}
+}
+
+func TestHalfConfiguredClientCredentialsAreRefused(t *testing.T) {
+	// Same rule as the static token: partial configuration is always somebody
+	// meaning to turn this on.
+	for _, tc := range []struct{ id, secret, want string }{
+		{"sp-1234", "", "SNOOK_UNITY_CLIENT_SECRET"},
+		{"", "very-secret", "SNOOK_UNITY_CLIENT_ID"},
+	} {
+		t.Setenv("SNOOK_UNITY_HOST", "https://w.cloud.databricks.com")
+		t.Setenv("SNOOK_UNITY_TOKEN", "")
+		t.Setenv("SNOOK_UNITY_CLIENT_ID", tc.id)
+		t.Setenv("SNOOK_UNITY_CLIENT_SECRET", tc.secret)
+		_, _, err := ConfigFromEnv()
+		if err == nil {
+			t.Fatalf("id=%q secret=%q was accepted", tc.id, tc.secret)
+		}
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("error does not name what is missing (%s): %v", tc.want, err)
+		}
+	}
+}
+
+func TestOnlyClientCredentialsWithNoHostIsStillPartial(t *testing.T) {
+	t.Setenv("SNOOK_UNITY_HOST", "")
+	t.Setenv("SNOOK_UNITY_TOKEN", "")
+	t.Setenv("SNOOK_UNITY_CLIENT_ID", "sp")
+	t.Setenv("SNOOK_UNITY_CLIENT_SECRET", "shh")
+	_, configured, err := ConfigFromEnv()
+	if err == nil {
+		t.Fatal("credentials with nowhere to send them were accepted")
+	}
+	if configured {
+		t.Fatal("a partial configuration reported itself configured")
+	}
+	if !strings.Contains(err.Error(), "SNOOK_UNITY_HOST") {
+		t.Errorf("error does not name the missing host: %v", err)
 	}
 }

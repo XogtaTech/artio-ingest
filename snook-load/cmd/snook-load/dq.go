@@ -44,6 +44,35 @@ func mixedOpener(ctx context.Context, h *ice.Handle, localPaths []string) dq.Ope
 	}
 }
 
+// sourceOpener reads each file where the batch holds it rather than where the
+// table will: locally when this machine has it, otherwise through the FileIO
+// for its own scheme, configured by the catalog properties.
+//
+// The table's FileIO cannot answer for it. With -object-prefix @table the
+// destination is the table's location — on another store, and possibly another
+// cloud, from the one the batch was landed on — and the files are not there
+// yet at all, because the check deliberately runs before the copy.
+func sourceOpener(ctx context.Context, props map[string]string, localPaths []string) dq.Opener {
+	local := make(map[string]bool, len(localPaths))
+	for _, p := range localPaths {
+		local[p] = true
+	}
+	elsewhere := dq.BytesOpener(func(p string) ([]byte, error) {
+		f, _, err := ice.OpenSource(ctx, props, p)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return io.ReadAll(f)
+	})
+	return func(path string) (parquet.ReaderAtSeeker, io.Closer, error) {
+		if local[path] {
+			return dq.LocalOpener(path)
+		}
+		return elsewhere(path)
+	}
+}
+
 // checkDQ evaluates the contract's column-scoped rules over the files about to
 // be committed, and reports whether the load must stop.
 //

@@ -546,9 +546,16 @@ func (h *Handle) WriteFrom(ctx context.Context, path string, r io.Reader) (int64
 
 // DataLocation returns the directory new data files should be written
 // under.
-func (h *Handle) DataLocation() string {
+// Location is the table's own root, as the catalog reports it. A managed
+// table's root is the catalog's to choose, which is what @table resolves
+// against (see LandingPrefix).
+func (h *Handle) Location() string {
 	// SEAM: metadata accessor — Location() on table metadata.
-	return strings.TrimRight(h.Tbl.Location(), "/") + "/data"
+	return strings.TrimRight(h.Tbl.Location(), "/")
+}
+
+func (h *Handle) DataLocation() string {
+	return h.Location() + "/data"
 }
 
 // DiscardOrphans deletes candidate files that the table's current snapshot

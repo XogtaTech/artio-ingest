@@ -26,6 +26,12 @@ func TestSamePlace(t *testing.T) {
 		{"local source, object destination", local, "s3://warehouse/landed/batch.parquet", false},
 		{"gcs destination", local, "gs://bucket/landed/batch.parquet", false},
 		{"azure destination", local, "abfss://c@a.dfs.core.windows.net/b.parquet", false},
+		// @table can resolve the destination to the very prefix the batch was
+		// landed on. Copying an object onto itself through the FileIO rewrites
+		// it at best, so the file is referenced where it already is.
+		{"the same object", "s3://warehouse/db/tbl/data/b.parquet", "s3://warehouse/db/tbl/data/b.parquet", true},
+		{"another cloud entirely", "s3://landing/customer/b.parquet", "abfss://c@a.dfs.core.windows.net/tbl/data/b.parquet", false},
+		{"the same bucket, a different key", "s3://landing/customer/b.parquet", "s3://landing/tbl/data/b.parquet", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

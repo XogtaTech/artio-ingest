@@ -52,6 +52,11 @@ func TestDestinationFormatCatalogMatrix(t *testing.T) {
 		c := patientContract()
 		c.Destination.Catalog.Provider = provider
 		c.Destination.Catalog.Type = provider
+		if provider == "unity" {
+			// Unity addresses a column as catalog.schema.table.column, so its
+			// table is three-part. See TestAUnityDestinationNeedsAThreePartTable.
+			c.Destination.Table = "main.raw.patient"
+		}
 		if err := c.Validate(); err != nil {
 			t.Fatalf("iceberg provider %s rejected: %v", provider, err)
 		}
