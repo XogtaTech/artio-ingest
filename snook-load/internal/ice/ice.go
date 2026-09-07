@@ -61,6 +61,9 @@ type Handle struct {
 	Cat   catalog.Catalog
 	Tbl   *table.Table
 	ident table.Identifier
+	// oneSnapshotPerCommit is set at Open from the catalog this handle is
+	// against. See oneSnapshotPerCommit.
+	oneSnapshotPerCommit bool
 }
 
 // Open loads a catalog and table.
@@ -86,7 +89,8 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 	// Set both ways, not only on: it is a package variable of iceberg-go, so
 	// a process that opened Unity and then opened something else would go on
 	// suppressing the mapping for a catalog that wants one.
-	table.SuppressDefaultNameMapping = strings.EqualFold(props[catalogprofile.ProviderProp], "unity")
+	provider := props[catalogprofile.ProviderProp]
+	table.SuppressDefaultNameMapping = strings.EqualFold(provider, "unity")
 	cat, isBigLake, err := openBigLake(ctx, "snook-load", p)
 	if err != nil {
 		return nil, err
@@ -107,7 +111,47 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 	if err != nil {
 		return nil, fmt.Errorf("load table %s: %w", ident, err)
 	}
-	return &Handle{Cat: cat, Tbl: tbl, ident: parts}, nil
+	return &Handle{
+		Cat:                  cat,
+		Tbl:                  tbl,
+		ident:                parts,
+		oneSnapshotPerCommit: oneSnapshotPerCommit(provider),
+	}, nil
+}
+
+// oneSnapshotPerCommit reports whether this catalog refuses an update that
+// adds more than one snapshot at a time.
+//
+// Iceberg's REST protocol lets a client send several AddSnapshot updates in
+// one updateTable request, and most catalogs take them: Glue, BigLake, Polaris
+// and the reference REST server all apply an overwrite and an append together,
+// which is how a partition replacement stays a single atomic change. Unity
+// Catalog does not — it answers
+//
+//	CommitFailedException: ... requirement failed:
+//	Adding multiple snapshots in a single update is not supported.
+//
+// and the whole commit is rejected.
+//
+// This is a provider name and not a capability, reluctantly. The REST config
+// endpoint is the only place a catalog gets to describe itself before the
+// first commit, and Unity's answer (asked live against the demo workspace on
+// 2026-09-07) carries nothing that says so: defaults are snapshot-loading-mode
+// and rest-page-size, overrides is the catalog prefix, and the endpoints list
+// names routes, not per-route restrictions. The Iceberg REST spec has no
+// property for it either, so there is no honest question to ask instead.
+//
+// The alternative — commit optimistically and split after the catalog says no
+// — is not taken deliberately: a rejected commit and a commit that failed
+// halfway are the same error to a client, and re-running the removal and the
+// addition against a commit that might have landed is how a partition gets
+// doubled. The decision is made before anything is written, so nothing has to
+// be inferred from a failure.
+//
+// It lives here beside Open's other Unity decision (SuppressDefaultNameMapping
+// above) so the set of things this catalog does differently is in one place.
+func oneSnapshotPerCommit(provider string) bool {
+	return strings.EqualFold(strings.TrimSpace(provider), "unity")
 }
 
 // SchemaFields returns (name, type-string, required) for every top-level
@@ -346,40 +390,142 @@ func (h *Handle) MergeOnReadUnsafe() bool {
 	return mode == "merge-on-read" && v2
 }
 
-// MergeDelete supersedes rows matching filter and adds the incoming files, in
-// one commit.
+// CommitShape says how a merge reached the table, for the ingest manifest to
+// record: a run that took two commits did not do the same thing as a run that
+// took one, and the record of the load should not claim otherwise.
+type CommitShape string
+
+const (
+	// CommitAtomic: removal and addition in one snapshot. No reader can see
+	// the table between them.
+	CommitAtomic CommitShape = "atomic"
+	// CommitSplit: the removal, then the addition, as two commits — for a
+	// catalog that will not accept both snapshots in one update.
+	CommitSplit CommitShape = "split"
+)
+
+// SupersededProp marks the removal half of a split merge with the input
+// manifest it was made for, so the history still says why those rows left.
 //
-// One transaction rather than two because that is what an upsert means: after
-// it, the superseded rows are gone and the new ones are present, with no
-// snapshot in between where a reader could see neither or both. The previous
-// implementation rewrote files itself and committed a replace — correct, but it
-// did the row-finding work Iceberg already does, and it always rewrote whether
-// or not the table asked for that.
+// Deliberately NOT InputManifestProp. The replay guard (BatchAlreadyApplied)
+// matches that key, and it has to keep meaning "this batch is fully applied":
+// a run that died between the two commits must still be rerunnable, and it
+// would not be if the removal alone already answered the guard.
+const SupersededProp = "snook-load.superseded-for-input-manifest-sha256"
+
+// mergeCommit is one catalog commit of a merge: what it does, and the snapshot
+// summary it carries.
+type mergeCommit struct {
+	what   string
+	remove bool
+	add    bool
+	props  map[string]string
+}
+
+// mergePlan lays out the commits a merge will make.
+//
+// Written as a plan rather than inline so the ordering can be asserted in a
+// test without a catalog: the order is the whole of the correctness argument
+// below, and it is not something a live run makes visible.
+//
+// When the catalog takes several snapshots at once there is one commit and
+// nothing to argue about. When it does not, the removal goes FIRST. Both
+// orders leave a window a reader can fall into, and they are not equally bad:
+//
+//   - Addition first would leave the day's rows in the table twice. Duplicate
+//     rows are silently wrong — a total doubles and nothing says so — and a
+//     process that died before the removal would leave them doubled for good:
+//     the addition's snapshot already carries the input-manifest SHA, so the
+//     replay guard would refuse the rerun that was the way out.
+//   - Removal first leaves the day's rows missing. Missing rows announce
+//     themselves, and the run is recoverable: the SHA goes on the addition
+//     alone, so a process that died after the removal has left nothing for the
+//     guard to match, and the rerun deletes an already-empty partition and
+//     then appends. The window is also the shorter of the two — nothing has to
+//     be read or rewritten between the commits, the files are already landed.
+//
+// Wrong-and-obvious that a rerun fixes beats wrong-and-silent that a rerun
+// cannot.
+func mergePlan(split, hasFilesToAdd bool, props map[string]string) []mergeCommit {
+	if !split {
+		return []mergeCommit{{what: "merge", remove: true, add: hasFilesToAdd, props: props}}
+	}
+	removal := map[string]string{}
+	for k, v := range props {
+		if k == InputManifestProp {
+			removal[SupersededProp] = v
+			continue
+		}
+		removal[k] = v
+	}
+	plan := []mergeCommit{{what: "merge delete", remove: true, props: removal}}
+	if hasFilesToAdd {
+		plan = append(plan, mergeCommit{what: "merge append", add: true, props: props})
+	}
+	return plan
+}
+
+// MergeDelete supersedes rows matching filter and adds the incoming files.
+//
+// One transaction wherever the catalog will take one, because that is what an
+// upsert means: after it, the superseded rows are gone and the new ones are
+// present, with no snapshot in between where a reader could see either the
+// old set or both. The previous implementation rewrote files itself and
+// committed a replace — correct, but it did the row-finding work Iceberg
+// already does, and it always rewrote whether or not the table asked for that.
 //
 // Iceberg chooses copy-on-write or merge-on-read from the table's own property.
 // Passing the predicate rather than the rewritten files is what makes that
 // choice available at all.
+//
+// A delete snapshot and an append snapshot in one update is what most catalogs
+// want and one catalog refuses; when the catalog refuses it (see
+// oneSnapshotPerCommit) the same work is done as two commits in the order
+// mergePlan explains. The returned CommitShape says which happened.
 func (h *Handle) MergeDelete(ctx context.Context, filter iceberg.BooleanExpression,
-	filesToAdd []string, props map[string]string) error {
-	return h.commit(ctx, "merge", func() error {
-		txn := h.Tbl.NewTransaction()
-		if err := txn.Delete(ctx, filter, iceberg.Properties(props)); err != nil {
-			return fmt.Errorf("stage delete: %w", err)
-		}
-		if len(filesToAdd) > 0 {
-			if err := txn.AddFiles(ctx, filesToAdd, iceberg.Properties(props), false); err != nil {
-				return fmt.Errorf("stage add: %w", err)
+	filesToAdd []string, props map[string]string) (CommitShape, error) {
+	shape := CommitAtomic
+	if h.oneSnapshotPerCommit {
+		shape = CommitSplit
+	}
+	for _, step := range mergePlan(h.oneSnapshotPerCommit, len(filesToAdd) > 0, props) {
+		if err := h.commit(ctx, step.what, func() error {
+			txn := h.Tbl.NewTransaction()
+			if step.remove {
+				if err := txn.Delete(ctx, filter, iceberg.Properties(step.props)); err != nil {
+					return fmt.Errorf("stage delete: %w", err)
+				}
 			}
+			if step.add {
+				if err := txn.AddFiles(ctx, filesToAdd, iceberg.Properties(step.props), false); err != nil {
+					return fmt.Errorf("stage add: %w", err)
+				}
+			}
+			tbl, err := txn.Commit(ctx)
+			if err != nil {
+				return err
+			}
+			// The next commit of a split has to build on this one, not on the
+			// snapshot it replaced. Harmless on the single-commit path, where
+			// there is no next commit.
+			if tbl != nil {
+				h.Tbl = tbl
+			}
+			return nil
+		}); err != nil {
+			return shape, err
 		}
-		if _, err := txn.Commit(ctx); err != nil {
-			return err
-		}
-		return nil
-	})
+	}
+	return shape, nil
 }
 
 // ReplaceFiles atomically updates the table by swapping data files:
 // filesToDelete leave and filesToAdd join in one copy-on-write snapshot.
+//
+// One snapshot, not two, on every catalog: ReplaceDataFiles builds a single
+// overwrite producer that carries both the removals and the additions, so this
+// needs no equivalent of MergeDelete's split — the constraint that forced that
+// split is on the number of snapshots in an update, and this is one.
 func (h *Handle) ReplaceFiles(ctx context.Context, filesToDelete, filesToAdd []string, props map[string]string) error {
 	return h.commit(ctx, "replace", func() error {
 		txn := h.Tbl.NewTransaction()

@@ -259,8 +259,14 @@ type ingestManifest struct {
 	Mode string `json:"mode"`
 	// PartitionColumn and PartitionValue say which partition a snapshot
 	// load replaced.
-	PartitionColumn string   `json:"partition_column,omitempty"`
-	PartitionValue  string   `json:"partition_value,omitempty"`
+	PartitionColumn string `json:"partition_column,omitempty"`
+	PartitionValue  string `json:"partition_value,omitempty"`
+	// CommitShape says how the replacement reached the table: "atomic" —
+	// removal and addition in one snapshot — or "split", two commits, the
+	// removal then the addition, for a catalog that takes only one snapshot
+	// per update. A reader of the table's history will see one snapshot or
+	// two, and the record of the load has to agree with what is there.
+	CommitShape     string   `json:"commit_shape,omitempty"`
 	TableFormat     string   `json:"table_format"`
 	CatalogProvider string   `json:"catalog_provider"`
 	Table           string   `json:"table"`
@@ -590,15 +596,25 @@ func runAppendLike(mode string, args []string) int {
 				fmt.Fprintln(os.Stderr, "snapshot:", err)
 				return 1
 			}
-			// One commit: the day's old rows leave and its new files join,
-			// so a reader never sees the day empty or doubled.
-			if err := h.MergeDelete(ctx, filter, appendable, map[string]string{
+			// One commit where the catalog allows it: the day's old rows leave
+			// and its new files join, so a reader never sees the day empty or
+			// doubled. Where it does not, the same work is two commits — the
+			// removal then the addition — and the manifest records that it was.
+			shape, err := h.MergeDelete(ctx, filter, appendable, map[string]string{
 				ice.InputManifestProp: im.InputSHA256,
-			}); err != nil {
+			})
+			im.CommitShape = string(shape)
+			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
 			}
-			fmt.Printf("snook-load: replaced partition %s=%s of %s\n", *partitionColumn, *partitionValue, c.table)
+			if shape == ice.CommitSplit {
+				fmt.Printf("snook-load: replaced partition %s=%s of %s in two commits "+
+					"(this catalog takes one snapshot per update)\n",
+					*partitionColumn, *partitionValue, c.table)
+			} else {
+				fmt.Printf("snook-load: replaced partition %s=%s of %s\n", *partitionColumn, *partitionValue, c.table)
+			}
 		} else if len(appendable) > 0 {
 			if err := h.AppendFiles(ctx, appendable, map[string]string{
 				ice.InputManifestProp: im.InputSHA256,
@@ -1237,15 +1253,20 @@ func tryMerge(ctx context.Context, h *ice.Handle, c *commonFlags, m *inmanifest.
 		return false
 	}
 
-	if err := h.MergeDelete(ctx, filter, uploaded, map[string]string{
+	shape, err := h.MergeDelete(ctx, filter, uploaded, map[string]string{
 		ice.InputManifestProp: im.InputSHA256,
-	}); err != nil {
+	})
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "merge:", err)
-		// Nothing committed, but the batch files were already copied into
-		// the table location and the caller will fall back to a rewrite that
-		// uploads fresh copies under new names. Discard what is not
+		// The new rows are not in the table, and the batch files were already
+		// copied into the table location; the caller falls back to a rewrite
+		// that uploads fresh copies under new names. Discard what is not
 		// referenced rather than leave duplicates for discovery tooling to
 		// turn into rows.
+		//
+		// On a split merge the removal may already have landed — the fallback
+		// still converges, because the rewrite finds no file holding the
+		// superseded keys and simply appends the batch.
 		if removed, failed, derr := h.DiscardOrphans(ctx, uploaded); derr == nil {
 			for _, p := range removed {
 				fmt.Fprintf(os.Stderr, "snook-load: discarded uncommitted %s\n", p)
@@ -1266,6 +1287,7 @@ func tryMerge(ctx context.Context, h *ice.Handle, c *commonFlags, m *inmanifest.
 
 	im.Mode = "upsert"
 	im.Files = uploaded
+	im.CommitShape = string(shape)
 	if err := im.finalize(c.ingestManifest); err != nil {
 		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
 		return false
