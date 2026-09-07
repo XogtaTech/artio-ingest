@@ -66,7 +66,7 @@ func mirrorPrefix(out string) string {
 		if err != nil {
 			return strings.TrimSuffix(out, "/")
 		}
-		p := u.Scheme + "://" + u.Host + strings.TrimSuffix(u.Path, "/")
+		p := origin(u) + strings.TrimSuffix(u.Path, "/")
 		if u.RawQuery != "" {
 			p += "?" + u.RawQuery
 		}

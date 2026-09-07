@@ -129,12 +129,17 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   **Shards and destinations**, on every extractor: `-shard-bytes` rolls to
   a new output at about that size (the memory budget on the source system;
   default 128 MB for sql/files/kafka, one file for unload). `-out` may be a
-  local path or an `s3://`, `gs://` or `azblob://` URL, in which case each
+  local path or an `s3://`, `gs://`, `azblob://` or `abfss://` (`wasbs://`)
+  URL, in which case each
   completed shard leaves the machine as soon as it is written; `-mirror`
   (repeatable; unload, sql and kafka) writes every shard to further
   locations in the same pass.
   S3 endpoint, region and credentials come from `SNOOK_S3_PROPS`, the same
   properties the loader uses, so a MinIO mirror needs no invented region.
+  ADLS credentials come from `SNOOK_ADLS_PROPS` in the same form (k=v pairs
+  or a JSON object) with the loader's `adls.*` names: a shared key, a SAS
+  token or a connection string; absent, the `AZURE_*` service principal or
+  workload identity the SDK finds on its own applies.
 
   ```
   export PARQ_DSN='postgres://extract:...@db.example.com:5432/locdb'
