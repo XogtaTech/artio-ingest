@@ -23,7 +23,7 @@ target:
     clientSecret: ${POLARIS_CLIENT_SECRET}
     tokenUrl: http://polaris.raaga.svc.cluster.local:8181/api/catalog/v1/oauth/tokens
     scope: PRINCIPAL_ROLE:ALL
-    location: abfss://${SNOOK_ADLS_CONTAINER}@${SNOOK_ADLS_ACCOUNT}.dfs.core.windows.net/warehouse
+    location: abfss://${SNOOK_ADLS_CONTAINER}@${SNOOK_ADLS_ACCOUNT}.dfs.core.windows.net
     tableLayout: "{ns}/{table}"
   store:
     kind: azure

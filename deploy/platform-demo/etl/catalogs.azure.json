@@ -5,11 +5,11 @@
     "access": "readwrite",
     "properties": {
       "scope": "PRINCIPAL_ROLE:ALL",
-      "oauth2-server-uri": "http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog/v1/oauth/tokens"
+      "oauth2-server-uri": "http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog/v1/oauth/tokens",
+      "uri": "http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog"
     },
     "propertiesRef": {
       "credential": "vault:secret/data/snook/cloud/azure#POLARIS_CREDENTIAL"
-    },
-    "uri": "http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog"
+    }
   }
 }

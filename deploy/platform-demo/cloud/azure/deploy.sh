@@ -58,7 +58,10 @@ s,d=call("POST","/api/catalog/v1/oauth/tokens",form={"grant_type":"client_creden
 if s!=200: sys.exit("token: %s %s" % (s,d))
 tok=d["access_token"]
 loc="abfss://%s@%s.dfs.core.windows.net/" % (os.environ["CONTAINER"], os.environ["ACCOUNT"])
-s,d=call("POST","/api/management/v1/catalogs",{"catalog":{"name":"snook_demo","type":"INTERNAL","properties":{"default-base-location":loc+"warehouse/"},
+# The base is the container itself: with a base under a path, Polaris
+# expected every namespace directly under the container and refused the
+# one it would have made (README finding 67).
+s,d=call("POST","/api/management/v1/catalogs",{"catalog":{"name":"snook_demo","type":"INTERNAL","properties":{"default-base-location":loc},
       "storageConfigInfo":{"storageType":"AZURE","tenantId":os.environ["TENANT"],"allowedLocations":[loc]}}},tok)
 print("catalog snook_demo:", "created" if s==201 else ("kept" if s==409 else "%s %s" % (s,d)), file=sys.stderr)
 s,d=call("POST","/api/management/v1/principals",{"principal":{"name":"snook"},"credentialRotationRequired":False},tok)
