@@ -49,7 +49,11 @@ has been restarted.
     export TOK=$(az account get-access-token --resource 2ff814a6-3304-4ab8-85cb-cd0e6f879c1d --query accessToken -o tsv)
     api() { curl -sS -X "$1" "https://$DBX$2" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' ${3:+-d "$3"}; echo; }
 
-    # 4. The storage credential, the external location, the catalog and its schemas.
+    # 4. The storage credential, the external location, the catalog and its
+    #    schemas. A workspace provisions its own catalog (snook_demo_dbx) over
+    #    Unity's managed storage; using that one needs none of this block, and
+    #    is what the demo does. Create these only to hold the tables on the
+    #    demo's own container instead.
     api POST /api/2.1/unity-catalog/storage-credentials \
       "{\"name\":\"snook-demo\",\"azure_managed_identity\":{\"access_connector_id\":\"$CONN\"}}"
     api POST /api/2.1/unity-catalog/external-locations \
@@ -87,21 +91,20 @@ give it Global Administrator, and use it for anything account-level.
 Then: `Catalog`, `metastore_azure_eastus`, set the metastore admin, and
 enable External data access.
 
-`EXTERNAL_USE_SCHEMA` is the grant that opens the Iceberg REST endpoint to
-an outside writer, and **External data access must also be enabled on the
-metastore** (Catalog, then Settings, then the metastore, in the workspace
-UI; a metastore admin action). Without either, every REST call answers 403.
+`EXTERNAL_USE_SCHEMA` is the grant that opens the endpoint to an outside
+writer. Without it, or without the metastore switch above, reads answer
+200 and every write answers 403 with nothing more than "not authorized".
 
 ## Into Vault, on this machine
 
     vault/put.sh cloud/databricks DATABRICKS_HOST DATABRICKS_CATALOG
 
 `DATABRICKS_HOST` is the workspace URL without the scheme
-(`adb-<id>.<n>.azuredatabricks.net`); `DATABRICKS_CATALOG` is
-`snook_demo`. The client id, the secret and the tenant are already in
+(`adb-<id>.<n>.azuredatabricks.net`); `DATABRICKS_CATALOG` is the catalog
+to use, `snook_demo_dbx` for the one the workspace made for itself. The client id, the secret and the tenant are already in
 `secret/snook/cloud/azure`, and `vault/env.sh cloud/databricks` reads both
 secrets, derives the catalog's URI
-(`https://<host>/api/2.1/unity-catalog/iceberg`), its token endpoint
+(`https://<host>/api/2.1/unity-catalog/iceberg-rest`), its token endpoint
 (Entra's, `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`)
 and the properties the tools read.
 
