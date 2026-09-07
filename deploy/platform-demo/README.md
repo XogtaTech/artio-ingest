@@ -1149,6 +1149,27 @@ DR's Iceberg replicator, every snapshot of every table, in
     and replaces it when it is not. The GKE agent had the same connection
     and never sat idle long enough to find out.
 
+72. **Two paths, one deprecated** (`platform-demo`, `cloud/databricks`).
+    Unity Catalog's Iceberg REST endpoint has moved: everything under
+    `/api/2.1/unity-catalog/iceberg/` answers 400 with a note to use
+    `/api/2.1/unity-catalog/iceberg-rest/` instead. The catalog's name does
+    not go in the path either; the server returns it as a `prefix`
+    override in its config response and the client follows it. Both the
+    demo and Artio DR had the old path written down, from documentation
+    that was current when it was read.
+
+73. **The property the client actually reads** (`platform-demo`;
+    `snook-load` and `snooketl` pass properties through untouched). A
+    catalog whose OAuth token endpoint is not its own address needs that
+    address named, and `iceberg-go` v0.6.0 reads it from
+    `rest.authorization-url`. It ignores `oauth2-server-uri`, the name the
+    Iceberg specification uses, and it never reads a static `token`
+    property at all: `keyOauthToken` is defined and absent from the switch
+    that maps properties to options. Polaris hid both, because its token
+    endpoint is exactly the default the client falls back to. Unity's is
+    Entra's, so it showed. A default that happens to be right is a bug
+    waiting for the next catalog.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

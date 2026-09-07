@@ -26,6 +26,11 @@ has been restarted.
     export SP=$(az ad sp list --display-name snook-demo-runner --query '[0].appId' -o tsv)
     export TENANT=$(az account show --query tenantId -o tsv)
 
+    # 0. `az databricks` lives in an extension, and the resource provider is
+    #    off on a new subscription. Both are one line each, once.
+    az config set extension.use_dynamic_install=yes_without_prompt
+    az provider register -n Microsoft.Databricks --wait
+
     # 1. The workspace. Premium: Unity Catalog is not on standard.
     az databricks workspace create -n snook-demo-dbx -g $RG -l $LOC --sku premium -o none
     export DBX=$(az databricks workspace show -n snook-demo-dbx -g $RG --query workspaceUrl -o tsv)

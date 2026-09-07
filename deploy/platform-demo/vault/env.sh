@@ -59,12 +59,18 @@ fi
 # cloud/azure first; this adds only what Unity needs.
 if [ -n "${DATABRICKS_HOST:-}" ]; then
   export DATABRICKS_CATALOG="${DATABRICKS_CATALOG:-snook_demo}"
-  export CATALOG_URI="https://$DATABRICKS_HOST/api/2.1/unity-catalog/iceberg"
+  # The current path: the endpoint under .../unity-catalog/iceberg is
+  # deprecated and answers 400 (README finding 72). The catalog name rides
+  # in the prefix Unity advertises in its config, which the client follows.
+  export CATALOG_URI="https://$DATABRICKS_HOST/api/2.1/unity-catalog/iceberg-rest"
   export OAUTH_URI="https://login.microsoftonline.com/${AZURE_TENANT_ID:?the azure secret must be sourced first}/oauth2/v2.0/token"
   export CATALOG_CREDENTIAL="$AZURE_CLIENT_ID:$AZURE_CLIENT_SECRET"
   # The Azure Databricks resource: the audience an Entra token must carry.
   export CATALOG_SCOPE="2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default"
-  export CATALOG_PROPS="warehouse=$DATABRICKS_CATALOG,credential=$CATALOG_CREDENTIAL,scope=$CATALOG_SCOPE,oauth2-server-uri=$OAUTH_URI"
+  # The token endpoint's property is rest.authorization-url; iceberg-go
+  # v0.6.0 ignores oauth2-server-uri and never reads a static "token" at
+  # all, so a credential and this key are the only way in (finding 73).
+  export CATALOG_PROPS="warehouse=$DATABRICKS_CATALOG,credential=$CATALOG_CREDENTIAL,scope=$CATALOG_SCOPE,rest.authorization-url=$OAUTH_URI"
   export SNOOK_UNITY_HOST="https://$DATABRICKS_HOST"
   export SNOOK_UNITY_CLIENT_ID="$AZURE_CLIENT_ID" SNOOK_UNITY_CLIENT_SECRET="$AZURE_CLIENT_SECRET"
 fi
