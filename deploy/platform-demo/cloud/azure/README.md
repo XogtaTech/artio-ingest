@@ -17,7 +17,7 @@ file of this repository or a chat.
       --hns true --allow-blob-public-access false --min-tls-version TLS1_2 -o none
     az storage container create -n lake --account-name $SA --auth-mode login -o none
     az acr create -n $ACR -g $RG --sku Basic -o none
-    az aks create -n snook-demo -g $RG -l $LOC --tier free --node-count 2 --node-vm-size Standard_D4s_v5 \
+    az aks create -n snook-demo -g $RG -l $LOC --tier free --node-count 2 --node-vm-size Standard_D4s_v7 \
       --attach-acr $ACR --generate-ssh-keys -o none
     # The demo's identity: one service principal that writes the container,
     # pushes to the registry, and reads nothing else.
