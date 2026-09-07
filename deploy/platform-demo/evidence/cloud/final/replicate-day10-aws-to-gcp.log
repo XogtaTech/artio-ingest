@@ -1,0 +1,8 @@
+Get "https://10.128.0.13:10250/containerLogs/raaga/artio-iceberg-9ddtw/replicator?follow=true": No agent available
+Get "https://10.128.0.13:10250/containerLogs/raaga/artio-iceberg-9ddtw/replicator?follow=true": No agent available
+Get "https://10.128.0.13:10250/containerLogs/raaga/artio-iceberg-9ddtw/replicator?follow=true": No agent available
+artio-iceberg: 2026/09/07 03:25:19 gold.branch_performance: 1 snapshot(s) applied, 1 file(s) (5686 B) copied in 4s
+artio-iceberg: 2026/09/07 03:25:24 gold.customer_txn_summary: 1 snapshot(s) applied, 1 file(s) (29.4 MB) copied in 5s
+artio-iceberg: 2026/09/07 03:25:28 gold.digital_engagement: 1 snapshot(s) applied, 1 file(s) (3956 B) copied in 3s
+artio-iceberg: 2026/09/07 03:25:34 silver.customer_dim: 2 snapshot(s) applied, 2 file(s) (11.8 MB) copied in 7s
+job: succeeded= failed= start=2026-09-07T03:24:03Z end=
