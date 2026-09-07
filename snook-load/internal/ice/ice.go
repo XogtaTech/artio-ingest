@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/XogtaTech/snook-load/internal/catalogprofile"
 	"github.com/apache/iceberg-go"
 	"github.com/apache/iceberg-go/catalog"
 
@@ -74,6 +75,18 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 		p[k] = v
 	}
 	awsEnvFrom(p)
+	// A transaction writes schema.name-mapping.default whenever the table has
+	// none, and Unity Catalog refuses any request carrying that key — on
+	// creation and on commit alike — so an append to a managed table is
+	// impossible while the write is unconditional. The mapping exists to name
+	// the columns of files that carry no Iceberg field ids; on Unity the files
+	// must carry them anyway (StampFieldIDs, before the push), so nothing is
+	// lost by leaving it out. Nothing changes for any other catalog.
+	//
+	// Set both ways, not only on: it is a package variable of iceberg-go, so
+	// a process that opened Unity and then opened something else would go on
+	// suppressing the mapping for a catalog that wants one.
+	table.SuppressDefaultNameMapping = strings.EqualFold(props[catalogprofile.ProviderProp], "unity")
 	cat, isBigLake, err := openBigLake(ctx, "snook-load", p)
 	if err != nil {
 		return nil, err
@@ -554,7 +567,21 @@ func (h *Handle) Location() string {
 	return strings.TrimRight(h.Tbl.Location(), "/")
 }
 
+// DataLocation is where this run's files go: what the table says, when it
+// says anything, and the Iceberg default under its root otherwise.
+//
+// write.data.path is the table's own answer to "where do data files live",
+// and a managed table can have a different one from its root. Unity's is:
+// the table reports location <root>/tables/<uuid>/_iceberg, which is the
+// metadata subtree, and write.data.path <root>/tables/<uuid>. It refuses a
+// commit whose files sit under _iceberg, so following the location alone put
+// every file somewhere the catalog would not accept it. This is also what
+// -object-prefix @table resolves against, so the files land where the commit
+// will be allowed to name them.
 func (h *Handle) DataLocation() string {
+	if p := strings.TrimRight(strings.TrimSpace(h.Tbl.Properties()[table.WriteDataPathKey]), "/"); p != "" {
+		return p + "/data"
+	}
 	return h.Location() + "/data"
 }
 

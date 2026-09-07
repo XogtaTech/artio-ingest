@@ -11,9 +11,11 @@ tooling family: snook-decode, snook-extract, snook-ship, snook-load.
   catalog credentials (a file already there at the same size is not pushed
   again); files that are already landed are referenced where they are.
   `-object-prefix @table` names no location: the catalog is asked where the
-  destination table lives and the files land under `<location>/data`, which is
-  the only prefix a Unity Catalog *managed* table accepts, since Unity assigns
-  the location. Under `-create-if-absent` the table is created first and the
+  destination table's data goes — `write.data.path` when the table names one,
+  `<location>/data` otherwise — which is the only prefix a Unity Catalog
+  *managed* table accepts, since Unity assigns the location and refuses a
+  commit naming files under the `_iceberg` metadata subtree its location
+  points at. Under `-create-if-absent` the table is created first and the
   location the catalog assigns is the one used; without it, a table the catalog
   does not have is refused with what to do about it. A batch held anywhere else
   — another prefix, another cloud — is streamed in through the two FileIOs
@@ -225,7 +227,11 @@ commit that never happened are deleted on the way out rather than left for
   name mapping is brought up to its schema before every commit, because files
   committed by `add_files` carry no field ids and a column missing from the
   mapping reads as null in every engine. A file that does carry field ids is
-  checked against the table's before anything is uploaded.
+  checked against the table's before anything is uploaded. A catalog that
+  refuses the mapping outright leaves the file's own ids as the only way its
+  columns can be named — Unity is one, and a query of a table whose files have
+  none fails outright — so for such a table each file is rewritten as it is
+  pushed, streamed, with the table's field id on every column.
 - `-dq '<json rules>'` evaluates the contract's column-scoped snook-dq rules
   over the incoming files before the commit, reading each file from where it
   is (local or through the table's FileIO). A failed rule leaves the table

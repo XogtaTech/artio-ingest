@@ -49,9 +49,10 @@ append options:
   -object-prefix string  object-store prefix where snook-ship landed the files;
                          each manifest part maps to <prefix>/<basename>.
                          @table instead of a URI lands them under the
-                         destination table's own location (<location>/data),
-                         which the catalog is asked for — the only prefix a
-                         Unity Catalog managed table accepts. With
+                         destination table's own data location, which the
+                         catalog is asked for (write.data.path, else
+                         <location>/data) — the only prefix a Unity Catalog
+                         managed table accepts. With
                          -create-if-absent the table is created first and the
                          location the catalog assigns is used.
 

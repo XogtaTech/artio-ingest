@@ -111,29 +111,58 @@ func pushFiles(ctx context.Context, h *ice.Handle, props map[string]string, pref
 		if samePlace(src, dst) {
 			continue
 		}
-		f, size, err := ice.OpenSource(ctx, props, src)
+		moved, err := pushOne(ctx, h, props, src, dst)
 		if err != nil {
-			return pushed, fmt.Errorf("push %s: %w", filepath.Base(src), err)
+			return pushed, err
 		}
-		// Already there, the same size: the extract mirrored it in the same
-		// pass as the primary, and this load is a further catalog being told
-		// about that copy. Uploading it again would cost the transfer and
-		// change nothing; a different size is a different file, and is
-		// replaced. A store that will not say how big the source is (size < 0)
-		// is not evidence of a match, so the copy goes ahead.
-		if size >= 0 {
-			if have, ok := h.ObjectSize(ctx, dst); ok && have == size {
-				_ = f.Close()
-				fmt.Fprintf(os.Stderr, "snook-load: %s already at %s, not pushed again\n", filepath.Base(src), dst)
-				continue
-			}
+		if moved {
+			pushed++
 		}
-		_, err = h.WriteFrom(ctx, dst, f)
-		_ = f.Close()
-		if err != nil {
-			return pushed, fmt.Errorf("push %s to %s: %w", filepath.Base(src), dst, err)
-		}
-		pushed++
 	}
 	return pushed, nil
+}
+
+// pushOne copies a single file, and reports whether it moved.
+//
+// Its own function so that the opened source and the rewritten copy of it are
+// closed when this file is done rather than when the batch is.
+func pushOne(ctx context.Context, h *ice.Handle, props map[string]string, src, dst string) (bool, error) {
+	f, size, err := ice.OpenSource(ctx, props, src)
+	if err != nil {
+		return false, fmt.Errorf("push %s: %w", filepath.Base(src), err)
+	}
+	defer f.Close()
+	// Already there, the same size: the extract mirrored it in the same pass
+	// as the primary, and this load is a further catalog being told about that
+	// copy. Uploading it again would cost the transfer and change nothing; a
+	// different size is a different file, and is replaced. A store that will
+	// not say how big the source is (size < 0) is not evidence of a match, so
+	// the copy goes ahead.
+	//
+	// Not asked at all of a table whose files must be stamped with its field
+	// ids: what would land is not the file that is here, so the two sizes have
+	// nothing to say to each other.
+	if size >= 0 && !h.FileFieldIDsRequired() {
+		if have, ok := h.ObjectSize(ctx, dst); ok && have == size {
+			fmt.Fprintf(os.Stderr, "snook-load: %s already at %s, not pushed again\n", filepath.Base(src), dst)
+			return false, nil
+		}
+	}
+	// What is uploaded is usually the file itself. It is a rewrite of it when
+	// the destination table can only name a file's columns by the Iceberg
+	// field ids in it and this file has none — Unity, today — and the rewrite
+	// streams alongside the upload rather than landing anywhere first.
+	body, stamped, err := h.SourceForPush(ctx, filepath.Base(src), f)
+	if err != nil {
+		return false, fmt.Errorf("push %s: %w", filepath.Base(src), err)
+	}
+	defer body.Close()
+	if stamped {
+		fmt.Fprintf(os.Stderr, "snook-load: %s pushed with the table's field ids stamped into it\n",
+			filepath.Base(src))
+	}
+	if _, err := h.WriteFrom(ctx, dst, body); err != nil {
+		return false, fmt.Errorf("push %s to %s: %w", filepath.Base(src), dst, err)
+	}
+	return true, nil
 }

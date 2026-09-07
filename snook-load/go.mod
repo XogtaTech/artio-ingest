@@ -170,3 +170,5 @@ require (
 // version; let tidy resolve the pair (it may bump arrow-go past v18.0.0).
 
 replace github.com/XogtaTech/snook-dq => ../snook-dq
+
+replace github.com/apache/iceberg-go => ../third_party/iceberg-go

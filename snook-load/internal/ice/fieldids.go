@@ -54,7 +54,7 @@ func CheckFileFieldIDs(parquetPath string, fields []SchemaField) error {
 	}
 	var wrong []string
 	for _, af := range sch.Fields() {
-		raw, has := af.Metadata.GetValue("PARQUET:field_id")
+		raw, has := af.Metadata.GetValue(fieldIDMetaKey)
 		if !has {
 			continue
 		}
