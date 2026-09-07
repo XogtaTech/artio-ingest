@@ -15,7 +15,8 @@ export KUBECONFIG="$AKS_KUBECONFIG"
 kubectl get namespace raaga >/dev/null 2>&1 || kubectl create namespace raaga
 # The image: the same agent image as EKS and GKE, built for this cloud's files.
 if [ "${PUSH:-1}" = 1 ]; then
-  ( cd "$D/../../.." && docker buildx build --platform linux/amd64 --load -q --build-arg CLOUD=aks \
+  # The Docker builder, not the container one: the base images are local.
+  ( cd "$D/../../.." && docker buildx build --builder colima --platform linux/amd64 --load -q --build-arg CLOUD=aks \
       -f snook/deploy/platform-demo/cloud/aws/agent.Dockerfile -t raaga-agent-snook:aks . >/dev/null )
   printf '%s' "$AZURE_CLIENT_SECRET" | docker login "$ACR_LOGIN_SERVER" -u "$AZURE_CLIENT_ID" --password-stdin >/dev/null 2>&1
   docker tag raaga-agent-snook:aks "$ACR_LOGIN_SERVER/raaga-agent:aks"; docker push -q "$ACR_LOGIN_SERVER/raaga-agent:aks" >/dev/null && echo "pushed $ACR_LOGIN_SERVER/raaga-agent:aks"
