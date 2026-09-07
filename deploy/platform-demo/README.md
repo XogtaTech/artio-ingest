@@ -1126,6 +1126,17 @@ DR's Iceberg replicator, every snapshot of every table, in
     now says which clouds to source, and every cloud an ingestion lands in
     is one of them.
 
+70. **Two masters for a quarter of an hour** (`platform-demo`, `estate.sh`).
+    The estate's phase 3 brings Raaga up if its health check fails. On day
+    10 the tunnel to the master on EKS had dropped, the check failed, and
+    the phase started the local master and a local agent beside the cloud
+    ones: two schedulers with the same schedules, one of them holding the
+    card feed's dispatch for a control file that was about to land. Caught
+    before the file landed because the day's driver lost the API too. The
+    estate now records which master it runs under; in cloud mode a failed
+    check re-opens the tunnel and starts nothing. A health check that
+    cannot tell "gone" from "unreachable" should not be allowed to act.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
