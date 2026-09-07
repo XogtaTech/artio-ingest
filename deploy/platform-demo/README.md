@@ -1189,6 +1189,18 @@ DR's Iceberg replicator, every snapshot of every table, in
     code is a catalog telling you it found three things wrong and would
     rather not say which.
 
+75. **One snapshot at a time** (`platform-demo`, `snook-load`). Day 12's
+    profile ingest reached Unity Catalog and was refused: "Adding multiple
+    snapshots in a single update is not supported." A full daily snapshot
+    replaces its own partition, which the Iceberg client does as a delete
+    and an append inside one commit; Glue and BigLake take it, Unity takes
+    one snapshot per commit and no more. So on Unity the same work is two
+    commits, and the order is a choice with a cost either way: append then
+    delete leaves a moment where the day is doubled, delete then append a
+    moment where it is missing. The demo's other two clouds keep the
+    atomic form. A catalog's limits are part of its contract, and this one
+    is not in any document we read.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
