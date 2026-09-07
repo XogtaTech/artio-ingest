@@ -1,0 +1,17 @@
+# Day 11 (2026-09-11), Azure primary: ingestion to three clouds, the ETL on AKS on top of the replicated silver and gold, then the day's delta replicated back to Glue by the EKS Job and to BigLake by the GKE Job
+# 03:46-03:51: the AKS agent died five times on a bus connection the load balancer had closed while idle (finding 71); keepalives on the DSN and a restart, and the dispatch was taken.
+
+started  job                            environment   status     seconds  what
+03:27:18 estate-phase-2                 platform-demo SUCCESS       18.7  
+03:27:48 oracle-day-changes             platform-demo SUCCESS       41.1  
+03:28:39 ingest-customer-profile        platform-demo SUCCESS     1065.7  S3+Glue, GCS+BigLake, ADLS+Polaris 
+03:51:38 etl-customer-dim-scd2-azure    azure-aks     SUCCESS      123.3  rowsClosed: 93302 rowsWritten: 186604 rowCount: 186604 
+03:53:54 estate-phase-3                 platform-demo SUCCESS       12.4  
+03:54:21 ingest-card-txn                platform-demo SUCCESS      232.2  S3+Glue, GCS+BigLake, ADLS+Polaris 
+03:58:25 estate-phase-4                 platform-demo SUCCESS       21.8  
+03:58:26 etl-customer-txn-summary-azure azure-aks     SUCCESS       46.2  rowCount: 1545880 
+04:00:21 ingest-branch                  platform-demo SUCCESS       16.1  S3+Glue, GCS+BigLake, ADLS+Polaris 
+04:00:22 ingest-customer-events         platform-demo SUCCESS       84.9  S3+Glue, GCS+BigLake, ADLS+Polaris 
+04:00:41 etl-branch-performance-azure   azure-aks     SUCCESS       16.7  rowCount: 60 
+04:01:57 etl-digital-engagement-azure   azure-aks     SUCCESS       28.3  rowCount: 15 
+04:02:27 estate-phase-5                 platform-demo SUCCESS        6.7  

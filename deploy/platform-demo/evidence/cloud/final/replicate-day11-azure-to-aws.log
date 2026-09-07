@@ -1,0 +1,6 @@
+job artio-iceberg started 04:03:22Z
+artio-iceberg: 2026/09/07 04:03:25 gold.branch_performance: 1 snapshot(s) applied, 1 file(s) (5634 B) copied in 1s
+artio-iceberg: 2026/09/07 04:03:26 gold.customer_txn_summary: 1 snapshot(s) applied, 1 file(s) (29.4 MB) copied in 2s
+artio-iceberg: 2026/09/07 04:03:27 gold.digital_engagement: 1 snapshot(s) applied, 1 file(s) (3913 B) copied in 1s
+artio-iceberg: 2026/09/07 04:03:30 silver.customer_dim: 2 snapshot(s) applied, 2 file(s) (11.8 MB) copied in 2s
+job: succeeded= failed= start=2026-09-07T04:03:22Z end=
