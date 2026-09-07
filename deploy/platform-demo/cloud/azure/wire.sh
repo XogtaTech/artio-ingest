@@ -24,6 +24,24 @@ for p in sorted(glob.glob(os.path.join(D, "contracts", "*.yaml"))):
     block=("  - name: azure-polaris\n    catalog:\n      provider: polaris\n      uri: %s\n      props_ref: vault:secret/data/snook/cloud/azure#CATALOG_PROPS\n    mirror: %s\n" % (uri, mirror(table)))
     i=s.index("    mirror: gs://", s.index("  catalogs_also:")); j=s.index("\n", i)+1
     s=s[:j]+block+s[j:]; open(p,"w").write(s); print("wired", os.path.relpath(p, D), table)
+# The catalog the authoring pages name: registered through the API when it
+# is up, written into its state file when it is not.
+import urllib.request, urllib.error
+entry={"name":"azure-polaris","provider":"polaris","uri":uri,"props_ref":"vault:secret/data/snook/cloud/azure#CATALOG_PROPS",
+       "landed_prefix":"abfss://%s@%s.dfs.core.windows.net/landed" % (cont, acct),"environment":"dev"}
+try:
+    r=urllib.request.Request("http://127.0.0.1:8081/v1/catalogs",method="POST",data=json.dumps(entry).encode(),headers={"Content-Type":"application/json"})
+    with urllib.request.urlopen(r,timeout=10) as x: print("ui catalog azure-polaris: registered through the API")
+except Exception as e:
+    f=os.path.join(D,".state","snook-api","catalogs.json")
+    try: doc=json.load(open(f))
+    except Exception: doc={"catalogs":[]}
+    items=doc["catalogs"] if isinstance(doc,dict) else doc
+    items=[c for c in items if c.get("name")!="azure-polaris"]+[entry]
+    if isinstance(doc,dict): doc["catalogs"]=sorted(items,key=lambda c:c["name"])
+    else: doc=sorted(items,key=lambda c:c["name"])
+    os.makedirs(os.path.dirname(f),exist_ok=True); json.dump(doc,open(f,"w"),indent=2)
+    print("ui catalog azure-polaris: written to the API's state (API not up: %s)" % type(e).__name__)
 for p in sorted(glob.glob(os.path.join(D, "ui", "*.json"))):
     d=json.load(open(p)); s=json.dumps(d)
     if "gcp-biglake" not in s: continue
