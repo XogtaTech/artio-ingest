@@ -1170,6 +1170,25 @@ DR's Iceberg replicator, every snapshot of every table, in
     Entra's, so it showed. A default that happens to be right is a bug
     waiting for the next catalog.
 
+74. **What Unity would not say** (`platform-demo`; `third_party/iceberg-go`,
+    `snook-load`). A commit to a managed Iceberg table in Unity Catalog
+    answered `Could not process table operation. [ErrorCode: 2012]`, five
+    hundred, no detail, with the request already stripped to a single
+    add-snapshot and a set-snapshot-ref. Three causes, none of them
+    guessable from the message, all found by bisecting the request against
+    the live catalog. The Iceberg client truncates a string bound to
+    sixteen *bytes* where Iceberg says code points, so a column of masked
+    phone numbers beginning with a bullet produced a lower bound ending
+    mid-character: every Go reader tolerates it and Databricks, reading
+    bounds as UTF-8 on the Java side, refuses the commit. The table's
+    files may not live under its own reported location, which for a
+    managed table is the metadata subtree; they belong under the
+    `write.data.path` the table advertises. And a commit that lands
+    without Iceberg field ids in the Parquet is accepted and then
+    unreadable: "Spark read schema expects field Ids". A catch-all error
+    code is a catalog telling you it found three things wrong and would
+    rather not say which.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
