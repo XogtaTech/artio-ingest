@@ -1095,6 +1095,26 @@ DR's Iceberg replicator, every snapshot of every table, in
     be on it. A transport that is a developer's convenience is not one an
     agent should be left on.
 
+67. **Where Polaris puts a namespace** (`platform-demo`, `cloud/azure`).
+    The catalog was made with its base location a `warehouse/` directory
+    of the container, the way the BigLake catalog was. Polaris then refused
+    every namespace it would have created itself: "expected a location in
+    `.../precheck/`, got `.../warehouse/precheck/`" — the location it
+    derived for the namespace was under the container, not under the base,
+    while the location it checked was under the base. With the base set to
+    the container itself the two agree and the namespace is made. Whether
+    the ADLS location parser drops the first path segment or the check
+    reads a different property is Polaris's to say; the demo's catalogs on
+    Azure have the container as their base.
+
+68. **What the loader assumed of a catalog** (`snook-load`). Two habits the
+    REST catalogs before Polaris had tolerated: a namespace created with a
+    null property set, which Polaris reads as a custom, empty location and
+    refuses, and the `catalog` browse subcommand handing iceberg-go the
+    provider's name as the contract spells it (`polaris`) rather than the
+    kind it is (`rest`), which every load already normalised. An empty map
+    and one normalisation, found by a pre-check that takes four seconds.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

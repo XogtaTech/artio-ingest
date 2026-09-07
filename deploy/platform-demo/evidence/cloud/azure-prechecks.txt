@@ -1,0 +1,22 @@
+# Azure pre-checks from this machine, 2026-09-07T02:20Z: Apache Polaris on AKS as the Iceberg REST catalog over ADLS Gen2, the service principal from the estate's Vault
+
+## the catalog answers (a token from the platform's principal)
+{"defaults": {"default-base-location": "abfss://lake@<account>.dfs.core.windows.net/"}, "overrides": {"namespace-separator": "%1F", "prefix": "snook_demo"}}
+
+## a namespace under a base with a path: refused (finding 67); under the container as base: made
+POST namespaces {"namespace":["precheck"],"properties":{}} with default-base-location .../warehouse/ ->
+  "Namespace precheck has a custom location, which is not enabled. Expected a location in: [abfss://lake@<account>.dfs.core.windows.net/precheck/]. Got location: abfss://lake@<account>.dfs.core.windows.net/warehouse/precheck/"
+with default-base-location abfss://lake@<account>.dfs.core.windows.net/ -> {"namespace":["precheck"],"properties":{"location":".../precheck/"}}
+
+## the loader: create from the landed file, push, append (4 s)
+snook-load: created precheck.branch from the written schema
+snook-load: pushed 1 file(s) to abfss://lake@<account>.dfs.core.windows.net/landed/precheck/branch
+snook-load: appended 1 files to precheck.branch
+
+## read back through the catalog (snook-load catalog -catalog-provider polaris)
+exists: True columns: ['branch_code', 'branch_name', 'region', 'province', 'city', 'address', 'postal_cd', 'manager_name', 'manager_email', 'phone', 'opened_on', 'branch_type', 'timezone', 'status', 'business_date']
+
+## snooketl reading it from a catalogs file of references (etl/catalogs.azure.json)
+-- probe.azure_branch
+2026-09-09,60
+business_date,branches
