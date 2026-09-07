@@ -1230,7 +1230,7 @@ func evolveTable(ctx context.Context, c *commonFlags, catalogType string,
 	if err != nil {
 		return nil, err
 	}
-	return ice.AddMissingColumns(ctx, cat, c.table, paths[0], mode)
+	return ice.AddMissingColumns(ctx, cat, props, c.table, paths[0], mode)
 }
 
 // fileColumnsFollow evolves the table for columns the written file carries
@@ -1292,13 +1292,13 @@ func ensureTablePartitioned(ctx context.Context, c *commonFlags, catalogType str
 		return nil
 	}
 	if partitionColumn != "" {
-		if err := ice.CreateFromParquetPartitioned(ctx, cat, c.table, paths[0], partitionColumn); err != nil {
+		if err := ice.CreateFromParquetPartitioned(ctx, cat, props, c.table, paths[0], partitionColumn); err != nil {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "snook-load: created %s from the written schema, partitioned by %s\n", c.table, partitionColumn)
 		return nil
 	}
-	if err := ice.CreateFromParquet(ctx, cat, c.table, paths[0]); err != nil {
+	if err := ice.CreateFromParquet(ctx, cat, props, c.table, paths[0]); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "snook-load: created %s from the written schema\n", c.table)

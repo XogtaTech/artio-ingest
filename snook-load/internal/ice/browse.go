@@ -3,6 +3,7 @@ package ice
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/apache/iceberg-go"
 	"github.com/apache/iceberg-go/catalog"
+	iceio "github.com/apache/iceberg-go/io"
 	"github.com/apache/iceberg-go/table"
 )
 
@@ -111,25 +113,17 @@ func TableSchema(ctx context.Context, cat catalog.Catalog, ident string) (fields
 // `display:cat0:x10` — and the table has to hold what the writer actually
 // produced. Deriving it any other way would create a table the very next step
 // then rejects, which is the failure this is meant to remove.
-func CreateFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetPath string) error {
-	return createFromParquet(ctx, cat, ident, parquetPath, "")
+//
+// props are the catalog's properties: a file that landed on an object store is
+// read through the FileIO they configure (see openLanded).
+func CreateFromParquet(ctx context.Context, cat catalog.Catalog, props map[string]string, ident, parquetPath string) error {
+	return createFromParquet(ctx, cat, props, ident, parquetPath, "")
 }
 
-func createFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetPath, partitionColumn string) error {
-	local, ok := localFile(parquetPath)
-	if !ok {
-		// The schema is read from the file itself, which means the file has to
-		// be openable from here. A remote prefix is a real configuration, not a
-		// mistake, so it is reported as a limit rather than crashed on.
-		return fmt.Errorf(
-			"cannot create %s from %s: the schema is read from the written file, "+
-				"and this one is not on a filesystem this process can open. "+
-				"Create the table first, or land to a local prefix",
-			ident, parquetPath)
-	}
-	f, err := os.Open(local)
+func createFromParquet(ctx context.Context, cat catalog.Catalog, props map[string]string, ident, parquetPath, partitionColumn string) error {
+	f, err := openLanded(ctx, props, parquetPath)
 	if err != nil {
-		return fmt.Errorf("open %s to read its schema: %w", local, err)
+		return fmt.Errorf("cannot create %s: open %s to read its schema: %w", ident, parquetPath, err)
 	}
 	defer f.Close()
 
@@ -166,8 +160,8 @@ func createFromParquet(ctx context.Context, cat catalog.Catalog, ident, parquetP
 // CreateFromParquetPartitioned is CreateFromParquet with an identity
 // partition on one column: the table a daily snapshot lands in, one
 // partition per business day.
-func CreateFromParquetPartitioned(ctx context.Context, cat catalog.Catalog, ident, parquetPath, partitionColumn string) error {
-	return createFromParquet(ctx, cat, ident, parquetPath, partitionColumn)
+func CreateFromParquetPartitioned(ctx context.Context, cat catalog.Catalog, props map[string]string, ident, parquetPath, partitionColumn string) error {
+	return createFromParquet(ctx, cat, props, ident, parquetPath, partitionColumn)
 }
 
 // IdentitySpec is a partition spec with one identity field on column.
@@ -193,9 +187,57 @@ func localFile(p string) (string, bool) {
 	case strings.HasPrefix(p, "file://"):
 		return strings.TrimPrefix(p, "file://"), true
 	case strings.Contains(p, "://"):
-		return "", false // s3://, gs://, abfss:// — not openable from here
+		return "", false // s3://, gs://, abfss:// — an object store: see openLanded
 	}
 	return p, true
+}
+
+// landedFile is what the Parquet reader needs of a landed file, whichever
+// filesystem it is on: an *os.File for a local prefix, the FileIO's File for
+// an object store.
+type landedFile interface {
+	io.ReaderAt
+	io.ReadSeeker
+	io.Closer
+}
+
+// openLanded opens a landed file for reading, wherever it landed.
+//
+// A local prefix is opened directly. An object-store prefix — gs://, s3://,
+// abfss://, wasbs:// — is opened through the FileIO iceberg-go registers for
+// the scheme (the gocloud import in ice.go), configured by the same catalog
+// properties the table's own FileIO reads: gcs.*, s3.*, adls.*. Azure with no
+// adls.* property falls through to DefaultAzureCredential, the identity of
+// the pod or the developer's login. This used to be refused for every remote
+// scheme, which made -create-if-absent work only when the extract ran beside
+// the loader and its file was still on this machine.
+func openLanded(ctx context.Context, props map[string]string, p string) (landedFile, error) {
+	if local, ok := localFile(p); ok {
+		f, err := os.Open(local)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	}
+	fs, err := iceio.LoadFS(ctx, fileIOProps(props), p)
+	if err != nil {
+		return nil, fmt.Errorf("file io for %s: %w", p, err)
+	}
+	return fs.Open(p)
+}
+
+// fileIOProps is props as the FileIO wants them: the BigLake catalog's key
+// file doubles as the GCS key, the way openBigLake seeds it for the table's
+// own FileIO, so a landed gs:// file is read with the same credentials.
+func fileIOProps(props map[string]string) map[string]string {
+	out := make(map[string]string, len(props)+1)
+	for k, v := range props {
+		out[k] = v
+	}
+	if key := out["gcp.credentials-file"]; key != "" && out["gcs.keypath"] == "" && out["gcs.jsonkey"] == "" {
+		out["gcs.keypath"] = key
+	}
+	return out
 }
 
 // Create makes the table the contract describes.

@@ -3,7 +3,6 @@ package ice
 import (
 	"context"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
@@ -64,23 +63,18 @@ func ParseEvolveMode(s string) (EvolveMode, error) {
 // been created with it.
 //
 // Adding nothing is success. The caller checks names; this only has to agree.
-func AddMissingColumns(ctx context.Context, cat catalog.Catalog, ident, parquetPath string,
+//
+// props are the catalog's properties: a file on an object store is read
+// through the FileIO they configure, as CreateFromParquet reads it.
+func AddMissingColumns(ctx context.Context, cat catalog.Catalog, props map[string]string, ident, parquetPath string,
 	mode EvolveMode) (added []string, err error) {
 	if mode == EvolveNone {
 		return nil, nil
 	}
 
-	local, ok := localFile(parquetPath)
-	if !ok {
-		return nil, fmt.Errorf(
-			"cannot evolve %s from %s: the new columns' types are read from the "+
-				"written file, and this one is not on a filesystem this process "+
-				"can open. Add the columns to the table first, or land to a local "+
-				"prefix", ident, parquetPath)
-	}
-	f, err := os.Open(local)
+	f, err := openLanded(ctx, props, parquetPath)
 	if err != nil {
-		return nil, fmt.Errorf("open %s to read its schema: %w", local, err)
+		return nil, fmt.Errorf("cannot evolve %s: open %s to read its schema: %w", ident, parquetPath, err)
 	}
 	defer f.Close()
 
