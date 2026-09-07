@@ -68,6 +68,25 @@ has been restarted.
 
     echo "DATABRICKS_HOST=$DBX  AZURE_TENANT_ID=$TENANT"
 
+## The account console, and its two traps
+
+The metastore's **External data access** switch is what opens the Iceberg
+REST endpoint's write path, and only a metastore admin may set it. On a
+freshly provisioned metastore nobody is admin (its owner reads as "System
+user"), so this is an errand in the account console at
+`accounts.azuredatabricks.net` before anything can be written.
+
+Two things make that errand harder than it looks. A private or incognito
+window loops on the sign-in and never lands, so use an ordinary window and
+sign out of any cached session first. And the console refuses personal
+Microsoft accounts, which is what a subscription created from one signs in
+with: make an organizational user in the directory once
+(`Microsoft Entra ID`, `Users`, `New user`, a `...onmicrosoft.com` name),
+give it Global Administrator, and use it for anything account-level.
+
+Then: `Catalog`, `metastore_azure_eastus`, set the metastore admin, and
+enable External data access.
+
 `EXTERNAL_USE_SCHEMA` is the grant that opens the Iceberg REST endpoint to
 an outside writer, and **External data access must also be enabled on the
 metastore** (Catalog, then Settings, then the metastore, in the workspace
