@@ -232,6 +232,11 @@ schema:
     nullable: true
     physical_type: utf8
     iceberg_type: string
+  - name: PREFERRED_LANG
+    type: char(2)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
   - name: CONSENT_MARKETING
     type: char(1)
     nullable: true
@@ -254,11 +259,6 @@ schema:
     iceberg_type: string
   - name: CREATED_TS
     type: timestampdty
-    nullable: true
-    physical_type: utf8
-    iceberg_type: string
-  - name: LOYALTY_TIER
-    type: nchar
     nullable: true
     physical_type: utf8
     iceberg_type: string
