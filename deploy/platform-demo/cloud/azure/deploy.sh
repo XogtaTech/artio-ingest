@@ -82,10 +82,10 @@ PY
 ); kill $PF 2>/dev/null || true
 CRED="$OUT"
 # Into Vault, beside the Azure secret: what the tools read.
-. "$D/.state/vault/root.env"
+. "$D/.state/vault/root.env"; export VAULT_ROOT_TOKEN VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:${VAULT_PORT:-18300}}"
 python3 - "$CRED" "$PUBLIC" <<'PY'
 import os, sys, json, urllib.request
-cred, public = sys.argv[1:3]; addr=os.environ["VAULT_ADDR"]; tok=os.environ["VAULT_TOKEN"]
+cred, public = sys.argv[1:3]; addr=os.environ["VAULT_ADDR"]; tok=os.environ["VAULT_ROOT_TOKEN"]
 def get():
     r=urllib.request.Request(addr+"/v1/secret/data/snook/cloud/azure", headers={"X-Vault-Token": tok})
     with urllib.request.urlopen(r, timeout=30) as x: return json.load(x)["data"]["data"]
