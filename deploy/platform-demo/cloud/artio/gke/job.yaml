@@ -23,6 +23,7 @@ spec:
           args: ["iceberg", "/config/iceberg.yaml", "--once"]
           envFrom:
             - secretRef: { name: artio-source-aws }
+            - secretRef: { name: artio-source-azure, optional: true }
             - configMapRef: { name: artio-target }
           volumeMounts:
             - { name: config, mountPath: /config, readOnly: true }

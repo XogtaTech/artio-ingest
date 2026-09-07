@@ -10,6 +10,10 @@ set -eu
 D=$(cd "$(dirname "$0")/../.." && pwd); ARTIO="$D/../../../artio-dr"
 # Both clouds' secrets, the source's (AWS) last so the generic names — the
 # bucket the tables live in — are the source's.
+# SOURCE=azure replicates from Polaris over ADLS instead (day 11); the
+# Azure secret is read as well and the target cloud's last.
+SOURCE="${SOURCE:-aws}"
+[ "$SOURCE" = azure ] && . "$D/vault/env.sh" cloud/azure
 . "$D/vault/env.sh" cloud/gcp
 . "$D/vault/env.sh" cloud/aws
 : "${GCP_PROJECT:?}" "${GOOGLE_APPLICATION_CREDENTIALS:?}" "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_REGION:?}" "${SNOOK_CLOUD_BUCKET:?}" "${SNOOK_GCS_BUCKET:?}" "${GCP_BIGLAKE_CATALOG:?}"
@@ -44,9 +48,19 @@ if [ "${PUSH:-1}" = 1 ]; then
 fi
 kubectl -n raaga delete secret artio-source-aws >/dev/null 2>&1 || true
 kubectl -n raaga create secret generic artio-source-aws --from-literal=AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" --from-literal=AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" >/dev/null
+CFG_SUFFIX=""
+kubectl -n raaga delete secret artio-source-azure >/dev/null 2>&1 || true
+if [ "$SOURCE" = azure ]; then
+  : "${SNOOK_ADLS_ACCOUNT:?}" "${POLARIS_CREDENTIAL:?}" "${AZURE_TENANT_ID:?}" "${AZURE_CLIENT_ID:?}" "${AZURE_CLIENT_SECRET:?}"
+  CFG_SUFFIX="-azure"
+  kubectl -n raaga create secret generic artio-source-azure --from-literal=AZURE_TENANT_ID="$AZURE_TENANT_ID" --from-literal=AZURE_CLIENT_ID="$AZURE_CLIENT_ID" \
+    --from-literal=AZURE_CLIENT_SECRET="$AZURE_CLIENT_SECRET" --from-literal=POLARIS_CLIENT_ID="${POLARIS_CREDENTIAL%%:*}" --from-literal=POLARIS_CLIENT_SECRET="${POLARIS_CREDENTIAL#*:}" \
+    --from-literal=SNOOK_ADLS_ACCOUNT="$SNOOK_ADLS_ACCOUNT" --from-literal=SNOOK_ADLS_CONTAINER="${SNOOK_ADLS_CONTAINER:-lake}" \
+    --from-literal=POLARIS_PUBLIC_HOST="${POLARIS_PUBLIC_HOST:-snook-demo-polaris.eastus.cloudapp.azure.com}" >/dev/null
+fi
 kubectl -n raaga delete configmap artio-target artio-iceberg-config >/dev/null 2>&1 || true
 kubectl -n raaga create configmap artio-target --from-literal=AWS_REGION="$AWS_REGION" --from-literal=SNOOK_CLOUD_BUCKET="$SNOOK_CLOUD_BUCKET" --from-literal=SNOOK_GCS_BUCKET="$SNOOK_GCS_BUCKET" --from-literal=GCP_PROJECT="$GCP_PROJECT" --from-literal=GCP_BIGLAKE_CATALOG="$GCP_BIGLAKE_CATALOG" >/dev/null
-kubectl -n raaga create configmap artio-iceberg-config --from-file=iceberg.yaml="$D/cloud/artio/gke/iceberg.yaml" >/dev/null
+kubectl -n raaga create configmap artio-iceberg-config --from-file=iceberg.yaml="$D/cloud/artio/gke/iceberg${CFG_SUFFIX}.yaml" >/dev/null
 kubectl -n raaga delete job artio-iceberg >/dev/null 2>&1 || true
 sed "s|REPLACE_IMAGE|$REG/artio-drd:demo|" "$D/cloud/artio/gke/job.yaml" | kubectl apply -f - >/dev/null
 echo "job artio-iceberg started $(date -u +%H:%M:%SZ)"

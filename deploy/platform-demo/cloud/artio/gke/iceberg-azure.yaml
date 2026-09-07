@@ -1,0 +1,38 @@
+# Azure → GCP: silver and gold replicated from Polaris over ADLS to BigLake
+# over GCS, run on a GKE pod beside the target (Workload Identity for GCS
+# and BigLake; the source's service principal and the catalog's credential
+# from a secret the deploy script makes from Vault). Only what Azure wrote
+# since crosses.
+source:
+  catalog:
+    kind: rest
+    uri: http://${POLARIS_PUBLIC_HOST}:8181/api/catalog
+    warehouse: snook_demo
+    clientId: ${POLARIS_CLIENT_ID}
+    clientSecret: ${POLARIS_CLIENT_SECRET}
+    tokenUrl: http://${POLARIS_PUBLIC_HOST}:8181/api/catalog/v1/oauth/tokens
+    scope: PRINCIPAL_ROLE:ALL
+  store:
+    kind: azure
+    account: ${SNOOK_ADLS_ACCOUNT}
+    container: ${SNOOK_ADLS_CONTAINER}
+    tenantId: ${AZURE_TENANT_ID}
+    clientId: ${AZURE_CLIENT_ID}
+    clientSecret: ${AZURE_CLIENT_SECRET}
+  namespaces: [silver, gold]
+target:
+  catalog:
+    kind: rest
+    uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
+    warehouse: bl://projects/${GCP_PROJECT}/catalogs/${GCP_BIGLAKE_CATALOG}
+    project: ${GCP_PROJECT}
+    location: gs://${SNOOK_GCS_BUCKET}/warehouse
+    tableLayout: "{ns}/{table}"
+  store:
+    kind: gcs
+    bucket: ${SNOOK_GCS_BUCKET}
+    prefix: dr
+  namespaceSuffix: ""
+stateFile: /state/artio-iceberg.json
+pollIntervalMs: 30000
+copyWorkers: 8

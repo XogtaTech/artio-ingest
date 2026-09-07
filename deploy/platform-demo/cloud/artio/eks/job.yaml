@@ -20,6 +20,7 @@ spec:
           imagePullPolicy: Always   # a tag reused across builds must be pulled, not remembered
           args: ["iceberg", "/config/iceberg.yaml", "--once"]
           envFrom:
+            - secretRef: { name: artio-source-azure, optional: true }
             - configMapRef: { name: artio-target }
           volumeMounts:
             - { name: config, mountPath: /config, readOnly: true }
