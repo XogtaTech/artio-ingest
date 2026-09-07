@@ -1115,6 +1115,17 @@ DR's Iceberg replicator, every snapshot of every table, in
     kind it is (`rest`), which every load already normalised. An empty map
     and one normalisation, found by a pre-check that takes four seconds.
 
+69. **An identity the agent never had** (`platform-demo`, `raaga/up-cloud.sh`).
+    Day 10's first profile ingest failed in three seconds: the extract was
+    asked to mirror to ADLS, and the process had no Azure identity to do
+    it with. This machine's agent inherits its environment from the shell
+    that starts it, and that shell had sourced the AWS secret, as the day-5
+    instructions said, and not the Azure one. The pods on EKS, GKE and AKS
+    each carry their cloud's identity by construction; the laptop's agent
+    carries whatever the operator remembered to source. The start script
+    now says which clouds to source, and every cloud an ingestion lands in
+    is one of them.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 
