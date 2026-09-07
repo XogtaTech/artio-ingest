@@ -1,0 +1,19 @@
+# Day 12 (2026-09-12), AWS primary: ingestion to three clouds with Databricks Unity Catalog in place of Polaris, the ETL on EKS
+# The profile ingest failed twice before it landed: the catalog's properties were derived rather than stored in Vault, and then Unity refused the partition replace as several snapshots in one commit (findings 75, and the loader's split commit).
+
+started  job                            environment   status     seconds  what
+14:52:54 estate-phase-2                 platform-demo SUCCESS       41.1  
+14:53:54 oracle-day-changes             platform-demo SUCCESS       74.2  
+14:55:27 ingest-customer-profile        platform-demo FAILED       694.4  
+15:08:03 ingest-customer-profile        platform-demo FAILED       893.5  
+15:40:15 ingest-customer-profile        platform-demo SUCCESS      740.9  S3+Glue, GCS+BigLake, ADLS+Unity 
+15:52:39 etl-customer-dim-scd2          aws-eks       SUCCESS      171.8  rowsClosed: 93380 rowsWritten: 186760 rowCount: 186760 
+15:55:40 estate-phase-3                 platform-demo SUCCESS       13.0  
+15:56:01 ingest-card-txn                platform-demo SUCCESS      187.3  S3+Glue, GCS+BigLake, ADLS+Unity 
+15:59:10 etl-customer-txn-summary       aws-eks       SUCCESS       65.6  rowCount: 1546232 
+15:59:11 estate-phase-4                 platform-demo SUCCESS       21.6  
+16:01:04 ingest-branch                  platform-demo SUCCESS       24.6  S3+Glue, GCS+BigLake, ADLS+Unity 
+16:01:04 ingest-customer-events         platform-demo SUCCESS       92.0  S3+Glue, GCS+BigLake, ADLS+Unity 
+16:01:42 etl-branch-performance         aws-eks       SUCCESS       27.1  rowCount: 60 
+16:02:43 etl-digital-engagement         aws-eks       SUCCESS       36.2  rowCount: 15 
+16:03:28 estate-phase-5                 platform-demo SUCCESS        6.8  
