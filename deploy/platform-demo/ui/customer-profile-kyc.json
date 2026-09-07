@@ -93,12 +93,17 @@
     "landed_prefix": "s3://snook-demo-749771281141-260905/landed/customer_profile",
     "schema_evolution": "add",
     "mirrors": [
-      "gs://snook-demo-snook-demo-260905-260905/landed/customer_profile"
+      "gs://snook-demo-snook-demo-260905-260905/landed/customer_profile",
+      "abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/customer_profile"
     ],
     "catalogs_also": [
       {
         "catalog": "gcp-biglake",
         "mirror": "gs://snook-demo-snook-demo-260905-260905/landed/customer_profile"
+      },
+      {
+        "catalog": "azure-polaris",
+        "mirror": "abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/customer_profile"
       }
     ]
   },

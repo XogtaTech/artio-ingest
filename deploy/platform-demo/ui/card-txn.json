@@ -33,12 +33,17 @@
     "partition_by": "business_date",
     "schema_evolution": "add",
     "mirrors": [
-      "gs://snook-demo-snook-demo-260905-260905/landed/card_txn"
+      "gs://snook-demo-snook-demo-260905-260905/landed/card_txn",
+      "abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/card_txn"
     ],
     "catalogs_also": [
       {
         "catalog": "gcp-biglake",
         "mirror": "gs://snook-demo-snook-demo-260905-260905/landed/card_txn"
+      },
+      {
+        "catalog": "azure-polaris",
+        "mirror": "abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/card_txn"
       }
     ]
   },
