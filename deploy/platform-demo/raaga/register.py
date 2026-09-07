@@ -89,7 +89,8 @@ def schedule(job_id, deps, resource=None):
 # job definitions do not change between the two — only the environment a
 # dispatch lands on, which is the point the cloud runs make.
 ETL_ENVIRONMENT = os.environ.get("RAAGA_ETL_ENVIRONMENT", "platform-demo")
-# A second cloud's ETL, beside the first: RAAGA_ETL_ALSO="gcp-gke:gcp"
+# A second cloud's ETL, beside the first: RAAGA_ETL_ALSO="gcp-gke:gcp"; a third
+# as well: RAAGA_ETL_ALSO="gcp-gke:gcp azure-aks:azure"
 # registers every ETL job again as <job>-gcp in environment gcp-gke, its
 # dependencies the same ingestion jobs (which land in every cloud at once)
 # and the suffixed builds of its own kind. The estate's phases wait on the
@@ -112,6 +113,9 @@ CLOUD_ENVS = {
     "gcp-gke": {"environment_id": "gcp-gke", "name": "GKE: snooketl on the cluster's agent, workload identity, BigLake over GCS", "kind": "K8S_CLUSTER",
                 "region": "us-central1", "runtime_identity_ref": "gke-wi:raaga-agent@snook-demo.iam.gserviceaccount.com",
                 "serving_agents": ["gke-agent"], "endpoints": {"catalog": "biglake://us-central1", "lake": "gs://"}},
+    "azure-aks": {"environment_id": "azure-aks", "name": "AKS: snooketl on the cluster's agent, a service principal, Polaris over ADLS", "kind": "K8S_CLUSTER",
+                  "region": "eastus", "runtime_identity_ref": "azure-wi:snook-demo-runner",
+                  "serving_agents": ["aks-agent"], "endpoints": {"catalog": "http://polaris.raaga.svc.cluster.local:8181/api/catalog", "lake": "abfss://"}},
 }
 
 ENV = {"environment_id": "platform-demo", "name": "This Mac: snook, snooketl and every service", "kind": "K8S_CLUSTER",

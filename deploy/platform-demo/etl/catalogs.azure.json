@@ -1,0 +1,15 @@
+{
+  "azure-polaris": {
+    "kind": "rest",
+    "warehouse": "snook_demo",
+    "access": "readwrite",
+    "properties": {
+      "scope": "PRINCIPAL_ROLE:ALL",
+      "oauth2-server-uri": "http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog/v1/oauth/tokens"
+    },
+    "propertiesRef": {
+      "credential": "vault:secret/data/snook/cloud/azure#POLARIS_CREDENTIAL"
+    },
+    "uri": "http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog"
+  }
+}

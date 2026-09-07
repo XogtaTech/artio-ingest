@@ -1,0 +1,15 @@
+{
+  "azure-polaris": {
+    "kind": "rest",
+    "warehouse": "snook_demo",
+    "access": "readwrite",
+    "properties": {
+      "scope": "PRINCIPAL_ROLE:ALL",
+      "oauth2-server-uri": "http://polaris.raaga.svc.cluster.local:8181/api/catalog/v1/oauth/tokens"
+    },
+    "propertiesRef": {
+      "credential": "env:POLARIS_CREDENTIAL"
+    },
+    "uri": "http://polaris.raaga.svc.cluster.local:8181/api/catalog"
+  }
+}

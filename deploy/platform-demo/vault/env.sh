@@ -35,4 +35,22 @@ if [ -n "${GOOGLE_APPLICATION_CREDENTIALS_B64:-}" ]; then
   export LANDED_PREFIX="${LANDED_PREFIX:-gs://$SNOOK_GCS_BUCKET/landed}"
   unset _KEY
 fi
+# Azure: the cluster's kubeconfig travels as one base64 line and becomes a
+# file only the operator can read; the landed prefix follows the account and
+# the container; the service principal is already in the AZURE_* names every
+# Azure SDK reads, which is how snook-extract, snook-load and snooketl reach
+# the container. The
+# catalog's credential is what cloud/azure/deploy.sh wrote after it made the
+# principal in Polaris.
+if [ -n "${SNOOK_ADLS_ACCOUNT:-}" ]; then
+  if [ -n "${AKS_KUBECONFIG_B64:-}" ]; then
+    _KC="$_D/.state/vault/aks.kubeconfig"
+    ( umask 077; printf '%s' "$AKS_KUBECONFIG_B64" | base64 -d > "$_KC" ); export AKS_KUBECONFIG="$_KC"; unset _KC
+  fi
+  export LANDED_PREFIX="${LANDED_PREFIX:-abfss://${SNOOK_ADLS_CONTAINER:-lake}@$SNOOK_ADLS_ACCOUNT.dfs.core.windows.net/landed}"
+  if [ -n "${POLARIS_CREDENTIAL:-}" ]; then
+    export CATALOG_URI="${CATALOG_URI:-${POLARIS_URI:-http://snook-demo-polaris.eastus.cloudapp.azure.com:8181/api/catalog}}"
+    export CATALOG_PROPS="${CATALOG_PROPS:-warehouse=snook_demo,credential=$POLARIS_CREDENTIAL,scope=PRINCIPAL_ROLE:ALL,oauth2-server-uri=$CATALOG_URI/v1/oauth/tokens}"
+  fi
+fi
 unset _TOK _D
