@@ -1,0 +1,163 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "branch_performance",
+    "blocks": [
+      {
+        "name": "df_txn",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "azure-unity",
+          "table": "raw.card_txn"
+        },
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true
+          },
+          {
+            "name": "return_flag",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_branch",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "azure-unity",
+          "table": "raw.branch"
+        },
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_name",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "region",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "province",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_type",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "by_branch",
+        "format": "iceberg",
+        "catalog": "azure-unity",
+        "table": "gold.branch_performance",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "description": "Transaction performance by branch: the protected card feed joined to the branch lookup in Postgres, aggregated per branch and region.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "joins": [
+      {
+        "name": "by_branch",
+        "left": "df_txn",
+        "right": "df_branch",
+        "type": "inner",
+        "using": [
+          "branch_code"
+        ],
+        "filters": [
+          "txn_status = 'APPROVED'"
+        ],
+        "groupBy": [
+          "business_date",
+          "branch_code",
+          "branch_name",
+          "region",
+          "province",
+          "branch_type"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "net_amount"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "avg",
+            "alias": "avg_ticket"
+          },
+          {
+            "column": "customer_id",
+            "fn": "approx_count_distinct",
+            "alias": "active_customers"
+          }
+        ]
+      }
+    ]
+  }
+}
