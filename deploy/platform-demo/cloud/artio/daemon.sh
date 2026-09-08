@@ -17,7 +17,9 @@
 #   PUSH=1 cloud/artio/daemon.sh azure     # build the image and push it first
 #   ONCE=1 cloud/artio/daemon.sh azure     # one pass as a Job, not the daemon
 #
-# Reads the clouds' secrets from Vault; prints no secret. The image must
+# Reads the clouds' secrets from Vault. No secret is printed, and none reaches
+# a process's argument list — `--from-literal` did, which `ps` shows to every
+# user on the machine; see `secret` below. The image must
 # already be in the primary's registry (cloud/artio/deploy-<cluster>.sh
 # builds and pushes it).
 set -eu
@@ -61,6 +63,50 @@ if [ "${PUSH:-0}" = 1 ]; then
   docker tag artio-drd:demo "$IMAGE"; docker push -q "$IMAGE" >/dev/null && echo "pushed $IMAGE"
 fi
 
+# secret NAME KEY=VALUE... — create a Secret without any value reaching argv.
+#
+# `kubectl create secret --from-literal=K=V` puts V in kubectl's own argument
+# list, where `ps` shows it to every user on the machine for as long as the
+# call runs, and where a shell may also record it in history. Reading the
+# value from Vault first does not help: the exposure is the exec, not the
+# source. The manifest goes in on stdin instead.
+#
+# Values are base64-encoded into `data:` rather than written as `stringData:`
+# so nothing has to survive YAML quoting — a secret containing a colon, a
+# newline or a leading `{` is otherwise a corrupted secret rather than an
+# error. printf is a shell builtin, so encoding forks nothing that carries the
+# value in its arguments either.
+secret() {
+  name=$1
+  shift
+  {
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: Opaque\ndata:\n' "$name"
+    for pair in "$@"; do
+      printf '  %s: %s\n' "${pair%%=*}" "$(printf '%s' "${pair#*=}" | base64 | tr -d '\n')"
+    done
+  } | kubectl -n raaga apply -f - >/dev/null
+}
+
+# secret_file NAME KEY PATH — the same, for a credential that is a file.
+secret_file() {
+  {
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: Opaque\ndata:\n' "$1"
+    printf '  %s: %s\n' "$2" "$(base64 < "$3" | tr -d '\n')"
+  } | kubectl -n raaga apply -f - >/dev/null
+}
+
+# The clouds this primary actually replicates to, plus itself. A cluster is
+# given the credentials for those and no others: provisioning all three
+# everywhere meant one compromised cluster yielded every cloud's keys, which
+# is a blast radius no convenience is worth.
+peers_of() {
+  awk '/^clouds:/{inside=1; next} /^[a-z]/{inside=0} inside && /^  [a-z]+:/{gsub(/[ :]/,""); print}' \
+    "$D/cloud/artio/estate.yaml"
+}
+needs() {
+  peers_of | grep -qx "$1"
+}
+
 if [ "$STOP" = 1 ]; then
   kubectl -n raaga delete deploy -l component=artio-iceberg >/dev/null 2>&1 || true
   kubectl -n raaga delete job artio-dr-once >/dev/null 2>&1 || true
@@ -68,27 +114,35 @@ if [ "$STOP" = 1 ]; then
   exit 0
 fi
 
-# The peers' credentials. Each is created whether or not this run's targets
-# need it, so a later target needs no second visit; the daemon reads only the
-# ones its config names.
+# The peers' credentials, for the clouds this estate actually names. Each is
+# written through `secret`, which keeps the values out of every process's
+# arguments; see its comment.
 kubectl -n raaga delete secret artio-peer-aws artio-peer-gcp artio-peer-gcp-key artio-unity >/dev/null 2>&1 || true
-kubectl -n raaga create secret generic artio-peer-aws \
-  --from-literal=AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:?}" --from-literal=AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:?}" >/dev/null
-kubectl -n raaga create secret generic artio-peer-gcp \
-  --from-literal=GCP_PROJECT="${GCP_PROJECT:?}" --from-literal=GCP_BIGLAKE_CATALOG="${GCP_BIGLAKE_CATALOG:?}" \
-  --from-literal=SNOOK_GCS_BUCKET="${SNOOK_GCS_BUCKET:?}" >/dev/null
-# The Google key is a file, and every cluster gets the real one: the estate
-# file names it for the GCP entry whether that entry is this cloud or another,
-# because the same block is read from both ends.
-kubectl -n raaga create secret generic artio-peer-gcp-key --from-file=key.json="${GOOGLE_APPLICATION_CREDENTIALS:?}" >/dev/null
-kubectl -n raaga create secret generic artio-unity --from-literal=CATALOG_URI="${CATALOG_URI:?}" \
-  --from-literal=DATABRICKS_CATALOG="${DATABRICKS_CATALOG:?}" --from-literal=OAUTH_URI="${OAUTH_URI:?}" \
-  --from-literal=CATALOG_SCOPE="${CATALOG_SCOPE:?}" >/dev/null
-# snook-azure holds the service principal the Unity catalog authenticates; the
-# AKS cluster already has it, the others are given it here.
-kubectl -n raaga get secret snook-azure >/dev/null 2>&1 || kubectl -n raaga create secret generic snook-azure \
-  --from-literal=AZURE_CLIENT_ID="${AZURE_CLIENT_ID:?}" --from-literal=AZURE_CLIENT_SECRET="${AZURE_CLIENT_SECRET:?}" \
-  --from-literal=AZURE_TENANT_ID="${AZURE_TENANT_ID:?}" >/dev/null
+
+if needs aws; then
+  secret artio-peer-aws \
+    "AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:?}" "AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:?}"
+fi
+
+if needs gcp; then
+  secret artio-peer-gcp "GCP_PROJECT=${GCP_PROJECT:?}" \
+    "GCP_BIGLAKE_CATALOG=${GCP_BIGLAKE_CATALOG:?}" "SNOOK_GCS_BUCKET=${SNOOK_GCS_BUCKET:?}"
+  # The Google credential is a file, and the estate names the same GCP entry
+  # from both ends, so every cluster that replicates to or from GCP needs it.
+  secret_file artio-peer-gcp-key key.json "${GOOGLE_APPLICATION_CREDENTIALS:?}"
+fi
+
+if needs azure; then
+  secret artio-unity "CATALOG_URI=${CATALOG_URI:?}" \
+    "DATABRICKS_CATALOG=${DATABRICKS_CATALOG:?}" "OAUTH_URI=${OAUTH_URI:?}" \
+    "CATALOG_SCOPE=${CATALOG_SCOPE:?}"
+  # snook-azure holds the service principal the Unity catalog authenticates;
+  # the AKS cluster already has it, the others are given it here.
+  kubectl -n raaga get secret snook-azure >/dev/null 2>&1 || secret snook-azure \
+    "AZURE_CLIENT_ID=${AZURE_CLIENT_ID:?}" "AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:?}" \
+    "AZURE_TENANT_ID=${AZURE_TENANT_ID:?}"
+fi
+
 kubectl -n raaga delete configmap artio-target >/dev/null 2>&1 || true
 kubectl -n raaga create configmap artio-target --from-literal=AWS_REGION="${AWS_REGION:?}" \
   --from-literal=SNOOK_CLOUD_BUCKET="${SNOOK_CLOUD_BUCKET:?}" --from-literal=SNOOK_GCS_BUCKET="$SNOOK_GCS_BUCKET" \
