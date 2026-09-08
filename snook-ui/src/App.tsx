@@ -17,6 +17,11 @@ import { RemotePanel } from "./pages/Remote";
 import { AboutPage } from "./pages/About";
 import { HelpPage } from "./pages/Help";
 
+/** The pipeline editor's address, overridable for a deployment that splits
+ *  the two across hosts. */
+const ETL_URL =
+  (import.meta.env.VITE_ETL_URL as string | undefined) ?? "http://localhost:5173";
+
 /** Four pages behind a rail, not a wizard.
  *
  * The work is not sequential. A schema gets read, a column is queried with the
@@ -668,6 +673,13 @@ export default function App() {
               <small className="status-text warning">no token</small>
             )}
           </button>
+          {/* The other half of the estate. A contract authored here is what
+              those pipelines read, so the pair belongs one click apart
+              rather than one port number apart. */}
+          <a className="nav-item after-rule tool-switch" href={ETL_URL}>
+            <span>◫</span>
+            Snook ETL
+          </a>
         </nav>
 
         <div className="rail-footer">

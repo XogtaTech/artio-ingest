@@ -68,3 +68,7 @@ th.num { text-align: right; }
 .quiet-block .inline-notice { margin: 0; }
 .check-row { display: flex; align-items: flex-start; gap: 10px; color: var(--text-secondary); }
 .check-row input { margin-top: 3px; }
+
+/* The link to the pipeline editor. It sits in the rail like navigation
+   because that is what it is, and looks like the rest of it. */
+.nav-item.tool-switch { text-decoration: none; }
