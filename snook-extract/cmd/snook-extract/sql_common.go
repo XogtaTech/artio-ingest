@@ -345,15 +345,42 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 func sqlEscape(s string) string { return strings.ReplaceAll(s, "'", "''") }
 
 var (
-	dsnKV  = regexp.MustCompile(`(?i)(password|pwd)\s*=\s*[^;\s]*`)
-	dsnURL = regexp.MustCompile(`://([^:/@]+):([^@]+)@`)
+	// Quoted values first: libpq's keyword/value form allows
+	// password='a secret' and password="a secret", and the unquoted pattern
+	// below stops at the first space — which masked `password='my` and left
+	// ` secret'` in the manifest.
+	dsnKVSingle = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*'(?:[^'\\]|\\.)*'`)
+	dsnKVDouble = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*"(?:[^"\\]|\\.)*"`)
+	dsnKV       = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*[^;\s]*`)
+	dsnURL      = regexp.MustCompile(`://([^:/@]*):([^@]*)@`)
+	// The native MySQL form has no scheme at all:
+	//   user:password@tcp(host:3306)/db
+	// so neither pattern above saw it and the password went into the manifest
+	// verbatim. Anchored at the start, because a colon and an at-sign later in
+	// a DSN are ordinary characters.
+	dsnUserInfo = regexp.MustCompile(`^([^:@/\s]*):([^@]*)@`)
 )
 
-// sanitizeDSN masks credentials before the DSN enters the manifest —
-// key/value forms (PWD=..., password=...) and URL userinfo (user:pass@).
+// sanitizeDSN masks credentials before the DSN enters the manifest.
+//
+// Covers the four shapes this extractor is given: keyword/value
+// (password=..., PWD=...), the same with a quoted value that may contain
+// spaces, URL userinfo (scheme://user:pass@host), and the native MySQL form
+// (user:pass@tcp(host)/db), which carries no scheme and was missed entirely.
+//
+// Masking more than strictly necessary is the safe direction here: a manifest
+// is a record, not a credential store, and an over-masked connection string
+// costs a reader nothing while an under-masked one is a password in a file
+// that gets copied around.
 func sanitizeDSN(dsn string) string {
-	out := dsnKV.ReplaceAllString(dsn, "$1=***")
+	out := dsnKVSingle.ReplaceAllString(dsn, "$1=***")
+	out = dsnKVDouble.ReplaceAllString(out, "$1=***")
+	out = dsnKV.ReplaceAllString(out, "$1=***")
 	out = dsnURL.ReplaceAllString(out, "://$1:***@")
+	if !strings.Contains(out, "://") {
+		out = dsnUserInfo.ReplaceAllString(out, "$1:***@")
+	}
+
 	return out
 }
 
