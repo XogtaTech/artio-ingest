@@ -74,6 +74,13 @@ has no Delta support and refuses a Delta table with a message saying so;
 Delta needs `delta.log-store-table=<dynamodb-table>` in catalog properties
 (and honours an optional `region`); the adapter opens existing tables only.
 
+The same conflict means the Delta tests run package-scoped — `go test -tags
+delta ./internal/delta/`, never `./...`, which panics before the first test.
+Among them is the store contract: every URI scheme either offers a commit
+primitive the adapter can use or is refused with what is missing named, so a
+store nobody has thought about cannot be quietly let through to a log two
+writers could both win.
+
 **BigLake** is Google's Iceberg REST catalog. Provider `biglake` opens it over
 REST with a refreshing Google OAuth2 token: the service-account key named by
 the `gcp.credentials-file` property or `GOOGLE_APPLICATION_CREDENTIALS`, else
@@ -83,6 +90,49 @@ billing-project header; `warehouse` defaults to
 The same key is handed to the GCS FileIO. On Glue, `glue.region`,
 `glue.access-key-id` and friends (or their `s3.` equivalents) are exported to
 the AWS environment when it is unset, so FileIO and catalog agree.
+
+## What each catalog can be asked to do
+
+Some of what the platform needs to know, the catalog will tell it: a table's
+format version is in its metadata, and an Iceberg REST catalog lists its own
+endpoints at `/v1/config`, which is how a read-only catalog is refused before a
+run rather than during one. Those answers are asked for when they are needed and
+are always current.
+
+The rest is folklore, and `internal/catalogprofile` is where it is written down.
+Unity Catalog refuses an update that adds more than one snapshot, and refuses a
+commit carrying `schema.name-mapping.default`. Neither is in the Iceberg
+specification, neither is reported by `/v1/config`, and both were found by
+committing against a live workspace and reading the error. So each entry records
+what we believe, how it was arrived at (`default` or `experiment`) and, for an
+experiment, the day it was last confirmed. The commit path reads that table
+rather than comparing provider names, so a restriction is stated once.
+
+A claim of that kind decays — the provider changes, the note stays, and the
+platform goes on working around a restriction that was lifted. So the
+experiments are runnable:
+
+```bash
+go test ./internal/ice -run Conformance -v
+```
+
+which checks the local Hadoop catalog and lists every provider it could not
+reach. To check a real one, name it:
+
+```bash
+SNOOK_CONFORMANCE_PROVIDER=unity \
+SNOOK_CONFORMANCE_URI=https://…/api/2.1/unity-catalog/iceberg \
+SNOOK_CONFORMANCE_TABLE=main.snook_conformance \
+SNOOK_CONFORMANCE_PROPS='token=…,warehouse=…' \
+SNOOK_CONFORMANCE_FILE=s3://…/incoming.parquet \
+go test ./internal/ice -run Conformance -v
+```
+
+The probes perform the real operations — a removal and an addition committed
+together, an append carrying the default name mapping — and fail when the
+catalog disagrees with the table. What the run could not verify is printed
+rather than passed over, because "nothing has rechecked Unity since September"
+is the thing worth knowing.
 
 ## Classification in the catalog
 

@@ -100,7 +100,7 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 	// a process that opened Unity and then opened something else would go on
 	// suppressing the mapping for a catalog that wants one.
 	provider := props[catalogprofile.ProviderProp]
-	table.SuppressDefaultNameMapping = strings.EqualFold(provider, "unity")
+	table.SuppressDefaultNameMapping = !catalogprofile.Of(provider, catalogprofile.AcceptsNameMapping).Available
 	cat, isBigLake, err := openBigLake(ctx, "snook-load", p)
 	if err != nil {
 		return nil, err
@@ -143,13 +143,13 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 //
 // and the whole commit is rejected.
 //
-// This is a provider name and not a capability, reluctantly. The REST config
-// endpoint is the only place a catalog gets to describe itself before the
-// first commit, and Unity's answer (asked live against the demo workspace on
-// 2026-09-07) carries nothing that says so: defaults are snapshot-loading-mode
-// and rest-page-size, overrides is the catalog prefix, and the endpoints list
-// names routes, not per-route restrictions. The Iceberg REST spec has no
-// property for it either, so there is no honest question to ask instead.
+// It is keyed on the provider's name because there is no honest question to
+// ask instead: the REST config endpoint is the only place a catalog describes
+// itself before the first commit, and Unity's answer carries nothing that says
+// so. The claim, when it was last checked against a live workspace, and why it
+// cannot be asked for, are in catalogprofile — where a conformance run can
+// re-run the experiment against any reachable catalog rather than leaving the
+// date to go stale in a comment.
 //
 // The alternative — commit optimistically and split after the catalog says no
 // — is not taken deliberately: a rejected commit and a commit that failed
@@ -157,11 +157,8 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 // addition against a commit that might have landed is how a partition gets
 // doubled. The decision is made before anything is written, so nothing has to
 // be inferred from a failure.
-//
-// It lives here beside Open's other Unity decision (SuppressDefaultNameMapping
-// above) so the set of things this catalog does differently is in one place.
 func oneSnapshotPerCommit(provider string) bool {
-	return strings.EqualFold(strings.TrimSpace(provider), "unity")
+	return !catalogprofile.Of(provider, catalogprofile.MultipleSnapshotsPerCommit).Available
 }
 
 // SchemaFields returns (name, type-string, required) for every top-level
