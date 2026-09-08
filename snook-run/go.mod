@@ -1,6 +1,6 @@
 module github.com/XogtaTech/snook-run
 
-go 1.23
+go 1.26.8
 
 require (
 	github.com/XogtaTech/snook-obs v0.0.0
