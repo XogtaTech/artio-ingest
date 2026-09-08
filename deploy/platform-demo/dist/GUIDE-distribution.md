@@ -227,17 +227,19 @@ and writes the day's Parquet shards in about seven minutes on a laptop.
 **What each kind of work actually costs.** Measured on this run, by
 sampling the process's own resident memory on this machine and the
 container's working set in the pod. Ingestion runs on premises beside the
-sources, where nothing constrains it; the ETL runs in one pod with 6 GiB
-requested, a 6.8 GiB limit and two vCPU.
+sources on a 12-core laptop, where nothing constrains it; the ETL runs in
+one pod with 6 GiB requested, a 6.8 GiB limit, and a hard ceiling of two
+cores. The cores column is CPU time divided by wall time — the average
+number of cores in use across the run, not the peak.
 
 *Ingestion — four sources, four shapes:*
 
-| Source | Shape | Rows | Wall | Peak memory | CPU |
-|---|---|---|---|---|---|
-| Oracle KYC profile | relational, tokenized and encrypted in the stream | 9,999,999 | 11 m 39 s | 597 MiB | 214 s |
-| Mainframe card feed | EBCDIC, fixed-width copybook, PAN tokenized | 2,000,000 | 2 m 49 s | 1,114 MiB | 58 s |
-| Kafka customer events | streaming, one bounded daily window | 1,000,000 | 1 m 24 s | 241 MiB | 12 s |
-| Postgres branch master | relational, manager names encrypted | 60 | 19 s | 99 MiB | under a second |
+| Source | Shape | Rows | Wall | Peak memory | CPU | Cores |
+|---|---|---|---|---|---|---|
+| Oracle KYC profile | relational, tokenized and encrypted in the stream | 9,999,999 | 11 m 39 s | 597 MiB | 214 s | 0.31 |
+| Mainframe card feed | EBCDIC, fixed-width copybook, PAN tokenized | 2,000,000 | 2 m 49 s | 1,114 MiB | 58 s | 0.34 |
+| Kafka customer events | streaming, one bounded daily window | 1,000,000 | 1 m 24 s | 241 MiB | 12 s | 0.14 |
+| Postgres branch master | relational, manager names encrypted | 60 | 19 s | 99 MiB | under a second | 0.03 |
 
 Each of those figures is for a single pass that also *writes to three
 clouds* — the protection, the Parquet encoding and three catalog commits
@@ -257,12 +259,12 @@ change.
 
 *ETL — the day's four pipelines, all in one pod:*
 
-| Pipeline | Rows out | Wall | Peak working set | CPU |
-|---|---|---|---|---|
-| `silver.customer_dim`, SCD2 over 10 M rows | 10 M compared | 1 m 54 s | 4,480 MiB | 148 s |
-| `gold.customer_txn_summary` | 1,546,292 | 33 s | 5,772 MiB | 45 s |
-| `gold.digital_engagement` | 17 | 18 s | 2,703 MiB | 21 s |
-| `gold.branch_performance` | 60 | 14 s | 1,784 MiB | 13 s |
+| Pipeline | Rows out | Wall | Peak working set | CPU | Cores |
+|---|---|---|---|---|---|
+| `silver.customer_dim`, SCD2 over 10 M rows | 10 M compared | 1 m 54 s | 4,480 MiB | 148 s | 1.30 |
+| `gold.customer_txn_summary` | 1,546,292 | 33 s | 5,772 MiB | 45 s | 1.36 |
+| `gold.digital_engagement` | 17 | 18 s | 2,703 MiB | 21 s | 1.17 |
+| `gold.branch_performance` | 60 | 14 s | 1,784 MiB | 13 s | 0.93 |
 
 Two things in that pair of tables are worth pausing on.
 
@@ -274,6 +276,22 @@ through Keyring, encoded to Parquet and committed into three clouds — in
 inside the stream. The EBCDIC feed is the memory-heaviest of the four at
 1.1 GiB because a fixed-width record has to be decoded and re-laid out,
 and it is still an order of magnitude below what the ETL needs.
+
+**Ingestion barely uses a core.** A third of one, on a machine with
+twelve. That is the uplink note above showing up a second time: the
+extract spends its wall time waiting for bytes to leave, not computing.
+It is also why the memory figure is so small — a stream that is never
+ahead of the network has nothing to hold. Give it a faster link and the
+same core count would do the same work in less time.
+
+**The ETL uses about one and a third cores of the two it is allowed.**
+Under a ceiling of two, the heaviest pipeline averaged 1.36 and none of
+them reached the limit, so nothing here was throttled. Worth knowing for
+anyone sizing this: the container is capped at two cores by its cgroup,
+but `nproc` inside it reports the node's four, so the Go runtime sizes its
+scheduler for four and the kernel throttles it to two. Setting GOMAXPROCS
+to the limit would remove that mismatch; at this concurrency it costs
+nothing measurable, and at a tighter ratio it would.
 
 **A whole business day costs about eight CPU-minutes.** Ingesting
 13,000,001 rows across four sources into three clouds takes 4 m 44 s of
