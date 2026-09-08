@@ -207,9 +207,27 @@ manifest's schema against the table's, and the ingest manifest
 (`-ingest-manifest`, default `<input-manifest>.ingest.json`) records the input
 manifest's `self_sha256`, closing the extract, transfer, ingest chain.
 
-That same SHA is written into the Iceberg snapshot summary, and a run whose
-input manifest already appears anywhere in the table's history exits 0 with
-"batch already applied": a retried load cannot double-append or re-supersede.
+Two names for the batch go into the Iceberg snapshot summary, and a run
+matching either anywhere in the table's history exits 0 with "batch already
+applied", saying which one matched. The first is the SHA-256 of the input
+manifest file, which stops a retried ingest step over the manifest still on
+disk. The second is the **batch key**: the table, load mode, predecessor
+manifest, watermark and row count, hashed — the window the batch covers rather
+than the file that described it.
+
+The second exists because the first cannot see the case the guard is for. A run
+that commits and then dies before recording that it did leaves the watermark
+where it was, so the operator's rerun extracts the same window again — and that
+manifest differs from the first in `started_at`, `completed_at` and the run id
+in its output path, so it hashes differently. Under the file digest alone the
+rows go in a second time. The batch key is derived only from what two
+extractions of one window agree on, so the rerun is recognised.
+
+A load with no watermark has no window and therefore no batch key; the file
+digest is then the only guard, which covers a retried step and not a rerun.
+Both keys are matched over the current branch's ancestry, so expiring snapshots
+faster than a batch might be retried removes the guard for those batches — the
+table's expiry policy and the retry policy are one decision.
 Commit conflicts (two writers on one parent snapshot) are retried up to five
 times with backoff after reloading the table, since only the REST catalog
 wraps them for `iceberg-go` to retry itself. Files an upsert wrote before a

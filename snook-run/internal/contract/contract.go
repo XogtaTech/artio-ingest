@@ -1134,11 +1134,11 @@ func (c *Contract) validate(caps Capabilities) error {
 	// Effective flow, not the declared field: Run.Flow is empty whenever a
 	// contract does not name one, which is how this pairing used to slip past.
 	if (c.Destination.Load.Mode == "append" || c.Destination.Load.Mode == "snapshot") && c.Flow() == FlowExtractIngest {
-		return fmt.Errorf(
-			"load mode " + c.Destination.Load.Mode + " cannot be used with flow extract-ingest: it " +
-				"commits files already landed at destination.landed_prefix, and " +
-				"extract-ingest never puts them there. Use load mode upsert, or " +
-				"a flow that lands files (extract-transfer-ingest, direct-ingest)")
+		return fmt.Errorf("load mode %s cannot be used with flow extract-ingest: it "+
+			"commits files already landed at destination.landed_prefix, and "+
+			"extract-ingest never puts them there. Use load mode upsert, or "+
+			"a flow that lands files (extract-transfer-ingest, direct-ingest)",
+			c.Destination.Load.Mode)
 	}
 	switch m := c.Destination.Load.Mode; m {
 	case "append":

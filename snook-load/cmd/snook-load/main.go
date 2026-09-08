@@ -266,14 +266,20 @@ type ingestManifest struct {
 	// removal then the addition, for a catalog that takes only one snapshot
 	// per update. A reader of the table's history will see one snapshot or
 	// two, and the record of the load has to agree with what is there.
-	CommitShape     string   `json:"commit_shape,omitempty"`
-	TableFormat     string   `json:"table_format"`
-	CatalogProvider string   `json:"catalog_provider"`
-	Table           string   `json:"table"`
-	CatalogURI      string   `json:"catalog_uri"`
-	InputSHA256     string   `json:"input_manifest_sha256"`
-	Files           []string `json:"files"`
-	TableVersion    *int64   `json:"table_version,omitempty"`
+	CommitShape     string `json:"commit_shape,omitempty"`
+	TableFormat     string `json:"table_format"`
+	CatalogProvider string `json:"catalog_provider"`
+	Table           string `json:"table"`
+	CatalogURI      string `json:"catalog_uri"`
+	InputSHA256     string `json:"input_manifest_sha256"`
+
+	// BatchKey names the window the input covers rather than the file that
+	// described it, so a rerun that extracted the same window again is still
+	// recognised as the same batch. Empty when the input has no watermark and
+	// so no window to name — see inmanifest.BatchKey.
+	BatchKey     string   `json:"batch_key,omitempty"`
+	Files        []string `json:"files"`
+	TableVersion *int64   `json:"table_version,omitempty"`
 
 	// upsert statistics
 	FilesScanned   int   `json:"files_scanned,omitempty"`
@@ -299,7 +305,7 @@ func nothingToIngest(m *inmanifest.Manifest, mode string, c *commonFlags) (bool,
 	if m.Output.Rows != 0 {
 		return false, 0
 	}
-	im, err := newIngestManifest(mode, c)
+	im, err := newIngestManifest(mode, c, m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return true, 1
@@ -313,7 +319,7 @@ func nothingToIngest(m *inmanifest.Manifest, mode string, c *commonFlags) (bool,
 	return true, 0
 }
 
-func newIngestManifest(mode string, c *commonFlags) (*ingestManifest, error) {
+func newIngestManifest(mode string, c *commonFlags, m *inmanifest.Manifest) (*ingestManifest, error) {
 	inHash, err := hashFile(c.inputManifest)
 	if err != nil {
 		return nil, fmt.Errorf("hash input manifest: %w", err)
@@ -321,8 +327,47 @@ func newIngestManifest(mode string, c *commonFlags) (*ingestManifest, error) {
 	return &ingestManifest{
 		Tool: "snook-load", Mode: mode, TableFormat: c.tableFormat,
 		CatalogProvider: c.catalogProvider, Table: c.table, CatalogURI: c.catalogURI,
-		InputSHA256: inHash, StartedAt: time.Now().UTC().Format(time.RFC3339),
+		InputSHA256: inHash, BatchKey: m.BatchKey(),
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}, nil
+}
+
+// batchProps names this batch on the snapshot it lands in. Both keys go on,
+// because they answer different questions: the manifest digest catches a
+// retried ingest step over the file still on disk, and the batch key catches a
+// rerun that extracted the same window again. The guard matches on either.
+func (im *ingestManifest) batchProps() map[string]string {
+	p := map[string]string{ice.InputManifestProp: im.InputSHA256}
+	if im.BatchKey != "" {
+		p[ice.BatchKeyProp] = im.BatchKey
+	}
+	return p
+}
+
+// batchPropsAny is batchProps for the one call that takes any-valued props.
+func (im *ingestManifest) batchPropsAny() map[string]any {
+	p := make(map[string]any, 2)
+	for k, v := range im.batchProps() {
+		p[k] = v
+	}
+	return p
+}
+
+// alreadyApplied asks the table whether this batch is already in it, under
+// either of the two names it could have been committed under.
+func (im *ingestManifest) alreadyApplied(h *ice.Handle) bool {
+	return h.BatchAlreadyApplied(im.InputSHA256) || h.BatchAlreadyApplied(im.BatchKey)
+}
+
+// matchedBy says which of the two keys the table recognised, so the operator
+// reading "nothing to do" can tell a retried step (the manifest digest) from a
+// rerun over a window already loaded (the batch key). They mean different
+// things about what happened, and the message used to imply the first.
+func (im *ingestManifest) matchedBy(h *ice.Handle) string {
+	if h.BatchAlreadyApplied(im.InputSHA256) {
+		return "the digest"
+	}
+	return "the batch key"
 }
 
 func (im *ingestManifest) finalize(path string) error {
@@ -444,7 +489,7 @@ func runAppendLike(mode string, args []string) int {
 	// table from: before a push the bytes exist only locally.
 	localSources := readableLocally(sources)
 
-	im, err := newIngestManifest(mode, c)
+	im, err := newIngestManifest(mode, c, m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -521,9 +566,9 @@ func runAppendLike(mode string, args []string) int {
 		// A retried load must not double-append. The commit records which
 		// input manifest it was built from; if this exact batch is already
 		// in the table's history, the run is a replay of work already done.
-		if h.BatchAlreadyApplied(im.InputSHA256) {
-			fmt.Printf("snook-load: batch already applied to %s (input manifest %s matches a committed snapshot); nothing to do\n",
-				c.table, c.inputManifest)
+		if im.alreadyApplied(h) {
+			fmt.Printf("snook-load: batch already applied to %s (%s of %s is on a committed snapshot); nothing to do\n",
+				c.table, im.matchedBy(h), c.inputManifest)
 			return 0
 		}
 		if len(createFrom) > 0 {
@@ -600,9 +645,7 @@ func runAppendLike(mode string, args []string) int {
 			// and its new files join, so a reader never sees the day empty or
 			// doubled. Where it does not, the same work is two commits — the
 			// removal then the addition — and the manifest records that it was.
-			shape, err := h.MergeDelete(ctx, filter, appendable, map[string]string{
-				ice.InputManifestProp: im.InputSHA256,
-			})
+			shape, err := h.MergeDelete(ctx, filter, appendable, im.batchProps())
 			im.CommitShape = string(shape)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -616,9 +659,7 @@ func runAppendLike(mode string, args []string) int {
 				fmt.Printf("snook-load: replaced partition %s=%s of %s\n", *partitionColumn, *partitionValue, c.table)
 			}
 		} else if len(appendable) > 0 {
-			if err := h.AppendFiles(ctx, appendable, map[string]string{
-				ice.InputManifestProp: im.InputSHA256,
-			}); err != nil {
+			if err := h.AppendFiles(ctx, appendable, im.batchProps()); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
 			}
@@ -662,9 +703,7 @@ func runAppendLike(mode string, args []string) int {
 			return 1
 		}
 		if len(appendable) > 0 {
-			version, err := h.Append(appendable, map[string]any{
-				ice.InputManifestProp: im.InputSHA256,
-			})
+			version, err := h.Append(appendable, im.batchPropsAny())
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
@@ -774,7 +813,7 @@ func runUpsert(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	im, err := newIngestManifest("upsert", c)
+	im, err := newIngestManifest("upsert", c, m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -782,9 +821,9 @@ func runUpsert(args []string) int {
 	// Same guard as append: an upsert replayed after an ambiguous failure
 	// would delete and re-insert rows it already superseded. The batch is
 	// in the table's history; the run has nothing left to do.
-	if h.BatchAlreadyApplied(im.InputSHA256) {
-		fmt.Printf("snook-load: batch already applied to %s (input manifest %s matches a committed snapshot); nothing to do\n",
-			c.table, c.inputManifest)
+	if im.alreadyApplied(h) {
+		fmt.Printf("snook-load: batch already applied to %s (%s of %s is on a committed snapshot); nothing to do\n",
+			c.table, im.matchedBy(h), c.inputManifest)
 		return 0
 	}
 	// Files this run writes into the table's data location exist before the
@@ -967,9 +1006,7 @@ func runUpsert(args []string) int {
 	}
 	im.Files = toAdd
 
-	if err := h.ReplaceFiles(ctx, toDelete, toAdd, map[string]string{
-		ice.InputManifestProp: im.InputSHA256,
-	}); err != nil {
+	if err := h.ReplaceFiles(ctx, toDelete, toAdd, im.batchProps()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -1253,9 +1290,7 @@ func tryMerge(ctx context.Context, h *ice.Handle, c *commonFlags, m *inmanifest.
 		return false
 	}
 
-	shape, err := h.MergeDelete(ctx, filter, uploaded, map[string]string{
-		ice.InputManifestProp: im.InputSHA256,
-	})
+	shape, err := h.MergeDelete(ctx, filter, uploaded, im.batchProps())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "merge:", err)
 		// The new rows are not in the table, and the batch files were already

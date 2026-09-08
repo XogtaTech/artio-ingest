@@ -131,3 +131,51 @@ func fileSHA256(path string) (string, int64, error) {
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), n, nil
 }
+
+// BatchKey names the window this manifest covers, rather than the file that
+// describes it.
+//
+// The loader's replay guard was keyed on the SHA-256 of the manifest file, and
+// that digest identifies a *run*, not a batch: started_at and completed_at are
+// in the bytes, so extracting one window twice produces two digests. That is
+// enough to stop a retried ingest step, which reuses the manifest already on
+// disk. It is not enough to stop the case the guard exists for — a run that
+// committed and then died before recording that it had. The operator reruns
+// the contract, the extract runs again over the same window (the failed run
+// never moved the watermark), and a guard holding only the file digest lets
+// the same rows in a second time.
+//
+// The window is what two such extractions agree on: the same table and mode,
+// continuing from the same predecessor manifest, ending at the same watermark,
+// carrying the same number of rows. Timestamps and file paths, which carry the
+// run id, are left out because they are properties of the run.
+//
+// Empty when the manifest has no watermark. A load with no watermark has no
+// window, so there is no batch to name, and the file digest stays the only
+// key — narrower, but nothing is invented. Two unrelated full extracts of one
+// table would otherwise share a key and the second would be refused.
+//
+// The row count is in the key deliberately. Two extractions of one window that
+// disagree on how many rows they found are not the same batch: the source
+// changed underneath, and calling the second a replay of the first would drop
+// rows that only the second saw.
+func (m *Manifest) BatchKey() string {
+	if m.Watermark == nil || m.Watermark.Value == "" {
+		return ""
+	}
+	h := sha256.New()
+	// Length-prefixed so no combination of field values can be re-split into
+	// a different one — a table named "a.b" and a mode "c" must not key the
+	// same as a table "a" and a mode "b.c".
+	for _, part := range []string{
+		m.Table,
+		m.Mode,
+		m.Chain.PrevManifestSHA256,
+		m.Watermark.Column,
+		m.Watermark.Value,
+		fmt.Sprintf("%d", m.Output.Rows),
+	} {
+		fmt.Fprintf(h, "%d:%s", len(part), part)
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}

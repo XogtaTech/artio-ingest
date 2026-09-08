@@ -185,6 +185,13 @@ func (h *Handle) SchemaFields() []SchemaField {
 // the input manifest a commit was built from.
 const InputManifestProp = "snook-load.input-manifest-sha256"
 
+// BatchKeyProp is the snapshot-summary property carrying the batch key —
+// the window the batch covers, as inmanifest.BatchKey derives it. Unlike
+// InputManifestProp it survives re-extraction of the same window, which is
+// what a rerun after a lost response does. Absent when the manifest has no
+// watermark, since then there is no window to name.
+const BatchKeyProp = "snook-load.batch-key"
+
 // snapshotSource is the slice of *table.Table the replay guard needs.
 type snapshotSource interface {
 	CurrentSnapshot() *table.Snapshot
@@ -194,12 +201,19 @@ type snapshotSource interface {
 // batchApplied walks the current branch's ancestry looking for this
 // input-manifest SHA-256. Walking rather than checking only the head means a
 // retried older batch is caught even after later batches landed.
-func batchApplied(src snapshotSource, inputSHA string) bool {
-	if inputSHA == "" {
+func batchApplied(src snapshotSource, key string) bool {
+	if key == "" {
 		return false
 	}
 	for snap := src.CurrentSnapshot(); snap != nil; {
-		if snap.Summary != nil && snap.Summary.Properties[InputManifestProp] == inputSHA {
+		// Either key identifies the batch: the digest of the manifest file
+		// stops a retried ingest step, and the batch key stops a rerun that
+		// extracted the same window again. A commit carries both, and older
+		// snapshots carry only the first, so a table written before the batch
+		// key existed still answers for what is in it.
+		if snap.Summary != nil &&
+			(snap.Summary.Properties[InputManifestProp] == key ||
+				snap.Summary.Properties[BatchKeyProp] == key) {
 			return true
 		}
 		if snap.ParentSnapshotID == nil {
@@ -211,8 +225,14 @@ func batchApplied(src snapshotSource, inputSHA string) bool {
 }
 
 // BatchAlreadyApplied reports whether any snapshot in the current branch's
-// history carries this input-manifest SHA-256 in its summary — i.e. the exact
-// batch being offered has already been committed.
+// history was written for this key — either the input-manifest digest or the
+// batch key — i.e. the batch being offered is already in the table.
+//
+// The walk is over the current branch's ancestry, so a snapshot that has been
+// expired out of that history can no longer answer. Expiring snapshots younger
+// than the window in which a run might be retried therefore removes the guard
+// for those batches; the table's expiry policy and the retry policy are one
+// decision, not two.
 func (h *Handle) BatchAlreadyApplied(inputSHA string) bool {
 	return batchApplied(h.Tbl, inputSHA)
 }
