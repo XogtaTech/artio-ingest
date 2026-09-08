@@ -1,5 +1,11 @@
 # Demo stack for the how-to articles.
 #
+# Every port is published on 127.0.0.1 rather than on all interfaces. The
+# credentials below are fixed and well known — they are in the articles — so
+# on a shared network an unbound stack would be an open database with a
+# published password. Everything that uses this runs on the same machine.
+# Each credential takes an environment override if you want your own.
+#
 # The databases here stand in for on-prem sources: they are what a bank already
 # runs, not part of the product. MinIO plus the Iceberg REST catalog stand in
 # for the cloud target. Nothing here holds state worth keeping.
@@ -18,8 +24,8 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports: ["9000:9000", "9001:9001"]
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 3s
@@ -45,14 +51,14 @@ services:
     container_name: snook-iceberg-rest
     depends_on:
       minio: { condition: service_healthy }
-    ports: ["8182:8181"]
+    ports: ["127.0.0.1:8182:8181"]
     environment:
       CATALOG_WAREHOUSE: s3://warehouse/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://snook-minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
       AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       AWS_REGION: us-east-1
 
   # A second catalog over a second bucket: the local stand-in for a second
@@ -63,14 +69,14 @@ services:
     container_name: snook-iceberg-rest-b
     depends_on:
       minio: { condition: service_healthy }
-    ports: ["8183:8181"]
+    ports: ["127.0.0.1:8183:8181"]
     environment:
       CATALOG_WAREHOUSE: s3://warehouse-b/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://snook-minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
       AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       AWS_REGION: us-east-1
 
   # ---- on-prem source: PostgreSQL ----
@@ -79,9 +85,9 @@ services:
     container_name: snook-src-pg
     environment:
       POSTGRES_USER: snook
-      POSTGRES_PASSWORD: snookpw
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-snookpw}
       POSTGRES_DB: sourcedb
-    ports: ["5433:5432"]
+    ports: ["127.0.0.1:5433:5432"]
     command: ["postgres", "-c", "max_wal_size=4GB", "-c", "shared_buffers=1GB"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U snook -d sourcedb"]
@@ -109,7 +115,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_NUM_PARTITIONS: 6
       KAFKA_LOG_RETENTION_HOURS: 168
-    ports: ["9094:9094"]
+    ports: ["127.0.0.1:9094:9094"]
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
       interval: 5s
@@ -129,15 +135,15 @@ services:
     container_name: snook-src-mssql
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: "Snook_Passw0rd!"
-    ports: ["55543:1433"]
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-Snook_Passw0rd!}"
+    ports: ["127.0.0.1:55543:1433"]
 
   source-oracle:
     image: gvenzl/oracle-free:slim
     container_name: snook-src-oracle
     environment:
-      ORACLE_PASSWORD: snook
-    ports: ["55544:1521"]
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-snook}
+    ports: ["127.0.0.1:55544:1521"]
 
   source-db2:
     image: icr.io/db2_community/db2
@@ -147,7 +153,7 @@ services:
     environment:
       LICENSE: accept
       DB2INSTANCE: db2inst1
-      DB2INST1_PASSWORD: snookpass
+      DB2INST1_PASSWORD: ${DB2INST1_PASSWORD:-snookpass}
       DBNAME: emr
       SAMPLEDB: "false"
-    ports: ["55545:50000"]
+    ports: ["127.0.0.1:55545:50000"]

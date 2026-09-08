@@ -16,6 +16,7 @@ the in-app browser remains the way through.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,29 @@ class PickerUnavailable(Exception):
 
 class PickerCancelled(Exception):
     """The person closed the dialog. Not an error; nothing should be written."""
+
+
+# The prompt reaches an AppleScript source line and a PowerShell one. Both are
+# languages, not argument lists: a quote in the prompt closes the string and
+# what follows is code. The endpoint is loopback-only, which is not a defence
+# — a page open in the operator's browser can post to loopback, and the reward
+# would be arbitrary script on the machine they are sitting at.
+#
+# So the prompt is never interpolated. AppleScript takes it as an escaped
+# literal; PowerShell reads it out of the environment, where it is data.
+_PROMPT_MAX = 200
+
+
+def _clean_prompt(prompt: str) -> str:
+    """A prompt is one short line of text shown to a person."""
+    text = "".join(c for c in str(prompt) if c.isprintable())
+    return text[:_PROMPT_MAX] or "Choose"
+
+
+def _applescript_literal(prompt: str) -> str:
+    """The prompt as an AppleScript string literal, quotes and all."""
+    text = _clean_prompt(prompt).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{text}"'
 
 
 def choose_folder(prompt: str = "Choose a folder for the contract") -> str:
@@ -53,13 +77,13 @@ def choose_folder(prompt: str = "Choose a folder for the contract") -> str:
             "osascript",
             "-e", 'tell application "Finder" to activate',
             "-e", f'tell application "Finder" to POSIX path of '
-                  f'(choose folder with prompt "{prompt}")',
+                  f'(choose folder with prompt {_applescript_literal(prompt)})',
         ])
 
     if sys.platform.startswith("linux"):
         if shutil.which("zenity"):
             return _run(["zenity", "--file-selection", "--directory",
-                         f"--title={prompt}"])
+                         f"--title={_clean_prompt(prompt)}"])
         if shutil.which("kdialog"):
             return _run(["kdialog", "--getexistingdirectory", "."])
         raise PickerUnavailable(
@@ -69,10 +93,11 @@ def choose_folder(prompt: str = "Choose a folder for the contract") -> str:
         ps = (
             "Add-Type -AssemblyName System.Windows.Forms;"
             "$d = New-Object System.Windows.Forms.FolderBrowserDialog;"
-            f"$d.Description = '{prompt}';"
+            "$d.Description = $env:SNOOK_PICK_PROMPT;"
             "if ($d.ShowDialog() -eq 'OK') {{ $d.SelectedPath }} else {{ exit 1 }}"
         )
-        return _run(["powershell", "-NoProfile", "-Command", ps])
+        return _run(["powershell", "-NoProfile", "-Command", ps],
+                    env={"SNOOK_PICK_PROMPT": _clean_prompt(prompt)})
 
     raise PickerUnavailable(f"no native folder chooser for {sys.platform}")
 
@@ -88,12 +113,12 @@ def choose_file(prompt: str = "Choose a file") -> str:
             "osascript",
             "-e", 'tell application "Finder" to activate',
             "-e", f'tell application "Finder" to POSIX path of '
-                  f'(choose file with prompt "{prompt}")',
+                  f'(choose file with prompt {_applescript_literal(prompt)})',
         ])
 
     if sys.platform.startswith("linux"):
         if shutil.which("zenity"):
-            return _run(["zenity", "--file-selection", f"--title={prompt}"])
+            return _run(["zenity", "--file-selection", f"--title={_clean_prompt(prompt)}"])
         if shutil.which("kdialog"):
             return _run(["kdialog", "--getopenfilename", "."])
         raise PickerUnavailable(
@@ -103,18 +128,20 @@ def choose_file(prompt: str = "Choose a file") -> str:
         ps = (
             "Add-Type -AssemblyName System.Windows.Forms;"
             "$d = New-Object System.Windows.Forms.OpenFileDialog;"
-            f"$d.Title = '{prompt}';"
+            "$d.Title = $env:SNOOK_PICK_PROMPT;"
             "if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }} else {{ exit 1 }}"
         )
-        return _run(["powershell", "-NoProfile", "-Command", ps])
+        return _run(["powershell", "-NoProfile", "-Command", ps],
+                    env={"SNOOK_PICK_PROMPT": _clean_prompt(prompt)})
 
     raise PickerUnavailable(f"no native file chooser for {sys.platform}")
 
 
-def _run(argv: list[str]) -> str:
+def _run(argv: list[str], env: dict | None = None) -> str:
     try:
         proc = subprocess.run(argv, capture_output=True, text=True,
-                              timeout=TIMEOUT_SECONDS)
+                              timeout=TIMEOUT_SECONDS,
+                              env={**os.environ, **env} if env else None)
     except FileNotFoundError as exc:
         raise PickerUnavailable(str(exc)) from exc
     except subprocess.TimeoutExpired as exc:
