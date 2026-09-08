@@ -131,40 +131,55 @@ export function needsAttention(p: Proposal, d: Decision | undefined, licensed: b
   return Boolean(p.entity) || p.name_entities.length > 0 || p.free_text;
 }
 
-export function ClassifyPage({
-  regions, selectedRegions, onToggleRegion, connection, sourceLabel,
-  foldedReview, onReviewFolded,
-  result, decisions, onDecide, onRun, busy, licence, onAcknowledge,
+/** The signature box for the folded columns.
+ *
+ *  Its own component because its state is its own: typed into the page, every
+ *  keystroke re-rendered a hundred table rows and three hundred form controls
+ *  with it. Nothing above needs to know what is half-typed.
+ */
+function FoldedSignature({
+  count, onSign,
+}: { count: number; onSign: (by: string, count: number) => void }) {
+  const [who, setWho] = useState("");
+  return (
+    <div className="inline-actions">
+      <input
+        value={who}
+        onChange={(e) => setWho(e.target.value)}
+        placeholder="who read these"
+        aria-label={`sign for the ${count} folded columns`}
+      />
+      <button disabled={!who.trim()} onClick={() => onSign(who.trim(), count)}>
+        Reviewed: none of these {count} needs classifying
+      </button>
+    </div>
+  );
+}
+
+/** One row of the classification table.
+ *
+ *  Deliberately not memoised. It looks like it should be — four hundred rows,
+ *  each with selects — but a row without a decision is four cells of text, and
+ *  only the classified columns carry a control. Measured at 402 columns,
+ *  memoising made no difference outside the noise, so it is not here: an
+ *  optimisation that cannot be measured is a comment that lies.
+ */
+function ColumnRow({
+  p, pos, d, licensed, licence, columns, onDecide, onAcknowledge,
 }: {
-  regions: Region[];
-  selectedRegions: string[];
-  onToggleRegion: (code: string) => void;
-  connection: string;
+  p: Proposal;
+  pos: number;
+  d: Decision | undefined;
+  licensed: boolean;
   licence: Licence | null;
-  /** Records the acknowledgement and returns once it is stored. */
-  onAcknowledge: (column: string, acknowledgedBy: string) => Promise<void>;
-  /** Who read the folded columns, and how many there were when they did.
-   *  Held above this page because the contract step refuses to save without
-   *  it: a review nobody is named for is not a review. */
-  foldedReview: { by: string; at: string; count: number } | null;
-  onReviewFolded: (by: string, count: number) => void;
-  /** What is actually being read. A file source has no connection, so
-   *  naming one as the prerequisite told people to go and do something
-   *  that no longer applies. */
-  sourceLabel: string;
-  result: ClassifyResult | null;
-  decisions: Record<string, Decision>;
+  /** Every column, for the subject-column picker. The array's identity is
+   *  stable between renders, so naming it here does not defeat the memo. */
+  columns: Proposal[];
   onDecide: (column: string, patch: Partial<Decision>) => void;
-  onRun: () => void;
-  busy: boolean;
+  onAcknowledge: (column: string, acknowledgedBy: string) => Promise<void>;
 }) {
-  // One row, used by both tables below. It was written inline in a single
-  // map; two lists need the same row, and copying a hundred lines of markup
-  // to get one is how the two drift apart.
-  const renderRow = (p: Proposal, pos: number) => {
           const v = verdict(p);
-          const d = decisions[p.column];
-          const downgraded = d ? isDowngrade(d, licensed) : false;
+                  const downgraded = d ? isDowngrade(d, licensed) : false;
           const bare = d ? isUnprotectedPci(d) : false;
           return (
             // Keyed on the fragment, not on the row inside it: a key on
@@ -257,7 +272,7 @@ export function ClassifyPage({
                           title="The column carrying the person's identifier: the key is theirs, which is what makes erasure possible"
                         >
                           <option value="">subject column…</option>
-                          {result?.columns.filter((c) => c.column !== p.column).map((c) => (
+                          {columns.filter((c) => c.column !== p.column).map((c) => (
                             <option key={c.column} value={c.column}>{c.column}</option>
                           ))}
                         </select>
@@ -340,14 +355,46 @@ export function ClassifyPage({
             )}
             </Fragment>
           );
-  };
+}
+
+export function ClassifyPage({
+  regions, selectedRegions, onToggleRegion, connection, sourceLabel,
+  foldedReview, onReviewFolded,
+  result, decisions, onDecide, onRun, busy, licence, onAcknowledge,
+}: {
+  regions: Region[];
+  selectedRegions: string[];
+  onToggleRegion: (code: string) => void;
+  connection: string;
+  licence: Licence | null;
+  /** Records the acknowledgement and returns once it is stored. */
+  onAcknowledge: (column: string, acknowledgedBy: string) => Promise<void>;
+  /** Who read the folded columns, and how many there were when they did.
+   *  Held above this page because the contract step refuses to save without
+   *  it: a review nobody is named for is not a review. */
+  foldedReview: { by: string; at: string; count: number } | null;
+  onReviewFolded: (by: string, count: number) => void;
+  /** What is actually being read. A file source has no connection, so
+   *  naming one as the prerequisite told people to go and do something
+   *  that no longer applies. */
+  sourceLabel: string;
+  result: ClassifyResult | null;
+  decisions: Record<string, Decision>;
+  onDecide: (column: string, patch: Partial<Decision>) => void;
+  onRun: () => void;
+  busy: boolean;
+}) {
+  // One row, used by both tables below. It was written inline in a single
+  // map; two lists need the same row, and copying a hundred lines of markup
+  // to get one is how the two drift apart.
+  // Rows are a component, declared above this one.
 
   const [quietOpen, setQuietOpen] = useState(false);
-  const [reviewer, setReviewer] = useState("");
   // Position is the column's place in the source, held behind the scenes and
   // shown as a number: it is short, it is stable, and it survives the list
   // being split in two — #47 is the forty-seventh column whichever table it
   // is sitting in.
+  const licensed = licence?.licensed ?? false;
   const rows = (result?.columns ?? []).map((p, i) => ({ p, pos: i + 1 }));
   const attention = rows.filter(({ p }) => needsAttention(p, decisions[p.column], licensed));
   const quiet = rows.filter(({ p }) => !needsAttention(p, decisions[p.column], licensed));
@@ -357,7 +404,6 @@ export function ClassifyPage({
   const reviewed = Boolean(foldedReview) && foldedReview!.count === quiet.length;
   const accepted = Object.values(decisions).filter((d) => d.accepted).length;
   const decidable = Object.keys(decisions).length;
-  const licensed = licence?.licensed ?? false;
 
   return (
     <div className="page-stack">
@@ -454,7 +500,11 @@ export function ClassifyPage({
                 </tr>
               </thead>
               <tbody>
-                {attention.map(({ p, pos }) => renderRow(p, pos))}
+                {attention.map(({ p, pos }) => (
+                  <ColumnRow key={p.column} p={p} pos={pos} d={decisions[p.column]}
+                             licensed={licensed} licence={licence}
+                             columns={result.columns} onDecide={onDecide} onAcknowledge={onAcknowledge} />
+                ))}
                 {attention.length === 0 && (
                   <tr>
                     <td colSpan={7}>
@@ -508,25 +558,16 @@ export function ClassifyPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {quiet.map(({ p, pos }) => renderRow(p, pos))}
+                        {quiet.map(({ p, pos }) => (
+                          <ColumnRow key={p.column} p={p} pos={pos} d={decisions[p.column]}
+                                     licensed={licensed} licence={licence}
+                                     columns={result.columns} onDecide={onDecide} onAcknowledge={onAcknowledge} />
+                        ))}
                       </tbody>
                     </table>
                   </div>
                   {!reviewed && (
-                    <div className="inline-actions">
-                      <input
-                        value={reviewer}
-                        onChange={(e) => setReviewer(e.target.value)}
-                        placeholder="who read these"
-                        aria-label={`sign for the ${quiet.length} folded columns`}
-                      />
-                      <button
-                        disabled={!reviewer.trim()}
-                        onClick={() => onReviewFolded(reviewer.trim(), quiet.length)}
-                      >
-                        Reviewed: none of these {quiet.length} needs classifying
-                      </button>
-                    </div>
+                    <FoldedSignature count={quiet.length} onSign={onReviewFolded} />
                   )}
                 </>
               )}

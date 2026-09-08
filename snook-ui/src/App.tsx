@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api, emptyDraft,
   type ClassifyResult, type Connection, type ContractResult,
@@ -559,6 +559,37 @@ export default function App() {
   const foldedUnreviewed = foldedCount > 0
     && (!foldedReview || foldedReview.count !== foldedCount);
 
+  /** Applying one column's decision.
+   *
+   *  Out of the JSX because twenty lines of policy inside an attribute is
+   *  where the two rules below stopped being readable, not for any
+   *  performance reason — that was measured and there was none.
+   */
+  const decide = useCallback((col: string, patch: Partial<Decision>) =>
+    setDecisions((d) => {
+      const next = { ...d[col], ...patch };
+      // Without a licensed vault, PCI cannot mean vault-token. Say what will
+      // happen rather than letting someone choose a mode the contract will be
+      // refused for.
+      if (next.dataClass === "pci" && !(licence?.licensed ?? false)
+          && next.mode === "vault-token") {
+        next.mode = "fpe";
+        next.tweakScope = next.tweakScope || "column";
+      }
+      // A changed class or mode invalidates an acknowledgement that was given
+      // about the previous pair.
+      if (patch.dataClass !== undefined || patch.mode !== undefined) {
+        if (!(next.dataClass === "pci" && next.mode === "fpe")) {
+          delete next.downgrade;
+        }
+      }
+      return { ...d, [col]: next };
+    }), [licence]);
+
+  const reviewFolded = useCallback((by: string, count: number) =>
+    setFoldedReview({ by, at: new Date().toISOString(), count }), []);
+
+
   const primary: { label: string; run: () => void; off: boolean; why: string } =
     page === "sources"
       ? { label: busy ? "Reading…" : "Read schema", run: readSchema, off: busy,
@@ -921,30 +952,10 @@ export default function App() {
               result={result}
               decisions={decisions}
               foldedReview={foldedReview}
-              onReviewFolded={(by, count) =>
-                setFoldedReview({ by, at: new Date().toISOString(), count })}
+              onReviewFolded={reviewFolded}
               licence={licence}
               onAcknowledge={acknowledgeDowngrade}
-              onDecide={(col, patch) =>
-                setDecisions((d) => {
-                  const next = { ...d[col], ...patch };
-                  // Without a licensed vault, PCI cannot mean vault-token. Say
-                  // what will happen rather than letting someone choose a mode
-                  // the contract will be refused for.
-                  if (next.dataClass === "pci" && !(licence?.licensed ?? false)
-                      && next.mode === "vault-token") {
-                    next.mode = "fpe";
-                    next.tweakScope = next.tweakScope || "column";
-                  }
-                  // A changed class or mode invalidates an acknowledgement that
-                  // was given about the previous pair.
-                  if (patch.dataClass !== undefined || patch.mode !== undefined) {
-                    if (!(next.dataClass === "pci" && next.mode === "fpe")) {
-                      delete next.downgrade;
-                    }
-                  }
-                  return { ...d, [col]: next };
-                })}
+              onDecide={decide}
               onRun={classify}
               busy={busy}
             />
