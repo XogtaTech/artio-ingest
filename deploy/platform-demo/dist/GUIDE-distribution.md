@@ -256,21 +256,20 @@ sampling the process's own resident memory on this machine and the
 container's working set in the pod. Ingestion runs on premises beside the
 sources on a 12-core laptop, where nothing constrains it; the ETL runs in
 one pod with 6 GiB requested, a 6.8 GiB limit, and a hard ceiling of two
-cores. Cores are allocated whole, so they are stated whole; the busy
-column is how much of that allocation the run actually kept working —
-CPU time over wall time, averaged across the run rather than at its peak.
+cores. What each side was allocated and how much of it was kept busy is
+on the run-in-numbers page near the front; here is where the time and the
+memory went.
 
 *Ingestion — four sources, four shapes:*
 
-Ingestion ran unconstrained on the laptop, so its allocation is the whole
-machine — and the utilisation says how little of it was wanted:
+*Ingestion — four sources, four shapes:*
 
-| Source | Shape | Rows | Wall | Peak memory | CPU | Cores allocated | Utilised |
-|---|---|---|---|---|---|---|---|
-| Oracle KYC profile | relational, tokenized and encrypted in the stream | 9,999,999 | 11 m 39 s | 597 MiB | 214 s | 12 | 2.6% |
-| Mainframe card feed | EBCDIC, fixed-width copybook, PAN tokenized | 2,000,000 | 2 m 49 s | 1,114 MiB | 58 s | 12 | 2.9% |
-| Kafka customer events | streaming, one bounded daily window | 1,000,000 | 1 m 24 s | 241 MiB | 12 s | 12 | 1.2% |
-| Postgres branch master | relational, manager names encrypted | 60 | 19 s | 99 MiB | under a second | 12 | 0.3% |
+| Source | Shape | Rows | Wall | Peak memory | CPU |
+|---|---|---|---|---|---|
+| Oracle KYC profile | relational, tokenized and encrypted in the stream | 9,999,999 | 11 m 39 s | 597 MiB | 214 s |
+| Mainframe card feed | EBCDIC, fixed-width copybook, PAN tokenized | 2,000,000 | 2 m 49 s | 1,114 MiB | 58 s |
+| Kafka customer events | streaming, one bounded daily window | 1,000,000 | 1 m 24 s | 241 MiB | 12 s |
+| Postgres branch master | relational, manager names encrypted | 60 | 19 s | 99 MiB | under a second |
 
 Each of those figures is for a single pass that also *writes to three
 clouds* — the protection, the Parquet encoding and three catalog commits
@@ -290,14 +289,14 @@ change.
 
 *ETL — the day's four pipelines, all in one pod:*
 
-The ETL had a hard ceiling of two, and used most of it:
+*ETL — the day's four pipelines, all in one pod:*
 
-| Pipeline | Rows out | Wall | Peak working set | CPU | Cores allocated | Utilised |
-|---|---|---|---|---|---|---|
-| `silver.customer_dim`, SCD2 over 10 M rows | 10 M compared | 1 m 54 s | 4,480 MiB | 148 s | 2 | 65% |
-| `gold.customer_txn_summary` | 1,546,292 | 33 s | 5,772 MiB | 45 s | 2 | 68% |
-| `gold.digital_engagement` | 17 | 18 s | 2,703 MiB | 21 s | 2 | 58% |
-| `gold.branch_performance` | 60 | 14 s | 1,784 MiB | 13 s | 2 | 46% |
+| Pipeline | Rows out | Wall | Peak working set | CPU |
+|---|---|---|---|---|
+| `silver.customer_dim`, SCD2 over 10 M rows | 10 M compared | 1 m 54 s | 4,480 MiB | 148 s |
+| `gold.customer_txn_summary` | 1,546,292 | 33 s | 5,772 MiB | 45 s |
+| `gold.digital_engagement` | 17 | 18 s | 2,703 MiB | 21 s |
+| `gold.branch_performance` | 60 | 14 s | 1,784 MiB | 13 s |
 
 Two things in that pair of tables are worth pausing on.
 
@@ -310,24 +309,17 @@ inside the stream. The EBCDIC feed is the memory-heaviest of the four at
 1.1 GiB because a fixed-width record has to be decoded and re-laid out,
 and it is still an order of magnitude below what the ETL needs.
 
-**One core is enough for ingestion.** Twelve were available and under 3%
-of them was wanted — a third of a single core at the busiest. That is the uplink note showing up a
-second time: the extract spends its wall time waiting for bytes to leave
-rather than computing, which is also why its memory figure is so small —
-a stream that is never ahead of the network has nothing to hold. A faster
-link shortens these runs without needing another core.
+**Ingestion's wall time is the network, not the work.** The extract spends
+it waiting for bytes to leave rather than computing, which is also why its
+memory figure is so small: a stream that is never ahead of the network has
+nothing to hold. A faster link shortens these runs without needing another
+core.
 
-**Two cores are enough for the ETL, and two is what it had.** The heaviest
-pipeline kept about two-thirds of them busy and none reached the ceiling,
-so nothing was throttled and a third core would have idled. Worth knowing
-for anyone sizing this: the container is capped at two cores by its
+One note for anyone sizing the pod: it is capped at two cores by its
 cgroup, but `nproc` inside reports the node's four, so the Go runtime
 sizes its scheduler for four and the kernel throttles it to two. Setting
 GOMAXPROCS to the allocation would remove the mismatch; at this
 concurrency it costs nothing measurable, and at a tighter ratio it would.
-
-So the whole day's work fits on **three cores**: one beside the sources
-and two in the cloud.
 
 **A whole business day costs about eight CPU-minutes.** Ingesting
 13,000,001 rows across four sources into three clouds takes 4 m 44 s of
