@@ -1,10 +1,11 @@
-# iceberg-go v0.6.0, with three patches
+# iceberg-go v0.6.0, with three patches and one addition
 
 `github.com/apache/iceberg-go` at v0.6.0, source only (its tests and test
-data are not copied), carrying three changes. Each is an upstream bug found
-against a live catalog rather than by reading, and each blocks a write
-entirely rather than degrading it. The first two came from Databricks Unity
-Catalog, the third from a Hive Metastore. The modules that write
+data are not copied). Three of the changes are upstream bugs found against a
+live catalog rather than by reading, and each blocks a write entirely rather
+than degrading it: the first two came from Databricks Unity Catalog, the
+third from a Hive Metastore. The fourth is not a bug fix but a missing
+filesystem. The modules that write
 Iceberg point at this copy with a `replace` directive; nothing else about
 the dependency changes, and the patches are small enough to re-apply to a
 later release, or to drop when the release carries them.
@@ -52,3 +53,48 @@ The location now falls back to Hive's own convention,
 `<warehouse>/<database>.db`, and the table location follows from the
 namespace. With no warehouse either, the error says which of the two to set
 rather than repeating the metastore's `IllegalArgumentException`.
+
+## 4. An HDFS FileIO (`io/hdfs/`, new)
+
+Upstream registers `file` and, through `io/gocloud`, the object stores:
+`s3`, `s3a`, `s3n`, `oss`, `gs`, `abfs`, `abfss`, `wasb`, `wasbs`. There is no
+`hdfs`, so a table whose location begins `hdfs://` cannot be read or written
+at all — `inferFileIOFromScheme` fails before any catalog call is made.
+
+That is only a gap once the Hive catalog is in play. Every other catalog this
+engine speaks is a cloud service whose warehouse is an object store, but a
+Hive Metastore is usually a Hive Metastore *on HDFS*, and a bank running one
+is the case the kind exists for. Supporting the catalog and not its storage
+would be support in name only.
+
+`io/hdfs` implements `IO`, `ReadFileIO`, `WriteFileIO` and `ListableIO` over
+`github.com/colinmarc/hdfs/v2`, and registers the `hdfs` scheme from an
+`init`. Import it for the side effect, as `io/gocloud` is imported:
+
+    import _ "github.com/apache/iceberg-go/io/hdfs"
+
+Three things in it are worth knowing.
+
+**Clients are cached for the life of the process**, keyed by user and
+namenode. A connection per file would be untenable — a scan opens every data
+file in the table — and the `IO` interface has no Close to hang a lifetime on.
+Hadoop's own `FileSystem.get` caches for the same reason.
+
+**Create truncates.** HDFS refuses an existing path where every other FileIO
+here overwrites, so an existing file is removed first and the parent
+directories are created, matching `LocalFS`.
+
+**Paths are accepted in both forms.** A full `hdfs://nn:8020/a/b` from table
+metadata and a bare `/a/b` from a caller that already trimmed one both reach
+the same file. Getting this wrong is silent rather than loud: a namenode asked
+for a path beginning `hdfs:` treats it as a relative name under the user's
+home directory.
+
+### What it does not do
+
+Kerberos is not wired up: `ClientOptions.KerberosClient` is left nil, so this
+speaks to a cluster with simple authentication only. Nor does it write into an
+HDFS encryption zone — that needs the EDEK path in `artio-dr/third_party/hdfs`,
+which is a fork of the same client carrying exactly that change. Both are the
+next things to add if a deployment asks for them, and neither is pretended at
+in the meantime.
