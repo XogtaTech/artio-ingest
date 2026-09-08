@@ -133,6 +133,7 @@ export function needsAttention(p: Proposal, d: Decision | undefined, licensed: b
 
 export function ClassifyPage({
   regions, selectedRegions, onToggleRegion, connection, sourceLabel,
+  foldedReview, onReviewFolded,
   result, decisions, onDecide, onRun, busy, licence, onAcknowledge,
 }: {
   regions: Region[];
@@ -142,6 +143,11 @@ export function ClassifyPage({
   licence: Licence | null;
   /** Records the acknowledgement and returns once it is stored. */
   onAcknowledge: (column: string, acknowledgedBy: string) => Promise<void>;
+  /** Who read the folded columns, and how many there were when they did.
+   *  Held above this page because the contract step refuses to save without
+   *  it: a review nobody is named for is not a review. */
+  foldedReview: { by: string; at: string; count: number } | null;
+  onReviewFolded: (by: string, count: number) => void;
   /** What is actually being read. A file source has no connection, so
    *  naming one as the prerequisite told people to go and do something
    *  that no longer applies. */
@@ -337,7 +343,7 @@ export function ClassifyPage({
   };
 
   const [quietOpen, setQuietOpen] = useState(false);
-  const [quietReviewed, setQuietReviewed] = useState(false);
+  const [reviewer, setReviewer] = useState("");
   // Position is the column's place in the source, held behind the scenes and
   // shown as a number: it is short, it is stable, and it survives the list
   // being split in two — #47 is the forty-seventh column whichever table it
@@ -345,6 +351,10 @@ export function ClassifyPage({
   const rows = (result?.columns ?? []).map((p, i) => ({ p, pos: i + 1 }));
   const attention = rows.filter(({ p }) => needsAttention(p, decisions[p.column], licensed));
   const quiet = rows.filter(({ p }) => !needsAttention(p, decisions[p.column], licensed));
+  // A review is of a particular list. Re-running the classifier can change
+  // what is folded, and a signature against the old count would be a
+  // signature against columns nobody saw.
+  const reviewed = Boolean(foldedReview) && foldedReview!.count === quiet.length;
   const accepted = Object.values(decisions).filter((d) => d.accepted).length;
   const decidable = Object.keys(decisions).length;
   const licensed = licence?.licensed ?? false;
@@ -462,13 +472,20 @@ export function ClassifyPage({
 
           {quiet.length > 0 && (
             <div className="panel-body quiet-block">
-              {!quietReviewed && (
-                <p className="inline-notice" data-tone="warn" style={{ margin: 0 }}>
+              {reviewed ? (
+                <p className="inline-notice" style={{ margin: 0 }}>
+                  {quiet.length} folded columns reviewed by{" "}
+                  <span className="mono">{foldedReview!.by}</span> at{" "}
+                  <span className="mono">{foldedReview!.at}</span>.
+                </p>
+              ) : (
+                <p className="inline-notice" style={{ margin: 0 }}>
                   <strong>{quiet.length} columns are folded away.</strong> The
                   classifier found nothing in them, which is not the same as
                   there being nothing there — a recogniser that was never
                   registered returns nothing, and so does an empty column. They
-                  have not been reviewed.
+                  have to be opened, read, and signed for before this contract
+                  can be saved.
                 </p>
               )}
               <button
@@ -495,15 +512,22 @@ export function ClassifyPage({
                       </tbody>
                     </table>
                   </div>
-                  <label className="check-row">
-                    <input
-                      type="checkbox"
-                      checked={quietReviewed}
-                      onChange={(e) => setQuietReviewed(e.target.checked)}
-                    />
-                    I have read these {quiet.length} columns and none of them
-                    holds anything that needs classifying.
-                  </label>
+                  {!reviewed && (
+                    <div className="inline-actions">
+                      <input
+                        value={reviewer}
+                        onChange={(e) => setReviewer(e.target.value)}
+                        placeholder="who read these"
+                        aria-label={`sign for the ${quiet.length} folded columns`}
+                      />
+                      <button
+                        disabled={!reviewer.trim()}
+                        onClick={() => onReviewFolded(reviewer.trim(), quiet.length)}
+                      >
+                        Reviewed: none of these {quiet.length} needs classifying
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </div>

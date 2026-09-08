@@ -5,7 +5,7 @@ import {
   type Discovery, type Draft, type Licence, type Region,
 } from "./api";
 import { SourcesPage } from "./pages/Sources";
-import { ClassifyPage, type Decision } from "./pages/Classify";
+import { ClassifyPage, needsAttention, type Decision } from "./pages/Classify";
 import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
 import { FilePicker } from "./pages/FilePicker";
@@ -74,6 +74,11 @@ export default function App() {
   const [discovery, setDiscovery] = useState<Discovery | null>(null);
   const [result, setResult] = useState<ClassifyResult | null>(null);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  // Who signed for the columns the classifier found nothing in. Cleared
+  // whenever a new classification arrives: the list it was a review of is
+  // gone, so the signature against it is too.
+  const [foldedReview, setFoldedReview] =
+    useState<{ by: string; at: string; count: number } | null>(null);
   // Nameless at boot for the same reason a new one is: "new-contract" was a
   // name nobody chose, on the file the contract is committed under.
   const [draft, setDraft] = useState<Draft>(emptyDraft(""));
@@ -158,7 +163,7 @@ export default function App() {
     setTimeout(() => nameRef.current?.focus(), 0);
     setConnection("");
     setDiscovery(null);
-    setResult(null);
+    setResult(null); setFoldedReview(null);
     setRendered(null);
     setDecisions({});
     setError(null);
@@ -213,7 +218,7 @@ export default function App() {
     setDraft(d);
     setConnection(d.connection ?? "");
     setDiscovery(null);
-    setResult(null);
+    setResult(null); setFoldedReview(null);
     setRendered(null);
     setDecisions({});
     setPage("contract");
@@ -300,7 +305,7 @@ export default function App() {
       const d = await api.discover(jobSource());
       setDiscovery(d);
       patchDraft({ fields: d.fields, connection: connection || null });
-      setResult(null); setRendered(null);
+      setResult(null); setRendered(null); setFoldedReview(null);
       // Reading the schema is what finishes Sources, and classifying it is the
       // reason to have read it. A failure stays put, because what needs fixing
       // is on this page.
@@ -314,7 +319,7 @@ export default function App() {
     setBusy(true); setError(null); setRendered(null);
     try {
       const r = await api.classify(selectedRegions, jobSource());
-      setResult(r);
+      setResult(r); setFoldedReview(null);
       // A decision already made stands, for every column the source still
       // has: a contract re-classified after its source changed must keep
       // what the reviewer declared — by hand or otherwise — and only take
@@ -540,6 +545,15 @@ export default function App() {
     || (draft.source_query ? "a query" : "") || draft.copybook
     || ((draft.layout ?? []).length ? "a positional layout" : "")
     || (connection ? connection : "");
+  // The columns the classify page folds away, counted here because the
+  // contract step is where refusing to save actually costs something. A
+  // signature is against a count: if reclassifying changes what is folded,
+  // the old one no longer answers for this list.
+  const foldedCount = (result?.columns ?? []).filter(
+    (p) => !needsAttention(p, decisions[p.column], licence?.licensed ?? false)).length;
+  const foldedUnreviewed = foldedCount > 0
+    && (!foldedReview || foldedReview.count !== foldedCount);
+
   const primary: { label: string; run: () => void; off: boolean; why: string } =
     page === "sources"
       ? { label: busy ? "Reading…" : "Read schema", run: readSchema, off: busy,
@@ -555,7 +569,13 @@ export default function App() {
                 + "reads on the Source page, then read its schema." }
         : page === "contract"
           ? { label: saving ? "Saving…" : choosing ? "Choosing…" : "Validate and save",
-              run: renderContract, off: saving || choosing, why: "" }
+              run: renderContract, off: saving || choosing,
+              why: foldedUnreviewed
+                ? `${foldedCount} columns are folded away on the Classify page `
+                  + "and nobody has signed for them. The classifier finding "
+                  + "nothing in a column is not the same as there being nothing "
+                  + "in it. Open them, read them, and put a name to it."
+                : "" }
           : { label: "New pipeline", run: newPipeline, off: false, why: "" };
 
   /** Press it and find out.
@@ -852,6 +872,7 @@ export default function App() {
               selected={connection}
               onSelect={(n) => {
                 setConnection(n); setDiscovery(null); setResult(null); setRendered(null);
+                setFoldedReview(null);
               }}
               onCreated={loadConnections}
               discovery={discovery}
@@ -872,7 +893,7 @@ export default function App() {
                 if (code === "GLOBAL") return;
                 setSelectedRegions((s) =>
                   s.includes(code) ? s.filter((c) => c !== code) : [...s, code]);
-                setResult(null);
+                setResult(null); setFoldedReview(null);
               }}
               connection={connection}
               // The copybook counts as naming the source. Without it a
@@ -887,6 +908,9 @@ export default function App() {
                 || (connection ? `${connection}` : "")}
               result={result}
               decisions={decisions}
+              foldedReview={foldedReview}
+              onReviewFolded={(by, count) =>
+                setFoldedReview({ by, at: new Date().toISOString(), count })}
               licence={licence}
               onAcknowledge={acknowledgeDowngrade}
               onDecide={(col, patch) =>
