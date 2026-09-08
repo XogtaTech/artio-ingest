@@ -691,6 +691,25 @@ func (c *Catalog) CreateNamespace(ctx context.Context, namespace table.Identifie
 		}
 	}
 
+	// SNOOK PATCH: default the location from the warehouse.
+	//
+	// Thrift's Go binding gives Database.locationUri a plain string, so an
+	// unset location travels as "" rather than being omitted, and the
+	// metastore answers "Can not create a Path from an empty string" instead
+	// of applying its own default. Every namespace creation therefore fails
+	// unless the caller passes an explicit location — while HiveOptions.
+	// Warehouse, which exists for exactly this, is never read.
+	//
+	// The derived path follows Hive's own convention, <warehouse>/<db>.db,
+	// and the table location then follows from the namespace.
+	if db.LocationUri == "" {
+		if c.opts.Warehouse == "" {
+			return fmt.Errorf("creating namespace %s: no location: pass a %q property, or set %q on the catalog",
+				database, locationKey, Warehouse)
+		}
+		db.LocationUri = strings.TrimSuffix(c.opts.Warehouse, "/") + "/" + database + ".db"
+	}
+
 	if err := c.client.CreateDatabase(ctx, db); err != nil {
 		if isAlreadyExistsError(err) {
 			return fmt.Errorf("%w: %s", catalog.ErrNamespaceAlreadyExists, database)
