@@ -98,3 +98,22 @@ HDFS encryption zone — that needs the EDEK path in `artio-dr/third_party/hdfs`
 which is a fork of the same client carrying exactly that change. Both are the
 next things to add if a deployment asks for them, and neither is pretended at
 in the meantime.
+
+## 5. The config response's capability list (`catalog/rest/rest.go`)
+
+`/v1/config` returns an `endpoints` array in the spec's `METHOD /path` form,
+and the client reads that response only for `defaults` and `overrides`,
+discarding the rest. The list is how a REST catalog states what it can do:
+Microsoft Fabric's OneLake returns six entries, all `GET` or `HEAD`, because
+its Iceberg view is generated from Delta tables and it accepts no metadata
+write at all.
+
+`configResponse.Endpoints` now keeps it and `Catalog.Endpoints()` exposes it.
+snooketl uses it to refuse a catalog declared writable that publishes only
+read endpoints, at the point the catalog is opened rather than at the first
+commit — after a run has done its reads, its joins and its whole transform.
+
+The field is optional, so `nil` means the catalog said nothing, not that it
+supports nothing. Anything reading this has to keep the two apart; the
+accessor's documentation says so, and the tests on the snooketl side cover
+absence, an empty list and an unparseable one.

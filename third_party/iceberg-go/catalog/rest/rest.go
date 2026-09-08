@@ -197,6 +197,11 @@ type createTableRequest struct {
 type configResponse struct {
 	Defaults  iceberg.Properties `json:"defaults"`
 	Overrides iceberg.Properties `json:"overrides"`
+
+	// SNOOK PATCH: the spec's capability list, which upstream discards.
+	// Optional — an empty list means the server did not say, not that it
+	// supports nothing. See Catalog.Endpoints.
+	Endpoints []string `json:"endpoints,omitempty"`
 }
 
 type sessionTransport struct {
@@ -526,6 +531,23 @@ type Catalog struct {
 
 	name  string
 	props iceberg.Properties
+
+	// SNOOK PATCH: see Endpoints.
+	endpoints []string
+}
+
+// Endpoints is the capability list the catalog returned from /v1/config, in
+// the spec's "METHOD /path" form, or nil where it returned none.
+//
+// SNOOK PATCH: this does not exist upstream, which parses the config response
+// for defaults and overrides and drops the rest. The list is how a REST
+// catalog says what it can do — Microsoft Fabric's OneLake returns only GET
+// and HEAD entries, which is a machine-readable "this catalog is read-only".
+//
+// Nil is not "supports nothing": the field is optional, and a server that
+// omits it is saying nothing at all. Callers must treat the two apart.
+func (r *Catalog) Endpoints() []string {
+	return r.endpoints
 }
 
 func newCatalogFromProps(ctx context.Context, name string, uri string, p iceberg.Properties) (*Catalog, error) {
@@ -729,6 +751,7 @@ func (r *Catalog) fetchConfig(ctx context.Context, opts *options) (*http.Client,
 	if err != nil {
 		return nil, nil, err
 	}
+	r.endpoints = rsp.Endpoints
 
 	cfg := rsp.Defaults
 	if cfg == nil {
