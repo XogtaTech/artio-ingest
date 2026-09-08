@@ -1,0 +1,64 @@
+# The estate, in one file, deployed unchanged to every cloud.
+#
+# There is no per-pair configuration and no per-cloud image: the same
+# artio-drd reads this file, takes ${ARTIO_SELF} from its pod's environment,
+# finds itself under `clouds`, and replicates from there to every other cloud
+# listed — one replicator per target inside one process, each keeping its own
+# state file so a new target does not make the others re-read the lake.
+#
+# Every cloud's credentials are explicit rather than implied by a pod
+# identity, because the same block is read from both ends: as the source when
+# this is the cloud we run in, as a target when it is not, and a target is
+# always reached from outside. Raw is never replicated — the ingestion lands
+# it in every cloud — so only silver and gold cross.
+self: ${ARTIO_SELF}
+namespaces: [silver, gold]
+stateDir: /state
+pollIntervalMs: 30000
+copyWorkers: 8
+clouds:
+  aws:
+    catalog:
+      kind: glue
+      region: ${AWS_REGION}
+      location: s3://${SNOOK_CLOUD_BUCKET}
+      # A table's location under the Glue convention, so a replica lands where
+      # an AWS reader expects to find it.
+      tableLayout: "{ns}.db/{table}"
+    store:
+      kind: s3
+      bucket: ${SNOOK_CLOUD_BUCKET}
+      region: ${AWS_REGION}
+      accessKeyId: ${AWS_ACCESS_KEY_ID}
+      secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
+      prefix: dr
+    namespaceSuffix: ""
+  gcp:
+    catalog:
+      kind: rest
+      uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
+      warehouse: bl://projects/${GCP_PROJECT}/catalogs/${GCP_BIGLAKE_CATALOG}
+      project: ${GCP_PROJECT}
+      location: gs://${SNOOK_GCS_BUCKET}/warehouse
+      tableLayout: "{ns}/{table}"
+      serviceAccountKey: /gcp/key.json
+    store:
+      kind: gcs
+      bucket: ${SNOOK_GCS_BUCKET}
+      serviceAccountKey: /gcp/key.json
+      prefix: dr
+    namespaceSuffix: ""
+  azure:
+    catalog:
+      kind: rest
+      uri: ${CATALOG_URI}
+      warehouse: ${DATABRICKS_CATALOG}
+      clientId: ${AZURE_CLIENT_ID}
+      clientSecret: ${AZURE_CLIENT_SECRET}
+      tokenUrl: ${OAUTH_URI}
+      scope: ${CATALOG_SCOPE}
+    # Unity Catalog places its own tables and hands out the credential for
+    # each one's files, so there is no store of ours to name on this side.
+    store:
+      kind: catalog
+    namespaceSuffix: ""

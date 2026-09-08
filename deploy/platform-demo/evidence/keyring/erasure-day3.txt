@@ -1,0 +1,14 @@
+$ keyring-custodian status -subject customer:97
+customer:97: live — operational key available
+  seen in customer-profile-kyc
+
+$ keyring-custodian erase -subject customer:97 -reason "deletion request DR-2026-0903-097" -requested 2026-09-03
+customer:97: erased
+  across customer-profile-kyc
+  1 key(s) destroyed: dek-8UuTS6Nd2hfh
+  actioned in 4 of 30 days — within the statutory window
+  evidence: evidence/keyring/erasure/erase-customer_97-20260907T233955.265Z.json
+
+$ keyring-custodian status -subject customer:97
+customer:97: erased — operational key destroyed at 2026-09-07T23:39:55Z
+  seen in customer-profile-kyc

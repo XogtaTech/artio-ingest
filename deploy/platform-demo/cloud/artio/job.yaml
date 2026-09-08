@@ -1,0 +1,65 @@
+# One pass of the replicator, from this cloud to every other: the same image
+# and the same estate.yaml the daemon runs, with --once. This is for a
+# catch-up or a demonstration; the daemon in daemon.yaml is how it runs.
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: artio-dr-once
+  namespace: raaga
+  # The label the stop path selects on: one gesture retires every daemon a
+  # cloud runs when it hands the workload over.
+  labels: { component: artio-iceberg }
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: artio-dr-once, component: artio-iceberg }
+    spec:
+      serviceAccountName: raaga-agent
+      restartPolicy: Never
+      # The state volume is the daemon's own: a provisioned disk arrives owned
+      # by root, and the image runs as distroless nonroot (65532), so the
+      # kubelet is told to hand the volume to that group.
+      securityContext:
+        fsGroup: 65532
+      # The poll loop stops on SIGTERM between tables, so a rollout waits for
+      # the table in flight rather than tearing a commit in half.
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: replicator
+          image: REPLACE_IMAGE
+          imagePullPolicy: Always   # a tag reused across builds must be pulled, not remembered
+          args: ["iceberg", "/config/estate.yaml", "--once"]
+          # The only thing that differs between the three clouds: which entry
+          # in the estate file this process is. Everything else — the image,
+          # the config, this manifest — is identical everywhere.
+          env:
+            - { name: ARTIO_SELF, value: REPLACE_SELF }
+          # Every peer's credentials, all optional: a daemon reads the one set
+          # its target needs and the cluster holds no other. The local side of
+          # the copy needs none — it runs with the pod's own identity.
+          envFrom:
+            - secretRef: { name: artio-peer-aws, optional: true }
+            - secretRef: { name: artio-peer-gcp, optional: true }
+            - secretRef: { name: snook-azure, optional: true }
+            - secretRef: { name: artio-unity, optional: true }
+            - secretRef: { name: artio-polaris, optional: true }
+            - configMapRef: { name: artio-target }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: gcp, mountPath: /gcp, readOnly: true }
+            - { name: state, mountPath: /state }
+          resources:
+            # Idle between passes; the ceiling is for the copy itself.
+            requests: { cpu: 200m, memory: 1Gi, ephemeral-storage: 2Gi }
+            limits: { cpu: "2", memory: 3Gi, ephemeral-storage: 2Gi }
+      volumes:
+        - name: config
+          configMap: { name: artio-dr-config }
+        # Only a GCP peer reads this; the deploy script writes an empty secret
+        # when the peer is elsewhere, so one template serves every pair.
+        - name: gcp
+          secret: { secretName: artio-peer-gcp-key, items: [{ key: key.json, path: key.json }] }
+        - name: state
+          persistentVolumeClaim: { claimName: artio-dr-state }

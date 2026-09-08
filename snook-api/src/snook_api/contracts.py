@@ -433,13 +433,18 @@ def render(draft: Draft) -> dict[str, Any]:
         # unchanged, so anything that is not already Parquet had nowhere to go.
         if ref.kind in CONVERTIBLE_FORMATS:
             source["format"] = CONVERTIBLE_FORMATS[ref.kind]
-        # Only meaningful for delimited text. Emitting them for a Parquet or
-        # Avro source would put a setting in the contract that nothing reads.
-        if ref.kind == "csv":
-            if draft.source_no_header:
-                source["no_header"] = True
-            if (draft.source_delimiter or "").strip():
-                source["delimiter"] = draft.source_delimiter
+    # Only meaningful for delimited text. Emitting them for a Parquet or
+    # Avro source would put a setting in the contract that nothing reads.
+    # These sat inside the archive branch above, so a CSV source without an
+    # archive silently lost its header and delimiter settings — the reader
+    # then took the first data row as a header, or split on the wrong
+    # character. They depend on the source's kind, not on where it is filed
+    # afterwards.
+    if ref.kind == "csv":
+        if draft.source_no_header:
+            source["no_header"] = True
+        if (draft.source_delimiter or "").strip():
+            source["delimiter"] = draft.source_delimiter
     doc["source"] = source
 
     # Flow and source kind are coupled by the engine. Correcting an impossible

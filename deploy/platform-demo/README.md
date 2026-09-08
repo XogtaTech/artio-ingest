@@ -1231,6 +1231,53 @@ DR's Iceberg replicator, every snapshot of every table, in
     because a replication that quietly upgrades a table is a replication
     that stops a query engine reading it.
 
+78. **A default that only bites through an old image** (`snook-etl`,
+    `platform-demo`). The merge encoding resolved to merge-on-read whenever
+    the table could hold delete files, so a pipeline that said nothing got
+    the cheap write. Every pipeline said `copy-on-write` after finding 77 —
+    but the GKE agent's image predated that edit, and day 2's dimension came
+    out merge-on-read. Unity then refused the table outright, not the
+    snapshot: a replica replays the lineage from its start, so one such
+    write strands a table in one cloud permanently. The dimension was
+    dropped and recomputed. The lesson is not about the image: a default
+    that is safe only when every deployment is current is not a safe
+    default, and the engine now resolves the unset strategy to
+    copy-on-write at every format version, with merge-on-read reachable
+    only by name.
+
+79. **The image that could not be rebuilt** (`snooketl`). Three separate
+    failures in one day traced to stale container images, and the reason
+    they were stale was one missing line: `snooketl`'s `go.mod` replaces
+    `apache/iceberg-go` with the patched fork under `snook/third_party`,
+    and the Dockerfile copied `snook/snook-secrets` into the build context
+    but not the fork. `go mod download` had failed ever since, so every
+    rebuild was a silent no-op that left the previous image in place — one
+    without Unity catalog support, months of changes behind. A build that
+    cannot fail loudly will fail quietly instead.
+
+80. **Near real-time is a volume statement, not a design property**
+    (`artio-dr`). Day 3's dimension was built on AKS at 22:59:13, was in
+    Glue at 22:59:16 and in BigLake at 22:59:24 — three and eleven seconds,
+    with no trigger. That is true at this volume and misleading as a claim.
+    A table's latency is the poll interval, plus the bytes divided by
+    egress bandwidth out of the source cloud, plus a few catalog round
+    trips; at demo size the first and last dominate and it looks instant,
+    and at any real size only the middle term matters. Measured on this
+    run, unturned, the pairs ran between 21 and 89 MB/s.
+
+    What sets the bytes is worse than the bandwidth. Copy-on-write rewrites
+    every data file holding a matched row, and `silver.customer_dim` is
+    unpartitioned — 10.19 million records in four files — so a day that
+    changed 93,288 customers rewrote and shipped all 10,186,548 records,
+    1.16 GB, to each target: about 55 times the row versions the ETL
+    produced, and 100% of a table for a 0.93% change. At ten times the
+    rows the copy still fits the window; at a hundred times it does not,
+    and the replica falls a day behind rather than seconds. The fix is
+    partitioning or sorting so a day's updates are local, not a faster
+    replicator — merge-on-read would ship 20 MB instead of 1.16 GB and is
+    exactly what finding 77 gave up. `cloud/artio/README.md` carries the
+    measurements and the arithmetic.
+
 Every run of the three days, as Raaga recorded it (the fourth pass, on the
 UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 

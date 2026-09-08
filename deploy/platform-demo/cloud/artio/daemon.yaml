@@ -1,0 +1,96 @@
+# Artio DR as it is meant to run: one daemon on the cloud that owns the
+# workload, replicating to every other cloud at once. The replicator polls its
+# own catalog every pollIntervalMs, applies whatever snapshots have appeared
+# since its last pass, and writes what it has seen to a volume that survives a
+# restart, so a rescheduled pod resumes instead of re-reading the whole lake.
+#
+# Why a daemon and not a scheduled step: a replicator that only runs when a
+# scheduler dispatches it inherits the scheduler's outages, and it sees only
+# the writers the scheduler knows about. This one converges on its own, for
+# any writer, whether or not anything else in the estate is up.
+#
+# Why only on the primary: the cloud that owns the workload is the cloud that
+# knows what it wrote. The standbys hold replicas and run nothing, which is
+# what a standby should cost. A workload swap moves these daemons with it.
+#
+# One replica, Recreate: two replicators pushing the same table would race
+# for the commit, and the state volume is read-write-once anyway.
+# REPLACE_IMAGE, REPLACE_SC and REPLACE_SELF are filled in by daemon.sh.
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: artio-dr-state
+  namespace: raaga
+spec:
+  # Named per cluster by the deploy script: EKS has no default class, and the
+  # other two spell theirs differently.
+  storageClassName: REPLACE_SC
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: artio-dr
+  namespace: raaga
+  # The label the stop path selects on: one gesture retires every daemon a
+  # cloud runs when it hands the workload over.
+  labels: { component: artio-iceberg }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: artio-dr }
+  template:
+    metadata:
+      labels: { app: artio-dr, component: artio-iceberg }
+    spec:
+      serviceAccountName: raaga-agent
+      # The state volume is the daemon's own: a provisioned disk arrives owned
+      # by root, and the image runs as distroless nonroot (65532), so the
+      # kubelet is told to hand the volume to that group.
+      securityContext:
+        fsGroup: 65532
+      # The poll loop stops on SIGTERM between tables, so a rollout waits for
+      # the table in flight rather than tearing a commit in half.
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: replicator
+          image: REPLACE_IMAGE
+          imagePullPolicy: Always   # a tag reused across builds must be pulled, not remembered
+          args: ["iceberg", "/config/estate.yaml"]
+          # The only thing that differs between the three clouds: which entry
+          # in the estate file this process is. Everything else — the image,
+          # the config, this manifest — is identical everywhere.
+          env:
+            - { name: ARTIO_SELF, value: REPLACE_SELF }
+          # Every peer's credentials, all optional: a daemon reads the one set
+          # its target needs and the cluster holds no other. The local side of
+          # the copy needs none — it runs with the pod's own identity.
+          envFrom:
+            - secretRef: { name: artio-peer-aws, optional: true }
+            - secretRef: { name: artio-peer-gcp, optional: true }
+            - secretRef: { name: snook-azure, optional: true }
+            - secretRef: { name: artio-unity, optional: true }
+            - secretRef: { name: artio-polaris, optional: true }
+            - configMapRef: { name: artio-target }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: gcp, mountPath: /gcp, readOnly: true }
+            - { name: state, mountPath: /state }
+          resources:
+            # Idle between passes; the ceiling is for the copy itself.
+            requests: { cpu: 200m, memory: 1Gi, ephemeral-storage: 2Gi }
+            limits: { cpu: "2", memory: 3Gi, ephemeral-storage: 2Gi }
+      volumes:
+        - name: config
+          configMap: { name: artio-dr-config }
+        # Only a GCP peer reads this; the deploy script writes an empty secret
+        # when the peer is elsewhere, so one template serves every pair.
+        - name: gcp
+          secret: { secretName: artio-peer-gcp-key, items: [{ key: key.json, path: key.json }] }
+        - name: state
+          persistentVolumeClaim: { claimName: artio-dr-state }

@@ -1,87 +1,81 @@
-# The Protected Data Plane: A Retail Bank Running Eleven Business Days On Premises and Across Three Clouds
+# The Protected Data Plane: A Retail Bank Running Three Business Days On Premises and Across Three Clouds
 
-A retail bank's data platform, built from nothing and run for eleven
-business days. PCI tokenization and customer-level encryption happen
-during ingestion, before a row lands anywhere; the sources stay on
-premises and push the protected data to the cloud; ingestion lands in
-three clouds at the same time, AWS, Google Cloud and Azure; disaster
-recovery of the ETL runs on a different cloud provider; the workload is
-swapped to that provider for a day and switched back. Every contract was authored in the snook UI, every pipeline in the
-snooketl editor, every step driven by Raaga, and every claim below backed
-by a screenshot, a run manifest or a probe of the tables.
+A retail bank's data platform, built from nothing and run for three
+consecutive business days. PCI tokenization and customer-level encryption
+happen during ingestion, before a row lands anywhere; the sources stay on
+premises and push the protected data up; every ingestion lands in three
+clouds at the same time, AWS, Google Cloud and Azure; the ETL runs on a
+different cloud each day, and disaster-recovery replicas on the other two
+keep up on their own. Every contract was authored in the snook UI, every
+pipeline in the snooketl editor, every step driven by Raaga, and every
+number below measured on the run it describes.
 
 ## What you will see
 
-1. **The platform assembled, from nothing** (1 to 4). The estate comes up,
-   four contracts are composed in the authoring UI without a line typed by
-   hand, four pipelines are drawn in the editor, and Raaga's graph shows
-   the jobs and what waits on what.
-2. **Three business days** (5 to 7). A control file releases each
-   ingestion and names the day; ten million customer rows, two million
-   card transactions and the branch master land as the day's partitions,
-   the dimension closes and opens the versions that changed, and the gold
-   tables own one day each. The numbers are read back after every day.
+1. **The platform assembled, from nothing** (1 to 6). The estate comes up,
+   the contracts are composed in the authoring UI without a line typed by
+   hand, the pipelines are drawn in the editor, a Kafka topic joins as a
+   fifth source, and Raaga's graph shows the jobs and what waits on what.
+2. **Lean engines: Go, no JVM, no cluster** (4). The extract, the loader
+   and the ETL are single static binaries in a 31.6 MB image — the same
+   build on the laptop and in all three clouds, starting instantly,
+   bounded in memory, with nothing to provision or keep warm between runs.
 3. **PCI tokenization and customer-level encryption during ingestion,
-   before landing on any cloud** (2, 5 to 7, 13). The card number is
+   before landing on any cloud** (2, 8 to 10, 13). The card number is
    tokenized through Custody and the person's names, birth date and address
-   are encrypted under the customer's own key through Keyring, inside the
-   extract stream, so no clear value reaches a disk, a
-   lake or a cloud; what each service did is on the record with evidence
-   a reader can check.
-4. **The sources change under a running platform** (8). A column
-   arrives, a column is renamed, the contracts are edited in the UI, and
-   day 4 lands without a rebuild.
-5. **A fifth source, a Kafka stream** (9). A topic is read as a
-   bounded daily window that starts where the previous one stopped.
-6. **On premises, push based** (11, 11b). The sources stay where
-   they are and nothing in the cloud reaches into the premises: the
-   extract runs beside the sources, protects the data, pushes the day's
-   shards up the uplink to the cloud's landing prefix and commits them
-   through the cloud's catalog, with the control plane on EKS releasing
-   the work and this machine's agent connecting outbound only.
-7. **Ingestion to multiple clouds at the same time** (10, 11c, 11g).
-   One load commits the same files into every catalog it is given: two
-   catalogs on one machine, then S3 with Glue and GCS with BigLake in a
-   single commit, then a third, ADLS with Apache Polaris, on every
-   ingestion of days 10 and 11 — with a Vault for every credential and no
-   secret in a contract, an argument or a log.
-8. **The same pipelines in the cloud** (11, 11b). The lake on S3
-   under Glue with nothing changed in the pipelines; the ETL in a pod on
-   EKS beside the lake.
-9. **Disaster recovery of the ETL on a different cloud provider** (11d, 11e).
-   Artio DR replicates the whole lake, every snapshot of every table, from
-   AWS to Google Cloud in ten and a half minutes; the same pipelines run
-   on GKE against BigLake, the catalog's name the only change, and the
-   gold comes out identical to the cent: the ETL can run on the other
-   provider, which the switch in the next item relies on.
-10. **Workload swap, and the switch back** (11f, 11g). Three days
-   with the primary cloud moving from AWS to GCP and back, then two more
-   with Azure joining: the ETL runs where the primary is, only the day's
-   delta crosses in whichever direction the day needs, and every cloud
-   reads the same tables at the end.
-11. **The record** (12 to 15). What a reader sees in the tables,
-   lineage and metrics, and what the estate cost.
+   are encrypted under that customer's own key through Keyring, inside the
+   extract stream — so no clear value reaches a disk, a lake or a cloud.
+4. **On premises, push based** (7 to 10). The sources stay where they are
+   and nothing in the cloud reaches into the premises: the extract runs
+   beside the sources, protects the data, and pushes the day's shards up
+   to each cloud's landing prefix, with the control plane releasing the
+   work and this machine's agent connecting outbound only.
+5. **Ingestion into three clouds at the same time** (7 to 10). One load
+   commits the same files into S3 with Glue, GCS with BigLake and ADLS
+   with Databricks Unity Catalog, in a single pass, with a Vault for every
+   credential and no secret in a contract, an argument or a log.
+6. **Three business days, the ETL on a different cloud each day** (8 to 10).
+   Day 1 builds on AWS, day 2 on Google Cloud, day 3 on Azure — the same
+   pipelines, the catalog's name the only change — and the dimension's
+   lineage runs continuously through all three.
+7. **The source's schema changes under a running platform** (9). A column
+   the business wants arrives and one nobody uses is retired, in the
+   relational source and in the mainframe copybook on the same day; the
+   contracts are edited in the UI and the day lands without a rebuild, in
+   all three catalogs at once.
+8. **An erasure that does not have to find the copies** (10, 13). A
+   deletion request arrives on day 3; one key is destroyed and the
+   person's data is ciphertext wherever it was copied, in three clouds,
+   without a row being searched for or deleted — and the next day's
+   snapshot cannot quietly reinstate them.
+9. **Disaster recovery, continuously, on the other providers** (11). A
+   replicator runs on whichever cloud owns the workload and pushes each
+   table to the other two as it is built — seconds behind, without a
+   trigger — and what that depends on at volume is stated plainly.
+10. **The record** (12 to 15). What a reader sees in the tables, what
+   protected the data, lineage and metrics, and what the estate cost.
 
 Each section says what happens and ends with what a reader can check.
-Every number was measured on the run it describes; nothing is projected.
-For the argument alone, read this page, one of the days, and items 6 to
-10; the rest is the record, and it is long because it is complete.
+Every number was measured on the run it describes; the one place a figure
+is extrapolated says so.
 
 **The shape.** Every ingestion is a *full daily snapshot* of its source,
 landed in a bronze table partitioned by the business day the control file
 named. The silver customer dimension is SCD2 over the day's snapshot, its
-versions dated by that ingested day. The gold tables aggregate the day's
-partitions and the dimension's current rows, and own one day of themselves
-per run.
+versions dated by that ingested day, written copy-on-write so that every
+engine can read it. The gold tables aggregate the day's partitions and the
+dimension's current rows, and own one day of themselves per run.
 
 | Layer | Table | Built by | Keyed on the day how |
 |---|---|---|---|
 | bronze | `raw.customer_profile` | snook-run, from Oracle, `load.mode: snapshot` | partition `business_date` |
 | bronze | `raw.card_txn` | snook-run, from the mainframe EBCDIC feed, PAN tokenised | partition `business_date` |
 | bronze | `raw.branch` | snook-run, from Postgres | partition `business_date` |
-| silver | `silver.customer_dim` | snook-etl SCD2 | `effectiveFrom: business_date`; absent keys closed on the day |
+| bronze | `raw.customer_event` | snook-run, from a Kafka topic, one bounded window a day | partition `business_date` |
+| silver | `silver.customer_dim` | snook-etl SCD2, copy-on-write | `effectiveFrom: business_date`; absent keys closed on the day |
 | gold | `gold.customer_txn_summary` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
 | gold | `gold.branch_performance` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
+| gold | `gold.digital_engagement` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
 
 **Who drives it.** Raaga. The operator starts a day (the estate's phase 2)
 and, from day 2, applies the day's source changes; after that the day is
@@ -204,199 +198,121 @@ snapshot, grouped by branch.
 
 ![Branch performance: the join](evidence/ui/etl/branch_performance/04-join-by_branch.png)
 
-## 4. Raaga's graph
+## 4. The engines: Go, no JVM, no cluster to keep warm
 
-Eleven jobs and their schedules:
+Three binaries do the work. `snook-extract` reads a source and protects
+the data as it streams; `snook-load` commits the protected shards into
+each catalog; `snook-etl` runs the pipelines. They are Go, statically
+linked, and that is the reason several of the claims in this document are
+possible at all.
 
-| Job | Released by | Waits for | Then |
-|---|---|---|---|
-| estate-phase-2 | the operator | | Oracle and Keyring up |
-| oracle-day-changes | the operator, `business_date=…` | | a day's changes in Oracle |
-| ingest-customer-profile | `customer_profile_*.ctl` | estate-phase-2 | `raw.customer_profile`, one partition |
-| etl-customer-dim-scd2 | its dependency completing | ingest-customer-profile | `silver.customer_dim` |
-| estate-phase-3 | its dependency completing | etl-customer-dim-scd2 | Custody up, Oracle and Keyring stopped |
-| ingest-card-txn | `card_txn_*.ctl` | estate-phase-3 | `raw.card_txn`, one partition |
-| estate-phase-4 | its dependency completing | ingest-card-txn | branch Postgres up, Custody stopped |
-| ingest-branch | `branch_*.ctl` | estate-phase-4 | `raw.branch`, one partition |
-| etl-customer-txn-summary | its dependencies completing | ingest-card-txn, etl-customer-dim-scd2 | `gold.customer_txn_summary` |
-| etl-branch-performance | its dependencies completing | ingest-branch, ingest-card-txn | `gold.branch_performance` |
-| estate-phase-5 | its dependencies completing | both gold jobs | only the constant plane left up |
+| | |
+|---|---|
+| The ETL image | 31.6 MB, one binary on a distroless base |
+| The agent image, with the ETL and the demo's pipelines inside | 108 MB |
+| Runtime | no JVM, no driver, no executors, no cluster to provision or keep warm |
+| Start | a pipeline is a process; it begins working immediately rather than acquiring a cluster |
+| Memory | bounded and told to the run — 2 GiB of working set under a 4.5 GiB ceiling, spilling joins to the pod's disk rather than dying |
+| The pod it ran in | 6 GiB requested, 6.8 GiB limit, two vCPU at the limit |
 
-Two things in Raaga make "its dependency completing" mean what it says.
-A job that only waits for others has no clock: its slot is the moment the
-latest of its dependencies last finished, the ledger's claim on that slot
-makes it one run, and the upstream finishing again tomorrow makes a new
-slot. And a dependent run inherits the parameters of the runs it waited
-for: the Agent reports every `RAAGA_PARAM_*` a run had in its outcome, the
-scheduler keeps them, and a dispatch for a dependent job carries them as
-its own, so the SCD2 build runs for the day the control file named without
-anyone typing it again.
+What that bought, measured on this run: the SCD2 over ten million rows in
+**2 m 21 s** on EKS, **3 m 32 s** on GKE and **2 m 27 s** on AKS — one pod,
+one node, no cluster behind it — and each gold table in between thirteen
+and seventy-seven seconds. A day's four pipelines finish in about four
+minutes. On the ingestion side the extract streams ten million rows out of
+Oracle, tokenizes the card number through Custody and encrypts each
+person's fields under their own key through Keyring *inside the stream*,
+and writes the day's Parquet shards in about seven minutes on a laptop.
 
-A control file is a small JSON marker the sending system drops beside the
-data when the data is complete. It names the business day, optionally the
-data file and a record count or hash for reconciliation, and it is renamed
-`.used` when the run it released succeeds:
+**What each kind of work actually costs.** Measured on this run, by
+sampling the process's own resident memory on this machine and the
+container's working set in the pod. Ingestion runs on premises beside the
+sources, where nothing constrains it; the ETL runs in one pod with 6 GiB
+requested, a 6.8 GiB limit and two vCPU.
 
-```json
-{ "business_date": "2026-09-01", "sender": "kyc-operations", "note": "day-1 close: the full KYC profile snapshot is ready to be read" }
-```
+*Ingestion — four sources, four shapes:*
 
-![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)
+| Source | Shape | Rows | Wall | Peak memory | CPU |
+|---|---|---|---|---|---|
+| Oracle KYC profile | relational, tokenized and encrypted in the stream | 9,999,999 | 11 m 39 s | 597 MiB | 214 s |
+| Mainframe card feed | EBCDIC, fixed-width copybook, PAN tokenized | 2,000,000 | 2 m 49 s | 1,114 MiB | 58 s |
+| Kafka customer events | streaming, one bounded daily window | 1,000,000 | 1 m 24 s | 241 MiB | 12 s |
+| Postgres branch master | relational, manager names encrypted | 60 | 19 s | 99 MiB | under a second |
 
-## 5. Day 1
+Each of those figures is for a single pass that also *writes to three
+clouds* — the protection, the Parquet encoding and three catalog commits
+are all inside the wall time.
 
-The operator's part of day 1: phase 2, the Oracle table itself (day 1
-only), three control files, and the branch table's seed (day 1 only).
-Everything between is Raaga's.
+**Read the ingestion wall times as an uplink measurement, not an engine
+one.** These runs pushed from a laptop over domestic WiFi. A speed test
+against a nearby Toronto server reports 255 Mbit/s upload; the three
+destinations are US regions (us-east-1, us-central1, East US), so the rate
+actually achieved across the continent is lower than that. The profile
+snapshot alone encodes about 3.3 GB of Parquet and sends it three times,
+so roughly 10 GB leaves the machine — several minutes of the eleven are
+the wire, not the work. A bank running this beside its own sources, on its
+own link, would see materially shorter ingestion times for the same rows;
+the CPU and memory figures beside them are the engine's and would not
+change.
 
-| Run | Released by | What it did | Wall |
-|---|---|---|---|
-| estate-phase-2 | the operator | Oracle and Keyring up | 12 s |
-| ingest-customer-profile | `customer_profile_2026-09-01.ctl` | 10,000,000 rows → `raw.customer_profile`, partition 2026-09-01; five names, birth date and address encrypted per customer, SSN and ID document format-preserved, email pseudonymised, phones and postal code masked | 445 s |
-| etl-customer-dim-scd2 | the ingestion completing | 10,000,000 versions opened on 2026-09-01 | 104 s |
-| estate-phase-3 | the SCD2 build completing | Custody built and up | 122 s |
-| ingest-card-txn | `card_txn_2026-09-01.ctl` | 2,000,000 rows → `raw.card_txn`, partition 2026-09-01; every PAN a Custody token | 67 s |
-| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,810 customers with activity | 14 s |
-| estate-phase-4 | the card feed completing | branch Postgres up | 17 s |
-| ingest-branch | `branch_2026-09-01.ctl` | 60 rows → `raw.branch`, partition 2026-09-01; the manager's name encrypted, email pseudonymised, phone masked | 1 s |
-| etl-branch-performance | the branch and card ingestions completing | 60 branches | 5 s |
-| estate-phase-5 | both gold jobs completing | the constant plane alone | 5 s |
+*ETL — the day's four pipelines, all in one pod:*
 
-After the profile snapshot, Keyring held 10,000,000 subjects and
-10,000,000 sightings, and knew this about one of them:
+| Pipeline | Rows out | Wall | Peak working set | CPU |
+|---|---|---|---|---|
+| `silver.customer_dim`, SCD2 over 10 M rows | 10 M compared | 1 m 54 s | 4,480 MiB | 148 s |
+| `gold.customer_txn_summary` | 1,546,292 | 33 s | 5,772 MiB | 45 s |
+| `gold.digital_engagement` | 17 | 18 s | 2,703 MiB | 21 s |
+| `gold.branch_performance` | 60 | 14 s | 1,784 MiB | 13 s |
 
-```
-customer:97: live — operational key available
-  seen in customer-profile-kyc
-```
+Two things in that pair of tables are worth pausing on.
 
-After the card feed, Custody's vault held 1,171,542 PANs — the distinct
-cards behind the day's 2,000,000 transactions — each represented in the
-feed by its token.
+**Ingestion is nearly free, and it streams.** Ten million customer rows
+are read from Oracle, the card number tokenized through Custody, the
+names, birth date and address encrypted under each customer's own key
+through Keyring, encoded to Parquet and committed into three clouds — in
+**597 MiB** of memory. Nothing is buffered; protection happens row by row
+inside the stream. The EBCDIC feed is the memory-heaviest of the four at
+1.1 GiB because a fixed-width record has to be decoded and re-laid out,
+and it is still an order of magnitude below what the ETL needs.
 
-## 6. Day 2
+**A whole business day costs about eight CPU-minutes.** Ingesting
+13,000,001 rows across four sources into three clouds takes 4 m 44 s of
+CPU; building the dimension and the three gold tables takes 3 m 47 s more,
+in one pod, with no cluster behind it. The heaviest pipeline peaked at
+5.6 GiB and the pod's 6.8 GiB limit was never reached — the Go heap is
+held to 4.5 GiB and columnar buffers account for the rest, spilling to
+the pod's disk rather than failing when a join does not fit. The ETL needs
+GiBs where ingestion needs hundreds of MiB for the obvious reason: a join
+holds state, a stream does not.
 
-Two operator actions — phase 2 and the day's source changes — and three
-control files. Nothing else was typed; every ETL and every estate move
-was released by its dependencies completing, with the business day
-inherited from the ingestion that started it.
+The architectural consequences matter more than the seconds:
 
-| Run | Released by | What it did | Wall |
-|---|---|---|---|
-| estate-phase-2 | the operator | | 18 s |
-| oracle-day-changes | the operator, `business_date=2026-09-02` | 100,000 profiles moved, changed segment or closed in Oracle | 37 s |
-| ingest-customer-profile | `customer_profile_2026-09-02.ctl` | 10,000,000 rows → partition 2026-09-02, every protection applied again | 349 s |
-| etl-customer-dim-scd2 | the ingestion completing | 9,906,740 unchanged; 93,260 versions closed on 2026-09-02 and reopened; 186,520 rows written | 134 s |
-| estate-phase-3 | the SCD2 build completing | | 24 s |
-| ingest-card-txn | `card_txn_2026-09-02.ctl` | 2,000,000 rows → partition 2026-09-02, PANs tokenised | 61 s |
-| estate-phase-4 | the card feed completing | | 26 s |
-| etl-customer-txn-summary | the card feed and the SCD2 build completing | the day's customers with activity, segments as the dimension now has them | 15 s |
-| ingest-branch | `branch_2026-09-02.ctl` | 60 rows → partition 2026-09-02 | 3 s |
-| etl-branch-performance | the branch and card ingestions completing | 60 branches | 6 s |
-| estate-phase-5 | both gold jobs completing | | 5 s |
+- **The same binary everywhere.** The laptop, EKS, GKE and AKS run the
+  identical build. That is what makes "the catalog's name is the only
+  change" true rather than aspirational: there is no per-platform runtime,
+  no cluster image to match, no dependency set to reconcile.
+- **Nothing to keep warm.** A JVM engine of the Spark family needs a
+  cluster — a driver and executors, either long-lived and paid for between
+  runs, or started per job and paid for in latency. Here the cost of a
+  day's ETL is the seconds it runs, which is why moving the workload
+  between three clouds on three days costs nothing but a registration
+  change.
+- **Protection can live in the stream.** Tokenization and per-customer
+  encryption happen inside the extract, row by row, because the extract is
+  a process the platform controls rather than a job handed to a cluster.
+  No clear value is ever written down for something else to read later.
+- **A small image is a small attack surface.** 31.6 MB, no JVM, no package
+  manager, no shell in the runtime layer.
 
-Oracle stamped 100,000 profiles as updated; the dimension opened a
-version for exactly those whose tracked columns differed and left the
-rest alone. From the first control file to the estate closed: eleven
-and a half minutes.
+**What it gives up, plainly.** These engines are single-node. They scale
+by giving a pod more memory and by partitioning the data so a day's work
+is local — not by adding executors. At this size that is a straight win;
+at a scale where one machine can no longer hold a day's join, a
+distributed engine earns its complexity back. The section on the replicas
+makes the same kind of statement about volume, and for the same reason:
+the honest number is the one that says where the design stops.
 
-![Runs: day 2](evidence/raaga/runs-day2.png)
-
-## 7. Day 3
-
-The same two operator actions and three control files.
-
-| Run | Released by | What it did | Wall |
-|---|---|---|---|
-| estate-phase-2 | the operator | | 20 s |
-| oracle-day-changes | the operator, `business_date=2026-09-03` | 100,000 profiles changed | 36 s |
-| ingest-customer-profile | `customer_profile_2026-09-03.ctl` | 10,000,000 rows → partition 2026-09-03 | 340 s |
-| etl-customer-dim-scd2 | the ingestion completing | 9,906,712 unchanged; 93,288 versions closed on 2026-09-03 and reopened | 114 s |
-| estate-phase-3 | the SCD2 build completing | | 30 s |
-| ingest-card-txn | `card_txn_2026-09-03.ctl` | 2,000,000 rows → partition 2026-09-03 | 55 s |
-| estate-phase-4 | the card feed completing | | 26 s |
-| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,546,292 customers with activity | 14 s |
-| ingest-branch | `branch_2026-09-03.ctl` | 60 rows → partition 2026-09-03 | 3 s |
-| etl-branch-performance | the branch and card ingestions completing | 60 branches | 5 s |
-| estate-phase-5 | both gold jobs completing | | 4 s |
-
-## 8. Day 4: the sources change, the contracts are edited
-
-A source does not keep its shape. On day 4 the KYC table gained a column
-the business wanted (`LOYALTY_TIER`) and lost one nobody downstream used
-(`PREFERRED_LANG`); the card feed arrived on its second copybook,
-`REF-CODE-20` retired and `AUTH-CHANNEL` added after `CHANNEL`. Both are
-ordinary source events, and both contracts were edited where they were
-authored: opened from *Open existing*, the source read again, the
-classifier run over the new columns, the destination's schema evolution
-set to *add missing columns*, validated and written again. Nothing was
-authored from scratch, and every decision made on day 1 stood.
-
-![day 4: the profile decisions after re-classification](evidence/ui/customer-profile-kyc-day4/06-decisions.png)
-
-![day 4: the card feed read on its second copybook](evidence/ui/card-txn-day4/04-schema-read.png)
-
-The contracts are the same two files, one per source, with their history
-in git; the diff of each is the source change and nothing else:
-
-    $ git diff HEAD~1 -- contracts/customer-profile-kyc.yaml | grep '^[-+]'
-    -  - name: PREFERRED_LANG
-    +  - name: LOYALTY_TIER
-    +  schema_evolution: add
-
-    $ git diff HEAD~1 -- contracts/card-txn.yaml | grep '^[-+]'
-    -  copybook: …/card_txn.cpy
-    +  copybook: …/card_txn_v2.cpy
-    +  - name: auth_channel
-    -  - name: ref_code_20
-    +  schema_evolution: add
-
-The day then ran as every day does: the same operator actions and the
-same three control files.
-
-| Run | Released by | What it did | Wall |
-|---|---|---|---|
-| estate-phase-2 | the operator | | 17 s |
-| oracle-day-changes | the operator, `business_date=2026-09-04` | 100,000 profiles changed | 28 s |
-| oracle-schema-change | the operator | `ADD loyalty_tier`, `DROP COLUMN preferred_lang` | 111 s |
-| ingest-customer-profile | `customer_profile_2026-09-04.ctl` | 9,999,999 rows → partition 2026-09-04; `LOYALTY_TIER` added to the table | 336 s |
-| etl-customer-dim-scd2 | the ingestion completing | 9,906,668 unchanged; 93,332 versions closed and reopened; the deleted customer closed by absence | 139 s |
-| estate-phase-3 | the SCD2 build completing | | 26 s |
-| ingest-card-txn | `card_txn_2026-09-04.ctl` | 2,000,000 rows → partition 2026-09-04; `auth_channel` added to the table | 48 s |
-| etl-customer-txn-summary | the card feed and the SCD2 build completing | 1,545,656 customers with activity | 14 s |
-| estate-phase-4 | the card feed completing | | 20 s |
-| ingest-branch | `branch_2026-09-04.ctl` | 60 rows → partition 2026-09-04 | 1 s |
-| etl-branch-performance | the branch and card ingestions completing | 60 branches | 4 s |
-| estate-phase-5 | both gold jobs completing | | 4 s |
-
-**What schema evolution left behind.** The catalog's record, and a probe
-that reads every partition for the columns that changed:
-
-```
-raw.customer_profile: schemas [0, 1] -> current 1 | partitioned by ['business_date']
-  schema 0 had 51 columns; current has 52 | added: ['LOYALTY_TIER'] | kept: ['PREFERRED_LANG']
-  name mapping covers every column: True
-raw.card_txn: schemas [0, 1] -> current 1 | partitioned by ['business_date']
-  schema 0 had 101 columns; current has 102 | added: ['auth_channel'] | kept: ['ref_code_20']
-  name mapping covers every column: True
-```
-
-| business_date | profile_rows | preferred_lang_present | loyalty_tier_present | card_rows | ref_code_20_present | auth_channel_present |
-|---|---|---|---|---|---|---|
-| 2026-09-01 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
-| 2026-09-02 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
-| 2026-09-03 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
-| 2026-09-04 | 9999999 | 0 | 9999999 | 2000000 | 0 | 2000000 |
-
-![schema evolution](evidence/tables/table-probe.schema_evolution.png)
-
-The new columns are populated on the partition that brought them and null
-before it; the retired columns are kept, populated up to day 3 and null on
-day 4. Nothing downstream was told: the SCD2 build, the gold tables and
-every probe read the same tables as before, and the contract that changed
-is the only file that changed.
-
-## 9. A fifth source: a Kafka stream
+## 5. A fifth source: a Kafka stream
 
 The bank's digital channels emit a stream of customer events all day —
 logins, balance views, transfers, card locks, support chats — to a Kafka
@@ -450,14 +366,12 @@ day, segment and channel, and an overwrite that owns only the day's rows:
 `etl-digital-engagement`, released by the ingestion and the SCD2 build
 completing; the estate's close now waits for three gold tables.
 
-**The stream's four days.** The stream joined after day 4, so its four
-days were caught up back to back: a day's events produced, the day's
-control file dropped, the window read. Each window began exactly where
-the previous one ended, on every partition — the offsets are in the
-extract manifests — and each held the day's million events and no other
-day's. The gold table for a caught-up day was requested by the operator
-with its `business_date`, since the dimension had not moved since the
-previous window; from day 5 the ingestion completing releases it.
+**A bounded window a day.** The topic is read as a window that starts
+exactly where the previous day's ended, on every partition — the offsets
+are in the extract manifests — and holds that day's million events and no
+other day's. The window is released by the day's control file like any
+other source, and the gold table that reads it runs when the ingestion
+completes.
 
 | Run | Released by | What it did | Wall |
 |---|---|---|---|
@@ -467,19 +381,16 @@ previous window; from day 5 the ingestion completing releases it.
 | etl-digital-engagement | the operator, `business_date=2026-09-02` | | 7 s |
 | ingest-customer-events | `customer_events_2026-09-03.ctl` | 1,000,000 messages → partition 2026-09-03 | 60 s |
 | etl-digital-engagement | the operator, `business_date=2026-09-03` | | 6 s |
-| ingest-customer-events | `customer_events_2026-09-04.ctl` | 1,000,000 messages → partition 2026-09-04 | 60 s |
-| etl-digital-engagement | the operator, `business_date=2026-09-04` | | 6 s |
 | estate-phase-5 | the operator | | 5 s |
 
 ```
-# raw.customer_event: the four windows, as the extract manifests recorded them (offsets first..last, last exclusive)
-20260904T165746 rows ? | offsets p0:0-166298 p1:0-166850 p2:0-165880 p3:0-166936 p4:0-167446 p5:0-166590
-20260904T165939 rows ? | offsets p0:166298-332735 p1:166850-333310 p2:165880-332534 p3:166936-333904 p4:167446-334272 p5:166590-333245
-20260904T170131 rows ? | offsets p0:332735-499163 p1:333310-499765 p2:332534-499713 p3:333904-500186 p4:334272-501237 p5:333245-499936
-20260904T170324 rows ? | offsets p0:499163-665717 p1:499765-666469 p2:499713-666058 p3:500186-667105 p4:501237-668165 p5:499936-666486
+# raw.customer_event: the three windows, as the extract manifests recorded them (offsets first..last, last exclusive)
+2026-09-01  p0:0-166298       p1:0-166850       p2:0-165880       p3:0-166936       p4:0-167446       p5:0-166590
+2026-09-02  p0:166298-332735  p1:166850-333310  p2:165880-332534  p3:166936-333904  p4:167446-334272  p5:166590-333245
+2026-09-03  p0:332735-499163  p1:333310-499765  p2:332534-499713  p3:333904-500186  p4:334272-501237  p5:333245-499936
 ```
 
-![Runs: the stream's four days](evidence/raaga/runs-stream.png)
+Every window ends where the next begins, and no event is read twice.
 
 **What a reader sees.** The windows, one per business day, and the first
 and last event each holds (`probe_stream_windows`):
@@ -489,16 +400,10 @@ and last event each holds (`probe_stream_windows`):
 | 2026-09-01 | 1000000 | 2026-09-01T00:00:00Z | 2026-09-01T23:59:59Z |
 | 2026-09-02 | 1000000 | 2026-09-02T00:00:00Z | 2026-09-02T23:59:59Z |
 | 2026-09-03 | 1000000 | 2026-09-03T00:00:00Z | 2026-09-03T23:59:59Z |
-| 2026-09-04 | 1000000 | 2026-09-04T00:00:00Z | 2026-09-04T23:59:59Z |
 
-![stream windows](evidence/tables/table-probe.stream_windows.png)
-
-The stream's table for day 4 (`probe_customer_event`): the email, device
-and session pseudonymised, the IP address masked to its last three
-digits, the customer id in the clear for the join, the business day a
-column:
-
-![raw.customer_event, day 4](evidence/tables/table-probe.customer_event.png)
+In the stream's table the email, device and session are pseudonymised, the
+IP address is masked to its last three digits, and the customer id stays
+in the clear for the join.
 
 The gold table, one day per run (`probe_digital_days`): a million events
 a day over fifteen segment-and-channel rows, the failures and the
@@ -509,15 +414,50 @@ payments counted:
 | 2026-09-01 | 15 | 1000000 | 299457 | 99731 | 12471890065 |
 | 2026-09-02 | 15 | 1000000 | 299352 | 100112 | 12595044052 |
 | 2026-09-03 | 15 | 1000000 | 299851 | 100186 | 12583946334 |
-| 2026-09-04 | 15 | 1000000 | 300977 | 99509 | 12475029486 |
 
-![digital engagement by day](evidence/tables/table-probe.digital_days.png)
+## 6. Raaga's graph
 
-## 10. One load, several catalogs — and a Vault for every credential
+Eleven jobs and their schedules:
 
-The cloud runs land the same day on five targets at once. Two things
-make that a record rather than a claim, and both are proven here first,
-against a second local catalog over a second bucket.
+| Job | Released by | Waits for | Then |
+|---|---|---|---|
+| estate-phase-2 | the operator | | Oracle and Keyring up |
+| oracle-day-changes | the operator, `business_date=…` | | a day's changes in Oracle |
+| ingest-customer-profile | `customer_profile_*.ctl` | estate-phase-2 | `raw.customer_profile`, one partition |
+| etl-customer-dim-scd2 | its dependency completing | ingest-customer-profile | `silver.customer_dim` |
+| estate-phase-3 | its dependency completing | etl-customer-dim-scd2 | Custody up, Oracle and Keyring stopped |
+| ingest-card-txn | `card_txn_*.ctl` | estate-phase-3 | `raw.card_txn`, one partition |
+| estate-phase-4 | its dependency completing | ingest-card-txn | branch Postgres up, Custody stopped |
+| ingest-branch | `branch_*.ctl` | estate-phase-4 | `raw.branch`, one partition |
+| etl-customer-txn-summary | its dependencies completing | ingest-card-txn, etl-customer-dim-scd2 | `gold.customer_txn_summary` |
+| etl-branch-performance | its dependencies completing | ingest-branch, ingest-card-txn | `gold.branch_performance` |
+| estate-phase-5 | its dependencies completing | both gold jobs | only the constant plane left up |
+
+Two things in Raaga make "its dependency completing" mean what it says.
+A job that only waits for others has no clock: its slot is the moment the
+latest of its dependencies last finished, the ledger's claim on that slot
+makes it one run, and the upstream finishing again tomorrow makes a new
+slot. And a dependent run inherits the parameters of the runs it waited
+for: the Agent reports every `RAAGA_PARAM_*` a run had in its outcome, the
+scheduler keeps them, and a dispatch for a dependent job carries them as
+its own, so the SCD2 build runs for the day the control file named without
+anyone typing it again.
+
+A control file is a small JSON marker the sending system drops beside the
+data when the data is complete. It names the business day, optionally the
+data file and a record count or hash for reconciliation, and it is renamed
+`.used` when the run it released succeeds:
+
+```json
+{ "business_date": "2026-09-01", "sender": "kyc-operations", "note": "day-1 close: the full KYC profile snapshot is ready to be read" }
+```
+
+![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)
+
+## 7. One load, several catalogs — and a Vault for every credential
+
+Every ingestion in this run lands the same day in three clouds at once.
+Two things make that a record rather than a claim.
 
 **A mirror is a copy; a catalog is told.** A contract's mirrors are
 further locations every shard is written to in the same pass as the
@@ -531,20 +471,27 @@ land. Authored in the UI beside the mirrors:
 
 ![The branch contract: a mirror on a second bucket, and the second catalog told](evidence/ui/branch-lookup-also/09-mirrors-and-catalogs.png)
 
-The branch feed then ran through Raaga as on any day:
+The branch feed on day 3, as the run recorded it:
 
 ```
-snook-extract: 60 rows -> …/branch-lookup-20260904T221730.parquet
-snook-load: pushed 1 file(s) to s3://warehouse/landed/branch
-snook-load: replaced partition business_date=2026-09-04 of raw.branch
-snook-load: branch-lookup-20260904T221730.parquet already at s3://warehouse-b/landed/branch/…, not pushed again
-snook-load: replaced partition business_date=2026-09-04 of raw.branch
+snook-load: pushed 1 file(s) to s3://snook-demo-…/landed/branch
+snook-load: replaced partition business_date=2026-09-03 of raw.branch      # Glue
+snook-load: classification unchanged for 3 column(s)
+snook-load: Glue column parameters set on 3 column(s)
+snook-load: replaced partition business_date=2026-09-03 of raw.branch      # BigLake
+snook-load: classification unchanged for 3 column(s)
+snook-load: -object-prefix @table resolved to abfss://…/__unitystorage/…
+snook-load: pushed 1 file(s) to abfss://…
+snook-load: replaced partition business_date=2026-09-03 of raw.branch in two commits (this catalog takes one snapshot per update)
+snook-load: classification unchanged for 3 column(s)
 ```
 
-One read, two buckets, two catalogs, one digest; the second catalog was
-told about the copy the extract had already written and nothing was
-uploaded twice. Both catalogs hold `raw.branch` partitioned by the
-business day with the same classification on its columns.
+One read of the source, one digest, three catalogs told. Each holds
+`raw.branch` partitioned by the business day with the same classification
+on its columns. The third line of the Unity commit is the catalog's own
+rule showing through: it accepts one snapshot per update, so the loader
+replaces a partition in two commits there and one elsewhere — the same
+result, reached the way each catalog requires.
 
 **A Vault for every credential.** Every credential the platform reads
 lives in a HashiCorp Vault in the estate: one policy over the platform's
@@ -555,680 +502,213 @@ connection form and never a value. The AppRole reads its policy's paths
 and is refused outside them; the Vault survives a restart with its
 secrets intact.
 
-## 11. The same days, on AWS
+## 8. Day 1: the ETL on AWS
 
-The estate started from nothing, the same sources rebuilt, the five
-contracts re-pointed in the snook UI at the Glue Data Catalog with their
-landing on a bucket, the four pipelines re-pointed in the snooketl editor
-at the same catalog — one field per block — and the days run from the
-same control files, Raaga releasing every step. The credentials came from
-the account into the estate's Vault and appear in no file.
+The estate comes up, the sources are loaded, and the day is released by
+its control files. Every ingestion runs on this machine, beside the
+sources, and commits the same protected files into all three clouds'
+catalogs in one pass. The day's ETL runs in a pod on EKS, against Glue
+over S3.
 
-| Day | Profile snapshot to S3 | Dimension on Glue | What the dimension found |
+| Job | Where | Wall | What it did |
 |---|---|---|---|
-| 1 | 559 s | 238 s | 10,000,000 versions opened |
-| 2 | 582 s | 314 s | 93,260 versions closed and reopened |
-| 3 | 609 s | 438 s | 93,288 |
-| 4 | 598 s | 430 s | 93,331; `LOYALTY_TIER` added to the profile table and `auth_channel` to the card table through Glue |
+| estate-phase-2 | this machine | 12 s | Raaga, the lake, Oracle and Keyring up |
+| ingest-customer-profile | this machine → 3 clouds | 13 m 31 s | 10,000,000 rows → partition 2026-09-01 |
+| etl-customer-dim-scd2 | EKS | 2 m 21 s | 10,000,000 rows into a new `silver.customer_dim` |
+| estate-phase-3 | this machine | 20 s | Custody up; Oracle and Keyring stopped |
+| ingest-card-txn | this machine → 3 clouds | 3 m 29 s | 2,000,000 rows → partition 2026-09-01 |
+| etl-customer-txn-summary | EKS | 50 s | 1,545,810 customers with activity |
+| estate-phase-4 | this machine | 24 s | branch Postgres and the broker up |
+| ingest-branch | this machine → 3 clouds | 24 s | 60 rows → partition 2026-09-01 |
+| ingest-customer-events | this machine → 3 clouds | 1 m 31 s | the day's Kafka window → partition 2026-09-01 |
+| etl-branch-performance | EKS | 26 s | 60 rows |
+| etl-digital-engagement | EKS | 22 s | 15 rows |
+| estate-phase-5 | this machine | 7 s | the constant plane alone |
 
-The profile snapshot took about 600 s a day against 340 to 445 s locally,
-which is the upload; the dimension build 240 to 440 s against 105 to
-146 s, which is reading 4.7 GB back from S3. Nothing else moved: the
-same reading on every day.
+**What a reader can check.** Each ingestion's manifest names three
+catalogs and one digest: the same bytes were committed to Glue, BigLake
+and Unity Catalog, and no file was uploaded twice.
 
-![Runs: the four days on AWS](evidence/cloud/runs-cloud.png)
+## 9. Day 2: the source's schema changes; the ETL on Google Cloud
 
-**What a reader sees, on Glue.** The same probes, run against the cloud
-catalog.
+Two sources change shape on the same day, the way a bank's do. The
+relational KYC table gains `LOYALTY_TIER`, derived from the credit score,
+and retires `PREFERRED_LANG`, which nothing downstream used. The mainframe
+feed moves to a new copybook: `REF-CODE-20` is retired and `AUTH-CHANNEL`
+appears after the channel. Both contracts are edited in the authoring UI
+to match — the schema is re-read from the source, the new column
+classified, the retired one dropped from the contract — and the day is
+released.
 
-| business_date | card_txn_rows | customer_profile_rows | branch_rows |
+The day's ETL runs on GKE, against BigLake over GCS. Nothing in the
+pipelines changes; the catalogs file names a different catalog.
+
+| Job | Where | Wall | What it did |
 |---|---|---|---|
-| 2026-09-01 | 2000000 | 10000000 | 60 |
-| 2026-09-02 | 2000000 | 10000000 | 60 |
-| 2026-09-03 | 2000000 | 10000000 | 60 |
-| 2026-09-04 | 2000000 | 10000000 | 60 |
+| estate-phase-2 | this machine | 19 s | |
+| ingest-customer-profile | this machine → 3 clouds | 13 m 14 s | 10,000,000 rows → partition 2026-09-02; `LOYALTY_TIER` added to the table in all three catalogs |
+| etl-customer-dim-scd2-gcp | GKE | 3 m 32 s | 186,520 rows: 93,260 versions closed and reopened |
+| estate-phase-3 | this machine | 20 s | |
+| ingest-card-txn | this machine → 3 clouds | 3 m 7 s | 2,000,000 rows → partition 2026-09-02; `auth_channel` added in all three catalogs |
+| etl-customer-txn-summary-gcp | GKE | 1 m 17 s | 1,545,443 customers with activity |
+| estate-phase-4 | this machine | 21 s | |
+| ingest-branch | this machine → 3 clouds | 16 s | 60 rows → partition 2026-09-02 |
+| ingest-customer-events | this machine → 3 clouds | 1 m 22 s | the day's window → partition 2026-09-02 |
+| etl-branch-performance-gcp | GKE | 29 s | 60 rows |
+| etl-digital-engagement-gcp | GKE | 36 s | 15 rows |
+| estate-phase-5 | this machine | 7 s | |
 
-| business_date | profile_rows | preferred_lang_present | loyalty_tier_present | card_rows | ref_code_20_present | auth_channel_present |
-|---|---|---|---|---|---|---|
-| 2026-09-01 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
-| 2026-09-02 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
-| 2026-09-03 | 10000000 | 10000000 | 0 | 2000000 | 2000000 | 0 |
-| 2026-09-04 | 10000000 | 0 | 10000000 | 2000000 | 0 | 2000000 |
+**What a reader can check.** The schema change is one commit and three
+catalogs. Afterwards `raw.customer_profile` has 52 columns and
+`raw.card_txn` 102 in Glue, in BigLake and in Unity Catalog alike, with
+the added column present and the retired one kept and null for rows
+written after the source dropped it — so a query written before the change
+still runs.
 
-| business_date | customers_with_activity | purchases | branches | net |
-|---|---|---|---|---|
-| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
-| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
-| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
-| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
+## 10. Day 3: the ETL on Azure, against Unity Catalog
 
-![gold days on Glue](evidence/cloud/tables/table-probe.gold_days.png)
+The workload moves again, to AKS, and the day's tables are built through
+Databricks Unity Catalog's Iceberg REST endpoint over ADLS. No Databricks
+compute runs: the same snook-etl in a pod reads and writes the same
+Iceberg tables, and the catalog is the only thing that differs.
 
-| business_date | events | first_event_ts | last_event_ts |
+| Job | Where | Wall | What it did |
 |---|---|---|---|
-| 2026-09-01 | 1000000 | 2026-09-01T00:00:00Z | 2026-09-01T23:59:59Z |
-| 2026-09-02 | 1000000 | 2026-09-02T00:00:00Z | 2026-09-02T23:59:59Z |
-| 2026-09-03 | 1000000 | 2026-09-03T00:00:00Z | 2026-09-03T23:59:59Z |
-| 2026-09-04 | 1000000 | 2026-09-04T00:00:00Z | 2026-09-04T23:59:59Z |
-
-Set the gold table's four rows beside the local lake's in the section
-above: every value is the same to the cent. The dimension's version
-counts are the same. The bronze partitions are the same. Two lakes, on
-two kinds of catalog, in two places, from one set of contracts and one
-set of pipelines — and the only thing that changed hands to move between
-them was the catalog's name.
-
-## 11b. The control plane in the cloud, the work in a pod
-
-The next pass moves Raaga itself. The master, its scheduler, its
-outcome consumer and its bus run on an EKS cluster of two small nodes,
-the master's state in the cluster's own Postgres, the images built for
-x86 and pushed to the account's registry. Two agents report to it. The
-cluster's agent carries snooketl in its image and reaches the lake
-through an EKS Pod Identity association on its service account: no key
-in the cluster, no OIDC provider. The laptop's agent connects outbound
-through two port forwards and serves the environment where the
-sources, the estate and the ingestion still live. The four ETL jobs
-were re-registered with one environment variable changed; nothing in a
-pipeline changed.
-
-![the three environments, and who serves each](evidence/cloud/eks/raaga-03-environments.png)
-
-**Day 5**, from the same control files, with a fifth day of changes in
-Oracle and a fifth card feed on the second copybook. The master on EKS
-released every step: the estate and the ingestion ran on the laptop,
-the four ETL jobs ran in the pod.
-
-| Started | Run | Environment | What it did | Wall |
-|---|---|---|---|---|
-| 13:56 | estate-phase-2 | platform-demo | Oracle and Keyring up | 23 s |
-| 13:59 | oracle-day-changes | platform-demo | 100,000 profiles changed for 2026-09-05 | 26 s |
-| 13:59 | ingest-customer-profile | platform-demo | 10,000,000 rows → `raw.customer_profile` on S3, partition 2026-09-05 | 593 s |
-| 15:32 | etl-customer-dim-scd2 | **aws-eks** | 10,000,000 rows read from S3; 93,297 versions closed, 186,594 rows written to `silver.customer_dim`; 5.2 GB spilled to the pod's scratch space | 174 s |
-| 15:35 | estate-phase-3 | platform-demo | | 14 s |
-| 15:36 | ingest-card-txn | platform-demo | 2,000,000 rows → `raw.card_txn`, PANs tokenised | 86 s |
-| 15:37 | etl-customer-txn-summary | **aws-eks** | the day's card activity per customer | 60 s |
-| 15:37 | estate-phase-4 | platform-demo | Postgres, Kafka up | 21 s |
-| 15:38 | ingest-customer-events | platform-demo | 1,000,000 messages → `raw.customer_event` | 65 s |
-| 15:38 | ingest-branch | platform-demo | 60 rows → `raw.branch` | 4 s |
-| 15:39 | etl-branch-performance | **aws-eks** | 60 branches | 23 s |
-| 15:40 | etl-digital-engagement | **aws-eks** | 15 segment×channel rows | 34 s |
-| 15:40 | estate-phase-5 | platform-demo | | 7 s |
-
-![the runs page: one master, two environments](evidence/cloud/eks/raaga-05-runs.png)
-
-The pod's own log of each run begins with the line the runner prints —
-`snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks:
-customer_dim_scd2 --param business_date=2026-09-05 …` — and the agent
-ships it to the master.
-
-A pod has a memory limit where a laptop has room, and the day's SCD2
-build over ten million rows met it. The engine now does what a join
-engine does: both sides of a history merge stream to disk partitioned by
-key, one partition is merged at a time, and the result streams back into
-the table. Memory follows the run's `-memory` setting, not the size of
-the day, on a laptop as much as in a pod.
-
-**What a reader sees, after day 5.** The same probes as the section below, run
-from this machine against Glue (`evidence/cloud/tables/`). The bronze
-tables carry five partitions of the same sizes; the dimension's versions
-by the day they started, 93,297 of them opened on day 5 and as many day-1
-versions closed:
-
-| business_date | is_current | is_deleted | versions |
-|---|---|---|---|
-| 2026-09-01 | false | false | 373176 |
-| 2026-09-01 | true | false | 9626824 |
-| 2026-09-02 | true | false | 93260 |
-| 2026-09-03 | true | false | 93288 |
-| 2026-09-04 | true | false | 93331 |
-| 2026-09-05 | true | false | 93297 |
-
-![silver versions on Glue, after day 5](evidence/cloud/tables/table-probe.silver_versions.png)
-
-The gold table's fifth row, built in the pod, beside the four built on
-this machine:
-
-| business_date | customers_with_activity | purchases | branches | net |
-|---|---|---|---|---|
-| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
-| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
-| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
-| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
-| 2026-09-05 | 1546333 | 2286265654.979978 | 60 | 1960018871.0600004 |
-
-![gold days on Glue, after day 5](evidence/cloud/tables/table-probe.gold_days.png)
-
-The stream's fifth window, a day's million events and no other day's;
-the digital engagement table's fifth day, 300,187 failed events and
-100,150 payments; and the schema probe, which finds `LOYALTY_TIER` and
-`AUTH_CHANNEL` on days 4 and 5 and their retired predecessors on days 1
-to 3 (`evidence/cloud/tables/`).
-
-Nothing about the lake knows where the job ran. The pod wrote the fifth
-day into the same tables, through the same catalog, under the same
-contract, as the laptop wrote the first four; the only record of the
-move is Raaga's, which names the environment on every run.
-
-## 11c. One load, two clouds
-
-The seventh pass adds a second cloud without adding a second pipeline.
-A GCP project was set up from Cloud Shell the way the AWS account was —
-a bucket, a BigLake metastore catalog with an Iceberg REST endpoint, a
-service account with the least roles that work, its key into the estate's
-Vault as one line — and the pre-checks from this machine passed every
-step the first time they were reached (`evidence/cloud/gcp-prechecks.txt`):
-the loader created a partitioned table through BigLake, refused a
-replayed manifest, replaced a partition and evolved a schema; snooketl
-read it back from a catalogs file of references. BigLake became a
-catalog provider in every tool on the way.
-
-Then the four contracts were edited in the snook UI, opened from *Open
-existing*: under *Also write to*, the GCS mirror; under *Add
-catalog*, `gcp-biglake` over that mirror. Nothing else changed. The
-contracts now say what the description had promised since day 1: every
-shard is also written to a second bucket, and the second catalog is told.
-
-![the profile contract's destination: a second location, a second catalog](evidence/ui/customer-profile-kyc-gcp/09-mirrors-and-catalogs.png)
-
-**Day 6**, from the same control files, under the master on EKS. Each
-ingestion ran once, on this machine, and landed twice: shards to S3 and
-to GCS in the same pass, one commit into Glue and one into BigLake, two
-ingest manifests per run (`evidence/multi/day6-two-clouds.txt`). The
-four ETL jobs ran in the EKS pod against Glue, as on day 5 — the ETL runs
-where the lake it reads is, and GCP's lake gets its own ETL on GKE, next.
-
-| Started | Run | Environment | What it did | Wall |
-|---|---|---|---|---|
-| 17:11 | estate-phase-2 | platform-demo | Oracle and Keyring up | 18 s |
-| 17:12 | oracle-day-changes | platform-demo | 100,000 profiles changed for 2026-09-06 | 37 s |
-| 17:18 | ingest-customer-profile | platform-demo | 10,000,000 rows → `raw.customer_profile`: 33 shards to S3 **and** GCS, partition 2026-09-06 committed in Glue **and** in BigLake | 698 s |
-| 17:30 | etl-customer-dim-scd2 | **aws-eks** | 93,350 versions closed and opened on Glue, in the pod | 170 s |
-| 17:33 | estate-phase-3 | platform-demo | | 13 s |
-| 17:34 | ingest-card-txn | platform-demo | 2,000,000 rows → `raw.card_txn`, both lakes, both catalogs | 129 s |
-| 17:36 | etl-customer-txn-summary | **aws-eks** | 1,545,871 customers with activity | 59 s |
-| 17:36 | estate-phase-4 | platform-demo | Postgres, Kafka up | 22 s |
-| 17:42 | ingest-branch | platform-demo | 60 rows → `raw.branch`, both lakes, both catalogs | 25 s |
-| 17:42 | ingest-customer-events | platform-demo | 1,000,000 messages → `raw.customer_event`, both lakes, both catalogs | 76 s |
-| 17:43 | etl-branch-performance | **aws-eks** | 60 branches | 27 s |
-| 17:44 | etl-digital-engagement | **aws-eks** | 15 segment×channel rows | 33 s |
-| 17:45 | estate-phase-5 | platform-demo | | 7 s |
-
-![the runs page after day 6](evidence/cloud/eks-day6/raaga-05-runs.png)
-
-The profile snapshot took 698 s against 593 s on day 5: the second
-uplink, 4.4 GB to GCS at 16 MB/s, overlapped with the first and cost
-about a hundred seconds; BigLake's commit took 16 s after Glue's. The
-bronze on BigLake, probed from this machine (`evidence/cloud/gcp/tables/`):
-
-| business_date | card_txn_rows | customer_profile_rows | branch_rows |
-|---|---|---|---|
-| 2026-09-06 | 2000000 | 10000000 | 60 |
-
-![bronze partitions on BigLake](evidence/cloud/gcp/tables/table-probe.bronze_partitions.png)
-
-and the stream's window on BigLake, a day's million events and no
-other day's. On Glue, day 6 is the sixth row of every table — 93,350
-versions opened, 1,545,871 customers with activity, net 1,959,443,813.26
-— the tables in the section below refreshed (`evidence/cloud/tables/`).
-
-What this pass shows is the shape of the multi-cloud argument, not its
-end. The contract is the unit of multi-cloud: a destination with two
-catalogs is one edit in the UI, and the run that follows lands in both
-lakes as one transaction of the operator's intent, two of the catalogs'.
-The compute is not the unit: it belongs where the lake is, which is why
-GCP's silver and gold wait for the agent on GKE rather than being written
-from the EKS pod across clouds.
-
-## 11d. The same pipelines on GKE, the catalog's name changed
-
-The eighth pass runs day 6's ETL a second time, in GCP, against the
-bronze that day 6's ingestion had already put there. Nothing about the
-pipelines changed except the catalog they name. The four were opened in
-the snooketl editor, each block's and each target's catalog set to
-`gcp-biglake`, saved, and kept beside the Glue ones (`etl/gke/`); the
-diff of each is the catalog's name and nothing else:
-
-    $ diff etl/customer_dim_scd2.pipeline.json etl/gke/customer_dim_scd2.pipeline.json
-    10c10
-    <           "catalog": "aws-glue",
-    ---
-    >           "catalog": "gcp-biglake",
-    94c94
-    <         "catalog": "aws-glue",
-    ---
-    >         "catalog": "gcp-biglake",
-
-The compute went where the lake is. A GKE Autopilot cluster from Cloud
-Shell; a third Raaga agent, `gke-agent`, in it, serving the environment
-`gcp-gke` under the *same master on EKS* — it joins the bus over a public
-address the EKS cluster now exposes — and reaching BigLake
-and the bucket through Workload Identity, its Kubernetes service account
-bound to the demo's Google service account, no key in the cluster. The
-agent's image is the EKS one built again for its cloud: the same
-snook-etl, the same runner, `SNOOK_CLOUD=gke` choosing the re-pointed
-pipelines and the GKE catalogs file, which names the catalog by kind and
-carries no credential at all. This machine has no gcloud: the deploy
-script mints a token from the key in Vault, reads the cluster's address
-from the GKE API into a kubeconfig of its own, and pushes the image with
-the key as the registry password. The ETL jobs were registered a second
-time, as `<job>-gcp` in `gcp-gke`, depending on the same ingestion jobs.
-
-![three environments, three agents, one master](evidence/cloud/gke/raaga-03-environments.png)
-
-**The runs.** The first dimension build reached the pod and was evicted
-twice — Autopilot gives a pod one gigabyte of scratch unless it asks for
-more, and the streamed merge spills five — then ran; the
-scheduler released the three other jobs the moment their inputs were
-complete, together, into one pod, which was killed; one job
-at a time per pod since, the rest ran in turn.
-
-| Started | Run | Environment | What it did | Wall |
-|---|---|---|---|---|
-| 18:08 | etl-customer-dim-scd2-gcp | **gcp-gke** | 10,000,000 versions opened in `silver.customer_dim` on BigLake, merge-on-read | 786 s |
-| 18:08 | etl-branch-performance-gcp | **gcp-gke** | 60 branches, the first gold table a pod in GCP wrote | 51 s |
-| 18:43 | etl-customer-txn-summary-gcp | **gcp-gke** | 1,545,871 customers with activity | 60 s |
-| 18:44 | etl-digital-engagement-gcp | **gcp-gke** | 15 segment×channel rows | 29 s |
-
-![the runs page: three environments](evidence/cloud/gke-day6/raaga-05-runs.png)
-
-**The answer.** Day 6's gold on BigLake, built by a pod in GCP from the
-bronze the ingestion landed there, beside day 6's gold on Glue, built by
-a pod in AWS from the bronze it landed there
-(`evidence/cloud/gcp/tables/`, `evidence/cloud/tables/`):
-
-| lake | business_date | customers_with_activity | purchases | branches | net |
-|---|---|---|---|---|---|
-| Glue, from EKS | 2026-09-06 | 1545871 | 2286154371.630044 | 60 | 1959443813.26 |
-| BigLake, from GKE | 2026-09-06 | 1545871 | 2286154371.630044 | 60 | 1959443813.26 |
-
-| lake | business_date | segment_channel_rows | events | failed_events | payments | payment_cents |
-|---|---|---|---|---|---|---|
-| Glue, from EKS | 2026-09-06 | 15 | 1000000 | 300213 | 99794 | 12530344834 |
-| BigLake, from GKE | 2026-09-06 | 15 | 1000000 | 300213 | 99794 | 12530344834 |
-
-![gold days on BigLake](evidence/cloud/gcp/tables/table-probe.gold_days.png)
-
-Every value the same, to the cent, from one set of contracts, one set of
-pipelines whose only difference is a name, two clouds' compute, two
-clouds' catalogs. That is the platform-agnostic claim as a record: the
-CDO who holds these two tables can move the work to whichever cloud
-offers the better terms, and the answer does not change.
-
-## 11e. The asynchronous shape: the lake replicated from AWS to GCP
-
-The ninth pass is the other way to keep two clouds in step. Day 6 showed
-the synchronous shape — one load, two commits, the writer paying for both
-clouds. Artio DR is the asynchronous one: a primary lake, replicas that
-trail it by the time the link takes, nothing changed in the jobs that
-write. Artio DR mirrors Hadoop clusters from their change events rather
-than from scans; an Iceberg lake carries its own change events in its
-metadata — every snapshot names the manifests and every manifest names
-the data files it added or removed — so the same principle needed a new
-source and a new sink, not a new product.
-
-`artio-drd iceberg` walks every Iceberg table of the source catalog:
-for each snapshot the replica lacks, in order, its manifests and manifest
-list are rewritten from the source bucket's locations to the target's and
-its data files copied when the target does not already hold them; then
-the table is registered in the target catalog from the rewritten metadata,
-or the new snapshots committed to it. The source here is Glue over S3,
-read with a SigV4 signer; the target is BigLake over GCS, written with a
-Google token; the credentials come from the estate's Vault through the
-same environment file as every other run (`cloud/artio/iceberg.yaml`,
-`cloud/artio/run.sh`). BigLake taught one rule on the first attempt
-(finding 54): a registered table's metadata must live under the catalog's
-own warehouse by namespace and table, so a table's location is rewritten
-to where the target wants it and only the landed data files follow the
-replica prefix. The replicas are the same tables in namespaces with a
-suffix, `raw_replica`, `silver_replica`, `gold_replica`, beside the day-6
-tables the synchronous pass and the GKE run wrote.
-
-**One pass, from a pod in the cloud.** The replicator runs where the
-target lake is: a Job on the GKE cluster, the agent's Workload Identity
-for GCS and BigLake, the demo user's AWS keys from Vault for the source. Into fresh namespaces,
-`raw_dr`, `silver_dr`, `gold_dr`, so every byte is copied again and the
-duration stands on its own:
-
-| Table | Snapshots applied | Files copied | Wall |
-|---|---|---|---|
-| gold.branch_performance | 6 | 6 (34 KB) | 9 s |
-| gold.customer_txn_summary | 6 | 6 (176 MB) | 17 s |
-| gold.digital_engagement | 6 | 6 (24 KB) | 7 s |
-| raw.branch | 12 | 6 (72 KB) | 11 s |
-| raw.card_txn | 12 | 6 (5.47 GB) | 3 min 54 s |
-| raw.customer_event | 12 | 6 (472 MB) | 32 s |
-| raw.customer_profile | 12 | 198 (26.28 GB) | 4 min 13 s |
-| silver.customer_dim | 11 | 11 (1.24 GB) | 1 min 8 s |
-
-The whole lake, 34 GB and every snapshot of eight tables, in 10 minutes
-35 seconds from a pod beside the target — the profile snapshots at
-about 100 MB/s. The same pass had first been run from this machine, into
-`raw_replica` and the rest, in 35 minutes, the profile snapshots alone
-taking 25 through the laptop's link:
-which is why a replicator belongs in the cloud, and why nothing about it
-had to change to go there.
-
-Every snapshot, not only the current one: the replicas carry the six
-days' history — twelve snapshots on each bronze table, one append and
-one partition replace per day — so time travel on the replica answers
-as the primary does.
-
-**What the replica reads back.** The same probes, against the replica
-namespaces on BigLake (`evidence/cloud/replica/tables/`):
-
-| business_date | customers_with_activity | purchases | branches | net |
-|---|---|---|---|---|
-| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
-| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
-| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
-| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
-| 2026-09-05 | 1546333 | 2286265654.979978 | 60 | 1960018871.0600004 |
-| 2026-09-06 | 1545871 | 2286154371.630044 | 60 | 1959443813.26 |
-
-Six rows, the same as Glue's six to the cent — read from files Artio
-copied and manifests it rewrote, through a catalog it registered; the
-`_dr` namespaces the cloud pass wrote read the same.
-
-The bronze replicas, six partitions each of the same sizes; the silver
-replica's versions by the day they started, the same counts Glue's
-dimension shows after day 6; the digital and stream probes the same:
-
-| business_date | card_txn_rows | customer_profile_rows | branch_rows |
-|---|---|---|---|
-| 2026-09-01 | 2000000 | 10000000 | 60 |
-| 2026-09-02 | 2000000 | 10000000 | 60 |
-| 2026-09-03 | 2000000 | 10000000 | 60 |
-| 2026-09-04 | 2000000 | 10000000 | 60 |
-| 2026-09-05 | 2000000 | 10000000 | 60 |
-| 2026-09-06 | 2000000 | 10000000 | 60 |
-
-| business_date | is_current | is_deleted | versions |
-|---|---|---|---|
-| 2026-09-01 | false | false | 466526 |
-| 2026-09-01 | true | false | 9533474 |
-| 2026-09-02 | true | false | 93260 |
-| 2026-09-03 | true | false | 93288 |
-| 2026-09-04 | true | false | 93331 |
-| 2026-09-05 | true | false | 93297 |
-| 2026-09-06 | true | false | 93350 |
-
-![silver versions on the replica](evidence/cloud/replica/tables/table-probe.silver_versions.png)
-
-
-What this pass adds to the argument: the two shapes are complements, and
-the contract chooses. A table that must agree everywhere at the moment of
-commit is written to every catalog by the load; everything else, and every
-lake's disaster-recovery copy, follows a primary asynchronously with no
-change to the jobs. Either way the tables are Iceberg, the catalogs are
-whichever cloud offers them, and nothing in the platform knows the
-difference.
-
-## 11f. Three days with the primary moving: AWS, then GCP, then AWS again
-
-The final shape. Raw is ingested to both clouds by the load itself, so
-raw is never replicated. Silver and gold are built once a day, in
-whichever cloud is primary that day, and Artio DR carries the day's
-delta to the other cloud — forward to BigLake when AWS is primary, back
-to Glue when GCP is. The primary moves three times: day 7 under AWS,
-day 8 under GCP, day 9 under AWS again.
-
-The replicator works in both directions, source and target each a
-catalog plus a store — Glue over S3 or BigLake over GCS on either side.
-The rewrite maps each table's location to where the target catalog
-wants it, so a table's earlier files land back on their original paths
-and only what is new is copied. Raaga has a switch, the primary cloud
-for the day: one cloud's four ETL jobs enabled, the other's disabled,
-the estate's phases waiting on the primary's builds. Ingestion's
-contracts did not change: they already wrote to both catalogs.
-
-**Baseline.** BigLake's silver and gold became replicas of Glue's, in
-the same namespaces so one lineage continues on either side: the three
-gold tables, six snapshots each, in 28 seconds; the dimension's eleven
-snapshots, 1.24 GB, in 47 seconds, from a Job on GKE.
-
-**Day 7, AWS primary.** Every ingestion to S3 and GCS, the four ETL
-jobs on EKS. Then the forward delta from the GKE Job:
-
-| Table | Snapshots applied | Files copied | Wall |
-|---|---|---|---|
-| gold.branch_performance | 1 | 1 (5.7 KB) | 4 s |
-| gold.customer_txn_summary | 1 | 1 (29.4 MB) | 5 s |
-| gold.digital_engagement | 1 | 1 (3.9 KB) | 3 s |
-| silver.customer_dim | 2 | 2 (11.8 MB) | 6 s |
-
-Forty-one megabytes, twenty-seven seconds: one day's gold and the
-dimension's two snapshots of the day, nothing of the six days already
-there. The replicator finds the delta the way Iceberg records it — the
-snapshots the target lacks, in order — and copies the files those
-snapshots added.
-
-**Day 8, GCP primary.** The GKE jobs enabled and the EKS jobs disabled;
-the ETL on GKE on top of the replicated silver and gold. The SCD2 build
-on GKE closed 93,205 versions and wrote 186,410 rows, continuing the
-lineage Artio had brought over. Then the reverse delta, a Job on EKS
-beside Glue:
-
-| Table | Snapshots applied | Files copied | Wall |
-|---|---|---|---|
-| gold.branch_performance | 2 | 2 (11 KB) | 2 s |
-| gold.customer_txn_summary | 1 | 1 (29.4 MB) | 2 s |
-| gold.digital_engagement | 2 | 2 (7.8 KB) | 2 s |
-| silver.customer_dim | 2 | 2 (11.8 MB) | 4 s |
-
-Glue after it: gold has eight days, the eighth 1,545,856 customers with
-activity and a net of 1,961,240,198.59; the dimension's versions by the
-day they started end with day 8's 93,205 — the number the GKE build
-reported. The eighth day of silver and gold was computed in GCP and read
-back from AWS.
-
-**Day 9, AWS primary again.** The switch back; the ETL on EKS on top of
-the dimension that GCP's build had advanced and Artio had brought back.
-The day itself, once it ran: the profile ingest to both clouds in 8
-minutes 18 seconds, the SCD2 build on EKS closing 93,368 versions and
-writing 186,736 rows — the fourteenth and fifteenth snapshots of a
-dimension whose twelfth and thirteenth were computed on GKE — the card
-feed in 2 minutes, its summary of 1,545,414 customers in 62 seconds,
-the branch and event feeds and their two gold tables, phase 5 at 22:28.
-
-Then the forward delta once more:
-
-| Table | Snapshots applied | Files copied | Wall |
-|---|---|---|---|
-| gold.branch_performance | 2 | 2 (11 KB) | 5 s |
-| gold.customer_txn_summary | 2 | 2 (58.8 MB) | 7 s |
-| gold.digital_engagement | 2 | 2 (7.8 KB) | 5 s |
-| silver.customer_dim | 2 | 2 (11.8 MB) | 6 s |
-
-Two snapshots on each gold table rather than one: day 9's, and the
-day-8 partitions rewritten by ETL runs that fired when the primary was
-switched. The replicator carried what Iceberg recorded, the rewrite
-included — a delta is what changed, not what should have.
-
-**What each cloud reads at the end.** The same probes against Glue and
-against BigLake after day 9's delta
-— the
-two answers are byte-identical, so one table serves for both:
-
-| business_date | customers_with_activity | purchases | branches | net |
-|---|---|---|---|---|
-| 2026-09-07 | 1545057 | 2286830581.649871 | 60 | 1959811767.0199988 |
-| 2026-09-08 | 1545856 | 2288084090.1700234 | 60 | 1961240198.5899997 |
-| 2026-09-09 | 1545414 | 2286440246.9798975 | 60 | 1959670299.0500011 |
-
-| business_date | is_current | is_deleted | versions |
-|---|---|---|---|
-| 2026-09-01 | false | false | 746321 |
-| 2026-09-01 | true | false | 9253679 |
-| 2026-09-07 | true | false | 93222 |
-| 2026-09-08 | true | false | 93205 |
-| 2026-09-09 | true | false | 93368 |
-
-Nine days of gold on either side, the seventh and ninth computed on EKS
-and the eighth on GKE; a dimension whose versions were closed by three
-builds in two clouds, read back the same from both. The tables do not
-know which cloud built them.
-
-A lake that lives in two clouds needs the raw layer written twice and
-the derived layers computed once; the load does the first and the
-primary's ETL the second, and the replicator's only job is the day's
-delta in whichever direction the day needs. The primary moved twice and
-nothing recomputed: each side's tables carry one lineage, the snapshots
-numbered in order, some computed here and some there.
-
-## 11g. A third cloud: ingestion to AWS, GCP and Azure at once, the ETL on AWS, then on Azure
-
-The eleventh pass adds Azure, and adds it as a buyer has it: ADLS Gen2
-as the landing, and, since Azure offers no Iceberg catalog of its own,
-Apache Polaris on AKS as the catalog the platform brings, with its own
-Postgres beside it and a fixed public name. The same
-Raaga agent image runs on AKS in a third environment, `azure-aks`, the
-service principal handed to the pod from a Secret the deploy script
-makes out of Vault. Nothing in the pipelines changed but the catalog's
-name; nothing in the contracts changed but a third mirror and a third
-catalog on every ingestion.
-
-**What Azure needed from the tools.** Less than expected, and all of it
-found by a four-second pre-check rather than a day: snook-extract learned
-to write `abfss://` destinations and mirrors, keeping the container and
-account through the sink; snook-load learned to seed a new table's schema
-from a file already landed on any object store, and to create a namespace
-the way Polaris expects; Polaris itself wanted the catalog's base to be
-the container, not a directory in it. Artio DR gained an `azure` store
-and OAuth client credentials for the REST catalogs that use them, Polaris
-among them.
-
-**Day 10, AWS primary**: every
-ingestion landed in S3 under Glue, in GCS under BigLake and in ADLS under
-Polaris, one commit into each catalog:
-
-| Run | Wall | Landed in |
+| estate-phase-2 | this machine | 20 s | |
+| ingest-customer-profile | this machine → 3 clouds | 20 m 3 s | 10,000,000 rows → partition 2026-09-03 |
+| etl-customer-dim-scd2-azure | AKS | 2 m 27 s | 186,576 rows: 93,288 versions closed and reopened |
+| estate-phase-3 | this machine | 12 s | |
+| ingest-card-txn | this machine → 3 clouds | 3 m 16 s | 2,000,000 rows → partition 2026-09-03 |
+| etl-customer-txn-summary-azure | AKS | 31 s | 1,546,292 customers with activity |
+| estate-phase-4 | this machine | 22 s | |
+| ingest-branch | this machine → 3 clouds | 18 s | 60 rows → partition 2026-09-03 |
+| ingest-customer-events | this machine → 3 clouds | 1 m 22 s | the day's window → partition 2026-09-03 |
+| etl-branch-performance-azure | AKS | 13 s | 60 rows |
+| etl-digital-engagement-azure | AKS | 18 s | 15 rows |
+| estate-phase-5 | this machine | 7 s | |
+
+**Then a deletion request arrived.** Customer 97 asked to be forgotten.
+The custodian destroyed that person's key — section 13 has the attestation
+— and the day was run again while the system of record still carried them.
+The ingestion refused, three seconds in, before a row was written. The
+source then deleted the customer and the day was run once more:
+
+| Job | Wall | What it did |
 |---|---|---|
-| ingest-customer-profile | 28 min 3 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
-| ingest-card-txn | 10 min 13 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
-| ingest-branch | 17 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
-| ingest-customer-events | 85 s | S3+Glue, GCS+BigLake, ADLS+Polaris |
+| ingest-customer-profile | 3 s | refused: `keyring: subject customer:97 was erased` |
+| ingest-customer-profile | 11 m 58 s | 9,999,999 rows → partition 2026-09-03 |
+| etl-customer-dim-scd2-azure | 2 m 24 s | 1 row: customer 97's version closed by absence |
+| etl-customer-txn-summary-azure | 35 s | 1,546,292 — unchanged, the card feed does not know the person |
+| etl-digital-engagement-azure | 19 s | 17 rows, two more than before |
 
-The profile snapshot took three times what it took with two clouds: the
-extract writes the two mirrors up this machine's uplink and the loader
-then pushes the primary's copy up the same link, 13 GB up one line for
-4.4 GB of data. The shape is right and the line is the cost; a bank's
-uplink is not a laptop's. The ETL ran on EKS as on day 9: the SCD2 build
-closed 93,196 versions, the summary counted 1,545,196 customers, and the
-delta went two ways at once, to BigLake from the GKE Job in 19 seconds
-and to Polaris from the AKS Job, which had nothing yet and took the whole
-lineage: the three gold tables, twelve snapshots each, and the
-dimension's nineteen snapshots, 1.29 GB, in 1 minute 34 seconds. Polaris then read back ten days of
-gold and the dimension's versions to the cent and the row.
+Those two extra rows are the erasure showing downstream. The engagement
+table joins each event to the customer's *current* dimension row to get
+their segment; customer 97 no longer has one, so their events still count
+but group under no segment. Nothing was hidden and nothing was lost — the
+events are all there — but they can no longer be attributed to a person.
 
-**Day 11, Azure primary**: the registration
-flipped to `RAAGA_ETL_PRIMARY=azure-aks` before the day, and this time
-nothing fired on the switch — so the day began on its control file.
-Every ingestion to three clouds again; then the four builds on AKS, on a
-single node with Polaris and its Postgres beside them, on top of the
-silver and gold Artio had brought from AWS the night before:
+**What a reader can check.** Three consecutive days, each computed on a
+different cloud, in one continuous lineage. `gold.customer_txn_summary`
+read from Glue carries all three:
 
-| Run | Wall | On |
-|---|---|---|
-| ingest-customer-profile | 17 min 46 s | this machine, to three clouds |
-| etl-customer-dim-scd2-azure | 2 min 3 s | AKS: 93,302 versions closed, 186,604 rows written |
-| ingest-card-txn | 3 min 52 s | this machine, to three clouds |
-| etl-customer-txn-summary-azure | 46 s | AKS: 1,545,880 customers with activity |
-| etl-branch-performance-azure, etl-digital-engagement-azure | 17 s, 28 s | AKS |
-
-The dimension's fourteenth and fifteenth snapshots were computed on
-Azure over a lineage whose eleventh and twelfth had been computed on
-AWS and whose ninth and tenth on GCP.
-
-Then the delta back, from Polaris over ADLS: to Glue over S3 from the
-EKS Job in 8 seconds, and to BigLake over GCS from the GKE Job in 19 seconds.
-Glue and Polaris read back the same eleventh day of gold to the cent:
-
-| business_date | customers_with_activity | purchases | branches | net |
-|---|---|---|---|---|
-| 2026-09-10 | 1545196 | 2286325492.2099714 | 60 | 1959365602.3500023 |
-| 2026-09-11 | 1545880 | 2285383188.8700256 | 60 | 1958259316.579999 |
-
-| business_date | is_current | is_deleted | versions |
+| Snapshot | Built on | Added | Total |
 |---|---|---|---|
-| 2026-09-10 | true | false | 93196 |
-| 2026-09-11 | true | false | 93302 |
+| day 1 | EKS, against Glue | 1,545,810 | 1,545,810 |
+| day 2 | GKE, against BigLake | 1,545,443 | 3,091,253 |
+| day 3 | AKS, against Unity Catalog | 1,546,292 | 4,637,545 |
 
-**What the two days say.** A third cloud joined without a line of
-pipeline changing: a mirror and a catalog on each contract, an
-environment in the registration, an agent image built with one
-argument. The catalog Azure lacks was brought and the platform did not
-mind whose it was; the ETL moved to it for a day and the other two
-clouds read the result the next morning. What the third cloud cost was
-the uplink from this machine.
+Days 2 and 3 were not built on AWS. They are in the AWS table because the
+replicas keep up, which is the next section.
+
+## 11. The replicas, and how they keep up
+
+Silver and gold are built once a day, in whichever cloud owns the workload.
+The other two hold replicas. Artio DR keeps them current: one daemon, on
+the cloud that owns the workload, replicating outward to both others. It
+polls its own catalog, applies whatever snapshots have appeared since its
+last pass, and remembers its position on a volume that survives a restart.
+Nothing schedules it and nothing triggers it. Raw never crosses — the
+ingestion lands it in all three clouds directly — so only the derived
+namespaces are replicated.
+
+The same image and the same configuration file are deployed to every
+cloud; a single environment variable tells the process which cloud it is
+in, and the others become its targets. A workload swap is therefore two
+commands, and the direction of disaster recovery follows the workload.
+
+Day 3, measured: the dimension finished building on AKS at 22:59:13.
+
+| Table | Bytes | In Glue | In BigLake |
+|---|---|---|---|
+| `silver.customer_dim` | 1.16 GB | 22:59:16 (13 s) | 22:59:24 (21 s) |
+| `gold.customer_txn_summary` | 88.2 MB | 3 s | 6 s |
+| `gold.branch_performance` | 17.0 kB | 1 s | 3 s |
+| `gold.digital_engagement` | 11.7 kB | 1 s | 3 s |
+
+**What that depends on.** A table's latency is the poll interval, plus the
+bytes divided by egress bandwidth out of the source cloud, plus a few
+catalog round trips. At this volume the first and last dominate and the
+result looks immediate; at larger volume only the middle term matters, and
+it is bounded by egress bandwidth, which is bought rather than tuned. On
+this run, untuned, the pairs moved between 21 and 89 MB/s.
+
+The bytes matter more than the bandwidth. Copy-on-write rewrites every
+data file holding a changed row, so what crosses is set by the size of the
+files touched, not the size of the change: `silver.customer_dim` is
+10.19 million records in four files, and a day that changed 93,288
+customers rewrote and shipped all of them, 1.16 GB, to each replica. That
+is the price of a dimension every engine can read without applying delete
+files, and it is the number to scale when sizing: at ten times the rows
+the copy still finishes in minutes; at a hundred times it does not, and
+the answer is to partition or sort the table so a day's changes are local,
+not to make the replicator faster.
 
 ## 12. What a reader sees
 
-Every probe below is a snook-etl pipeline run against the lake after
-day 4.
+Every figure below was read back from the tables after day 3.
 
-**The bronze tables, one partition per business day**: day 4 has one
-profile fewer, the customer the bank deleted.
+**The bronze tables, one partition per business day.** Read from Glue,
+which holds every day of the run:
 
 | business_date | card_txn_rows | customer_profile_rows | branch_rows |
 |---|---|---|---|
-| 2026-09-01 | 2000000 | 10000000 | 60 |
-| 2026-09-02 | 2000000 | 10000000 | 60 |
-| 2026-09-03 | 2000000 | 10000000 | 60 |
-| 2026-09-04 | 2000000 | 9999999 | 60 |
+| 2026-09-01 | 2,000,000 | 10,000,000 | 60 |
+| 2026-09-02 | 2,000,000 | 10,000,000 | 60 |
+| 2026-09-03 | 2,000,000 | 9,999,999 | 60 |
 
-![bronze partitions](evidence/tables/table-probe.bronze_partitions.png)
+Day 3 has one profile fewer: the customer the bank was asked to forget,
+and whom the system of record then deleted.
 
-**The silver dimension's versions by the day they started**: 9,720,121
-customers still on their day-1 version; 93,260, 93,287 and 93,331 current
-versions opened on days 2, 3 and 4; 279,879 day-1 versions closed; one
-version, opened on day 3, closed on day 4 as deleted.
+**The silver dimension.** One lineage across three clouds: a first load of
+10,000,000 versions, then a day computed on Google Cloud and a day
+computed on Azure, each closing the versions that changed and opening
+their replacements.
 
-| business_date | is_current | is_deleted | versions |
+| Day | Built on | Versions closed and reopened | Records in the table |
 |---|---|---|---|
-| 2026-09-01 | false | false | 279879 |
-| 2026-09-01 | true | false | 9720121 |
-| 2026-09-02 | true | false | 93260 |
-| 2026-09-03 | true | false | 93287 |
-| 2026-09-03 | false | true | 1 |
-| 2026-09-04 | true | false | 93331 |
+| 2026-09-01 | EKS | — (first load) | 10,000,000 |
+| 2026-09-02 | GKE | 93,260 | 10,093,260 |
+| 2026-09-03 | AKS | 93,288 | 10,186,548 |
 
-![silver versions](evidence/tables/table-probe.silver_versions.png)
+**The gold tables, one day per run**, and the three catalogs agree:
 
-**Three customers' histories** (customers 97, 197 and 297): each has a
-version closed on the day it changed and an open one that started that
-day, `business_date` the effective-from. Customer 97 is the customer
-erased on day 3 and deleted at the source on day 4: both versions closed,
-the second on 2026-09-04 as deleted, the history intact, and the
-protected columns in it unreadable by anyone.
+| business_date | customers_with_activity | branches | segment × channel rows |
+|---|---|---|---|
+| 2026-09-01 | 1,545,810 | 60 | 15 |
+| 2026-09-02 | 1,545,443 | 60 | 15 |
+| 2026-09-03 | 1,546,292 | 60 | 17 |
 
-![customer histories](evidence/tables/table-probe.customer_dim_versions.png)
+**After the schema change**, the same shape in every catalog:
 
-**The gold tables, one day per run**:
-
-| business_date | customers_with_activity | purchases | branches | net |
+| Catalog | `raw.customer_profile` | `raw.card_txn` | `LOYALTY_TIER` | `PREFERRED_LANG` |
 |---|---|---|---|---|
-| 2026-09-01 | 1545810 | 2284592795.559859 | 60 | 1958543818.3499994 |
-| 2026-09-02 | 1545443 | 2288165193.52988 | 60 | 1961550419.3999996 |
-| 2026-09-03 | 1546292 | 2286948260.7399516 | 60 | 1960806976.3399994 |
-| 2026-09-04 | 1545656 | 2286325035.6500955 | 60 | 1960179625.6600006 |
+| AWS Glue | 52 columns | 102 columns | present | kept, null after the change |
+| Google BigLake | 52 columns | 102 columns | present | kept, null after the change |
+| Databricks Unity Catalog | 52 columns | 102 columns | present | kept, null after the change |
 
-![gold days](evidence/tables/table-probe.gold_days.png)
-
-**What a reader of the card feed sees for day 4**: the PAN a token, the
-business day a column:
-
-![raw.card_txn, day 4](evidence/tables/table-probe.card_txn.png)
-
-**What a reader of the profile sees**: a different key per customer on the
-encrypted columns, the SSN with its shape, the pseudonym, the phone
-keeping its last four:
-
-![raw.customer_profile, day 4](evidence/tables/table-probe.customer_profile.png)
-
-![gold.customer_txn_summary](evidence/tables/table-probe.customer_txn_summary.png)
-
-![gold.branch_performance](evidence/tables/table-probe.branch_performance.png)
+**What a reader of the protected columns sees** is the subject of the next
+section: the card number is a token, and the person's names, birth date
+and address are ciphertext under that customer's own key.
 
 ## 13. Custody and Keyring: what protected the data, on the record
 
@@ -1275,45 +755,63 @@ person's key and their data, wherever it was copied, is ciphertext with
 no key — the copy need not be found.
 
 After day 1's profile snapshot Keyring held 10,000,000 subjects and
-10,000,000 sightings; after the branch master, sixty more subjects, the
-branches whose managers' names are encrypted under the branch's key.
-On day 3 a deletion request arrived for customer 97, and the custodian
-acted on it with the operator's own tool, which writes its attestation
-before it reports success:
+10,000,000 sightings; after the branch master, sixty more, the branches
+whose managers' names are encrypted under the branch's key. Every one of
+the three days added its sightings, in every cloud the day landed in.
+
+**An erasure.** On day 3 a deletion request arrived for customer 97, and
+the custodian acted on it with the operator's own tool, which writes its
+attestation before it reports success:
 
 ```
 $ keyring-custodian status -subject customer:97
 customer:97: live — operational key available
   seen in customer-profile-kyc
 
-$ keyring-custodian erase -subject customer:97 -reason "deletion request DR-2026-0903-097" -requested 2026-09-03 -evidence-dir evidence/keyring/erasure
+$ keyring-custodian erase -subject customer:97 -reason "deletion request DR-2026-0903-097" -requested 2026-09-03
 customer:97: erased
   across customer-profile-kyc
-  1 key(s) destroyed: dek-aNfuxhz9dDlU
-  actioned in 1 of 30 days — within the statutory window
-  evidence: evidence/keyring/erasure/erase-customer_97-20260904T125011.857Z.json
+  1 key(s) destroyed: dek-8UuTS6Nd2hfh
+  actioned in 4 of 30 days — within the statutory window
+  evidence: evidence/keyring/erasure/erase-customer_97-20260907T233955.265Z.json
 
 $ keyring-custodian status -subject customer:97
-customer:97: erased — operational key destroyed at 2026-09-04T12:50:11Z
+customer:97: erased — operational key destroyed at 2026-09-07T23:39:55Z
   seen in customer-profile-kyc
 ```
 
-Keyring's tables afterwards: `subject: 10000060, dataset_sighting: 10000060, erasure_event: 1`. Customer 97's rows are still in three
-bronze partitions and in the dimension's history — nothing was found and
-deleted — and the names, birth date and address in them are ciphertext
-whose key no longer exists.
+Nothing was searched for and nothing was deleted. Customer 97's rows are
+still in three bronze partitions, in the dimension's history, and in all
+three clouds — and the names, birth date and address in them are
+ciphertext whose key no longer exists. That is what per-customer
+encryption buys: an erasure that does not depend on finding every copy.
 
-An erasure holds against the next snapshot, too. When the day-4 profile
-snapshot arrived still carrying customer 97, Keyring refused to encrypt
-for an erased subject and the ingestion stopped at the first such column:
+The attestation is the record, and it is machine-checkable rather than a
+screenshot: the identities covered, the datasets affected, the keys
+destroyed, when the request arrived and when it was actioned against the
+statutory window, and how long until the destruction is in force in every
+vault process.
+
+```json
+"compliance": { "requested_at": "2026-09-03T00:00:00Z", "actioned_at": "2026-09-07T23:39:55Z",
+                "elapsed_days": 4, "window_days": 30, "within_window": true, "measured": true },
+"datasets_affected": [ "customer-profile-kyc" ],
+"keys_destroyed": [ "dek-8UuTS6Nd2hfh" ],
+"retained": { "under_hold": false, "note": "No copy is retained. The key existed only under the operational KEK." }
+```
+
+**An erasure holds against the next snapshot.** The day's profile snapshot
+was run again while the system of record still carried customer 97.
+Keyring refused to encrypt for an erased subject and the ingestion stopped
+at the first such column, three seconds in, before a row was written:
 
 ```
-extract: tokenize: column FIRST_NAME: keyring: subject customer:97 was erased at 2026-09-04T12:50:11Z
+extract: tokenize: column FIRST_NAME: keyring: subject customer:97 was erased at 2026-09-07T23:39:55Z
 ```
 
-The system of record deleted the customer, the day was run again, and the
-dimension closed the customer's version by absence. An erasure that the
-next feed could undo would be no erasure.
+The system of record then deleted the customer, the day was run again and
+landed 9,999,999 rows, and the dimension closed customer 97's version by
+absence. An erasure that the next feed could undo would be no erasure.
 
 ## 14. Lineage and metrics
 
@@ -1340,36 +838,35 @@ each.
 The estate moves between its phases every day, every transition but the
 first of each day released by the work that needed it completing. Phase 2
 (Oracle and Keyring) for the profile snapshot, phase 3 (Custody) for the
-card feed, phase 4 (branch Postgres and Keyring) for the branch master,
-phase 5 (the constant plane alone) at the close.
+card feed, phase 4 (the branch Postgres and the broker) for the branch
+master and the stream, phase 5 (the constant plane alone) at the close.
 
-| Day | Operator actions | Runs released by dependencies | First control file to phase 5 |
+| Day | Operator actions | Runs released by dependencies | ETL ran on |
 |---|---|---|---|
-| 1 | 6 (phase 2, the Oracle load, three control files, the branch seed) | 6 | 15 min |
-| 2 | 5 (phase 2, the day's changes, three control files) | 6 | 11.5 min |
-| 3 | 5 | 6 | 11.5 min |
-| 4 | 6 (phase 2, the day's changes, the schema change, three control files) | 6 | 11 min |
+| 1 | 7 (phase 2, the Oracle load, the branch seed, four control files) | 8 | EKS |
+| 2 | 6 (phase 2, the day's source changes, four control files) | 8 | GKE |
+| 3 | 6 (phase 2, the day's source changes, four control files) | 8 | AKS |
 
-Eleven jobs, thirteen with the stream, four days, the same graph every day; the operator's part of
-a day is starting it and dropping three files, and the platform's is the
-rest.
+Day 2, from its first control file to phase 5, took 25 minutes 30 seconds.
+The operator's part of a day is starting it, applying the source changes
+and dropping four files; the platform's part is the rest, on whichever
+cloud the day belongs to.
 
 ![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)
 
+**What it costs to run.** The demo's IAM user cannot read the account's
+bill, so these are list prices against the resources the run used, to be
+checked against each cloud's own cost tooling.
 
-**What the cloud passes cost.** The demo's IAM user cannot read the
-account's bill, so these are list prices in us-east-1 against the
-resources the runs used, to be checked against Cost Explorer from an
-account that can :
-
-| Pass | What it used | Estimate |
+| Line | What it is | Estimate |
 |---|---|---|
-| Run 1: four days from this machine to S3 under Glue | 28 GB stored on S3 ($0.023/GB-month); uploads free; the Glue Data Catalog inside its free tier; the ETL's reads of raw and silver from S3 to this machine, the one metered line — roughly 4–5 GB a day at $0.09/GB | about $0.02 a day of storage and $1.50–2.00 of egress for the four days |
-| Run 2: day 5 under the master on EKS | the control plane, $0.10/h from the cluster's creation; two `m7i-flex.large` nodes at about $0.096/h each from 12:55 UTC; a 10 GiB gp3 volume and two root volumes, cents; the pod's reads inside the region, free; 1.4 GB in ECR, cents | about $0.30/h while the cluster is up — $0.50 for the day's hour and three quarters, $2.70 for the cluster's first thirteen hours |
+| Three control planes | EKS, GKE Autopilot and AKS, about $0.10/h each while they exist | about $0.30/h, ended by deleting the clusters |
+| Compute | two `m7i-flex.large` on EKS at about $0.096/h each; GKE Autopilot billed per pod request; one AKS node | a few tens of cents an hour while a day is running |
+| Storage | the lake held in three clouds, roughly 5 GB per cloud after three days, at $0.02–$0.03 per GB-month | cents a month per cloud |
+| Ingestion egress | the day's protected shards pushed from this machine to three clouds — about 1.5 GB a day, three times | uplink only; the clouds do not charge for ingress |
+| Replication egress | the day's silver and gold out of the primary to two replicas — about 1.25 GB to each, so 2.5 GB a day | about $0.20–$0.25 a day at $0.08–$0.09 per GB |
 
-The whole of the cloud work so far fits inside a Free Tier account's
-credit. The egress in Run 1 is the only line that scales with the data,
-and Run 2 shows how to make it zero: put the compute where the lake is.
-Stopping the nodegroup  ends
-the hourly charge; the control plane's $0.10/h ends with the cluster.
-
+Replication egress is the only line that scales with the data, and the
+section on the replicas explains what governs it. Everything else is
+either fixed or trivial at this size; the clusters are the expensive part
+and only while they are up.

@@ -2,202 +2,202 @@
   "schema_version": "1.1.0",
   "project_id": "retail-banking",
   "dataset_id": "raw.card_txn",
-  "native_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
-  "business_date": "2026-09-11",
+  "native_run_id": "snook-run-7cd28e4ce714faf876a2356d",
+  "business_date": "2026-09-03",
   "artifacts": [
     {
-      "artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:run-manifest",
+      "artifact_id": "snook-run-7cd28e4ce714faf876a2356d:run-manifest",
       "tenant_id": "xogta",
       "kind": "run_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260907T035421.449844000Z/run.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260908T001841.452156000Z/run.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "b9914c6f6a80b05e60774d25fae2bff6decc748430e800ca2ce6be1845ecb0c3",
-      "producer_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "digest_value": "f816cb50e5c7978d5041d9a03f91fbb6249177f24a9d94162f41724f18a5db67",
+      "producer_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "retention_class": "standard",
-      "created_at": "2026-09-07T03:58:11.808398801Z",
-      "size_bytes": 9819,
+      "created_at": "2026-09-08T00:21:28.757006367Z",
+      "size_bytes": 8878,
       "schema_fingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
       "classification": "pci"
     },
     {
-      "artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:extract-manifest",
+      "artifact_id": "snook-run-7cd28e4ce714faf876a2356d:extract-manifest",
       "tenant_id": "xogta",
       "kind": "extract_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260907T035421.449844000Z/extract.manifest.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260908T001841.452156000Z/extract.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "a9fdbe95c8458a64c89b9877cb1a4c38c68acc1c736833f7a57bf762db3f7193",
-      "producer_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "digest_value": "fe06bf04077cbed4efee950431d2d4b15bcfc416785bdd8afaa329d1dd28a719",
+      "producer_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "retention_class": "standard",
-      "created_at": "2026-09-07T03:56:55.46392078Z",
-      "size_bytes": 20464,
+      "created_at": "2026-09-08T00:20:10.246699291Z",
+      "size_bytes": 20387,
       "schema_fingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
       "classification": "pci"
     },
     {
-      "artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest-manifest",
+      "artifact_id": "snook-run-7cd28e4ce714faf876a2356d:ingest-manifest",
       "tenant_id": "xogta",
       "kind": "ingest_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260907T035421.449844000Z/ingest.manifest.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260908T001841.452156000Z/ingest.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "2580e6c5a242225b9797db6201be361bf041d4ef7dbaa610efa8282f54b55b52",
-      "producer_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "digest_value": "f8ebff9b47ac1943c77921e212bb5432b77339026923ced013deec86234d31ee",
+      "producer_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "retention_class": "standard",
-      "created_at": "2026-09-07T03:58:01.5071381Z",
-      "size_bytes": 642,
+      "created_at": "2026-09-08T00:20:38.880762857Z",
+      "size_bytes": 670,
       "schema_fingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
       "classification": "pci"
     },
     {
-      "artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest:gcp-biglake-manifest",
+      "artifact_id": "snook-run-7cd28e4ce714faf876a2356d:ingest:gcp-biglake-manifest",
       "tenant_id": "xogta",
       "kind": "ingest:gcp-biglake_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260907T035421.449844000Z/ingest.gcp-biglake.manifest.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260908T001841.452156000Z/ingest.gcp-biglake.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "cf6a4e00fc0aac1a4d552870b1133be1016d770a46cbecec4a8c87717eee2445",
-      "producer_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "digest_value": "67113efc3a7feeb45f349a5252236526a3da3ba6a6a409ba3f3cae9492b9231f",
+      "producer_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "retention_class": "standard",
-      "created_at": "2026-09-07T03:58:07.689305705Z",
-      "size_bytes": 687,
+      "created_at": "2026-09-08T00:20:44.303261801Z",
+      "size_bytes": 715,
       "schema_fingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
       "classification": "pci"
     },
     {
-      "artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest:azure-polaris-manifest",
+      "artifact_id": "snook-run-7cd28e4ce714faf876a2356d:ingest:azure-unity-manifest",
       "tenant_id": "xogta",
-      "kind": "ingest:azure-polaris_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260907T035421.449844000Z/ingest.azure-polaris.manifest.json",
+      "kind": "ingest:azure-unity_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/runs/card-txn/runs/20260908T001841.452156000Z/ingest.azure-unity.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
-      "digest_value": "a70b99b83e07e4e73828600e7fea7b227404a3c6c648a5e20c6b0a5e346ebf4e",
-      "producer_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "digest_value": "b4fec43af02551cda5046ec1eb83f4aab6cd9f86445046159d3ba3d39c19d6ec",
+      "producer_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "retention_class": "standard",
-      "created_at": "2026-09-07T03:58:11.797429003Z",
-      "size_bytes": 713,
+      "created_at": "2026-09-08T00:21:28.7224622Z",
+      "size_bytes": 889,
       "schema_fingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
       "classification": "pci"
     }
   ],
   "dataset_versions": [
     {
-      "dataset_version_id": "snook-run-561d042ee9ad4563fbcbd70d:dataset",
+      "dataset_version_id": "snook-run-7cd28e4ce714faf876a2356d:dataset",
       "tenant_id": "xogta",
-      "producer_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "producer_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "schema_fingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
       "definition_version": "card-txn/1",
-      "created_at": "2026-09-07T03:58:11.808398801Z"
+      "created_at": "2026-09-08T00:21:28.757006367Z"
     }
   ],
   "evidence_events": [
     {
-      "event_id": "snook-run-561d042ee9ad4563fbcbd70d:extract",
+      "event_id": "snook-run-7cd28e4ce714faf876a2356d:extract",
       "tenant_id": "xogta",
       "correlation_id": "367189d2-59c8-4283-800e-9b157e7c1307",
       "component_name": "snook-extract",
       "component_version": "snook-run/0.1.0",
-      "native_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "native_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
       "operation_type": "EXTRACT",
       "status": "SUCCEEDED",
       "input_artifact_ids": [],
       "output_artifact_ids": [
-        "snook-run-561d042ee9ad4563fbcbd70d:extract-manifest"
+        "snook-run-7cd28e4ce714faf876a2356d:extract-manifest"
       ],
       "consumed_dataset_version_ids": [],
       "produced_dataset_version_ids": [],
-      "native_manifest_artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:extract-manifest",
+      "native_manifest_artifact_id": "snook-run-7cd28e4ce714faf876a2356d:extract-manifest",
       "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
-      "occurred_at": "2026-09-07T03:56:55Z"
+      "occurred_at": "2026-09-08T00:20:10Z"
     },
     {
-      "event_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest",
+      "event_id": "snook-run-7cd28e4ce714faf876a2356d:ingest",
       "tenant_id": "xogta",
       "correlation_id": "367189d2-59c8-4283-800e-9b157e7c1307",
       "component_name": "snook-load",
       "component_version": "snook-run/0.1.0",
-      "native_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "native_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
       "operation_type": "INGEST",
       "status": "SUCCEEDED",
       "input_artifact_ids": [],
       "output_artifact_ids": [
-        "snook-run-561d042ee9ad4563fbcbd70d:ingest-manifest",
-        "snook-run-561d042ee9ad4563fbcbd70d:run-manifest"
+        "snook-run-7cd28e4ce714faf876a2356d:ingest-manifest",
+        "snook-run-7cd28e4ce714faf876a2356d:run-manifest"
       ],
       "consumed_dataset_version_ids": [],
       "produced_dataset_version_ids": [
-        "snook-run-561d042ee9ad4563fbcbd70d:dataset"
+        "snook-run-7cd28e4ce714faf876a2356d:dataset"
       ],
-      "native_manifest_artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest-manifest",
+      "native_manifest_artifact_id": "snook-run-7cd28e4ce714faf876a2356d:ingest-manifest",
       "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
-      "occurred_at": "2026-09-07T03:58:01Z"
+      "occurred_at": "2026-09-08T00:20:38Z"
     },
     {
-      "event_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest:gcp-biglake",
+      "event_id": "snook-run-7cd28e4ce714faf876a2356d:ingest:gcp-biglake",
       "tenant_id": "xogta",
       "correlation_id": "367189d2-59c8-4283-800e-9b157e7c1307",
       "component_name": "snook-run",
       "component_version": "snook-run/0.1.0",
-      "native_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "native_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
       "operation_type": "INGEST:GCP-BIGLAKE",
       "status": "SUCCEEDED",
       "input_artifact_ids": [],
       "output_artifact_ids": [
-        "snook-run-561d042ee9ad4563fbcbd70d:ingest:gcp-biglake-manifest"
+        "snook-run-7cd28e4ce714faf876a2356d:ingest:gcp-biglake-manifest"
       ],
       "consumed_dataset_version_ids": [],
       "produced_dataset_version_ids": [],
-      "native_manifest_artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest:gcp-biglake-manifest",
+      "native_manifest_artifact_id": "snook-run-7cd28e4ce714faf876a2356d:ingest:gcp-biglake-manifest",
       "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
-      "occurred_at": "2026-09-07T03:58:07Z"
+      "occurred_at": "2026-09-08T00:20:44Z"
     },
     {
-      "event_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest:azure-polaris",
+      "event_id": "snook-run-7cd28e4ce714faf876a2356d:ingest:azure-unity",
       "tenant_id": "xogta",
       "correlation_id": "367189d2-59c8-4283-800e-9b157e7c1307",
       "component_name": "snook-run",
       "component_version": "snook-run/0.1.0",
-      "native_run_id": "snook-run-561d042ee9ad4563fbcbd70d",
+      "native_run_id": "snook-run-7cd28e4ce714faf876a2356d",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
-      "operation_type": "INGEST:AZURE-POLARIS",
+      "operation_type": "INGEST:AZURE-UNITY",
       "status": "SUCCEEDED",
       "input_artifact_ids": [],
       "output_artifact_ids": [
-        "snook-run-561d042ee9ad4563fbcbd70d:ingest:azure-polaris-manifest"
+        "snook-run-7cd28e4ce714faf876a2356d:ingest:azure-unity-manifest"
       ],
       "consumed_dataset_version_ids": [],
       "produced_dataset_version_ids": [],
-      "native_manifest_artifact_id": "snook-run-561d042ee9ad4563fbcbd70d:ingest:azure-polaris-manifest",
+      "native_manifest_artifact_id": "snook-run-7cd28e4ce714faf876a2356d:ingest:azure-unity-manifest",
       "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
-      "occurred_at": "2026-09-07T03:58:11Z"
+      "occurred_at": "2026-09-08T00:21:28Z"
     }
   ],
   "openlineage_events": [
     {
-      "eventTime": "2026-09-07T03:54:21.449844Z",
+      "eventTime": "2026-09-08T00:18:41.452156Z",
       "eventType": "START",
       "run": {
-        "runId": "e623c663-ba89-42f2-b6c6-23406375918e",
+        "runId": "dd0d61b1-510f-4b26-9bdc-e4d987a703ed",
         "facets": {
           "nominalTime": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
-            "nominalEndTime": "2026-09-12T00:00:00Z",
-            "nominalStartTime": "2026-09-11T00:00:00Z"
+            "nominalEndTime": "2026-09-04T00:00:00Z",
+            "nominalStartTime": "2026-09-03T00:00:00Z"
           },
           "snookLineage": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
             "contractFingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
-            "columnLineageDigest": "b1ad958770ee0f75050e1af969ea41552b0e200f5d7afd4607f34474bb8cfb27",
+            "columnLineageDigest": "7c9928a32437a0c1d1b6fd2e01d60b501153ed116bfd5611be886f257cdc6a32",
             "maskedColumns": [
               "card_number"
             ],
@@ -213,7 +213,7 @@
       "inputs": [
         {
           "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-          "name": "card_txn_2026-09-11.dat",
+          "name": "card_txn_2026-09-03.dat",
           "facets": {
             "schema": {
               "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
@@ -1047,7 +1047,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "account_id",
                       "transformations": [
                         {
@@ -1066,7 +1066,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "acquirer_id",
                       "transformations": [
                         {
@@ -1085,7 +1085,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_01",
                       "transformations": [
                         {
@@ -1104,7 +1104,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_02",
                       "transformations": [
                         {
@@ -1123,7 +1123,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_03",
                       "transformations": [
                         {
@@ -1142,7 +1142,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_04",
                       "transformations": [
                         {
@@ -1161,7 +1161,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_05",
                       "transformations": [
                         {
@@ -1180,7 +1180,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_06",
                       "transformations": [
                         {
@@ -1199,7 +1199,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_07",
                       "transformations": [
                         {
@@ -1218,7 +1218,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_08",
                       "transformations": [
                         {
@@ -1237,7 +1237,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_09",
                       "transformations": [
                         {
@@ -1256,7 +1256,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_10",
                       "transformations": [
                         {
@@ -1275,7 +1275,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_11",
                       "transformations": [
                         {
@@ -1294,7 +1294,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_12",
                       "transformations": [
                         {
@@ -1313,7 +1313,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_13",
                       "transformations": [
                         {
@@ -1332,7 +1332,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_14",
                       "transformations": [
                         {
@@ -1351,7 +1351,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_15",
                       "transformations": [
                         {
@@ -1370,7 +1370,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_16",
                       "transformations": [
                         {
@@ -1389,7 +1389,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_17",
                       "transformations": [
                         {
@@ -1408,7 +1408,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_18",
                       "transformations": [
                         {
@@ -1427,7 +1427,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_19",
                       "transformations": [
                         {
@@ -1446,7 +1446,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_20",
                       "transformations": [
                         {
@@ -1465,7 +1465,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "auth_channel",
                       "transformations": [
                         {
@@ -1484,7 +1484,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "auth_code",
                       "transformations": [
                         {
@@ -1503,7 +1503,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "branch_code",
                       "transformations": [
                         {
@@ -1522,7 +1522,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_expiry",
                       "transformations": [
                         {
@@ -1541,7 +1541,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_number",
                       "transformations": [
                         {
@@ -1560,7 +1560,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_present",
                       "transformations": [
                         {
@@ -1579,7 +1579,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_type",
                       "transformations": [
                         {
@@ -1598,7 +1598,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "channel",
                       "transformations": [
                         {
@@ -1617,7 +1617,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "customer_id",
                       "transformations": [
                         {
@@ -1636,7 +1636,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "dispute_flag",
                       "transformations": [
                         {
@@ -1655,7 +1655,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "entry_mode",
                       "transformations": [
                         {
@@ -1674,7 +1674,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "fee_amount",
                       "transformations": [
                         {
@@ -1693,7 +1693,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "fraud_score",
                       "transformations": [
                         {
@@ -1712,7 +1712,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "fx_rate",
                       "transformations": [
                         {
@@ -1731,7 +1731,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_01",
                       "transformations": [
                         {
@@ -1750,7 +1750,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_02",
                       "transformations": [
                         {
@@ -1769,7 +1769,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_03",
                       "transformations": [
                         {
@@ -1788,7 +1788,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_04",
                       "transformations": [
                         {
@@ -1807,7 +1807,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_05",
                       "transformations": [
                         {
@@ -1826,7 +1826,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_06",
                       "transformations": [
                         {
@@ -1845,7 +1845,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_07",
                       "transformations": [
                         {
@@ -1864,7 +1864,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_08",
                       "transformations": [
                         {
@@ -1883,7 +1883,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_09",
                       "transformations": [
                         {
@@ -1902,7 +1902,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_10",
                       "transformations": [
                         {
@@ -1921,7 +1921,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_11",
                       "transformations": [
                         {
@@ -1940,7 +1940,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_12",
                       "transformations": [
                         {
@@ -1959,7 +1959,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_13",
                       "transformations": [
                         {
@@ -1978,7 +1978,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_14",
                       "transformations": [
                         {
@@ -1997,7 +1997,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_15",
                       "transformations": [
                         {
@@ -2016,7 +2016,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_16",
                       "transformations": [
                         {
@@ -2035,7 +2035,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_17",
                       "transformations": [
                         {
@@ -2054,7 +2054,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_18",
                       "transformations": [
                         {
@@ -2073,7 +2073,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_19",
                       "transformations": [
                         {
@@ -2092,7 +2092,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_20",
                       "transformations": [
                         {
@@ -2111,7 +2111,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_category_cd",
                       "transformations": [
                         {
@@ -2130,7 +2130,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_city",
                       "transformations": [
                         {
@@ -2149,7 +2149,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_country",
                       "transformations": [
                         {
@@ -2168,7 +2168,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_id",
                       "transformations": [
                         {
@@ -2187,7 +2187,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_name",
                       "transformations": [
                         {
@@ -2206,7 +2206,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_postal",
                       "transformations": [
                         {
@@ -2225,7 +2225,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_state",
                       "transformations": [
                         {
@@ -2244,7 +2244,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "network",
                       "transformations": [
                         {
@@ -2263,7 +2263,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "orig_txn_id",
                       "transformations": [
                         {
@@ -2282,7 +2282,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "pos_condition",
                       "transformations": [
                         {
@@ -2301,7 +2301,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "post_date",
                       "transformations": [
                         {
@@ -2320,7 +2320,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "reason_cd",
                       "transformations": [
                         {
@@ -2339,7 +2339,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_01",
                       "transformations": [
                         {
@@ -2358,7 +2358,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_02",
                       "transformations": [
                         {
@@ -2377,7 +2377,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_03",
                       "transformations": [
                         {
@@ -2396,7 +2396,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_04",
                       "transformations": [
                         {
@@ -2415,7 +2415,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_05",
                       "transformations": [
                         {
@@ -2434,7 +2434,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_06",
                       "transformations": [
                         {
@@ -2453,7 +2453,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_07",
                       "transformations": [
                         {
@@ -2472,7 +2472,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_08",
                       "transformations": [
                         {
@@ -2491,7 +2491,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_09",
                       "transformations": [
                         {
@@ -2510,7 +2510,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_10",
                       "transformations": [
                         {
@@ -2529,7 +2529,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_11",
                       "transformations": [
                         {
@@ -2548,7 +2548,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_12",
                       "transformations": [
                         {
@@ -2567,7 +2567,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_13",
                       "transformations": [
                         {
@@ -2586,7 +2586,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_14",
                       "transformations": [
                         {
@@ -2605,7 +2605,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_15",
                       "transformations": [
                         {
@@ -2624,7 +2624,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_16",
                       "transformations": [
                         {
@@ -2643,7 +2643,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_17",
                       "transformations": [
                         {
@@ -2662,7 +2662,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_18",
                       "transformations": [
                         {
@@ -2681,7 +2681,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_19",
                       "transformations": [
                         {
@@ -2700,7 +2700,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "response_cd",
                       "transformations": [
                         {
@@ -2719,7 +2719,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "return_flag",
                       "transformations": [
                         {
@@ -2738,7 +2738,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "risk_band",
                       "transformations": [
                         {
@@ -2757,7 +2757,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "settle_amount",
                       "transformations": [
                         {
@@ -2776,7 +2776,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "settle_currency",
                       "transformations": [
                         {
@@ -2795,7 +2795,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "terminal_id",
                       "transformations": [
                         {
@@ -2814,7 +2814,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_amount",
                       "transformations": [
                         {
@@ -2833,7 +2833,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_currency",
                       "transformations": [
                         {
@@ -2852,7 +2852,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_date",
                       "transformations": [
                         {
@@ -2871,7 +2871,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_id",
                       "transformations": [
                         {
@@ -2890,7 +2890,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_status",
                       "transformations": [
                         {
@@ -2909,7 +2909,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_time",
                       "transformations": [
                         {
@@ -2928,7 +2928,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_type",
                       "transformations": [
                         {
@@ -2952,22 +2952,22 @@
       "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
     },
     {
-      "eventTime": "2026-09-07T03:58:11Z",
+      "eventTime": "2026-09-08T00:21:28Z",
       "eventType": "COMPLETE",
       "run": {
-        "runId": "e623c663-ba89-42f2-b6c6-23406375918e",
+        "runId": "dd0d61b1-510f-4b26-9bdc-e4d987a703ed",
         "facets": {
           "nominalTime": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
-            "nominalEndTime": "2026-09-12T00:00:00Z",
-            "nominalStartTime": "2026-09-11T00:00:00Z"
+            "nominalEndTime": "2026-09-04T00:00:00Z",
+            "nominalStartTime": "2026-09-03T00:00:00Z"
           },
           "snookLineage": {
             "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
             "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
             "contractFingerprint": "sha256:c900ea635ae45b2f6002298d1d0736e801fbae3c8d3a855631da5d2ba6e43cc6",
-            "columnLineageDigest": "b1ad958770ee0f75050e1af969ea41552b0e200f5d7afd4607f34474bb8cfb27",
+            "columnLineageDigest": "7c9928a32437a0c1d1b6fd2e01d60b501153ed116bfd5611be886f257cdc6a32",
             "maskedColumns": [
               "card_number"
             ],
@@ -2983,7 +2983,7 @@
       "inputs": [
         {
           "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-          "name": "card_txn_2026-09-11.dat",
+          "name": "card_txn_2026-09-03.dat",
           "facets": {
             "schema": {
               "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
@@ -3817,7 +3817,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "account_id",
                       "transformations": [
                         {
@@ -3836,7 +3836,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "acquirer_id",
                       "transformations": [
                         {
@@ -3855,7 +3855,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_01",
                       "transformations": [
                         {
@@ -3874,7 +3874,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_02",
                       "transformations": [
                         {
@@ -3893,7 +3893,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_03",
                       "transformations": [
                         {
@@ -3912,7 +3912,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_04",
                       "transformations": [
                         {
@@ -3931,7 +3931,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_05",
                       "transformations": [
                         {
@@ -3950,7 +3950,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_06",
                       "transformations": [
                         {
@@ -3969,7 +3969,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_07",
                       "transformations": [
                         {
@@ -3988,7 +3988,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_08",
                       "transformations": [
                         {
@@ -4007,7 +4007,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_09",
                       "transformations": [
                         {
@@ -4026,7 +4026,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_10",
                       "transformations": [
                         {
@@ -4045,7 +4045,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_11",
                       "transformations": [
                         {
@@ -4064,7 +4064,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_12",
                       "transformations": [
                         {
@@ -4083,7 +4083,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_13",
                       "transformations": [
                         {
@@ -4102,7 +4102,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_14",
                       "transformations": [
                         {
@@ -4121,7 +4121,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_15",
                       "transformations": [
                         {
@@ -4140,7 +4140,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_16",
                       "transformations": [
                         {
@@ -4159,7 +4159,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_17",
                       "transformations": [
                         {
@@ -4178,7 +4178,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_18",
                       "transformations": [
                         {
@@ -4197,7 +4197,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_19",
                       "transformations": [
                         {
@@ -4216,7 +4216,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "amt_20",
                       "transformations": [
                         {
@@ -4235,7 +4235,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "auth_channel",
                       "transformations": [
                         {
@@ -4254,7 +4254,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "auth_code",
                       "transformations": [
                         {
@@ -4273,7 +4273,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "branch_code",
                       "transformations": [
                         {
@@ -4292,7 +4292,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_expiry",
                       "transformations": [
                         {
@@ -4311,7 +4311,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_number",
                       "transformations": [
                         {
@@ -4330,7 +4330,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_present",
                       "transformations": [
                         {
@@ -4349,7 +4349,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "card_type",
                       "transformations": [
                         {
@@ -4368,7 +4368,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "channel",
                       "transformations": [
                         {
@@ -4387,7 +4387,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "customer_id",
                       "transformations": [
                         {
@@ -4406,7 +4406,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "dispute_flag",
                       "transformations": [
                         {
@@ -4425,7 +4425,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "entry_mode",
                       "transformations": [
                         {
@@ -4444,7 +4444,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "fee_amount",
                       "transformations": [
                         {
@@ -4463,7 +4463,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "fraud_score",
                       "transformations": [
                         {
@@ -4482,7 +4482,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "fx_rate",
                       "transformations": [
                         {
@@ -4501,7 +4501,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_01",
                       "transformations": [
                         {
@@ -4520,7 +4520,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_02",
                       "transformations": [
                         {
@@ -4539,7 +4539,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_03",
                       "transformations": [
                         {
@@ -4558,7 +4558,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_04",
                       "transformations": [
                         {
@@ -4577,7 +4577,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_05",
                       "transformations": [
                         {
@@ -4596,7 +4596,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_06",
                       "transformations": [
                         {
@@ -4615,7 +4615,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_07",
                       "transformations": [
                         {
@@ -4634,7 +4634,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_08",
                       "transformations": [
                         {
@@ -4653,7 +4653,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_09",
                       "transformations": [
                         {
@@ -4672,7 +4672,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_10",
                       "transformations": [
                         {
@@ -4691,7 +4691,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_11",
                       "transformations": [
                         {
@@ -4710,7 +4710,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_12",
                       "transformations": [
                         {
@@ -4729,7 +4729,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_13",
                       "transformations": [
                         {
@@ -4748,7 +4748,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_14",
                       "transformations": [
                         {
@@ -4767,7 +4767,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_15",
                       "transformations": [
                         {
@@ -4786,7 +4786,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_16",
                       "transformations": [
                         {
@@ -4805,7 +4805,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_17",
                       "transformations": [
                         {
@@ -4824,7 +4824,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_18",
                       "transformations": [
                         {
@@ -4843,7 +4843,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_19",
                       "transformations": [
                         {
@@ -4862,7 +4862,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ind_20",
                       "transformations": [
                         {
@@ -4881,7 +4881,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_category_cd",
                       "transformations": [
                         {
@@ -4900,7 +4900,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_city",
                       "transformations": [
                         {
@@ -4919,7 +4919,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_country",
                       "transformations": [
                         {
@@ -4938,7 +4938,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_id",
                       "transformations": [
                         {
@@ -4957,7 +4957,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_name",
                       "transformations": [
                         {
@@ -4976,7 +4976,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_postal",
                       "transformations": [
                         {
@@ -4995,7 +4995,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "merchant_state",
                       "transformations": [
                         {
@@ -5014,7 +5014,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "network",
                       "transformations": [
                         {
@@ -5033,7 +5033,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "orig_txn_id",
                       "transformations": [
                         {
@@ -5052,7 +5052,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "pos_condition",
                       "transformations": [
                         {
@@ -5071,7 +5071,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "post_date",
                       "transformations": [
                         {
@@ -5090,7 +5090,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "reason_cd",
                       "transformations": [
                         {
@@ -5109,7 +5109,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_01",
                       "transformations": [
                         {
@@ -5128,7 +5128,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_02",
                       "transformations": [
                         {
@@ -5147,7 +5147,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_03",
                       "transformations": [
                         {
@@ -5166,7 +5166,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_04",
                       "transformations": [
                         {
@@ -5185,7 +5185,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_05",
                       "transformations": [
                         {
@@ -5204,7 +5204,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_06",
                       "transformations": [
                         {
@@ -5223,7 +5223,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_07",
                       "transformations": [
                         {
@@ -5242,7 +5242,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_08",
                       "transformations": [
                         {
@@ -5261,7 +5261,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_09",
                       "transformations": [
                         {
@@ -5280,7 +5280,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_10",
                       "transformations": [
                         {
@@ -5299,7 +5299,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_11",
                       "transformations": [
                         {
@@ -5318,7 +5318,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_12",
                       "transformations": [
                         {
@@ -5337,7 +5337,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_13",
                       "transformations": [
                         {
@@ -5356,7 +5356,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_14",
                       "transformations": [
                         {
@@ -5375,7 +5375,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_15",
                       "transformations": [
                         {
@@ -5394,7 +5394,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_16",
                       "transformations": [
                         {
@@ -5413,7 +5413,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_17",
                       "transformations": [
                         {
@@ -5432,7 +5432,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_18",
                       "transformations": [
                         {
@@ -5451,7 +5451,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "ref_code_19",
                       "transformations": [
                         {
@@ -5470,7 +5470,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "response_cd",
                       "transformations": [
                         {
@@ -5489,7 +5489,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "return_flag",
                       "transformations": [
                         {
@@ -5508,7 +5508,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "risk_band",
                       "transformations": [
                         {
@@ -5527,7 +5527,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "settle_amount",
                       "transformations": [
                         {
@@ -5546,7 +5546,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "settle_currency",
                       "transformations": [
                         {
@@ -5565,7 +5565,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "terminal_id",
                       "transformations": [
                         {
@@ -5584,7 +5584,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_amount",
                       "transformations": [
                         {
@@ -5603,7 +5603,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_currency",
                       "transformations": [
                         {
@@ -5622,7 +5622,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_date",
                       "transformations": [
                         {
@@ -5641,7 +5641,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_id",
                       "transformations": [
                         {
@@ -5660,7 +5660,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_status",
                       "transformations": [
                         {
@@ -5679,7 +5679,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_time",
                       "transformations": [
                         {
@@ -5698,7 +5698,7 @@
                   "inputFields": [
                     {
                       "namespace": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing",
-                      "name": "card_txn_2026-09-11.dat",
+                      "name": "card_txn_2026-09-03.dat",
                       "field": "txn_type",
                       "transformations": [
                         {

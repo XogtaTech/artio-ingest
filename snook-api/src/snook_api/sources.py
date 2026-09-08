@@ -455,6 +455,17 @@ def _extract_binary() -> str:
     return binary
 
 
+def _dsn_env(dsn: str) -> dict:
+    """The child's environment with the DSN in it.
+
+    snook-extract expands ``${PARQ_DSN}`` itself, so the resolved value never
+    goes on the command line: an argv is world-readable in ``ps`` for as long
+    as the process lives, and a DSN carries a password. snook-run has always
+    handed it over this way; these callers had not.
+    """
+    return {**os.environ, "PARQ_DSN": dsn}
+
+
 def _driver_for(kind: str) -> str:
     # mariadb speaks the MySQL wire protocol and uses the same driver.
     return "mysql" if kind == "mariadb" else kind
@@ -475,13 +486,14 @@ def _sql_sample(conn: Connection, dsn: str, limit: int) -> Sample:
     """
     binary = _extract_binary()
     cmd = [binary, "sql", "-sample", str(int(limit)),
-           "-driver", _driver_for(conn.kind), "-dsn", dsn]
+           "-driver", _driver_for(conn.kind), "-dsn", "${PARQ_DSN}"]
     if conn.query:
         cmd += ["-query", conn.query]
     else:
         cmd += ["-from-table", conn.table or ""]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True,
+                             env=_dsn_env(dsn))
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         raise SampleError(f"snook-extract sample failed: {exc.stderr.strip()[:300]}") from exc
@@ -522,13 +534,14 @@ def _sql_schema(conn: Connection, dsn: str) -> list[Field]:
             "-o ~/.snook/bin/snook-extract ./cmd/snook-extract")
 
     driver = "postgres" if conn.kind == "postgres" else conn.kind
-    cmd = [binary, "sql", "-schema-only", "-driver", driver, "-dsn", dsn]
+    cmd = [binary, "sql", "-schema-only", "-driver", driver, "-dsn", "${PARQ_DSN}"]
     if conn.query:
         cmd += ["-query", conn.query]
     else:
         cmd += ["-from-table", conn.table or ""]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True,
+                             env=_dsn_env(dsn))
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         raise SampleError(f"snook-extract schema failed: {exc.stderr.strip()[:300]}") from exc
@@ -568,9 +581,10 @@ def list_tables(conn: Connection) -> list[dict]:
         raise SampleError(
             f"{conn.name}: no credential resolved, so its tables cannot be listed")
     driver = "postgres" if conn.kind == "postgres" else conn.kind
-    cmd = [_extract_binary(), "sql", "-list-tables", "-driver", driver, "-dsn", dsn]
+    cmd = [_extract_binary(), "sql", "-list-tables", "-driver", driver, "-dsn", "${PARQ_DSN}"]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True,
+                             env=_dsn_env(dsn))
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         # Usually a permission: reading a table and enumerating the catalog are

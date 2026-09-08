@@ -99,7 +99,11 @@ ETL_ALSO = [tuple(x.split(":", 1)) for x in os.environ.get("RAAGA_ETL_ALSO", "")
 # Which cloud's ETL is primary today: RAAGA_ETL_PRIMARY names an environment
 # (aws-eks, gcp-gke). Its ETL jobs are enabled and every other cloud's are
 # disabled, so the day's silver and gold are built once, in one cloud, and
-# replicated to the others; the ingestion lands in every cloud regardless.
+# replicated to the others by the Artio DR daemon that runs beside each of
+# them, which finds the new snapshots itself; the ingestion lands in every
+# cloud regardless. Replication is deliberately not a job here: a replicator
+# that only runs when the scheduler says so inherits the scheduler's outages
+# and misses every writer the scheduler does not dispatch.
 ETL_PRIMARY = os.environ.get("RAAGA_ETL_PRIMARY", "")
 CLOUD_ENVS = {
     # Served by the agent that runs inside that cluster (cloud/*/agent-values.yaml);

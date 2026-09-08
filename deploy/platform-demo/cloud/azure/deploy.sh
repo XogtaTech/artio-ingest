@@ -13,10 +13,12 @@ D=$(cd "$(dirname "$0")/../.." && pwd); RAAGA="$D/../../../raaga"
 CONTAINER="${SNOOK_ADLS_CONTAINER:-lake}"; PUBLIC="${POLARIS_PUBLIC_HOST:-snook-demo-polaris.eastus.cloudapp.azure.com}"
 export KUBECONFIG="$AKS_KUBECONFIG"
 kubectl get namespace raaga >/dev/null 2>&1 || kubectl create namespace raaga
-# The image: the same agent image as EKS and GKE, built for this cloud's files.
+# The image: the same agent image as EKS and GKE, built for this cloud's
+# files. CLOUD=dbx from day 12 on — the pipelines and the catalogs file that
+# name Unity Catalog. CLOUD=aks is the Polaris set of days 10 and 11.
 if [ "${PUSH:-1}" = 1 ]; then
   # The Docker builder, not the container one: the base images are local.
-  ( cd "$D/../../.." && docker buildx build --builder colima --platform linux/amd64 --load -q --build-arg CLOUD=aks \
+  ( cd "$D/../../.." && docker buildx build --builder colima --platform linux/amd64 --load -q --build-arg CLOUD="${SNOOK_CLOUD:-dbx}" \
       -f snook/deploy/platform-demo/cloud/aws/agent.Dockerfile -t raaga-agent-snook:aks . >/dev/null )
   printf '%s' "$AZURE_CLIENT_SECRET" | docker login "$ACR_LOGIN_SERVER" -u "$AZURE_CLIENT_ID" --password-stdin >/dev/null 2>&1
   docker tag raaga-agent-snook:aks "$ACR_LOGIN_SERVER/raaga-agent:aks"; docker push -q "$ACR_LOGIN_SERVER/raaga-agent:aks" >/dev/null && echo "pushed $ACR_LOGIN_SERVER/raaga-agent:aks"
