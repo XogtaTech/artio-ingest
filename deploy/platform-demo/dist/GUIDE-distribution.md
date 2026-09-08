@@ -59,6 +59,33 @@ Each section says what happens and ends with what a reader can check.
 Every number was measured on the run it describes; the one place a figure
 is extrapolated says so.
 
+## The run in numbers
+
+Every figure measured on the run this document describes.
+
+| Measure | This run |
+|---|---|
+| Business days | 3, consecutive |
+| Clouds written on every ingestion | 3 — Glue over S3, BigLake over GCS, Unity Catalog over ADLS |
+| Clouds the ETL ran on | 3, one per day: EKS, GKE, AKS |
+| Rows ingested per day | about 13 million, across four sources |
+| **Cores allocated** | **3 — one beside the sources, two in the cloud** |
+| Cores utilised | under 3% of the twelve available to ingestion; 68% of the ETL's two |
+| CPU per business day | 8 min 32 s — 4 min 44 s ingesting, 3 min 47 s building |
+| Peak memory | 597 MiB ingesting 10 million rows; 5.6 GiB for the heaviest pipeline |
+| ETL image | 31.6 MB, one static binary, no JVM and no cluster |
+| Replication lag | the day's dimension reached AWS 3 s and GCP 11 s after it was built |
+| Replicated per day | 1.25 GB to each of two replicas |
+| Catalogs agreeing after the schema change | 3 of 3, column for column |
+| Erasure | one key destroyed; the next snapshot refused in 3 s |
+
+The two figures worth holding on to are the cores and the CPU minutes: a
+ten-million-customer bank's business day — four sources ingested into
+three clouds with tokenization and per-customer encryption inside the
+stream, then a dimension and three gold tables built — costs three cores
+and about eight and a half CPU-minutes. What it does not cost is a cluster
+kept warm between runs.
+
 **The shape.** Every ingestion is a *full daily snapshot* of its source,
 landed in a bronze table partitioned by the business day the control file
 named. The silver customer dimension is SCD2 over the day's snapshot, its
