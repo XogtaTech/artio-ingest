@@ -114,6 +114,23 @@ function verdict(p: Proposal): { cls: string; text: string } {
   }
 }
 
+/** Whether a column has to be looked at before the contract is signed.
+ *
+ *  A hundred-column feed is unreadable as one list: the eye slides over it and
+ *  the two columns that matter are in the middle. So the ones the classifier
+ *  found something in, or disagreed with itself about, or that carry a
+ *  hazardous decision, are shown; the rest are counted and folded away behind
+ *  a button that has to be pressed.
+ *
+ *  Quiet is a strong claim: nothing matched by value, nothing by name, not
+ *  free text, and no decision attached. Anything less than that is shown.
+ */
+export function needsAttention(p: Proposal, d: Decision | undefined, licensed: boolean): boolean {
+  if (d && (isDowngrade(d, licensed) || isUnprotectedPci(d))) return true;
+  if (d) return true;
+  return Boolean(p.entity) || p.name_entities.length > 0 || p.free_text;
+}
+
 export function ClassifyPage({
   regions, selectedRegions, onToggleRegion, connection, sourceLabel,
   result, decisions, onDecide, onRun, busy, licence, onAcknowledge,
@@ -135,6 +152,199 @@ export function ClassifyPage({
   onRun: () => void;
   busy: boolean;
 }) {
+  // One row, used by both tables below. It was written inline in a single
+  // map; two lists need the same row, and copying a hundred lines of markup
+  // to get one is how the two drift apart.
+  const renderRow = (p: Proposal, pos: number) => {
+          const v = verdict(p);
+          const d = decisions[p.column];
+          const downgraded = d ? isDowngrade(d, licensed) : false;
+          const bare = d ? isUnprotectedPci(d) : false;
+          return (
+            // Keyed on the fragment, not on the row inside it: a key on
+            // a child of the returned element is not the key React
+            // asked for, and it warned about every classified column.
+            <Fragment key={p.column}>
+            <tr className={downgraded || bare ? "row-warn" : undefined}>
+              <td className="num mono">{pos}</td>
+      <td className="mono"><strong>{p.column}</strong></td>
+              <td>
+                {p.entity ? (
+                  <>
+                    <span className="mono">{p.entity}</span>
+                    <small>{p.mean_score.toFixed(2)} · {(p.hit_rate * 100).toFixed(0)}%</small>
+                  </>
+                ) : <span className="status-text muted">—</span>}
+              </td>
+              <td className="mono">
+                {p.name_entities.length ? p.name_entities.join(", ")
+                  : <span className="status-text muted">—</span>}
+              </td>
+              <td>
+                <span className={`verdict ${v.cls}`}>{v.text}</span>
+                {p.note && <small>{p.note}</small>}
+              </td>
+              <td>
+                {d ? (
+                  <div className="inline-actions">
+                    <select
+                      value={d.dataClass}
+                      onChange={(e) => onDecide(p.column, { dataClass: e.target.value })}
+                    >
+                      <option value="pci">pci</option>
+                      <option value="pii">pii</option>
+                    </select>
+                    <select
+                      value={d.mode}
+                      onChange={(e) => onDecide(p.column, { mode: e.target.value })}
+                      title="What is done to the value. Classification is
+                             recorded either way."
+                    >
+                      {/* Offered only when it can actually be honoured.
+                          Leaving it selectable without a vault produces
+                          a contract snook-run refuses, and the author
+                          finds out two screens later.
+
+                          The vault mints a surrogate for a card number
+                          and nothing else: an email sent to it comes
+                          back "malformed PAN at index 0" from the
+                          vault, at run time, with the contract already
+                          written and validated. */}
+                      <option
+                        value="vault-token"
+                        disabled={!licensed || d.dataClass !== "pci"}
+                      >
+                        vault-token
+                        {!licensed
+                          ? " — needs a licensed vault"
+                          : d.dataClass !== "pci"
+                            ? " — card numbers only"
+                            : ""}
+                      </option>
+                      <option value="fpe">fpe</option>
+                      <option value="encrypt" disabled={d.dataClass !== "pii"}>
+                        encrypt — Keyring, erasable per person
+                        {d.dataClass !== "pii" ? " (pii only)" : ""}
+                      </option>
+                      <option value="pseudonymize">pseudonymize — joinable surrogate</option>
+                      <option value="mask">mask — shape only</option>
+                      <option value="none">none — in the clear</option>
+                    </select>
+                    {(d.mode === "fpe" || d.mode === "pseudonymize") && (
+                      <select
+                        value={d.tweakScope}
+                        onChange={(e) => onDecide(p.column, { tweakScope: e.target.value })}
+                        title={d.mode === "pseudonymize"
+                          ? "How far the same surrogate may be joined"
+                          : undefined}
+                      >
+                        <option value="column">column</option>
+                        <option value="dataset">dataset</option>
+                        <option value="shared">shared</option>
+                      </select>
+                    )}
+                    {d.mode === "encrypt" && (
+                      <>
+                        <select
+                          value={d.subjectColumn ?? ""}
+                          onChange={(e) => onDecide(p.column, { subjectColumn: e.target.value })}
+                          title="The column carrying the person's identifier: the key is theirs, which is what makes erasure possible"
+                        >
+                          <option value="">subject column…</option>
+                          {result?.columns.filter((c) => c.column !== p.column).map((c) => (
+                            <option key={c.column} value={c.column}>{c.column}</option>
+                          ))}
+                        </select>
+                        <input
+                          value={d.subjectType ?? ""}
+                          placeholder="subject type (customer, patient…)"
+                          title="Namespaces the identifier so customer 7 and patient 7 do not share a key"
+                          onChange={(e) => onDecide(p.column, { subjectType: e.target.value })}
+                        />
+                      </>
+                    )}
+                    {d.mode === "mask" && (
+                      <input
+                        type="number"
+                        min={0}
+                        max={32}
+                        placeholder="0"
+                        title="Trailing characters left unmasked (0 = hide all)"
+                        onChange={(e) =>
+                          onDecide(p.column, {
+                            maskKeepLast: Math.max(0, Math.min(32, Number(e.target.value) || 0)),
+                          })
+                        }
+                        style={{ width: 56 }}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  // The classifier proposed nothing here. A reviewer
+                  // who knows the column can still declare it: a date
+                  // of birth the recognisers never fire on is personal
+                  // data all the same, and a declaration that cannot
+                  // be made in the UI gets made by editing YAML later,
+                  // outside the evidence trail.
+                  <button
+                    type="button"
+                    className="link-button"
+                    title="Declare this column by hand: the classifier proposed nothing, and you know what it holds"
+                    onClick={() => onDecide(p.column, { accepted: false, dataClass: "pii", mode: "none", tweakScope: "" })}
+                  >
+                    classify by hand
+                  </button>
+                )}
+              </td>
+              <td>
+                {d ? (
+                  <input
+                    type="checkbox"
+                    checked={d.accepted}
+                    onChange={(e) => onDecide(p.column, { accepted: e.target.checked })}
+                    aria-label={`accept ${p.column}`}
+                  />
+                ) : <span className="status-text muted">—</span>}
+              </td>
+            </tr>
+            {bare && (
+              <tr className="row-warn">
+                <td colSpan={7}>
+                  <p className="form-error" style={{ margin: 0 }}>
+                    <strong>{p.column}</strong> is classified PCI and
+                    carries no protection. snook-run refuses that — it is
+                    not a downgrade somebody can accept, it is a card
+                    number written to the warehouse in the clear. Choose
+                    fpe, or vault-token with a licensed vault.
+                  </p>
+                </td>
+              </tr>
+            )}
+            {downgraded && d && (
+              <tr className="row-warn">
+                <td colSpan={7}>
+                  <DowngradeNotice
+                    column={p.column}
+                    decision={d}
+                    licence={licence}
+                    onAcknowledge={onAcknowledge}
+                  />
+                </td>
+              </tr>
+            )}
+            </Fragment>
+          );
+  };
+
+  const [quietOpen, setQuietOpen] = useState(false);
+  const [quietReviewed, setQuietReviewed] = useState(false);
+  // Position is the column's place in the source, held behind the scenes and
+  // shown as a number: it is short, it is stable, and it survives the list
+  // being split in two — #47 is the forty-seventh column whichever table it
+  // is sitting in.
+  const rows = (result?.columns ?? []).map((p, i) => ({ p, pos: i + 1 }));
+  const attention = rows.filter(({ p }) => needsAttention(p, decisions[p.column], licensed));
+  const quiet = rows.filter(({ p }) => !needsAttention(p, decisions[p.column], licensed));
   const accepted = Object.values(decisions).filter((d) => d.accepted).length;
   const decidable = Object.keys(decisions).length;
   const licensed = licence?.licensed ?? false;
@@ -218,6 +428,9 @@ export function ClassifyPage({
             <div>
               <span className="eyebrow">Review</span>
               <h3>{accepted} of {decidable} accepted</h3>
+            <small className="status-text muted">
+              {attention.length} need attention · {quiet.length} quiet
+            </small>
             </div>
             <span className="status-text muted">nothing is pre-accepted</span>
           </header>
@@ -225,193 +438,76 @@ export function ClassifyPage({
             <table>
               <thead>
                 <tr>
+                  <th className="num">#</th>
                   <th>Column</th><th>By values</th><th>By name</th>
                   <th>Verdict</th><th>Class / protection</th><th>Accept</th>
                 </tr>
               </thead>
               <tbody>
-                {result.columns.map((p) => {
-                  const v = verdict(p);
-                  const d = decisions[p.column];
-                  const downgraded = d ? isDowngrade(d, licensed) : false;
-                  const bare = d ? isUnprotectedPci(d) : false;
-                  return (
-                    // Keyed on the fragment, not on the row inside it: a key on
-                    // a child of the returned element is not the key React
-                    // asked for, and it warned about every classified column.
-                    <Fragment key={p.column}>
-                    <tr className={downgraded || bare ? "row-warn" : undefined}>
-                      <td className="mono"><strong>{p.column}</strong></td>
-                      <td>
-                        {p.entity ? (
-                          <>
-                            <span className="mono">{p.entity}</span>
-                            <small>{p.mean_score.toFixed(2)} · {(p.hit_rate * 100).toFixed(0)}%</small>
-                          </>
-                        ) : <span className="status-text muted">—</span>}
-                      </td>
-                      <td className="mono">
-                        {p.name_entities.length ? p.name_entities.join(", ")
-                          : <span className="status-text muted">—</span>}
-                      </td>
-                      <td>
-                        <span className={`verdict ${v.cls}`}>{v.text}</span>
-                        {p.note && <small>{p.note}</small>}
-                      </td>
-                      <td>
-                        {d ? (
-                          <div className="inline-actions">
-                            <select
-                              value={d.dataClass}
-                              onChange={(e) => onDecide(p.column, { dataClass: e.target.value })}
-                            >
-                              <option value="pci">pci</option>
-                              <option value="pii">pii</option>
-                            </select>
-                            <select
-                              value={d.mode}
-                              onChange={(e) => onDecide(p.column, { mode: e.target.value })}
-                              title="What is done to the value. Classification is
-                                     recorded either way."
-                            >
-                              {/* Offered only when it can actually be honoured.
-                                  Leaving it selectable without a vault produces
-                                  a contract snook-run refuses, and the author
-                                  finds out two screens later.
-
-                                  The vault mints a surrogate for a card number
-                                  and nothing else: an email sent to it comes
-                                  back "malformed PAN at index 0" from the
-                                  vault, at run time, with the contract already
-                                  written and validated. */}
-                              <option
-                                value="vault-token"
-                                disabled={!licensed || d.dataClass !== "pci"}
-                              >
-                                vault-token
-                                {!licensed
-                                  ? " — needs a licensed vault"
-                                  : d.dataClass !== "pci"
-                                    ? " — card numbers only"
-                                    : ""}
-                              </option>
-                              <option value="fpe">fpe</option>
-                              <option value="encrypt" disabled={d.dataClass !== "pii"}>
-                                encrypt — Keyring, erasable per person
-                                {d.dataClass !== "pii" ? " (pii only)" : ""}
-                              </option>
-                              <option value="pseudonymize">pseudonymize — joinable surrogate</option>
-                              <option value="mask">mask — shape only</option>
-                              <option value="none">none — in the clear</option>
-                            </select>
-                            {(d.mode === "fpe" || d.mode === "pseudonymize") && (
-                              <select
-                                value={d.tweakScope}
-                                onChange={(e) => onDecide(p.column, { tweakScope: e.target.value })}
-                                title={d.mode === "pseudonymize"
-                                  ? "How far the same surrogate may be joined"
-                                  : undefined}
-                              >
-                                <option value="column">column</option>
-                                <option value="dataset">dataset</option>
-                                <option value="shared">shared</option>
-                              </select>
-                            )}
-                            {d.mode === "encrypt" && (
-                              <>
-                                <select
-                                  value={d.subjectColumn ?? ""}
-                                  onChange={(e) => onDecide(p.column, { subjectColumn: e.target.value })}
-                                  title="The column carrying the person's identifier: the key is theirs, which is what makes erasure possible"
-                                >
-                                  <option value="">subject column…</option>
-                                  {result?.columns.filter((c) => c.column !== p.column).map((c) => (
-                                    <option key={c.column} value={c.column}>{c.column}</option>
-                                  ))}
-                                </select>
-                                <input
-                                  value={d.subjectType ?? ""}
-                                  placeholder="subject type (customer, patient…)"
-                                  title="Namespaces the identifier so customer 7 and patient 7 do not share a key"
-                                  onChange={(e) => onDecide(p.column, { subjectType: e.target.value })}
-                                />
-                              </>
-                            )}
-                            {d.mode === "mask" && (
-                              <input
-                                type="number"
-                                min={0}
-                                max={32}
-                                placeholder="0"
-                                title="Trailing characters left unmasked (0 = hide all)"
-                                onChange={(e) =>
-                                  onDecide(p.column, {
-                                    maskKeepLast: Math.max(0, Math.min(32, Number(e.target.value) || 0)),
-                                  })
-                                }
-                                style={{ width: 56 }}
-                              />
-                            )}
-                          </div>
-                        ) : (
-                          // The classifier proposed nothing here. A reviewer
-                          // who knows the column can still declare it: a date
-                          // of birth the recognisers never fire on is personal
-                          // data all the same, and a declaration that cannot
-                          // be made in the UI gets made by editing YAML later,
-                          // outside the evidence trail.
-                          <button
-                            type="button"
-                            className="link-button"
-                            title="Declare this column by hand: the classifier proposed nothing, and you know what it holds"
-                            onClick={() => onDecide(p.column, { accepted: false, dataClass: "pii", mode: "none", tweakScope: "" })}
-                          >
-                            classify by hand
-                          </button>
-                        )}
-                      </td>
-                      <td>
-                        {d ? (
-                          <input
-                            type="checkbox"
-                            checked={d.accepted}
-                            onChange={(e) => onDecide(p.column, { accepted: e.target.checked })}
-                            aria-label={`accept ${p.column}`}
-                          />
-                        ) : <span className="status-text muted">—</span>}
-                      </td>
-                    </tr>
-                    {bare && (
-                      <tr className="row-warn">
-                        <td colSpan={6}>
-                          <p className="form-error" style={{ margin: 0 }}>
-                            <strong>{p.column}</strong> is classified PCI and
-                            carries no protection. snook-run refuses that — it is
-                            not a downgrade somebody can accept, it is a card
-                            number written to the warehouse in the clear. Choose
-                            fpe, or vault-token with a licensed vault.
-                          </p>
-                        </td>
-                      </tr>
-                    )}
-                    {downgraded && d && (
-                      <tr className="row-warn">
-                        <td colSpan={6}>
-                          <DowngradeNotice
-                            column={p.column}
-                            decision={d}
-                            licence={licence}
-                            onAcknowledge={onAcknowledge}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                    </Fragment>
-                  );
-                })}
+                {attention.map(({ p, pos }) => renderRow(p, pos))}
+                {attention.length === 0 && (
+                  <tr>
+                    <td colSpan={7}>
+                      <span className="status-text muted">
+                        The classifier found nothing in any column. That is a
+                        result worth doubting before it is accepted — open the
+                        rest below.
+                      </span>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
+
+          {quiet.length > 0 && (
+            <div className="panel-body quiet-block">
+              {!quietReviewed && (
+                <p className="inline-notice" data-tone="warn" style={{ margin: 0 }}>
+                  <strong>{quiet.length} columns are folded away.</strong> The
+                  classifier found nothing in them, which is not the same as
+                  there being nothing there — a recogniser that was never
+                  registered returns nothing, and so does an empty column. They
+                  have not been reviewed.
+                </p>
+              )}
+              <button
+                className="secondary-button"
+                aria-expanded={quietOpen}
+                onClick={() => setQuietOpen((o) => !o)}
+              >
+                {quietOpen ? "Hide" : `Review the remaining ${quiet.length}`}
+              </button>
+
+              {quietOpen && (
+                <>
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th className="num">#</th>
+                          <th>Column</th><th>By values</th><th>By name</th>
+                          <th>Verdict</th><th>Class / protection</th><th>Accept</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {quiet.map(({ p, pos }) => renderRow(p, pos))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={quietReviewed}
+                      onChange={(e) => setQuietReviewed(e.target.checked)}
+                    />
+                    I have read these {quiet.length} columns and none of them
+                    holds anything that needs classifying.
+                  </label>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
