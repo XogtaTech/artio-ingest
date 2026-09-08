@@ -64,6 +64,16 @@ type Handle struct {
 	// oneSnapshotPerCommit is set at Open from the catalog this handle is
 	// against. See oneSnapshotPerCommit.
 	oneSnapshotPerCommit bool
+
+	// afterCommit, when set, runs after each commit of a multi-step plan and
+	// can end the plan early by returning an error. Nil in every real run.
+	//
+	// A test seam, and a deliberate one: the interesting failures of a split
+	// merge are between its two commits, and that window cannot be reached
+	// from outside because the loop that walks the plan is in here. A process
+	// dying there is the case the SupersededProp design exists for, and it had
+	// never been exercised.
+	afterCommit func(step string) error
 }
 
 // Open loads a catalog and table.
@@ -514,6 +524,11 @@ func (h *Handle) MergeDelete(ctx context.Context, filter iceberg.BooleanExpressi
 			return nil
 		}); err != nil {
 			return shape, err
+		}
+		if h.afterCommit != nil {
+			if err := h.afterCommit(step.what); err != nil {
+				return shape, err
+			}
 		}
 	}
 	return shape, nil
