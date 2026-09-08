@@ -639,12 +639,15 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className="rail">
-        <a className="brand" href="#" onClick={(e) => e.preventDefault()}>
+        {/* Not a link. It went nowhere and did nothing, and being an anchor it
+            still took the first press of Tab on every screen — a keyboard user
+            paid a stop for the logo before reaching anything they could use. */}
+        <div className="brand">
           {/* The mark and the name. What it is belongs in About, not under
               the logo on every screen. */}
           <span className="brand-mark"><BrandMark height={46} /></span>
           <span><strong>Snook</strong></span>
-        </a>
+        </div>
         {/* One line of ambient things: whether the thing behind all of this
             is answering, and the two settings that change how it looks and
             how much it explains. None of them is navigation, and none of them
