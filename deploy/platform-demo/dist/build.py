@@ -118,6 +118,30 @@ ol li { margin: 0 0 2mm; }
 """
 
 
+def lede(md):
+    """The document's own opening paragraph, and the span of business days it
+    covers.
+
+    Both used to be written out here. The title came from the markdown and the
+    paragraph under it did not, so a run could be re-titled — three days
+    instead of eleven — and page one would still describe the old one. It did
+    exactly that. Whatever the document says is what the cover says.
+    """
+    body = md.split("\n", 1)[1] if md.startswith("# ") else md
+    para = []
+    for line in body.split("\n"):
+        if line.startswith("#"):
+            break
+        if not line.strip():
+            if para:
+                break
+            continue
+        para.append(line.strip())
+    days = sorted(set(re.findall(r"\b(20\d\d-\d\d-\d\d)\b", md)))
+    span = f"business days {days[0]} to {days[-1]}" if days else "platform demonstration"
+    return " ".join(para), span
+
+
 def main():
     md = open(SRC).read()
     cache = os.path.join(HERE, ".cache"); os.makedirs(cache, exist_ok=True)
@@ -127,13 +151,14 @@ def main():
         if not os.path.exists(p): sys.exit("missing image: " + f)
         imgs[f] = image_uri(p, cache)
     title, body = render(md, imgs)
+    opening, span = lede(md)
     page = ("<!doctype html><html><head><meta charset='utf-8'><title>%s</title>"
             "<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap'>"
             "<style>%s</style></head><body>"
             "<section class='cover'><p class='eyebrow'>Snook · snooketl · Raaga · Custody · Keyring</p><h1>%s</h1>"
-            "<p>A retail bank's data platform built from nothing and run for eleven business days: PCI tokenization and customer-level encryption during ingestion, before a row lands anywhere; the sources on premises pushing the protected data to the cloud; ingestion to three clouds at the same time, AWS, Google Cloud and Azure, with the catalog the platform brings where a cloud has none; disaster recovery of the ETL on a different cloud provider; the workload swapped to that provider and switched back. Every claim backed by a screenshot, a manifest or a probe of the tables.</p>"
-            "<p class='who'>XogtaTech · platform demonstration · business days 2026-09-01 to 2026-09-09</p></section>%s"
-            "</body></html>") % (H.escape(title), CSS, inline(title), body)
+            "<p>%s</p>"
+            "<p class='who'>XogtaTech · platform demonstration · %s</p></section>%s"
+            "</body></html>") % (H.escape(title), CSS, inline(title), inline(opening), H.escape(span), body)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b = p.chromium.launch(); pg = b.new_page()
