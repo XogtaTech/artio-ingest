@@ -15,7 +15,9 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 	"github.com/hamba/avro/v2/ocf"
 
+	"errors"
 	"github.com/XogtaTech/snook-extract/internal/manifest"
+	"github.com/hamba/avro/v2"
 )
 
 // rowSource yields one row at a time as text, which is all a text file has.
@@ -264,13 +266,67 @@ type avroSource struct {
 	first map[string]any
 }
 
+// avroLimits bounds what one record may allocate. The library's array and
+// bytes decoders honour these; its map decoder does not, which is why
+// refuseUnboundedTypes exists beside them.
+//
+// GO-2026-5048 and GO-2026-5047, unfixed upstream as of v2.31.0: a block
+// header carries a count the decoder trusts. codec_array.go checks that count
+// against MaxSliceAllocSize; the map decoder reads the same header and loops
+// on it unchecked, and ReadBlockHeader negates a negative length, so a
+// crafted header becomes an enormous positive count. A feed file that
+// declares a map can therefore drive allocation until the process dies.
+var avroLimits = avro.Config{
+	MaxByteSliceSize:  8 << 20,
+	MaxSliceAllocSize: 64 << 20,
+}.Freeze()
+
+// refuseUnboundedTypes rejects a schema that reaches the unbounded decoder.
+//
+// The extracts this reads are tabular: records of scalars, sometimes a union
+// with null, occasionally an array. A map is not something a column of a bank
+// feed is, so refusing one costs nothing here and takes the vulnerable path
+// out of reach — which is a better answer than waiting for a fix, because the
+// file arrives from outside and the process runs beside the sources.
+func refuseUnboundedTypes(s avro.Schema, depth int) error {
+	if depth > 64 {
+		return errors.New("avro schema nests deeper than 64 levels")
+	}
+	switch t := s.(type) {
+	case *avro.MapSchema:
+		return errors.New("avro map types are not accepted: the decoder does " +
+			"not bound them (GO-2026-5048), and a tabular extract has no use for one")
+	case *avro.RecordSchema:
+		for _, f := range t.Fields() {
+			if err := refuseUnboundedTypes(f.Type(), depth+1); err != nil {
+				return fmt.Errorf("field %s: %w", f.Name(), err)
+			}
+		}
+	case *avro.ArraySchema:
+		return refuseUnboundedTypes(t.Items(), depth+1)
+	case *avro.UnionSchema:
+		for _, u := range t.Types() {
+			if err := refuseUnboundedTypes(u, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func newAvroSource(path string) (*avroSource, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	dec, err := ocf.NewDecoder(f)
+	dec, err := ocf.NewDecoder(f, ocf.WithDecoderConfig(avroLimits))
 	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("open avro: %w", err)
+	}
+	// The header's schema is parsed before any record is read, so this is
+	// decided before the first byte of data reaches a decoder.
+	if err := refuseUnboundedTypes(dec.Schema(), 0); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("open avro: %w", err)
 	}
