@@ -13,7 +13,7 @@ require (
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
-	github.com/xogtatech/gomainframe v1.0.3
+	github.com/xogtatech/gomainframe v1.0.4
 	gocloud.dev v0.46.0
 )
 
@@ -152,3 +152,5 @@ replace github.com/XogtaTech/snook-tokstage => ../snook-tokstage
 replace github.com/xogtatech/keyring/client => ../../keyring/client
 
 replace github.com/xogtatech/keyring/core => ../../keyring/core
+
+replace github.com/xogtatech/gomainframe => ../../mainframego
