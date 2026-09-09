@@ -1,3 +1,9 @@
+# NOTE: this workflow has never run. There is no remote for this repository,
+# so nothing dispatches it, and when ci/check.sh was first written two modules
+# in the matrix below carried files the formatting step would have failed on.
+# It describes the intended gate; ci/check.sh is the one that holds today, and
+# it covers every module rather than the nine named here.
+#
 # CI for the ingestion platform: one job per module, gate on every push.
 #
 # This exists because of how the last several real bugs were found: not by a

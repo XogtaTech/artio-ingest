@@ -11,10 +11,10 @@ import (
 	"os"
 	"strings"
 
+	"context"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
-	"github.com/apache/arrow-go/v18/arrow/memory"
-	"context"
 )
 
 func read(path string, cols []string, n int) (map[string][]string, error) {
@@ -68,7 +68,10 @@ func main() {
 
 	if *schemaOnly {
 		r, err := file.OpenParquetFile(*a, false)
-		if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		defer r.Close()
 		pr, _ := pqarrow.NewFileReader(r, pqarrow.ArrowReadProperties{}, memory.DefaultAllocator)
 		sc, _ := pr.Schema()

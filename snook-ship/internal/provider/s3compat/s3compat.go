@@ -86,7 +86,7 @@ func (p *S3CompatProvider) BuildManifestURL(
 // Env injects S3-compat credentials and endpoint for rclone.
 func (p *S3CompatProvider) Env(creds *provider.Credentials) []string {
 	env := []string{
-		"AWS_ACCESS_KEY_ID="     + string(creds.AccessKeyID),
+		"AWS_ACCESS_KEY_ID=" + string(creds.AccessKeyID),
 		"AWS_SECRET_ACCESS_KEY=" + string(creds.SecretAccessKey),
 		// Tell rclone to use path-style addressing (required by MinIO and most S3-compat stores)
 		"RCLONE_S3_FORCE_PATH_STYLE=true",

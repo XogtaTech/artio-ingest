@@ -215,8 +215,8 @@ func (c *Client) buildCredentials(data map[string]any) (*Credentials, error) {
 			return nil, err
 		}
 		creds.Type = CredServicePrincipal
-		creds.SPTenantID     = []byte(tenant)
-		creds.SPClientID     = []byte(clientID)
+		creds.SPTenantID = []byte(tenant)
+		creds.SPClientID = []byte(clientID)
 		creds.SPClientSecret = []byte(secret)
 
 	default:

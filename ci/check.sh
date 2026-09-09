@@ -1,0 +1,84 @@
+#!/bin/sh
+# Everything the ingestion platform claims, checked in one command.
+#
+#   ci/check.sh
+#
+# There is a GitHub workflow beside this file and no remote to run it on. It
+# describes the same checks and has never executed: when this script was first
+# run, two of the modules in that workflow's matrix carried files gofmt would
+# rewrite, which its own formatting step would have failed on. A gate that
+# cannot fire does not hold anything — it records an intention.
+#
+# So this is what gates, and it covers more than the workflow does: the
+# workflow names nine modules and the repository has fourteen. The five it
+# leaves out are the deploy/ tools, and two of them were among the unformatted.
+# Modules are found here rather than listed, so the next one cannot be missed
+# the same way.
+#
+# What it does not cover is printed at the end.
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+
+modules=$(find . -name go.mod \
+	-not -path '*/vendor/*' -not -path '*/third_party/*' \
+	-not -path '*/node_modules/*' -not -path '*/.claude/*' \
+	-exec dirname {} \; | sort)
+
+for m in $modules; do
+	echo "== $m"
+	(
+		cd "$m"
+		unformatted=$(gofmt -l . | grep -vE 'vendor/|third_party/' || true)
+		if [ -n "$unformatted" ]; then
+			echo "gofmt would rewrite:" >&2
+			echo "$unformatted" >&2
+			exit 1
+		fi
+		go vet ./...
+		go build ./...
+		go test ./... -race -count=1 -timeout=900s
+	)
+done
+
+# The heap measurements, uninstrumented.
+#
+# They skip themselves under -race, and for a good reason: the detector
+# allocates in proportion to allocation traffic, which is the very thing the
+# two implementations differ in, so the measurement becomes one of the
+# detector. Skipping them there and not running them anywhere would quietly
+# drop the guarantee, so they are run here on their own.
+echo "== memory (no -race)"
+(cd snook-load && go test ./internal/ingest/ -run 'Holds|Memory|Heap' -count=1 -timeout=300s)
+
+# No credential in any contract, fixture or artifact. The same scan the
+# workflow runs, which is worth having here for the same reason as the rest.
+echo "== secrets in contracts"
+(cd snook-secrets && go run ./cmd/scan-secrets \
+	../deploy/scale/artifacts/contracts \
+	../deploy/testbed/contracts \
+	../deploy/blogstack/contracts \
+	../tests/liverun-artifacts/contracts \
+	../snook-run/internal/contract/testdata \
+	../snook-run/internal/governance/testdata)
+
+cat <<'GAPS'
+
+== passed. what this gate does not cover:
+
+  - The live databases and the cloud catalogs. Everything here runs against
+    fixtures, or against a real Iceberg catalog in a temp warehouse. Glue,
+    BigLake and Unity are reached only when one is named:
+    `SNOOK_CONFORMANCE_PROVIDER=… go test ./internal/ice -run Conformance`
+    in snook-load, which prints the providers it could not check.
+  - The Delta adapter, which is behind a build tag and unused: the platform
+    moved to Iceberg. `go test -tags delta ./internal/delta/` runs its store
+    contract, and cannot be folded in here — the tagged build panics at init,
+    because delta-go pulls arrow v14 and the Iceberg path pulls v18 and both
+    register Flight.proto. It is dead weight rather than an uncovered gate.
+  - snook-api and snook-ui. The workflow runs pytest and the UI build; this
+    does not, because neither has its dependencies installed by default.
+  - Fuzzing beyond its seed corpus, and throughput. Nothing here fails when
+    the platform gets slower.
+GAPS

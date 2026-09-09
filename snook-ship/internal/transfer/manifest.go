@@ -127,7 +127,7 @@ func (w *Writer) Write(
 
 	// Append checksum and trigger flag
 	m.ManifestSHA256 = hashStr
-	m.TriggerReady   = status == StatusSuccess
+	m.TriggerReady = status == StatusSuccess
 
 	finalBytes, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

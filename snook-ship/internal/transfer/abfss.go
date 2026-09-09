@@ -61,8 +61,8 @@ func convertMatch(source string, re *regexp.Regexp, nonTLS bool) (string, error)
 			"(expected abfss://<container>@<host>/<path>): %s", source)
 	}
 	container := m[1]
-	host      := m[2]
-	path      := m[3] // may be empty
+	host := m[2]
+	path := m[3] // may be empty
 
 	if container == "" {
 		return "", fmt.Errorf("container name is blank in: %s", source)

@@ -59,12 +59,10 @@ func mockCmd(outcome string) func(string, ...string) *exec.Cmd {
 func newRunnerConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg := newBaseConfig(t)
-	cfg.JobID   = "test-runner-job"
-	cfg.DryRun  = false
+	cfg.JobID = "test-runner-job"
+	cfg.DryRun = false
 	return cfg
 }
-
-
 
 // ── Runner tests ──────────────────────────────────────────────────────────────
 
@@ -229,7 +227,6 @@ func newTestUploader(t *testing.T, outcome string) *transfer.Uploader {
 	return transfer.NewUploaderWithFactory(cfg, log, mockCmd(outcome))
 }
 
-
 func TestUploader_SuccessfulUpload(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip()
@@ -367,4 +364,3 @@ func TestUploader_SHA256StoredInMetadata(t *testing.T) {
 		t.Errorf("SHA256 not found in --metadata arg, args: %v", capturedArgs)
 	}
 }
-

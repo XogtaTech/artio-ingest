@@ -1,7 +1,8 @@
 // Command adls-copy is the original Azure-only CLI, now superseded by snook-ship.
 //
 // This binary is kept for backward compatibility. All new development uses:
-//   snook-ship --provider azure ...
+//
+//	snook-ship --provider azure ...
 //
 // Copyright (c) 2024 xogtatech.com — https://xogtatech.com
 // Licensed under the Apache License, Version 2.0
@@ -40,7 +41,7 @@ func main() {
 	args = append([]string{"--provider", "azure"}, args...)
 
 	cmd := exec.Command(shipBin, args...)
-	cmd.Stdin  = os.Stdin
+	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 

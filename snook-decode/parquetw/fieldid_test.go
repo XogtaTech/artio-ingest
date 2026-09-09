@@ -105,8 +105,8 @@ func TestAssignFieldIDsDescendsIntoNesting(t *testing.T) {
 		arrow.Field{Name: "line2", Type: arrow.BinaryTypes.String},
 	)
 	in := []arrow.Field{
-		{Name: "cust_id", Type: arrow.PrimitiveTypes.Int32}, // 1
-		{Name: "address", Type: inner},                      // 2, members 3 and 4
+		{Name: "cust_id", Type: arrow.PrimitiveTypes.Int32},          // 1
+		{Name: "address", Type: inner},                               // 2, members 3 and 4
 		{Name: "tags", Type: arrow.ListOf(arrow.BinaryTypes.String)}, // 5, element 6
 	}
 	got := AssignFieldIDs(in)

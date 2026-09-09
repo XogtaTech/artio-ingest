@@ -172,7 +172,7 @@ func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOpt
 		args = append(args, "--ignore-existing")
 	case "ifSourceNewer":
 		args = append(args, "--update") // skip if dest is newer
-	// "true" and "prompt" — rclone overwrites by default
+		// "true" and "prompt" — rclone overwrites by default
 	}
 
 	// Concurrency
@@ -256,9 +256,9 @@ type rcloneStats struct {
 	Level string `json:"level"`
 	Msg   string `json:"msg"`
 	Stats struct {
-		Bytes       int64 `json:"bytes"`
-		Transfers   int64 `json:"transfers"`
-		Errors      int64 `json:"errors"`
+		Bytes     int64 `json:"bytes"`
+		Transfers int64 `json:"transfers"`
+		Errors    int64 `json:"errors"`
 	} `json:"stats"`
 }
 

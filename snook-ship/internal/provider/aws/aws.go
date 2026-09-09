@@ -94,7 +94,7 @@ func (p *AWSProvider) Env(creds *provider.Credentials) []string {
 		return nil
 	}
 	env := []string{
-		"AWS_ACCESS_KEY_ID="     + string(creds.AccessKeyID),
+		"AWS_ACCESS_KEY_ID=" + string(creds.AccessKeyID),
 		"AWS_SECRET_ACCESS_KEY=" + string(creds.SecretAccessKey),
 	}
 	if len(creds.SessionToken) > 0 {

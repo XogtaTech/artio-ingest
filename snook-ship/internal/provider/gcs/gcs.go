@@ -96,7 +96,7 @@ func (p *GCSProvider) Env(creds *provider.Credentials) []string {
 	switch creds.Auth {
 	case provider.AuthGCSHMAC:
 		return []string{
-			"RCLONE_GCS_ACCESS_KEY_ID="     + string(creds.GCSAccessKeyID),
+			"RCLONE_GCS_ACCESS_KEY_ID=" + string(creds.GCSAccessKeyID),
 			"RCLONE_GCS_SECRET_ACCESS_KEY=" + string(creds.GCSSecretAccessKey),
 		}
 	case provider.AuthGCSServiceAccount:

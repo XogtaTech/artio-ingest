@@ -7,24 +7,24 @@ import (
 	"testing"
 
 	"github.com/XogtaTech/snook-ship/internal/config"
-	"github.com/XogtaTech/snook-ship/internal/provider"
 	"github.com/XogtaTech/snook-ship/internal/logging"
+	"github.com/XogtaTech/snook-ship/internal/provider"
 	"github.com/XogtaTech/snook-ship/internal/vault"
 )
 
 const (
-	mockToken     = "hvs.mock_test_token"
-	mockSAS       = "?sv=MOCK_SAS_TOKEN"
-	mockTenant    = "mock-tenant-id"
-	mockClientID  = "mock-client-id"
-	mockSecret    = "mock-client-secret"
-	secretPath    = "secret/data/adls/test"
+	mockToken    = "hvs.mock_test_token"
+	mockSAS      = "?sv=MOCK_SAS_TOKEN"
+	mockTenant   = "mock-tenant-id"
+	mockClientID = "mock-client-id"
+	mockSecret   = "mock-client-secret"
+	secretPath   = "secret/data/adls/test"
 )
 
 // mockVault serves the minimum Vault HTTP API needed by the client.
 type mockVault struct {
-	approleFail bool
-	secretFail  bool
+	approleFail   bool
+	secretFail    bool
 	revokesCalled int
 }
 
@@ -79,9 +79,9 @@ func (m *mockVault) handler() http.Handler {
 		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
-					"sas_token":       mockSAS,
-					"sp_tenant_id":    mockTenant,
-					"sp_client_id":    mockClientID,
+					"sas_token":        mockSAS,
+					"sp_tenant_id":     mockTenant,
+					"sp_client_id":     mockClientID,
 					"sp_client_secret": mockSecret,
 				},
 			},
@@ -96,13 +96,13 @@ func newTestClient(t *testing.T, srv *httptest.Server,
 ) *vault.Client {
 	t.Helper()
 	cfg := &config.Config{
-		VaultAddr:         srv.URL,
-		VaultAuthMethod:   authMethod,
-		VaultToken:        []byte(mockToken),
-		VaultRoleID:       []byte("test-role"),
-		VaultSecretID:     []byte("test-secret"),
-		VaultApproleMount: "approle",
-		VaultK8sMount:     "kubernetes",
+		VaultAddr:            srv.URL,
+		VaultAuthMethod:      authMethod,
+		VaultToken:           []byte(mockToken),
+		VaultRoleID:          []byte("test-role"),
+		VaultSecretID:        []byte("test-secret"),
+		VaultApproleMount:    "approle",
+		VaultK8sMount:        "kubernetes",
 		VaultSecretPath:      secretPath,
 		VaultSecretKeyPrefix: "",
 		AuthMethod:           provider.AuthMethod(azureAuth),
@@ -147,14 +147,20 @@ func TestVaultClient_TokenAuth_FetchSP(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv, config.VaultAuthToken, "service_principal")
-	if err := client.Login(); err != nil { t.Fatalf("Login: %v", err) }
+	if err := client.Login(); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
 
 	creds, err := client.FetchCredentials()
-	if err != nil { t.Fatalf("FetchCredentials: %v", err) }
+	if err != nil {
+		t.Fatalf("FetchCredentials: %v", err)
+	}
 	defer creds.Zero()
 
 	secret, err := creds.SPClientSecretString()
-	if err != nil { t.Fatalf("SPClientSecretString: %v", err) }
+	if err != nil {
+		t.Fatalf("SPClientSecretString: %v", err)
+	}
 	if secret != mockSecret {
 		t.Errorf("got secret %q, want %q", secret, mockSecret)
 	}
@@ -172,11 +178,15 @@ func TestVaultClient_AppRole_Login(t *testing.T) {
 		t.Fatalf("AppRole login failed: %v", err)
 	}
 	creds, err := client.FetchCredentials()
-	if err != nil { t.Fatalf("FetchCredentials: %v", err) }
+	if err != nil {
+		t.Fatalf("FetchCredentials: %v", err)
+	}
 	defer creds.Zero()
 
 	sas, _ := creds.SASTokenString()
-	if sas != mockSAS { t.Errorf("got %q, want %q", sas, mockSAS) }
+	if sas != mockSAS {
+		t.Errorf("got %q, want %q", sas, mockSAS)
+	}
 }
 
 func TestVaultClient_AppRole_LoginFailure(t *testing.T) {
@@ -198,7 +208,9 @@ func TestVaultClient_SecretFail_PermissionDenied(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv, config.VaultAuthToken, "sas")
-	if err := client.Login(); err != nil { t.Fatalf("Login: %v", err) }
+	if err := client.Login(); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
 	if _, err := client.FetchCredentials(); err == nil {
 		t.Fatal("expected error on secret read")
 	}
@@ -212,7 +224,9 @@ func TestVaultClient_AppRole_RevokesOnClose(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv, config.VaultAuthAppRole, "sas")
-	if err := client.Login(); err != nil { t.Fatalf("Login: %v", err) }
+	if err := client.Login(); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
 	client.RevokeToken()
 	if mv.revokesCalled != 1 {
 		t.Errorf("expected 1 revoke call, got %d", mv.revokesCalled)
@@ -225,7 +239,9 @@ func TestVaultClient_Token_DoesNotRevoke(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv, config.VaultAuthToken, "sas")
-	if err := client.Login(); err != nil { t.Fatalf("Login: %v", err) }
+	if err := client.Login(); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
 	client.RevokeToken()
 	if mv.revokesCalled != 0 {
 		t.Errorf("static token should not be revoked, got %d revoke calls", mv.revokesCalled)
@@ -236,12 +252,14 @@ func TestVaultClient_Token_DoesNotRevoke(t *testing.T) {
 
 func TestCredentials_ZeroAfterClose(t *testing.T) {
 	creds := &vault.Credentials{
-		Type:           vault.CredSAS,
-		SASToken:       []byte("?sv=SUPERSECRET"),
+		Type:     vault.CredSAS,
+		SASToken: []byte("?sv=SUPERSECRET"),
 	}
 	creds.Zero()
 	for _, b := range creds.SASToken {
-		if b != 0 { t.Error("SASToken not zeroed") }
+		if b != 0 {
+			t.Error("SASToken not zeroed")
+		}
 	}
 }
 
@@ -268,8 +286,8 @@ func TestCredentials_AfterZero_Error(t *testing.T) {
 
 func TestCredentials_String_NoLeakage(t *testing.T) {
 	creds := &vault.Credentials{
-		Type:          vault.CredSAS,
-		SASToken:      []byte("?sv=SUPERSECRET"),
+		Type:     vault.CredSAS,
+		SASToken: []byte("?sv=SUPERSECRET"),
 	}
 	s := creds.String()
 	if containsStr(s, "SUPERSECRET") {

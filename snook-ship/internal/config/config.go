@@ -34,18 +34,18 @@ type Config struct {
 	Endpoint   string
 	Source     string
 
-	VaultAddr         string
-	VaultNamespace    string
-	VaultSkipVerify   bool
-	VaultAuthMethod   VaultAuthMethod
-	VaultToken        []byte
-	VaultRoleID       []byte
-	VaultSecretID     []byte
-	VaultApproleMount string
-	VaultK8sRole      string
-	VaultK8sMount     string
-	VaultK8sTokenPath string
-	VaultSecretPath   string
+	VaultAddr            string
+	VaultNamespace       string
+	VaultSkipVerify      bool
+	VaultAuthMethod      VaultAuthMethod
+	VaultToken           []byte
+	VaultRoleID          []byte
+	VaultSecretID        []byte
+	VaultApproleMount    string
+	VaultK8sRole         string
+	VaultK8sMount        string
+	VaultK8sTokenPath    string
+	VaultSecretPath      string
 	VaultSecretKeyPrefix string
 
 	Recursive           bool

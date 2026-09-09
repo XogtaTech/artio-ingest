@@ -15,13 +15,10 @@ import (
 func newManifestConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg := newBaseConfig(t)
-	cfg.JobID   = "test-manifest-job"
-	cfg.Source  = "/data/exports"
+	cfg.JobID = "test-manifest-job"
+	cfg.Source = "/data/exports"
 	return cfg
 }
-
-
-
 
 // ── File creation ─────────────────────────────────────────────────────────────
 

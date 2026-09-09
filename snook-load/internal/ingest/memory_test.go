@@ -119,6 +119,23 @@ func TestStreamingRewriteHoldsLessThanTheWholeFile(t *testing.T) {
 	if testing.Short() {
 		t.Skip("allocates a few hundred MB")
 	}
+	if raceEnabled {
+		// Measured under -race this test is a coin toss: three runs in a row
+		// gave 83%, 103% and 106% where an uninstrumented build gives 68-76%
+		// every time. The detector allocates shadow state in proportion to
+		// allocation traffic, the whole-file rewrite and the streaming one
+		// differ in traffic by design, and that difference lands on top of
+		// the difference being measured — 5.4MB of Parquet against a ~100MB
+		// backdrop that is mostly the detector.
+		//
+		// So it is skipped rather than loosened. A memory assertion with a
+		// margin wide enough to survive the race detector would no longer
+		// fail if streaming started holding the whole file, which is the only
+		// thing it is here to catch. snook's ci/check.sh runs it separately
+		// without -race, so the guarantee stays gated.
+		t.Skip("heap measurement under the race detector measures the detector; " +
+			"run without -race")
+	}
 	// Row groups of 50k rows, which is the shape a real Iceberg file has.
 	// Written as one row group the comparison is meaningless: a Parquet reader
 	// cannot hand out less than a row group, so both implementations decode the

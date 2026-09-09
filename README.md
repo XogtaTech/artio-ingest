@@ -76,6 +76,18 @@ driver-name strings in snook-extract/cmd/snook-extract/drivers.go.
 
 ## Tests
 
+```bash
+ci/check.sh          # this repository: every module, gofmt + vet + build + race
+ci/check-estate.sh   # every repository beside it, each with its own gate
+```
+
+The workflow in `.github/workflows/` describes the same checks and has never
+run — there is no remote to dispatch it, and when `ci/check.sh` was first
+written two modules in its matrix carried files its own formatting step would
+have failed on. The script is what gates, and it covers all fourteen modules
+rather than the nine the workflow names. Each gate prints what it does not
+cover.
+
 - Go: `go test ./...` in every module; healthcare fixtures and golden
   fingerprints pin cross-implementation parity.
 - tests/xogtatech_flow_tests.py: the 27-test framework-flow suite, run nightly.

@@ -11,27 +11,27 @@ import (
 
 func validAzureConfig() *config.Config {
 	cfg := config.DefaultConfig()
-	cfg.Provider        = provider.Azure
-	cfg.AuthMethod      = provider.AuthAzureSAS
-	cfg.Bucket          = "myaccount/raw"
-	cfg.Source          = "/data/exports"
+	cfg.Provider = provider.Azure
+	cfg.AuthMethod = provider.AuthAzureSAS
+	cfg.Bucket = "myaccount/raw"
+	cfg.Source = "/data/exports"
 	cfg.VaultSecretPath = "secret/data/snook-ship/azure"
-	cfg.VaultToken      = []byte("hvs.test")
+	cfg.VaultToken = []byte("hvs.test")
 	cfg.VaultAuthMethod = config.VaultAuthToken
 	return cfg
 }
 
 func validAWSConfig() *config.Config {
 	cfg := config.DefaultConfig()
-	cfg.Provider        = provider.AWS
-	cfg.AuthMethod      = provider.AuthAWSAccessKey
-	cfg.Backend         = backend.RClone
-	cfg.BackendBin      = "rclone"
-	cfg.Bucket          = "my-s3-bucket"
-	cfg.Region          = "us-east-1"
-	cfg.Source          = "/data/exports"
+	cfg.Provider = provider.AWS
+	cfg.AuthMethod = provider.AuthAWSAccessKey
+	cfg.Backend = backend.RClone
+	cfg.BackendBin = "rclone"
+	cfg.Bucket = "my-s3-bucket"
+	cfg.Region = "us-east-1"
+	cfg.Source = "/data/exports"
 	cfg.VaultSecretPath = "secret/data/snook-ship/aws"
-	cfg.VaultToken      = []byte("hvs.test")
+	cfg.VaultToken = []byte("hvs.test")
 	cfg.VaultAuthMethod = config.VaultAuthToken
 	return cfg
 }
@@ -79,7 +79,7 @@ func TestValidate_MissingAppRoleID(t *testing.T) {
 func TestValidate_MissingAppRoleSecretID(t *testing.T) {
 	cfg := validAzureConfig()
 	cfg.VaultAuthMethod = config.VaultAuthAppRole
-	cfg.VaultRoleID   = []byte("rid")
+	cfg.VaultRoleID = []byte("rid")
 	cfg.VaultSecretID = nil
 	assertValidationError(t, cfg, "--vault-secret-id")
 }
@@ -106,23 +106,23 @@ func TestValidate_InvalidBlockSize_TooLarge(t *testing.T) {
 func TestValidate_WebhookURLRequired(t *testing.T) {
 	cfg := validAzureConfig()
 	cfg.SendWebhook = true
-	cfg.WebhookURL  = ""
+	cfg.WebhookURL = ""
 	assertValidationError(t, cfg, "--webhook-url")
 }
 
 func TestValidate_S3CompatRequiresEndpoint(t *testing.T) {
 	cfg := validAWSConfig()
 	cfg.Provider = provider.S3Compat
-	cfg.Endpoint  = ""
+	cfg.Endpoint = ""
 	assertValidationError(t, cfg, "--endpoint")
 }
 
 func TestValidate_CollectsMultipleErrors(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Bucket          = ""
-	cfg.Source          = ""
+	cfg.Bucket = ""
+	cfg.Source = ""
 	cfg.VaultSecretPath = ""
-	cfg.VaultToken      = []byte("hvs.x")
+	cfg.VaultToken = []byte("hvs.x")
 	cfg.VaultAuthMethod = config.VaultAuthToken
 	err := cfg.Validate()
 	if err == nil {
@@ -152,9 +152,9 @@ func TestValidate_ValidAWS(t *testing.T) {
 
 func TestValidate_BypassVaultSkipsVaultValidation(t *testing.T) {
 	cfg := validAzureConfig()
-	cfg.BypassVault     = true
+	cfg.BypassVault = true
 	cfg.VaultSecretPath = ""
-	cfg.VaultToken      = nil
+	cfg.VaultToken = nil
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("bypass vault should skip vault validation: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestResolveBackend_AzureDefaultsToAzCopy(t *testing.T) {
 
 func TestResolveBackend_AWSDefaultsToRClone(t *testing.T) {
 	cfg := validAWSConfig()
-	cfg.Backend    = ""
+	cfg.Backend = ""
 	cfg.BackendBin = ""
 	cfg.ResolveBackend()
 	if cfg.Backend != backend.RClone {
@@ -190,7 +190,7 @@ func TestResolveBackend_AWSDefaultsToRClone(t *testing.T) {
 func TestResolveBackend_GCSDefaultsToRClone(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Provider = provider.GCS
-	cfg.Backend  = ""
+	cfg.Backend = ""
 	cfg.ResolveBackend()
 	if cfg.Backend != backend.RClone {
 		t.Errorf("GCS should default to rclone, got %s", cfg.Backend)
@@ -200,7 +200,7 @@ func TestResolveBackend_GCSDefaultsToRClone(t *testing.T) {
 func TestResolveBackend_S3CompatDefaultsToRClone(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Provider = provider.S3Compat
-	cfg.Backend  = ""
+	cfg.Backend = ""
 	cfg.ResolveBackend()
 	if cfg.Backend != backend.RClone {
 		t.Errorf("S3Compat should default to rclone, got %s", cfg.Backend)
@@ -209,7 +209,7 @@ func TestResolveBackend_S3CompatDefaultsToRClone(t *testing.T) {
 
 func TestResolveBackend_ExplicitOverrideRespected(t *testing.T) {
 	cfg := validAzureConfig()
-	cfg.Backend    = backend.RClone
+	cfg.Backend = backend.RClone
 	cfg.BackendBin = "rclone"
 	cfg.ResolveBackend()
 	if cfg.Backend != backend.RClone {
@@ -222,8 +222,8 @@ func TestResolveBackend_ExplicitOverrideRespected(t *testing.T) {
 func TestCopyOptions_MapsCorrectly(t *testing.T) {
 	cfg := validAzureConfig()
 	cfg.IncludePattern = "*.parquet"
-	cfg.CapMbps        = 500
-	cfg.DryRun         = true
+	cfg.CapMbps = 500
+	cfg.DryRun = true
 
 	opts := cfg.CopyOptions()
 	if opts.IncludePattern != "*.parquet" {
@@ -241,8 +241,8 @@ func TestCopyOptions_MapsCorrectly(t *testing.T) {
 
 func TestZeroCredentials_ZerosAllSecretFields(t *testing.T) {
 	cfg := validAzureConfig()
-	cfg.VaultToken    = []byte("hvs.supersecret")
-	cfg.VaultRoleID   = []byte("role-id")
+	cfg.VaultToken = []byte("hvs.supersecret")
+	cfg.VaultRoleID = []byte("role-id")
 	cfg.VaultSecretID = []byte("secret-id")
 	cfg.ZeroCredentials()
 	for i, b := range cfg.VaultToken {
@@ -261,11 +261,11 @@ func TestZeroCredentials_ZerosAllSecretFields(t *testing.T) {
 
 func TestNormalisedDestPath(t *testing.T) {
 	tests := []struct{ in, want string }{
-		{"/",           ""},
-		{"",            ""},
-		{"/landing/",   "landing"},
-		{"landing/2024","landing/2024"},
-		{"//double//",  "double"},
+		{"/", ""},
+		{"", ""},
+		{"/landing/", "landing"},
+		{"landing/2024", "landing/2024"},
+		{"//double//", "double"},
 	}
 	for _, tt := range tests {
 		cfg := &config.Config{DestPath: tt.in}

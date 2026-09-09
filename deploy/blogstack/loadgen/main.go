@@ -6,9 +6,9 @@
 // byte-identical data and a difference downstream is a difference in the
 // platform rather than in the fixture.
 //
-//   go run ./loadgen -engine postgres -dsn "postgres://snook:snookpw@localhost:5433/sourcedb" -rows 10000000
-//   go run ./loadgen -engine sqlserver -dsn "sqlserver://sa:Snook_Passw0rd!@localhost:55543" -rows 10000000
-//   go run ./loadgen -engine oracle  -dsn "oracle://system:snook@localhost:55544/FREEPDB1"  -rows 10000000
+//	go run ./loadgen -engine postgres -dsn "postgres://snook:snookpw@localhost:5433/sourcedb" -rows 10000000
+//	go run ./loadgen -engine sqlserver -dsn "sqlserver://sa:Snook_Passw0rd!@localhost:55543" -rows 10000000
+//	go run ./loadgen -engine oracle  -dsn "oracle://system:snook@localhost:55544/FREEPDB1"  -rows 10000000
 package main
 
 import (
@@ -33,12 +33,12 @@ func row(i int64, cards int64) (int64, int64, string, string, string, string, fl
 	return i, // claim_id
 		i % 2000000, // patient_id
 		fmt.Sprintf("%010d", 1000000000+i%899999999), // provider_npi
-		fmt.Sprintf("41111111111%05d", i%cards),      // card_number  (pci)
+		fmt.Sprintf("41111111111%05d", i%cards), // card_number  (pci)
 		fmt.Sprintf("%03d-%02d-%04d", 100+i%899, i%99, i%9999), // ssn (pii)
-		fmt.Sprintf("212555%04d", i%10000),                     // phone (pii)
-		float64((i*137)%9999999)/100.0,                         // claim_amount
-		fmt.Sprintf("ICD%05d", i%50000),                        // diagnosis_cd
-		fmt.Sprintf("2026-%02d-%02d", 1+i%12, 1+i%28)           // service_dt
+		fmt.Sprintf("212555%04d", i%10000), // phone (pii)
+		float64((i*137)%9999999) / 100.0, // claim_amount
+		fmt.Sprintf("ICD%05d", i%50000), // diagnosis_cd
+		fmt.Sprintf("2026-%02d-%02d", 1+i%12, 1+i%28) // service_dt
 }
 
 const ddlPG = `

@@ -112,9 +112,15 @@ Examples:
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Convert string flags to []byte
-			if vaultTokenStr != ""    { cfg.VaultToken    = []byte(vaultTokenStr) }
-			if vaultRoleIDStr != ""   { cfg.VaultRoleID   = []byte(vaultRoleIDStr) }
-			if vaultSecretIDStr != "" { cfg.VaultSecretID = []byte(vaultSecretIDStr) }
+			if vaultTokenStr != "" {
+				cfg.VaultToken = []byte(vaultTokenStr)
+			}
+			if vaultRoleIDStr != "" {
+				cfg.VaultRoleID = []byte(vaultRoleIDStr)
+			}
+			if vaultSecretIDStr != "" {
+				cfg.VaultSecretID = []byte(vaultSecretIDStr)
+			}
 
 			// Zero the string originals immediately
 			zeroString(&vaultTokenStr)
@@ -122,10 +128,18 @@ Examples:
 			zeroString(&vaultSecretIDStr)
 
 			// Convert string enums
-			if providerStr != ""   { cfg.Provider         = provider.Name(providerStr) }
-			if authMethodStr != "" { cfg.AuthMethod        = provider.AuthMethod(authMethodStr) }
-			if backendStr != ""    { cfg.Backend           = backend.Name(backendStr) }
-			if vaultAuthStr != ""  { cfg.VaultAuthMethod   = config.VaultAuthMethod(vaultAuthStr) }
+			if providerStr != "" {
+				cfg.Provider = provider.Name(providerStr)
+			}
+			if authMethodStr != "" {
+				cfg.AuthMethod = provider.AuthMethod(authMethodStr)
+			}
+			if backendStr != "" {
+				cfg.Backend = backend.Name(backendStr)
+			}
+			if vaultAuthStr != "" {
+				cfg.VaultAuthMethod = config.VaultAuthMethod(vaultAuthStr)
+			}
 
 			cfg.ResolveBackend()
 			os.Exit(runPipeline(cfg))
@@ -136,70 +150,70 @@ Examples:
 	f := root.Flags()
 
 	// ── Provider ────────────────────────────────────────────────────────────
-	f.StringVar(&providerStr,   "provider",    "azure",
+	f.StringVar(&providerStr, "provider", "azure",
 		"Cloud provider: azure | aws | gcs | s3compat")
 	f.StringVar(&authMethodStr, "auth-method", "sas",
 		"Credential type in Vault: sas | service_principal | access_key | iam_role | hmac | service_account")
-	f.StringVar(&backendStr,    "backend",     "",
+	f.StringVar(&backendStr, "backend", "",
 		"Transfer binary: azcopy | rclone (auto-selected by provider if empty)")
-	f.StringVar(&cfg.BackendBin,"backend-bin", "",
+	f.StringVar(&cfg.BackendBin, "backend-bin", "",
 		"Path to backend binary (default: azcopy or rclone on PATH)")
 
 	// ── Destination ─────────────────────────────────────────────────────────
-	f.StringVar(&cfg.Bucket,   "bucket",   "",  "Azure: <account>/<container> | Others: bucket name (required)")
+	f.StringVar(&cfg.Bucket, "bucket", "", "Azure: <account>/<container> | Others: bucket name (required)")
 	f.StringVar(&cfg.DestPath, "dest-path", "/", "Destination path within bucket")
-	f.StringVar(&cfg.Region,   "region",   "",  "AWS/GCS region (e.g. us-east-1, eu-west-1)")
-	f.StringVar(&cfg.Endpoint, "endpoint", "",  "S3-compat endpoint (e.g. https://minio.internal:9000)")
-	f.StringVar(&cfg.Source,   "source",   "",  "Source: local path, HTTPS URL, or ABFSS URL (required)")
+	f.StringVar(&cfg.Region, "region", "", "AWS/GCS region (e.g. us-east-1, eu-west-1)")
+	f.StringVar(&cfg.Endpoint, "endpoint", "", "S3-compat endpoint (e.g. https://minio.internal:9000)")
+	f.StringVar(&cfg.Source, "source", "", "Source: local path, HTTPS URL, or ABFSS URL (required)")
 
 	// ── Vault connectivity ──────────────────────────────────────────────────
-	f.StringVar(&cfg.VaultAddr,       "vault-addr",        cfg.VaultAddr,       "Vault server URL")
-	f.StringVar(&cfg.VaultNamespace,  "vault-namespace",   "",                  "Vault namespace (Enterprise/HCP)")
-	f.BoolVar  (&cfg.VaultSkipVerify, "vault-skip-verify", false,               "Skip TLS verify (dev only)")
+	f.StringVar(&cfg.VaultAddr, "vault-addr", cfg.VaultAddr, "Vault server URL")
+	f.StringVar(&cfg.VaultNamespace, "vault-namespace", "", "Vault namespace (Enterprise/HCP)")
+	f.BoolVar(&cfg.VaultSkipVerify, "vault-skip-verify", false, "Skip TLS verify (dev only)")
 
 	// ── Vault auth ──────────────────────────────────────────────────────────
-	f.StringVar(&vaultAuthStr,       "vault-auth-method",   "approle",               "token | approle | kubernetes")
-	f.StringVar(&vaultTokenStr,      "vault-token",         "",                      "Static Vault token")
-	f.StringVar(&vaultRoleIDStr,     "vault-role-id",       "",                      "AppRole role ID")
-	f.StringVar(&vaultSecretIDStr,   "vault-secret-id",     "",                      "AppRole secret ID")
-	f.StringVar(&cfg.VaultApproleMount, "vault-approle-mount", cfg.VaultApproleMount,"AppRole mount")
-	f.StringVar(&cfg.VaultK8sRole,   "vault-k8s-role",      "",                      "Kubernetes auth role")
-	f.StringVar(&cfg.VaultK8sMount,  "vault-k8s-mount",     cfg.VaultK8sMount,       "Kubernetes mount")
-	f.StringVar(&cfg.VaultK8sTokenPath,"vault-k8s-token-path",cfg.VaultK8sTokenPath, "K8s SA token path")
-	f.StringVar(&cfg.VaultSecretPath,"vault-secret-path",   "",                      "KV v2 data path (required)")
-	f.StringVar(&cfg.VaultSecretKeyPrefix,"vault-secret-key-prefix","",              "Field prefix in Vault secret")
+	f.StringVar(&vaultAuthStr, "vault-auth-method", "approle", "token | approle | kubernetes")
+	f.StringVar(&vaultTokenStr, "vault-token", "", "Static Vault token")
+	f.StringVar(&vaultRoleIDStr, "vault-role-id", "", "AppRole role ID")
+	f.StringVar(&vaultSecretIDStr, "vault-secret-id", "", "AppRole secret ID")
+	f.StringVar(&cfg.VaultApproleMount, "vault-approle-mount", cfg.VaultApproleMount, "AppRole mount")
+	f.StringVar(&cfg.VaultK8sRole, "vault-k8s-role", "", "Kubernetes auth role")
+	f.StringVar(&cfg.VaultK8sMount, "vault-k8s-mount", cfg.VaultK8sMount, "Kubernetes mount")
+	f.StringVar(&cfg.VaultK8sTokenPath, "vault-k8s-token-path", cfg.VaultK8sTokenPath, "K8s SA token path")
+	f.StringVar(&cfg.VaultSecretPath, "vault-secret-path", "", "KV v2 data path (required)")
+	f.StringVar(&cfg.VaultSecretKeyPrefix, "vault-secret-key-prefix", "", "Field prefix in Vault secret")
 
 	// ── Transfer ────────────────────────────────────────────────────────────
-	f.BoolVar  (&cfg.Recursive,           "recursive",            cfg.Recursive,  "Copy recursively")
-	f.StringVar(&cfg.Overwrite,           "overwrite",            cfg.Overwrite,  "true | false | ifSourceNewer | prompt")
-	f.IntVar   (&cfg.BlockSizeMB,         "block-size-mb",        cfg.BlockSizeMB,"Block size MiB (1-100, azcopy only)")
-	f.StringVar(&cfg.Concurrency,         "concurrency",          cfg.Concurrency,"Parallel transfers (AUTO)")
-	f.IntVar   (&cfg.CapMbps,             "cap-mbps",             0,              "Bandwidth cap Mbps (0=uncapped)")
-	f.StringVar(&cfg.BlobType,            "blob-type",            cfg.BlobType,   "Blob type (azcopy/Azure only)")
-	f.StringVar(&cfg.Tier,                "tier",                 "",             "Storage tier (Azure: Hot|Cool|Archive)")
-	f.StringVar(&cfg.ContentType,         "content-type",         "",             "MIME type override")
-	f.BoolVar  (&cfg.PutMD5,             "put-md5",              cfg.PutMD5,     "Compute and store MD5")
-	f.StringVar(&cfg.CheckMD5,           "check-md5",            cfg.CheckMD5,   "MD5 validation mode")
-	f.StringVar(&cfg.IncludePattern,     "include-pattern",      "",             "Semicolon-separated include globs")
-	f.StringVar(&cfg.ExcludePattern,     "exclude-pattern",      "",             "Semicolon-separated exclude globs")
-	f.StringVar(&cfg.IncludeAfter,       "include-after",        "",             "Include files modified after ISO-8601")
-	f.StringVar(&cfg.IncludeBefore,      "include-before",       "",             "Include files modified before ISO-8601")
-	f.BoolVar  (&cfg.PreservePermissions,"preserve-permissions", false,          "Preserve POSIX ACLs (ADLS HNS only)")
+	f.BoolVar(&cfg.Recursive, "recursive", cfg.Recursive, "Copy recursively")
+	f.StringVar(&cfg.Overwrite, "overwrite", cfg.Overwrite, "true | false | ifSourceNewer | prompt")
+	f.IntVar(&cfg.BlockSizeMB, "block-size-mb", cfg.BlockSizeMB, "Block size MiB (1-100, azcopy only)")
+	f.StringVar(&cfg.Concurrency, "concurrency", cfg.Concurrency, "Parallel transfers (AUTO)")
+	f.IntVar(&cfg.CapMbps, "cap-mbps", 0, "Bandwidth cap Mbps (0=uncapped)")
+	f.StringVar(&cfg.BlobType, "blob-type", cfg.BlobType, "Blob type (azcopy/Azure only)")
+	f.StringVar(&cfg.Tier, "tier", "", "Storage tier (Azure: Hot|Cool|Archive)")
+	f.StringVar(&cfg.ContentType, "content-type", "", "MIME type override")
+	f.BoolVar(&cfg.PutMD5, "put-md5", cfg.PutMD5, "Compute and store MD5")
+	f.StringVar(&cfg.CheckMD5, "check-md5", cfg.CheckMD5, "MD5 validation mode")
+	f.StringVar(&cfg.IncludePattern, "include-pattern", "", "Semicolon-separated include globs")
+	f.StringVar(&cfg.ExcludePattern, "exclude-pattern", "", "Semicolon-separated exclude globs")
+	f.StringVar(&cfg.IncludeAfter, "include-after", "", "Include files modified after ISO-8601")
+	f.StringVar(&cfg.IncludeBefore, "include-before", "", "Include files modified before ISO-8601")
+	f.BoolVar(&cfg.PreservePermissions, "preserve-permissions", false, "Preserve POSIX ACLs (ADLS HNS only)")
 
 	// ── Retry ───────────────────────────────────────────────────────────────
-	f.IntVar  (&cfg.MaxRetries,    "max-retries",     cfg.MaxRetries,    "Retry attempts")
+	f.IntVar(&cfg.MaxRetries, "max-retries", cfg.MaxRetries, "Retry attempts")
 	f.Int64Var(&cfg.RetryDelaySec, "retry-delay-sec", cfg.RetryDelaySec, "Initial retry delay (doubles each attempt)")
 
 	// ── Behaviour ───────────────────────────────────────────────────────────
-	f.BoolVar  (&cfg.DryRun,         "dry-run",           false,       "Preview without transferring")
-	f.BoolVar  (&cfg.UploadManifest, "upload-manifest",   true,        "Upload manifest as downstream trigger")
-	f.BoolVar  (&cfg.DeleteOnSuccess,"delete-on-success", false,       "Delete source after successful transfer")
-	f.BoolVar  (&cfg.SendWebhook,    "send-webhook",      false,       "POST manifest to webhook URL")
-	f.StringVar(&cfg.WebhookURL,     "webhook-url",       "",          "Webhook endpoint")
-	f.StringVar(&cfg.LogLevel,       "log-level",         cfg.LogLevel,"DEBUG | INFO | WARNING | ERROR | NONE")
-	f.StringVar(&cfg.LogDir,         "log-dir",           cfg.LogDir,  "Log and manifest directory")
-	f.StringVar(&cfg.JobID,          "job-id",            "",          "Job identifier (auto-generated if empty)")
-	f.BoolVar  (&cfg.BypassVault,    "bypass-vault",      false,       "Skip Vault — read creds from env (dev only)")
+	f.BoolVar(&cfg.DryRun, "dry-run", false, "Preview without transferring")
+	f.BoolVar(&cfg.UploadManifest, "upload-manifest", true, "Upload manifest as downstream trigger")
+	f.BoolVar(&cfg.DeleteOnSuccess, "delete-on-success", false, "Delete source after successful transfer")
+	f.BoolVar(&cfg.SendWebhook, "send-webhook", false, "POST manifest to webhook URL")
+	f.StringVar(&cfg.WebhookURL, "webhook-url", "", "Webhook endpoint")
+	f.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "DEBUG | INFO | WARNING | ERROR | NONE")
+	f.StringVar(&cfg.LogDir, "log-dir", cfg.LogDir, "Log and manifest directory")
+	f.StringVar(&cfg.JobID, "job-id", "", "Job identifier (auto-generated if empty)")
+	f.BoolVar(&cfg.BypassVault, "bypass-vault", false, "Skip Vault — read creds from env (dev only)")
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -334,7 +348,7 @@ func runPipeline(cfg *config.Config) int {
 	log.Info("  dest=%s", destURL.Safe)
 
 	// 8. Copy with retry
-	startTime   := time.Now()
+	startTime := time.Now()
 	providerEnv := prov.Env(creds)
 
 	// SDK-native backend: inject structured credentials + destination
@@ -342,8 +356,8 @@ func runPipeline(cfg *config.Config) int {
 	if tcs, ok := be.(backend.TransferContextSetter); ok {
 		tcs.SetTransferContext(creds, cfg.Provider, cfg.Bucket, cfg.NormalisedDestPath(), cfg.Region)
 	}
-	policy      := transfer.NewRetryPolicy(cfg.MaxRetries, cfg.RetryDelaySec)
-	opts        := cfg.CopyOptions()
+	policy := transfer.NewRetryPolicy(cfg.MaxRetries, cfg.RetryDelaySec)
+	opts := cfg.CopyOptions()
 
 	var copyResult *backend.CopyResult
 	if err := policy.Execute(func(attempt int) error {
@@ -452,19 +466,19 @@ func bypassVaultCreds(cfg *config.Config) *provider.Credentials {
 		if cfg.AuthMethod == provider.AuthAzureSAS {
 			creds.SASToken = []byte(os.Getenv("SAS_TOKEN"))
 		} else {
-			creds.SPTenantID     = []byte(os.Getenv("SP_TENANT_ID"))
-			creds.SPClientID     = []byte(os.Getenv("SP_CLIENT_ID"))
+			creds.SPTenantID = []byte(os.Getenv("SP_TENANT_ID"))
+			creds.SPClientID = []byte(os.Getenv("SP_CLIENT_ID"))
 			creds.SPClientSecret = []byte(os.Getenv("SP_CLIENT_SECRET"))
 		}
 	case provider.AWS, provider.S3Compat:
-		creds.AccessKeyID     = []byte(os.Getenv("AWS_ACCESS_KEY_ID"))
+		creds.AccessKeyID = []byte(os.Getenv("AWS_ACCESS_KEY_ID"))
 		creds.SecretAccessKey = []byte(os.Getenv("AWS_SECRET_ACCESS_KEY"))
-		creds.SessionToken    = []byte(os.Getenv("AWS_SESSION_TOKEN"))
+		creds.SessionToken = []byte(os.Getenv("AWS_SESSION_TOKEN"))
 	case provider.GCS:
 		if cfg.AuthMethod == provider.AuthGCSServiceAccount {
 			creds.GCSServiceAccountJSON = []byte(os.Getenv("GOOGLE_SA_JSON"))
 		} else {
-			creds.GCSAccessKeyID     = []byte(os.Getenv("GCS_ACCESS_KEY_ID"))
+			creds.GCSAccessKeyID = []byte(os.Getenv("GCS_ACCESS_KEY_ID"))
 			creds.GCSSecretAccessKey = []byte(os.Getenv("GCS_SECRET_ACCESS_KEY"))
 		}
 	}
