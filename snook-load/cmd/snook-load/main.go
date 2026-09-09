@@ -157,6 +157,33 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	return c
 }
 
+// credentialKeyIn names the first secret-bearing property in a props string,
+// or "" if there is none.
+//
+// Matched on the key rather than on the value: a value that looks like a
+// password is a guess, and a key named secret-access-key is a fact. The list is
+// the properties the catalogs actually read as credentials — see
+// internal/ice.applyCredentials — plus the generic words a new provider is
+// likely to spell them with.
+func credentialKeyIn(props string) string {
+	for _, pair := range strings.Split(props, ",") {
+		key, _, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if !ok {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(key))
+		switch {
+		case strings.Contains(k, "secret"), strings.Contains(k, "access-key"),
+			strings.Contains(k, "session-token"), strings.Contains(k, "password"),
+			strings.Contains(k, "credential"), strings.HasSuffix(k, ".token"),
+			strings.Contains(k, "private-key"):
+			return key
+		}
+	}
+
+	return ""
+}
+
 func (c *commonFlags) validate() error {
 	if c.catalogURI == "" || c.table == "" || c.inputManifest == "" {
 		return fmt.Errorf("requires -catalog-uri, -table and -input-manifest")
@@ -166,6 +193,24 @@ func (c *commonFlags) validate() error {
 	}
 	if c.catalogProps == "" {
 		c.catalogProps = os.Getenv("PUSHPARQ_CATALOG_PROPS")
+	} else if secret := credentialKeyIn(c.catalogProps); secret != "" {
+		// A command line is public. Every user on the host can read it out of
+		// the process table, it reaches shell history, and process accounting
+		// keeps it after the run is over. The `catalog` subcommand has always
+		// refused to take properties this way and says why:
+		//
+		//   Catalog credentials arrive the way they do everywhere else: by
+		//   reference, through the environment, never on a command line where
+		//   they would sit in a process listing and a shell history.
+		//
+		// The loading subcommands took them anyway, which made the principle
+		// advisory. Endpoints and addressing style stay on the flag because
+		// they are not secrets; a key does not.
+		return fmt.Errorf(
+			"CREDENTIAL_ON_COMMAND_LINE: -catalog-props carries %q, which every user on this "+
+				"host can read from the process table. Pass credentials in "+
+				"PUSHPARQ_CATALOG_PROPS instead; the flag is for settings such as s3.endpoint "+
+				"and s3.path-style-access", secret)
 	}
 	if c.catalogProvider != "" && c.catalogType != "" && c.catalogProvider != c.catalogType {
 		return fmt.Errorf("-catalog-provider and -catalog-type conflict")

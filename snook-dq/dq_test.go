@@ -77,7 +77,7 @@ func TestEvaluate(t *testing.T) {
 		{"not_null passes a full column", Rule{Check: "not_null", Columns: []string{"id"}},
 			"pass", "4 rows checked"},
 		{"accepted_values catches the stray", Rule{Check: "accepted_values", Column: "code",
-			Values: []string{"M", "F"}}, "fail", "X"},
+			Values: []string{"M", "F"}}, "fail", "letters len=1"},
 		{"accepted_values ignores nulls", Rule{Check: "accepted_values", Column: "code",
 			Values: []string{"M", "F", "X"}}, "pass", ""},
 		{"accepted_range catches out of bounds", Rule{Check: "accepted_range", Column: "id",
@@ -85,7 +85,7 @@ func TestEvaluate(t *testing.T) {
 		{"accepted_range passes inside bounds", Rule{Check: "accepted_range", Column: "id",
 			Min: f64(1), Max: f64(4)}, "pass", ""},
 		{"max_length catches the long one", Rule{Check: "max_length", Column: "email",
-			Value: f64(5)}, "fail", "chars"},
+			Value: f64(5)}, "fail", "len=8"},
 		{"max_length passes", Rule{Check: "max_length", Column: "code", Value: f64(1)},
 			"pass", ""},
 		{"unique catches the duplicate", Rule{Check: "unique", Columns: []string{"email"}},
@@ -93,7 +93,7 @@ func TestEvaluate(t *testing.T) {
 		{"unique passes on a key", Rule{Check: "unique", Columns: []string{"id"}},
 			"pass", ""},
 		{"matches_pattern catches the non-address", Rule{Check: "matches_pattern",
-			Column: "email", Pattern: `^[^@]+@[^@]+$`}, "fail", "nope"},
+			Column: "email", Pattern: `^[^@]+@[^@]+$`}, "fail", "letters len=4"},
 		{"warn downgrades a failure", Rule{Check: "not_null", Columns: []string{"code"},
 			OnFail: "warn"}, "warn", ""},
 		{"a rule naming an absent column is not a pass",
@@ -117,6 +117,16 @@ func TestEvaluate(t *testing.T) {
 			}
 			if tc.detail != "" && !strings.Contains(got[0].Detail, tc.detail) {
 				t.Errorf("detail = %q, want it to contain %q", got[0].Detail, tc.detail)
+			}
+			// And never the value itself. These details go into the run
+			// manifest and the log stream, and the values a rule fires on are
+			// the ones most likely to be sensitive — that is what makes them
+			// fail the rule.
+			for _, secret := range []string{"X", "nope", "not an address"} {
+				if strings.Contains(got[0].Detail, secret) {
+					t.Errorf("detail = %q, which contains the offending value %q",
+						got[0].Detail, secret)
+				}
 			}
 		})
 	}
@@ -199,4 +209,80 @@ func TestNoRulesReadsNothing(t *testing.T) {
 	if got != nil {
 		t.Fatalf("want no results, got %v", got)
 	}
+}
+
+// The rule that catches a card number must not print the card number.
+//
+// The platform's own card-txn contract carries this pattern on two columns:
+//
+//	matches_pattern  ^(?!.*\b\d{13,19}\b).*$
+//
+// Its whole purpose is to notice a PAN somewhere it should not be. It used to
+// find one and then write it into the run manifest and the log stream, which
+// turns a control into a second copy of the thing it was guarding — in a file
+// the platform's own documentation describes as one that gets copied around.
+func TestThePANRuleDoesNotPrintThePAN(t *testing.T) {
+	const pan = "4111111111111111"
+	dir := t.TempDir()
+	path := writePAN(t, dir, pan)
+
+	got, err := Evaluate([]string{path}, []Rule{{
+		Check: "matches_pattern", Column: "note", Pattern: `^(?!.*\b\d{13,19}\b).*$`,
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 result, got %d", len(got))
+	}
+	if got[0].Verdict == "pass" {
+		t.Fatal("the rule did not fire; the fixture proves nothing")
+	}
+	if strings.Contains(got[0].Detail, pan) {
+		t.Errorf("the detail carries the card number: %q", got[0].Detail)
+	}
+	// Still useful: the shape says what was wrong without being the thing.
+	for _, want := range []string{"digits", "len=", "sha256:"} {
+		if !strings.Contains(got[0].Detail, want) {
+			t.Errorf("detail %q does not carry %q; the example has stopped being diagnostic",
+				got[0].Detail, want)
+		}
+	}
+}
+
+// writePAN writes a one-column file with a card number hiding in a free-text
+// field, which is how a PAN reaches a column that was never meant to hold one.
+func writePAN(t *testing.T, dir, pan string) string {
+	t.Helper()
+	schema := arrow.NewSchema([]arrow.Field{
+		{Name: "note", Type: arrow.BinaryTypes.String, Nullable: true},
+	}, nil)
+	b := array.NewRecordBuilder(memory.DefaultAllocator, schema)
+	defer b.Release()
+	nb := b.Field(0).(*array.StringBuilder)
+	nb.Append("harmless")
+	nb.Append("refund for card " + pan + " please")
+	rec := b.NewRecord()
+	defer rec.Release()
+
+	path := filepath.Join(dir, "leak.parquet")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := pqarrow.NewFileWriter(schema, f,
+		parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy)),
+		pqarrow.DefaultWriterProps())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Write(rec); err != nil {
+		t.Fatal(err)
+	}
+	// The parquet writer closes the file it was given.
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
 }

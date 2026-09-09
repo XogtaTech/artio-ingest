@@ -17,6 +17,7 @@ package dq
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"math"
@@ -25,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -360,15 +362,71 @@ func (e *evaluator) addExample(s string) {
 	if len(e.examples) >= maxExamples {
 		return
 	}
-	if len(s) > 60 {
-		s = s[:60] + "…"
-	}
+	s = describe(s)
 	for _, have := range e.examples {
 		if have == s {
 			return
 		}
 	}
 	e.examples = append(e.examples, s)
+}
+
+// describe renders a failing value as its shape rather than itself.
+//
+// These examples land in the run manifest and in the log stream, and the run
+// manifest is a record that gets copied around — the platform says so about the
+// DSN it masks for the same reason. A rule that fires on a bad value used to
+// print the value, and the values a DQ rule fires on are the ones most likely
+// to matter: a card number in the wrong column, an email that failed a pattern,
+// an identifier outside its accepted set.
+//
+// The sharpest case is the platform's own card-txn contract, which carries
+//
+//	matches_pattern  ^(?!.*\b\d{13,19}\b).*$
+//
+// on two columns — a rule whose whole purpose is to catch a PAN somewhere it
+// should not be. It found one and then wrote it into the manifest.
+//
+// What is kept is what diagnosis actually needs: how long the value was, what
+// kind of characters it held, and a short digest so an operator can tell two
+// examples apart and match a value they hold against one they do not. The
+// digest is of the value alone, so the same bad value looks the same across
+// runs, which is what makes a repeated failure recognisable.
+func describe(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return fmt.Sprintf("%s len=%d sha256:%x", shapeOf(s), len(s), sum[:4])
+}
+
+// shapeOf names the character classes present, in a fixed order, so that
+// "digits" and "digits+letters" are distinguishable at a glance.
+func shapeOf(s string) string {
+	if s == "" {
+		return "empty"
+	}
+	var digits, letters, spaces, other bool
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			digits = true
+		case unicode.IsLetter(r):
+			letters = true
+		case unicode.IsSpace(r):
+			spaces = true
+		default:
+			other = true
+		}
+	}
+	parts := make([]string, 0, 4)
+	for _, p := range []struct {
+		on   bool
+		name string
+	}{{digits, "digits"}, {letters, "letters"}, {spaces, "spaces"}, {other, "punctuation"}} {
+		if p.on {
+			parts = append(parts, p.name)
+		}
+	}
+
+	return strings.Join(parts, "+")
 }
 
 func (e *evaluator) result(rows int64) Result {
