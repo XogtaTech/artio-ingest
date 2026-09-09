@@ -335,6 +335,7 @@ if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
 	done
 	elapsed=$(( ($(now_ms) - sustained_start) / 1000 ))
 	rows=$(source_rows "SELECT count(*) FROM customers")
+	sustained_want=$(source_rows "SELECT to_char(max(updated_at),'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM customers")
 	primary=$(watermark_of http://127.0.0.1:8282)
 	mirror=$(watermark_of http://127.0.0.1:8283)
 	# The assertion that matters is not the total. It is that the last day did
@@ -358,9 +359,23 @@ if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
 	if [ "$sustained_ok" != yes ]; then
 		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
 			"a run did not complete; see $out/step6.log"
+	elif [ -z "$primary" ] || [ -z "$mirror" ]; then
+		# Two empty watermarks are equal, and the check was only that they
+		# matched — so a run where neither destination could be read passed on
+		# the strength of both being unreadable. An assertion that a pair of
+		# missing measurements satisfies is not an assertion.
+		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
+			"a destination reported no watermark at all: primary=${primary:-<none>} mirror=${mirror:-<none>}"
 	elif [ "$primary" != "$mirror" ]; then
 		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
 			"the destinations ended at different points: primary=$primary mirror=$mirror"
+	elif [ "$primary" != "$sustained_want" ]; then
+		# And equal to each other is not the same as correct. Both destinations
+		# agreeing on a stale window would satisfy every check above; what says
+		# the work arrived is that they reached the source's own high-water
+		# mark.
+		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
+			"the destinations agree at $primary, which is not where the source is ($sustained_want)"
 	elif [ "$elapsed" -gt 600 ]; then
 		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
 			"took ${elapsed}s, over the 600s ceiling"
@@ -372,7 +387,7 @@ if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
 			"the sixth day cost ${growth}% of the first for the same 2000-row window; the run is scaling with the destination table, not with its window"
 	else
 		record 6 PASS "sustained workload: 6 consecutive incremental days" \
-			"$rows source rows, 12000 loaded in ${elapsed}s; the sixth day cost ${growth}% of the first for the same window; destinations level"
+			"$rows source rows, 12000 loaded in ${elapsed}s; the sixth day cost ${growth}% of the first for the same window; both destinations at the source's own $primary"
 	fi
 else
 	record 6 "NOT RUN" "sustained workload: 6 consecutive incremental days" \
