@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/XogtaTech/snook-obs/version"
 	"os"
 	"path/filepath"
 	"sort"
@@ -53,6 +54,12 @@ func main() {
 		os.Exit(runRun(os.Args[2:]))
 	case "status":
 		os.Exit(runStatus(os.Args[2:]))
+	case "-version", "--version", "version":
+		// An installed binary has to be able to say which build it is. Every
+		// manifest this platform wrote recorded tool_version "dev", because
+		// the field existed and nothing set it.
+		fmt.Println(version.String("snook-run"))
+		os.Exit(0)
 	case "-h", "--help", "help":
 		usage()
 		os.Exit(0)

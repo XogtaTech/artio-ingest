@@ -41,6 +41,7 @@ require (
 	github.com/JohnCGriffin/overflow v0.0.0-20211019200055-46fa312c352c // indirect
 	github.com/XogtaTech/snook-catalog v0.0.0
 	github.com/XogtaTech/snook-dq v0.0.0
+	github.com/XogtaTech/snook-obs v0.0.0-00010101000000-000000000000
 	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/apache/thrift v0.23.0 // indirect
@@ -175,3 +176,5 @@ replace github.com/XogtaTech/snook-dq => ../snook-dq
 replace github.com/apache/iceberg-go => ../third_party/iceberg-go
 
 replace github.com/XogtaTech/snook-catalog => ../snook-catalog
+
+replace github.com/XogtaTech/snook-obs => ../snook-obs

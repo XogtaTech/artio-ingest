@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/XogtaTech/snook-obs/version"
 	"hash"
 	"io"
 	"net/url"
@@ -73,6 +74,12 @@ func main() {
 		exit(runVerify(os.Args[2:]))
 	case "resync":
 		exit(runResync(os.Args[2:]))
+	case "-version", "--version", "version":
+		// An installed binary has to be able to say which build it is. Every
+		// manifest this platform wrote recorded tool_version "dev", because
+		// the field existed and nothing set it.
+		fmt.Println(version.String("snook-extract"))
+		os.Exit(0)
 	case "-h", "--help", "help":
 		usage()
 		os.Exit(0)

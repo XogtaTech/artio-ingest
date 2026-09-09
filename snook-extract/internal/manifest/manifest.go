@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/XogtaTech/snook-obs/version"
 	"io"
 	"os"
 	"sort"
@@ -252,10 +253,13 @@ func New(mode, table string) *Manifest {
 	return m
 }
 
-// Version is stamped into every manifest; overridden at build time via
+// Version is stamped into every manifest.
 //
-//	-ldflags "-X .../internal/manifest.Version=v0.2.0"
-var Version = "dev"
+// It defers to the shared version package so there is one place a build is
+// stamped rather than one per module — docs/install.sh sets that one, and this
+// follows. Overriding this variable directly still works and still wins, for a
+// build that wants the manifest to say something the binary does not.
+var Version = version.Version
 
 // ── Schema derivation ─────────────────────────────────────────────────
 

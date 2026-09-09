@@ -1,0 +1,40 @@
+# The clean environment.
+#
+# A qualification exercise is worth what its environment is worth. Run on the
+# machine the code was written on it proves that the code works where it was
+# written, which nobody doubted; the interesting failures are the ones that
+# come from a host that has never had this project on it — a missing toolchain,
+# an assumed sibling directory, a binary someone had on their PATH for months.
+#
+# So this starts from a base image with nothing in it but a Go toolchain, takes
+# the source at a stated revision, and follows the published installation
+# procedure. Where that procedure turns out not to exist, or not to work, the
+# exercise has found something, and docs/INSTALL.md is the answer rather than a
+# step added quietly here.
+FROM golang:1.26 AS build
+
+# The estate builds as a group: snook's modules reach keyring and each other
+# through go.mod replace directives pointing at sibling directories, so the
+# build context is the directory that holds them all rather than one repository.
+WORKDIR /src
+COPY snook /src/snook
+COPY keyring /src/keyring
+COPY snooketl /src/snooketl
+COPY mainframego /src/mainframego
+
+# Follow docs/INSTALL.md. It is copied in and run rather than transcribed, so
+# the image cannot drift from the document: if the document is wrong, this
+# fails.
+RUN sh /src/snook/docs/install.sh /opt/snook
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /opt/snook /opt/snook
+ENV PATH="/opt/snook/bin:${PATH}"
+
+# The installed set answers for itself. A container that starts and cannot say
+# what it is is not a deployment, it is a hope.
+RUN snook-run -version && snook-load -version && snook-extract -version
+
+WORKDIR /work
