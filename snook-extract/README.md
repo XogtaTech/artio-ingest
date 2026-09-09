@@ -45,7 +45,12 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
 
   `-dsn` carries the connection string; `${ENV_VARS}` in it are expanded so
   passwords stay in the environment, and credentials are masked before the
-  DSN enters the manifest. Exactly one of `-query` or `-from-table`.
+  DSN enters the manifest. Which DSN format a string is in is settled by the
+  driver it will be handed to and confirmed by that driver's own parser —
+  never inferred from the characters in the string, because those include the
+  password. A DSN the parser will not take is one whose password cannot be
+  located, so the manifest records that it was withheld rather than a
+  partially masked version of it. Exactly one of `-query` or `-from-table`.
   `-schema-only`, `-sample N` and `-list-tables` serve the authoring UI and
   read no data.
 

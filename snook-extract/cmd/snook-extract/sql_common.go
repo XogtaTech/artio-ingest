@@ -10,11 +10,14 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/XogtaTech/snook-extract/internal/manifest"
 	"github.com/XogtaTech/snook-extract/internal/pipeline"
@@ -248,7 +251,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	m := manifest.New("sql", *label)
 	m.Description = *description
 	m.Source.Driver = strings.ToLower(*driver)
-	m.Source.DSN = sanitizeDSN(*dsn) // pre-expansion form, secrets masked
+	m.Source.DSN = sanitizeDSN(*driver, *dsn) // pre-expansion form, secrets masked
 	m.Source.Query = effQ
 	if haveUpper {
 		m.Watermark = &manifest.Watermark{Column: effCol, Value: upper}
@@ -390,68 +393,106 @@ var (
 // is a record, not a credential store, and an over-masked connection string
 // costs a reader nothing while an under-masked one is a password in a file
 // that gets copied around.
-func sanitizeDSN(dsn string) string {
+func sanitizeDSN(driver, dsn string) string {
 	out := dsnKVSingle.ReplaceAllString(dsn, "$1=***")
 	out = dsnKVDouble.ReplaceAllString(out, "$1=***")
 	out = dsnKV.ReplaceAllString(out, "$1=***")
-	return maskUserInfo(out)
+
+	// A DSN that named its password as a keyed field has said what format it
+	// is in — the key is the format's own syntax, not something a password can
+	// spell by accident — and that form has no userinfo to mask.
+	return maskUserInfo(driver, out, out != dsn)
 }
 
-// maskUserInfo masks the password in the two userinfo shapes:
+// maskUserInfo masks the password in a DSN that carries one in its userinfo:
 //
 //	scheme://user:password@host/db
 //	user:password@tcp(host:3306)/db      (the native MySQL form, no scheme)
 //
-// It finds the last at-sign before the path rather than the first, which a
-// regular expression of the obvious kind does not.
+// Which of those a DSN is, is decided by the driver it will be handed to and
+// then confirmed by that driver's own parser — not by looking for punctuation.
+// Guessing from punctuation is what this used to do, and a password is made of
+// punctuation: "://" anywhere in the string was read as a scheme delimiter, so
+// the password "proto://TAIL_SECRET" in
 //
-// An at-sign is a legal password character, and both parsers this has to agree
-// with say so: Go's MySQL driver looks for the last '@' before the last '/',
-// and net/url takes the last '@' in the authority. Stopping at the first one
-// left everything after it in the manifest — "audit:synthetic@TAIL_SECRET@tcp(…)"
-// masked as "audit:***@TAIL_SECRET@tcp(…)", which is a password with its head
-// cut off and its tail published.
+//	audit:proto://TAIL_SECRET@tcp(127.0.0.1:3306)/db
 //
-// Where the boundaries cannot be found the whole string is masked. A DSN this
-// cannot parse is a DSN whose password this cannot locate, and a record is
-// worth less than a credential.
-func maskUserInfo(dsn string) string {
-	authority, prefix, suffix := userInfoSpan(dsn)
-	if authority == "" {
+// made the whole DSN look like a URL whose authority began after the password.
+// The user and password then appeared to be on opposite sides of the delimiter,
+// there was no "user:password" pair left to find, and the DSN went into the
+// manifest whole. Every character of that guess is under the control of whoever
+// chose the password, which is the wrong way round for a redaction.
+//
+// A DSN the driver's parser rejects is a DSN whose password cannot be located,
+// and the answer there is to publish none of it. What is lost is a field in a
+// record; what is kept is a credential.
+func maskUserInfo(driver, dsn string, keyedPassword bool) string {
+	if !strings.Contains(dsn, "@") {
+		// No userinfo shape at all, so nothing here to mask. This is also what
+		// keeps an unexpanded reference — "${PARQ_DSN}" — legible in the
+		// manifest instead of redacted for being unparseable.
 		return dsn
 	}
-	at := strings.LastIndex(authority, "@")
-	if at < 0 {
-		return dsn // no credentials in it
+	// Whichever name the DSN was labelled with — the friendly one a contract
+	// uses or the database/sql one — the format is the one its driver reads.
+	name := strings.ToLower(driver)
+	if resolved, ok := driverMap[name]; ok {
+		name = resolved
 	}
-	userinfo := authority[:at]
-	colon := strings.Index(userinfo, ":")
-	if colon < 0 {
-		return dsn // a user and no password
-	}
+	switch name {
+	case "mysql":
+		cfg, err := mysql.ParseDSN(dsn)
+		if err != nil {
+			return unparseableDSN(driver)
+		}
+		if cfg.Passwd == "" {
+			return dsn
+		}
+		cfg.Passwd = "***"
 
-	return prefix + userinfo[:colon] + ":***" + authority[at:] + suffix
+		return cfg.FormatDSN()
+
+	default:
+		// Every other driver this build registers takes either a URL or a
+		// keyword/value string. A keyword/value string has no userinfo — its
+		// password is a named field, which the substitutions above have
+		// already masked — so only the URL shape is left to handle here.
+		u, err := url.Parse(dsn)
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			// Not the URL form. A scheme with no host is the giveaway: "u:" in
+			// "u:TAIL@SECRET@host/db" parses as a scheme and the rest as an
+			// opaque blob, inside which no parser here can find a password.
+			if keyedPassword {
+				return dsn // keyword/value, and its password is already masked
+			}
+
+			return unparseableDSN(driver)
+		}
+		if u.User == nil {
+			return dsn
+		}
+		if _, ok := u.User.Password(); !ok {
+			return dsn // a user and no password
+		}
+		// url.String percent-encodes what it puts in the userinfo, so "***"
+		// would come back as "%2A%2A%2A" — a redaction nobody recognises as
+		// one. The mask goes in as a token that survives encoding unchanged
+		// and is swapped back afterwards.
+		u.User = url.UserPassword(u.User.Username(), passwordSentinel)
+
+		return strings.Replace(u.String(), passwordSentinel, "***", 1)
+	}
 }
 
-// userInfoSpan returns the part of the DSN that may carry credentials, and
-// what surrounds it.
-func userInfoSpan(dsn string) (authority, prefix, suffix string) {
-	if i := strings.Index(dsn, "://"); i >= 0 {
-		rest := dsn[i+3:]
-		end := strings.IndexAny(rest, "/?#")
-		if end < 0 {
-			end = len(rest)
-		}
+// passwordSentinel stands in for the password across URL re-encoding. It has
+// to be made only of characters url.String leaves alone.
+const passwordSentinel = "snookRedactedPassword"
 
-		return rest[:end], dsn[:i+3], rest[end:]
-	}
-	// The driver form: everything up to the last "/" may hold the credentials,
-	// because the database name follows it. Without one, the whole string.
-	if i := strings.LastIndex(dsn, "/"); i >= 0 {
-		return dsn[:i], "", dsn[i:]
-	}
-
-	return dsn, "", ""
+// unparseableDSN is what the manifest records in place of a DSN whose
+// credentials could not be located.
+func unparseableDSN(driver string) string {
+	return fmt.Sprintf("<redacted: this %s DSN did not parse, so its password could not be found>",
+		strings.ToLower(driver))
 }
 
 // sqlSchemaOnly prints the schema exactly as the run manifest will report it.

@@ -8,19 +8,19 @@ import (
 // A DSN goes into the run manifest, which is a record that gets copied around.
 // Anything that reaches it having looked like a password must not still be one.
 func TestSanitizeDSNMasksEveryShapeWeAreGiven(t *testing.T) {
-	for _, c := range []struct{ name, dsn string }{
-		{"postgres URL", "postgres://snook:hunter2@db.internal:5432/finance?sslmode=require"},
-		{"URL with punctuation in the password", "postgres://snook:p%40ss:w0rd!@db:5432/finance"},
-		{"libpq keyword/value", "host=db user=snook password=hunter2 dbname=finance"},
-		{"ODBC", "DRIVER={SQL Server};SERVER=db;UID=snook;PWD=hunter2;DATABASE=finance"},
+	for _, c := range []struct{ name, driver, dsn string }{
+		{"postgres URL", "postgres", "postgres://snook:hunter2@db.internal:5432/finance?sslmode=require"},
+		{"URL with punctuation in the password", "postgres", "postgres://snook:p%40ss:w0rd!@db:5432/finance"},
+		{"libpq keyword/value", "postgres", "host=db user=snook password=hunter2 dbname=finance"},
+		{"ODBC", "odbc", "DRIVER={SQL Server};SERVER=db;UID=snook;PWD=hunter2;DATABASE=finance"},
 
 		// The two the old sanitiser missed.
-		{"native MySQL, no scheme", "snook:hunter2@tcp(db.internal:3306)/finance?parseTime=true"},
-		{"native MySQL over a socket", "snook:hunter2@unix(/tmp/mysql.sock)/finance"},
-		{"libpq single-quoted with spaces", "host=db user=snook password='hunter 2 secret' dbname=finance"},
-		{"libpq double-quoted with spaces", `host=db user=snook password="hunter 2 secret" dbname=finance`},
+		{"native MySQL, no scheme", "mysql", "snook:hunter2@tcp(db.internal:3306)/finance?parseTime=true"},
+		{"native MySQL over a socket", "mysql", "snook:hunter2@unix(/tmp/mysql.sock)/finance"},
+		{"libpq single-quoted with spaces", "postgres", "host=db user=snook password='hunter 2 secret' dbname=finance"},
+		{"libpq double-quoted with spaces", "postgres", `host=db user=snook password="hunter 2 secret" dbname=finance`},
 	} {
-		got := sanitizeDSN(c.dsn)
+		got := sanitizeDSN(c.driver, c.dsn)
 		if strings.Contains(got, "hunter") {
 			t.Errorf("%s: the password survived: %s", c.name, got)
 		}
@@ -37,17 +37,18 @@ func TestSanitizeDSNMasksEveryShapeWeAreGiven(t *testing.T) {
 // works out which database a run read from.
 func TestSanitizeDSNKeepsWhatIdentifiesTheSource(t *testing.T) {
 	for _, c := range []struct {
-		dsn  string
-		keep []string
+		driver string
+		dsn    string
+		keep   []string
 	}{
-		{"postgres://snook:hunter2@db.internal:5432/finance?sslmode=require",
+		{"postgres", "postgres://snook:hunter2@db.internal:5432/finance?sslmode=require",
 			[]string{"postgres://", "snook", "db.internal:5432", "finance", "sslmode=require"}},
-		{"snook:hunter2@tcp(db.internal:3306)/finance?parseTime=true",
+		{"mysql", "snook:hunter2@tcp(db.internal:3306)/finance?parseTime=true",
 			[]string{"snook", "tcp(db.internal:3306)", "finance", "parseTime=true"}},
-		{"host=db user=snook password=hunter2 dbname=finance",
+		{"postgres", "host=db user=snook password=hunter2 dbname=finance",
 			[]string{"host=db", "user=snook", "dbname=finance"}},
 	} {
-		got := sanitizeDSN(c.dsn)
+		got := sanitizeDSN(c.driver, c.dsn)
 		for _, want := range c.keep {
 			if !strings.Contains(got, want) {
 				t.Errorf("masking %q removed %q: %s", c.dsn, want, got)
@@ -59,13 +60,14 @@ func TestSanitizeDSNKeepsWhatIdentifiesTheSource(t *testing.T) {
 // A DSN with no credentials in it must come through untouched, or a reader
 // cannot tell a masked secret from a mangled host.
 func TestSanitizeDSNLeavesACredentiallessDSNAlone(t *testing.T) {
-	for _, dsn := range []string{
-		"host=db dbname=finance sslmode=disable",
-		"postgres://db.internal:5432/finance",
-		"/var/lib/sqlite/finance.db",
-		"DRIVER={SQL Server};SERVER=db;Trusted_Connection=yes",
+	for _, tc := range []struct{ driver, dsn string }{
+		{"postgres", "host=db dbname=finance sslmode=disable"},
+		{"postgres", "postgres://db.internal:5432/finance"},
+		{"sqlite", "/var/lib/sqlite/finance.db"},
+		{"odbc", "DRIVER={SQL Server};SERVER=db;Trusted_Connection=yes"},
 	} {
-		if got := sanitizeDSN(dsn); got != dsn {
+		dsn := tc.dsn
+		if got := sanitizeDSN(tc.driver, dsn); got != dsn {
 			t.Errorf("sanitizeDSN(%q) = %q, want it unchanged", dsn, got)
 		}
 	}
@@ -74,7 +76,7 @@ func TestSanitizeDSNLeavesACredentiallessDSNAlone(t *testing.T) {
 // "tokenizer=" is not "token=".
 func TestSanitizeDSNDoesNotMaskALookalikeKey(t *testing.T) {
 	dsn := "host=db tokenizer=simple passwordless=yes"
-	if got := sanitizeDSN(dsn); got != dsn {
+	if got := sanitizeDSN("postgres", dsn); got != dsn {
 		t.Errorf("= %q, want unchanged", got)
 	}
 }
