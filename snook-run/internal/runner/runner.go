@@ -1102,8 +1102,7 @@ func ingestArgv(c *contract.Contract, values contract.RunValues, inputManifest, 
 // watermarkArgv asks the destination catalog, with the same flags an ingest
 // would use to reach it, so the two cannot drift apart about which table they
 // mean.
-func watermarkArgv(c *contract.Contract) ([]string, []string, error) {
-	catalog := c.Destination.Catalog
+func watermarkArgv(c *contract.Contract, catalog contract.Catalog) ([]string, []string, error) {
 	props, err := contract.ResolveRef(catalog.PropsRef)
 	if err != nil && catalog.PropsRef != "" {
 		return nil, nil, err
@@ -1471,7 +1470,7 @@ var errNoPreviousRun = errors.New("no previous run (latest missing)")
 // Nothing back from either means a first run, and reading from the beginning
 // is what a first run does.
 func sinceArgs(opts Options, c *contract.Contract, runDir string) []string {
-	if column, value := watermarkFromDestination(opts, c); column != "" {
+	if column, value := watermarkAcrossDestinations(opts, c); column != "" {
 		return []string{"-since-watermark-column", column, "-since-watermark-value", value}
 	}
 	prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
@@ -1497,8 +1496,56 @@ func sinceArgs(opts Options, c *contract.Contract, runDir string) []string {
 // come back, column then value, so a value containing anything at all needs no
 // quoting. Nothing back means the table has no watermark — a first run, or a
 // contract that is not incremental — which is not an error.
-func watermarkFromDestination(opts Options, c *contract.Contract) (column, value string) {
-	argv, env, err := watermarkArgv(c)
+// watermarkAcrossDestinations asks every catalog this contract writes to, and
+// answers only when they agree.
+//
+// A contract with mirrors has more than one destination, and the primary is
+// not all of them. When the primary commits and a mirror does not — the fan-out
+// is one process per catalog, so a failure part way through is ordinary — the
+// primary's table says the window is done and the mirror has never seen it.
+// Advancing on the primary alone starts the next extraction past a window one
+// destination is still missing, and nothing goes back for it: the replay guard
+// only refuses work it is offered, and that work is never offered again.
+//
+// Disagreement therefore means the contract as a whole has not reached any
+// watermark, and the caller falls back to the local manifest chain — which
+// advances only after a wholly successful run and so still names the last
+// window every destination received. That is what the chain was doing before
+// the watermark moved onto the table, by accident rather than by design, and
+// it is worth keeping on purpose.
+//
+// Compared rather than ordered, deliberately. The value is opaque here: a SQL
+// watermark is a column's maximum and a Kafka one is a JSON array of
+// per-partition offsets, and there is no ordering over both. Equality is
+// enough to answer the only question being asked, which is whether every
+// destination is at the same place.
+func watermarkAcrossDestinations(opts Options, c *contract.Contract) (column, value string) {
+	catalogs := []contract.Catalog{c.Destination.Catalog}
+	for _, also := range c.Destination.CatalogsAlso {
+		catalogs = append(catalogs, also.Catalog)
+	}
+	for i, catalog := range catalogs {
+		gotColumn, gotValue := watermarkFromCatalog(opts, c, catalog)
+		if gotColumn == "" {
+			// One destination with no watermark is a destination that has not
+			// been loaded by a version that records one, or not at all. Either
+			// way there is nothing the whole contract has reached.
+			return "", ""
+		}
+		if i == 0 {
+			column, value = gotColumn, gotValue
+			continue
+		}
+		if gotColumn != column || gotValue != value {
+			return "", ""
+		}
+	}
+
+	return column, value
+}
+
+func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.Catalog) (column, value string) {
+	argv, env, err := watermarkArgv(c, catalog)
 	if err != nil {
 		return "", ""
 	}

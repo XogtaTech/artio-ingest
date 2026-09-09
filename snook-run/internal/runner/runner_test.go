@@ -281,6 +281,24 @@ func TestToolProcess(t *testing.T) {
 			fmt.Printf(`{"table":%q,"exists":true,"columns":[]}`, flagValue(args, "-table"))
 			os.Exit(0)
 		}
+		// What each catalog says its watermark is. TEST_WATERMARKS is
+		// uri=value pairs; a catalog not named there has none.
+		if len(args) > 0 && args[0] == "watermark" {
+			for _, pair := range strings.Split(os.Getenv("TEST_WATERMARKS"), ",") {
+				uri, value, ok := strings.Cut(pair, "=")
+				if ok && uri == flagValue(args, "-catalog-uri") && value != "" {
+					fmt.Println("updated_at")
+					fmt.Println(value)
+				}
+			}
+			os.Exit(0)
+		}
+		// A catalog told to fail commits nothing, as an unreachable mirror
+		// does.
+		if uri := flagValue(args, "-catalog-uri"); uri != "" && uri == os.Getenv("TEST_FAIL_CATALOG") {
+			fmt.Fprintf(os.Stderr, "fake snook-load: %s is unreachable\n", uri)
+			os.Exit(1)
+		}
 		if err := os.WriteFile(flagValue(args, "-ingest-manifest"), []byte("{}\n"), 0o640); err != nil {
 			t.Fatal(err)
 		}

@@ -374,13 +374,9 @@ var (
 	dsnKVSingle = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*'(?:[^'\\]|\\.)*'`)
 	dsnKVDouble = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*"(?:[^"\\]|\\.)*"`)
 	dsnKV       = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*[^;\s]*`)
-	dsnURL      = regexp.MustCompile(`://([^:/@]*):([^@]*)@`)
-	// The native MySQL form has no scheme at all:
-	//   user:password@tcp(host:3306)/db
-	// so neither pattern above saw it and the password went into the manifest
-	// verbatim. Anchored at the start, because a colon and an at-sign later in
-	// a DSN are ordinary characters.
-	dsnUserInfo = regexp.MustCompile(`^([^:@/\s]*):([^@]*)@`)
+	// The userinfo forms are not matched by a pattern any more; see
+	// maskUserInfo, which has to find the *last* at-sign rather than the
+	// first.
 )
 
 // sanitizeDSN masks credentials before the DSN enters the manifest.
@@ -398,12 +394,64 @@ func sanitizeDSN(dsn string) string {
 	out := dsnKVSingle.ReplaceAllString(dsn, "$1=***")
 	out = dsnKVDouble.ReplaceAllString(out, "$1=***")
 	out = dsnKV.ReplaceAllString(out, "$1=***")
-	out = dsnURL.ReplaceAllString(out, "://$1:***@")
-	if !strings.Contains(out, "://") {
-		out = dsnUserInfo.ReplaceAllString(out, "$1:***@")
+	return maskUserInfo(out)
+}
+
+// maskUserInfo masks the password in the two userinfo shapes:
+//
+//	scheme://user:password@host/db
+//	user:password@tcp(host:3306)/db      (the native MySQL form, no scheme)
+//
+// It finds the last at-sign before the path rather than the first, which a
+// regular expression of the obvious kind does not.
+//
+// An at-sign is a legal password character, and both parsers this has to agree
+// with say so: Go's MySQL driver looks for the last '@' before the last '/',
+// and net/url takes the last '@' in the authority. Stopping at the first one
+// left everything after it in the manifest — "audit:synthetic@TAIL_SECRET@tcp(…)"
+// masked as "audit:***@TAIL_SECRET@tcp(…)", which is a password with its head
+// cut off and its tail published.
+//
+// Where the boundaries cannot be found the whole string is masked. A DSN this
+// cannot parse is a DSN whose password this cannot locate, and a record is
+// worth less than a credential.
+func maskUserInfo(dsn string) string {
+	authority, prefix, suffix := userInfoSpan(dsn)
+	if authority == "" {
+		return dsn
+	}
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return dsn // no credentials in it
+	}
+	userinfo := authority[:at]
+	colon := strings.Index(userinfo, ":")
+	if colon < 0 {
+		return dsn // a user and no password
 	}
 
-	return out
+	return prefix + userinfo[:colon] + ":***" + authority[at:] + suffix
+}
+
+// userInfoSpan returns the part of the DSN that may carry credentials, and
+// what surrounds it.
+func userInfoSpan(dsn string) (authority, prefix, suffix string) {
+	if i := strings.Index(dsn, "://"); i >= 0 {
+		rest := dsn[i+3:]
+		end := strings.IndexAny(rest, "/?#")
+		if end < 0 {
+			end = len(rest)
+		}
+
+		return rest[:end], dsn[:i+3], rest[end:]
+	}
+	// The driver form: everything up to the last "/" may hold the credentials,
+	// because the database name follows it. Without one, the whole string.
+	if i := strings.LastIndex(dsn, "/"); i >= 0 {
+		return dsn[:i], "", dsn[i:]
+	}
+
+	return dsn, "", ""
 }
 
 // sqlSchemaOnly prints the schema exactly as the run manifest will report it.
