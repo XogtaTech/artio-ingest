@@ -40,7 +40,7 @@ the generator that also emits its copybook, so the two cannot drift.
 | `ui/` | `journey.py` and `etl-journey.py`, which author a contract or a pipeline in a real browser and photograph every step |
 | `cloud/` | what the multi-cloud runs need, by cloud, and `cloud/artio/` for the Iceberg replication Jobs (`cloud/README.md`) |
 | `evidence/`, `evidence.py` | the screenshots, manifests, bundles and rendered tables; `evidence.py` photographs the tables, the dashboards and the lineage |
-| `GUIDE.md`, `RUNBOOK.md`, `PLAN-cloud.md`, `dist/` | the third run's guide, the memory runbook, the cloud plan; `dist/build.py` renders the distribution guide to PDF |
+| `GUIDE.md`, `RUNBOOK.md`, `PLAN-cloud.md`, `dist/` | the third run's guide, the memory runbook, the cloud plan; `dist/build.py` renders `GUIDE.md` itself to PDF, so the distributed document and the repository's are one file |
 | `.state/` | git-ignored: generated keys, the Vault's store and AppRole ids, run state, the landing directory, `target` |
 
 ## Running it
@@ -1219,7 +1219,7 @@ DR's Iceberg replicator, every snapshot of every table, in
 77. **A format version is a reader's contract** (`platform-demo`,
     `artio-dr`). Unity Catalog will not hold Iceberg delete files below
     format version 3, so the dimension's replica had to be version 3 to
-    carry eleven days of history. Version 3 is not a free upgrade: Athena
+    carry the dimension's history. Version 3 is not a free upgrade: Athena
     and Glue read to version 2 today, and Athena reading the same number
     as the other four engines is a claim this demo makes. Two consequences
     followed. The dimension is built copy-on-write everywhere now, so no

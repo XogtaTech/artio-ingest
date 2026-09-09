@@ -61,6 +61,23 @@ done
 echo "== memory (no -race)"
 (cd snook-load && go test ./internal/ingest/ -run 'Holds|Memory|Heap' -count=1 -timeout=300s)
 
+# The guide's evidence. Every screenshot it shows is a file in the repository,
+# and a guide that points at one which is no longer there is broken for the
+# reader and nobody else — the document renders, the image is a blank, and the
+# PDF ships. Cheap to check, so it is checked.
+echo "== guide evidence"
+(
+	cd deploy/platform-demo
+	missing=0
+	for f in $(grep -oE '!\[[^]]*\]\([^)]+\)' GUIDE.md | sed -E 's/.*\(([^)]+)\)/\1/'); do
+		if [ ! -f "$f" ]; then
+			echo "GUIDE.md references a missing file: $f" >&2
+			missing=$((missing + 1))
+		fi
+	done
+	[ "$missing" -eq 0 ] || exit 1
+)
+
 # No credential in any contract, fixture or artifact. The same scan the
 # workflow runs, which is worth having here for the same reason as the rest.
 echo "== secrets in contracts"

@@ -132,7 +132,7 @@ arrivals, control files with counts and digests, a business date carried
 into the table and the lineage. `README.md` there holds the measured numbers
 and the findings; `GUIDE.md` the day-by-day walk; `RUNBOOK.md` and
 `estate.sh` bring the machine to a phase within its memory; `PLAN-cloud.md`
-and `cloud/` the same estate on AWS and GCP. Evidence (screenshots, run
+and `cloud/` the same estate on AWS, Google Cloud and Azure. Evidence (screenshots, run
 manifests, governance bundles) is under `evidence/`.
 
 ## Pending build work (designed, not yet coded)

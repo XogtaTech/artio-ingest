@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render the distribution guide to a PDF.
 
-    ../../snook-api/.venv/bin/python dist/build.py [dist/GUIDE-distribution.md] [dist/<name>.pdf]
+    ../../snook-api/.venv/bin/python dist/build.py [GUIDE.md] [dist/<name>.pdf]
 
 Markdown in, one self-contained PDF out: the images under evidence/ are
 resampled to print width and embedded, the page is laid out for A4 and
@@ -12,8 +12,12 @@ import base64, html as H, os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "GUIDE-distribution.md")
-OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "snook-platform-demo.pdf")
+# GUIDE.md itself, not a distribution copy of it. There were two tellings of
+# the run for a while — this one and the repository's — and only one of them
+# was kept up to date. Image paths resolve against ROOT either way, so the
+# source can simply be the guide.
+SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "GUIDE.md")
+OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "protected-data-plane.pdf")
 IMG_WIDTH = 1100  # px; the A4 text width at 150 dpi, as JPEG
 
 
