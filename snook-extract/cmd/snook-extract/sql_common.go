@@ -207,10 +207,20 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	if haveLower || haveUpper {
 		var conds []string
 		if haveLower {
-			conds = append(conds, fmt.Sprintf("%s > %s", effCol, boundLiteral(drv, lower)))
+			lit, err := boundLiteral(drv, lower)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 2
+			}
+			conds = append(conds, fmt.Sprintf("%s > %s", effCol, lit))
 		}
 		if haveUpper {
-			conds = append(conds, fmt.Sprintf("%s <= %s", effCol, boundLiteral(drv, upper)))
+			lit, err := boundLiteral(drv, upper)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 2
+			}
+			conds = append(conds, fmt.Sprintf("%s <= %s", effCol, lit))
 		}
 		effQ = fmt.Sprintf("SELECT * FROM (%s) snook_extract_w WHERE %s", q, strings.Join(conds, " AND "))
 	}
@@ -702,7 +712,60 @@ func redactErr(err error) string {
 // session's NLS format (a plain string there raised ORA-01843 on the first
 // watermarked run); everything else gets the ISO form every engine reads.
 // A bound that is not a time is quoted as it was.
-func boundLiteral(drv, v string) string {
+// boundLiteral renders a watermark as a SQL literal, or refuses.
+//
+// The value is inlined into the extraction's WHERE clause, and it does not come
+// from the operator: the runner reads it from the destination table's Iceberg
+// properties. So write access to the destination decides what text reaches the
+// *source* database — a boundary worth stating, because it runs the opposite
+// way to the one people expect.
+//
+// Doubling quotes is not enough on its own. MySQL and MariaDB treat backslash
+// as an escape inside a string literal unless NO_BACKSLASH_ESCAPES is set, and
+// it is not by default, so a value of
+//
+//	x\' OR 1=1 --
+//
+// escaped by doubling becomes 'x\” OR 1=1 -- ' — where \' is a literal
+// apostrophe, the next quote closes the string, and the rest is SQL.
+//
+// Rather than escape per dialect, a watermark is checked for being a watermark.
+// It is a bound on an ordered column: a timestamp, a number, or a short opaque
+// token. None of those contains a quote or a backslash, and a value that does
+// is not a watermark whatever else it is. Refusing is also the answer that does
+// not depend on which database is at the other end, which matters for a tool
+// that speaks to six.
+func boundLiteral(drv, v string) (string, error) {
+	if lit, ok := timestampLiteral(drv, v); ok {
+		// Reformatted from a parsed time, so nothing of the input survives
+		// into the query except the instant it denoted.
+		return lit, nil
+	}
+	// A quote is allowed and doubled, which every engine understands and which
+	// keeps a legitimate value like O'Neil working. A backslash is not: it is
+	// the character that makes doubling insufficient, and no watermark needs
+	// one.
+	if bad := strings.IndexByte(v, '\\'); bad >= 0 {
+		return "", fmt.Errorf(
+			"WATERMARK_NOT_A_VALUE: the watermark %q contains a backslash at %d. Doubling quotes "+
+				"does not neutralise it on MySQL or MariaDB, where a backslash escapes inside a "+
+				"string literal, so this value could change the query it is placed in. A "+
+				"watermark is a bound on an ordered column and does not need one. It came from "+
+				"the destination table's properties; check what wrote it there",
+			v, bad)
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf(
+				"WATERMARK_NOT_A_VALUE: the watermark %q contains a control character", v)
+		}
+	}
+
+	return "'" + sqlEscape(v) + "'", nil
+}
+
+// timestampLiteral recognises the timestamp shapes a watermark arrives in.
+func timestampLiteral(drv, v string) (string, bool) {
 	for _, layout := range []string{
 		"2006-01-02 15:04:05.999999999 -0700 MST",
 		"2006-01-02 15:04:05.999999999 -0700 -0700",
@@ -717,9 +780,10 @@ func boundLiteral(drv, v string) string {
 		}
 		iso := t.Format("2006-01-02 15:04:05.999999")
 		if drv == "oracle" {
-			return "TIMESTAMP '" + iso + "'"
+			return "TIMESTAMP '" + iso + "'", true
 		}
-		return "'" + iso + "'"
+		return "'" + iso + "'", true
 	}
-	return "'" + sqlEscape(v) + "'"
+
+	return "", false
 }
