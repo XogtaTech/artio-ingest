@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -140,8 +141,13 @@ func TestARunIsTracedAndItsMetricsArePublished(t *testing.T) {
 			t.Errorf("missing %q in pushed metrics:\n%s", line, pushed.body)
 		}
 	}
-	if !strings.Contains(pushed.body, `snook_run_info{pipeline="`+c.Name+`",flow="extract-transfer-ingest",run_id="snook-run-`) {
-		t.Errorf("no snook_run_info in\n%s", pushed.body)
+	// The run id is a UUIDv7 — one shape across snook-run, snooketl and Raaga,
+	// so a run can be followed between them. Asserted as a shape rather than a
+	// prefix, because the prefix was the thing that made it a third scheme.
+	runInfo := regexp.MustCompile(`snook_run_info\{pipeline="` + regexp.QuoteMeta(c.Name) +
+		`",flow="extract-transfer-ingest",run_id="[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",outcome="succeeded"\} 1`)
+	if !runInfo.MatchString(pushed.body) {
+		t.Errorf("no snook_run_info with a UUIDv7 run id in\n%s", pushed.body)
 	}
 	latest, _ := os.Readlink(filepath.Join(stateDir, c.Name, "latest"))
 	file, err := os.ReadFile(filepath.Join(stateDir, c.Name, latest, "metrics.prom"))

@@ -267,12 +267,25 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}
 	started := time.Now().UTC()
 	ts := started.Format("20060102T150405.000000000Z")
-	seed := sha256.Sum256([]byte(c.Name + "|" + started.Format(time.RFC3339Nano)))
-	runID := "snook-run-" + hex.EncodeToString(seed[:12])
-	openLineageRunID, err := newUUID()
+	// One id for the run, and it is a UUIDv7.
+	//
+	// There were two here — a "snook-run-<sha>" of the contract name and the
+	// start time, and a separate UUID for OpenLineage — so one execution had
+	// two names and neither was the one snooketl or Raaga used. A UUIDv7 is
+	// what those mint, it is a valid OpenLineage runId, and it sorts by
+	// creation time as a string, so runs page in order without a second key.
+	//
+	// This is the run's identity: it names an execution, not the work the
+	// execution did. What names the work is the batch key, derived from the
+	// window rather than from the run (see snook-load's inmanifest.BatchKey),
+	// and the two are never used for each other's job — an idempotence guard
+	// keyed on a run id would never match a retry, and a log line keyed on a
+	// batch key could not tell two attempts apart.
+	runID, err := newRunID(started)
 	if err != nil {
-		return fmt.Errorf("generate OpenLineage run ID: %w", err)
+		return fmt.Errorf("generate run ID: %w", err)
 	}
+	openLineageRunID := runID
 	runDir := filepath.Join(opts.StateDir, c.Name, "runs", ts)
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		return err
@@ -1672,13 +1685,25 @@ func outputDataset(c *contract.Contract, ref contract.LineageRef) governance.Lin
 	return ds
 }
 
-func newUUID() (string, error) {
+// newRunID returns a UUIDv7: 48 bits of Unix milliseconds, then version,
+// randomness and variant per RFC 9562. Time-ordered, so ids sort by creation
+// as strings — which is what lets a run list be paged without a second sort,
+// and is the reason snooketl's run manifests require this shape.
+func newRunID(at time.Time) (string, error) {
 	var value [16]byte
 	if _, err := rand.Read(value[:]); err != nil {
 		return "", err
 	}
-	value[6] = (value[6] & 0x0f) | 0x40
+	ms := at.UTC().UnixMilli()
+	value[0] = byte(ms >> 40)
+	value[1] = byte(ms >> 32)
+	value[2] = byte(ms >> 24)
+	value[3] = byte(ms >> 16)
+	value[4] = byte(ms >> 8)
+	value[5] = byte(ms)
+	value[6] = (value[6] & 0x0f) | 0x70
 	value[8] = (value[8] & 0x3f) | 0x80
+
 	return fmt.Sprintf("%x-%x-%x-%x-%x", value[0:4], value[4:6], value[6:8], value[8:10], value[10:16]), nil
 }
 

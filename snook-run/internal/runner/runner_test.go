@@ -145,7 +145,12 @@ func runRequestedFlow(t *testing.T, flow string, wantSteps []string) {
 	if start.EventType != "START" || complete.EventType != "COMPLETE" {
 		t.Fatalf("OpenLineage event types = %s, %s", start.EventType, complete.EventType)
 	}
-	if start.Run.RunID != complete.Run.RunID || !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(start.Run.RunID) {
+	// A UUIDv7, and the same one on both events. The version nibble is 7 and
+	// not 4 because the run has one id now: what OpenLineage carries is the
+	// run's own id rather than a second UUID minted beside it, and the run's
+	// id is time-ordered so that a list of runs pages in creation order
+	// without a second sort. OpenLineage asks for a UUID and v7 is one.
+	if start.Run.RunID != complete.Run.RunID || !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(start.Run.RunID) {
 		t.Fatalf("invalid or unstable OpenLineage run ID %q / %q", start.Run.RunID, complete.Run.RunID)
 	}
 	if start.SchemaURL != governance.OpenLineageSchemaURL || start.Job.Name != c.Name || start.Job.Namespace != "urn:xogta:job:xogta:finance" {
