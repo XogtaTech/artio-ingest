@@ -9,14 +9,27 @@
 # one somebody is.
 #
 #   sh cloud/teardown-all.sh            # show what is running, delete nothing
-#   sh cloud/teardown-all.sh --delete   # delete it
+#   sh cloud/teardown-all.sh --delete   # delete the clusters and what bills beside them
+#   sh cloud/teardown-all.sh --nuke     # delete the containing project / resource group
+#
+# There is no single "delete everything" in AWS, and it is worth being plain
+# about that rather than implying otherwise. GCP and Azure both have one, but
+# it sits a level above the resources: deleting the *project* or the *resource
+# group* takes everything inside it with it, and nothing smaller is exhaustive.
+# AWS has no equivalent below closing the account, so --nuke there deletes the
+# CloudFormation stacks that created things and then sweeps by resource type —
+# which is thorough, and still not a guarantee. Check the bill afterwards.
 #
 # Each cloud is independent: a missing CLI or missing credentials skips that
 # cloud and says so, rather than failing the run. Nothing here is reversible.
 set -eu
 
 DELETE=no
-[ "${1:-}" = "--delete" ] && DELETE=yes
+NUKE=no
+case "${1:-}" in
+--delete) DELETE=yes ;;
+--nuke) DELETE=yes NUKE=yes ;;
+esac
 
 AWS_REGION=${AWS_REGION:-us-east-1}
 AWS_CLUSTER=${AWS_CLUSTER:-snook-demo}
@@ -83,6 +96,33 @@ else
 		echo "  idle elastic IP $eip"
 		run aws ec2 release-address --region "$AWS_REGION" --allocation-id "$eip"
 	done
+	if [ "$NUKE" = yes ]; then
+		# The closest thing AWS has to a delete-all: the stacks that created
+		# the cluster and its network, then the things created outside them.
+		say "AWS: stacks, buckets, registries"
+		for st in $(aws cloudformation describe-stacks --region "$AWS_REGION" \
+			--query 'Stacks[?starts_with(StackName, `eksctl-`)].StackName' \
+			--output text 2>/dev/null); do
+			echo "  stack $st"
+			run aws cloudformation delete-stack --region "$AWS_REGION" --stack-name "$st"
+		done
+		for b in $(aws s3api list-buckets --query 'Buckets[].Name' --output text 2>/dev/null); do
+			case "$b" in
+			snook-demo-*|*-snook-*)
+				echo "  bucket $b"
+				# A bucket with objects in it will not delete; empty it first.
+				run aws s3 rm "s3://$b" --recursive
+				run aws s3api delete-bucket --bucket "$b" --region "$AWS_REGION"
+				;;
+			esac
+		done
+		for r in $(aws ecr describe-repositories --region "$AWS_REGION" \
+			--query 'repositories[].repositoryName' --output text 2>/dev/null); do
+			echo "  ECR repository $r"
+			run aws ecr delete-repository --region "$AWS_REGION" --repository-name "$r" --force
+		done
+	fi
+
 	echo "  still running (check by hand):"
 	aws ec2 describe-instances --region "$AWS_REGION" \
 		--filters Name=instance-state-name,Values=running \
@@ -106,16 +146,35 @@ else
 	echo "  buckets:"
 	gcloud storage buckets list --project "$GCP_PROJECT" --format='value(name)' 2>/dev/null |
 		sed 's/^/    gs:\/\//' || echo "    (no permission to list)"
+
+	if [ "$NUKE" = yes ]; then
+		# This is GCP's delete-all, and it is the whole project. Everything in
+		# it goes: clusters, buckets, BigLake datasets, service accounts, the
+		# lot. The project is recoverable for 30 days and then is not.
+		say "GCP: delete the project"
+		echo "  project $GCP_PROJECT — everything in it, recoverable for 30 days"
+		run gcloud projects delete "$GCP_PROJECT" --quiet
+	fi
 fi
 
 # ── Azure ───────────────────────────────────────────────────────────
 say "Azure (resource group $AZ_GROUP)"
 if ! command -v az >/dev/null 2>&1; then
-	echo "  az CLI not installed. Deleting the resource group removes everything"
-	echo "  in it in one step:"
+	echo "  az CLI not installed (brew install azure-cli). Azure's delete-all is"
+	echo "  the resource group — everything inside one goes with it:"
+	echo "    az login"
+	echo "    az group list --output table            # find the ones to remove"
 	echo "    az group delete --name $AZ_GROUP --yes"
-	echo "  Databricks workspaces are billed separately from the group's compute;"
-	echo "  check the workspace is gone too."
+	echo
+	echo "  A Databricks workspace lives in its own resource group, usually a"
+	echo "  managed one named after the workspace. Deleting the workspace's own"
+	echo "  group removes the managed one with it; check both are gone."
+elif [ "$NUKE" = yes ]; then
+	# Azure's delete-all: every group, which is every resource.
+	for g in $(az group list --query '[].name' --output tsv 2>/dev/null); do
+		echo "  resource group $g"
+		run az group delete --name "$g" --yes --no-wait
+	done
 else
 	run az group delete --name "$AZ_GROUP" --yes
 fi
@@ -133,5 +192,12 @@ if command -v kind >/dev/null 2>&1 && kind get clusters 2>/dev/null | grep -q .;
 fi
 
 if [ "$DELETE" = no ]; then
-	printf '\nNothing was deleted. Re-run with --delete.\n'
+	printf '\nNothing was deleted.\n'
+	printf '  --delete  the clusters, and what bills alongside them\n'
+	printf '  --nuke    the containing project / resource group / stacks\n'
+fi
+if [ "$NUKE" = yes ]; then
+	printf '\nCheck the bill in 24 hours. A sweep by resource type is thorough\n'
+	printf 'and is not a proof: anything created outside the names this script\n'
+	printf 'knows about is still there.\n'
 fi
