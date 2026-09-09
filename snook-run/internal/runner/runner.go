@@ -501,6 +501,16 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return fail(err)
 	}
 
+	// Finish what the last run started before starting another window. An
+	// incremental extract's lower bound comes from the destinations, and that
+	// answer is only meaningful once they agree.
+	if opts.Incremental {
+		if err := finishPreviousDeliveries(ctx, opts, c, rm, stream,
+			filepath.Join(opts.StateDir, c.Name)); err != nil {
+			return fail(err)
+		}
+	}
+
 	extractManifestPath := filepath.Join(runDir, "extract.manifest.json")
 
 	// ── extract step ──────────────────────────────────────────────
@@ -584,8 +594,25 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 			return fail(fmt.Errorf("flow %s requires a manifest next to source files (%s)", flow, alt))
 		}
 	}
+	// Everything that could refuse this batch has now had its say:
+	// reconciliation against the sender's marker, the drift check, the
+	// column-scoped DQ snook-extract evaluated over the rows it wrote, the
+	// history-scoped DQ evaluated here, the transfer that puts the files where
+	// the loader will look for them, and the loader invocation the contract
+	// resolves to. Past this line the only thing left is delivery, so this is
+	// where a batch becomes one that is owed.
+	//
+	// The distinction matters to recovery and nowhere else. A run that failed
+	// a check also left an extract manifest behind, and ingestion was never
+	// called for it precisely because it was rejected; a recovery that keys on
+	// "there is a manifest" would hand that batch to the loader on the next
+	// run, carrying it past the check that refused it. What is owed is not
+	// what was extracted — it is what was extracted and then cleared.
 	argv, env, err := ingestArgv(c, opts.RunValues, inputManifest, ingestManifestPath, extractM != nil)
 	if err != nil {
+		return fail(err)
+	}
+	if err := markReadyForDelivery(runDir, inputManifest, extractM != nil); err != nil {
 		return fail(err)
 	}
 	if err := execStep(ctx, opts, rm, stream, "ingest", bin(opts, "snook-load"), argv, env); err != nil {
@@ -687,7 +714,11 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Extract.WatermarkColumn != "" {
 			argv = append(argv, "-watermark-column", c.Extract.WatermarkColumn)
 			if opts.Incremental {
-				argv = append(argv, sinceArgs(opts, c, runDir)...)
+				since, err := sinceArgs(opts, c, runDir)
+				if err != nil {
+					return nil, nil, err
+				}
+				argv = append(argv, since...)
 			}
 		}
 	case "unload":
@@ -739,7 +770,11 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 			// to continue from, it is the first load, and the first load is
 			// the full table: one job, run every day, whose first day is
 			// naturally a full load and every later day a delta.
-			if since := sinceArgs(opts, c, runDir); len(since) > 0 {
+			since, err := sinceArgs(opts, c, runDir)
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(since) > 0 {
 				argv = append(argv, since...)
 			} else {
 				fmt.Fprintln(os.Stderr, "snook-run: no watermark on the destination and no previous run to continue from; this run is the full load")
@@ -1469,17 +1504,56 @@ var errNoPreviousRun = errors.New("no previous run (latest missing)")
 //
 // Nothing back from either means a first run, and reading from the beginning
 // is what a first run does.
-func sinceArgs(opts Options, c *contract.Contract, runDir string) []string {
-	if column, value := watermarkAcrossDestinations(opts, c); column != "" {
-		return []string{"-since-watermark-column", column, "-since-watermark-value", value}
-	}
-	prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
-	if err != nil {
-		return nil
-	}
+func sinceArgs(opts Options, c *contract.Contract, runDir string) ([]string, error) {
+	column, value, state := watermarkAcrossDestinations(opts, c)
+	switch state {
+	case watermarkAgreed:
+		return []string{"-since-watermark-column", column, "-since-watermark-value", value}, nil
 
-	return []string{"-since-manifest", prev}
+	case watermarkDisagrees:
+		// Every destination was asked and they are not at the same place, and
+		// the batch that would have put that right has already been replayed
+		// by the time this is reached. Falling back to the last successful
+		// manifest here would extract a *wider* window than the one a
+		// destination is missing — the rows it already has, plus the new ones
+		// — and a wider window is a different batch: a different upper bound
+		// and a different row count make a different batch key, so the replay
+		// guard lets it in and the rows that did land land again.
+		//
+		// Losing a window and duplicating one are both wrong. Refusing is not:
+		// the state is nameable, an operator can act on it, and nothing is
+		// written in the meantime.
+		return nil, fmt.Errorf(
+			"the destinations are not at the same watermark and replaying the last batch did not "+
+				"put that right: %s is at %q. Extracting now would re-read rows a destination "+
+				"already holds and append them again. Bring the destinations level before "+
+				"continuing", c.Destination.Table, value)
+
+	default: // watermarkAbsent
+		// No destination records a watermark: nothing here has been loaded by
+		// a version that writes one. The local chain is the answer until one
+		// has been, and it advances only after a wholly successful run.
+		prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
+		if err != nil {
+			return nil, nil
+		}
+
+		return []string{"-since-manifest", prev}, nil
+	}
 }
+
+// watermarkState says what asking every destination produced.
+type watermarkState int
+
+const (
+	// watermarkAbsent: no destination carries one.
+	watermarkAbsent watermarkState = iota
+	// watermarkAgreed: every destination carries the same one.
+	watermarkAgreed
+	// watermarkDisagrees: they carry different ones, so the contract as a
+	// whole is not at any single window.
+	watermarkDisagrees
+)
 
 // watermarkFromDestination asks the destination table how far the source had
 // been read when it was last loaded.
@@ -1496,6 +1570,139 @@ func sinceArgs(opts Options, c *contract.Contract, runDir string) []string {
 // come back, column then value, so a value containing anything at all needs no
 // quoting. Nothing back means the table has no watermark — a first run, or a
 // contract that is not incremental — which is not an error.
+// finishPreviousDeliveries re-offers the last run's cleared batch to every
+// destination before a new window is extracted.
+//
+// The fan-out is one process per catalog, so a run can commit to the
+// destination and fail at a mirror. What is then owed is that exact batch —
+// the files are still where they landed and the manifest that describes them
+// is still in the run directory — and re-offering it is cheap and safe: the
+// replay guard is keyed on the batch, so a destination that already has it
+// does nothing.
+//
+// Only a batch a run had cleared for delivery is owed. See
+// markReadyForDelivery: a run that was refused by a check left an extract
+// manifest behind too, and that manifest is not a pending delivery.
+//
+// Extracting a new window instead is the thing to avoid, and it is not enough
+// to extract the *missing* window either. The next extraction's window would
+// start where the last successful run ended and finish wherever the source is
+// now, which is wider than the batch a mirror is missing: it re-reads rows the
+// destination already holds. A wider window is a different batch — a different
+// upper bound and a different row count make a different batch key — so the
+// guard admits it and the rows that landed land again. Losing a window and
+// duplicating one are both wrong; replaying the batch that was actually owed
+// is neither.
+//
+// A replay that fails leaves the run refusing to go on, because the alternative
+// is stacking a second unfinished window on the first.
+func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Contract,
+	rm *runManifest, stream *liveStream, contractStateDir string) error {
+	ready, dir, ok := unfinishedBatch(contractStateDir)
+	if !ok {
+		return nil
+	}
+	manifest := ready.InputManifest
+	fmt.Fprintf(os.Stderr, "snook-run: a previous run left deliveries unfinished; re-offering %s "+
+		"to every destination before extracting\n", manifest)
+
+	for i, catalog := range destinationCatalogs(c) {
+		step, prefix := "replay:destination", c.Destination.LandedPrefix
+		if i > 0 {
+			also := c.Destination.CatalogsAlso[i-1]
+			step, prefix = "replay:"+also.Name, also.Mirror
+		}
+		out := filepath.Join(dir, fmt.Sprintf("replay.%d.ingest.manifest.json", i))
+		argv, env, err := ingestArgvFor(c, opts.RunValues, manifest, out, ready.Extracted, catalog, prefix)
+		if err != nil {
+			return fmt.Errorf("%s: %w", step, err)
+		}
+		if err := execStep(ctx, opts, rm, stream, step, bin(opts, "snook-load"), argv, env); err != nil {
+			return fmt.Errorf("%s: %w", step, err)
+		}
+	}
+
+	return nil
+}
+
+// readyForDelivery is the marker a run writes once a batch has passed every
+// check and has nothing left but delivery. It names the batch rather than
+// implying it, so a recovery does not have to reconstruct which manifest the
+// ingest step was about — in a transfer-ingest or ingest-only flow that is not
+// the run directory's extract manifest but one sitting beside the source files.
+type readyForDelivery struct {
+	// InputManifest is the batch: the manifest snook-load is given.
+	InputManifest string `json:"input_manifest"`
+	// Extracted says whether this run produced it, which decides how the
+	// loader is invoked.
+	Extracted bool `json:"extracted"`
+}
+
+const readyForDeliveryFile = "ready-for-delivery.json"
+
+// markReadyForDelivery records that a batch has been cleared.
+func markReadyForDelivery(runDir, inputManifest string, extracted bool) error {
+	data, err := json.Marshal(readyForDelivery{InputManifest: inputManifest, Extracted: extracted})
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(filepath.Join(runDir, readyForDeliveryFile), append(data, '\n'), 0o640)
+}
+
+// unfinishedBatch is the batch the most recent unfinished run had cleared for
+// delivery, if there is one.
+//
+// "Unfinished" is what `latest` says: it is flipped inside the success path, so
+// any run directory newer than the one it names is a run that did not finish.
+// A run with no marker is one that never got as far as being owed anything —
+// it failed before the batch was cleared, or was refused by a check — and
+// there is nothing to re-offer. Older runs are still worth looking at: a run
+// that fails its DQ does not settle a delivery an earlier one left owed.
+func unfinishedBatch(contractStateDir string) (readyForDelivery, string, bool) {
+	runs := filepath.Join(contractStateDir, "runs")
+	entries, err := os.ReadDir(runs)
+	if err != nil {
+		return readyForDelivery{}, "", false
+	}
+	newestDone := ""
+	if target, err := os.Readlink(filepath.Join(contractStateDir, "latest")); err == nil {
+		newestDone = filepath.Base(target)
+	} else if b, err := os.ReadFile(filepath.Join(contractStateDir, "latest")); err == nil {
+		newestDone = filepath.Base(strings.TrimSpace(string(b)))
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for i := len(names) - 1; i >= 0; i-- {
+		if names[i] <= newestDone {
+			return readyForDelivery{}, "", false // nothing newer than the last run that finished
+		}
+		runDir := filepath.Join(runs, names[i])
+		data, err := os.ReadFile(filepath.Join(runDir, readyForDeliveryFile))
+		if err != nil {
+			continue
+		}
+		var ready readyForDelivery
+		if err := json.Unmarshal(data, &ready); err != nil || ready.InputManifest == "" {
+			continue
+		}
+		if _, err := os.Stat(ready.InputManifest); err != nil {
+			// The marker outlived the batch it names. Nothing can be replayed,
+			// and pretending otherwise would be worse than saying so.
+			continue
+		}
+
+		return ready, runDir, true
+	}
+
+	return readyForDelivery{}, "", false
+}
+
 // watermarkAcrossDestinations asks every catalog this contract writes to, and
 // answers only when they agree.
 //
@@ -1519,29 +1726,45 @@ func sinceArgs(opts Options, c *contract.Contract, runDir string) []string {
 // per-partition offsets, and there is no ordering over both. Equality is
 // enough to answer the only question being asked, which is whether every
 // destination is at the same place.
-func watermarkAcrossDestinations(opts Options, c *contract.Contract) (column, value string) {
-	catalogs := []contract.Catalog{c.Destination.Catalog}
-	for _, also := range c.Destination.CatalogsAlso {
-		catalogs = append(catalogs, also.Catalog)
-	}
-	for i, catalog := range catalogs {
+func watermarkAcrossDestinations(opts Options, c *contract.Contract) (column, value string, state watermarkState) {
+	catalogs := destinationCatalogs(c)
+	seen := 0
+	for _, catalog := range catalogs {
 		gotColumn, gotValue := watermarkFromCatalog(opts, c, catalog)
 		if gotColumn == "" {
-			// One destination with no watermark is a destination that has not
-			// been loaded by a version that records one, or not at all. Either
-			// way there is nothing the whole contract has reached.
-			return "", ""
+			// A destination with no watermark at all. If others have one they
+			// are ahead of it, which is disagreement; if none does, the
+			// contract has not been loaded by a version that records one.
+			continue
 		}
-		if i == 0 {
+		seen++
+		if column == "" {
 			column, value = gotColumn, gotValue
 			continue
 		}
 		if gotColumn != column || gotValue != value {
-			return "", ""
+			return column, value, watermarkDisagrees
 		}
 	}
+	switch {
+	case seen == 0:
+		return "", "", watermarkAbsent
+	case seen < len(catalogs):
+		return column, value, watermarkDisagrees
+	}
 
-	return column, value
+	return column, value, watermarkAgreed
+}
+
+// destinationCatalogs is every catalog this contract commits into: the
+// destination and each further one it names.
+func destinationCatalogs(c *contract.Contract) []contract.Catalog {
+	out := []contract.Catalog{c.Destination.Catalog}
+	for _, also := range c.Destination.CatalogsAlso {
+		out = append(out, also.Catalog)
+	}
+
+	return out
 }
 
 func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.Catalog) (column, value string) {

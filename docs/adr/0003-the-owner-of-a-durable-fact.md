@@ -63,6 +63,61 @@ falls back to the local chain rather than failing. That is deliberate — an
 unreachable catalog will fail the load a moment later with a better message
 than "could not read a watermark".
 
+A contract with mirrors has more than one owner of the same fact, so the three
+answers they can give are separated and each has its own handling:
+
+- **Every destination gives the same watermark.** That is the contract's
+  position, and the next window starts there.
+- **No destination gives one.** Nothing has been loaded by a version that
+  records it, and the local chain answers until something has.
+- **They disagree.** The contract is not at any single window: some
+  destination is missing a batch another one has. This is the state a
+  half-finished fan-out leaves behind, and it is the one that used to be
+  answered by reading the primary and moving on — which lost the mirror's
+  window, because the replay guard only refuses work it is offered and that
+  work was never offered again.
+
+Disagreement is repaired before it is reported. Every incremental run begins by
+finding the most recent run that did not finish — `latest` is flipped only on
+success, so anything newer than it is unfinished — and re-offering that run's
+batch to every destination. The guard makes it a no-op wherever it has already
+been applied, so no separate record of who acknowledged what has to be kept.
+
+What is re-offered is a batch that was **cleared for delivery**, which is not
+the same as a batch that exists. A run writes `ready-for-delivery.json` into its
+run directory only once reconciliation against the sender's marker, the drift
+check, both scopes of DQ, the transfer and the loader invocation the contract
+resolves to have all succeeded — that is, once nothing is left but delivery.
+The recovery reads that marker and nothing else.
+
+The distinction is the difference between recovering a delivery and laundering
+a rejection. A run that extracted rows and then failed its DQ wrote an extract
+manifest too, and ingestion was never called for it precisely because it was
+refused. A recovery keyed on "there is a manifest" would hand that batch to the
+loader on the next run, and the refusal would still look like it had held,
+because the fresh extraction fails the same check immediately afterwards. What
+is owed is not what was extracted; it is what was extracted and then cleared.
+
+The marker also names the batch rather than implying it. In a transfer-ingest
+or ingest-only flow the manifest handed to the loader sits beside the source
+files, not in the run directory, so a recovery that assumed the run directory's
+extract manifest would have found nothing to replay in exactly the flows that
+have no extract step.
+
+What is *not* done there is extracting the missing window afresh. The next
+extraction's window would run from the last successful run to wherever the
+source is now, which is wider than the batch a mirror is missing: it re-reads
+rows the destination already holds. A wider window is a different batch — a
+different upper bound and a different row count make a different batch key — so
+the guard admits it and the rows that landed land again. Losing a window and
+duplicating one are both wrong; replaying the batch that was actually owed is
+neither.
+
+If the destinations still disagree after that replay, the run stops. Nothing
+has been written, the state is nameable, and an operator can act on it. Making
+progress from there would mean guessing which of two disagreeing owners of the
+same fact is right.
+
 What this does not do: the run manifest, the ingest manifest and the lineage
 events all still live in the state directory. They are records of a run rather
 than facts about a table, nobody reads them to decide what to do next, and

@@ -284,12 +284,9 @@ func TestToolProcess(t *testing.T) {
 		// What each catalog says its watermark is. TEST_WATERMARKS is
 		// uri=value pairs; a catalog not named there has none.
 		if len(args) > 0 && args[0] == "watermark" {
-			for _, pair := range strings.Split(os.Getenv("TEST_WATERMARKS"), ",") {
-				uri, value, ok := strings.Cut(pair, "=")
-				if ok && uri == flagValue(args, "-catalog-uri") && value != "" {
-					fmt.Println("updated_at")
-					fmt.Println(value)
-				}
+			if value := fakeWatermark(flagValue(args, "-catalog-uri")); value != "" {
+				fmt.Println("updated_at")
+				fmt.Println(value)
 			}
 			os.Exit(0)
 		}
@@ -299,6 +296,19 @@ func TestToolProcess(t *testing.T) {
 			fmt.Fprintf(os.Stderr, "fake snook-load: %s is unreachable\n", uri)
 			os.Exit(1)
 		}
+		// What was committed, and where. A commit moves that catalog's
+		// watermark to the batch's, which is what makes a replay observable:
+		// a mirror that receives the window it missed catches up.
+		if trace := os.Getenv("TEST_INGEST_TRACE_OUT"); trace != "" {
+			f, _ := os.OpenFile(trace, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+			fmt.Fprintf(f, "%s %s\n", flagValue(args, "-catalog-uri"), flagValue(args, "-input-manifest"))
+			f.Close()
+		}
+		if file := os.Getenv("TEST_WATERMARKS_FILE"); file != "" && os.Getenv("TEST_BATCH_WATERMARK") != "" {
+			f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+			fmt.Fprintf(f, "%s=%s\n", flagValue(args, "-catalog-uri"), os.Getenv("TEST_BATCH_WATERMARK"))
+			f.Close()
+		}
 		if err := os.WriteFile(flagValue(args, "-ingest-manifest"), []byte("{}\n"), 0o640); err != nil {
 			t.Fatal(err)
 		}
@@ -306,6 +316,27 @@ func TestToolProcess(t *testing.T) {
 		t.Fatalf("unknown fake tool %q", tool)
 	}
 	os.Exit(0)
+}
+
+// fakeWatermark is what a catalog says it has reached: the last value written
+// for it in TEST_WATERMARKS_FILE, else the static TEST_WATERMARKS pairs.
+func fakeWatermark(uri string) string {
+	value := ""
+	for _, pair := range strings.Split(os.Getenv("TEST_WATERMARKS"), ",") {
+		if got, v, ok := strings.Cut(pair, "="); ok && got == uri {
+			value = v
+		}
+	}
+	if file := os.Getenv("TEST_WATERMARKS_FILE"); file != "" {
+		data, _ := os.ReadFile(file)
+		for _, line := range strings.Split(string(data), "\n") {
+			if got, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok && got == uri {
+				value = v
+			}
+		}
+	}
+
+	return value
 }
 
 func flagValue(args []string, name string) string {
