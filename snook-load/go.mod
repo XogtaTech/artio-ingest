@@ -39,6 +39,7 @@ require (
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.55.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.55.0 // indirect
 	github.com/JohnCGriffin/overflow v0.0.0-20211019200055-46fa312c352c // indirect
+	github.com/XogtaTech/snook-catalog v0.0.0
 	github.com/XogtaTech/snook-dq v0.0.0
 	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
@@ -172,3 +173,5 @@ require (
 replace github.com/XogtaTech/snook-dq => ../snook-dq
 
 replace github.com/apache/iceberg-go => ../third_party/iceberg-go
+
+replace github.com/XogtaTech/snook-catalog => ../snook-catalog

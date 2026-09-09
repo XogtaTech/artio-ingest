@@ -398,3 +398,34 @@ func TestTheWatermarkComesBackFromTheTable(t *testing.T) {
 			"would read the source from the beginning", column, value)
 	}
 }
+
+// Both decisions Open makes about a catalog come from the shared table, and
+// both are named so they can be asked without opening one.
+//
+// The one about multiple snapshots had a test; the one about name mappings was
+// an expression inside Open, so nothing exercised it for the only provider it
+// concerns — the conformance run reaches a local Hadoop catalog, whose answer
+// is the permissive default either way. Breaking Unity's entry in the shared
+// table left this package green and the ETL engine red, which is a poor way to
+// find out the two are reading the same row.
+func TestBothCatalogDecisionsFollowTheSharedTable(t *testing.T) {
+	for _, c := range []struct {
+		provider          string
+		splitCommit, hide bool
+	}{
+		{"unity", true, true},
+		{"glue", false, false},
+		{"polaris", false, false},
+		{"biglake", false, false},
+		{"hive", false, false},
+		{"rest", false, false},
+		{"", false, false},
+	} {
+		if got := oneSnapshotPerCommit(c.provider); got != c.splitCommit {
+			t.Errorf("%q: splits its commits = %v, want %v", c.provider, got, c.splitCommit)
+		}
+		if got := omitsNameMapping(c.provider); got != c.hide {
+			t.Errorf("%q: leaves the name mapping out = %v, want %v", c.provider, got, c.hide)
+		}
+	}
+}

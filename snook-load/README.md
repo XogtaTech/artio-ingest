@@ -99,7 +99,11 @@ endpoints at `/v1/config`, which is how a read-only catalog is refused before a
 run rather than during one. Those answers are asked for when they are needed and
 are always current.
 
-The rest is folklore, and `internal/catalogprofile` is where it is written down.
+The rest is folklore, and it is written down in `snook-catalog`, a module
+this loader and the ETL engine both read — they had been keeping separate
+copies of it, which had already drifted. `internal/catalogprofile` remains the
+one place this loader asks about a catalog, whether the answer is a shared fact
+or this loader's own policy about which providers it offers.
 Unity Catalog refuses an update that adds more than one snapshot, and refuses a
 commit carrying `schema.name-mapping.default`. Neither is in the Iceberg
 specification, neither is reported by `/v1/config`, and both were found by

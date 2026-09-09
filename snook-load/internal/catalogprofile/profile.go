@@ -5,6 +5,8 @@ package catalogprofile
 import (
 	"fmt"
 	"strings"
+
+	"github.com/XogtaTech/snook-catalog"
 )
 
 // ProviderProp is the catalog property carrying the provider the operator
@@ -28,14 +30,25 @@ func Iceberg(provider string, props map[string]string) (string, map[string]strin
 	}
 	normalized[ProviderProp] = provider
 
-	switch provider {
-	case "polaris", "unity":
-		return "rest", normalized, nil
-	case "rest", "glue", "biglake", "sql", "hive":
-		// biglake stays biglake here: the loader opens it as rest once it
-		// has minted Google's token and named the warehouse.
-		return provider, normalized, nil
-	default:
+	// What the provider is comes from the shared table; whether this loader
+	// offers it is this loader's own business. hadoop is knowable and not
+	// offered: a warehouse that commits by rename is not a safe multi-writer
+	// catalog, and admitting it here would let an operator configure one.
+	if !supported[provider] {
 		return "", nil, fmt.Errorf("catalog provider %q does not support iceberg", provider)
 	}
+	protocol, ok := catalog.Protocol(provider)
+	if !ok {
+		return "", nil, fmt.Errorf("catalog provider %q does not support iceberg", provider)
+	}
+
+	return protocol, normalized, nil
+}
+
+// supported is the set this loader offers, which is a decision about this
+// tool rather than a fact about the catalogs — see the shared package's own
+// note on why the two are kept apart.
+var supported = map[string]bool{
+	"rest": true, "polaris": true, "unity": true,
+	"glue": true, "biglake": true, "sql": true, "hive": true,
 }

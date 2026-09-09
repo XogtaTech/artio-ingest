@@ -100,7 +100,7 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 	// a process that opened Unity and then opened something else would go on
 	// suppressing the mapping for a catalog that wants one.
 	provider := props[catalogprofile.ProviderProp]
-	table.SuppressDefaultNameMapping = !catalogprofile.Of(provider, catalogprofile.AcceptsNameMapping).Available
+	table.SuppressDefaultNameMapping = omitsNameMapping(provider)
 	cat, isBigLake, err := openBigLake(ctx, "snook-load", p)
 	if err != nil {
 		return nil, err
@@ -127,6 +127,17 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 		ident:                parts,
 		oneSnapshotPerCommit: oneSnapshotPerCommit(provider),
 	}, nil
+}
+
+// omitsNameMapping reports whether a commit on this catalog must leave
+// schema.name-mapping.default out.
+//
+// A named function beside oneSnapshotPerCommit rather than an expression
+// inside Open, for the same reason that one is named: it is a decision about a
+// catalog, it is answered from the shared table, and a decision that lives
+// inside a constructor can only be tested by building one.
+func omitsNameMapping(provider string) bool {
+	return !catalogprofile.Of(provider, catalogprofile.AcceptsNameMapping).Available
 }
 
 // oneSnapshotPerCommit reports whether this catalog refuses an update that
