@@ -396,7 +396,7 @@ fi
 # who did not write the system can resolve a blocked batch from the written
 # runbook. A script cannot stand in for that and should not pretend to.
 record 7 "NOT RUN" "another person diagnoses a blocked batch from the runbook" \
-	"by construction: this step tests the runbook against somebody who did not write the system"
+	"by construction: a script cannot stand in for somebody who did not write the system. docs/RUNBOOK.md is what they read; block a batch by stopping a mirror mid-fan-out and hand it over"
 
 # ── the report ──────────────────────────────────────────────────────
 verdict=INCOMPLETE

@@ -1,0 +1,154 @@
+# Operator's runbook
+
+What to do when a pipeline stops. Written for somebody who did not build this
+and is looking at a failed run at an inconvenient hour.
+
+`deploy/platform-demo/RUNBOOK.md` is a different document: it is about running
+the demo inside one machine's memory. This one is about a pipeline that was
+working and is not.
+
+## The first three commands
+
+    snook-run -version                       # which build is this
+    ls <state>/<contract>/runs | tail -3     # the last few runs
+    cat <state>/<contract>/runs/<ts>/run.manifest.json
+
+The run manifest is the record of what happened: which steps ran, what each
+held, what the DQ checks said. Everything below assumes you have it open.
+
+## The rule that explains most of what you will see
+
+**A run that cannot prove it is safe to continue stops instead.** Most of the
+failures below are that rule firing, not the platform breaking. The pipeline is
+usually correct and refusing; the question is what it is refusing about.
+
+The corollary matters when you are under pressure: **re-running is safe**. Every
+load is guarded on the batch, so offering the same batch twice does nothing the
+second time. You cannot make things worse by running it again, and the guard is
+tested — `TestTheRecoveryMatrix` in snook-run exercises the four points a
+delivery can fail at.
+
+---
+
+## `MEMORY_BUDGET_EXCEEDED`
+
+The run declared `--memory` and could not stay inside it. The message names the
+shape, and the shape decides the remedy:
+
+| Shape | What it means | What helps |
+|---|---|---|
+| **skew** | One join key carries most of the build side. | More memory. Partitioning cannot separate rows that share a key, so more partitions will not help. |
+| **fan-out** | The result is bigger than the budget. | More memory, or a narrower join. The inputs may be small; the matching is what is large. |
+| **an oversized row** | One value exceeds the budget by itself. | More memory. Nothing divides one value. |
+
+The run stopped before writing, so there is nothing to clean up. If the machine
+genuinely has the room and you want this run to finish over budget, that is
+`--permit-over-budget`, and it is a decision to use more of the host than was
+allocated rather than a way to make the message go away.
+
+## `SCHEMA DRIFT`
+
+The source's shape no longer matches the contract's. The message lists every
+column that differs and how.
+
+This is working as intended and is not usually an emergency: the contract said
+`on_drift: fail`, and the run stopped rather than writing a table whose shape
+nobody agreed to. Decide whether the change is wanted:
+
+- **Wanted** — regenerate the schema block from a real extract with
+  `snook-run scaffold -from-manifest`, review the diff, commit it.
+- **Not wanted** — the source changed unexpectedly. The pipeline is telling you
+  something upstream moved.
+
+Do not edit the fingerprint by hand to make it pass. It is derived, and a
+contract whose fingerprint was edited to match is no longer a check.
+
+## `DQ <check> failed`
+
+A data-quality rule refused the batch — a row count below the floor, a column
+outside its accepted values. Nothing was delivered.
+
+The batch is **not** a pending delivery: a rejected batch is not owed to
+anybody, and the next run is free to extract the same window again. It will
+fail the same check if the data is still wrong, which is correct.
+
+Look at the extract manifest for the run: it carries the row count and every
+verdict, so you can see what the check saw.
+
+## `cannot tell where <table> has got to: <uri> did not answer`
+
+A destination could not be asked for its watermark. It may be unreachable, the
+table may not exist yet, or its `snook-load` may predate the `watermark`
+subcommand.
+
+The run stopped before extracting because it could not tell which window to
+read. Check the catalog is up and reachable from the host the run is on:
+
+    snook-load watermark -catalog-provider rest -catalog-uri <uri> -table <ns.table>
+
+Exit 0 with two lines is a healthy answer. Exit 0 with no output means the
+table exists and has no watermark yet. A non-zero exit prints the reason.
+
+## `the destinations are not at the same watermark`
+
+A contract with mirrors, where the destinations are at different windows and
+replaying the last batch did not level them. This is the state a half-finished
+fan-out leaves.
+
+The run refuses because extracting now would re-read rows a destination already
+holds and append them again. Find out which is behind:
+
+    for uri in <primary> <mirror...>; do
+      snook-load watermark -catalog-provider rest -catalog-uri "$uri" -table <ns.table>
+    done
+
+Then bring them level. Usually the earlier run's batch is still in its run
+directory and can be offered to the destination that missed it; the guard makes
+that a no-op anywhere it already landed.
+
+## `ingest manifest missing`
+
+The load step exited without writing its record. If you are running a build
+from before 2026-09-09 this is the known bug where an already-applied batch
+exited 0 without a manifest — upgrade, and the retry that was failing will
+succeed.
+
+On a current build this means the loader died mid-step; its own output above
+the failure will say why.
+
+## `MISSING_SIBLING` at install time
+
+The estate builds as a group. `snook`, `keyring`, `snooketl` and `mainframego`
+must sit under one parent directory. See `docs/INSTALL.md`.
+
+## The run succeeded and the numbers look wrong
+
+Check the tool versions first:
+
+    snook-run -version && snook-load -version && snook-extract -version
+
+Four binaries reporting different versions is a partial upgrade, and that is a
+real cause of strange behaviour: `snook-run` passes `-business-date` to
+`snook-load`, and an older `snook-load` rejects it.
+
+Then read the manifest chain. Every step records what it received and what it
+produced, and each links to the one before by hash, so the point where a count
+changes is findable rather than guessable.
+
+## When to escalate
+
+Escalate when the data is wrong rather than absent. A stopped pipeline is
+recoverable and the platform is built to stop; a table with duplicated or
+missing rows is neither, and the manifest chain is what an investigation will
+need. Keep the state directory.
+
+## What this runbook does not cover
+
+Named so nobody goes looking:
+
+- Kubernetes-specific failures beyond the pipeline's own — pod scheduling,
+  image pulls, RBAC. See `qualification/REQUIREMENTS.md` for what the platform
+  needs from a cluster.
+- Vault operation. The platform reads secrets; it does not manage them.
+- The native-driver extractors (DB2, ODBC), which need a vendor C library and
+  are not part of the qualified profile.
