@@ -11,9 +11,9 @@ working and is not.
 
     snook-run -version                       # which build is this
     ls <state>/<contract>/runs | tail -3     # the last few runs
-    cat <state>/<contract>/runs/<ts>/run.manifest.json
+    cat <state>/<contract>/runs/<ts>/run.json
 
-The run manifest is the record of what happened: which steps ran, what each
+`run.json` is the run manifest — the record of what happened: which steps ran, what each
 held, what the DQ checks said. Everything below assumes you have it open.
 
 ## The rule that explains most of what you will see
@@ -38,10 +38,13 @@ shape, and the shape decides the remedy:
 | Shape | What it means | What helps |
 |---|---|---|
 | **skew** | One join key carries most of the build side. | More memory. Partitioning cannot separate rows that share a key, so more partitions will not help. |
-| **fan-out** | The result is bigger than the budget. | More memory, or a narrower join. The inputs may be small; the matching is what is large. |
+| **fan-out** | The result is bigger than the budget, on the resident join. | More memory, or a narrower join. The inputs may be small; the matching is what is large. A streaming join does not hold its result and is not refused for its size — what is bounded there is the working set. |
 | **an oversized row** | One value exceeds the budget by itself. | More memory. Nothing divides one value. |
 
-The run stopped before writing, so there is nothing to clean up. If the machine
+The run stopped before writing, so there is nothing to clean up. On the resident
+path some memory was held before the refusal — the size of a result is not known
+until the rows have matched — so the machine may show a spike that the refusal
+then ends. If the machine
 genuinely has the room and you want this run to finish over budget, that is
 `--permit-over-budget`, and it is a decision to use more of the host than was
 allocated rather than a way to make the message go away.
@@ -74,6 +77,19 @@ fail the same check if the data is still wrong, which is correct.
 
 Look at the extract manifest for the run: it carries the row count and every
 verdict, so you can see what the check saw.
+
+**One case to recognise before you go looking for a broken source.** On an
+incremental contract carrying `row_count_min`, a window with nothing in it —
+a genuinely quiet period at the source — extracts zero rows and fails that rule.
+Nothing is wrong with the pipeline or the data. Check the destination's
+watermark against the source's maximum:
+
+    snook-load watermark -catalog-provider rest -catalog-uri <uri> -table <ns.table>
+
+If they agree, the pipeline is up to date and the rule fired on an empty window.
+This is a known tension in what `row_count_min` means on an incremental
+contract — `qualification/FINDINGS.md` 15 — and not something you can fix from
+the operator's side beyond removing the rule or accepting the noise.
 
 ## `cannot tell where <table> has got to: <uri> did not answer`
 

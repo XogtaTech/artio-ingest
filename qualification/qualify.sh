@@ -91,6 +91,21 @@ bindir=$(dirname "$(command -v snook-run 2>/dev/null || echo /nonexistent/x)")
 # `set -e`, which is how an earlier run reported six steps and stopped: not a
 # failure, an exit. Hence the `|| true` on each of them; the emptiness is then
 # a value the step can judge rather than the end of the exercise.
+# A millisecond clock. `date +%s000` is epoch seconds with a literal "000"
+# stuck on the end, not milliseconds — so two runs inside the same second
+# measured as zero apart, and the sustained step reported the sixth day costing
+# 0% of the first and passed on it. BSD date has no %N; python3 is already a
+# stated requirement of this exercise.
+now_ms() {
+	python3 -c 'import time; print(int(time.time()*1000))' 2>/dev/null || echo 0
+}
+
+# A measurement that is absent is not a measurement of zero. Returning the empty
+# string lets each step tell the difference and fail rather than assume.
+count_rows() {
+	grep -o 'snook-extract: [0-9]* rows' "$1" 2>/dev/null | tail -1 | grep -o '[0-9]*' || true
+}
+
 watermark_of() {
 	snook-load watermark -catalog-provider rest -catalog-uri "$1" -table qual.customers 2>/dev/null |
 		sed -n 2p
@@ -134,12 +149,28 @@ else
 				       (i::numeric/100)+0.01,
 				       timestamp '2026-09-04 00:00:00' + (i * interval '1 second')
 				FROM generate_series(3001, 3500) AS i;" >/dev/null 2>&1
+			# The exit status matters as much as the row count. Reading "500
+			# rows extracted" out of a log says the extractor ran; it says
+			# nothing about whether the ingest that followed it worked, and a
+			# run that failed after extracting would have passed this step.
+			incr_ok=yes
 			snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
-				>"$out/step2b.log" 2>&1 || true
-			window=$(grep -o 'snook-extract: [0-9]* rows' "$out/step2b.log" | tail -1 | grep -o '[0-9]*' || true)
-			if [ "$window" = "500" ]; then
+				>"$out/step2b.log" 2>&1 || incr_ok=no
+			window=$(count_rows "$out/step2b.log")
+			after_primary=$(watermark_of http://127.0.0.1:8282)
+			after_mirror=$(watermark_of http://127.0.0.1:8283)
+			if [ "$incr_ok" != yes ]; then
+				record 2 FAIL "representative ETL: protection, incremental, fan-out" \
+					"the incremental run failed; see $out/step2b.log"
+			elif [ -z "$window" ]; then
+				record 2 FAIL "representative ETL: protection, incremental, fan-out" \
+					"the incremental run reported no row count at all; the measurement is missing, not zero"
+			elif [ "$after_primary" != "$after_mirror" ] || [ -z "$after_primary" ]; then
+				record 2 FAIL "representative ETL: protection, incremental, fan-out" \
+					"after the incremental run the destinations differ: primary=$after_primary mirror=$after_mirror"
+			elif [ "$window" = "500" ]; then
 				record 2 PASS "representative ETL: protection, incremental, fan-out" \
-					"3000 values masked; both catalogs level; the incremental window read 500 rows, not 3500"
+					"3000 values masked; both catalogs level at $after_primary; the incremental window read 500 rows, not 3500"
 			else
 				record 2 FAIL "representative ETL: protection, incremental, fan-out" \
 					"the incremental window read $window rows, want the 500 added past the watermark"
@@ -201,10 +232,24 @@ if [ -d "$state" ] && command -v snook-load >/dev/null 2>&1; then
 		# And a run from no state at all must not re-read what is already there.
 		snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 			>"$out/step4.log" 2>&1 || true
-		reread=$(grep -o 'snook-extract: [0-9]* rows' "$out/step4.log" | tail -1 | grep -o '[0-9]*' || true)
-		if [ "${reread:-0}" -eq 0 ] 2>/dev/null; then
+		# What this step proves is that the watermark survived on the table and
+		# the next run therefore read nothing. The run then *fails*, and that is
+		# expected rather than a defect of the recovery: this contract carries
+		# row_count_min 1, and an incremental window with nothing in it trips
+		# it. See FINDINGS.md 15 — a quiet day failing a pipeline is a real
+		# question about that rule on an incremental contract, and it is not
+		# what this step is measuring.
+		#
+		# So the assertion is the row count, and the count must exist. The
+		# earlier version read a missing measurement as zero and passed, which
+		# is how a genuinely failing run looked like a successful one.
+		reread=$(count_rows "$out/step4.log")
+		if [ -n "$reread" ] && [ "$reread" -eq 0 ] 2>/dev/null; then
 			record 4 PASS "restore state: the destination knows where the contract had got to" \
-				"state directory deleted; the watermark survived on the table and the next run re-read $reread rows"
+				"state directory deleted; the watermark survived at $before and the next run re-read $reread rows (it then fails row_count_min, which is finding 15 and not this step)"
+		elif [ -z "$reread" ]; then
+			record 4 FAIL "restore state: the destination knows where the contract had got to" \
+				"the run reported no row count; the measurement is missing, not zero"
 		else
 			record 4 FAIL "restore state: the destination knows where the contract had got to" \
 				"after losing the state directory the run re-read $reread rows that were already loaded"
@@ -263,7 +308,7 @@ fi
 # laptop, and a threshold nobody can meet on the machine the exercise runs on
 # gets relaxed until it means nothing.
 if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
-	sustained_start=$(date +%s)
+	sustained_start=$(now_ms)
 	sustained_ok=yes
 	first_ms=0
 	last_ms=0
@@ -278,17 +323,17 @@ if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
 			       (i::numeric/100)+0.01,
 			       timestamp '2026-09-$day 00:00:00' + (i * interval '1 second')
 			FROM generate_series($from, $to) AS i;" >/dev/null 2>&1
-		run_start=$(date +%s000)
+		run_start=$(now_ms)
 		if ! snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 			>>"$out/step6.log" 2>&1; then
 			sustained_ok=no
 			break
 		fi
-		last_ms=$(( $(date +%s000) - run_start ))
+		last_ms=$(( $(now_ms) - run_start ))
 		[ "$first_ms" -eq 0 ] && first_ms=$last_ms
 		day=$((day + 1))
 	done
-	elapsed=$(( $(date +%s) - sustained_start ))
+	elapsed=$(( ($(now_ms) - sustained_start) / 1000 ))
 	rows=$(source_rows "SELECT count(*) FROM customers")
 	primary=$(watermark_of http://127.0.0.1:8282)
 	mirror=$(watermark_of http://127.0.0.1:8283)
@@ -302,8 +347,12 @@ if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
 	# that got slower. Six runs measured 0.8s each on an idle laptop; the
 	# ceiling is two orders of magnitude above that on purpose, because a
 	# tighter one would be measuring the machine.
-	growth="n/a"
-	if [ "$first_ms" -gt 0 ]; then
+	# A run too short to time cannot support a scaling claim, and saying "0%"
+	# was worse than saying nothing: the report asserted the sixth day cost
+	# nothing and passed on it. The floor is what makes the ratio mean
+	# something; below it the step fails rather than inventing a number.
+	growth=""
+	if [ "$first_ms" -ge 50 ] && [ "$last_ms" -gt 0 ]; then
 		growth=$(( last_ms * 100 / first_ms ))
 	fi
 	if [ "$sustained_ok" != yes ]; then
@@ -315,7 +364,10 @@ if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
 	elif [ "$elapsed" -gt 600 ]; then
 		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
 			"took ${elapsed}s, over the 600s ceiling"
-	elif [ "$growth" != "n/a" ] && [ "$growth" -gt 400 ]; then
+	elif [ -z "$growth" ]; then
+		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
+			"the runs were too short to time (first ${first_ms}ms, last ${last_ms}ms); the scaling assertion has no measurement behind it"
+	elif [ "$growth" -gt 400 ]; then
 		record 6 FAIL "sustained workload: 6 consecutive incremental days" \
 			"the sixth day cost ${growth}% of the first for the same 2000-row window; the run is scaling with the destination table, not with its window"
 	else

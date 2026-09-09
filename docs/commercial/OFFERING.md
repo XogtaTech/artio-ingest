@@ -28,10 +28,10 @@ Not adjectives. Each of these is a property with something behind it.
 |---|---|
 | Money arithmetic is exact, not floating point | `snooketl/internal/decimal`, and a cross-engine gate that compares decimals without float conversion |
 | The Go engine and Spark agree | `snooketl/docs/CONFORMANCE.md` — 177 cases through both, tolerances stated, mismatches fail the build |
-| A declared memory ceiling is enforced, not reported | `docs/SUPPORTED.md` — which shapes are refused before memory is held, and which are only measured |
+| A declared memory ceiling is enforced, not reported | `docs/SUPPORTED.md`, which states it precisely: which shapes are refused, which are only measured, and that a refusal on the resident path arrives after some memory has been held. The streaming path bounds its working set and lets the result stream past, because it never holds one |
 | A rerun does not duplicate rows | The batch guard, and `TestTheRecoveryMatrix` across four failure points |
 | The limits are written down | `docs/SUPPORTED.md`, generated from the engine so it cannot drift |
-| It has been qualified, and the result is public | `qualification/` — the exercise, the evidence, and fourteen findings including three still open |
+| It has been qualified, and the result is public | `qualification/` — the exercise, the evidence, and sixteen findings including four still open. The current verdict is **INCOMPLETE**: six steps pass, none fails, and two have not run. A qualification that has not finished is not a qualification that has passed |
 
 ## What it is not
 

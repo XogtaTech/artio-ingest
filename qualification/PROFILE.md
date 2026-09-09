@@ -12,13 +12,13 @@ nobody has to infer it from a passing report.
 Apache Iceberg through a REST catalog into S3-compatible object storage.
 
 **Transformation.** `snook-etl` reading and writing the same tables, with a
-declared memory budget.
+declared memory budget. *Declared, not exercised* — see below.
 
 **Fan-out.** One destination catalog plus mirrors, through
 `destination.catalogs_also`.
 
-**Protection.** Column tokenization through keyring's envelope encryption, with
-the KEK held outside the platform.
+**Protection.** Column tokenization. The exercise applies the local `mask`
+mode; keyring's envelope encryption is *declared, not exercised* — see below.
 
 **Incremental ingestion**, driven by the watermark the destination table
 carries.
@@ -28,6 +28,29 @@ exercise does not provision. What the platform requires of that cluster — and
 of Vault — is stated in [REQUIREMENTS.md](REQUIREMENTS.md); everything there is
 somebody else's to provide, and the exercise reports a missing precondition
 rather than building one.
+
+## What the current exercise does not reach
+
+The profile is the deployment shape this platform is meant for. The
+qualification exercise covers a subset of it, and the difference has to be
+stated or a passing report implies more than it earned.
+
+Not exercised by `qualify.sh` today:
+
+- **The transformation engine.** The contract is ingestion only: a source read,
+  protected, landed into two catalogs. `snook-etl` is installed and its version
+  is checked, and no pipeline document is run through it.
+- **Keyring-backed protection.** The contract protects `email` with the local
+  `mask` mode, which is computed in the extractor and contacts nothing. The
+  `vault-token` and `encrypt` modes, the KEK held outside the platform, and key
+  restore are all untouched — which is also why step 4 covers state restore and
+  not key restore, and says so.
+- **Historization.** SCD2 is a load mode the platform has; the contract uses
+  `upsert`.
+
+Each is a gap in the *exercise*, not a claim withdrawn from the platform. They
+belong on the list of steps that have not run, and the verdict stays INCOMPLETE
+while they have not.
 
 ## Outside the profile
 

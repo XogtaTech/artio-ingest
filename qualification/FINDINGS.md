@@ -206,3 +206,52 @@ so is grading infrastructure it built to suit itself.
 must be there — on the cluster and in Vault — and step 8 reports the missing
 precondition as NOT RUN. FAIL is reserved for a cluster that is present and on
 which the platform still cannot do its job.
+
+## 15. `row_count_min` fails an incremental pipeline on a quiet day
+
+An incremental run whose window is empty — nothing changed at the source since
+the last run — extracts zero rows, and `row_count_min: 1` then fails the run.
+
+The rule's own comment explains the intent, and it is a good one:
+
+> An extract that returned nothing is far more often a broken query, a dropped
+> column or an outage than a genuinely quiet source, and the row count is
+> already in hand — so this is the cheap assertion that separates the two.
+> Empty is only acceptable when nobody asked.
+
+That reasoning holds for a full load. On an incremental contract it inverts: an
+empty window is the *normal* outcome of a quiet period, and the rule turns every
+such day into a failed pipeline and a page.
+
+**Open.** The honest options are that `row_count_min` should not apply when the
+run is incremental and the window is empty, or that it should mean "the source
+returned nothing when a window was asked for" and be separate from "the window
+was empty". Either way it is a decision about what the rule means, not a bug in
+its implementation.
+
+Found because a qualification step was tightened. The old check read a missing
+row count as zero and passed, so a run that failed here looked like one that had
+succeeded — which is finding 16's shape as much as this one's.
+
+## 16. Three ways the qualification exercise could report a pass it had not earned
+
+From review, and all three in the harness rather than the platform. A
+qualification that can pass without proving anything is worse than no
+qualification, because it produces a document.
+
+- **The run's exit status was ignored.** Step 2 read "500 rows extracted" out of
+  a log and concluded the incremental window was right. A run that extracted
+  those rows and then failed at ingestion produced the same line, and passed.
+- **A missing measurement was read as zero.** Step 4 asked whether the next run
+  re-read anything and treated an absent row count as "re-read nothing" — so a
+  run that failed before reporting a count passed the step. That is what was
+  hiding finding 15.
+- **The clock had one-second resolution.** `date +%s000` is epoch seconds with a
+  literal `000` on the end. Two runs inside the same second measured as zero
+  apart, and the sustained step reported the sixth day costing **0%** of the
+  first and passed on it — a scaling assertion with no measurement behind it.
+
+**Closed.** Each step now requires the run to have succeeded where success is
+the expected outcome, distinguishes an absent measurement from a zero one, and
+times with a millisecond clock. The sustained step fails rather than computing
+a ratio when the runs were too short to time.
