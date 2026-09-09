@@ -139,3 +139,53 @@ every write with a 507 until the rig was moved to host-backed storage.
 NOT RUN rather than FAIL. Counting an environment that could not run a step as
 a step that failed is the same error as counting one that did not run as a
 pass, in the other direction.
+
+## 12. An unknown contract field was ignored in silence
+
+The contract is this platform's interface, and a key it did not recognise
+parsed cleanly and did nothing. A misspelling, or a real key at the wrong
+nesting level, validated fine and printed a fingerprint.
+
+The exercise's own contract carried `props:` under each catalog. The field is
+`props_ref`. Every S3 setting it declared — endpoint, path-style addressing —
+was dropped on the floor, and the runs passed anyway because the environment
+happened to carry the same endpoint. It took moving the pipeline onto a cluster
+for the missing setting to matter, and it surfaced there as a failed write
+several components away from the line that caused it.
+
+**Closed.** `contract.Load` decodes with `KnownFields(true)`: an unrecognised
+key is a line number.
+
+## 13. The object store has to be named twice, and neither name is in the contract
+
+`SNOOK_S3_PROPS` configures the extractor's mirror writes.
+`PUSHPARQ_CATALOG_PROPS` configures the loader. They take the same string, and
+nothing in the contract says where the object store is at all — so every
+deployment sets both, keeps them agreeing, and finds out about a mismatch as a
+write failure in a component that is not the one misconfigured.
+
+This is also why finding 12 stayed hidden. With the endpoint declared in the
+contract and ignored, the environment was doing the work; on the host the
+endpoint was `127.0.0.1`, and the AWS SDK cannot use virtual-host addressing
+with an IP, so it fell back to path-style and the missing setting cost nothing.
+On a cluster the endpoint had a name, the SDK addressed the bucket as
+`warehouse-mirror.qual-minio`, and it resolved nowhere.
+
+**Open.** Recorded as a requirement in REQUIREMENTS.md rather than fixed:
+either the contract should carry the store's location, or the two variables
+should become one.
+
+## 14. The exercise was provisioning its own cluster
+
+Not a defect in the platform — a defect in this exercise, and it would have
+made every Kubernetes result worthless.
+
+Step 8 created a kind cluster, loaded the image into it and made the namespace,
+then reported PASS. That qualifies a deployment shape nobody runs: the
+application has never built its own cluster, and an exercise that quietly does
+so is grading infrastructure it built to suit itself.
+
+**Closed.** The cluster is assumed. `qualification/REQUIREMENTS.md` states what
+must be there — on the cluster and in Vault — and step 8 reports the missing
+precondition as NOT RUN. FAIL is reserved for a cluster that is present and on
+which the platform still cannot do its job.

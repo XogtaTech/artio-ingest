@@ -20,16 +20,22 @@ declared memory budget.
 **Protection.** Column tokenization through keyring's envelope encryption, with
 the KEK held outside the platform.
 
-**Incremental ingestion and historization**, driven by the watermark the
-destination table carries.
+**Incremental ingestion**, driven by the watermark the destination table
+carries.
+
+**Kubernetes.** The same image and the same contract, as a Job on a cluster the
+exercise does not provision. What the platform requires of that cluster — and
+of Vault — is stated in [REQUIREMENTS.md](REQUIREMENTS.md); everything there is
+somebody else's to provide, and the exercise reports a missing precondition
+rather than building one.
 
 ## Outside the profile
 
 Named, because a reader will otherwise assume the qualification covers them:
 
-- **Kubernetes and the cloud catalogs.** Glue, BigLake and Unity have all been
-  run against, and are covered by the capability table rather than by this
-  exercise. The exercise runs one REST catalog in a container.
+- **The cloud catalogs.** Glue, BigLake and Unity have all been run against,
+  and are covered by the capability table rather than by this exercise, which
+  runs REST catalogs in containers.
 - **The native-driver extractors.** DB2 and ODBC need a vendor C library. They
   are not installed by `docs/install.sh` and are not exercised here.
 - **Snowflake and Databricks as readers.** Task #47 remains blocked.

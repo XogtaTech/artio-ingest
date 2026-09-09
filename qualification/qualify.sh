@@ -85,6 +85,12 @@ contract="$root/qualification/fixtures/customers.yaml"
 state="$out/state"
 bindir=$(dirname "$(command -v snook-run 2>/dev/null || echo /nonexistent/x)")
 
+# Every value below is read out of a log or a catalog and may legitimately not
+# be there — a step that produced no rows, a table that does not exist yet. An
+# assignment from a failed command substitution ends the whole script under
+# `set -e`, which is how an earlier run reported six steps and stopped: not a
+# failure, an exit. Hence the `|| true` on each of them; the emptiness is then
+# a value the step can judge rather than the end of the exercise.
 watermark_of() {
 	snook-load watermark -catalog-provider rest -catalog-uri "$1" -table qual.customers 2>/dev/null |
 		sed -n 2p
@@ -116,7 +122,7 @@ else
 	# email column protected on the way through.
 	if snook-run run "$contract" -state "$state" -bin-dir "$bindir" >"$out/step2.log" 2>&1; then
 		masked=$(grep -o '"values_tokenized": *[0-9]*' "$state"/qual-customers/runs/*/extract.manifest.json 2>/dev/null |
-			tail -1 | grep -o '[0-9]*$')
+			tail -1 | grep -o '[0-9]*$' || true)
 		primary=$(watermark_of http://127.0.0.1:8282)
 		mirror=$(watermark_of http://127.0.0.1:8283)
 		if [ "$masked" = "3000" ] && [ -n "$primary" ] && [ "$primary" = "$mirror" ]; then
@@ -130,7 +136,7 @@ else
 				FROM generate_series(3001, 3500) AS i;" >/dev/null 2>&1
 			snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 				>"$out/step2b.log" 2>&1 || true
-			window=$(grep -o 'snook-extract: [0-9]* rows' "$out/step2b.log" | tail -1 | grep -o '[0-9]*')
+			window=$(grep -o 'snook-extract: [0-9]* rows' "$out/step2b.log" | tail -1 | grep -o '[0-9]*' || true)
 			if [ "$window" = "500" ]; then
 				record 2 PASS "representative ETL: protection, incremental, fan-out" \
 					"3000 values masked; both catalogs level; the incremental window read 500 rows, not 3500"
@@ -195,7 +201,7 @@ if [ -d "$state" ] && command -v snook-load >/dev/null 2>&1; then
 		# And a run from no state at all must not re-read what is already there.
 		snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 			>"$out/step4.log" 2>&1 || true
-		reread=$(grep -o 'snook-extract: [0-9]* rows' "$out/step4.log" | tail -1 | grep -o '[0-9]*')
+		reread=$(grep -o 'snook-extract: [0-9]* rows' "$out/step4.log" | tail -1 | grep -o '[0-9]*' || true)
 		if [ "${reread:-0}" -eq 0 ] 2>/dev/null; then
 			record 4 PASS "restore state: the destination knows where the contract had got to" \
 				"state directory deleted; the watermark survived on the table and the next run re-read $reread rows"
@@ -223,8 +229,8 @@ fi
 # not a rollback.
 oldbin=${SNOOK_PREVIOUS_BIN:-}
 if [ -n "$oldbin" ] && [ -x "$oldbin/snook-run" ]; then
-	oldver=$("$oldbin/snook-run" -version 2>/dev/null | awk '{print $2}')
-	newver=$(snook-run -version 2>/dev/null | awk '{print $2}')
+	oldver=$("$oldbin/snook-run" -version 2>/dev/null | awk '{print $2}' || true)
+	newver=$(snook-run -version 2>/dev/null | awk '{print $2}' || true)
 	docker exec qual-source psql -U postgres -d source -c "
 		INSERT INTO customers (id, name, email, amount, updated_at)
 		SELECT i, 'customer ' || lpad(i::text,6,'0'),
@@ -327,12 +333,38 @@ fi
 # same platform on a cluster. The image is the one docs/install.sh builds, the
 # contract differs only in the hostnames it reaches, and the assertions are the
 # ones step 2 makes.
-if command -v kubectl >/dev/null 2>&1 && kubectl --context "$KCTX" get ns qualification >/dev/null 2>&1; then
+#
+# The cluster is assumed, not created. Provisioning one is infrastructure and
+# belongs to whoever runs the platform — the application has never made its own
+# cluster and a qualification that quietly did so would be qualifying something
+# nobody deploys. An earlier version of this step created a kind cluster,
+# loaded the image into it and made the namespace; all three are now in
+# k8s/README.md as what to have ready, and their absence is reported rather
+# than repaired.
+#
+# So the step checks its preconditions and says which one is missing. "No
+# cluster" is NOT RUN, because the exercise was not given one; a cluster that
+# is there but cannot run the Job is a FAIL, because that is the platform's
+# problem.
+if ! command -v kubectl >/dev/null 2>&1; then
+	record 8 "NOT RUN" "the same pipeline on Kubernetes" \
+		"kubectl is not installed"
+elif ! kubectl --context "$KCTX" version >/dev/null 2>&1; then
+	record 8 "NOT RUN" "the same pipeline on Kubernetes" \
+		"no cluster at context $KCTX; the exercise does not provision one — see qualification/k8s/README.md"
+elif ! kubectl --context "$KCTX" get ns qualification >/dev/null 2>&1; then
+	record 8 "NOT RUN" "the same pipeline on Kubernetes" \
+		"namespace 'qualification' does not exist on $KCTX; see qualification/k8s/README.md"
+else
 	kubectl --context "$KCTX" -n qualification delete job qual-ingest --ignore-not-found >/dev/null 2>&1
 	kubectl --context "$KCTX" -n qualification delete configmap qual-contract --ignore-not-found >/dev/null 2>&1
 	kubectl --context "$KCTX" -n qualification create configmap qual-contract \
 		--from-file="$root/qualification/fixtures/customers-k8s.yaml" >/dev/null 2>&1
 	kubectl --context "$KCTX" apply -f "$root/qualification/k8s/job.yaml" >/dev/null 2>&1
+	# If the image is not on the cluster the Job will sit in ImagePullBackOff
+	# rather than failing, so the wait below ends in a timeout and the step
+	# reports it. Getting the image there is the deployment's job: a registry
+	# the cluster can pull from, or a preload for a local one.
 	k8s_result=timeout
 	i=0
 	while [ "$i" -lt 60 ]; do
@@ -349,7 +381,7 @@ if command -v kubectl >/dev/null 2>&1 && kubectl --context "$KCTX" get ns qualif
 		-table qual.customers_k8s 2>/dev/null | sed -n 2p)
 	kmirror=$(snook-load watermark -catalog-provider rest -catalog-uri http://127.0.0.1:8283 \
 		-table qual.customers_k8s 2>/dev/null | sed -n 2p)
-	kmasked=$(grep -o 'values_tokenized[^,]*' "$out/step8.log" | tail -1 | grep -o '[0-9]*$')
+	kmasked=$(grep -o 'values_tokenized[^,]*' "$out/step8.log" | tail -1 | grep -o '[0-9]*$' || true)
 	if [ "$k8s_result" = ok ] && [ -n "$kprimary" ] && [ "$kprimary" = "$kmirror" ]; then
 		record 8 PASS "the same pipeline on Kubernetes" \
 			"a Job on kind ran the same image and contract; both catalogs level at $kprimary"
@@ -357,9 +389,6 @@ if command -v kubectl >/dev/null 2>&1 && kubectl --context "$KCTX" get ns qualif
 		record 8 FAIL "the same pipeline on Kubernetes" \
 			"job=$k8s_result primary=$kprimary mirror=$kmirror; see $out/step8.log"
 	fi
-else
-	record 8 "NOT RUN" "the same pipeline on Kubernetes" \
-		"no cluster: create one with 'kind create cluster --name snook-qual' and see qualification/k8s/README.md"
 fi
 
 # ── 7. a second person and the runbook ──────────────────────────────
