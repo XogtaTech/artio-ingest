@@ -581,11 +581,24 @@ func mergePlan(split, hasFilesToAdd bool, props map[string]string) []mergeCommit
 	}
 	removal := map[string]string{}
 	for k, v := range props {
-		if k == InputManifestProp {
+		switch k {
+		case InputManifestProp:
 			removal[SupersededProp] = v
-			continue
+		case BusinessDateProp, DayCompleteProp:
+			// Nothing a consumer reads goes on the removal, for the same
+			// reason the input-manifest key does not: between the two commits
+			// the day's rows are gone, and a snapshot saying "this day is
+			// complete" — or even "rows for this day have landed" — would be
+			// making a claim about a partition that is empty at that instant.
+			//
+			// Left off, a reader walking the ancestry falls through to the
+			// last day that did finish. That under-reports for the width of
+			// the window and never over-reports, which is the direction a
+			// consumer can act on: waiting for a day that has not arrived is
+			// recoverable, reading one that is not there is not.
+		default:
+			removal[k] = v
 		}
-		removal[k] = v
 	}
 	plan := []mergeCommit{{what: "merge delete", remove: true, props: removal}}
 	if hasFilesToAdd {

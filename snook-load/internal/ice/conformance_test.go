@@ -429,3 +429,69 @@ func TestBothCatalogDecisionsFollowTheSharedTable(t *testing.T) {
 		}
 	}
 }
+
+// What a consumer sees while a split merge is half done.
+//
+// A catalog that takes only one snapshot per update does the removal and the
+// addition as two commits, and between them the day's rows are gone. The
+// replay guard already handles that window — the input-manifest key goes on
+// the addition alone, so a process that died after the removal leaves nothing
+// for the guard to match and the rerun puts the rows back.
+//
+// The facts a consumer reads have to keep the same window. They did not: every
+// property was copied onto the removal, so the first commit of a split
+// announced that the day was complete at the moment the partition was emptied.
+// A reader between the two commits would have been told to go ahead.
+//
+// Left off, the reader falls through to the last day that did finish: it
+// under-reports for the width of the window and never over-reports, which is
+// the direction that can be acted on.
+func TestASplitMergeDoesNotAnnounceADayItHasJustEmptied(t *testing.T) {
+	props := map[string]string{
+		InputManifestProp: "sha256:in",
+		BatchKeyProp:      "sha256:batch",
+		BusinessDateProp:  "2026-09-08",
+		DayCompleteProp:   "true",
+	}
+	plan := mergePlan(true, true, props)
+	if len(plan) != 2 {
+		t.Fatalf("split plan has %d commits, want the removal and the addition", len(plan))
+	}
+	removal, addition := plan[0], plan[1]
+
+	for _, k := range []string{BusinessDateProp, DayCompleteProp, InputManifestProp} {
+		if v, ok := removal.props[k]; ok {
+			t.Errorf("the removal carries %s=%q; between the two commits the day's rows are gone",
+				k, v)
+		}
+	}
+	if removal.props[SupersededProp] != "sha256:in" {
+		t.Errorf("the removal lost the superseded marker: %+v", removal.props)
+	}
+
+	// And the addition still says everything, because after it the claims are
+	// true.
+	for k, want := range props {
+		if got := addition.props[k]; got != want {
+			t.Errorf("the addition's %s = %q, want %q", k, got, want)
+		}
+	}
+}
+
+// The atomic path is one commit, so there is no window and nothing to withhold.
+func TestAnAtomicMergeSaysEverythingAtOnce(t *testing.T) {
+	props := map[string]string{
+		InputManifestProp: "sha256:in",
+		BusinessDateProp:  "2026-09-08",
+		DayCompleteProp:   "true",
+	}
+	plan := mergePlan(false, true, props)
+	if len(plan) != 1 {
+		t.Fatalf("atomic plan has %d commits, want one", len(plan))
+	}
+	for k, want := range props {
+		if got := plan[0].props[k]; got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+}
