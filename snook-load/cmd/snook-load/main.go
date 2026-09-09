@@ -99,6 +99,12 @@ type commonFlags struct {
 	schemaEvolution                      string
 	table, inputManifest, ingestManifest string
 
+	// businessDate is the day the batch is for, as the orchestrator knows it.
+	// It goes onto the snapshot, which is the only place a consumer in
+	// another cloud can read it — a run manifest is a file on the machine
+	// that ran the load.
+	businessDate string
+
 	// classification is the contract's classified columns, published to the
 	// catalog so access policies and discovery tooling can see what the
 	// contract knows.
@@ -125,6 +131,9 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	fs.StringVar(&c.catalogProps, "catalog-props", "", "extra catalog properties k=v[,k=v]")
 	fs.StringVar(&c.table, "table", "", "table identifier namespace.table")
 	fs.StringVar(&c.inputManifest, "input-manifest", "", "snook-extract manifest")
+	fs.StringVar(&c.businessDate, "business-date", "",
+		"the day this batch is for; recorded on the commit so a consumer can "+
+			"ask the table how far it has got")
 	fs.StringVar(&c.ingestManifest, "ingest-manifest", "", "ingest manifest output")
 	fs.StringVar(&c.classification, "classification", "",
 		"classified columns as name=class:mode[,...], published to the catalog")
@@ -277,7 +286,15 @@ type ingestManifest struct {
 	// described it, so a rerun that extracted the same window again is still
 	// recognised as the same batch. Empty when the input has no watermark and
 	// so no window to name — see inmanifest.BatchKey.
-	BatchKey     string   `json:"batch_key,omitempty"`
+	BatchKey string `json:"batch_key,omitempty"`
+
+	// BusinessDate is the day this batch is for, and it goes onto the snapshot
+	// so a consumer can ask the table rather than the machine that ran the
+	// load. DayComplete says the commit made that day whole here, which only a
+	// snapshot load can claim.
+	BusinessDate string `json:"business_date,omitempty"`
+	DayComplete  bool   `json:"day_complete,omitempty"`
+
 	Files        []string `json:"files"`
 	TableVersion *int64   `json:"table_version,omitempty"`
 
@@ -327,7 +344,7 @@ func newIngestManifest(mode string, c *commonFlags, m *inmanifest.Manifest) (*in
 	return &ingestManifest{
 		Tool: "snook-load", Mode: mode, TableFormat: c.tableFormat,
 		CatalogProvider: c.catalogProvider, Table: c.table, CatalogURI: c.catalogURI,
-		InputSHA256: inHash, BatchKey: m.BatchKey(),
+		InputSHA256: inHash, BatchKey: m.BatchKey(), BusinessDate: c.businessDate,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}, nil
 }
@@ -340,6 +357,15 @@ func (im *ingestManifest) batchProps() map[string]string {
 	p := map[string]string{ice.InputManifestProp: im.InputSHA256}
 	if im.BatchKey != "" {
 		p[ice.BatchKeyProp] = im.BatchKey
+	}
+	// What a consumer reads. The two keys above answer "has this been done";
+	// these answer "how far has this catalog got", which is the question a
+	// reader of a mirror has and could not previously ask of the table.
+	if im.BusinessDate != "" {
+		p[ice.BusinessDateProp] = im.BusinessDate
+	}
+	if im.DayComplete {
+		p[ice.DayCompleteProp] = "true"
 	}
 	return p
 }
@@ -431,6 +457,17 @@ func runAppendLike(mode string, args []string) int {
 		return 2
 	}
 	snapshot := mode == "snapshot"
+	if snapshot {
+		// A snapshot load replaces the whole partition for its value, so after
+		// this commit that day is finished in this table — which is the one
+		// case the loader can say so from what it already knows. The partition
+		// value is the day when the orchestrator did not name one separately,
+		// because partitioning by the business date is what a daily snapshot
+		// means.
+		if c.businessDate == "" {
+			c.businessDate = *partitionValue
+		}
+	}
 	if snapshot && (*partitionColumn == "" || *partitionValue == "") {
 		fmt.Fprintln(os.Stderr, "snapshot requires -partition-column and -partition-value")
 		return 2
@@ -645,6 +682,10 @@ func runAppendLike(mode string, args []string) int {
 			// and its new files join, so a reader never sees the day empty or
 			// doubled. Where it does not, the same work is two commits — the
 			// removal then the addition — and the manifest records that it was.
+			// The day is whole here once this lands: the partition it names
+			// has been replaced entire. Only a snapshot can claim that; an
+			// append may be one batch of several and the loader cannot know.
+			im.DayComplete = true
 			shape, err := h.MergeDelete(ctx, filter, appendable, im.batchProps())
 			im.CommitShape = string(shape)
 			if err != nil {

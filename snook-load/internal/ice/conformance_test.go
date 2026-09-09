@@ -134,6 +134,12 @@ func localHadoopTarget(t *testing.T) (*Handle, string) {
 	return h, dayTwoFile(t, warehouse, [][2]string{{"a", "d2"}, {"b", "d2"}})
 }
 
+// warehouseOf is where localHadoopTarget put the table, for a test that needs
+// to write a second file of its own.
+func warehouseOf(h *Handle) string {
+	return strings.TrimSuffix(strings.TrimPrefix(h.Location(), "file://"), "/raw.db/ledger")
+}
+
 // envTarget is the catalog the environment names, when it names one.
 func envTarget() (conformanceTarget, bool) {
 	provider := strings.TrimSpace(os.Getenv("SNOOK_CONFORMANCE_PROVIDER"))
@@ -246,5 +252,97 @@ func TestRestrictionsAreListedInOnePlace(t *testing.T) {
 		if catalogprofile.Of(p, catalogprofile.MultipleSnapshotsPerCommit).Available && oneSnapshotPerCommit(p) {
 			t.Errorf("%s is not listed as restricted and the commit path splits for it anyway", p)
 		}
+	}
+}
+
+// What a consumer can ask its own catalog.
+//
+// Three catalogs are written by three separate snook-load processes, one
+// after another, so they diverge for as long as the fan-out takes and
+// indefinitely if one of them fails. That is the platform's actual
+// consistency model — eventual convergence, per catalog — and until now a
+// reader had no way to see where in it their catalog sat. The only thing on a
+// snapshot was the batch key, which answers "has this been applied" for the
+// loader and nothing at all for a consumer. The business date lived in the run
+// manifest, a file on the machine that ran the load, unreachable from another
+// cloud.
+//
+// So each commit now carries the day it was for, and a snapshot load — which
+// replaces a day's partition entire — also carries that the day is whole. A
+// consumer reads its own table's history and learns how far this catalog has
+// been brought, without reaching another cloud and without trusting anything
+// outside the catalog it is already reading.
+func TestAConsumerCanReadHowFarThisCatalogHasGot(t *testing.T) {
+	ctx := context.Background()
+	h, file := localHadoopTarget(t)
+
+	// Day one, as a snapshot load lands it: the partition replaced entire.
+	filter, err := h.PartitionEqual("day", "d2")
+	if err != nil {
+		filter = iceberg.AlwaysTrue{}
+	}
+	if _, err := h.MergeDelete(ctx, filter, []string{file}, map[string]string{
+		BusinessDateProp: "2026-09-08",
+		DayCompleteProp:  "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	date, complete := LatestBusinessDate(h.Tbl)
+	if date != "2026-09-08" {
+		t.Errorf("the catalog reports %q as its latest business date, want 2026-09-08", date)
+	}
+	if !complete {
+		t.Error("a snapshot load replaced the day's partition and the day is not reported complete")
+	}
+
+	// A later commit that names no day must not hide the answer. Compactions,
+	// property changes and orphan cleanups all write snapshots, and a reader
+	// that looked only at the newest would be told the catalog had got
+	// nowhere the moment one of them ran.
+	// A second commit that names no day — a real snapshot, since a property
+	// change writes metadata without one and would leave the walk untested.
+	// This is the shape a compaction or an out-of-band append arrives in.
+	other := dayTwoFile(t, warehouseOf(h), [][2]string{{"c", "d3"}, {"d", "d3"}, {"e", "d3"}})
+	if err := h.AppendFiles(ctx, []string{other}, map[string]string{
+		"snook-load.conformance": "a commit that names no day",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	date, complete = LatestBusinessDate(h.Tbl)
+	if date != "2026-09-08" || !complete {
+		t.Errorf("after a commit naming no day the catalog reports %q/%v; the walk stopped at the "+
+			"newest snapshot instead of the newest one that answers", date, complete)
+	}
+}
+
+// An append carries the day and does not claim it is finished, because the
+// loader cannot know whether more batches for it are coming. The weaker
+// statement is the true one, and a consumer that treats "rows have landed"
+// as "the day is done" would be reading a claim nobody made.
+func TestAnAppendSaysTheDayWithoutClaimingItIsWhole(t *testing.T) {
+	ctx := context.Background()
+	h, file := localHadoopTarget(t)
+
+	if err := h.AppendFiles(ctx, []string{file}, map[string]string{
+		BusinessDateProp: "2026-09-08",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	date, complete := LatestBusinessDate(h.Tbl)
+	if date != "2026-09-08" {
+		t.Errorf("business date = %q, want 2026-09-08", date)
+	}
+	if complete {
+		t.Error("an append claimed its day was complete")
 	}
 }

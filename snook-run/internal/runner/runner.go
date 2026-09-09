@@ -1121,6 +1121,11 @@ func ingestArgvFor(c *contract.Contract, values contract.RunValues, inputManifes
 		"-table", c.Destination.Table,
 		"-input-manifest", inputManifest,
 		"-ingest-manifest", manifestOut,
+		// Onto the commit, not just into the run manifest. The run manifest
+		// is a file on this machine; a consumer reading the table from
+		// another cloud has no way to reach it and no way to ask how far
+		// this catalog has been brought.
+		"-business-date", values.BusinessDate,
 	}
 	if props != "" {
 		env = append(env, "PUSHPARQ_CATALOG_PROPS="+props)

@@ -182,6 +182,26 @@ func (h *Handle) SchemaFields() []SchemaField {
 // the input manifest a commit was built from.
 const InputManifestProp = "snook-load.input-manifest-sha256"
 
+// BusinessDateProp is the snapshot-summary property carrying the day the
+// batch was for. It is what lets a consumer ask its own catalog how far it has
+// got without reaching another cloud: the business date on the latest snapshot
+// is the last day this catalog has been brought to.
+//
+// The run manifest has carried the business date all along, and a run manifest
+// is a file on the machine that ran the load. A reader of the table in another
+// cloud has no access to it and no way to ask.
+const BusinessDateProp = "snook-load.business-date"
+
+// DayCompleteProp marks a commit that made its business date whole in this
+// table — a snapshot load, which replaces the day's partition entire.
+//
+// Set only there, deliberately. An append may be one of several batches for a
+// day and the loader cannot know whether more are coming, so claiming
+// completeness on one would be claiming something nobody checked. A consumer
+// reading this property learns "this day is finished here"; its absence means
+// "rows for this day have landed", which is a weaker and true statement.
+const DayCompleteProp = "snook-load.day-complete"
+
 // BatchKeyProp is the snapshot-summary property carrying the batch key —
 // the window the batch covers, as inmanifest.BatchKey derives it. Unlike
 // InputManifestProp it survives re-extraction of the same window, which is
@@ -219,6 +239,36 @@ func batchApplied(src snapshotSource, key string) bool {
 		snap = src.SnapshotByID(*snap.ParentSnapshotID)
 	}
 	return false
+}
+
+// LatestBusinessDate answers, from the table alone, how far this catalog has
+// been brought: the business date of the most recent commit that named one,
+// and whether that commit made the day whole.
+//
+// This is the consumer's side of the consistency model. The fan-out writes
+// each catalog with its own process, so a mirror can be behind the
+// destination — that is expected and is what "eventual convergence" means.
+// What was missing was any way for a reader to find out. Asking the table
+// needs nothing but the table: no run manifest on somebody's machine, no
+// second cloud, no service.
+//
+// The walk is over the current branch's ancestry, newest first, and stops at
+// the first commit carrying a date, so a later commit that named none — a
+// compaction, a property change — does not hide the answer.
+func LatestBusinessDate(src snapshotSource) (date string, dayComplete bool) {
+	for snap := src.CurrentSnapshot(); snap != nil; {
+		if snap.Summary != nil {
+			if d := snap.Summary.Properties[BusinessDateProp]; d != "" {
+				return d, snap.Summary.Properties[DayCompleteProp] == "true"
+			}
+		}
+		if snap.ParentSnapshotID == nil {
+			return "", false
+		}
+		snap = src.SnapshotByID(*snap.ParentSnapshotID)
+	}
+
+	return "", false
 }
 
 // BatchAlreadyApplied reports whether any snapshot in the current branch's
