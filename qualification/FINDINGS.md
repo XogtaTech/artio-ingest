@@ -72,3 +72,70 @@ option that should not survive.
 
 This one also cost the exercise something. A filesystem-backed catalog would
 have let steps 2 and 3 run without the object-storage rig; instead they need it.
+
+## 7. The schema requires a vault for protection that uses none
+
+`tokenization.vault` is required whenever a tokenization block is present, even
+when every column in it is `mask` — which is applied locally by the extractor
+and contacts nothing. The contract carries `vault: qual-local`, which names
+nothing that exists.
+
+**Open, and minor.** Either the requirement should depend on the modes in use,
+or the field should be documented as a label rather than a reference.
+
+## 8. `snook-load catalog` cannot reach a catalog that needs properties
+
+The inspection subcommand takes `-catalog-provider` and `-catalog-uri` and not
+`-catalog-props`, so it cannot be pointed at an S3-backed REST catalog that
+needs an endpoint and path-style addressing — which is every catalog the load
+subcommands write to in this profile. Checking what was written had to be done
+with `curl` against the REST API.
+
+**Open.** The subcommand exists to answer "what is in the table"; it should be
+able to reach the tables the tool writes.
+
+## 9. An unreachable catalog reported "no watermark" and exited 0
+
+`snook-load watermark` returned success and printed nothing whether the catalog
+was unreachable, the table was absent, or the table simply had no watermark.
+The runner reads an empty answer as "this destination has not been loaded yet",
+so a catalog that was switched off looked exactly like a fresh one.
+
+Stopping the mirror in step 3 made the run refuse with *"the destinations are
+not at the same watermark and replaying the last batch did not put that right"*
+— a data problem, reported for a container that had been stopped a second
+earlier. An operator would go looking for the wrong thing.
+
+**Closed.** A missing table still answers "no watermark"; anything else is now
+an error with the reason on stderr, and the runner distinguishes "could not be
+asked" from "they disagree" and says which.
+
+## 10. The replay guard made the retry it exists to protect fail
+
+`snook-load` refuses to apply a batch the table already holds — that is the
+guard the whole recovery design rests on. It exited 0 and wrote no ingest
+manifest, and `snook-run` then failed the run with `ingest manifest missing`.
+
+So the ordinary idempotent retry — re-running a load whose batch already
+landed — did not succeed quietly. It failed. And the replay introduced for
+fan-out recovery re-offers a batch to *every* destination, including the ones
+that already have it, so it would have hit this on the common path.
+
+`nothingToIngest` had said the right thing about an empty window since it was
+written: *"The ingest manifest is still written, saying so, because a step that
+ran and found nothing is a fact the run manifest records — a missing file would
+read as a step that never ran."* The guard path did not apply that rule.
+
+**Closed.** The already-applied path writes the manifest with a note saying
+nothing was committed.
+
+## 11. The exercise cannot install into a clean environment on this machine
+
+Docker's internal disk is full: 98GiB, with under 1GiB free, while the host has
+90GiB. Step 1's image build fails in `apt-get` with exit 100, and MinIO refused
+every write with a 507 until the rig was moved to host-backed storage.
+
+**Not a finding about the platform**, which is why the exercise records it as
+NOT RUN rather than FAIL. Counting an environment that could not run a step as
+a step that failed is the same error as counting one that did not run as a
+pass, in the other direction.

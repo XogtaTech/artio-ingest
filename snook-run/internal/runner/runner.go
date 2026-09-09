@@ -1510,6 +1510,14 @@ func sinceArgs(opts Options, c *contract.Contract, runDir string) ([]string, err
 	case watermarkAgreed:
 		return []string{"-since-watermark-column", column, "-since-watermark-value", value}, nil
 
+	case watermarkUnreachable:
+		// value carries the catalog that could not be reached.
+		return nil, fmt.Errorf(
+			"cannot tell where %s has got to: %s did not answer. It may be unreachable, or the "+
+				"table may not be there yet, or its snook-load may predate the watermark "+
+				"subcommand. Extracting now would guess at a window some destination may "+
+				"already hold", c.Destination.Table, value)
+
 	case watermarkDisagrees:
 		// Every destination was asked and they are not at the same place, and
 		// the batch that would have put that right has already been replayed
@@ -1553,6 +1561,9 @@ const (
 	// watermarkDisagrees: they carry different ones, so the contract as a
 	// whole is not at any single window.
 	watermarkDisagrees
+	// watermarkUnreachable: one of them could not be asked, so where the
+	// contract has got to is unknown rather than disputed.
+	watermarkUnreachable
 )
 
 // watermarkFromDestination asks the destination table how far the source had
@@ -1730,7 +1741,14 @@ func watermarkAcrossDestinations(opts Options, c *contract.Contract) (column, va
 	catalogs := destinationCatalogs(c)
 	seen := 0
 	for _, catalog := range catalogs {
-		gotColumn, gotValue := watermarkFromCatalog(opts, c, catalog)
+		gotColumn, gotValue, asked := watermarkFromCatalog(opts, c, catalog)
+		if !asked {
+			// The question could not be put. Nothing can be concluded about
+			// where this destination has got to, so nothing can be concluded
+			// about the contract, and saying the destinations disagree would
+			// be describing a data problem that has not been shown to exist.
+			return "", catalog.URI, watermarkUnreachable
+		}
 		if gotColumn == "" {
 			// A destination with no watermark at all. If others have one they
 			// are ahead of it, which is disagreement; if none does, the
@@ -1767,26 +1785,36 @@ func destinationCatalogs(c *contract.Contract) []contract.Catalog {
 	return out
 }
 
-func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.Catalog) (column, value string) {
+// watermarkFromCatalog asks one catalog where its table has got to.
+//
+// asked reports whether the question was answered at all, which is a different
+// thing from the answer being empty and has to stay separate. A catalog that
+// is down, a table that is not there yet and a snook-load older than this one
+// all fail the command; a catalog that answers and has no watermark yet is a
+// destination nothing has loaded through a recording version.
+//
+// Collapsing the two produced a refusal that misdescribed itself. Stopping the
+// mirror in the qualification exercise made it unreachable, the empty answer
+// read as disagreement, and the run stopped saying "the destinations are not
+// at the same watermark and replaying the last batch did not put that right" —
+// which sends an operator looking for a data problem when a container is down.
+func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.Catalog) (column, value string, asked bool) {
 	argv, env, err := watermarkArgv(c, catalog)
 	if err != nil {
-		return "", ""
+		return "", "", false
 	}
 	cmd := exec.Command(bin(opts, "snook-load"), argv...)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.Output()
 	if err != nil {
-		// The table may not exist yet, the catalog may be unreachable, the
-		// binary may be older than this one. None of those is a reason to
-		// fail a run: the caller falls back to the local manifest chain.
-		return "", ""
+		return "", "", false
 	}
 	lines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
 	if len(lines) != 2 || lines[0] == "" {
-		return "", ""
+		return "", "", true // answered, and has none
 	}
 
-	return lines[0], lines[1]
+	return lines[0], lines[1], true
 }
 
 func latestExtractManifest(contractStateDir string) (string, error) {

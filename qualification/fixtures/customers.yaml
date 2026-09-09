@@ -1,0 +1,87 @@
+contract: 1
+name: qual-customers
+description: >-
+  The qualification exercise's representative pipeline. A SQL source read
+  incrementally on a watermark, protected before it leaves the extractor,
+  landed as Iceberg into a destination catalog and a mirror. This is the
+  declared deployment profile in one contract; see qualification/PROFILE.md.
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: env:QUAL_DSN
+  table: customers
+schema:
+  # The types the extractor derives, not the ones the DDL uses: Postgres calls
+  # it bigint and the driver reports int8, and the contract is a statement
+  # about what the run produces. `snook-run scaffold -from-manifest` writes
+  # this block from a real extract; it is here by hand because the exercise
+  # needs the file before it has a manifest, and the drift check caught every
+  # difference on the first run.
+  fields:
+    - name: id
+      type: int8
+      nullable: true
+      iceberg_type: long
+    - name: name
+      type: text
+      nullable: true
+      iceberg_type: string
+    - name: email
+      type: text
+      nullable: true
+      iceberg_type: string
+    - name: amount
+      type: numeric(11,2)
+      nullable: true
+      iceberg_type: decimal(11,2)
+    - name: updated_at
+      type: timestamp
+      nullable: true
+      iceberg_type: timestamp
+extract:
+  watermark_column: updated_at
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://127.0.0.1:8282
+    props: "s3.endpoint=http://127.0.0.1:9100,s3.path-style-access=true"
+  table: qual.customers
+  landed_prefix: s3://warehouse/landed/customers
+  mirrors:
+    - s3://warehouse-mirror/landed/customers
+  load:
+    # upsert rather than append, for two reasons that both matter to a
+    # qualification. It is the replayable mode — running the same window twice
+    # leaves the same table — which is the guarantee an incremental pipeline
+    # needs. And it lets the loader push its own files, where append requires
+    # them to have been landed first by snook-ship, which hard-requires a Vault
+    # and an rclone backend that the declared profile does not otherwise need.
+    mode: upsert
+    keys: [id]
+  create_if_absent: true
+  catalogs_also:
+    - name: mirror
+      catalog:
+        provider: rest
+        uri: http://127.0.0.1:8283
+        props: "s3.endpoint=http://127.0.0.1:9100,s3.path-style-access=true"
+      mirror: s3://warehouse-mirror/landed/customers
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+    - check: row_count_min
+      value: 1
+      on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: qual-local   # required by validation even though every column below is masked locally
+  fail_policy: closed
+  columns:
+    - name: email
+      class: pii
+      mode: mask
+      classified_by: both

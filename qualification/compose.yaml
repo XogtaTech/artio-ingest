@@ -1,0 +1,105 @@
+# The qualification rig: object storage and two Iceberg catalogs.
+#
+# Separate from deploy/blogstack rather than reusing it, for two reasons. The
+# blogstack compose is a demo stack for the articles and carries five source
+# databases this exercise does not want; and its MinIO keeps /data in the
+# container's writable layer, which lives on Docker's internal disk.
+#
+# That disk filled up during this exercise and MinIO refused every write with
+# "Storage backend has reached its minimum free drive threshold" — a 507 from
+# the object store, surfacing as a table that could not be created. The host had
+# 90GiB free at the time; the VM had 675MiB. So this one bind-mounts its data to
+# a host path, where the free space is the free space an operator can see.
+#
+#   sh qualification/rig.sh up      # bring it up
+#   sh qualification/rig.sh down    # take it down, keeping the data
+#   sh qualification/rig.sh clean   # take it down and delete the data
+name: snook-qualification
+
+services:
+  minio:
+    image: minio/minio:latest
+    container_name: qual-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports: ["127.0.0.1:9100:9000", "127.0.0.1:9101:9001"]
+    volumes:
+      # SNOOK_QUAL_DATA must be a path Docker Desktop shares. A directory under
+      # the user's home is shared by default; /tmp is not — a bind mount there
+      # becomes an empty directory inside the VM, silently, and MinIO comes up
+      # with no buckets and no error.
+      - ${SNOOK_QUAL_DATA:-~/.snook/qualification-data}:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: qual-minio-init
+    depends_on:
+      minio: { condition: service_healthy }
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://qual-minio:9000 minioadmin minioadmin;
+      mc mb --ignore-existing local/warehouse;
+      mc mb --ignore-existing local/warehouse-mirror;
+      echo 'buckets ready';
+      "
+
+  # The source. A real database rather than a CSV, because the profile's
+  # incremental ingestion is driven by a watermark column the extractor reads
+  # with a bounded query — a file source has no window to be incremental over,
+  # so qualifying against one would qualify the wrong thing.
+  source:
+    image: postgres:17
+    container_name: qual-source
+    environment:
+      POSTGRES_PASSWORD: qualification
+      POSTGRES_DB: source
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports: ["127.0.0.1:55432:5432"]
+    volumes:
+      - ${SNOOK_QUAL_DATA:-~/.snook/qualification-data}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d source"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # The destination.
+  catalog:
+    image: apache/iceberg-rest-fixture:latest
+    container_name: qual-catalog
+    depends_on:
+      minio: { condition: service_healthy }
+    ports: ["127.0.0.1:8282:8181"]
+    environment:
+      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://qual-minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_REGION: us-east-1
+
+  # The mirror, over its own bucket: the local stand-in for a second cloud, so
+  # that one load committed into two catalogs — and a fan-out that fails at one
+  # of them — can be exercised here.
+  catalog-mirror:
+    image: apache/iceberg-rest-fixture:latest
+    container_name: qual-catalog-mirror
+    depends_on:
+      minio: { condition: service_healthy }
+    ports: ["127.0.0.1:8283:8181"]
+    environment:
+      CATALOG_WAREHOUSE: s3://warehouse-mirror/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://qual-minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_REGION: us-east-1

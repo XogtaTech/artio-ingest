@@ -7,9 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"github.com/XogtaTech/snook-obs/version"
+	"github.com/apache/iceberg-go/catalog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -352,6 +354,31 @@ func nothingToIngest(m *inmanifest.Manifest, mode string, c *commonFlags) (bool,
 	return true, 0
 }
 
+// alreadyApplied reports a batch the table already holds, and writes the
+// ingest manifest saying so.
+//
+// The manifest is the point. Exiting 0 without one looked reasonable — nothing
+// was committed, so there was nothing to record — but snook-run reads that file
+// to close the chain of custody, and a missing file is not "nothing happened",
+// it is "the step never ran". So the guard that exists to make a retry safe
+// made the retry fail: "ingest manifest missing". The qualification exercise
+// found it on the most ordinary path there is, re-running a load whose batch
+// the table already held.
+//
+// nothingToIngest has said the same thing about an empty window since it was
+// written; this is that rule applied to the case it was not applied to.
+func alreadyApplied(im *ingestManifest, h *ice.Handle, c *commonFlags) int {
+	fmt.Printf("snook-load: batch already applied to %s (%s of %s is on a committed snapshot); nothing to do\n",
+		c.table, im.matchedBy(h), c.inputManifest)
+	im.Note = "the batch was already on a committed snapshot; nothing was committed by this run"
+	if err := im.finalize(c.ingestManifest); err != nil {
+		fmt.Fprintln(os.Stderr, "write ingest manifest:", err)
+		return 1
+	}
+
+	return 0
+}
+
 func newIngestManifest(mode string, c *commonFlags, m *inmanifest.Manifest) (*ingestManifest, error) {
 	inHash, err := hashFile(c.inputManifest)
 	if err != nil {
@@ -627,9 +654,7 @@ func runAppendLike(mode string, args []string) int {
 		// input manifest it was built from; if this exact batch is already
 		// in the table's history, the run is a replay of work already done.
 		if im.alreadyApplied(h) {
-			fmt.Printf("snook-load: batch already applied to %s (%s of %s is on a committed snapshot); nothing to do\n",
-				c.table, im.matchedBy(h), c.inputManifest)
-			return 0
+			return alreadyApplied(im, h, c)
 		}
 		if len(createFrom) > 0 {
 			if err := ice.CheckFileFieldIDs(createFrom[0], h.SchemaFields()); err != nil {
@@ -886,9 +911,7 @@ func runUpsert(args []string) int {
 	// would delete and re-insert rows it already superseded. The batch is
 	// in the table's history; the run has nothing left to do.
 	if im.alreadyApplied(h) {
-		fmt.Printf("snook-load: batch already applied to %s (%s of %s is on a committed snapshot); nothing to do\n",
-			c.table, im.matchedBy(h), c.inputManifest)
-		return 0
+		return alreadyApplied(im, h, c)
 	}
 	// Files this run writes into the table's data location exist before the
 	// commit that makes them live. If the run dies in between they are
@@ -1585,7 +1608,21 @@ func runWatermark(args []string) int {
 		// A table that is not there yet has no watermark, which is the same
 		// answer as a table that has one and has never been loaded: nothing.
 		// The next run reads from the beginning either way.
-		return 0
+		if errors.Is(err, catalog.ErrNoSuchTable) {
+			return 0
+		}
+
+		// Anything else is a question that could not be put, and saying
+		// "no watermark" would answer it anyway. That mattered more than it
+		// looks: the caller reads an empty answer as "this destination has
+		// not been loaded yet", so an unreachable catalog looked exactly like
+		// a fresh one. In the qualification exercise, stopping the mirror made
+		// the run refuse with "the destinations are not at the same watermark
+		// and replaying the last batch did not put that right" — a data
+		// problem, reported for a container that was switched off.
+		fmt.Fprintln(os.Stderr, "watermark:", err)
+
+		return 1
 	}
 	column, value := ice.LatestWatermark(h.Tbl)
 	if column == "" {
