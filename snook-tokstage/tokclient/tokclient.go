@@ -46,13 +46,28 @@ const DefaultConcurrency = 2
 // closed. See docs/design-decisions.md.
 const MaxAttempts = 6
 
-// RetryBase and RetryMax bound the wait. Doubling from 500ms to 8s is ~30s of
-// patience: enough for a restart, still failing inside a minute if the vault is
-// gone.
+// RetryBase and RetryMax bound the wait between attempts. Doubling from 500ms
+// to 8s is ~30s of waiting across six attempts.
 const (
 	RetryBase = 500 * time.Millisecond
 	RetryMax  = 8 * time.Second
 )
+
+// MaxElapsed bounds the whole of a batch: every attempt, every wait, together.
+//
+// The waits alone were taken for the patience, and they are not it. A vault
+// that is gone refuses the connection and each attempt fails at once, so six
+// attempts cost the ~30s of backoff and the reasoning held. A vault that is
+// *hung* — listening, accepting, not answering — is the commoner failure of an
+// overloaded service, and there each attempt costs the full request timeout.
+// Six of those is six minutes, not the "inside a minute" this file claimed,
+// and for that whole time the stage holds a run that has already decided to
+// fail.
+//
+// So the budget is stated once and enforced once. Ninety seconds is three
+// restarts of an engine that takes 7.3s to come back, and a bound that holds
+// whether the failure is fast or slow.
+const MaxElapsed = 90 * time.Second
 
 // Stats is what the vault reported doing, accumulated over a run.
 //
@@ -85,6 +100,8 @@ type Client struct {
 	sem chan struct{}
 	// Fields rather than the constants, so a test can walk the ladder fast.
 	retryBase, retryMax time.Duration
+	// maxElapsed bounds a whole batch. Zero means MaxElapsed.
+	maxElapsed time.Duration
 
 	mu       sync.Mutex
 	batchSeq int64
@@ -110,6 +127,10 @@ type Options struct {
 	Auth string
 	// Timeout bounds one request. A batch that hangs is a run that hangs.
 	Timeout time.Duration
+	// MaxElapsed bounds a whole batch — every attempt and every wait. Zero
+	// means the package's MaxElapsed, which is what the reasoning there is
+	// written against; a caller with its own deadline needs neither.
+	MaxElapsed time.Duration
 	// Path overrides the endpoint path. Empty means DefaultPath.
 	Path string
 	// Concurrency is how many requests may be in flight at once. Zero means
@@ -162,8 +183,9 @@ func New(o Options) (*Client, error) {
 	}
 	return &Client{endpoint: ep, path: path, http: hc,
 		auth: strings.TrimSpace(o.Auth), concurrency: conc, window: win,
-		sem:       make(chan struct{}, conc),
-		retryBase: RetryBase, retryMax: RetryMax}, nil
+		sem:        make(chan struct{}, conc),
+		maxElapsed: o.MaxElapsed,
+		retryBase:  RetryBase, retryMax: RetryMax}, nil
 }
 
 // Stats returns what the vault reported over this client's lifetime.
@@ -371,6 +393,16 @@ func (c *Client) batch(ctx context.Context, values []string, id int64) ([]string
 	if wait <= 0 {
 		wait, ceiling = RetryBase, RetryMax
 	}
+	// The budget covers the attempts as well as the waits, so a hung vault
+	// costs what this file says it costs. The caller's own deadline still
+	// wins where it is shorter — this bounds the case where there is none.
+	elapsed := c.maxElapsed
+	if elapsed <= 0 {
+		elapsed = MaxElapsed
+	}
+	ctx, cancel := context.WithTimeout(ctx, elapsed)
+	defer cancel()
+
 	for attempt := 1; attempt <= MaxAttempts; attempt++ {
 		tokens, retryable, err := c.post(ctx, body)
 		if err == nil {
