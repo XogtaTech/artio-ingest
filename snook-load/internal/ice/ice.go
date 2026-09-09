@@ -43,7 +43,21 @@ import (
 	_ "github.com/apache/iceberg-go/catalog/hive"
 	_ "github.com/apache/iceberg-go/catalog/rest"
 	_ "github.com/apache/iceberg-go/catalog/sql"
+
+	// The driver that makes the sql catalog reachable.
+	//
+	// The provider was registered and advertised in -catalog-provider's help
+	// for as long as it has existed, and could not be constructed: every
+	// attempt ended at `sql: unknown driver "sqlite" (forgotten import?)`,
+	// because nothing linked one. A provider offered to an operator who finds
+	// out it does not work at the point they try to use it is worse than one
+	// that was never offered.
+	//
+	// modernc.org/sqlite is pure Go — it was already in the module graph as an
+	// indirect dependency — so this costs a blank import and no CGO, and the
+	// binary stays a static one.
 	iceio "github.com/apache/iceberg-go/io"
+	_ "modernc.org/sqlite"
 	// Object-store schemes register themselves by import. Without this, every
 	// catalog above loads and every table resolves, and then the first read of
 	// an s3:// path fails with "io scheme not registered" — so the platform

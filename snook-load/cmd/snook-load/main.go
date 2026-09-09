@@ -40,6 +40,9 @@ Usage:
 Common options:
 	-table-format string      iceberg | delta (default iceberg)
 	-catalog-provider string  rest | polaris | unity | glue | biglake | sql | hive | path
+	                          sql is an Iceberg catalog in a database, and needs
+	                          sql.driver and sql.dialect in -catalog-props;
+	                          "sqlite" for both gives a catalog in a local file
 	-catalog-type string      deprecated alias for -catalog-provider
   -catalog-uri string    catalog endpoint
   -catalog-props string  extra catalog properties: k=v[,k=v...] (credentials etc.)

@@ -66,12 +66,21 @@ but no SQL driver is linked into `snook-load`, so every attempt ends at:
 There is no combination of flags that makes it work. It is offered to an
 operator who will find that out at the point they try to use it.
 
-**Open.** Two honest resolutions: link a driver and support it, or take it out
-of the help text. Advertising a provider that cannot be constructed is the one
-option that should not survive.
+**Closed**, by the first resolution. `modernc.org/sqlite` was already in the
+module graph as an indirect dependency, so linking it cost a blank import, no
+CGO and a binary that is still static. `-catalog-provider sql` with
+`sql.driver=sqlite,sql.dialect=sqlite` now gives an Iceberg catalog in a local
+file: a table created, written, listed and read back with no server, no
+container and no object store.
 
-This one also cost the exercise something. A filesystem-backed catalog would
-have let steps 2 and 3 run without the object-storage rig; instead they need it.
+The property names are in the flag help now. They are `sql.driver` and
+`sql.dialect` — upstream's names, not the ones the help suggested — and the
+failure without them named neither, which is most of why this took an afternoon
+to find rather than a minute.
+
+TestTheSQLCatalogCanBeOpened is what stops it regressing, and it distinguishes
+the two errors that mattered: a catalog that cannot be reached, and a table
+that is not there.
 
 ## 7. The schema requires a vault for protection that uses none
 
@@ -85,14 +94,22 @@ or the field should be documented as a label rather than a reference.
 
 ## 8. `snook-load catalog` cannot reach a catalog that needs properties
 
-The inspection subcommand takes `-catalog-provider` and `-catalog-uri` and not
-`-catalog-props`, so it cannot be pointed at an S3-backed REST catalog that
-needs an endpoint and path-style addressing — which is every catalog the load
-subcommands write to in this profile. Checking what was written had to be done
-with `curl` against the REST API.
+**Wrong, and corrected here rather than quietly dropped.** The subcommand does
+not take `-catalog-props`, which is what I saw; it reads them from
+`PUSHPARQ_CATALOG_PROPS`, which I did not try. The comment above the code says
+why, and the reasoning is sound:
 
-**Open.** The subcommand exists to answer "what is in the table"; it should be
-able to reach the tables the tool writes.
+> Catalog credentials arrive the way they do everywhere else: by reference,
+> through the environment, never on a command line where they would sit in a
+> process listing and a shell history.
+
+With the environment variable set it reaches an S3-backed REST catalog and a
+file-backed SQL one without complaint.
+
+What survives is smaller and points the other way: `append`, `upsert` and
+`watermark` *do* accept `-catalog-props` on the command line, which is the
+thing this comment argues against. The inconsistency is real; the subcommand
+that refuses is the one that is right.
 
 ## 9. An unreachable catalog reported "no watermark" and exited 0
 

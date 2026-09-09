@@ -12,9 +12,18 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/glue v1.152.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.101.0
 	github.com/rivian/delta-go v0.0.0-20250505155909-2bc9f0a2fdda
+	modernc.org/sqlite v1.49.1
 )
 
-require github.com/dlclark/regexp2 v1.12.0 // indirect
+require (
+	github.com/dlclark/regexp2 v1.12.0 // indirect
+	github.com/dustin/go-humanize v1.0.1 // indirect
+	github.com/ncruces/go-strftime v1.0.0 // indirect
+	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	modernc.org/libc v1.72.0 // indirect
+	modernc.org/mathutil v1.7.1 // indirect
+	modernc.org/memory v1.11.0 // indirect
+)
 
 require (
 	atomicgo.dev/cursor v0.2.0 // indirect
