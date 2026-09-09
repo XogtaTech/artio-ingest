@@ -4,7 +4,7 @@ go 1.26.8
 
 require (
 	github.com/apache/arrow-go/v18 v18.6.0
-	github.com/xogtatech/gomainframe v1.0.3
+	github.com/xogtatech/gomainframe v1.0.4
 )
 
 require (
@@ -28,3 +28,5 @@ require (
 	google.golang.org/grpc v1.82.1 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
+
+replace github.com/xogtatech/gomainframe => ../../mainframego
