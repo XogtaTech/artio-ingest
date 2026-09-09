@@ -35,6 +35,12 @@ func runKafka(args []string) int {
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
 	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
+	sinceOffsets := fs.String("since-watermark-value", "",
+		"the offsets to resume from, as the destination table recorded them; "+
+			"an alternative to -since-manifest")
+	_ = fs.String("since-watermark-column", "",
+		"accepted and ignored: a Kafka watermark is its offsets, and the column "+
+			"name is carried only so the flags match the SQL sources'")
 	since := fs.String("since-manifest", "",
 		"previous manifest whose recorded end offsets become this run's start")
 	maxMessages := fs.Int64("max-messages", 0, "stop after N messages (0: the whole window)")
@@ -109,6 +115,16 @@ func runKafka(args []string) int {
 	// Resume point. Recorded as the previous run's end offsets, so a rerun
 	// reads what arrived since rather than what it already has.
 	start := map[int]int64{}
+	if *sinceOffsets != "" {
+		var bounds []kafkaread.Bound
+		if err := json.Unmarshal([]byte(*sinceOffsets), &bounds); err != nil {
+			fmt.Fprintf(os.Stderr, "since-watermark-value offsets: %v\n", err)
+			return 1
+		}
+		for _, b := range bounds {
+			start[b.Partition] = b.Last
+		}
+	}
 	if *since != "" {
 		pm, err := manifest.Load(*since)
 		if err != nil {

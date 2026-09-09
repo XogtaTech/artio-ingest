@@ -54,6 +54,14 @@ func runSQL(args []string) int {
 		"force the split: range | ntile | pagination (default: chosen from the column)")
 	wmCol := fs.String("watermark-column", "", "monotonic non-NULL column; bounds this run at its current MAX and records it in the manifest")
 	since := fs.String("since-manifest", "", "previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
+	// The same lower bound, given directly. The watermark is a fact about how
+	// far the source has been read, and it now lives on the destination table
+	// rather than in a file beside the last run — see snook-load's
+	// WatermarkValueProp. What arrives here is the (column, value) pair the
+	// table recorded, so the orchestrator can carry it across from a
+	// destination this binary never opens.
+	sinceColumn := fs.String("since-watermark-column", "", "watermark column of the lower bound, when not taking it from a manifest")
+	sinceValue := fs.String("since-watermark-value", "", "watermark value of the lower bound (exclusive)")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (reads no rows)")
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added): the business day a control file named, stamped on every row")
 	var mirrors repeatable
@@ -148,6 +156,20 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	var lower, upper string
 	var haveLower, haveUpper bool
 	effCol := *wmCol
+	if *since != "" && *sinceColumn != "" {
+		fmt.Fprintln(os.Stderr, "give -since-manifest or -since-watermark-column, not both")
+		return 1
+	}
+	if *sinceColumn != "" {
+		if effCol == "" {
+			effCol = *sinceColumn
+		} else if !strings.EqualFold(effCol, *sinceColumn) {
+			fmt.Fprintf(os.Stderr, "watermark column mismatch: -watermark-column %s vs -since-watermark-column %s\n",
+				effCol, *sinceColumn)
+			return 1
+		}
+		lower, haveLower = *sinceValue, true
+	}
 	if *since != "" {
 		pm, err := manifest.Load(*since)
 		if err != nil {

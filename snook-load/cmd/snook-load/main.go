@@ -75,6 +75,8 @@ func main() {
 		os.Exit(runUpsert(os.Args[2:]))
 	case "catalog":
 		os.Exit(runCatalog(os.Args[2:]))
+	case "watermark":
+		os.Exit(runWatermark(os.Args[2:]))
 	case "-h", "--help", "help":
 		usage()
 		os.Exit(0)
@@ -295,6 +297,13 @@ type ingestManifest struct {
 	BusinessDate string `json:"business_date,omitempty"`
 	DayComplete  bool   `json:"day_complete,omitempty"`
 
+	// WatermarkColumn and WatermarkValue are how far the source had been read
+	// when this batch was extracted, taken from the input manifest and put on
+	// the commit so the next run can ask the table rather than a symlink on
+	// one machine's disk.
+	WatermarkColumn string `json:"watermark_column,omitempty"`
+	WatermarkValue  string `json:"watermark_value,omitempty"`
+
 	Files        []string `json:"files"`
 	TableVersion *int64   `json:"table_version,omitempty"`
 
@@ -345,6 +354,7 @@ func newIngestManifest(mode string, c *commonFlags, m *inmanifest.Manifest) (*in
 		Tool: "snook-load", Mode: mode, TableFormat: c.tableFormat,
 		CatalogProvider: c.catalogProvider, Table: c.table, CatalogURI: c.catalogURI,
 		InputSHA256: inHash, BatchKey: m.BatchKey(), BusinessDate: c.businessDate,
+		WatermarkColumn: watermarkColumn(m), WatermarkValue: watermarkValue(m),
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}, nil
 }
@@ -366,6 +376,12 @@ func (im *ingestManifest) batchProps() map[string]string {
 	}
 	if im.DayComplete {
 		p[ice.DayCompleteProp] = "true"
+	}
+	// And what the next run reads: where the source had got to when this
+	// batch was taken.
+	if im.WatermarkColumn != "" {
+		p[ice.WatermarkColumnProp] = im.WatermarkColumn
+		p[ice.WatermarkValueProp] = im.WatermarkValue
 	}
 	return p
 }
@@ -1507,4 +1523,69 @@ func ensureTablePartitioned(ctx context.Context, c *commonFlags, catalogType str
 	}
 	fmt.Fprintf(os.Stderr, "snook-load: created %s from the written schema\n", c.table)
 	return nil
+}
+
+// watermarkColumn and watermarkValue read the input manifest's watermark, which
+// is absent for a full load and present for an incremental one.
+func watermarkColumn(m *inmanifest.Manifest) string {
+	if m == nil || m.Watermark == nil {
+		return ""
+	}
+
+	return m.Watermark.Column
+}
+
+func watermarkValue(m *inmanifest.Manifest) string {
+	if m == nil || m.Watermark == nil {
+		return ""
+	}
+
+	return m.Watermark.Value
+}
+
+// ── watermark ─────────────────────────────────────────────────────────
+
+// runWatermark prints how far the source had been read when this table was
+// last loaded, as the table itself records it.
+//
+// It exists because the answer has to come from the destination and the
+// orchestrator does not open catalogs — snook-run builds argv for this binary
+// and that is the whole of their relationship. Rather than teach it Iceberg,
+// it asks the tool that already speaks it.
+//
+// Two lines on stdout, column then value, so a value containing anything at
+// all — a JSON array of Kafka offsets, a timestamp with spaces — needs no
+// quoting or escaping. Nothing on stdout means the table has no watermark:
+// either the contract is not incremental, or nothing has been loaded yet.
+// That is not an error, and exiting non-zero for it would make a first run
+// look like a failure.
+func runWatermark(args []string) int {
+	fs := flag.NewFlagSet("watermark", flag.ExitOnError)
+	c := addCommon(fs)
+	_ = fs.Parse(args)
+	if c.table == "" || c.catalogURI == "" && c.catalogProps == "" {
+		fmt.Fprintln(os.Stderr, "watermark: -table and the catalog flags are required")
+		return 2
+	}
+	ctx := context.Background()
+	catalogType, props, err := c.icebergConfig()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "watermark:", err)
+		return 1
+	}
+	h, err := ice.Open(ctx, catalogType, c.catalogURI, c.table, props)
+	if err != nil {
+		// A table that is not there yet has no watermark, which is the same
+		// answer as a table that has one and has never been loaded: nothing.
+		// The next run reads from the beginning either way.
+		return 0
+	}
+	column, value := ice.LatestWatermark(h.Tbl)
+	if column == "" {
+		return 0
+	}
+	fmt.Println(column)
+	fmt.Println(value)
+
+	return 0
 }

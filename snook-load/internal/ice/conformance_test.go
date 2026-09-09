@@ -346,3 +346,55 @@ func TestAnAppendSaysTheDayWithoutClaimingItIsWhole(t *testing.T) {
 		t.Error("an append claimed its day was complete")
 	}
 }
+
+// The watermark, read back from the table that received the batch.
+//
+// It used to live in a symlink in the state directory of whichever machine ran
+// the last load — the fact that decides what the next extract reads, on one
+// machine's local disk. Losing that machine started every contract again from
+// nothing, and running one contract from two machines gave each its own idea
+// of where it had got to with no way to notice they disagreed.
+//
+// The value is opaque here and that is deliberate: a SQL source's watermark is
+// a column's maximum and a Kafka source's is a JSON array of per-partition
+// offsets, and the loader has no business knowing which it is holding.
+func TestTheWatermarkComesBackFromTheTable(t *testing.T) {
+	ctx := context.Background()
+	h, file := localHadoopTarget(t)
+
+	const offsets = `[{"partition":0,"first":0,"last":512},{"partition":1,"first":0,"last":97}]`
+	if err := h.AppendFiles(ctx, []string{file}, map[string]string{
+		WatermarkColumnProp: "kafka.offsets",
+		WatermarkValueProp:  offsets,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	column, value := LatestWatermark(h.Tbl)
+	if column != "kafka.offsets" {
+		t.Errorf("watermark column = %q, want kafka.offsets", column)
+	}
+	if value != offsets {
+		t.Errorf("watermark value = %q, want it back exactly — it is opaque and must not be reshaped", value)
+	}
+
+	// A later commit naming no watermark must not look like a contract that
+	// has never run. Reading that as "no watermark" would send the next
+	// extract back to the beginning of the source.
+	other := dayTwoFile(t, warehouseOf(h), [][2]string{{"z", "d9"}})
+	if err := h.AppendFiles(ctx, []string{other}, map[string]string{
+		"snook-load.conformance": "a commit that names no watermark",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if column, value = LatestWatermark(h.Tbl); column != "kafka.offsets" || value != offsets {
+		t.Errorf("after a commit naming no watermark the table reports %q/%q; the next extract "+
+			"would read the source from the beginning", column, value)
+	}
+}

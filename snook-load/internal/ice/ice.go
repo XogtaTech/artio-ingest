@@ -241,6 +241,47 @@ func batchApplied(src snapshotSource, key string) bool {
 	return false
 }
 
+// WatermarkColumnProp and WatermarkValueProp carry, on the commit, how far the
+// source had been read when this batch was extracted.
+//
+// The watermark decides what the next extract reads, which makes it the most
+// consequential durable fact in ingestion — and it lived in a symlink on the
+// filesystem of whichever machine ran the last load. Lose that machine and
+// every contract starts again from nothing; run the same contract from two
+// machines and each has its own idea of where it got to, with no way to tell
+// they disagree.
+//
+// It belongs where the effect is, which is the table the batch landed in. The
+// value is opaque here on purpose: for a SQL source it is a column's maximum,
+// for Kafka a JSON array of per-partition offsets, and the loader has no
+// business knowing which.
+const (
+	WatermarkColumnProp = "snook-load.watermark-column"
+	WatermarkValueProp  = "snook-load.watermark-value"
+)
+
+// LatestWatermark answers, from the table alone, how far the source had been
+// read when this table was last loaded. Empty when no commit has carried one.
+//
+// Newest first, stopping at the first commit that names a watermark, for the
+// same reason as LatestBusinessDate: a compaction writes a snapshot and names
+// none, and it must not look like the contract has never run.
+func LatestWatermark(src snapshotSource) (column, value string) {
+	for snap := src.CurrentSnapshot(); snap != nil; {
+		if snap.Summary != nil {
+			if c := snap.Summary.Properties[WatermarkColumnProp]; c != "" {
+				return c, snap.Summary.Properties[WatermarkValueProp]
+			}
+		}
+		if snap.ParentSnapshotID == nil {
+			return "", ""
+		}
+		snap = src.SnapshotByID(*snap.ParentSnapshotID)
+	}
+
+	return "", ""
+}
+
 // LatestBusinessDate answers, from the table alone, how far this catalog has
 // been brought: the business date of the most recent commit that named one,
 // and whether that commit made the day whole.

@@ -687,11 +687,7 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		if c.Extract.WatermarkColumn != "" {
 			argv = append(argv, "-watermark-column", c.Extract.WatermarkColumn)
 			if opts.Incremental {
-				prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
-				if err != nil {
-					return nil, nil, fmt.Errorf("incremental: %w", err)
-				}
-				argv = append(argv, "-since-manifest", prev)
+				argv = append(argv, sinceArgs(opts, c, runDir)...)
 			}
 		}
 	case "unload":
@@ -743,14 +739,10 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 			// to continue from, it is the first load, and the first load is
 			// the full table: one job, run every day, whose first day is
 			// naturally a full load and every later day a delta.
-			prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
-			switch {
-			case err == nil:
-				argv = append(argv, "-since-manifest", prev)
-			case errors.Is(err, errNoPreviousRun):
-				fmt.Fprintln(os.Stderr, "snook-run: no previous run to continue from; this run is the full load")
-			default:
-				return nil, nil, fmt.Errorf("incremental: %w", err)
+			if since := sinceArgs(opts, c, runDir); len(since) > 0 {
+				argv = append(argv, since...)
+			} else {
+				fmt.Fprintln(os.Stderr, "snook-run: no watermark on the destination and no previous run to continue from; this run is the full load")
 			}
 		}
 	case "files":
@@ -1107,6 +1099,29 @@ func ingestArgv(c *contract.Contract, values contract.RunValues, inputManifest, 
 
 // ingestArgvFor is the load into one catalog over one prefix: the
 // destination's own, or a further catalog over the mirror it reads.
+// watermarkArgv asks the destination catalog, with the same flags an ingest
+// would use to reach it, so the two cannot drift apart about which table they
+// mean.
+func watermarkArgv(c *contract.Contract) ([]string, []string, error) {
+	catalog := c.Destination.Catalog
+	props, err := contract.ResolveRef(catalog.PropsRef)
+	if err != nil && catalog.PropsRef != "" {
+		return nil, nil, err
+	}
+	argv := []string{"watermark",
+		"-table-format", c.Destination.Format,
+		"-catalog-provider", catalog.Provider,
+		"-catalog-uri", catalog.URI,
+		"-table", c.Destination.Table,
+	}
+	env := []string{}
+	if props != "" {
+		env = append(env, "PUSHPARQ_CATALOG_PROPS="+props)
+	}
+
+	return argv, env, nil
+}
+
 func ingestArgvFor(c *contract.Contract, values contract.RunValues, inputManifest, manifestOut string, extracted bool,
 	catalog contract.Catalog, prefix string) ([]string, []string, error) {
 	props, err := contract.ResolveRef(catalog.PropsRef)
@@ -1443,6 +1458,66 @@ func abs(x int) int {
 // extract manifest.
 // errNoPreviousRun is the first run of a contract asking to continue.
 var errNoPreviousRun = errors.New("no previous run (latest missing)")
+
+// sinceArgs decides where this incremental run continues from.
+//
+// The destination table first, because that is where the watermark lives: the
+// fact belongs with the effect, so any machine can ask it and two machines
+// cannot hold different answers about one contract. The local manifest chain
+// is the fallback — for a destination not yet loaded by a version that records
+// the watermark, and for the window before the first such load. It is a cache
+// now rather than the owner.
+//
+// Nothing back from either means a first run, and reading from the beginning
+// is what a first run does.
+func sinceArgs(opts Options, c *contract.Contract, runDir string) []string {
+	if column, value := watermarkFromDestination(opts, c); column != "" {
+		return []string{"-since-watermark-column", column, "-since-watermark-value", value}
+	}
+	prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
+	if err != nil {
+		return nil
+	}
+
+	return []string{"-since-manifest", prev}
+}
+
+// watermarkFromDestination asks the destination table how far the source had
+// been read when it was last loaded.
+//
+// This is where the watermark lives now. It used to live in a symlink in the
+// state directory of whichever machine ran the last load — the fact that
+// decides what the next extract reads, on one machine's local disk, so losing
+// that machine started every contract again from nothing and running the same
+// contract from two machines gave each its own idea of where it had got to,
+// with no way to notice they disagreed.
+//
+// It is asked of snook-load rather than read directly, because opening a
+// catalog is snook-load's job and this binary builds argv for it. Two lines
+// come back, column then value, so a value containing anything at all needs no
+// quoting. Nothing back means the table has no watermark — a first run, or a
+// contract that is not incremental — which is not an error.
+func watermarkFromDestination(opts Options, c *contract.Contract) (column, value string) {
+	argv, env, err := watermarkArgv(c)
+	if err != nil {
+		return "", ""
+	}
+	cmd := exec.Command(bin(opts, "snook-load"), argv...)
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.Output()
+	if err != nil {
+		// The table may not exist yet, the catalog may be unreachable, the
+		// binary may be older than this one. None of those is a reason to
+		// fail a run: the caller falls back to the local manifest chain.
+		return "", ""
+	}
+	lines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
+	if len(lines) != 2 || lines[0] == "" {
+		return "", ""
+	}
+
+	return lines[0], lines[1]
+}
 
 func latestExtractManifest(contractStateDir string) (string, error) {
 	link := filepath.Join(contractStateDir, "latest")
