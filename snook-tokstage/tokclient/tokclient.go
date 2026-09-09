@@ -144,6 +144,8 @@ type Options struct {
 	HTTPClient *http.Client
 }
 
+var errRedirect = errors.New("tokclient: vault redirects are not permitted")
+
 // New returns a client, or an error if there is no endpoint to talk to.
 func New(o Options) (*Client, error) {
 	ep := strings.TrimRight(strings.TrimSpace(o.Endpoint), "/")
@@ -166,6 +168,11 @@ func New(o Options) (*Client, error) {
 		tr.MaxIdleConnsPerHost = conc
 		hc = &http.Client{Timeout: timeout, Transport: tr}
 	}
+	// A redirect is not permission to export PANs or authentication headers
+	// to another endpoint. Preserve custom/mTLS transports, not redirect policy.
+	privateClient := *hc
+	privateClient.CheckRedirect = func(*http.Request, []*http.Request) error { return errRedirect }
+	hc = &privateClient
 	path := strings.TrimSpace(o.Path)
 	if path == "" {
 		path = DefaultPath
@@ -437,6 +444,9 @@ func (c *Client) post(ctx context.Context, body []byte) ([]string, bool, error) 
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if errors.Is(err, errRedirect) {
+			return nil, false, errRedirect
+		}
 		// Unreachable is retryable, then fatal. Never a reason to continue.
 		return nil, true, fmt.Errorf("tokclient: vault unreachable: %w", err)
 	}
@@ -449,26 +459,23 @@ func (c *Client) post(ctx context.Context, body []byte) ([]string, bool, error) 
 		// The engine suspends assignment when no standby is confirmed — a
 		// durability guarantee, not a transient blip. Retrying briefly is
 		// reasonable; carrying on without a token is not.
-		return nil, true, fmt.Errorf(
-			"tokclient: vault refused assignment (503): %s", trim(raw))
+		return nil, true, fmt.Errorf("tokclient: vault refused assignment (503)")
 	case resp.StatusCode >= 500:
-		return nil, true, fmt.Errorf("tokclient: vault error %d: %s",
-			resp.StatusCode, trim(raw))
+		return nil, true, fmt.Errorf("tokclient: vault error %d", resp.StatusCode)
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, false, fmt.Errorf(
 			"tokclient: %s%s is not served (404). tokenizesvc exposes %s; the "+
 				"gateway proxies /v1/tokenize — set the path to whichever this "+
 				"endpoint is", c.endpoint, c.path, DefaultPath)
 	case resp.StatusCode == http.StatusBadRequest:
-		// The vault validates that every value is PAN-shaped. Say so, because
-		// the response deliberately reports a position and not the content.
+		// A backend or proxy may echo PANs in an error body. Keep our own
+		// actionable guidance, never the remotely supplied content.
 		return nil, false, fmt.Errorf(
-			"tokclient: vault rejected the batch (400): %s. vault-token is for "+
-				"card numbers — 13 to 19 digits, no separators. A column that "+
-				"holds anything else wants fpe or none", trim(raw))
+			"tokclient: vault rejected the batch (400). vault-token is for " +
+				"card numbers — 13 to 19 digits, no separators. A column that " +
+				"holds anything else wants fpe or none")
 	default:
-		return nil, false, fmt.Errorf("tokclient: vault error %d: %s",
-			resp.StatusCode, trim(raw))
+		return nil, false, fmt.Errorf("tokclient: vault error %d", resp.StatusCode)
 	}
 
 	var out batchResponse
@@ -488,14 +495,6 @@ func (c *Client) post(ctx context.Context, body []byte) ([]string, bool, error) 
 	c.mu.Unlock()
 
 	return out.Tokens, false, nil
-}
-
-func trim(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if len(s) > 200 {
-		return s[:200] + "…"
-	}
-	return s
 }
 
 // concurrencyLimit is the one number that governs how many requests overlap.

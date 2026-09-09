@@ -34,6 +34,8 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import ssl
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -100,6 +102,10 @@ def current_user(request: Request) -> str | None:
 # ── basic → LDAP ──────────────────────────────────────────────────────────────
 
 def _check_ldap(username: str, password: str) -> bool:
+    # LDAP permits an unauthenticated bind with an empty password. Never
+    # interpret that server response as proof of this user's identity.
+    if not username or not password:
+        return False
     url = os.environ.get("SNOOK_LDAP_URL", "")
     template = os.environ.get("SNOOK_LDAP_BIND_DN_TEMPLATE", "")
     if not url or not template or "{username}" not in template:
@@ -108,16 +114,49 @@ def _check_ldap(username: str, password: str) -> bool:
             "SNOOK_LDAP_BIND_DN_TEMPLATE (containing {username})")
     try:
         import ldap3
+        from ldap3.core.exceptions import LDAPException
+        from ldap3.utils.dn import escape_rdn
     except ImportError as exc:  # pragma: no cover - environment guard
         raise RuntimeError("SNOOK_AUTH=basic needs the ldap3 package") from exc
-    bind_dn = template.format(username=username)
+    try:
+        endpoint = urlsplit(url)
+        valid = (endpoint.scheme in ("ldap", "ldaps") and endpoint.hostname
+                 and not endpoint.username and not endpoint.password
+                 and endpoint.path in ("", "/") and not endpoint.query
+                 and not endpoint.fragment)
+        port = endpoint.port
+    except ValueError:
+        valid = False
+    if not valid:
+        raise RuntimeError("SNOOK_LDAP_URL must be an ldap:// or ldaps:// host URL")
+    bind_dn = template.format(username=escape_rdn(username))
     # A bind either succeeds or does not; there is no search-then-bind here,
     # on purpose. Search-then-bind needs a privileged service account, which
     # is a standing credential this tool does not want to hold.
-    server = ldap3.Server(url, get_info=None)
+    # ldap3 defaults to CERT_NONE even for LDAPS. Verify both the certificate
+    # chain and hostname, using the system trust store or an explicit private
+    # CA. ldap:// means mandatory StartTLS, never a cleartext fallback.
+    tls = ldap3.Tls(validate=ssl.CERT_REQUIRED,
+                    ca_certs_file=os.environ.get("SNOOK_LDAP_CA_CERTS") or None)
+    server = ldap3.Server(endpoint.hostname, port=port,
+                         use_ssl=endpoint.scheme == "ldaps", tls=tls,
+                         connect_timeout=10, get_info=None)
     conn = ldap3.Connection(server, user=bind_dn, password=password,
-                            receive_timeout=10, auto_bind=False)
-    return conn.bind()
+                            receive_timeout=10, auto_bind=False,
+                            auto_referrals=False)
+    try:
+        if endpoint.scheme == "ldap" and not conn.start_tls():
+            return False
+        return conn.bind()
+    except (LDAPException, OSError):
+        # Directory exceptions can contain the bind DN or other sensitive
+        # details. Fail authentication without returning or logging them.
+        return False
+    finally:
+        try:
+            conn.unbind()
+        except (LDAPException, OSError):
+            pass
 
 
 def require_user(request: Request) -> str:
@@ -174,15 +213,12 @@ class OIDC:
         return await self.registry().snook.authorize_redirect(request, self.redirect_uri)
 
     async def authenticate(self, request: Request) -> str:
-        # Provider error shapes vary; anything wrong here is the same answer
-        # to the caller: you are not signed in. The reason travels in the
-        # detail because this is a development tool and an opaque "failed"
-        # costs its operator an hour of guessing between redirect_uri
-        # mismatches, clock skews, and key rotation.
+        # Provider errors may echo tokens, authorization codes, or client
+        # secrets. They must not cross into an unauthenticated HTTP response.
         try:
             token = await self.registry().snook.authorize_access_token(request)
-        except Exception as exc:  # noqa: BLE001 - provider errors vary by issuer
-            raise HTTPException(401, f"sso exchange failed: {exc}")
+        except Exception:  # noqa: BLE001 - provider errors vary by issuer
+            raise HTTPException(401, "sso exchange failed") from None
         userinfo = token.get("userinfo") or {}
         user = userinfo.get("email") or userinfo.get("preferred_username")
         if not user:

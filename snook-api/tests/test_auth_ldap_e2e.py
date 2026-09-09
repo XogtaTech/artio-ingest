@@ -4,13 +4,13 @@ The unit tests in test_auth.py prove the gating logic against a fake bind.
 This one proves the real thing: a running slapd, a real network bind, a real
 wrong-password rejection, and a session that outlives the credentials.
 
-Gated on LDAP_TEST_URL so the default suite stays hermetic. To run:
+Gated on LDAP_TEST_URL so the default suite stays hermetic. Use a directory
+with a certificate matching its hostname and trusted by the system or by
+SNOOK_LDAP_CA_CERTS. ldap:// requires StartTLS; plaintext fallback is refused.
+After provisioning the test identity in that directory:
 
-    docker run -d --rm --name snook-ldap-test -p 3890:389 \\
-      -e LDAP_ORGANISATION="Snook Test" -e LDAP_DOMAIN=snook.test \\
-      -e LDAP_ADMIN_PASSWORD=adminpw osixia/openldap:1.5.0
-    # then add ou=people + uid=alice (password: wonderland) via ldapadd, and:
-    LDAP_TEST_URL=ldap://localhost:3890 \\
+        LDAP_TEST_URL=ldaps://localhost:6360 \
+        SNOOK_LDAP_CA_CERTS=/path/to/test-ca.pem \
     LDAP_TEST_BIND=uid=alice,ou=people,dc=snook,dc=test \\
     LDAP_TEST_PASSWORD=wonderland PYTHONPATH=src pytest tests/test_auth_ldap_e2e.py -v
 """
