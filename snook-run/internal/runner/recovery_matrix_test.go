@@ -46,7 +46,16 @@ func TestTheRecoveryMatrix(t *testing.T) {
 		// wantFreshExtract is whether the second run may go and get a new
 		// window. This is the axis the individual tests did not assert.
 		wantFreshExtract bool
-		why              string
+		// wantLevel is whether every destination ends holding the same batches.
+		//
+		// Without it the data axis was "no destination holds a batch twice",
+		// which a destination holding *nothing* satisfies perfectly. A mirror
+		// that silently dropped every batch passed all four rows of this matrix;
+		// only the companion test below noticed, and it covers one scenario. An
+		// assertion that a broken destination can satisfy by doing nothing is
+		// not an assertion about delivery.
+		wantLevel bool
+		why       string
 	}{
 		{
 			name:    "before admission: a check refuses the batch",
@@ -57,6 +66,7 @@ func TestTheRecoveryMatrix(t *testing.T) {
 			// same check, which is correct: the data is still wrong.
 			wantSecondRunFails: true,
 			wantFreshExtract:   true,
+			wantLevel:          true, // both hold nothing, which is the same nothing
 			why: "a rejected batch is not a pending delivery, so recovery has nothing to do " +
 				"and the next window is fair game",
 		},
@@ -67,6 +77,7 @@ func TestTheRecoveryMatrix(t *testing.T) {
 			// batch must be re-offered before anything new is read.
 			wantSecondRunFails: false,
 			wantFreshExtract:   true,
+			wantLevel:          true,
 			why: "the owed batch is replayed first; once every destination agrees, the next " +
 				"window is safe to extract",
 		},
@@ -75,6 +86,7 @@ func TestTheRecoveryMatrix(t *testing.T) {
 			commitThenFail:     "primary",
 			wantSecondRunFails: false,
 			wantFreshExtract:   true,
+			wantLevel:          true,
 			why: "the batch landed and the answer was lost, so the retry offers it again and the " +
 				"guard makes that a no-op — the row count is the test, not the exit code",
 		},
@@ -87,6 +99,10 @@ func TestTheRecoveryMatrix(t *testing.T) {
 			},
 			wantSecondRunFails: true,
 			wantFreshExtract:   false,
+			// The one row where the destinations legitimately differ: the
+			// primary holds the batch and the mirror is still unreachable, which
+			// is the state the run refused to build on.
+			wantLevel: false,
 			why: "a failed replay leaves the delivery still owed; extracting a new window on top " +
 				"of it is what duplicates rows",
 		},
@@ -152,8 +168,11 @@ func TestTheRecoveryMatrix(t *testing.T) {
 			}
 
 			// Axis one: what the destinations hold. A batch may be offered any
-			// number of times; it may land exactly once.
-			for uri, batches := range appliedBatches(t, applied) {
+			// number of times; it may land exactly once. And every destination
+			// must end where the scenario says it should — equal to the others,
+			// or deliberately behind.
+			held := appliedBatches(t, applied)
+			for uri, batches := range held {
 				seen := map[string]int{}
 				for _, b := range batches {
 					seen[b]++
@@ -163,6 +182,11 @@ func TestTheRecoveryMatrix(t *testing.T) {
 						t.Errorf("%s holds %s %d times — the guard did not hold", uri, batch, n)
 					}
 				}
+			}
+			level := sameBatches(held[primary], held[mirror])
+			if level != tc.wantLevel {
+				t.Errorf("the destinations level = %v, want %v — primary holds %v, mirror holds %v. %s",
+					level, tc.wantLevel, held[primary], held[mirror], tc.why)
 			}
 
 			// Axis two: was a new window read?
@@ -234,6 +258,28 @@ func TestAfterRecoveryEveryDestinationHoldsTheOwedBatchExactlyOnce(t *testing.T)
 				uri, n, held[uri])
 		}
 	}
+}
+
+// sameBatches reports whether two destinations hold the same set.
+//
+// Order does not matter and duplicates are caught separately; what this asks is
+// whether the same work reached both.
+func sameBatches(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	set := map[string]int{}
+	for _, x := range a {
+		set[x]++
+	}
+	for _, x := range b {
+		set[x]--
+		if set[x] < 0 {
+			return false
+		}
+	}
+
+	return true
 }
 
 func uriFor(which, primary, mirror string) string {
