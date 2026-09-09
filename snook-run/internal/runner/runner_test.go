@@ -264,6 +264,13 @@ func TestToolProcess(t *testing.T) {
 	}
 	switch tool {
 	case "snook-extract":
+		// Every extraction, so the matrix can ask whether a failure let the
+		// pipeline go and read a new window.
+		if trace := os.Getenv("TEST_EXTRACT_TRACE_OUT"); trace != "" {
+			f, _ := os.OpenFile(trace, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+			fmt.Fprintf(f, "%s\n", flagValue(args, "-manifest"))
+			f.Close()
+		}
 		output := flagValue(args, "-out")
 		if err := os.WriteFile(output, []byte("parquet"), 0o640); err != nil {
 			t.Fatal(err)
@@ -296,18 +303,45 @@ func TestToolProcess(t *testing.T) {
 			fmt.Fprintf(os.Stderr, "fake snook-load: %s is unreachable\n", uri)
 			os.Exit(1)
 		}
-		// What was committed, and where. A commit moves that catalog's
-		// watermark to the batch's, which is what makes a replay observable:
-		// a mirror that receives the window it missed catches up.
+		uri, input := flagValue(args, "-catalog-uri"), flagValue(args, "-input-manifest")
+
+		// What was offered, and where. Every invocation is recorded, including
+		// the ones the guard turns into no-ops, because "was this batch
+		// offered again" and "did it land twice" are different questions and
+		// the recovery matrix asks both.
 		if trace := os.Getenv("TEST_INGEST_TRACE_OUT"); trace != "" {
 			f, _ := os.OpenFile(trace, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
-			fmt.Fprintf(f, "%s %s\n", flagValue(args, "-catalog-uri"), flagValue(args, "-input-manifest"))
+			fmt.Fprintf(f, "%s %s\n", uri, input)
 			f.Close()
 		}
-		if file := os.Getenv("TEST_WATERMARKS_FILE"); file != "" && os.Getenv("TEST_BATCH_WATERMARK") != "" {
-			f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
-			fmt.Fprintf(f, "%s=%s\n", flagValue(args, "-catalog-uri"), os.Getenv("TEST_BATCH_WATERMARK"))
-			f.Close()
+
+		// The replay guard, modelled. The real loader keys on the batch — the
+		// input manifest and the batch key it carries — and a destination that
+		// already holds it does nothing. Without that here the fake would
+		// report a duplicate for every replay and the matrix could not tell a
+		// working recovery from a broken one.
+		if fakeAlreadyApplied(uri, input) {
+			fmt.Fprintf(os.Stderr, "fake snook-load: %s already has this batch\n", uri)
+			if err := os.WriteFile(flagValue(args, "-ingest-manifest"), []byte("{}\n"), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			os.Exit(0)
+		}
+		fakeApply(uri, input)
+		if file := os.Getenv("TEST_WATERMARKS_FILE"); file != "" {
+			if v := batchWatermark(input); v != "" {
+				f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+				fmt.Fprintf(f, "%s=%s\n", uri, v)
+				f.Close()
+			}
+		}
+
+		// The commit landed and the answer did not. This is the state a lost
+		// response leaves: the catalog has the batch and the caller has an
+		// error, so a retry is guaranteed and must not double it.
+		if uri != "" && uri == os.Getenv("TEST_COMMIT_THEN_FAIL") {
+			fmt.Fprintf(os.Stderr, "fake snook-load: committed to %s, then lost the response\n", uri)
+			os.Exit(1)
 		}
 		if err := os.WriteFile(flagValue(args, "-ingest-manifest"), []byte("{}\n"), 0o640); err != nil {
 			t.Fatal(err)
@@ -316,6 +350,51 @@ func TestToolProcess(t *testing.T) {
 		t.Fatalf("unknown fake tool %q", tool)
 	}
 	os.Exit(0)
+}
+
+// batchWatermark is the watermark the given input manifest carries.
+func batchWatermark(manifest string) string {
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Watermark struct {
+			Value string `json:"value"`
+		} `json:"watermark"`
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return ""
+	}
+
+	return m.Watermark.Value
+}
+
+// fakeAlreadyApplied reports whether this catalog already holds this batch.
+func fakeAlreadyApplied(uri, input string) bool {
+	file := os.Getenv("TEST_APPLIED_FILE")
+	if file == "" || uri == "" || input == "" {
+		return false
+	}
+	data, _ := os.ReadFile(file)
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == uri+" "+input {
+			return true
+		}
+	}
+
+	return false
+}
+
+// fakeApply records that this catalog now holds this batch.
+func fakeApply(uri, input string) {
+	file := os.Getenv("TEST_APPLIED_FILE")
+	if file == "" || uri == "" || input == "" {
+		return
+	}
+	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	fmt.Fprintf(f, "%s %s\n", uri, input)
+	f.Close()
 }
 
 // fakeWatermark is what a catalog says it has reached: the last value written
@@ -356,6 +435,14 @@ func writeExtractManifest(t *testing.T, path, output, fingerprint string) {
 			"fields":      []map[string]any{{"name": "CUSTOMER_ID", "type": "integer", "nullable": false}},
 			"fingerprint": fingerprint,
 		},
+	}
+	// The batch's own watermark, carried in the batch. A replay re-offers an
+	// older manifest, and the watermark it moves a destination to has to be
+	// that batch's rather than whatever the current run would have produced —
+	// which is how the real loader reads it, and without it a replay would
+	// advance a mirror past the window it was being given.
+	if v := os.Getenv("TEST_BATCH_WATERMARK"); v != "" {
+		manifest["watermark"] = map[string]any{"column": "updated_at", "value": v}
 	}
 	data, err := json.Marshal(manifest)
 	if err != nil {

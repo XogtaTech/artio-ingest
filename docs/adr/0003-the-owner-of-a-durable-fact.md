@@ -118,6 +118,27 @@ has been written, the state is nameable, and an operator can act on it. Making
 progress from there would mean guessing which of two disagreeing owners of the
 same fact is right.
 
+### Where a run can fail, and what each failure may leave
+
+Two questions have to be answered together for every failure point, because
+either one alone can look right while the pair is wrong. What do the
+destinations hold? And is the pipeline allowed to go and read a *new* window?
+
+| Failure point | Destinations hold | Fresh extraction |
+|---|---|---|
+| Before admission — a check refused the batch | unchanged | **allowed**: nothing was cleared for delivery, so nothing is owed |
+| During delivery — a mirror never received it | some have it, some do not | **allowed, after the replay**: the owed batch goes first |
+| After commit, before acknowledgment | the batch, exactly once | **allowed, after the replay**: the re-offer is a no-op the guard absorbs |
+| During recovery — the replay failed too | unchanged from before it | **refused**: the delivery is still owed |
+
+Both wrong answers to the second column are data bugs rather than availability
+ones. Extracting on top of an unfinished delivery duplicates rows. Refusing to
+extract after a clean rejection wedges a pipeline that has nothing wrong with
+it — a rejected batch is not a pending delivery, and treating it as one would
+mean a single bad day's data stops every later day.
+
+`TestTheRecoveryMatrix` is that table, and it fails if either column changes.
+
 What this does not do: the run manifest, the ingest manifest and the lineage
 events all still live in the state directory. They are records of a run rather
 than facts about a table, nobody reads them to decide what to do next, and
