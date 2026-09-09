@@ -40,12 +40,17 @@ schema:
       iceberg_type: timestamp
 extract:
   watermark_column: updated_at
+# The object store is configured through the environment — SNOOK_S3_PROPS for
+# the extractor's mirror writes, AWS_* for the loader's catalog — and not in
+# this file. An earlier version of this contract carried a `props:` key under
+# each catalog; there is no such field (it is `props_ref`), the decoder ignored
+# it in silence, and the settings it declared were never applied. The runs
+# passed anyway because the environment happened to carry the same endpoint.
 destination:
   format: iceberg
   catalog:
     provider: rest
     uri: http://127.0.0.1:8282
-    props: "s3.endpoint=http://127.0.0.1:9100,s3.path-style-access=true"
   table: qual.customers
   landed_prefix: s3://warehouse/landed/customers
   mirrors:
@@ -65,7 +70,6 @@ destination:
       catalog:
         provider: rest
         uri: http://127.0.0.1:8283
-        props: "s3.endpoint=http://127.0.0.1:9100,s3.path-style-access=true"
       mirror: s3://warehouse-mirror/landed/customers
 policy:
   schema_check: fingerprint

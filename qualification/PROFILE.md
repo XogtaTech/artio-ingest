@@ -35,8 +35,35 @@ Named, because a reader will otherwise assume the qualification covers them:
 - **Snowflake and Databricks as readers.** Task #47 remains blocked.
 - **Multi-host orchestration.** Raaga dispatches to agents; this exercise runs
   one host.
-- **Scale.** The sustained-workload step below states its own volumes. Nothing
-  here says anything about a workload larger than those.
+- **Scale.** See the thresholds below. Nothing here says anything about a
+  workload larger than those.
+
+## The sustained-workload thresholds
+
+Six consecutive incremental days, 2,000 rows each, on top of the ~3,800 the
+earlier steps load. The run passes when every day completes, both destinations
+finish level, and — the assertion that actually carries the weight — **the
+sixth day costs no more than four times the first**.
+
+That last one is the point of a *sustained* workload, and it took a correction
+to get right. The first version asserted only a 600-second ceiling on the whole
+sequence. Six runs then measured three seconds, which passes a 600-second
+threshold by two orders of magnitude: a check with that much headroom cannot
+fail, and a check that cannot fail is decoration.
+
+Every day's window is the same 2,000 rows while the destination table grows
+under it. So the question a sustained run answers is whether the cost tracks
+the window or the table. An incremental pipeline whose sixth day is much slower
+than its first has stopped being incremental — it is scanning what it has
+already loaded — and that is a real defect a single run cannot show.
+
+The wall-clock ceiling stays, loosely, for a different job: catching a run that
+has stopped finishing at all rather than one that got slower. It is deliberately
+far above the measured 0.8 seconds per run, because a tighter one would be
+measuring the laptop.
+
+Raise the volumes when there is a stated customer workload to match. Until then
+a larger number would be a guess wearing a threshold's clothes.
 
 ## Why this shape
 

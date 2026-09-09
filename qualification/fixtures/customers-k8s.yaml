@@ -1,0 +1,91 @@
+contract: 1
+name: qual-customers-k8s
+description: >-
+  The qualification exercise's representative pipeline. A SQL source read
+  incrementally on a watermark, protected before it leaves the extractor,
+  landed as Iceberg into a destination catalog and a mirror. This is the
+  declared deployment profile in one contract; see qualification/PROFILE.md.
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: env:QUAL_DSN
+  table: customers
+schema:
+  # The types the extractor derives, not the ones the DDL uses: Postgres calls
+  # it bigint and the driver reports int8, and the contract is a statement
+  # about what the run produces. `snook-run scaffold -from-manifest` writes
+  # this block from a real extract; it is here by hand because the exercise
+  # needs the file before it has a manifest, and the drift check caught every
+  # difference on the first run.
+  fields:
+    - name: id
+      type: int8
+      nullable: true
+      iceberg_type: long
+    - name: name
+      type: text
+      nullable: true
+      iceberg_type: string
+    - name: email
+      type: text
+      nullable: true
+      iceberg_type: string
+    - name: amount
+      type: numeric(11,2)
+      nullable: true
+      iceberg_type: decimal(11,2)
+    - name: updated_at
+      type: timestamp
+      nullable: true
+      iceberg_type: timestamp
+extract:
+  watermark_column: updated_at
+# The object store is configured through the environment — SNOOK_S3_PROPS for
+# the extractor's mirror writes, AWS_* for the loader's catalog — and not in
+# this file. An earlier version of this contract carried a `props:` key under
+# each catalog; there is no such field (it is `props_ref`), the decoder ignored
+# it in silence, and the settings it declared were never applied. The runs
+# passed anyway because the environment happened to carry the same endpoint.
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://qual-catalog:8181
+  table: qual.customers_k8s
+  landed_prefix: s3://warehouse/landed/customers_k8s
+  mirrors:
+    - s3://warehouse-mirror/landed/customers_k8s
+  load:
+    # upsert rather than append, for two reasons that both matter to a
+    # qualification. It is the replayable mode — running the same window twice
+    # leaves the same table — which is the guarantee an incremental pipeline
+    # needs. And it lets the loader push its own files, where append requires
+    # them to have been landed first by snook-ship, which hard-requires a Vault
+    # and an rclone backend that the declared profile does not otherwise need.
+    mode: upsert
+    keys: [id]
+  create_if_absent: true
+  catalogs_also:
+    - name: mirror
+      catalog:
+        provider: rest
+        uri: http://qual-catalog-mirror:8181
+      mirror: s3://warehouse-mirror/landed/customers_k8s
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+    - check: row_count_min
+      value: 1
+      on_fail: fail
+run:
+  flow: extract-ingest
+tokenization:
+  vault: qual-local   # required by validation even though every column below is masked locally
+  fail_policy: closed
+  columns:
+    - name: email
+      class: pii
+      mode: mask
+      classified_by: both

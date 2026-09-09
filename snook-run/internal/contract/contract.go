@@ -5,7 +5,10 @@
 package contract
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -561,7 +564,23 @@ func LoadForWithCapabilities(path, env string, caps Capabilities) (*Contract, er
 		return nil, err
 	}
 	var c Contract
-	if err := yaml.Unmarshal(b, &c); err != nil {
+	// KnownFields: a key the contract type does not have is an error, not a
+	// silence.
+	//
+	// It used to be a silence, and that is worse than it sounds for a platform
+	// whose interface is the contract. A misspelled key, or a real key at the
+	// wrong nesting level, parsed cleanly and did nothing — validation printed
+	// the fingerprint and said the contract was fine. The qualification
+	// exercise wrote `props:` under `destination.catalog`, where the field is
+	// `props_ref`; the S3 settings it declared were dropped on the floor and
+	// the runs only worked because the environment happened to carry the same
+	// endpoint. It took moving the pipeline onto Kubernetes, where the
+	// endpoint was a hostname rather than an IP, for the missing setting to
+	// show up at all — as a failed write, several components away from the
+	// line that caused it.
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse contract %s: %w", path, err)
 	}
 	if err := c.applyEnvironment(env); err != nil {
