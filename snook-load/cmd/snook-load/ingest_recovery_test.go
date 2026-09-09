@@ -178,14 +178,22 @@ func manifestKeys(t *testing.T, dir, name, startedAt, watermark string, rows int
 	t.Helper()
 	path := filepath.Join(dir, name)
 	doc := map[string]any{
-		"tool":  "snook-extract",
-		"mode":  "append",
-		"table": "raw.ledger",
+		// The version snook-extract stamps. Without it inmanifest.Load refuses
+		// the document, which is the point of that check: a fixture that omits
+		// it is not shaped like anything the extract writes.
+		"manifest_version": "1",
+		"tool":             "snook-extract",
+		"tool_version":     "test",
+		"mode":             "append",
+		"table":            "raw.ledger",
 		"output": map[string]any{
 			"path": filepath.Join(dir, "extract-"+startedAt+".parquet"),
 			"rows": rows,
 		},
-		"schema":       map[string]any{"fingerprint": "sha256:fp"},
+		"schema": map[string]any{
+			"fields":      []any{map[string]any{"name": "id", "type": "string", "nullable": true}},
+			"fingerprint": "sha256:fp",
+		},
 		"watermark":    map[string]any{"column": "day", "value": watermark},
 		"chain":        map[string]any{"prev_manifest_sha256": "sha256:prev"},
 		"started_at":   startedAt,

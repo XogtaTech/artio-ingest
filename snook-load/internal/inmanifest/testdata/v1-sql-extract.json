@@ -1,0 +1,63 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "sql",
+  "table": "mss-lab-result",
+  "source": {
+    "driver": "sqlserver",
+    "dsn": "${PARQ_DSN}",
+    "query": "SELECT * FROM mss_lab_result"
+  },
+  "output": {
+    "path": "state/mss-lab-result/runs/20260813T114157.368564000Z/extract.parquet",
+    "bytes": 68598,
+    "sha256": "sha256:30ed8ed8f51d1d2d7dc0bb108ed5c67ae8bca8967b5e3dc3960c485c662f813c",
+    "rows": 2000
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "lab_result_id",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "lab_order_id",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "loinc_cd",
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      {
+        "name": "value_num",
+        "type": "decimal(10,3)",
+        "nullable": true
+      },
+      {
+        "name": "units",
+        "type": "varchar(15)",
+        "nullable": true
+      },
+      {
+        "name": "abnormal_flag",
+        "type": "varchar(2)",
+        "nullable": true
+      },
+      {
+        "name": "resulted_ts",
+        "type": "varchar(19)",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:2d473351285048227fc28355f93f0d9d1bb91e27b01a6770827c7c8a8c05f94a"
+  },
+  "started_at": "2026-08-13T11:41:57Z",
+  "completed_at": "2026-08-13T11:41:57Z",
+  "chain": {
+    "self_sha256": "sha256:6be2c021e98644ad3c856372868a74d8635c09c9a8f4ed09d2ed829f7752da11"
+  }
+}

@@ -48,9 +48,16 @@ type Part struct {
 }
 
 type Manifest struct {
-	Tool  string `json:"tool"`
-	Mode  string `json:"mode"`
-	Table string `json:"table"`
+	// ManifestVersion is the format version snook-extract stamps on every
+	// document it writes. It was written from the first version and read by
+	// nothing: this reader did not have the field, so a document declaring a
+	// version this loader has never seen was parsed as though it were the one
+	// this loader knows.
+	ManifestVersion string `json:"manifest_version"`
+	Tool            string `json:"tool"`
+	ToolVersion     string `json:"tool_version"`
+	Mode            string `json:"mode"`
+	Table           string `json:"table"`
 
 	Output struct {
 		Path   string `json:"path"`
@@ -76,6 +83,36 @@ type Manifest struct {
 	} `json:"chain"`
 }
 
+// SupportedManifestVersion is the format version of the extract manifest this
+// loader reads. A document declaring a different one is refused.
+//
+// The two tools are deliberately not one module — snook-load depends on the
+// documented JSON shape, not on snook-extract's types — and the price of that
+// is that nothing makes them agree at compile time. The version is what makes
+// them agree at run time, so it has to be read.
+const SupportedManifestVersion = "1"
+
+// Load reads and checks an extract manifest.
+//
+// What the check is for. This document is the whole of the chain between the
+// two tools, and it used to be read with a bare json.Unmarshal, which does not
+// fail — it fills in zeros. An empty object, a foreign document, a manifest
+// whose "rows" field had been renamed by a newer extract: every one of them
+// parsed, produced Output.Rows of 0, and the loader answered "the input
+// carries no rows; nothing to do" and exited 0. A successful run that loaded
+// nothing looks exactly like a successful run over an empty window, and the
+// difference is a day's data.
+//
+// So the reader distinguishes absent from zero. A manifest that says it found
+// no rows is a legitimate incremental window and is accepted; a manifest that
+// does not say is a manifest whose shape this loader does not understand, and
+// it is refused.
+//
+// The compatibility rule, stated because a persisted format needs one:
+// unknown fields are ignored, so a newer snook-extract may add anything it
+// likes and older loaders keep working. Removing or renaming a field the
+// loader reads is a breaking change and must come with a version bump, which
+// this refuses rather than misreads.
 func Load(path string) (*Manifest, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -85,7 +122,58 @@ func Load(path string) (*Manifest, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, fmt.Errorf("parse input manifest %s: %w", path, err)
 	}
+	if err := m.check(b, path); err != nil {
+		return nil, err
+	}
 	return &m, nil
+}
+
+// present is the shape of the document as far as the loader depends on it,
+// with a pointer for everything whose zero value is meaningful. Decoding
+// twice is what tells "absent" from "zero" without hand-walking the JSON.
+type present struct {
+	ManifestVersion *string `json:"manifest_version"`
+	Output          *struct {
+		Path *string `json:"path"`
+		Rows *int    `json:"rows"`
+	} `json:"output"`
+	Schema *struct {
+		Fields *[]Field `json:"fields"`
+	} `json:"schema"`
+}
+
+func (m *Manifest) check(b []byte, path string) error {
+	var p present
+	if err := json.Unmarshal(b, &p); err != nil {
+		return fmt.Errorf("parse input manifest %s: %w", path, err)
+	}
+	switch {
+	case p.ManifestVersion == nil:
+		return fmt.Errorf("input manifest %s declares no manifest_version: it is not a "+
+			"snook-extract manifest, or it was written by a version that predates the field",
+			path)
+	case *p.ManifestVersion != SupportedManifestVersion:
+		return fmt.Errorf("input manifest %s is manifest_version %q and this snook-load reads "+
+			"%q: the shape has changed, and reading it as though it had not is how a renamed "+
+			"field becomes an empty batch",
+			path, *p.ManifestVersion, SupportedManifestVersion)
+	case p.Output == nil:
+		return fmt.Errorf("input manifest %s has no output: nothing names the files to load", path)
+	case p.Output.Rows == nil:
+		return fmt.Errorf("input manifest %s does not say how many rows were extracted; a "+
+			"missing count and a count of zero are not the same fact, and only one of them "+
+			"means there is nothing to load", path)
+	case p.Schema == nil || p.Schema.Fields == nil:
+		return fmt.Errorf("input manifest %s carries no schema: there is nothing to check the "+
+			"table against", path)
+	}
+	// Zero rows is a legitimate empty window and carries no files. Any other
+	// count has to name what to load.
+	if *p.Output.Rows != 0 && len(m.DataFiles()) == 1 && m.Output.Path == "" {
+		return fmt.Errorf("input manifest %s claims %d rows and names no output path",
+			path, *p.Output.Rows)
+	}
+	return nil
 }
 
 // DataFiles returns the manifest's data file list: parts when present,
