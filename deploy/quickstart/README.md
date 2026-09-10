@@ -33,6 +33,29 @@ email and a card number the classifier should flag, a `numeric(12,2)` that has
 to survive as an exact decimal, and a timestamp usable as a watermark. An
 empty table over three integer columns would demonstrate nothing.
 
+## No bind mounts, deliberately
+
+Nothing in the compose file mounts a host path. The seed is built into the
+source image and the pipelines directory is a named volume.
+
+That is not tidiness. The first version bind-mounted the seed and failed on a
+machine where Docker could not share the path:
+
+    error while creating mount source path ...: operation not permitted
+
+which is an unhelpful thing to hand somebody in the first thirty seconds of
+evaluating a product — and it happens for reasons that have nothing to do with
+this project: Docker Desktop's file sharing list, a corporate profile, macOS
+privacy settings on a directory, a repository on a volume the VM cannot see. A
+quickstart whose whole purpose is "nothing to set up" cannot depend on the
+host's filesystem being shareable.
+
+To open your own pipelines, mount them yourself:
+
+```sh
+docker compose -f snook/deploy/quickstart/compose.yaml   run -v /path/to/pipelines:/pipelines snook
+```
+
 ## What it is not
 
 **An unauthenticated evaluation environment.** `SNOOK_AUTH=none` normally

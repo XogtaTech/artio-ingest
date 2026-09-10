@@ -40,7 +40,10 @@ services:
       AWS_SECRET_ACCESS_KEY: minioadmin
     volumes:
       - state:/state
-      - ./pipelines:/pipelines
+      # A named volume, not a bind mount. Mount your own directory here when
+      # you have pipelines to open:
+      #   docker compose ... run -v /path/to/pipelines:/pipelines snook
+      - pipelines:/pipelines
     depends_on:
       minio-init:
         condition: service_completed_successfully
@@ -52,12 +55,10 @@ services:
   # A source database with something in it, so the first thing an evaluator
   # sees is a pipeline over real rows rather than an empty page.
   source:
-    image: postgres:17
+    build: ./source
     environment:
       POSTGRES_PASSWORD: quickstart
       POSTGRES_DB: source
-    volumes:
-      - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d source"]
       interval: 2s
@@ -95,3 +96,4 @@ services:
 volumes:
   state:
   warehouse:
+  pipelines:
