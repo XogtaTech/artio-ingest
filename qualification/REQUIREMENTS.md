@@ -99,6 +99,30 @@ opens the connection.
 This requires KV-v2 with versioning on. A mount without history gives the
 current value and no fallback, which works and gives up that one recovery.
 
+## Who may change what
+
+The authoring API separates two roles, and a qualified deployment has to have
+decided which people are in which.
+
+    SNOOK_AUTH=basic|oidc         authorization applies in both
+    SNOOK_ADMIN_GROUP=...         the group whose members may change settings
+    SNOOK_SESSION_KEY=...         >= 32 bytes, required whenever auth is on
+    SNOOK_COOKIE_SECURE=true      behind HTTPS
+    SNOOK_BROWSE_ROOTS=...        narrow the filesystem boundary deliberately
+
+Members of `SNOOK_ADMIN_GROUP` may add and remove connections and catalogs and
+set the git remote. Everybody else authenticated may discover, classify,
+draft, check and publish, and may read the settings.
+
+`SNOOK_ADMIN_GROUP` is a precondition, not a default: unset means nobody may
+change settings, and the exercise reports that as a missing precondition
+rather than working around it. The same applies to the key vault —
+`KEYRING_API_TOKEN` on the vault and `SNOOK_KEYRING_AUTH` on the caller must
+hold the same value, or every protection request refuses.
+
+`snook/docs/AUTHORIZATION.md` describes the split; `docs/INSTALL.md` has the
+directory and identity-provider settings.
+
 ## What the exercise does with all this
 
 Reports it. Step 8 checks the cluster preconditions and names the missing one;

@@ -58,6 +58,60 @@ a record that can say which tool wrote it but not which build. The question a
 custody record exists to answer is usually "does this run predate the fix", and
 `"dev"` cannot answer it.
 
+## Setting up the authoring API for a team
+
+The default, `SNOOK_AUTH=none`, serves loopback only and treats the person at
+that keyboard as the administrator. It is the right posture for one engineer on
+one machine and refuses anything else, so a shared deployment has to choose an
+authentication mode — and, with it, who may change settings.
+
+    SNOOK_SESSION_KEY=$(openssl rand -hex 32)   # required whenever auth is on
+    SNOOK_COOKIE_SECURE=true                    # behind HTTPS, which it should be
+    SNOOK_BROWSE_ROOTS=/srv/pipelines           # narrow the filesystem boundary
+
+`SNOOK_BROWSE_ROOTS` is worth setting deliberately. Left unset it is the home
+directory of the account the API runs as, and the API lists and samples file
+contents inside its roots.
+
+### Against a directory (LDAP)
+
+    SNOOK_AUTH=basic
+    SNOOK_LDAP_URL=ldaps://dc.corp.example
+    SNOOK_LDAP_BIND_DN_TEMPLATE='CN={username},OU=Staff,DC=corp,DC=example'
+    SNOOK_LDAP_CA_CERTS=/etc/ssl/corp-ca.pem    # only for a private CA
+    SNOOK_ADMIN_GROUP='CN=snook-admins,OU=Groups,DC=corp,DC=example'
+
+The directory must offer LDAPS or StartTLS; there is no cleartext fallback. It
+must also expose `memberOf` on the user's own entry — Active Directory does,
+OpenLDAP needs the `memberof` overlay — because that is where group membership
+is read from, over the user's own connection. No service account is involved.
+
+### Against an identity provider (OIDC)
+
+    SNOOK_AUTH=oidc
+    SNOOK_OIDC_ISSUER=https://keycloak.example/realms/snook
+    SNOOK_OIDC_CLIENT_ID=snook
+    SNOOK_OIDC_CLIENT_SECRET=...
+    SNOOK_OIDC_REDIRECT_URI=https://snook.corp.example/v1/auth/callback
+    SNOOK_OIDC_SCOPE='openid profile email groups'
+    SNOOK_ADMIN_GROUP=snook-admins
+
+Most providers send no group claim unless asked, which is what the scope is
+for: Keycloak wants a `groups` client scope, Entra ID emits them only when the
+app registration is configured to.
+
+### Who may do what
+
+`SNOOK_ADMIN_GROUP` is **required** whenever authentication is on. Its members
+may add and remove connections and catalogs and set the git remote. Everybody
+else may do everything else — discover, classify, draft, map, check quality
+and publish — and may read the settings, because a pipeline is built by
+choosing a connection and a catalog.
+
+Leaving it unset does not mean "no restriction". It means nobody is an
+administrator, and every settings route refuses with a message naming the
+variable. `docs/AUTHORIZATION.md` is the full description.
+
 ## Verifying an installation
 
     snook-run -version
@@ -69,3 +123,15 @@ Four lines naming the same version and revision is a complete installation. A
 mixed set means a partial upgrade, which is the failure this check is for:
 `snook-run` passes `-business-date` to `snook-load`, and an older `snook-load`
 rejects it.
+
+For a deployment with authentication on, sign in and ask the API who it thinks
+you are:
+
+    curl -su "$USER" https://snook.corp.example/v1/auth/me
+
+    {"user":"alice","admin":true,"auth_mode":"basic","admin_group_configured":true}
+
+`admin_group_configured: false` means `SNOOK_ADMIN_GROUP` is unset and nobody
+can change settings. `admin: false` for somebody who should be an
+administrator means the directory did not return the group — on LDAP, check
+that `memberOf` is readable by the user themselves.
