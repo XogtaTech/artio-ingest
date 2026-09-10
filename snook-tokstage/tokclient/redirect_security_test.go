@@ -58,4 +58,3 @@ func TestVaultErrorBodyDoesNotBecomeManifestContent(t *testing.T) {
 		})
 	}
 }
-
