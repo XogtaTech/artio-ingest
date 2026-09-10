@@ -209,6 +209,32 @@ The compensating controls are the deployment's, not the platform's:
 - **Read the audit trail.** Every mutation is recorded with the operator, and
   every contract carries the provenance block above.
 
+## Guessing a password
+
+Every Basic request performs a real LDAP bind, so without a brake the API is a
+route for spraying passwords at your directory — and, for an attacker who does
+not care about getting in, a route for tripping the directory's own lockout
+policy against every named user. That second one is a denial of service
+against the company rather than against this API, and it is the reason
+failures are counted per **username** as well as per source address: an
+ingress rate limiter cannot keep that counter, because an ingress does not
+know which account was tried.
+
+Five failures are free — fat fingers are not an attack. After that each
+further failure doubles a delay applied *before* the bind, capped at eight
+seconds, and a correct password clears the count. Failures are forgotten after
+five minutes.
+
+The cap is deliberate. Unbounded backoff, or a lockout, would hand over
+voluntarily the denial of service the attacker was trying to trick the
+directory into performing. A delay costs a guesser their throughput and costs
+somebody who mistyped about a second.
+
+This is in-process and per-replica, which is the honest limit: it slows a
+spray against one instance rather than coordinating across a fleet. Put a rate
+limiter at the ingress as well if you have one — the two counters cover
+different halves.
+
 ## Sessions, and ending them
 
 `POST /v1/auth/logout` clears the caller's session cookie.

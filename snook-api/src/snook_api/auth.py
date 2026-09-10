@@ -31,11 +31,13 @@ requests only work from the configured origins, never from "*".
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import os
 import re
 import ssl
+import time
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -190,6 +192,72 @@ def issue_session(response: Response, user: str, admin: bool = False) -> None:
         httponly=True, samesite="lax",
         secure=os.environ.get("SNOOK_COOKIE_SECURE", "").lower() == "true",
     )
+
+
+# ── slowing down a guesser ────────────────────────────────────────────────────
+#
+# Every Basic request performs a real LDAP bind, and nothing throttled them.
+# Two things follow, and the second is usually the one that hurts.
+#
+# An attacker can spray passwords against the corporate directory through a
+# data tool — the directory sees a normal-looking bind from a trusted service
+# and the tool sees nothing worth logging. And an attacker who does not care
+# about getting in can trip the directory's own lockout policy for every named
+# user, which is a denial of service against the company rather than against
+# this API.
+#
+# So failures are counted twice: per source address, which slows a spray from
+# one place, and per username, which is what makes the lockout attack
+# expensive — the second counter is the one an ingress cannot keep, because an
+# ingress does not know which account was tried.
+#
+# Delay rather than refuse. A lockout here would be the same denial of service
+# an attacker was reaching for, handed over voluntarily; a delay costs a
+# guesser their throughput and costs somebody who mistyped their password
+# about a second. The delay is capped for the same reason.
+
+_FAILURES: dict[tuple[str, str], list[float]] = {}
+_FAILURE_WINDOW = 300.0     # seconds a failure is remembered
+_FREE_ATTEMPTS = 5          # before any delay: fat fingers are not an attack
+_MAX_DELAY = 8.0            # seconds; a cap, because a lockout is the attack
+
+
+def _prune(key: tuple[str, str], now: float) -> list[float]:
+    recent = [t for t in _FAILURES.get(key, ()) if now - t < _FAILURE_WINDOW]
+    if recent:
+        _FAILURES[key] = recent
+    else:
+        _FAILURES.pop(key, None)
+
+    return recent
+
+
+def bind_delay(source: str, username: str, now: float | None = None) -> float:
+    """How long to wait before attempting this bind."""
+    now = time.monotonic() if now is None else now
+    worst = 0
+    for key in (("ip", source), ("user", username.casefold())):
+        worst = max(worst, len(_prune(key, now)))
+    if worst < _FREE_ATTEMPTS:
+        return 0.0
+
+    return min(_MAX_DELAY, 2.0 ** (worst - _FREE_ATTEMPTS))
+
+
+def record_bind_failure(source: str, username: str, now: float | None = None) -> None:
+    now = time.monotonic() if now is None else now
+    for key in (("ip", source), ("user", username.casefold())):
+        _FAILURES.setdefault(key, []).append(now)
+
+
+def clear_bind_failures(source: str, username: str) -> None:
+    """A correct password ends the penalty.
+
+    Otherwise somebody who mistyped six times and then got it right would keep
+    paying for it, and the counter would be a punishment rather than a brake.
+    """
+    _FAILURES.pop(("ip", source), None)
+    _FAILURES.pop(("user", username.casefold()), None)
 
 
 def acting_identity(request: Request) -> tuple[str, str]:
@@ -662,16 +730,25 @@ def install(app: FastAPI) -> None:
                     username, _, password = raw.partition(":")
                 except (binascii.Error, UnicodeDecodeError):
                     return _401("malformed credentials", mode)
+                source = _client_host(request)
+                delay = bind_delay(source, username)
+                if delay:
+                    # Before the bind, not after: the point is to slow what
+                    # reaches the directory, and a delay applied afterwards
+                    # would still have asked it the question.
+                    await asyncio.sleep(delay)
                 try:
                     ok, groups = _check_ldap(username, password)
                 except RuntimeError as exc:
                     return Response(str(exc), status_code=500)
                 if ok:
+                    clear_bind_failures(source, username)
                     admin = is_admin(groups)
                     response = await _authorized(request, call_next, username, admin)
                     if response.status_code != 403:
                         issue_session(response, username, admin)
                     return response
+                record_bind_failure(source, username)
                 return _401("bad credentials", mode)
             return _401(mode=mode)
         return Response("authentication required; begin at /v1/auth/login",
