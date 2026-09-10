@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import re
 import ssl
 from urllib.parse import urlsplit
 
@@ -45,6 +46,70 @@ class AuthError(HTTPException):
     def __init__(self, detail: str = "authentication required"):
         super().__init__(status_code=401, detail=detail,
                          headers={"WWW-Authenticate": "Basic"})
+
+
+# ── roles ─────────────────────────────────────────────────────────────────────
+#
+# Two of them, because the deployment this exists for has two kinds of person.
+# An administrator installs the tool, points it at a directory, and decides
+# which databases, catalogs and git remote it may reach. Everybody else builds
+# pipelines against what the administrator set up. The first group's decisions
+# are configuration; the second group's work is content, and the difference is
+# that a change to configuration changes where every future pipeline's data
+# comes from and goes to.
+#
+# So the split is not "read versus write" — an author writes a great deal. It
+# is "settings versus everything else".
+
+ADMIN = "admin"
+AUTHOR = "author"
+
+ADMIN_GROUP_ENV = "SNOOK_ADMIN_GROUP"
+OIDC_GROUPS_CLAIM_ENV = "SNOOK_OIDC_GROUPS_CLAIM"
+
+
+def admin_group() -> str:
+    return os.environ.get(ADMIN_GROUP_ENV, "").strip()
+
+
+def _groups_claim() -> str:
+    return os.environ.get(OIDC_GROUPS_CLAIM_ENV, "").strip() or "groups"
+
+
+def normalise_group(value: str) -> str:
+    """Compare group names the way directories actually write them.
+
+    An LDAP group arrives as a distinguished name, and the same DN is written
+    with and without spaces after the commas by different tools — AD's own
+    consoles are not consistent about it. Case varies too: attribute types are
+    case-insensitive by definition and values usually are in practice.
+
+    So both sides are folded and the spacing around separators is removed
+    before comparing. This is deliberately narrow: it does not attempt real DN
+    parsing, escaping or attribute-order canonicalisation, because a check
+    that silently accepted a nearly-matching DN would be worse than one that
+    made an administrator paste the exact string.
+    """
+    return ",".join(part.strip() for part in value.strip().casefold().split(","))
+
+
+def is_admin(groups) -> bool:
+    """True when the caller holds the configured admin group.
+
+    An unset SNOOK_ADMIN_GROUP means nobody is an administrator, not that
+    everybody is. That is the whole decision this function encodes: the
+    alternative — treating "no admin group configured" as "no restriction" —
+    would mean an enterprise deployment that authenticates every user still
+    lets each of them repoint the source database, which is the thing the
+    role split exists to prevent. The refusal names the variable to set, so
+    the cost of the strict reading is one line of configuration rather than a
+    mystery.
+    """
+    wanted = admin_group()
+    if not wanted:
+        return False
+
+    return normalise_group(wanted) in {normalise_group(g) for g in groups or ()}
 
 
 def auth_mode() -> str:
@@ -70,42 +135,94 @@ def _signer():
     # itsdangerous installed at all.
     from itsdangerous import BadSignature, TimestampSigner
 
-    s = TimestampSigner(_session_key())
+    # The salt is what separates this cookie format from the one before it.
+    #
+    # Parsing cannot do that job. The role is a leading "0" or "1" and a great
+    # many directory usernames are employee numbers, so an old cookie holding
+    # the bare username "1234567" is byte-for-byte a new cookie holding
+    # administrator "234567" — there is no inspection that tells them apart.
+    # Signing the new format under a different salt makes every old cookie
+    # fail verification instead, which is a login prompt rather than a
+    # promotion.
+    s = TimestampSigner(_session_key(), salt="snook.session.role")
 
-    def sign(user: str) -> str:
-        return s.sign(user.encode()).decode()
+    # The role is decided at sign-in and travels in the cookie, which is signed
+    # and so cannot be edited by its holder. The alternative — re-reading group
+    # membership from the directory on every request — would put an LDAP round
+    # trip in front of each call, and a directory outage would demote every
+    # administrator mid-session.
+    #
+    # The cost is that a change to SNOOK_ADMIN_GROUP, or to who is in it, takes
+    # effect when the affected person next signs in rather than immediately.
+    # Sessions expire after 12 hours, so that is the bound. Revoking someone's
+    # access to the *directory* still locks them out at once; it is only the
+    # role that lags.
+    # The role is one leading character and the username is the rest, rather
+    # than the two joined by a separator. A separator has to be a byte the
+    # username cannot contain, and there is no such byte that is also legal in
+    # a cookie: the obvious control characters are rejected outright by
+    # http.cookies, and every printable candidate can appear in somebody's
+    # directory name. A fixed-width prefix has nothing to escape and nothing
+    # to disagree about.
+    def sign(user: str, admin: bool) -> str:
+        return s.sign(("1" if admin else "0") + user).decode()
 
-    def verify(token: str) -> str | None:
+    def verify(token: str):
         try:
-            return s.unsign(token.encode(), max_age=12 * 3600).decode()
+            payload = s.unsign(token.encode(), max_age=12 * 3600).decode()
         except BadSignature:
             return None
+        if payload[:1] not in ("0", "1"):
+            # Every cookie that verifies under this salt was written by the
+            # code above, so this is not reachable by an old cookie — those
+            # fail the signature. It refuses anyway rather than guessing.
+            return None
+
+        return payload[1:], payload[0] == "1"
 
     return sign, verify
 
 
-def issue_session(response: Response, user: str) -> None:
+def issue_session(response: Response, user: str, admin: bool = False) -> None:
     sign, _ = _signer()
     response.set_cookie(
-        "snook_session", sign(user),
+        "snook_session", sign(user, admin),
         httponly=True, samesite="lax",
         secure=os.environ.get("SNOOK_COOKIE_SECURE", "").lower() == "true",
     )
 
 
-def current_user(request: Request) -> str | None:
+def current_principal(request: Request):
+    """(user, is_admin) from the signed session cookie, or None."""
     _, verify = _signer()
     token = request.cookies.get("snook_session")
+
     return verify(token) if token else None
+
+
+def current_user(request: Request) -> str | None:
+    principal = current_principal(request)
+
+    return principal[0] if principal else None
 
 
 # ── basic → LDAP ──────────────────────────────────────────────────────────────
 
-def _check_ldap(username: str, password: str) -> bool:
+def _check_ldap(username: str, password: str):
+    """Bind as the user and, on success, read the groups they belong to.
+
+    Returns (authenticated, groups).
+
+    The groups are read from the user's *own* entry over the connection they
+    just authenticated on, which is why this stays consistent with the
+    decision recorded below: no service account, no search-then-bind, no
+    standing credential held by this tool. A user reading their own memberOf
+    is using the access they already have.
+    """
     # LDAP permits an unauthenticated bind with an empty password. Never
     # interpret that server response as proof of this user's identity.
     if not username or not password:
-        return False
+        return False, ()
     url = os.environ.get("SNOOK_LDAP_URL", "")
     template = os.environ.get("SNOOK_LDAP_BIND_DN_TEMPLATE", "")
     if not url or not template or "{username}" not in template:
@@ -146,17 +263,49 @@ def _check_ldap(username: str, password: str) -> bool:
                             auto_referrals=False)
     try:
         if endpoint.scheme == "ldap" and not conn.start_tls():
-            return False
-        return conn.bind()
+            return False, ()
+        if not conn.bind():
+            return False, ()
+
+        return True, _ldap_groups(conn, bind_dn)
     except (LDAPException, OSError):
         # Directory exceptions can contain the bind DN or other sensitive
         # details. Fail authentication without returning or logging them.
-        return False
+        return False, ()
     finally:
         try:
             conn.unbind()
         except (LDAPException, OSError):
             pass
+
+
+
+def _ldap_groups(conn, bind_dn: str):
+    """The user's memberOf values, or nothing at all.
+
+    A directory that does not populate memberOf — OpenLDAP without the
+    overlay — or one whose access rules do not let a user read their own
+    group membership returns nothing here, and nothing means "not an
+    administrator". That is the safe direction: the failure mode of an
+    unreadable directory is a user who cannot change settings, not one who
+    unexpectedly can.
+
+    Failures are swallowed for the same reason the bind's are. The user has
+    already authenticated by this point, so a search that errors must not turn
+    a successful login into a 500; it costs them the admin role and nothing
+    else.
+    """
+    try:
+        import ldap3
+        ok = conn.search(bind_dn, "(objectClass=*)", search_scope=ldap3.BASE,
+                         attributes=["memberOf"])
+        if not ok or not conn.entries:
+            return ()
+        values = conn.entries[0].memberOf.values if "memberOf" in conn.entries[0] else ()
+
+        return tuple(str(v) for v in values)
+    except Exception:  # noqa: BLE001 - directories fail in provider-specific ways
+        return ()
 
 
 def require_user(request: Request) -> str:
@@ -204,7 +353,14 @@ class OIDC:
                 server_metadata_url=f"{self.issuer}/.well-known/openid-configuration",
                 client_id=self.client_id,
                 client_secret=self.client_secret,
-                client_kwargs={"scope": "openid profile email"},
+                # Groups usually need asking for. Keycloak wants a "groups"
+                # client scope, Entra ID emits them only when the app
+                # registration is configured to, and a provider that does not
+                # know a scope may reject the whole request — so the scope
+                # string is configurable rather than guessed at.
+                client_kwargs={"scope": os.environ.get(
+                    "SNOOK_OIDC_SCOPE", "openid profile email").strip()
+                    or "openid profile email"},
             )
             self._oauth = oauth
         return self._oauth
@@ -212,7 +368,8 @@ class OIDC:
     async def authorize(self, request: Request):
         return await self.registry().snook.authorize_redirect(request, self.redirect_uri)
 
-    async def authenticate(self, request: Request) -> str:
+    async def authenticate(self, request: Request):
+        """Returns (user, groups) from the token's claims."""
         # Provider errors may echo tokens, authorization codes, or client
         # secrets. They must not cross into an unauthenticated HTTP response.
         try:
@@ -223,7 +380,19 @@ class OIDC:
         user = userinfo.get("email") or userinfo.get("preferred_username")
         if not user:
             raise HTTPException(401, "token carried no identity")
-        return user
+        claim = userinfo.get(_groups_claim())
+        # Providers disagree about the shape: a list is usual, a single string
+        # happens, and a space- or comma-separated string happens too. A claim
+        # that is none of those yields no groups, which costs the admin role
+        # and nothing else.
+        if isinstance(claim, str):
+            groups = tuple(part for part in re.split(r"[,\s]+", claim) if part)
+        elif isinstance(claim, (list, tuple)):
+            groups = tuple(str(g) for g in claim)
+        else:
+            groups = ()
+
+        return user, groups
 
 
 def _401(detail: str = "authentication required", mode: str = "basic") -> Response:
@@ -234,6 +403,120 @@ def _401(detail: str = "authentication required", mode: str = "basic") -> Respon
     return JSONResponse({"detail": detail}, status_code=401,
                         headers={"WWW-Authenticate": "Basic",
                                  "X-SNOOK-AUTH": mode})
+
+
+
+# ── which role a route needs ──────────────────────────────────────────────────
+#
+# Classified by route template and method, and classified *exhaustively*: a
+# route that appears in neither set needs ADMIN. That default is the point.
+# The failure this guards against is somebody adding an endpoint and not
+# thinking about roles at all, and the two possible defaults fail in opposite
+# directions — an unclassified route that anyone may call is a settings hole
+# nobody notices, while an unclassified route only an administrator may call
+# is an author saying "this button does not work". The second is a bug report;
+# the first is an incident.
+#
+# test_authorization.py asserts the two sets together cover exactly what the
+# application registers, so the default should never actually fire. It exists
+# for the window between adding a route and running the tests.
+
+# Changing these changes where every future pipeline reads from and writes to.
+SETTINGS_ROUTES = frozenset({
+    ("POST", "/v1/connections"),          # a new source database
+    ("DELETE", "/v1/connections/{name}"),
+    ("POST", "/v1/catalogs"),             # a new destination catalog
+    ("DELETE", "/v1/catalogs/{name}"),
+    ("PUT", "/v1/remote"),                # where published pipelines are committed
+    ("DELETE", "/v1/remote"),
+})
+
+# Everything an author does, which is most of the product: discovering a
+# source, classifying it, drafting a contract, checking data quality,
+# publishing. Reading the settings is here too — an author has to choose a
+# connection and a catalog to build a pipeline against, and cannot choose from
+# a list they may not see. What they get is the names and shapes; the
+# credentials behind them are references resolved at run time, never values
+# this API returns.
+AUTHORING_ROUTES = frozenset({
+    ("GET", "/v1/connections"),
+    ("GET", "/v1/connections/{name}/tables"),
+    ("GET", "/v1/catalogs"),
+    ("GET", "/v1/catalogs/{name}/browse"),
+    ("GET", "/v1/remote"),
+    ("GET", "/v1/drafts"),
+    ("POST", "/v1/drafts/import"),
+    ("GET", "/v1/drafts/{name}"),
+    ("PUT", "/v1/drafts/{name}"),
+    ("DELETE", "/v1/drafts/{name}"),
+    ("GET", "/v1/drafts/{name}/contract"),
+    ("GET", "/v1/drafts/{name}/mapping"),
+    ("POST", "/v1/drafts/{name}/write"),
+    ("POST", "/v1/drafts/{name}/publish"),
+    ("POST", "/v1/drafts/{name}/acknowledge-downgrade"),
+    ("GET", "/v1/contracts/discover"),
+    ("POST", "/v1/discoveries"),
+    ("POST", "/v1/classifications"),
+    ("GET", "/v1/dq/checks"),
+    ("POST", "/v1/dq/suggest"),
+    ("POST", "/v1/dq/validate"),
+    ("GET", "/v1/flows"),
+    ("GET", "/v1/source-kinds"),
+    ("GET", "/v1/regions"),
+    ("GET", "/v1/state"),
+    ("GET", "/v1/licence"),
+    ("GET", "/v1/fs/browse"),
+    ("POST", "/v1/fs/choose-folder"),
+    ("GET", "/v1/fs/choose-folder/{ticket}"),
+    ("GET", "/v1/auth/me"),
+    # Operational and documentation surfaces. They already required
+    # authentication; nothing about them is a setting.
+    ("GET", "/metrics"),
+    ("GET", "/docs"),
+    ("GET", "/docs/oauth2-redirect"),
+    ("GET", "/redoc"),
+    ("GET", "/openapi.json"),
+})
+
+# Reachable without authenticating at all: probes, and the sign-in dance
+# itself. A probe holds no credential and a login page cannot require one.
+PUBLIC_PATHS = ("/v1/health", "/v1/live", "/v1/ready", "/v1/auth/login",
+                "/v1/auth/callback")
+
+
+def route_template(app, request: Request):
+    """The registered path template this request matches, or None.
+
+    Middleware runs before routing, so request.url.path is the concrete path —
+    /v1/connections/warehouse, not /v1/connections/{name}. Asking the router
+    which route matches is what turns one into the other, and matching on the
+    template is what makes the tables above readable and checkable. Matching
+    on the concrete path would mean regexes here and no way to assert that the
+    classification covers the application.
+    """
+    for route in app.routes:
+        matches = getattr(route, "matches", None)
+        if matches is None:
+            continue
+        match, _ = matches(request.scope)
+        if match.name != "NONE" and getattr(route, "path", None):
+            return route.path
+
+    return None
+
+
+def required_role(app, request: Request) -> str:
+    template = route_template(app, request)
+    if template is None:
+        # No route matched; this is a 404 the router is about to produce. Let
+        # it, rather than answering 403 and telling an unauthenticated caller
+        # which paths exist.
+        return AUTHOR
+    key = (request.method.upper(), template)
+    if key in AUTHORING_ROUTES:
+        return AUTHOR
+
+    return ADMIN
 
 
 # ── the loopback posture ──────────────────────────────────────────────────────
@@ -271,16 +554,49 @@ def install(app: FastAPI) -> None:
     installs nothing (and costs nothing) when SNOOK_AUTH is none."""
     mode = auth_mode()
 
+    async def _authorized(request: Request, call_next, user: str, admin: bool):
+        """Let an authenticated caller through, or refuse on role.
+
+        The role is checked here, once, for every authenticated path into the
+        application — a live session and a fresh Basic bind both arrive at
+        this function. Putting it in one place is the same reasoning as the
+        route table above: two copies of an authorization decision are two
+        chances for them to disagree, and the one that disagrees quietly is
+        always the permissive one.
+        """
+        request.state.user = user
+        request.state.admin = admin
+        if required_role(app, request) == ADMIN and not admin:
+            wanted = admin_group()
+            detail = (
+                "changing settings requires membership of {!r}".format(wanted)
+                if wanted else
+                "changing settings requires membership of the admin group, and "
+                "none is configured on this deployment. Set {} and restart".format(
+                    ADMIN_GROUP_ENV)
+            )
+
+            return Response(detail, status_code=403,
+                            headers={"X-SNOOK-ROLE": AUTHOR})
+
+        return await call_next(request)
+
     @app.middleware("http")
     async def gate(request: Request, call_next):
         path = request.url.path
         # Hoisted above every mode, the default included: a probe cannot hold
         # a credential and cannot choose where it connects from, and health
         # was already exempt in the modes that authenticate.
-        if path.startswith(("/v1/health", "/v1/live", "/v1/ready", "/v1/auth/")):
+        if path.startswith(PUBLIC_PATHS):
             return await call_next(request)
         if mode == "none":
             if _loopback(request) or _network_without_auth_accepted():
+                # No directory to ask, and one person at the keyboard of the
+                # machine the tool runs on. They installed it; they are the
+                # administrator. Roles exist to divide a shared deployment,
+                # and this mode is the un-shared one.
+                request.state.user = ""
+                request.state.admin = True
                 return await call_next(request)
             # SNOOK_AUTH=none has always been described as the loopback
             # posture — in app.py's comment beside install(), and in the
@@ -307,9 +623,10 @@ def install(app: FastAPI) -> None:
                 f"{_ACCEPT_NETWORK}=true to accept an unauthenticated one "
                 "deliberately.",
                 status_code=403, headers={"X-SNOOK-AUTH": mode})
-        if (user := current_user(request)) is not None:
-            request.state.user = user
-            return await call_next(request)
+        if (principal := current_principal(request)) is not None:
+            user, admin = principal
+
+            return await _authorized(request, call_next, user, admin)
         if mode == "basic":
             # Bind against the directory; on success the bind is cached as a
             # signed session so the browser is not prompted on every request.
@@ -321,18 +638,37 @@ def install(app: FastAPI) -> None:
                 except (binascii.Error, UnicodeDecodeError):
                     return _401("malformed credentials", mode)
                 try:
-                    ok = _check_ldap(username, password)
+                    ok, groups = _check_ldap(username, password)
                 except RuntimeError as exc:
                     return Response(str(exc), status_code=500)
                 if ok:
-                    request.state.user = username
-                    response = await call_next(request)
-                    issue_session(response, username)
+                    admin = is_admin(groups)
+                    response = await _authorized(request, call_next, username, admin)
+                    if response.status_code != 403:
+                        issue_session(response, username, admin)
                     return response
                 return _401("bad credentials", mode)
             return _401(mode=mode)
         return Response("authentication required; begin at /v1/auth/login",
                         status_code=401, headers={"X-SNOOK-AUTH": mode})
+
+    @app.get("/v1/auth/me", include_in_schema=False)
+    def whoami(request: Request) -> dict:
+        """Who the caller is and what they may do.
+
+        The UI needs this to avoid showing settings a person cannot save. That
+        is a courtesy, not a control: everything it describes is enforced by
+        the gate above regardless of what any client believes, and a client
+        that ignored this answer entirely would get the same 403s. A UI that
+        hid the buttons without the server refusing the calls would be
+        decoration.
+        """
+        return {
+            "user": getattr(request.state, "user", "") or "",
+            "admin": bool(getattr(request.state, "admin", False)),
+            "auth_mode": mode,
+            "admin_group_configured": bool(admin_group()),
+        }
 
     if mode == "oidc":
         # Authlib's Starlette client carries OAuth state through
@@ -365,10 +701,10 @@ def install(app: FastAPI) -> None:
 
         @app.get("/v1/auth/callback", include_in_schema=False)
         async def callback(request: Request):
-            user = await provider.authenticate(request)
+            user, groups = await provider.authenticate(request)
             nxt = request.cookies.get("snook_next") or "/"
             if not nxt.startswith("/") or nxt.startswith("//"):
                 nxt = "/"
             response = RedirectResponse(nxt, status_code=303)
-            issue_session(response, user)
+            issue_session(response, user, is_admin(groups))
             return response

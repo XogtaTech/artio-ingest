@@ -86,7 +86,7 @@ def test_real_ldap_tls_boundary(tmp_path, monkeypatch, ldap_config, trust, hostn
     worker = threading.Thread(target=directory, daemon=True)
     worker.start()
     try:
-        assert A._check_ldap("alice", "synthetic-ldap-password") is expected
+        assert A._check_ldap("alice", "synthetic-ldap-password")[0] is expected
     finally:
         worker.join(timeout=4)
     assert not worker.is_alive()
@@ -110,7 +110,7 @@ def test_starttls_failure_never_binds(monkeypatch, ldap_config):
             calls.append("unbind")
 
     monkeypatch.setattr(ldap3, "Connection", Directory)
-    assert A._check_ldap("alice", "synthetic-password") is False
+    assert A._check_ldap("alice", "synthetic-password")[0] is False
     assert "tls" in calls and "bind" not in calls
 
 
@@ -127,7 +127,7 @@ def test_ldap_escapes_identity_and_disables_referrals(monkeypatch, ldap_config):
             seen["closed"] = True
 
     monkeypatch.setattr(ldap3, "Connection", Directory)
-    assert A._check_ldap("alice,ou=admins", "synthetic-password") is True
+    assert A._check_ldap("alice,ou=admins", "synthetic-password")[0] is True
     assert seen["user"] == r"uid=alice\,ou\=admins,dc=example"
     assert seen["auto_referrals"] is False
     assert seen["closed"] is True
@@ -138,7 +138,7 @@ def test_empty_credentials_never_contact_directory(monkeypatch, ldap_config, use
     def forbidden(*args, **kwargs):
         pytest.fail("empty credentials reached LDAP")
     monkeypatch.setattr(ldap3, "Connection", forbidden)
-    assert A._check_ldap(username, password) is False
+    assert A._check_ldap(username, password)[0] is False
 
 
 def test_oidc_provider_error_does_not_disclose_tokens():

@@ -29,7 +29,10 @@ def app(monkeypatch):
     binds = {"alice": "wonderland"}
 
     def fake_bind(username, password):
-        return binds.get(username) == password
+        # (authenticated, groups). No groups, so no admin role, which is what
+        # this test wants: it is about authentication, and every route it
+        # touches is an authoring one.
+        return binds.get(username) == password, ()
 
     monkeypatch.setattr(A, "_check_ldap", fake_bind)
 
