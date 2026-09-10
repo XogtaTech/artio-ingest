@@ -131,6 +131,36 @@ export function needsAttention(p: Proposal, d: Decision | undefined, licensed: b
   return Boolean(p.entity) || p.name_entities.length > 0 || p.free_text;
 }
 
+/** Whether a column can be accepted without being read one at a time.
+ *
+ *  The screen's whole posture is that nothing is pre-accepted, and a bulk
+ *  button is the obvious way to destroy that. So this is deliberately narrow,
+ *  and narrow in the direction of refusing: it covers the case where the
+ *  classifier found the same thing by value and by name, called it personal
+ *  data, and proposed a protection for it — a reviewer ticking those one by
+ *  one is performing agreement, not judgement.
+ *
+ *  Everything with a decision in it stays manual. PCI never qualifies, whether
+ *  or not a vault is licensed, because the one class where being wrong is a
+ *  reportable event is the one class worth a click each. Nor does a
+ *  disagreement between name and values, nor free text carrying a DLP rule,
+ *  nor a column somebody chose to leave in the clear, nor encrypt — which is
+ *  not finished until a subject column is named, and cannot be by a button.
+ */
+export function isUncontested(p: Proposal, d: Decision | undefined, licensed: boolean): boolean {
+  if (!d || d.accepted) return false;
+  if (d.dataClass !== "pii") return false;
+  if (!d.mode || d.mode === "none") return false;
+  if (d.mode === "encrypt") return false;
+  if (p.free_text) return false;
+  if (p.agreement !== "agree") return false;
+  // Unreachable behind the pii check above, and kept anyway: these two are the
+  // definition of a column that must be looked at, and if the class rule is
+  // ever loosened they are what stops this quietly becoming a door.
+  if (isDowngrade(d, licensed) || isUnprotectedPci(d)) return false;
+  return true;
+}
+
 /** The signature box for the folded columns.
  *
  *  Its own component because its state is its own: typed into the page, every
@@ -366,7 +396,8 @@ function ColumnRow({
 export function ClassifyPage({
   regions, selectedRegions, onToggleRegion, connection, sourceLabel,
   foldedReview, onReviewFolded,
-  result, decisions, onDecide, onRun, busy, licence, onAcknowledge,
+  result, decisions, onDecide, onAcceptMany, onClearAcceptances, onRun, busy,
+  licence, onAcknowledge,
 }: {
   regions: Region[];
   selectedRegions: string[];
@@ -387,6 +418,10 @@ export function ClassifyPage({
   result: ClassifyResult | null;
   decisions: Record<string, Decision>;
   onDecide: (column: string, patch: Partial<Decision>) => void;
+  /** Tick accept on exactly these columns, changing nothing else about them. */
+  onAcceptMany: (columns: string[]) => void;
+  /** Untick every acceptance. The way back from a bulk action, in one press. */
+  onClearAcceptances: () => void;
   onRun: () => void;
   busy: boolean;
 }) {
@@ -412,6 +447,11 @@ export function ClassifyPage({
   const reviewed = Boolean(foldedReview) && foldedReview!.count === quiet.length;
   const accepted = Object.values(decisions).filter((d) => d.accepted).length;
   const decidable = Object.keys(decisions).length;
+  // Over every row, never the filtered view. Same rule as the folded
+  // signature: a bulk act is against a population, and one computed from
+  // whatever is on screen would mean a search box could change what a press
+  // of the button did.
+  const uncontested = rows.filter(({ p }) => isUncontested(p, decisions[p.column], licensed));
   // Filtering is a view, never a decision or a new review population. Counts,
   // source positions and the signature always refer to the original split.
   const needle = search.trim().toLowerCase();
@@ -539,6 +579,41 @@ export function ClassifyPage({
               {shownQuiet.length > 0 && ` · ${shownQuiet.length} in folded review`}
             </p>
           </div>
+
+          {(uncontested.length > 0 || accepted > 0) && (
+            <div className="bulk-bar">
+              <div>
+                <p role="status">
+                  <strong>{uncontested.length} uncontested</strong> of {rows.length} columns
+                </p>
+                <small className="status-text muted">
+                  {uncontested.length > 0
+                    ? `Personal data, agreed by value and by name, with a protection already
+                       proposed. Never PCI, never a disagreement, never a column left in the
+                       clear — and counted over all ${rows.length}, not this filtered view.`
+                    : "Everything still open needs reading one at a time."}
+                </small>
+              </div>
+              <div className="inline-actions">
+                <button
+                  className="secondary-button"
+                  data-testid="bulk-accept"
+                  disabled={uncontested.length === 0}
+                  title="Ticks accept on these columns and changes nothing else about them"
+                  onClick={() => onAcceptMany(uncontested.map(({ p }) => p.column))}
+                >
+                  {uncontested.length > 0
+                    ? `Accept the ${uncontested.length} uncontested`
+                    : "Nothing to accept in bulk"}
+                </button>
+                {accepted > 0 && (
+                  <button className="link-button" onClick={onClearAcceptances}>
+                    Clear all {accepted} acceptances
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Attention columns table">
             <table>
               <thead>

@@ -740,6 +740,72 @@ try {
     ok("Classify: proposals are never autoaccepted", await page.locator(".classification-review input[type=checkbox]:checked").count() === 0);
     ok("Classify: full attention and quiet counts are shown", await shown("2 need attention · 3 quiet"));
     ok("Classify: unlicensed PCI warning remains visible", await shown("not") && await page.locator(".downgrade").isVisible());
+
+    // --- Bulk accept: what it sweeps up, and what it must not --------------
+    // The fixture is built for this. email is pii, agreed by value and by
+    // name, with mask proposed — the case a reviewer would only be rubber
+    // stamping. card_number is pci with no licensed vault, so it is a
+    // downgrade somebody has to accept by name; if a bulk button can tick it,
+    // the acknowledgement flow is decorative.
+    const bulk = page.locator(".bulk-bar");
+    const acceptUncontested = page.getByTestId("bulk-accept");
+    ok("Bulk: the uncontested set is one column of five", (await bulk.textContent()).includes("1 uncontested of 5 columns"));
+    await page.getByLabel("Search classification columns").fill("card_number");
+    ok("Bulk: filtering the view does not change the population",
+      (await bulk.textContent()).includes("1 uncontested of 5 columns"));
+    await page.getByLabel("Search classification columns").fill("");
+    await acceptUncontested.click();
+    ok("Bulk: the uncontested column is accepted", await page.getByLabel("accept email", { exact: true }).isChecked());
+    ok("Bulk: an unlicensed PCI downgrade is never swept up",
+      !(await page.getByLabel("accept card_number", { exact: true }).isChecked())
+      && await page.locator(".downgrade").isVisible());
+    ok("Bulk: the set empties once it is accepted", (await bulk.textContent()).includes("0 uncontested of 5 columns"));
+    ok("Bulk: accepting does not change the proposed protection",
+      await page.getByLabel("Protection for email").inputValue() === "mask");
+    await page.getByRole("button", { name: /^Clear all \d+ acceptances$/ }).click();
+    ok("Bulk: one press undoes it", await page.locator(".classification-review input[type=checkbox]:checked").count() === 0
+      && (await bulk.textContent()).includes("1 uncontested of 5 columns"));
+
+    // The rule the fixture above cannot tell apart. Unlicensed, card_number is
+    // excluded because it is a downgrade — so a predicate that had lost its
+    // "pci is never uncontested" clause would still pass everything above.
+    // With a licensed vault it is neither a downgrade nor unprotected, and the
+    // class rule is the only thing left holding the line. This is the case
+    // that proves the sentence on the screen.
+    await page.route("**/v1/licence", (route) => route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ licensed: true, vault_configured: true,
+        vault_uri: "https://vault.invalid", detail: "Test fixture: licensed vault",
+        vault_uri_env: "VAULT_URI", licence_env: "LICENCE" }),
+    }));
+    await page.reload({ waitUntil: "networkidle" });
+    await go("Sources");
+    await page.getByLabel("Pipeline name").fill("fixture-licensed");
+    await page.locator(".form-grid select").first().selectOption("csv");
+    await page.getByPlaceholder("/data/customers.csv").fill("/fixture/source.csv");
+    await page.getByRole("button", { name: "Read schema", exact: true }).click();
+    await go("Classify");
+    await page.getByRole("button", { name: "Run classification", exact: true }).click();
+    await page.getByLabel("accept email", { exact: true }).waitFor();
+    ok("Bulk: a licensed vault removes the downgrade", await page.locator(".downgrade").count() === 0);
+    ok("Bulk: PCI stays out of the set even when it is fully protected",
+      (await page.locator(".bulk-bar").textContent()).includes("1 uncontested of 5 columns"));
+    await page.getByTestId("bulk-accept").click();
+    ok("Bulk: a licensed PCI column is still left for a person",
+      !(await page.getByLabel("accept card_number", { exact: true }).isChecked())
+      && await page.getByLabel("accept email", { exact: true }).isChecked());
+    await page.unroute("**/v1/licence");
+    await page.reload({ waitUntil: "networkidle" });
+
+    // Back to the unlicensed fixture the checks below are written against.
+    await go("Sources");
+    await page.getByLabel("Pipeline name").fill("fixture-review");
+    await page.locator(".form-grid select").first().selectOption("csv");
+    await page.getByPlaceholder("/data/customers.csv").fill("/fixture/source.csv");
+    await page.getByRole("button", { name: "Read schema", exact: true }).click();
+    await go("Classify");
+    await page.getByRole("button", { name: "Run classification", exact: true }).click();
+    await page.getByLabel("accept email", { exact: true }).waitFor();
     const filter = page.getByLabel("Filter by review status");
     const columnSearch = page.getByLabel("Search classification columns");
     await columnSearch.fill("email");

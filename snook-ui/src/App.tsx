@@ -678,6 +678,39 @@ export default function App() {
     });
   }, [licence, markDirty]);
 
+  /** Accepting a named set of columns in one act.
+   *
+   *  Which columns is decided on the Classify page and is deliberately narrow
+   *  — see isUncontested. All this does is tick the box: no class, mode or
+   *  tweak scope is touched, so what gets accepted is exactly what was on the
+   *  screen when the button was pressed. Columns outside the list are left
+   *  alone, which is what makes "PCI is never in this set" a mechanism rather
+   *  than a sentence in a tooltip.
+   */
+  const acceptMany = useCallback((cols: string[]) => {
+    if (!cols.length) return;
+    markDirty();
+    setDecisions((d) => {
+      const next = { ...d };
+      for (const col of cols) {
+        // A column with no decision has nothing to accept. Inventing one here
+        // would accept a classification nobody ever proposed.
+        if (!next[col]) continue;
+        next[col] = { ...next[col], accepted: true };
+      }
+      return next;
+    });
+  }, [markDirty]);
+
+  /** The way back. A bulk action nobody can undo in one press is one people
+   *  are right to be afraid of, so this unticks everything and keeps every
+   *  class and mode intact. */
+  const clearAcceptances = useCallback(() => {
+    markDirty();
+    setDecisions((d) => Object.fromEntries(
+      Object.entries(d).map(([col, v]) => [col, { ...v, accepted: false }])));
+  }, [markDirty]);
+
   const reviewFolded = useCallback((by: string, count: number) =>
     setFoldedReview({ by, at: new Date().toISOString(), count }), []);
 
@@ -1086,6 +1119,8 @@ export default function App() {
               licence={licence}
               onAcknowledge={acknowledgeDowngrade}
               onDecide={decide}
+              onAcceptMany={acceptMany}
+              onClearAcceptances={clearAcceptances}
               onRun={classify}
               busy={busy}
             />

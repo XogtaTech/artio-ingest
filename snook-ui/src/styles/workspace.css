@@ -168,3 +168,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   button:active, a:active { transform: none !important; }
 }
+/* The bulk-accept bar. Sits between the filters and the table because that is
+ * where the eye already is, and reads as a statement about the whole list
+ * rather than a control belonging to any row. --canvas, not --surface: it is
+ * part of the toolbar's shelf, not another card. */
+.bulk-bar { display: flex; gap: 16px; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--hairline);
+  background: var(--canvas); }
+.bulk-bar > div:first-child { display: grid; gap: 3px; max-width: 62ch; }
+.bulk-bar p { margin: 0; font-size: 13px; color: var(--text); }
+.bulk-bar small { font-size: 12px; line-height: 1.5; }
+@media (max-width: 720px) {
+  .bulk-bar { padding: 14px 16px; }
+  .bulk-bar .inline-actions { width: 100%; }
+}
