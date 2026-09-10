@@ -24,7 +24,7 @@ type ParquetWriter struct {
 
 // NewParquetWriter creates the output file.
 func NewParquetWriter(path string, schema *arrow.Schema) (*ParquetWriter, error) {
-	f, err := os.Create(path)
+	f, err := createPrivate(path)
 	if err != nil {
 		return nil, err
 	}

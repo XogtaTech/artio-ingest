@@ -406,7 +406,11 @@ func (m *Manifest) Finalize(path, prevManifestPath string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(final, '\n'), 0o644)
+	// 0600. The manifest carries the schema, the row counts, the tokenization
+	// report and the masked DSN — a description of the data rather than the
+	// data, which is still not something to leave readable by every account on
+	// the host.
+	return os.WriteFile(path, append(final, '\n'), 0o600)
 }
 
 // sanitizeName mirrors the Parquet writer's COBOL-to-snake_case conversion.

@@ -122,7 +122,7 @@ type fileSink struct {
 func (f *fileSink) Create(n int) (io.WriteCloser, string, error) {
 	name := shardName(f.base, n)
 	p := filepath.Join(f.dir, name)
-	w, err := os.Create(p)
+	w, err := createPrivate(p)
 	if err != nil {
 		return nil, "", err
 	}

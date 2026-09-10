@@ -287,7 +287,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}
 	openLineageRunID := runID
 	runDir := filepath.Join(opts.StateDir, c.Name, "runs", ts)
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return err
 	}
 	latestLink := filepath.Join(opts.StateDir, c.Name, "latest")
@@ -424,10 +424,10 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		_ = os.Remove(tmp)
 		if err := os.Symlink(target, tmp); err != nil {
 			// non-fatal (e.g. filesystems without symlinks): record a pointer file
-			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
+			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o600)
 		} else if err := os.Rename(tmp, latestLink); err != nil {
 			_ = os.Remove(tmp)
-			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o644)
+			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o600)
 		}
 		log.InfoContext(ctx, "run succeeded", "duration", time.Since(started).Round(time.Millisecond), "steps", len(rm.Steps))
 		fmt.Printf("snook-run: run succeeded — %s\n", runDir)
@@ -1850,7 +1850,7 @@ func writeRunManifest(rm *runManifest, runDir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(runDir, "run.json"), append(final, '\n'), 0o644)
+	return os.WriteFile(filepath.Join(runDir, "run.json"), append(final, '\n'), 0o600)
 }
 
 // emitLineage builds, records and transmits the run's OpenLineage events.

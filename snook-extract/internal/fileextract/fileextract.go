@@ -270,7 +270,7 @@ func passthroughParquet(src, dst string) (*Result, error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, err
 	}
-	out, err := os.Create(dst)
+	out, err := createPrivate(dst)
 	if err != nil {
 		return nil, err
 	}
