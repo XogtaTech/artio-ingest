@@ -10,7 +10,7 @@ import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
 import { FilePicker } from "./pages/FilePicker";
 import { BrandMark } from "./brand/BrandMark";
-import { InfoIcon, MoonIcon, SunIcon } from "./brand/Icons";
+import { AutoIcon, InfoIcon, MoonIcon, SunIcon } from "./brand/Icons";
 import { missingForSource } from "./pages/sourceReady";
 import { chooseLocal } from "./pages/choose";
 import { RemotePanel } from "./pages/Remote";
@@ -66,11 +66,49 @@ function systemTheme(): "light" | "dark" {
   }
 }
 
+/** What the reader has asked for, which is not the same as what is on screen.
+ *  "system" means follow the OS and keep following it. */
+type ThemeChoice = "system" | "light" | "dark";
+
+/** One press moves one step. Ending back at system is the point: a two-state
+ *  toggle has no way back to following the OS, so the first press strands you
+ *  off it forever, and that is why the control was removed rather than fixed. */
+const NEXT_CHOICE: Record<ThemeChoice, ThemeChoice> = {
+  system: "light", light: "dark", dark: "system",
+};
+
+/** A new key, deliberately. The old "snook-theme" holds two-state values from
+ *  a control that no longer exists, and reading it would resurrect a stale
+ *  override of somebody's OS setting — the exact failure that got the toggle
+ *  taken out. It is still never read and never written. */
+const THEME_KEY = "snook.theme";
+
+function storedChoice(): ThemeChoice {
+  try {
+    const saved = window.localStorage.getItem(THEME_KEY);
+    return saved === "light" || saved === "dark" ? saved : "system";
+  } catch {
+    // Private browsing refuses the read. Following the OS is the right default
+    // for somebody whose preference cannot be stored anyway.
+    return "system";
+  }
+}
+
+function themeLabel(choice: ThemeChoice, system: "light" | "dark"): string {
+  const now = choice === "system"
+    ? `Following the system (${system})` : `Theme: ${choice}`;
+  const next = NEXT_CHOICE[choice];
+  return `${now}. Switch to ${next === "system" ? "following the system" : next}.`;
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>("pipelines");
-  // Only an explicit system dark preference enables dark mode. Old saved
-  // choices are deliberately neither read nor written.
-  const [theme, setTheme] = useState<"light" | "dark">(systemTheme);
+  // Two facts, kept apart. What the OS says, which changes under us, and what
+  // the reader asked for, which does not. Merging them is how a manual choice
+  // used to get silently overwritten by the next system change.
+  const [system, setSystem] = useState<"light" | "dark">(systemTheme);
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(storedChoice);
+  const theme = themeChoice === "system" ? system : themeChoice;
 
   const [regions, setRegions] = useState<Region[]>([]);
   const [licence, setLicence] = useState<Licence | null>(null);
@@ -163,6 +201,20 @@ export default function App() {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  // Following the system is the absence of a choice, so it is stored as the
+  // absence of a key rather than as the word "system". A machine that has
+  // never been told anything and one that has been told to go back to the OS
+  // are the same machine, and should read the same on the next visit.
+  useEffect(() => {
+    try {
+      if (themeChoice === "system") window.localStorage.removeItem(THEME_KEY);
+      else window.localStorage.setItem(THEME_KEY, themeChoice);
+    } catch {
+      // Private browsing refuses the write. The choice still applies to this
+      // session; it just will not outlive it.
+    }
+  }, [themeChoice]);
+
   // True while this App instance is on the page. Long-running waits (the
   // folder-chooser poll) consult it so a departed page stops asking.
   const mounted = useRef(true);
@@ -179,9 +231,9 @@ export default function App() {
     try {
       const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
       const onChange = (e: { matches: boolean }) => {
-        if (active) setTheme(e.matches === true ? "dark" : "light");
+        if (active) setSystem(e.matches === true ? "dark" : "light");
       };
-      setTheme(mq?.matches === true ? "dark" : "light");
+      setSystem(mq?.matches === true ? "dark" : "light");
       if (typeof mq?.addEventListener === "function"
         && typeof mq.removeEventListener === "function") {
         remove = () => mq.removeEventListener("change", onChange);
@@ -192,7 +244,7 @@ export default function App() {
         mq.addListener(onChange);
       }
     } catch {
-      setTheme("light");
+      setSystem("light");
     }
     return () => {
       active = false;
@@ -792,22 +844,25 @@ export default function App() {
           <span className="brand-mark"><BrandMark height={46} /></span>
           <span><strong>Snook</strong></span>
         </div>
-        {/* API status, the current system theme and the field-notes control
-          are separate from workspace navigation. */}
+        {/* API status, the theme control and the field-notes control are
+          separate from workspace navigation. */}
         <div className="rail-status">
           <span className="health">
             <i style={{ background: healthy === null ? "var(--text-tertiary)" : healthy ? "var(--success)" : "var(--error)" }} />
             {healthy === null ? "checking API" : healthy === false ? "api unreachable" : "api ready"}
           </span>
           <div className="rail-settings">
-            <span
-              className="system-theme"
-              role="img"
-              aria-label={`System theme: ${theme}`}
-              title={`System theme: ${theme}`}
+            <button
+              type="button"
+              className="icon-toggle theme-choice"
+              data-choice={themeChoice}
+              aria-label={themeLabel(themeChoice, system)}
+              title={themeLabel(themeChoice, system)}
+              onClick={() => setThemeChoice(NEXT_CHOICE[themeChoice])}
             >
-              {theme === "dark" ? <MoonIcon /> : <SunIcon />}
-            </span>
+              {themeChoice === "system" ? <AutoIcon />
+                : themeChoice === "dark" ? <MoonIcon /> : <SunIcon />}
+            </button>
             <button
               className="icon-toggle"
               role="switch"

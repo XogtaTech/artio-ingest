@@ -605,13 +605,15 @@ td .inline-actions select {
    for the same reading order; the pair reads as one small control group. */
 .rail-settings { display: flex; gap: 2px; }
 
-/* System theme is information, not an interactive theme override. */
-.system-theme {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  color: var(--text-tertiary);
+/* The theme control cycles system -> light -> dark -> system, so unlike the
+   field-notes switch beside it there is no on and no off to shade. Once a
+   choice has been made it is marked, because "this machine is pinned to dark"
+   and "this machine happens to be dark right now" are different facts and the
+   only place to tell them apart is here. */
+.theme-choice[data-choice="light"],
+.theme-choice[data-choice="dark"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 /* Deliberately not .icon-button: that class is measured against the page's

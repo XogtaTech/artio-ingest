@@ -120,14 +120,20 @@ async function installThemeEnvironment(target, mode = "modern", saved = "dark") 
 }
 await installThemeEnvironment(page);
 
+// While no choice has been made the control says so, and says which way the
+// system is currently pointing. Asserting the accessible name and not just the
+// attribute is deliberate: the ground can be dark while the control claims
+// light, and that pair is the bug worth catching.
+const followingName = (theme) => `Following the system (${theme}). Switch to light.`;
+
 async function expectTheme(target, theme, label) {
   await target.waitForFunction((expected) =>
     document.documentElement.dataset.theme === expected
-      && document.querySelector(".system-theme")?.getAttribute("aria-label") === `System theme: ${expected}`,
+      && document.querySelector(".theme-choice")?.dataset.choice === "system",
   theme);
-  const indicator = target.getByRole("img", { name: `System theme: ${theme}`, exact: true });
-  ok(label, await indicator.isVisible()
-    && await indicator.getAttribute("title") === `System theme: ${theme}`
+  const control = target.getByRole("button", { name: followingName(theme), exact: true });
+  ok(label, await control.isVisible()
+    && await control.getAttribute("title") === followingName(theme)
     && await target.locator("html").evaluate((el) => getComputedStyle(el).colorScheme) === theme);
 }
 
@@ -135,6 +141,74 @@ async function checkThemeStorage(target, label, saved = "dark") {
   const stats = await target.evaluate(() => ({ ...window.__themeCheck, stored: window.__themeCheck.stored() }));
   ok(label, stats.reads === 0 && stats.writes === 0 && stats.stored === saved,
     `${stats.reads} reads, ${stats.writes} writes, stored ${stats.stored}`);
+}
+
+/** The control itself: three states, a way back, and a choice that holds.
+ *
+ *  It ran on its own page because a press writes to storage, and every check
+ *  after this one is written against a browser that has never chosen.
+ *
+ *  The middle assertion is the reason the control exists in this shape. A
+ *  two-state toggle strands the reader off the system setting with no way
+ *  back, which is why the last one was taken out rather than repaired; and a
+ *  choice that a later system change silently overrides is not a choice. Both
+ *  are checked here, against a real OS switch.
+ */
+async function checkThemeControl() {
+  const probe = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const errors = [];
+  probe.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await installFixtures(probe);
+    await probe.emulateMedia({ colorScheme: "light" });
+    await probe.goto(BASE, { waitUntil: "networkidle" });
+    const control = () => probe.locator(".theme-choice");
+    const ground = () => probe.locator("html").evaluate((el) => el.dataset.theme);
+    const named = async (name) => await control().getAttribute("aria-label") === name;
+
+    ok("Theme control: it opens following the system",
+      await control().getAttribute("data-choice") === "system" && await ground() === "light");
+
+    await control().click();
+    ok("Theme control: one press pins light",
+      await control().getAttribute("data-choice") === "light" && await ground() === "light"
+      && await named("Theme: light. Switch to dark."));
+
+    await control().click();
+    ok("Theme control: the next press goes dark",
+      await control().getAttribute("data-choice") === "dark" && await ground() === "dark"
+      && await named("Theme: dark. Switch to following the system."));
+
+    // A pinned theme outlives a change to the OS setting. Merging the two into
+    // one variable is what used to lose it.
+    await probe.emulateMedia({ colorScheme: "light" });
+    await probe.waitForTimeout(150);
+    ok("Theme control: an explicit choice survives the system changing",
+      await control().getAttribute("data-choice") === "dark" && await ground() === "dark");
+
+    await probe.reload({ waitUntil: "networkidle" });
+    ok("Theme control: the choice survives a reload",
+      await control().getAttribute("data-choice") === "dark" && await ground() === "dark");
+
+    await control().click();
+    ok("Theme control: a third press hands it back to the system",
+      await control().getAttribute("data-choice") === "system" && await ground() === "light"
+      && await named(followingName("light")));
+
+    await probe.emulateMedia({ colorScheme: "dark" });
+    await probe.waitForTimeout(150);
+    ok("Theme control: back on the system, it follows again", await ground() === "dark");
+
+    await probe.reload({ waitUntil: "networkidle" });
+    await probe.emulateMedia({ colorScheme: "light" });
+    await probe.waitForTimeout(150);
+    ok("Theme control: handing it back is remembered as no choice at all",
+      await control().getAttribute("data-choice") === "system" && await ground() === "light");
+
+    ok("Theme control: no uncaught errors", errors.length === 0, errors.join(" | "));
+  } finally {
+    await probe.close();
+  }
 }
 
 async function checkThemeFallbacks() {
@@ -160,7 +234,7 @@ async function checkThemeFallbacks() {
           stats.adds >= 2 && stats.removes >= 1 && stats.active === 1,
           `${stats.adds} adds, ${stats.removes} removes, ${stats.active} active`);
       }
-      await checkThemeStorage(probe, `Theme ${mode}: old dark choice ignored without storage access`);
+      await checkThemeStorage(probe, `Theme ${mode}: legacy dark choice ignored without storage access`);
       ok(`Theme ${mode}: no uncaught errors`, errors.length === 0, errors.join(" | "));
     } finally {
       await probe.close();
@@ -174,7 +248,7 @@ async function checkThemeFallbacks() {
     await probe.emulateMedia({ colorScheme: "dark" });
     await probe.goto(BASE, { waitUntil: "networkidle" });
     await expectTheme(probe, "dark", "Theme: initial system dark ignores saved light");
-    await checkThemeStorage(probe, "Theme: saved light is neither read nor overwritten", "light");
+    await checkThemeStorage(probe, "Theme: the legacy saved light is neither read nor overwritten", "light");
   } finally {
     await probe.close();
   }
@@ -227,8 +301,8 @@ const heading = (name) =>
 try {
   await page.goto(BASE, { waitUntil: "networkidle", timeout: 30_000 });
   ok("the app loads", await page.getByRole("heading").first().isVisible());
-  await expectTheme(page, "light", "Theme: initial system light ignores saved dark");
-  await checkThemeStorage(page, "Theme: mounting does not read or write the old choice");
+  await expectTheme(page, "light", "Theme: initial system light ignores the legacy saved dark");
+  await checkThemeStorage(page, "Theme: mounting does not read or write the legacy key");
 
   // --- every token in tokens.css survives the cascade ----------------------
   //
@@ -653,12 +727,16 @@ try {
     .catch(() => ""))?.trim() ?? "";
   ok("Remote: a repository that is not owner/name is refused",
     /owner\/name|workspace/i.test(said), said || "(nothing said)");
-  // --- System theme indicator and the independent help setting -------------
-  const themeIndicator = page.getByRole("img", { name: "System theme: light" });
-  ok("Rail: theme is noninteractive and not a keyboard stop",
-    await themeIndicator.evaluate((el) => el.tagName === "SPAN" && el.tabIndex === -1
-      && !el.hasAttribute("aria-checked") && !el.closest("button, a")));
-  ok("Rail: no manual theme switch remains", await page.getByRole("switch", { name: /theme/i }).count() === 0);
+  // --- The theme control and the independent help setting ------------------
+  const themeControl = page.locator(".theme-choice");
+  ok("Rail: theme is a control, and a keyboard stop",
+    await themeControl.evaluate((el) => el.tagName === "BUTTON" && el.tabIndex === 0
+      && !el.disabled && (el.getAttribute("aria-label") ?? "").length > 0));
+  // Not role=switch, and not for want of trying: a switch is on or off, and
+  // this has three states. aria-checked would have to lie about one of them.
+  ok("Rail: theme is a button rather than a switch, because it cycles three ways",
+    await page.getByRole("switch", { name: /theme|system/i }).count() === 0
+    && await themeControl.getAttribute("role") === null);
   ok("Rail: field notes remains a switch",
     await page.getByRole("switch", { name: "Field notes" }).isVisible());
 
@@ -670,7 +748,7 @@ try {
       title: b.getAttribute("title") ?? "",
       name: b.getAttribute("aria-label") ?? "",
     })));
-  ok("Rail: theme indicator and help use icons", icons.length === 2
+  ok("Rail: theme and help use icons", icons.length === 2
     && icons.every((t) => t.drawn && t.words === ""),
     icons.map((t) => t.words || "(icon)").join(", "));
   ok("Rail: and each still says what it is on hover",
@@ -702,8 +780,9 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.help === "off");
   ok("Rail: field notes can still be disabled", await helpSwitch.getAttribute("aria-checked") === "false");
   await expectTheme(page, "light", "Rail: help toggle does not change the system theme");
-  await checkThemeStorage(page, "Theme: live changes and help never read or write a theme choice");
+  await checkThemeStorage(page, "Theme: live changes and help never touch the legacy key");
   await checkThemeFallbacks();
+  await checkThemeControl();
 
   // --- Keyboard workspace navigation --------------------------------------
   await page.reload({ waitUntil: "networkidle" });
