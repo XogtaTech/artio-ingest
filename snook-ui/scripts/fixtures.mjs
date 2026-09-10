@@ -9,7 +9,7 @@ const bundle = await build({
 });
 const { emptyDraft } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
 
-export function createFixtureApi() {
+export function createFixtureApi({ admin = true } = {}) {
   const drafts = new Map(Array.from({ length: 26 }, (_, i) => {
     const name = i === 0 ? "ui-kafka" : `fixture-pipeline-${String(i).padStart(2, "0")}`;
     return [name, { ...emptyDraft(name), source_format: "csv", source_path: "/fixture/source.csv",
@@ -37,6 +37,11 @@ export function createFixtureApi() {
     const reply = (body, status = 200) => ({ body, status });
     const missing = () => reply({ detail: "Not found in the test fixture" }, 404);
     if (pathname === "/v1/health") return reply({ status: "ok" });
+    // The role the UI draws itself around. The server enforces it regardless;
+    // this is what lets the browser check exercise both views.
+    if (pathname === "/v1/auth/me") return reply({
+      user: admin ? "admin-user" : "author-user", admin,
+      auth_mode: "basic", admin_group_configured: true });
     if (pathname === "/v1/regions") return reply(["GLOBAL", "CA"].map((code) => ({ code,
       name: code === "GLOBAL" ? "Global" : "Canada", entities: [], actionable_entities: [], recognizer_count: 1 })));
     if (pathname === "/v1/licence") return reply({ licensed: false, vault_configured: false,

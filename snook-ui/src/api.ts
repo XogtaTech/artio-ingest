@@ -431,8 +431,25 @@ const post = (url: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+/** Who the server says you are, and what it will let you change.
+ *
+ * The server enforces this regardless of what any client believes — an author
+ * who called createConnection anyway gets a 403 with a readable message. What
+ * this is for is not offering a control that is going to refuse: a disabled
+ * button with a reason beside it is a better answer than a form that fails on
+ * submit.
+ */
+export type Me = {
+  user: string;
+  admin: boolean;
+  auth_mode: "none" | "basic" | "oidc";
+  admin_group_configured: boolean;
+};
+
 export const api = {
   health: () => fetch("/v1/health").then(json<{ status: string }>),
+
+  me: () => fetch("/v1/auth/me").then(json<Me>),
 
   regions: () => fetch("/v1/regions").then(json<Region[]>),
 

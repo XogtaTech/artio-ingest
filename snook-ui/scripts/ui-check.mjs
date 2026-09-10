@@ -827,6 +827,56 @@ try {
   ok("Palette: dialog fits a 390px viewport", await palette.evaluate((el) => el.getBoundingClientRect().width <= 390));
   await page.keyboard.press("Escape");
 
+  // ── the author's view ───────────────────────────────────────────────────
+  //
+  // Settings belong to the admin group; everyone else authors pipelines. The
+  // server enforces that whatever the browser believes, so what is checked
+  // here is only that an author is not offered a control that is going to be
+  // refused — and, just as important, that they are still offered the whole
+  // of their own job.
+  {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.route("**/v1/auth/me", (route) => route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ user: "author-user", admin: false,
+                             auth_mode: "basic", admin_group_configured: true }),
+    }));
+    await page.reload({ waitUntil: "networkidle" });
+
+    await page.getByRole("button", { name: /Sources/ }).first().click();
+    await page.waitForTimeout(200);
+    ok("Author: no New connection button",
+      !(await page.getByRole("button", { name: "New connection" })
+        .isVisible().catch(() => false)));
+    ok("Author: told who manages connections",
+      await page.getByText("Connections are managed by an administrator")
+        .isVisible().catch(() => false));
+
+    await page.getByRole("button", { name: /Git remote/ }).first().click();
+    await page.waitForTimeout(200);
+    ok("Author: no Save remote button",
+      !(await page.getByRole("button", { name: "Save remote" })
+        .isVisible().catch(() => false)));
+    ok("Author: still sees where publishes go",
+      await page.getByText("An administrator sets the git remote")
+        .isVisible().catch(() => false));
+    await page.screenshot({ path: path.join(SHOTS, "author.png"), fullPage: true });
+
+    // The half that a hide-everything implementation would fail.
+    await page.getByRole("button", { name: /Pipelines/ }).first().click();
+    await page.waitForTimeout(200);
+    ok("Author: can still open the pipelines they author",
+      (await page.locator("tbody tr").count()) > 0);
+
+    await page.unroute("**/v1/auth/me");
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /Sources/ }).first().click();
+    await page.waitForTimeout(200);
+    ok("Admin: the connection control comes back",
+      await page.getByRole("button", { name: "New connection" })
+        .isVisible().catch(() => false));
+  }
+
   console.log(`\n  screenshots: ${SHOTS}`);
   console.log(`  last: ${contractShot}`);
 } catch (e) {

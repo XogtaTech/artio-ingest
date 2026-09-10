@@ -97,6 +97,9 @@ export default function App() {
   const [notices, setNotices] = useState<string[]>([]);
   const [browseFallback, setBrowseFallback] = useState(false);
   const [remote, setRemote] = useState<import("./api").Remote | null>(null);
+  // Who the server says we are. Null until the first answer arrives, and
+  // treated as an administrator until then — see canManage below.
+  const [me, setMe] = useState<import("./api").Me | null>(null);
   const [publishing, setPublishing] = useState<"push" | "pr" | null>(null);
   const [published, setPublished] =
     useState<import("./api").Published | null>(null);
@@ -121,6 +124,18 @@ export default function App() {
 
   // These routes preserve the same in-memory draft. Only replacing it, or
   // leaving the document, needs a discard warning.
+  /** Whether to offer the controls that change this installation's settings.
+   *
+   * The server decides; this only decides what to draw. So the default when
+   * we do not yet know — before /v1/auth/me answers, or if it fails — is to
+   * show them. Hiding on an unknown answer would lock an administrator out of
+   * their own settings over a transient error, with nothing on screen saying
+   * why. Showing them costs, at worst, a 403 that says exactly what is wrong,
+   * because every one of these routes is enforced server-side regardless of
+   * what this code believes.
+   */
+  const canManage = me === null ? true : me.admin;
+
   function navigate(next: Page) {
     setPage(next);
     requestAnimationFrame(() => contentRef.current?.focus());
@@ -293,6 +308,7 @@ export default function App() {
     api.licence().then(setLicence).catch((e) => setError(msg(e)));
     api.health().then(() => setHealthy(true)).catch(() => setHealthy(false));
     api.remote().then(setRemote).catch(() => setRemote({ configured: false }));
+    api.me().then(setMe).catch(() => setMe(null));
     api.sourceKinds().then(setKinds)
       .catch((e) => setKindsError(e instanceof Error ? e.message : String(e)));
     loadConnections();
@@ -993,7 +1009,7 @@ export default function App() {
 
           {page === "remote" && (
             <div className="page-stack">
-              <RemotePanel remote={remote} onSaved={setRemote} />
+              <RemotePanel remote={remote} onSaved={setRemote} canManage={canManage} />
             </div>
           )}
           {page === "about" && <AboutPage version={__APP_VERSION__} />}
@@ -1031,6 +1047,7 @@ export default function App() {
                 setFoldedReview(null);
               }}
               onCreated={loadConnections}
+              canManage={canManage}
               discovery={discovery}
               onDiscover={readSchema}
               busy={busy}

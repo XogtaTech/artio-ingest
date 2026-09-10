@@ -22,6 +22,7 @@ export function SourcesPage({
   kinds,
   kindsError,
   connections, selected, onSelect, onCreated, discovery, onDiscover, busy,
+  canManage = true,
   draft, onSourceChange,
 }: {
   kinds: SourceKind[];
@@ -30,6 +31,14 @@ export function SourcesPage({
   selected: string;
   onSelect: (name: string) => void;
   onCreated: () => void;
+  /** False when the signed-in person is not in the admin group.
+   *
+   * Adding and removing connections decides which databases every pipeline in
+   * this installation may read, so the server restricts it. This hides the
+   * controls rather than letting somebody fill in a form that is going to be
+   * refused — the refusal is the same either way, but a disabled control with
+   * a reason is a better answer than a failed submit. */
+  canManage?: boolean;
   discovery: Discovery | null;
   onDiscover: () => void;
   busy: boolean;
@@ -613,12 +622,18 @@ export function SourcesPage({
             <h3>{dbConnections.length} connection{dbConnections.length === 1 ? "" : "s"}</h3>
             <p>One per database, not per table. Many pipelines share one.</p>
           </div>
-          <button className="secondary-button" onClick={() => setAdding((a) => !a)}>
-            {adding ? "Cancel" : "New connection"}
-          </button>
+          {canManage ? (
+            <button className="secondary-button" onClick={() => setAdding((a) => !a)}>
+              {adding ? "Cancel" : "New connection"}
+            </button>
+          ) : (
+            <small className="status-text">
+              Connections are managed by an administrator
+            </small>
+          )}
         </header>
 
-        {adding && (
+        {adding && canManage && (
           <div className="panel-body">
             {error && <p className="form-error">{error}</p>}
             <div className="form-grid">
@@ -722,12 +737,14 @@ export function SourcesPage({
                         >
                           {selected === c.name ? "Selected" : "Use"}
                         </button>
-                        <button
-                          className="link-button link-danger"
-                          onClick={() => removeConnection(c.name)}
-                        >
-                          Delete
-                        </button>
+                        {canManage && (
+                          <button
+                            className="link-button link-danger"
+                            onClick={() => removeConnection(c.name)}
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

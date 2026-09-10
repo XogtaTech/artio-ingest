@@ -12,12 +12,19 @@ import { PathField } from "./PathField";
  * nobody remembers leaving there.
  */
 export function RemotePanel({
-  remote, onSaved, onClose,
+  remote, onSaved, onClose, canManage = true,
 }: {
   remote: Remote | null;
   onSaved: (r: Remote) => void;
   /** Absent when this is the page rather than something opened over one. */
   onClose?: () => void;
+  /** False when the signed-in person is not in the admin group.
+   *
+   * Where published pipelines are committed is a setting for the whole
+   * installation, so the server restricts changing it. Authors still see
+   * where their publishes go, because knowing that is part of publishing —
+   * they get the summary below instead of the form. */
+  canManage?: boolean;
 }) {
   const [form, setForm] = useState({
     provider: "github" as "github" | "bitbucket",
@@ -100,13 +107,37 @@ export function RemotePanel({
         )}
       </header>
       <div className="panel-body">
-        {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
+        {!canManage && (
+          <>
+            <p className="inline-notice" style={{ marginTop: 0 }}>
+              An administrator sets the git remote for this installation. Your
+              pipelines publish to whatever is configured here.
+            </p>
+            <dl className="summary-list">
+              <dt>Repository</dt>
+              <dd>{remote?.configured ? remote.repo : "not configured"}</dd>
+              {remote?.configured && (
+                <>
+                  <dt>Branch</dt>
+                  <dd>{remote.branch}</dd>
+                  <dt>Directory</dt>
+                  <dd>{remote.directory}</dd>
+                </>
+              )}
+            </dl>
+          </>
+        )}
+        {canManage && error && (
+          <p className="form-error" style={{ marginTop: 0 }}>{error}</p>
+        )}
         {missing && (
           <p className="inline-notice" style={{ marginTop: 0 }}>
             {remote?.credential_note || "The token cannot be read"} on the
             machine the API runs on, so publishing will refuse.
           </p>
         )}
+        {canManage && (
+          <>
         <div className="form-grid">
           <label>
             Host
@@ -223,6 +254,8 @@ export function RemotePanel({
             </button>
           )}
         </div>
+          </>
+        )}
       </div>
     </div>
   );
