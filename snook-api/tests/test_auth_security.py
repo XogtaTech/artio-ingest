@@ -150,3 +150,57 @@ def test_oidc_provider_error_does_not_disclose_tokens():
         asyncio.run(provider.authenticate(None))
     assert caught.value.status_code == 401
     assert "synthetic" not in caught.value.detail
+
+
+def test_the_gate_actually_refuses_an_unauthenticated_request(monkeypatch):
+    """Authentication that is installed but not reached is not authentication.
+
+    The LDAP tests above check the bind in detail — the TLS boundary, the
+    escaping, the empty-password case. None of them asks the question an
+    attacker asks first, which is whether an unauthenticated GET to a route that
+    returns data comes back with data.
+
+    That question mattered here. auth.py carried two definitions of install(),
+    the first of which had no body beyond reading the mode. Python keeps the
+    last, so the real middleware won and the gate worked — but a reorder, or a
+    merge that resolved the other way, would have made authentication a silent
+    no-op with nothing failing to say so. The stub is gone; this is what keeps
+    it gone.
+    """
+    import importlib
+    import os
+
+    monkeypatch.setenv("SNOOK_AUTH", "basic")
+    monkeypatch.setenv("SNOOK_SESSION_KEY", "k" * 48)
+    from fastapi.testclient import TestClient
+
+    from snook_api import app as app_module
+    importlib.reload(app_module)
+    client = TestClient(app_module.app)
+
+    # A route that reads the filesystem or a source must not answer.
+    for path in ("/v1/connections", "/v1/catalogs"):
+        response = client.get(path)
+        assert response.status_code == 401, (
+            f"{path} answered {response.status_code} without credentials")
+
+    # Health stays open, or a load balancer cannot see the service.
+    assert client.get("/v1/health").status_code == 200
+
+
+def test_no_auth_symbol_is_defined_twice():
+    """A shadowed definition in this module fails open and says nothing.
+
+    Checked mechanically rather than by eye: the failure mode is that the wrong
+    one wins, and by then the module imports cleanly and every other test
+    passes.
+    """
+    import ast
+    import pathlib
+
+    src = pathlib.Path(__file__).resolve().parents[1] / "src" / "snook_api" / "auth.py"
+    tree = ast.parse(src.read_text())
+    names = [n.name for n in tree.body
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    duplicates = {n for n in names if names.count(n) > 1}
+    assert not duplicates, f"defined more than once in auth.py: {sorted(duplicates)}"

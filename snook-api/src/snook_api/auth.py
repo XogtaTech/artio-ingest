@@ -226,11 +226,6 @@ class OIDC:
         return user
 
 
-def install(app: FastAPI) -> None:
-    """Install auth middleware per SNOOK_AUTH. Called from app.py at startup;
-    installs nothing (and costs nothing) when SNOOK_AUTH is none."""
-    mode = auth_mode()
-
 def _401(detail: str = "authentication required", mode: str = "basic") -> Response:
     from fastapi.responses import JSONResponse
     # X-SNOOK-AUTH tells a client WHY it was refused: basic means the browser
