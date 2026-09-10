@@ -30,11 +30,18 @@ catalog the contract names, and the vault. It needs nothing else, and there is
 no NetworkPolicy shipped for it — Raaga's charts have three, snook and
 snooketl have none.
 
-That is worth closing in a deployment, and the list above is most of the
-policy. The specific thing to deny is the cloud metadata endpoint,
-`169.254.169.254`: a workload that can reach it can usually assume the node's
-role, which turns "ran code in a pod" into "holds the cloud account". On AWS
-require IMDSv2 with a hop limit of 1; on GKE use Workload Identity with
+`k8s/network-policy.yaml` is that list turned into a policy: a default-deny
+egress and an allow-list beside it. Apply both — NetworkPolicies are additive,
+so the deny is what makes the allow mean anything. The addresses in it are
+placeholders and need replacing with the ones your contract names; a policy
+that allows `0.0.0.0/0` because nobody knew the addresses is the same as no
+policy except that it looks like one.
+
+The specific thing it denies is the cloud metadata endpoint,
+`169.254.169.254`, via an `except` on the outbound rule. A workload that can
+reach it can usually assume the node's role, which turns "ran code in a pod"
+into "holds the cloud account". Belt and braces at the platform level too: on
+AWS require IMDSv2 with a hop limit of 1; on GKE use Workload Identity with
 metadata concealment; on AKS deny the address outright.
 
 What the platform does **not** require, and will not do for itself: creating
