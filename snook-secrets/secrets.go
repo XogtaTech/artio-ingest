@@ -120,7 +120,62 @@ func Parse(raw string) (Ref, error) {
 	if r.Path == "" {
 		return Ref{}, fmt.Errorf("secrets: %q names nothing after %s:", raw, scheme)
 	}
+	if scheme == "vault" {
+		if err := validVaultPath(r.Path); err != nil {
+			return Ref{}, err
+		}
+	}
 	return r, nil
+}
+
+// validVaultPath checks that a vault: reference names a secret and nothing
+// else.
+//
+// The path is pasted into a Vault API URL — "/v1/" + dataPath(ref.Path) — and
+// it comes from a contract, which is an ordinary file in an ordinary
+// repository. The people who write contracts and the people who write Vault
+// policy are not usually the same people, so the string is input. Unchecked,
+// a ".." segment walked out of the KV mount into sys/ or auth/, and a "?"
+// appended a query to a request that already builds its own.
+//
+// Checked here, in Parse, because Parse is the one gate every reference passes
+// through: contract validation calls it before a run starts, so a bad path is
+// a contract error at the point the contract is read rather than a strange
+// Vault response an hour into a job.
+//
+// This does not decide *which* secret may be read — two well-formed paths are
+// both accepted, and the token's Vault policy is what separates them. Nothing
+// on this side of the wire can substitute for that. It keeps the request a KV
+// read rather than a call to whatever else the Vault API offers.
+func validVaultPath(path string) error {
+	if strings.HasPrefix(path, "/") {
+		return fmt.Errorf("secrets: vault path %q is absolute; it is relative to the "+
+			"Vault API root", path)
+	}
+	if strings.Contains(path, "://") {
+		return fmt.Errorf("secrets: vault path %q looks like a URL; it names a path "+
+			"inside VAULT_ADDR, not a host of its own", path)
+	}
+	for _, r := range path {
+		switch {
+		case r < 0x20 || r == 0x7f:
+			return fmt.Errorf("secrets: vault path %q contains a control character", path)
+		case r == '?' || r == '#' || r == '\\':
+			return fmt.Errorf("secrets: vault path %q contains %q, which would be read "+
+				"as URL syntax rather than as part of the name", path, r)
+		}
+	}
+	for _, seg := range strings.Split(strings.Trim(path, "/"), "/") {
+		switch seg {
+		case "":
+			return fmt.Errorf("secrets: vault path %q has an empty segment", path)
+		case ".", "..":
+			return fmt.Errorf("secrets: vault path %q walks the path with %q; a secret "+
+				"path names a secret and does not navigate", path, seg)
+		}
+	}
+
+	return nil
 }
 
 // Backend resolves references of one scheme.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -74,6 +75,9 @@ func (c *Client) FetchCredentials() (*Credentials, error) {
 	if len(c.clientToken) == 0 {
 		return nil, fmt.Errorf("Login() must be called before FetchCredentials()")
 	}
+	if err := ValidateSecretPath(c.cfg.VaultSecretPath); err != nil {
+		return nil, err
+	}
 	c.log.Info("Reading Vault secret — path=%s", c.cfg.VaultSecretPath)
 
 	data, err := c.readKVSecret(c.cfg.VaultSecretPath)
@@ -89,6 +93,9 @@ func (c *Client) FetchCredentials() (*Credentials, error) {
 func (c *Client) FetchRawSecret() (map[string]any, error) {
 	if len(c.clientToken) == 0 {
 		return nil, fmt.Errorf("Login() must be called before FetchRawSecret()")
+	}
+	if err := ValidateSecretPath(c.cfg.VaultSecretPath); err != nil {
+		return nil, err
 	}
 	c.log.Info("Reading Vault secret — path=%s", c.cfg.VaultSecretPath)
 	return c.readKVSecret(c.cfg.VaultSecretPath)
@@ -301,7 +308,65 @@ func (c *Client) doRequest(req *http.Request) (map[string]any, error) {
 
 func (c *Client) vaultURL(path string) string {
 	base := strings.TrimSuffix(c.cfg.VaultAddr, "/")
-	return base + "/v1/" + path
+	// Escaped segment by segment rather than pasted in whole. The path is not
+	// always ours — a secret path arrives from a contract by way of
+	// --vault-secret-path — and concatenating it into a URL let anything it
+	// contained be read as URL syntax rather than as a name.
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+
+	return base + "/v1/" + strings.Join(parts, "/")
+}
+
+// ValidateSecretPath checks that path names a secret, and only a secret.
+//
+// The value reaches this process from a contract: snook-run takes
+// transfer.auth_ref, strips the "vault:" scheme and passes the rest to
+// --vault-secret-path unexamined. A contract is an ordinary file in an
+// ordinary repository, and the people who write one are not usually the people
+// who write Vault policy — so the string has to be treated as input, and the
+// request it produces has to stay a KV read.
+//
+// What this does not do is decide *which* secret may be read. Two paths that
+// are both well-formed KV paths are both allowed here, and Vault's own policy
+// on the token is what separates them; no client-side check can substitute for
+// that. The narrower job here is to stop the path leaving the KV API
+// altogether — reaching sys/, auth/, another host, or a query parameter that
+// selects a different version of the secret.
+func ValidateSecretPath(path string) error {
+	if strings.TrimSpace(path) != path || path == "" {
+		return fmt.Errorf("vault secret path %q is empty or padded with spaces", path)
+	}
+	if strings.HasPrefix(path, "/") {
+		return fmt.Errorf("vault secret path %q starts with a slash; it is relative to "+
+			"the Vault API root and must not be absolute", path)
+	}
+	if strings.Contains(path, "://") {
+		return fmt.Errorf("vault secret path %q looks like a URL; it names a path "+
+			"inside the configured VaultAddr, not a host of its own", path)
+	}
+	for _, r := range path {
+		switch {
+		case r < 0x20 || r == 0x7f:
+			return fmt.Errorf("vault secret path %q contains a control character", path)
+		case r == '?' || r == '#' || r == '\\':
+			return fmt.Errorf("vault secret path %q contains %q, which would be read as "+
+				"URL syntax rather than as part of the name", path, r)
+		}
+	}
+	for _, seg := range strings.Split(path, "/") {
+		switch seg {
+		case "":
+			return fmt.Errorf("vault secret path %q has an empty segment", path)
+		case ".", "..":
+			return fmt.Errorf("vault secret path %q walks the path with %q; a secret "+
+				"path names a secret and does not navigate", path, seg)
+		}
+	}
+
+	return nil
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
