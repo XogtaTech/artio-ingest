@@ -293,8 +293,26 @@ class Draft:
     policy_on_drift: str = "fail"
     dq_rules: list[dict] = field(default_factory=list)
 
-    # Provenance
+    # Provenance.
+    #
+    # Every field here is set by the server from the authenticated session and
+    # ignored if a client sends one. That is the whole point of them: §4.3's
+    # claim is that *a person* declared these columns, and a name somebody
+    # typed into a form is not a person — it is a string, and the string an
+    # account-sharer types is whoever's name is convenient.
+    #
+    # `auth` records how the identity was established, because the answer is
+    # not always "a directory". Under SNOOK_AUTH=none there is no directory
+    # and the local account is all there is; recording that as "local" keeps
+    # the trail honest rather than dressing a workstation up as an
+    # authenticated one. An analyst looking for shared credentials can then
+    # tell evidence from convention.
     accepted_by: str | None = None
+    accepted_at: str | None = None
+    accepted_auth: str | None = None
+    committed_by: str | None = None
+    committed_at: str | None = None
+    committed_auth: str | None = None
     updated_at: str | None = None
 
     def to_dict(self) -> dict:
@@ -371,6 +389,33 @@ def render(draft: Draft) -> dict[str, Any]:
     doc: dict[str, Any] = {"contract": 1, "name": draft.name}
     if (draft.description or "").strip():
         doc["description"] = draft.description.strip()
+
+    # --- provenance ------------------------------------------------------
+    #
+    # Who vetted the classification, and who put this version in the
+    # repository. It travels in the contract rather than only in the API's
+    # audit log because the contract is what reaches git, what the runner
+    # reads, and what an evidence pack is assembled from — the places somebody
+    # asking "who declared this column safe?" will actually look.
+    #
+    # There is a second use, and it is the reason `auth` is here. Publishes
+    # reach GitHub under one installation-wide token, so every contract commit
+    # is attributed to the same identity and git's own authorship says nothing
+    # about who did the work. These fields do. Two names that never vary
+    # together, or an `auth: local` entry on a deployment that is supposed to
+    # be behind a directory, are the shape of a shared credential.
+    provenance = {
+        k: v for k, v in (
+            ("accepted_by", draft.accepted_by),
+            ("accepted_at", draft.accepted_at),
+            ("accepted_auth", draft.accepted_auth),
+            ("committed_by", draft.committed_by),
+            ("committed_at", draft.committed_at),
+            ("committed_auth", draft.committed_auth),
+        ) if v
+    }
+    if provenance:
+        doc["provenance"] = provenance
 
     # --- source ---------------------------------------------------------
     kind = ref.source_kind

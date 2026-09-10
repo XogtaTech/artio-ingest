@@ -128,6 +128,49 @@ application registers, so the default should never fire in a healthy tree —
 and separately exercises the default itself against an invented route, because
 a default nothing reaches is a default nothing tests.
 
+## Provenance: who vetted, and who published
+
+Every contract carries a `provenance` block, set by the server from the
+authenticated session and ignored if a client sends one:
+
+    provenance:
+      accepted_by: alice@corp.example      # vetted the classification
+      accepted_at: 2026-09-09T21:14:02+00:00
+      accepted_auth: basic                 # how that identity was established
+      committed_by: bob@corp.example       # put this version in the repository
+      committed_at: 2026-09-09T21:31:55+00:00
+      committed_auth: oidc
+
+`accepted_by` already existed and carried a real claim — §4.3's position is
+that *a person* declared these columns, and "a classifier output nobody vetted
+is not a declaration". It was a free-text field on the request body, so the
+claim rested on whatever string the client sent. It is now taken from the
+session, and it is not an input field at all: a value the caller can write is
+a value an account-sharer writes with a colleague's name.
+
+It moves only when the accepted set of tokenization columns **changes**.
+Somebody fixing a description did not vet the classification, and stamping
+every save would make the last person to touch anything the recorded
+reviewer — a worse lie than the free-text field was.
+
+`*_auth` records how the identity was established, and is the field to look at
+first. Under `SNOOK_AUTH=none` there is no directory and the local account is
+all there is, so it reads `local`: that is a convention, not evidence, and the
+block says so rather than dressing a workstation up as an authenticated
+deployment.
+
+**Why this is not redundant with git.** Publishes reach the repository under
+one installation-wide token (`token_env`, a single variable), and the commit
+body sets only a message, content and branch — no author. So every contract
+commit is attributed to the same identity and git's own authorship says
+nothing about who did the work. These fields do.
+
+That makes them useful for something git cannot answer: two names that never
+vary together, an `accepted_auth: local` on a deployment that is meant to be
+behind a directory, or one identity accepting classifications at a rate no
+person works at, are the shape of a shared credential. The platform records
+the facts; reading them for that pattern is a reporting job, not a control.
+
 ## The UI
 
 `GET /v1/auth/me` answers:

@@ -192,6 +192,30 @@ def issue_session(response: Response, user: str, admin: bool = False) -> None:
     )
 
 
+def acting_identity(request: Request) -> tuple[str, str]:
+    """(who, how) for the provenance recorded on a contract.
+
+    `who` is the authenticated subject; `how` is the mode that established it.
+
+    Under SNOOK_AUTH=none there is no directory to ask and one person at the
+    machine, so the local account is used and the mode is reported as "local".
+    That distinction is the useful part: a provenance line established by a
+    directory bind is evidence, and one taken from whoever is logged into a
+    workstation is a convention. Recording which is which lets somebody
+    looking for shared credentials tell them apart instead of trusting both
+    equally.
+    """
+    user = (getattr(request.state, "user", "") or "").strip()
+    if user:
+        return user, auth_mode()
+    try:
+        import getpass
+
+        return getpass.getuser(), "local"
+    except Exception:  # noqa: BLE001 - no controlling terminal, odd containers
+        return "", "local"
+
+
 def current_principal(request: Request):
     """(user, is_admin) from the signed session cookie, or None."""
     _, verify = _signer()

@@ -15,6 +15,7 @@ import hashlib
 import os
 import pathlib
 import tempfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -654,7 +655,10 @@ class DraftIn(BaseModel):
     policy_schema_check: str = "fingerprint"
     policy_on_drift: str = "fail"
     dq_rules: list[dict] = Field(default_factory=list)
-    accepted_by: str | None = None
+    # accepted_by is deliberately absent. It used to be here, and a field the
+    # client fills in is a field an account-sharer fills in with somebody
+    # else's name — which defeats the one thing §4.3 asks of it. The server
+    # sets it from the session; see save_draft.
 
 
 @app.get("/v1/dq/checks", tags=["contract"])
@@ -797,16 +801,43 @@ def get_draft(name: str) -> dict:
 
 
 @app.put("/v1/drafts/{name}", tags=["contract"])
-def save_draft(name: str, payload: DraftIn) -> dict:
+def save_draft(name: str, payload: DraftIn, request: Request) -> dict:
     """Save a draft, accepted classification decisions included.
 
     Those decisions are the expensive part: each one is meant to represent a
     conversation with someone who knows the data. Losing them to a reload asks
     for that conversation to happen twice, or — more likely — to be skipped.
+
+    Which is why who had that conversation is recorded here rather than typed.
+    `accepted_by` moves to the session identity whenever the accepted set of
+    tokenization columns *changes*, and is carried forward untouched when it
+    does not. Both halves matter: stamping it on every save would mean the
+    last person to fix a typo is recorded as having vetted the classification,
+    and never stamping it would leave §4.3's claim resting on a form field.
     """
     data = payload.model_dump()
     data["name"] = name
     data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    previous = DRAFTS.get(name)
+    accepted = data.get("tokenization_columns") or []
+    unchanged = previous is not None and (previous.tokenization_columns or []) == accepted
+    if accepted and not unchanged:
+        who, how = snook_auth.acting_identity(request)
+        data["accepted_by"] = who or None
+        data["accepted_at"] = data["updated_at"]
+        data["accepted_auth"] = how
+    elif previous is not None:
+        data["accepted_by"] = previous.accepted_by
+        data["accepted_at"] = previous.accepted_at
+        data["accepted_auth"] = previous.accepted_auth
+    # A publish stamps its own; carry the last one so reopening a draft does
+    # not erase who put the current version in the repository.
+    if previous is not None:
+        data["committed_by"] = previous.committed_by
+        data["committed_at"] = previous.committed_at
+        data["committed_auth"] = previous.committed_auth
+
     DRAFTS.put(Draft(**data))
     return DRAFTS.get(name).to_dict()
 
@@ -1101,7 +1132,7 @@ def delete_remote() -> None:
 
 
 @app.post("/v1/drafts/{name}/publish", tags=["contract"])
-def publish_contract(name: str, payload: PublishIn) -> dict:
+def publish_contract(name: str, payload: PublishIn, request: Request) -> dict:
     """Put the contract in the repository, as a commit or a pull request.
 
     Rendered and validated here rather than uploading a file from disk: what
@@ -1116,6 +1147,17 @@ def publish_contract(name: str, payload: PublishIn) -> dict:
     draft = DRAFTS.get(name)
     if draft is None:
         raise HTTPException(404, f"no draft {name!r}")
+    # Stamped before rendering, so the document that reaches the
+    # repository carries the provenance rather than a copy of it, and
+    # taken from the session for the same reason accepted_by is.
+    who, how = snook_auth.acting_identity(request)
+    draft = replace(
+        draft,
+        committed_by=who or None,
+        committed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        committed_auth=how,
+    )
+    DRAFTS.put(draft)
     try:
         doc = render(draft)
     except ValueError as exc:

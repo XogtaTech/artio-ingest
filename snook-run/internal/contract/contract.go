@@ -546,6 +546,19 @@ type Contract struct {
 	Tokenization *Tokenization `yaml:"tokenization"`
 	DQ           DQ            `yaml:"dq"`
 	Run          RunSpec       `yaml:"run"`
+
+	// Provenance names the people behind the contract: who vetted the
+	// classification, and who put this version in the repository. The runner
+	// does not act on it — it carries it into the run manifest, which is
+	// where an evidence pack is assembled from and where somebody asking
+	// "who declared this column safe?" will look.
+	//
+	// It has to be declared here even though nothing reads it, because the
+	// decoder runs with KnownFields(true): a key this type does not have is a
+	// refusal, not a warning. That is the right default and it means the
+	// authoring API cannot add a field to a contract without the runner
+	// being taught it exists.
+	Provenance map[string]string `yaml:"provenance,omitempty"`
 }
 
 // LoadForWithCapabilities reads a contract as the named environment sees it,
