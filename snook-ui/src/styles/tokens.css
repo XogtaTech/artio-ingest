@@ -14,7 +14,11 @@
   --hairline: #d9e1ec;
   --control-border: #8594a8;
   --shadow: 0 2px 4px rgba(24, 43, 73, 0.03), 0 8px 24px rgba(24, 43, 73, 0.025);
-  --radius: 8px;
+  /* 10px, not the 8px this was. It arrived with the shadcn preset and is the
+   * only thing kept from it: at this density it reads a shade softer without
+   * going round, and every screenshot the radius has been looked at in was
+   * taken at this value. */
+  --radius: 0.625rem;
   --radius-large: 12px;
   --label-size: 12px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

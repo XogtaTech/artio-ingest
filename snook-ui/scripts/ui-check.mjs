@@ -13,6 +13,9 @@
 import { chromium, webkit } from "playwright";
 import path from "node:path";
 import os from "node:os";
+import fs from "node:fs";
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
 
 const BASE = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "http://localhost:5199";
 const fixture = process.argv.includes("--fixtures")
@@ -226,6 +229,37 @@ try {
   ok("the app loads", await page.getByRole("heading").first().isVisible());
   await expectTheme(page, "light", "Theme: initial system light ignores saved dark");
   await checkThemeStorage(page, "Theme: mounting does not read or write the old choice");
+
+  // --- every token in tokens.css survives the cascade ----------------------
+  //
+  // The contrast gate reads tokens.css as text, which is the right way to
+  // check a ratio and no way at all to check that the value reaches the
+  // screen. It did not catch this: a second stylesheet redefined --success as
+  // var(--success), a cycle, which is invalid at computed-value time and made
+  // the property empty in both themes. Everything painted with it silently
+  // inherited the body colour, the gate stayed green, and the file it parses
+  // was correct the whole time.
+  //
+  // So this asks the browser instead. Declared, and non-empty once the whole
+  // cascade has run, in light and in dark.
+  {
+    const declared = (await fs.promises.readFile(
+      path.join(HERE, "..", "src", "styles", "tokens.css"), "utf8"))
+      .match(/^\s*(--[a-z0-9-]+)\s*:/gmi)
+      .map((line) => line.trim().replace(/\s*:$/, ""));
+    const names = [...new Set(declared)];
+    ok("Tokens: tokens.css declares the palette", names.length >= 15, `${names.length} names`);
+    for (const theme of ["light", "dark"]) {
+      const empty = await page.evaluate((list) => {
+        const cs = getComputedStyle(document.documentElement);
+        return list.filter((n) => cs.getPropertyValue(n).trim() === "");
+      }, names);
+      ok(`Tokens: every token resolves in ${theme}`, empty.length === 0,
+        empty.length ? `empty: ${empty.join(", ")}` : `${names.length} checked`);
+      if (theme === "light") await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  }
 
   // --- Pipelines -----------------------------------------------------------
   await go("Pipelines");
