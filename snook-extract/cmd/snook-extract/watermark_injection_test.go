@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -140,5 +142,53 @@ func TestRealColumnNamesAreAccepted(t *testing.T) {
 		if err := validIdentifier(ok); err != nil {
 			t.Errorf("%q is a legitimate column name and was refused: %v", ok, err)
 		}
+	}
+}
+
+// Every column-shaped flag is checked, not just the two that were.
+//
+// validIdentifier is well tested above, and that is not the same as knowing
+// which flags reach it. -partition-column reaches four SQL sites in
+// splitter.go and parallel.go as bare as -watermark-column reaches its own,
+// and it was left out when those were fixed. Reading the flag list back out
+// of the source is what stops the next one being left out too: a flag whose
+// value names a column and is not on this list fails here rather than in
+// somebody's query.
+func TestEveryColumnFlagIsIdentifierChecked(t *testing.T) {
+	src, err := os.ReadFile("sql_common.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+
+	// The loop that validates them, as written.
+	const guard = "for _, col := range []string{"
+	start := strings.Index(text, guard)
+	if start < 0 {
+		t.Fatal("the identifier guard has moved or been removed")
+	}
+	checked := text[start+len(guard):]
+	checked = checked[:strings.Index(checked, "}")]
+
+	// Flags whose *name* ends in -column. That is the convention this package
+	// already follows and it is the precise signal; matching on help text
+	// instead caught -split-strategy, whose help mentions a column but whose
+	// value is one of three constants in a closed switch, and -add, whose
+	// column names go into the Arrow schema and never into a query. Two false
+	// positives out of four is a heuristic that would be silenced rather than
+	// read.
+	flag := regexp.MustCompile(`(\w+)\s*:?=\s*fs\.String\("([\w-]*column)"`)
+	found := 0
+	for _, m := range flag.FindAllStringSubmatch(text, -1) {
+		variable, name := m[1], m[2]
+		found++
+		if !strings.Contains(checked, "*"+variable) {
+			t.Errorf("-%s names a column and is not identifier-checked; it "+
+				"reaches a query as the text the caller wrote", name)
+		}
+	}
+	if found < 3 {
+		t.Fatalf("found %d column flags; the pattern has stopped matching and "+
+			"this test is no longer checking anything", found)
 	}
 }

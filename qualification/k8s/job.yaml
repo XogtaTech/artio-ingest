@@ -17,7 +17,15 @@ metadata:
   namespace: qualification
 type: Opaque
 stringData:
-  QUAL_DSN: postgres://postgres:qualification@qual-source:5432/source?sslmode=disable
+  # sslmode=require, not disable. These credentials are demo values and that
+  # is fine; the connection mode is not, because REQUIREMENTS.md holds this
+  # manifest up as "the shape" and this is the line an operator copies. A
+  # source database reached in clear text is a source database anybody on the
+  # path can read, which is the whole product's worth of data.
+  #
+  # The qualification's own Postgres is brought up with TLS by compose.yaml.
+  # For a real source, add sslrootcert= and mount the CA.
+  QUAL_DSN: postgres://postgres:qualification@qual-source:5432/source?sslmode=require
   AWS_ACCESS_KEY_ID: minioadmin
   AWS_SECRET_ACCESS_KEY: minioadmin
 ---
@@ -33,10 +41,37 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      # This manifest is the one REQUIREMENTS.md tells operators to copy, so
+      # it carries the posture we would want copied rather than the minimum
+      # that runs. None of it is needed to make the exercise pass; all of it
+      # is needed for the exercise to be a model of a deployment.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: snook-run
           image: snook-qual:exercise
           imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # A run that can exhaust a node is a run that takes the cluster's
+          # other work with it. The engine refuses rather than swelling when
+          # it is told a budget, so these are a ceiling on the failure rather
+          # than the mechanism that bounds it.
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -71,8 +106,14 @@ spec:
           volumeMounts:
             - { name: contract, mountPath: /contract }
             - { name: state, mountPath: /state }
+            # readOnlyRootFilesystem needs somewhere for the Go runtime and
+            # the Parquet writers to put temporary files. Without this the
+            # container starts and fails on the first write nobody expected.
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: contract
           configMap: { name: qual-contract }
         - name: state
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}

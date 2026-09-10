@@ -1,3 +1,3 @@
 module github.com/XogtaTech/snook-secrets
 
-go 1.23
+go 1.26.8

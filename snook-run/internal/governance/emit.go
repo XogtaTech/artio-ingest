@@ -65,7 +65,8 @@ func WriteEvents(path string, events []OpenLineageRunEvent) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	// 0600: a lineage event names datasets, columns and runs. See landing.go.
+	return os.WriteFile(path, append(data, '\n'), 0o600)
 }
 
 // EmitError reports a collector that could not be reached, without implying the

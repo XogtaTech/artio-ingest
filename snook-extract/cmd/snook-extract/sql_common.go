@@ -99,7 +99,12 @@ func runSQL(args []string) int {
 	// catch disagreement rather than attack, and it does nothing when this tool
 	// is driven directly or when a contract declares no column. A value that
 	// decides part of a query is worth checking where it is used.
-	for _, col := range []string{*sinceColumn, *wmCol} {
+	//
+	// -partition-column joins them for the same reason and was missed the
+	// first time: it reaches four SQL sites in splitter.go and parallel.go
+	// exactly as bare as the other two, and the contract path that pins it to
+	// a real column is the path that was already not the concern.
+	for _, col := range []string{*sinceColumn, *wmCol, *partCol} {
 		if col == "" {
 			continue
 		}

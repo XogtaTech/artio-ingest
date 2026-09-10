@@ -493,6 +493,7 @@ AUTHORING_ROUTES = frozenset({
     ("POST", "/v1/fs/choose-folder"),
     ("GET", "/v1/fs/choose-folder/{ticket}"),
     ("GET", "/v1/auth/me"),
+    ("POST", "/v1/auth/logout"),
     # Operational and documentation surfaces. They already required
     # authentication; nothing about them is a setting.
     ("GET", "/metrics"),
@@ -675,6 +676,31 @@ def install(app: FastAPI) -> None:
             return _401(mode=mode)
         return Response("authentication required; begin at /v1/auth/login",
                         status_code=401, headers={"X-SNOOK-AUTH": mode})
+
+    @app.post("/v1/auth/logout", include_in_schema=False)
+    def logout(request: Request, response: Response) -> dict:
+        """End this session.
+
+        The module docstring above has described this route since before it
+        existed — "/v1/auth/logout clears it" — and it did not. So a session
+        could not be ended: valid for twelve hours whatever happened to the
+        person holding it.
+
+        Roles made that sharper. The administrator flag is decided at sign-in
+        and cached in the cookie, so removing somebody from the admin group
+        left them an administrator until the cookie expired, with no way to
+        cut it short.
+
+        This ends one session. To end *every* session at once — the thing an
+        incident actually needs — rotate SNOOK_SESSION_KEY and restart: every
+        cookie then fails its signature. That is in docs/AUTHORIZATION.md
+        rather than being an endpoint, because it is a deliberate act with a
+        blast radius, not a button.
+        """
+        response.delete_cookie("snook_session")
+        user = getattr(request.state, "user", "") or ""
+
+        return {"signed_out": user, "auth_mode": mode}
 
     @app.get("/v1/auth/me", include_in_schema=False)
     def whoami(request: Request) -> dict:

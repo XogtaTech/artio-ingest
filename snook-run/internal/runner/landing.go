@@ -154,7 +154,12 @@ func recordLanded(stateRoot, name, path, runID string) error {
 		return err
 	}
 	tmp := ledgerPath(stateRoot, name) + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
+	// 0600, not 0644. A landing ledger names every file ingested for a
+	// contract, with sizes and timestamps — the shape of a customer's data
+	// estate rather than its contents, which is still not something a local
+	// reader is owed. The 0700 parent already keeps them out; this makes the
+	// file safe on its own rather than safe because of where it sits.
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, ledgerPath(stateRoot, name))
@@ -233,7 +238,12 @@ func Archive(stateRoot, name, dir string) ([]Archived, error) {
 		return moved, err
 	}
 	tmp := ledgerPath(stateRoot, name) + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
+	// 0600, not 0644. A landing ledger names every file ingested for a
+	// contract, with sizes and timestamps — the shape of a customer's data
+	// estate rather than its contents, which is still not something a local
+	// reader is owed. The 0700 parent already keeps them out; this makes the
+	// file safe on its own rather than safe because of where it sits.
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
 		return moved, err
 	}
 	return moved, os.Rename(tmp, ledgerPath(stateRoot, name))
@@ -286,7 +296,12 @@ func archiveFile(stateRoot, name, path, runID, dir string) (string, error) {
 		return dest, err
 	}
 	tmp := ledgerPath(stateRoot, name) + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
+	// 0600, not 0644. A landing ledger names every file ingested for a
+	// contract, with sizes and timestamps — the shape of a customer's data
+	// estate rather than its contents, which is still not something a local
+	// reader is owed. The 0700 parent already keeps them out; this makes the
+	// file safe on its own rather than safe because of where it sits.
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
 		return dest, err
 	}
 	return dest, os.Rename(tmp, ledgerPath(stateRoot, name))

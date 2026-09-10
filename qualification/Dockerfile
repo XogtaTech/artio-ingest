@@ -38,3 +38,8 @@ ENV PATH="/opt/snook/bin:${PATH}"
 RUN snook-run -version && snook-load -version && snook-extract -version
 
 WORKDIR /work
+# The Job that runs this sets runAsNonRoot, and the kubelet checks the image
+# rather than taking the manifest's word for it — a container whose image runs
+# as uid 0 is refused before it starts. So the two have to agree, and this is
+# the half that was missing.
+USER 65532:65532

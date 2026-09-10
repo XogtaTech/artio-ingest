@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -74,6 +75,21 @@ func (v *Vault) httpClient() (*http.Client, error) {
 	defer v.mu.Unlock()
 	if v.client != nil {
 		return v.client, nil
+	}
+	if v.InsecureSkipVerify {
+		// REQUIREMENTS.md says "VAULT_SKIP_VERIFY — never in production" and
+		// nothing enforced it, which is the pattern this estate has spent a
+		// cycle converting into mechanism. There is no production marker to
+		// key a refusal on, so this is the honest half: say it, every time a
+		// client is built, where somebody reading a log will see it.
+		//
+		// What it turns off is the check that the Vault answering is the
+		// Vault you meant. Anything on the path can then hand back a
+		// certificate of its own and receive the token this client sends.
+		log.Printf("WARNING: TLS verification is disabled for %s "+
+			"(VAULT_SKIP_VERIFY). The Vault's identity is not checked and the "+
+			"token this client sends can be collected by anything on the path. "+
+			"Never do this outside a development machine.", v.Address)
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: v.InsecureSkipVerify} //nolint:gosec
 	if v.CACertFile != "" {

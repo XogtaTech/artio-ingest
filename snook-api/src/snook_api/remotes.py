@@ -198,7 +198,10 @@ def _call(remote: Remote, token: str, method: str, url: str,
 
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
+        # No redirects: this request carries the git token, and CPython's
+        # redirect handler copies request headers onto the redirected request.
+        # See secretref.opener.
+        with secretref.opener().open(req, timeout=TIMEOUT) as res:
             raw = res.read().decode() or "{}"
             return res.status, (json.loads(raw) if raw.strip() else {})
     except urllib.error.HTTPError as exc:

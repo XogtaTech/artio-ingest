@@ -23,6 +23,20 @@ The application assumes a cluster exists and that someone else runs it.
 | **Config** | A ConfigMap carrying the contract, and a Secret carrying the credentials, both mounted by the Job. `k8s/job.yaml` is the shape. |
 | **Nothing else** | No CRDs, no operator, no admission webhook, no cluster-scoped RBAC. The workload is an ordinary Job. |
 
+### Egress, and why it is worth restricting
+
+The platform needs to reach the source database, the object store, every
+catalog the contract names, and the vault. It needs nothing else, and there is
+no NetworkPolicy shipped for it — Raaga's charts have three, snook and
+snooketl have none.
+
+That is worth closing in a deployment, and the list above is most of the
+policy. The specific thing to deny is the cloud metadata endpoint,
+`169.254.169.254`: a workload that can reach it can usually assume the node's
+role, which turns "ran code in a pod" into "holds the cloud account". On AWS
+require IMDSv2 with a hop limit of 1; on GKE use Workload Identity with
+metadata concealment; on AKS deny the address outright.
+
 What the platform does **not** require, and will not do for itself: creating
 the cluster, creating the namespace, pushing the image, or opening network
 paths. Each of those failing is reported as a missing precondition rather than

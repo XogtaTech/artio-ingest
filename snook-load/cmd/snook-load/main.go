@@ -507,7 +507,9 @@ func (im *ingestManifest) finalize(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(final, '\n'), 0o644)
+	// 0600: an ingest manifest carries row counts, watermarks and the batch
+	// key. See snook-run/internal/runner/landing.go.
+	return os.WriteFile(path, append(final, '\n'), 0o600)
 }
 
 func hashFile(path string) (string, error) {

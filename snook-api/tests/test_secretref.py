@@ -25,6 +25,9 @@ def test_parse_accepts_every_scheme_and_nothing_else():
 
 
 def test_state_says_what_the_operator_can_do_about_it(tmp_path, monkeypatch):
+    # file: references are read only from where credentials are
+    # mounted; a test says where its own are, as a deployment does.
+    monkeypatch.setenv("SNOOK_SECRET_FILE_ROOTS", str(tmp_path))
     monkeypatch.setenv("CLAIMS_DSN", "postgres://app:pw@db/claims")
     monkeypatch.delenv("MISSING", raising=False)
     monkeypatch.delenv("VAULT_ADDR", raising=False)
@@ -120,6 +123,9 @@ def test_the_api_refuses_a_value_in_dsn_ref(tmp_path, monkeypatch):
 
 
 def test_a_remote_reads_its_token_through_a_reference(tmp_path, monkeypatch):
+    # file: references are read only from where credentials are
+    # mounted; a test says where its own are, as a deployment does.
+    monkeypatch.setenv("SNOOK_SECRET_FILE_ROOTS", str(tmp_path))
     f = tmp_path / "gh-token"
     f.write_text("ghp_from_a_reference\n")
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)

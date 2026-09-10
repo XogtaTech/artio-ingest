@@ -184,6 +184,46 @@ regardless of what any client believes, and a client that ignored the answer
 would get the same 403s. A UI that hid the buttons without the server refusing
 the calls would be decoration.
 
+## An author is not a low-privilege user
+
+The role names invite the opposite reading, so this is worth saying plainly to
+anybody assessing the platform.
+
+The split above stops an author changing connections, catalogs and the git
+remote. It does not, and cannot, stop an author reading data. A pipeline is
+arbitrary SQL against a connection an administrator configured, and the result
+goes to a catalog an administrator configured. So anybody who can author a
+pipeline can read everything the configured DSN can read, and write it
+somewhere they can see.
+
+"Administrator" and "author" therefore mean *who may change how this
+installation is wired*, not *who may see the data*. Both roles see the data.
+
+The compensating controls are the deployment's, not the platform's:
+
+- Give each connection a **read-only database role scoped to the tables that
+  pipeline needs**. This is the one that matters; everything else is
+  secondary to it.
+- **Restrict who may author at all.** Authoring is a privileged capability in
+  the same sense that a BI tool's SQL editor is.
+- **Read the audit trail.** Every mutation is recorded with the operator, and
+  every contract carries the provenance block above.
+
+## Sessions, and ending them
+
+`POST /v1/auth/logout` clears the caller's session cookie.
+
+To end **every** session at once — which is what an incident needs — rotate
+`SNOOK_SESSION_KEY` and restart. Every existing cookie then fails its
+signature, because the key is what signs them. This is deliberately an
+operational act rather than an endpoint: it signs out every person using the
+installation, and that is not a button anybody should have.
+
+It matters because the administrator flag is decided at sign-in and cached in
+the cookie. Removing somebody from the admin group takes effect when they next
+sign in, or immediately if you rotate the key. Sessions last twelve hours, so
+that is the outer bound either way.
+
 ## Single-user local mode
 
 `SNOOK_AUTH=none` serves loopback only (see the security assessment), and the
