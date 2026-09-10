@@ -1243,3 +1243,60 @@ def acknowledge_downgrade(name: str, payload: AcknowledgeIn) -> dict:
 @app.get("/v1/health", tags=["ops"])
 def health() -> dict:
     return {"status": "ok", "entities_mapped": len(ENTITY_CLASS)}
+
+
+# ── the authoring UI, when this process is the one serving it ────────────────
+#
+# Set SNOOK_UI_DIST to a built UI and this API serves it from the same origin
+# and the same port. Off by default: in development the UI runs on Vite's dev
+# server with hot reload and proxies /v1 here, which is a better loop than
+# rebuilding to see a change, and in a Kubernetes deployment the UI is usually
+# a separate object behind the same ingress.
+#
+# It exists for the case between those two — one container, one port, nothing
+# to configure — which is what deploy/quickstart uses and what a single-node
+# install wants. Raaga's RAAGA_CONSOLE_DIST is the same idea.
+#
+# Mounted last so it cannot shadow /v1: FastAPI matches in order, and a mount
+# at "/" registered earlier would swallow every API path.
+#
+# The assets sit behind the same auth gate as everything else. Under
+# SNOOK_AUTH=basic that is the intended flow — the browser is challenged and
+# prompts. Under oidc an unauthenticated visitor gets the 401 telling them to
+# begin at /v1/auth/login rather than a redirect, which is worth improving
+# when somebody deploys it that way.
+_ui_dist = os.environ.get("SNOOK_UI_DIST", "").strip()
+if _ui_dist:
+    if not pathlib.Path(_ui_dist).is_dir():
+        raise RuntimeError(
+            f"SNOOK_UI_DIST={_ui_dist!r} is not a directory. It should point at "
+            "a built UI (snook-ui/dist), or be unset to serve the API alone.")
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+    from starlette.staticfiles import StaticFiles
+
+    class _SinglePageApp(StaticFiles):
+        """StaticFiles that falls back to index.html for unknown paths.
+
+        html=True is not enough, and the difference is worth stating because
+        it is the single most common way a single-page app is deployed
+        wrongly. html=True serves index.html when the path is a *directory*;
+        an unknown path still 404s. But /pipelines is a route the browser
+        owns rather than a file on disk, so a reload or a shared deep link
+        would return nothing — the app works right up until somebody presses
+        F5, which is exactly when nobody is watching.
+
+        A 404 for a path under /assets is still a 404: a missing bundle
+        should say so rather than return HTML that the browser then fails to
+        parse as JavaScript, which is a much worse error to debug.
+        """
+
+        async def get_response(self, path, scope):
+            try:
+                return await super().get_response(path, scope)
+            except StarletteHTTPException as exc:
+                if exc.status_code != 404 or path.startswith("assets/"):
+                    raise
+
+                return await super().get_response("index.html", scope)
+
+    app.mount("/", _SinglePageApp(directory=_ui_dist, html=True), name="ui")

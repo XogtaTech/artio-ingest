@@ -10,6 +10,28 @@ document on a machine that has never had this project on it.
 `qualification/Dockerfile` runs `docs/install.sh` in exactly such a machine, so
 a procedure that has stopped working stops that build.
 
+## Trying it, in one command
+
+Nothing installed, no toolchain, no sibling checkouts:
+
+    docker compose -f snook/deploy/quickstart/compose.yaml up --build
+
+Then open <http://localhost:8081>. A Postgres source with five customers is
+waiting, the object store and Iceberg catalog are running, and the authoring
+UI is served from the same port as the API.
+
+The sample table carries a column of each interesting kind on purpose — an
+email and a card number the classifier should flag, a `numeric(12,2)` balance
+that has to stay exact, a timestamp that can serve as a watermark — so the
+first thing seen is the product's actual opinion rather than an empty page
+over three integer columns.
+
+**It authenticates nobody and its credentials are in the compose file.** It is
+for deciding whether the platform is worth an afternoon, not for holding
+anything. `docker compose ... down -v` removes it entirely. What a real
+deployment needs is below, in `docs/AUTHORIZATION.md`, and in
+`qualification/REQUIREMENTS.md`.
+
 ## What it needs
 
 A Go toolchain at or above the version `go.mod` declares, and **four
