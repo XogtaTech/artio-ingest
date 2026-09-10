@@ -236,6 +236,36 @@ def _401(detail: str = "authentication required", mode: str = "basic") -> Respon
                                  "X-SNOOK-AUTH": mode})
 
 
+# ── the loopback posture ──────────────────────────────────────────────────────
+
+# The opt-out, named the way keyring names its equivalent
+# (KEYRING_ACCEPT_UNREPLICATED_KEYS): a deployment may still choose to serve
+# the network with no authentication — behind a mesh doing mTLS, say — but it
+# has to say so in a string somebody can grep for, rather than by leaving a
+# default alone.
+_ACCEPT_NETWORK = "SNOOK_ACCEPT_UNAUTHENTICATED_NETWORK"
+
+_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"})
+
+
+def _network_without_auth_accepted() -> bool:
+    return os.environ.get(_ACCEPT_NETWORK, "").strip().lower() == "true"
+
+
+def _client_host(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
+def _loopback(request: Request) -> bool:
+    """True when the peer is this machine.
+
+    Read from the connection, never from a header. X-Forwarded-For is written
+    by whoever is talking, so a check that trusted it would be satisfied by
+    the very request it exists to refuse.
+    """
+    return _client_host(request) in _LOOPBACK
+
+
 def install(app: FastAPI) -> None:
     """Install auth middleware per SNOOK_AUTH. Called from app.py at startup;
     installs nothing (and costs nothing) when SNOOK_AUTH is none."""
@@ -244,10 +274,39 @@ def install(app: FastAPI) -> None:
     @app.middleware("http")
     async def gate(request: Request, call_next):
         path = request.url.path
+        # Hoisted above every mode, the default included: a probe cannot hold
+        # a credential and cannot choose where it connects from, and health
+        # was already exempt in the modes that authenticate.
+        if path.startswith(("/v1/health", "/v1/live", "/v1/ready", "/v1/auth/")):
+            return await call_next(request)
         if mode == "none":
-            return await call_next(request)
-        if path.startswith(("/v1/health", "/v1/auth/")):
-            return await call_next(request)
+            if _loopback(request) or _network_without_auth_accepted():
+                return await call_next(request)
+            # SNOOK_AUTH=none has always been described as the loopback
+            # posture — in app.py's comment beside install(), and in the
+            # security assessment's "do not expose SNOOK_AUTH=none as a shared
+            # network service". Nothing enforced it, so the posture held only
+            # for as long as everybody remembered it, and the way it stops
+            # holding is a Dockerfile: a container binds 0.0.0.0 because that
+            # is what a container does, and the default carries on meaning
+            # "no authentication" while quietly ceasing to mean "loopback".
+            #
+            # What that serves is not a small thing. With no SNOOK_BROWSE_ROOTS
+            # set, browse.roots() is the home directory and the working
+            # directory, and this API lists and samples file contents inside
+            # its roots. ~/.ssh, ~/.aws, ~/.kube and ~/.config/gcloud all live
+            # under the first of those.
+            #
+            # So the rule is enforced where it was written down. A deployment
+            # that wants to answer the network chooses an auth mode, which is
+            # the decision the deployment note already asked for.
+            return Response(
+                "SNOOK_AUTH=none serves loopback only; this request came from "
+                f"{_client_host(request) or 'an unknown address'}. Set SNOOK_AUTH "
+                "to basic or oidc to serve the network, or "
+                f"{_ACCEPT_NETWORK}=true to accept an unauthenticated one "
+                "deliberately.",
+                status_code=403, headers={"X-SNOOK-AUTH": mode})
         if (user := current_user(request)) is not None:
             request.state.user = user
             return await call_next(request)

@@ -27,6 +27,18 @@ requires HTTPS between browsers and the API when it is not restricted to a
 trusted local development environment. Set `SNOOK_COOKIE_SECURE=true` behind
 HTTPS. Do not expose `SNOOK_AUTH=none` as a shared network service.
 
+**Update, same day:** that last sentence is now enforced rather than advised.
+`SNOOK_AUTH=none` refuses any request whose peer is not loopback, because a
+rule with no mechanism holds only while everyone remembers it, and the way
+this one stops holding needs nobody to make a mistake — a container binds
+0.0.0.0 because that is what containers do, and the default goes on meaning
+"no authentication" while quietly ceasing to mean "loopback". What it would
+have served is the home directory: with no `SNOOK_BROWSE_ROOTS` set,
+`browse.roots()` is `~` and the working directory, and the API lists and
+samples file contents inside its roots. A deployment that means to serve the
+network unauthenticated sets `SNOOK_ACCEPT_UNAUTHENTICATED_NETWORK=true` and
+has said so in a string somebody can grep for.
+
 Tests: `snook-api/tests/test_auth_security.py`, including a real loopback TLS
 handshake, an LDAP bind response, and a trusted-directory positive control.
 
