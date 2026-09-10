@@ -17,7 +17,10 @@ import fs from "node:fs";
 import os from "node:os";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const BASE = process.argv[2] ?? "http://localhost:5199";
+const BASE = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "http://localhost:5199";
+const fixture = process.argv.includes("--fixtures")
+  ? (await import("./fixtures.mjs")).createFixtureApi() : null;
+if (fixture) console.log("  FIXTURE MODE: in-memory API transport; no live backend or security validation.");
 const OUT = path.join(os.tmpdir(), `snook-client-check-${process.pid}.mjs`);
 
 await build({
@@ -28,8 +31,16 @@ await build({
 
 // The client uses same-origin relative URLs; node has no origin.
 const realFetch = globalThis.fetch;
-globalThis.fetch = (url, init) =>
-  realFetch(typeof url === "string" && url.startsWith("/") ? BASE + url : url, init);
+globalThis.fetch = (url, init) => {
+  if (fixture) {
+    const { body, status } = fixture.handle(String(url), init?.method ?? "GET",
+      init?.body ? JSON.parse(init.body) : null);
+    return Promise.resolve(new Response(status === 204 ? null : JSON.stringify(body), {
+      status, headers: { "Content-Type": "application/json" },
+    }));
+  }
+  return realFetch(typeof url === "string" && url.startsWith("/") ? BASE + url : url, init);
+};
 
 const { api } = await import(pathToFileURL(OUT).href);
 

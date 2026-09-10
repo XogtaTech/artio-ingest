@@ -209,6 +209,7 @@ function ColumnRow({
                 {d ? (
                   <div className="inline-actions">
                     <select
+                      aria-label={`Data class for ${p.column}`}
                       value={d.dataClass}
                       onChange={(e) => onDecide(p.column, { dataClass: e.target.value })}
                     >
@@ -216,6 +217,7 @@ function ColumnRow({
                       <option value="pii">pii</option>
                     </select>
                     <select
+                      aria-label={`Protection for ${p.column}`}
                       value={d.mode}
                       onChange={(e) => onDecide(p.column, { mode: e.target.value })}
                       title="What is done to the value. Classification is
@@ -253,6 +255,7 @@ function ColumnRow({
                     </select>
                     {(d.mode === "fpe" || d.mode === "pseudonymize") && (
                       <select
+                        aria-label={`Tweak scope for ${p.column}`}
                         value={d.tweakScope}
                         onChange={(e) => onDecide(p.column, { tweakScope: e.target.value })}
                         title={d.mode === "pseudonymize"
@@ -267,6 +270,7 @@ function ColumnRow({
                     {d.mode === "encrypt" && (
                       <>
                         <select
+                          aria-label={`Subject column for ${p.column}`}
                           value={d.subjectColumn ?? ""}
                           onChange={(e) => onDecide(p.column, { subjectColumn: e.target.value })}
                           title="The column carrying the person's identifier: the key is theirs, which is what makes erasure possible"
@@ -277,6 +281,7 @@ function ColumnRow({
                           ))}
                         </select>
                         <input
+                          aria-label={`Subject type for ${p.column}`}
                           value={d.subjectType ?? ""}
                           placeholder="subject type (customer, patient…)"
                           title="Namespaces the identifier so customer 7 and patient 7 do not share a key"
@@ -286,6 +291,7 @@ function ColumnRow({
                     )}
                     {d.mode === "mask" && (
                       <input
+                        aria-label={`Unmasked trailing characters for ${p.column}`}
                         type="number"
                         min={0}
                         max={32}
@@ -390,6 +396,8 @@ export function ClassifyPage({
   // Rows are a component, declared above this one.
 
   const [quietOpen, setQuietOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [reviewFilter, setReviewFilter] = useState("all");
   // Position is the column's place in the source, held behind the scenes and
   // shown as a number: it is short, it is stable, and it survives the list
   // being split in two — #47 is the forty-seventh column whichever table it
@@ -404,6 +412,25 @@ export function ClassifyPage({
   const reviewed = Boolean(foldedReview) && foldedReview!.count === quiet.length;
   const accepted = Object.values(decisions).filter((d) => d.accepted).length;
   const decidable = Object.keys(decisions).length;
+  // Filtering is a view, never a decision or a new review population. Counts,
+  // source positions and the signature always refer to the original split.
+  const needle = search.trim().toLowerCase();
+  const hasFilters = Boolean(needle) || reviewFilter !== "all";
+  const matches = ({ p }: { p: Proposal }) => {
+    const d = decisions[p.column];
+    const needs = needsAttention(p, d, licensed);
+    const statusMatches = reviewFilter === "all"
+      || (reviewFilter === "attention" && needs)
+      || (reviewFilter === "pending" && (needs ? !d?.accepted : !reviewed))
+      || (reviewFilter === "accepted" && d?.accepted)
+      || (reviewFilter === "quiet" && !needs);
+    return statusMatches && [p.column, p.entity, ...p.name_entities, p.agreement,
+      p.note, d?.dataClass ?? p.class, d?.mode ?? p.mode]
+      .some((value) => (value ?? "").toLowerCase().includes(needle));
+  };
+  const shownAttention = attention.filter(matches);
+  const shownQuiet = quiet.filter(matches);
+  const clearFilters = () => { setSearch(""); setReviewFilter("all"); };
 
   return (
     <div className="page-stack">
@@ -479,7 +506,7 @@ export function ClassifyPage({
       </div>
 
       {result && (
-        <div className="panel">
+        <div className="panel classification-review">
           <header>
             <div>
               <span className="eyebrow">Review</span>
@@ -490,7 +517,29 @@ export function ClassifyPage({
             </div>
             <span className="status-text muted">nothing is pre-accepted</span>
           </header>
-          <div className="table-scroll">
+          <div className="review-toolbar">
+            <label>Find a column
+              <input type="search" className="text" aria-label="Search classification columns"
+                placeholder="Column, entity, class or protection…" value={search}
+                onChange={(e) => setSearch(e.target.value)} />
+            </label>
+            <label>Review status
+              <select aria-label="Filter by review status" value={reviewFilter}
+                onChange={(e) => setReviewFilter(e.target.value)}>
+                <option value="all">All columns</option>
+                <option value="attention">Needs attention</option>
+                <option value="pending">Awaiting review</option>
+                <option value="accepted">Accepted decisions</option>
+                <option value="quiet">Folded columns</option>
+              </select>
+            </label>
+            {hasFilters && <button className="secondary-button" onClick={clearFilters}>Clear filters</button>}
+            <p className="review-match-count" role="status">
+              {shownAttention.length + shownQuiet.length} of {rows.length} match
+              {shownQuiet.length > 0 && ` · ${shownQuiet.length} in folded review`}
+            </p>
+          </div>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="Attention columns table">
             <table>
               <thead>
                 <tr>
@@ -500,18 +549,17 @@ export function ClassifyPage({
                 </tr>
               </thead>
               <tbody>
-                {attention.map(({ p, pos }) => (
+                {shownAttention.map(({ p, pos }) => (
                   <ColumnRow key={p.column} p={p} pos={pos} d={decisions[p.column]}
                              licensed={licensed} licence={licence}
                              columns={result.columns} onDecide={onDecide} onAcknowledge={onAcknowledge} />
                 ))}
-                {attention.length === 0 && (
+                {shownAttention.length === 0 && (
                   <tr>
                     <td colSpan={7}>
                       <span className="status-text muted">
-                        The classifier found nothing in any column. That is a
-                        result worth doubting before it is accepted — open the
-                        rest below.
+                        {hasFilters ? "No attention columns match this view. Clear filters to see all columns; folded review remains below."
+                          : "The classifier found nothing in any column. That is a result worth doubting before it is accepted — open the rest below."}
                       </span>
                     </td>
                   </tr>
@@ -541,14 +589,16 @@ export function ClassifyPage({
               <button
                 className="secondary-button"
                 aria-expanded={quietOpen}
+                aria-controls="folded-columns"
                 onClick={() => setQuietOpen((o) => !o)}
               >
                 {quietOpen ? "Hide" : `Review the remaining ${quiet.length}`}
               </button>
 
               {quietOpen && (
-                <>
-                  <div className="table-scroll">
+                <div id="folded-columns" className="folded-columns">
+                  <p className="muted">Showing {shownQuiet.length} of {quiet.length} folded columns. A signature covers all {quiet.length}, not just search results.</p>
+                  <div className="table-scroll" tabIndex={0} role="region" aria-label="Folded columns table">
                     <table>
                       <thead>
                         <tr>
@@ -558,23 +608,34 @@ export function ClassifyPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {quiet.map(({ p, pos }) => (
+                        {shownQuiet.map(({ p, pos }) => (
                           <ColumnRow key={p.column} p={p} pos={pos} d={decisions[p.column]}
                                      licensed={licensed} licence={licence}
                                      columns={result.columns} onDecide={onDecide} onAcknowledge={onAcknowledge} />
                         ))}
+                        {!shownQuiet.length && <tr><td colSpan={7}>No folded columns match this view.</td></tr>}
                       </tbody>
                     </table>
                   </div>
-                  {!reviewed && (
+                  {!reviewed && !hasFilters && (
                     <FoldedSignature count={quiet.length} onSign={onReviewFolded} />
                   )}
-                </>
+                  {!reviewed && hasFilters && <p className="inline-notice">
+                    Clear filters to read the full folded list before signing. No review has been recorded.
+                  </p>}
+                </div>
               )}
             </div>
           )}
         </div>
       )}
+      {!result && <section className="empty review-empty" aria-label="Classification not run">
+        <span aria-hidden="true">◈</span>
+        <h3>Make every column a deliberate decision</h3>
+        <p>{sourceLabel ? "Run classification to inspect proposals, compare evidence and record your review."
+          : "Choose a source and read its schema to give this review a starting point."}</p>
+        <small>Nothing is automatically accepted. You can revisit any authoring page.</small>
+      </section>}
     </div>
   );
 }

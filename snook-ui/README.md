@@ -4,7 +4,7 @@ The dev-phase authoring UI. It authors a **whole job contract** (source, schema,
 extract, transfer, destination, policy, dq, run and tokenization) and validates
 it with `snook-run` itself.
 
-Classification is one step of seven, not the product. An earlier version of this
+Classification is one part of authoring, not the product. An earlier version of this
 tool emitted only the `tokenization` block, which left the actual contract to be
 written by hand: the work it exists to remove.
 
@@ -58,17 +58,23 @@ served for the observability stack.
 
 ## Shape
 
-`src/styles/tokens.css` is **Raaga's, byte-identical**: the same design
-system, not a lookalike. `app.css` is Raaga's with snook's own rules appended
-at the end; `snook.css` adds only what Raaga has no equivalent for (verdict
-badges, the region picker, the review table) and `motion.css` layers motion
-over it without changing a colour or a layout.
+The workspace uses a cool neutral canvas, elevated white surfaces and a
+restrained blue accent, with a corresponding dark palette. Tokens live in
+`src/styles/tokens.css`; `workspace.css` layers the workspace layout, responsive
+navigation, focus states and command palette over the existing component styles.
+Snook's logo, controls and four independent authoring pages are retained.
 
-That means light and dark are both available: the OS decides until someone
-picks from the rail, and the choice is remembered in `localStorage`. Raaga
-defines dark as `[data-theme="dark"]` and this follows it.
+The theme follows the system only, including changes while the app is open.
+Only a matching `prefers-color-scheme: dark` enables dark mode; no preference,
+unsupported media queries or a throwing `matchMedia` fall back to light.
+Old `localStorage` theme choices are ignored and no theme preference is written.
+The noninteractive rail indicator is labeled **System theme: dark** or
+**System theme: light**; the separate field-notes help toggle is unchanged.
+Dark styling uses `[data-theme="dark"]`.
 
-Four pages behind a 224px rail, not a wizard:
+Four pages behind a grouped rail, not a wizard. At narrow widths the navigation
+becomes a labeled grid; wide tables scroll within their own keyboard-focusable
+regions rather than widening the document.
 
 | page | what it holds |
 |---|---|
@@ -82,6 +88,59 @@ are published to (push or pull request) and where its token already lives,
 an environment variable or a file; there is no box to paste one into. Help
 and About sit in the rail footer; About states the version from
 `package.json`.
+
+### Keyboard and draft safety
+
+- **Cmd/Ctrl+K** opens a native modal page-search palette. Search page names or
+  descriptions; use arrows, Enter, Tab/Shift+Tab and Escape. Focus returns on
+  dismissal. The palette cannot save, publish, delete or accept a proposal.
+- **Cmd/Ctrl+S** saves progress only on Sources, Classify or Contract, and is
+  suppressed while an operation or palette is pending. It never validates,
+  writes or publishes a contract. Browser Save is suppressed on other pages too.
+- The first Tab reaches **Skip to main content**. Each page has a document title
+  and active-navigation semantics. Reduced-motion settings disable animation.
+- Switching pages keeps the open draft and its unsaved state. Replacing a dirty
+  draft asks for confirmation; leaving the document uses the browser's unsaved
+  changes warning. New edits made during a save remain dirty and cannot be
+  overwritten by an older response. Drafts are not autosaved to browser storage.
+
+### Classification views
+
+Search matches column names, entities, verdicts, class and protection. Review
+filters show attention columns, awaiting review, accepted decisions or folded
+columns. These are views only: source positions, full review counts, PCI
+warnings and explicit acceptance semantics are unchanged. A folded-list
+signature is offered only after opening the full list with filters cleared;
+searching cannot sign for a smaller population. Reclassification still clears
+the signature, and a changed folded count requires another review.
+
+Pipeline summary figures come only from returned drafts and discovered contract
+files. They do not assert validation, execution status or production readiness.
+Loading and API errors are distinct from an empty workspace.
+
+### Isolated UI regression checks
+
+With the Vite server on loopback port 5199, run
+`npm run check:ui -- http://127.0.0.1:5199 --fixtures` and
+`npm run check:client -- --fixtures`. Set `BROWSER=webkit` for the WebKit UI pass.
+The explicit fixture mode uses synthetic in-memory responses and never contacts
+the API, a cloud, a vault or a database. It is test-only code, not demo data in
+the app. Checks cover keyboard navigation, focus containment/restoration, dirty
+replacement guards, pending-save races, classification filters, full folded
+review counts, loading/error/empty states and layouts down to 390px. Theme
+checks cover live system light → dark → light changes, ignored persisted
+choices, no theme storage reads/writes, no-preference/absent/throwing media
+queries, modern/legacy listener cleanup and the independent help toggle.
+
+Fixture success is **not** live API, extraction, classification-model or security
+validation evidence. Omit `--fixtures` to use the existing running-stack checks;
+the UI's legacy list checks expect seeded drafts (at least 25, one matching
+`ui-kafka`) and at least ten discovered files. The client live check creates and
+removes `zz-check-*` objects, so use an isolated development state directory.
+
+When this UI folder is opened as a VS Code workspace, the **Snook UI isolated
+verification** test task runs the build and both fixture browser suites. Start
+the loopback Vite server on port 5199 first; the task does not start a backend.
 
 ### Loading an existing pipeline
 

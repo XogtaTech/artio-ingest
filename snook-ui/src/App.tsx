@@ -16,6 +16,7 @@ import { chooseLocal } from "./pages/choose";
 import { RemotePanel } from "./pages/Remote";
 import { AboutPage } from "./pages/About";
 import { HelpPage } from "./pages/Help";
+import { CommandPalette } from "./CommandPalette";
 
 /** The pipeline editor's address, overridable for a deployment that splits
  *  the two across hosts. */
@@ -42,33 +43,33 @@ const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: "contract", label: "Contract", icon: "◫" },
 ];
 
+const PAGE_LABELS: Record<Page, string> = {
+  pipelines: "Pipelines", sources: "Sources", classify: "Classify", contract: "Contract",
+  remote: "Git remote", about: "About", help: "Help",
+};
+const PAGE_DETAILS: Record<Page, string> = {
+  pipelines: "Find saved drafts and contract files", sources: "Configure inputs and discover schemas",
+  classify: "Review column proposals and protection", contract: "Edit mappings, destinations and quality rules",
+  remote: "Repository settings", about: "Product information and version", help: "Authoring reference and guidance",
+};
+
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const THEME_KEY = "snook-theme";
 const HELP_KEY = "snook-help";
 
-function storedTheme(): "light" | "dark" | null {
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    return v === "light" || v === "dark" ? v : null;
-  } catch {
-    return null;
-  }
-}
-
 function systemTheme(): "light" | "dark" {
-  return (
-    storedTheme() ??
-    (window.matchMedia?.("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light")
-  );
+  try {
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches === true
+      ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 
 export default function App() {
   const [page, setPage] = useState<Page>("pipelines");
-  // Hardcoded light, so a Mac in dark mode opened a white window. The OS
-  // answers until someone chooses, and after that their choice is the answer.
+  // Only an explicit system dark preference enables dark mode. Old saved
+  // choices are deliberately neither read nor written.
   const [theme, setTheme] = useState<"light" | "dark">(systemTheme);
 
   const [regions, setRegions] = useState<Region[]>([]);
@@ -105,21 +106,46 @@ export default function App() {
   // Edits live in the draft until Save. Whether there are any is the
   // difference between switching pipelines freely and losing work.
   const [dirty, setDirty] = useState(false);
+  const revision = useRef(0);
+  const savePending = useRef(false);
+  const [validating, setValidating] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [draftsLoading, setDraftsLoading] = useState(true);
+  const [draftsError, setDraftsError] = useState<string | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const markDirty = useCallback(() => {
+    revision.current += 1;
+    setDirty(true);
+    setJustSaved(false);
+  }, []);
+
+  // These routes preserve the same in-memory draft. Only replacing it, or
+  // leaving the document, needs a discard warning.
+  function navigate(next: Page) {
+    setPage(next);
+    requestAnimationFrame(() => contentRef.current?.focus());
+  }
+
+  useEffect(() => {
+    document.title = `${PAGE_LABELS[page]}${!listing && draft.name ? ` · ${draft.name}` : ""} · Snook`;
+  }, [page, draft.name]);
+
+  useEffect(() => {
+    const guard = (e: BeforeUnloadEvent) => {
+      if (!dirty && !savePending.current && !busy && !validating) return;
+      e.preventDefault(); e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirty, busy, validating]);
 
   // Nothing is being authored on the list page, so the next step there is to
   // start something, not to write out what is not yet written.
   const listing = page !== "sources" && page !== "classify"
     && page !== "contract";
-  const railTheme = theme === "light" ? "dark" : "light";
-
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // Private browsing refuses the write; the theme still applies.
-    }
   }, [theme]);
 
   // True while this App instance is on the page. Long-running waits (the
@@ -130,22 +156,46 @@ export default function App() {
     return () => { mounted.current = false; };
   }, []);
 
-  // Follow the OS only while it is still the one deciding.
+  // Resample at subscription time so a change between render and mount is
+  // not missed. Older browsers may expose only the legacy listener pair.
   useEffect(() => {
-    if (storedTheme()) return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = (e: MediaQueryListEvent) =>
-      setTheme(e.matches ? "dark" : "light");
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
+    let active = true;
+    let remove: (() => void) | undefined;
+    try {
+      const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+      const onChange = (e: { matches: boolean }) => {
+        if (active) setTheme(e.matches === true ? "dark" : "light");
+      };
+      setTheme(mq?.matches === true ? "dark" : "light");
+      if (typeof mq?.addEventListener === "function"
+        && typeof mq.removeEventListener === "function") {
+        remove = () => mq.removeEventListener("change", onChange);
+        mq.addEventListener("change", onChange);
+      } else if (typeof mq?.addListener === "function"
+        && typeof mq.removeListener === "function") {
+        remove = () => mq.removeListener(onChange);
+        mq.addListener(onChange);
+      }
+    } catch {
+      setTheme("light");
+    }
+    return () => {
+      active = false;
+      // Partial browser implementations must not break unmounting the app.
+      try { remove?.(); } catch { /* Already inactive. */ }
+    };
   }, []);
 
-  const loadDrafts = () =>
-    api.drafts().then(setDrafts).catch((e) =>
+  const loadDrafts = () => {
+    setDraftsLoading(true);
+    setDraftsError(null);
+    return api.drafts().then(setDrafts).catch((e) =>
       // Swallowing this used to render an empty list, which reads as "you have
       // no pipelines" — the one message that must never be a lie about someone
       // whose pipelines exist and whose API is merely down.
-      setError(`could not list drafts: ${msg(e)}`));
+      setDraftsError(`Could not list drafts: ${msg(e)}`))
+      .finally(() => setDraftsLoading(false));
+  };
 
   /** Start a fresh pipeline.
    *
@@ -180,9 +230,13 @@ export default function App() {
    * Opening another pipeline replaced the draft outright, so an alias typed and
    * not yet saved left with it and nothing said so. */
   function leaveGuard(): boolean {
+    if (savePending.current || busy || validating || choosing || publishing) {
+      setError("Wait for the current operation to finish before replacing this draft.");
+      return false;
+    }
     if (!dirty) return true;
     return confirm(
-      `“${draft.name}” has unsaved changes.\n\nLeaving loses them.`);
+      `“${draft.name || "Unnamed pipeline"}” has unsaved changes.\n\nReplacing this draft loses them.`);
   }
 
   /** Open one that already exists on disk.
@@ -267,7 +321,7 @@ export default function App() {
   });
 
   const patchDraft = (patch: Partial<Draft>) => {
-    setDirty(true);
+    markDirty();
     setDraft((d) => ({ ...d, ...patch }));
   };
 
@@ -276,12 +330,12 @@ export default function App() {
   // field list.
   const [mappingKey, setMappingKey] = useState(0);
   function setAddedColumns(next: import("./api").AddedColumn[]) {
-    setDirty(true);
+    markDirty();
     setDraft((d) => ({ ...d, added_columns: next }));
   }
 
   function skipColumn(sourceName: string, skip: boolean) {
-    setDirty(true);
+    markDirty();
     setDraft((d) => ({
       ...d,
       fields: (d.fields ?? []).map((f) =>
@@ -290,7 +344,7 @@ export default function App() {
   }
 
   function renameColumn(sourceName: string, alias: string) {
-    setDirty(true);
+    markDirty();
     setDraft((d) => ({
       ...d,
       fields: (d.fields ?? []).map((f) =>
@@ -357,6 +411,7 @@ export default function App() {
         };
       }
       setDecisions(next);
+      markDirty();
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   }
 
@@ -396,6 +451,7 @@ export default function App() {
   }
 
   async function saveDraft(extra: Partial<Draft> = {}) {
+    if (savePending.current) return null;
     const named = (extra.name ?? draft.name).trim();
     if (!named) {
       setError("This pipeline needs a name first. It is the name it is saved "
@@ -403,6 +459,8 @@ export default function App() {
       nameRef.current?.focus();
       return null;
     }
+    savePending.current = true;
+    const savingRevision = revision.current;
     setSaving(true); setError(null);
     try {
       const saved = await api.saveDraft({
@@ -413,14 +471,23 @@ export default function App() {
           ? { tokenization_columns: acceptedColumns as never[] }
           : {}),
       });
+      loadDrafts();
+      // The response is a snapshot, not permission to overwrite edits made
+      // while the request was pending. Also stop validate/write on that path.
+      if (revision.current !== savingRevision) {
+        setError("An earlier snapshot was saved. Your newer edits are still unsaved; save again before validating.");
+        return null;
+      }
       setDraft(saved);
       setDirty(false);
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2000);
-      loadDrafts();
       setMappingKey((k) => k + 1);
       return saved;
-    } catch (e) { setError(msg(e)); return null; } finally { setSaving(false); }
+    } catch (e) { setError(msg(e)); return null; } finally {
+      savePending.current = false;
+      setSaving(false);
+    }
   }
 
   const [contractDir, setContractDir] = useState<string>(
@@ -462,6 +529,13 @@ export default function App() {
    *  one click from the second contract onwards.
    */
   async function renderContract() {
+    if (validating || savePending.current) return;
+    setValidating(true);
+    try { await validateAndWrite(); }
+    finally { setValidating(false); }
+  }
+
+  async function validateAndWrite() {
     setWrote(null);
     setError(null);
     const saved = await saveDraft();
@@ -565,7 +639,8 @@ export default function App() {
    *  where the two rules below stopped being readable, not for any
    *  performance reason — that was measured and there was none.
    */
-  const decide = useCallback((col: string, patch: Partial<Decision>) =>
+  const decide = useCallback((col: string, patch: Partial<Decision>) => {
+    markDirty();
     setDecisions((d) => {
       const next = { ...d[col], ...patch };
       // Without a licensed vault, PCI cannot mean vault-token. Say what will
@@ -584,7 +659,8 @@ export default function App() {
         }
       }
       return { ...d, [col]: next };
-    }), [licence]);
+    });
+  }, [licence, markDirty]);
 
   const reviewFolded = useCallback((by: string, count: number) =>
     setFoldedReview({ by, at: new Date().toISOString(), count }), []);
@@ -605,7 +681,7 @@ export default function App() {
                 + "reads on the Source page, then read its schema." }
         : page === "contract"
           ? { label: saving ? "Saving…" : choosing ? "Choosing…" : "Validate and save",
-              run: renderContract, off: saving || choosing,
+              run: renderContract, off: saving || choosing || validating,
               why: foldedUnreviewed
                 ? `${foldedCount} columns are folded away on the Classify page `
                   + "and nobody has signed for them. The classifier finding "
@@ -622,7 +698,7 @@ export default function App() {
    *  in the same place every other refusal in this product appears.
    */
   function runPrimary() {
-    if (page !== "pipelines" && !draft.name.trim()) {
+    if (!listing && !draft.name.trim()) {
       setError("This pipeline needs a name first. It is the name it is saved "
         + "and committed under.");
       nameRef.current?.focus();
@@ -636,8 +712,27 @@ export default function App() {
     primary.run();
   }
 
+  useEffect(() => {
+    const shortcuts = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "k") {
+        e.preventDefault();
+        if (!e.repeat) setPaletteOpen((open) => !open);
+      }
+      if (key === "s") {
+        e.preventDefault();
+        if (!e.repeat && !listing && !paletteOpen && !savePending.current
+          && !busy && !validating && !choosing && !publishing) void saveDraft();
+      }
+    };
+    window.addEventListener("keydown", shortcuts);
+    return () => window.removeEventListener("keydown", shortcuts);
+  });
+
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content" onClick={() => contentRef.current?.focus()}>Skip to main content</a>
       <aside className="rail">
         {/* Not a link. It went nowhere and did nothing, and being an anchor it
             still took the first press of Tab on every screen — a keyboard user
@@ -648,27 +743,22 @@ export default function App() {
           <span className="brand-mark"><BrandMark height={46} /></span>
           <span><strong>Snook</strong></span>
         </div>
-        {/* One line of ambient things: whether the thing behind all of this
-            is answering, and the two settings that change how it looks and
-            how much it explains. None of them is navigation, and none of them
-            is the work — they were a floating pair in the empty middle of the
-            rail, which reads as something left over. */}
+        {/* API status, the current system theme and the field-notes control
+          are separate from workspace navigation. */}
         <div className="rail-status">
           <span className="health">
-            <i style={healthy === false ? { background: "var(--error)" } : undefined} />
-            {healthy === false ? "api unreachable" : "api ready"}
+            <i style={{ background: healthy === null ? "var(--text-tertiary)" : healthy ? "var(--success)" : "var(--error)" }} />
+            {healthy === null ? "checking API" : healthy === false ? "api unreachable" : "api ready"}
           </span>
-  <div className="rail-settings">
-            <button
-              className="icon-toggle"
-              role="switch"
-              aria-checked={theme === "dark"}
-              aria-label="Dark theme"
-              title={theme === "dark" ? "Light theme" : "Dark theme"}
-              onClick={() => setTheme(railTheme)}
+          <div className="rail-settings">
+            <span
+              className="system-theme"
+              role="img"
+              aria-label={`System theme: ${theme}`}
+              title={`System theme: ${theme}`}
             >
-              {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-            </button>
+              {theme === "dark" ? <MoonIcon /> : <SunIcon />}
+            </span>
             <button
               className="icon-toggle"
               role="switch"
@@ -682,26 +772,30 @@ export default function App() {
           </div>
         </div>
 
-        <nav>
+        <nav aria-label="Workspace navigation">
+          <span className="nav-group-label">Workspace</span>
           {PAGES.map((p) => (
             <button
               key={p.id}
               className={`nav-item${page === p.id ? " active" : ""}`}
-              onClick={() => setPage(p.id)}
+              aria-current={page === p.id ? "page" : undefined}
+              title={p.label}
+              onClick={() => navigate(p.id)}
             >
-              <span>{p.icon}</span>
+              <span aria-hidden="true">{p.icon}</span>
               {p.label}
             </button>
           ))}
           {/* Publishing is where a contract goes after it is written, so it
               belongs after the page that writes it — not buried under the
               status line where nobody found it. */}
-          <span className="nav-rule" />
+          <span className="nav-group-label">Manage & connect</span>
           <button
             className={`nav-item after-rule${page === "remote" ? " active" : ""}`}
-            onClick={() => setPage("remote")}
+            aria-current={page === "remote" ? "page" : undefined}
+            onClick={() => navigate("remote")}
           >
-            <span>⇧</span>
+            <span aria-hidden="true">⇧</span>
             {remote?.configured ? remote.repo : "Git remote"}
             {remote?.configured && remote.credential === "env-missing" && (
               <small className="status-text warning">no token</small>
@@ -710,8 +804,8 @@ export default function App() {
           {/* The other half of the estate. A contract authored here is what
               those pipelines read, so the pair belongs one click apart
               rather than one port number apart. */}
-          <a className="nav-item after-rule tool-switch" href={ETL_URL}>
-            <span>◫</span>
+          <a className="nav-item tool-switch" href={ETL_URL}>
+            <span aria-hidden="true">◫</span>
             Snook ETL
           </a>
         </nav>
@@ -723,7 +817,7 @@ export default function App() {
             className="link-button"
             style={{ textAlign: "left", padding: 0 }}
             aria-current={page === "help" ? "page" : undefined}
-            onClick={() => setPage("help")}
+            onClick={() => navigate("help")}
           >
             Help
           </button>
@@ -731,7 +825,7 @@ export default function App() {
             className="link-button"
             style={{ textAlign: "left", padding: 0 }}
             aria-current={page === "about" ? "page" : undefined}
-            onClick={() => setPage("about")}
+            onClick={() => navigate("about")}
           >
             About
           </button>
@@ -741,6 +835,10 @@ export default function App() {
       <main>
         <div className="topbar">
           <div className="topbar-title">
+            <div className="workspace-crumb" aria-label="Breadcrumb">
+              <span>Workspace</span><span aria-hidden="true">/</span><span>{PAGE_LABELS[page]}</span>
+            </div>
+            {listing && <h1>{PAGE_LABELS[page]}</h1>}
             {/* The name is the title, and the title is where you rename it.
                 The line above it said "Draft · Sources", which repeated the
                 page the nav already has highlighted and labelled every
@@ -756,8 +854,16 @@ export default function App() {
                 onChange={(e) => patchDraft({ name: e.target.value })}
               />
             )}
+            {!listing && <span className={`draft-state${dirty ? " is-dirty" : ""}`} role="status">
+              {saving ? "Saving snapshot…" : dirty ? "Unsaved changes" : justSaved ? "Progress saved" : "Draft workspace"}
+              <span> · pages keep your edits</span>
+            </span>}
           </div>
           <div className="topbar-actions">
+            <button className="secondary-button search-trigger" aria-label="Search pages (Cmd or Ctrl K)"
+              aria-haspopup="dialog" onClick={() => setPaletteOpen(true)}>
+              <span aria-hidden="true">⌕</span> Search <kbd>⌘ / Ctrl K</kbd>
+            </button>
             {/* Just the button. It is only grey while it is working. */}
             <button
               className="primary-button"
@@ -776,15 +882,16 @@ export default function App() {
                 not looking at. */}
             {!listing && (
               <button className="secondary-button" onClick={() => saveDraft()}
-                      disabled={saving}>
+                      disabled={saving || busy || validating || choosing || !!publishing}>
                 {saving ? "Saving…" : justSaved ? "Saved" : "Save progress"}
               </button>
             )}
           </div>
         </div>
 
-        <div className="content">
-          {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
+        <div className="content" id="main-content" ref={contentRef} tabIndex={-1} aria-label={PAGE_LABELS[page]}>
+          {!listing && <h1 className="sr-only">{PAGE_LABELS[page]} · {draft.name || "Unnamed pipeline"}</h1>}
+          {error && <p className="form-error" role="alert" style={{ marginTop: 0 }}>{error}</p>}
           {notices.map((n) => (
             <p className="inline-notice" style={{ margin: 0 }} key={n}>{n}</p>
           ))}
@@ -895,6 +1002,8 @@ export default function App() {
           {page === "pipelines" && (
             <PipelinesPage
               drafts={drafts}
+              loading={draftsLoading}
+              loadError={draftsError}
               current={draft.name}
               onOpen={(d) => { if (leaveGuard()) openDraft(d); }}
               onDelete={async (name) => {
@@ -917,6 +1026,7 @@ export default function App() {
               connections={connections}
               selected={connection}
               onSelect={(n) => {
+                markDirty();
                 setConnection(n); setDiscovery(null); setResult(null); setRendered(null);
                 setFoldedReview(null);
               }}
@@ -984,6 +1094,10 @@ export default function App() {
           )}
         </div>
       </main>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)}
+        commands={(Object.keys(PAGE_LABELS) as Page[]).map((id) => ({
+          id, label: PAGE_LABELS[id], detail: PAGE_DETAILS[id], run: () => navigate(id),
+        }))} />
     </div>
   );
 }

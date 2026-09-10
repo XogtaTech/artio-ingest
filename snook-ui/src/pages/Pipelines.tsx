@@ -11,6 +11,8 @@ import { Pager, usePaging } from "./Pager";
  * editor. */
 export function PipelinesPage({
   drafts,
+  loading,
+  loadError,
   current,
   onOpen,
   onDelete,
@@ -21,6 +23,8 @@ export function PipelinesPage({
   onFallbackShown,
 }: {
   drafts: Draft[];
+  loading: boolean;
+  loadError: string | null;
   current: string;
   onOpen: (d: Draft) => void;
   onDelete: (name: string) => void;
@@ -40,6 +44,8 @@ export function PipelinesPage({
   const [draftFilter, setDraftFilter] = useState("");
   const [foundFilter, setFoundFilter] = useState("");
   const [rescanning, setRescanning] = useState(false);
+  const [scanned, setScanned] = useState(false);
+  const [scanError, setScanError] = useState(false);
 
   // The scan walks the disk, and leaving the page while it is walking used to
   // reject into setError — an error raised about a page you are no longer on.
@@ -59,11 +65,15 @@ export function PipelinesPage({
 
   async function rescan(signal?: AbortSignal) {
     setRescanning(true);
+    setScanError(false);
     try {
       setFound(await api.discoverContracts(signal));
+      setScanned(true);
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError")
+      if ((e as Error)?.name !== "AbortError") {
+        setScanError(true);
         setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       if (!signal?.aborted) setRescanning(false);
     }
@@ -121,9 +131,21 @@ export function PipelinesPage({
       <div className="intro-row">
         <div>
           <h2>Pipelines</h2>
-          <p>Saved drafts, and contract files found on disk.</p>
+          <p>Your contract workspace. Pick up a draft or explore the files already on disk.</p>
         </div>
       </div>
+
+      <section className="workspace-summary" aria-label="Pipeline summary">
+        <div><span className="eyebrow">Saved drafts</span><strong>{loading ? "…" : loadError ? "—" : drafts.length}</strong>
+          <small>{loadError ? "List unavailable" : "Authoring progress on disk"}</small></div>
+        <div><span className="eyebrow">Contract files</span><strong>{scanError ? "—" : rescanning || !scanned ? "…" : found.length}</strong>
+          <small>{scanError ? "Scan unavailable" : "Discovered in configured locations"}</small></div>
+        <div><span className="eyebrow">With a target</span><strong>{loading ? "…" : loadError ? "—" : drafts.filter((d) => d.dest_table?.trim()).length}</strong>
+          <small>Drafts naming a destination table</small></div>
+        <div className="summary-context"><span className="eyebrow">Author, review, return</span>
+          <p>Sources, classification and contracts are independent pages. Work in the order your data needs.</p>
+          <small>Configuration counts, not run health or validation.</small></div>
+      </section>
 
       {browsing && (
         <div className="panel">
@@ -149,12 +171,12 @@ export function PipelinesPage({
       {error && <p className="form-error" style={{ marginTop: 0 }}>{error}</p>}
       {notes.map((n) => <p className="inline-notice" style={{ margin: 0 }} key={n}>{n}</p>)}
 
-      <div className="panel">
+      <div className="panel" aria-busy={loading}>
         <header>
           <div>
             <span className="eyebrow">Drafts</span>
             <h3>
-              {draftNeedle
+              {loading ? "Loading drafts…" : loadError ? "Drafts unavailable" : draftNeedle
                 ? `${allDrafts.length} of ${drafts.length}`
                 : `${drafts.length} saved`}
             </h3>
@@ -173,18 +195,25 @@ export function PipelinesPage({
             </button>
           </div>
         </header>
-        {drafts.length === 0 ? (
+        {loadError ? (
+          <div className="empty"><h3>Drafts couldn’t be loaded</h3><p role="alert">{loadError}</p><small>Use Refresh to retry. This does not mean your drafts are gone.</small></div>
+        ) : loading && !drafts.length ? (
+          <div className="empty" role="status"><p>Loading saved drafts…</p></div>
+        ) : drafts.length === 0 ? (
           <div className="empty">
-            <span>⎘</span>
-            <p>No drafts yet.</p>
-            <button className="primary-button" onClick={onNew}>New pipeline</button>
+            <span aria-hidden="true">⎘</span>
+            <h3>A clear starting point for your next pipeline</h3>
+            <p>No saved drafts yet. Start with a source, or open a contract you already have.</p>
+            <button className="primary-button" onClick={onNew}>Create your first pipeline</button>
+            <small>Save progress as you go. Publishing is always a separate action.</small>
           </div>
         ) : allDrafts.length === 0 ? (
           <div className="empty">
             <span>⌕</span><p>Nothing matches “{draftFilter}”.</p>
+            <button className="secondary-button" onClick={() => setDraftFilter("")}>Clear draft filter</button>
           </div>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll pipeline-table" tabIndex={0} role="region" aria-label="Saved drafts table">
             <table>
               <thead>
                 <tr>
@@ -199,7 +228,7 @@ export function PipelinesPage({
                       <strong>{d.name}</strong>
                       {d.name === current && <small>open</small>}
                     </td>
-                    <td className="mono">{d.connection ?? "—"}</td>
+                    <td className="mono">{d.connection || d.source_format || "—"}</td>
                     <td className="mono">{d.flow}</td>
                     <td className="mono">{d.dest_table ?? "—"}</td>
                     <td>
@@ -247,7 +276,7 @@ export function PipelinesPage({
           <div>
             <span className="eyebrow">On disk</span>
             <h3>
-              {foundNeedle
+              {rescanning ? "Scanning contract files…" : scanError ? "Scan unavailable" : foundNeedle
                 ? `${allFound.length} of ${found.length} contract files`
                 : `${found.length} contract file${found.length === 1 ? "" : "s"}`}
             </h3>
@@ -277,13 +306,18 @@ export function PipelinesPage({
         {found.length === 0 && (
           <div className="panel-body">
             <p className="empty-inline" style={{ margin: 0 }}>
-              Nothing found in the places this platform writes. A contract kept
-              anywhere else opens through Open existing above.
+              {rescanning ? "Scanning configured locations…" : scanError
+                ? "Contract discovery is unavailable. Use Rescan to retry."
+                : "Nothing found in the places this platform writes. A contract kept anywhere else opens through Open existing above."}
             </p>
           </div>
         )}
+        {found.length > 0 && allFound.length === 0 && <div className="empty">
+          <span aria-hidden="true">⌕</span><p>No contract files match “{foundFilter}”.</p>
+          <button className="secondary-button" onClick={() => setFoundFilter("")}>Clear file filter</button>
+        </div>}
         {allFound.length > 0 && (
-          <div className="table-scroll">
+          <div className="table-scroll pipeline-table" tabIndex={0} role="region" aria-label="Discovered contract files table">
             <table>
               <thead>
                 <tr><th>Name</th><th>Source</th><th>Flow</th><th>Target</th><th>Tokenized</th><th>Path</th><th /></tr>

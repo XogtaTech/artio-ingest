@@ -574,7 +574,7 @@ td .inline-actions select {
 
 /* --- The rail, from the top down ---------------------------------------
    Identity, then whether the thing behind it is answering, then the work,
-   then two settings, then the two pages you read rather than operate. */
+  then the two pages you read rather than operate. */
 .rail-status {
   display: flex;
   align-items: center;
@@ -604,6 +604,15 @@ td .inline-actions select {
    here were a column of left-aligned text competing with the nav above it
    for the same reading order; the pair reads as one small control group. */
 .rail-settings { display: flex; gap: 2px; }
+
+/* System theme is information, not an interactive theme override. */
+.system-theme {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--text-tertiary);
+}
 
 /* Deliberately not .icon-button: that class is measured against the page's
    buttons, and a 32px rail control would read as a third button size. */
@@ -636,7 +645,7 @@ td .inline-actions select {
 
 @media (prefers-reduced-motion: reduce) { .icon-toggle { transition: none; } }
 
-/* Only the two reading pages remain here. The switches above already claim
+/* Only the two reading pages remain here. The status and settings above claim
    the slack with margin-top:auto; a second auto margin here split the gap
    between them and left the two groups floating apart. */
 .rail-footer {
