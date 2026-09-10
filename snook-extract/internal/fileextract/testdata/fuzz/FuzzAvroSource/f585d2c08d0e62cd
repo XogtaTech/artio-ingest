@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("Obj\x01\x03\x82\x02\x16avro.schema\xc6\x01{\"name\":\"r\",\"type\":\"record\",g\"ields\":[{\"name\":\"id\",\"type\":\"long\"},{\"name\":\"city\",\"type\":\"string\"}]}\x14avro.codec\bnull\x00k\xdd\xd2{Ii\x8b;\x92\xa0\x00\xab\tOܽ\x02\x10\x02\fLondonk\xdd\xd2{Ii\x8b;\x92\xa0\x00\xab\tOܽ")
