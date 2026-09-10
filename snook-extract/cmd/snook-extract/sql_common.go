@@ -87,6 +87,28 @@ func runSQL(args []string) int {
 	vaultWindow := addVaultWindowFlag(fs)
 	_ = fs.Parse(args)
 
+	// Checked here, before a connection is opened: a value that is not a column
+	// name will not become one, and there is no reason to hand credentials to a
+	// server first.
+	//
+	// The column goes into the predicate bare — there is nowhere to quote it
+	// that works across all six dialects — and it arrives from the destination
+	// table's properties, the same place the watermark value does. Through
+	// snook-run it is already cross-checked against the contract's declared
+	// column, which is a real protection and a coincidental one: it exists to
+	// catch disagreement rather than attack, and it does nothing when this tool
+	// is driven directly or when a contract declares no column. A value that
+	// decides part of a query is worth checking where it is used.
+	for _, col := range []string{*sinceColumn, *wmCol} {
+		if col == "" {
+			continue
+		}
+		if err := validIdentifier(col); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
+
 	if *schemaOnly || *sampleRows > 0 || *listTables {
 		if *driver == "" || *dsn == "" {
 			fmt.Fprintln(os.Stderr, "sql -schema-only/-sample/-list-tables requires -driver and -dsn")
@@ -712,6 +734,55 @@ func redactErr(err error) string {
 // session's NLS format (a plain string there raised ORA-01843 on the first
 // watermarked run); everything else gets the ISO form every engine reads.
 // A bound that is not a time is quoted as it was.
+// validIdentifier accepts a column name and refuses anything that is not one.
+//
+// A watermark column arrives from the destination table's properties, the same
+// place the watermark value does, and unlike the value it cannot be quoted on
+// the way in: Postgres wants "col", MySQL wants `col`, and a name that is
+// already quoted differently would then be wrong. So the check is on the shape.
+//
+// What a column name is here: letters, digits and underscores, optionally
+// qualified with a dot, not starting with a digit. Real columns fit; `1=1) OR
+// (1=1` does not.
+func validIdentifier(name string) error {
+	if name == "" {
+		return fmt.Errorf("WATERMARK_COLUMN_MISSING: no watermark column to bound the read by")
+	}
+	for i, part := range strings.Split(name, ".") {
+		if part == "" {
+			return fmt.Errorf(
+				"WATERMARK_COLUMN_NOT_AN_IDENTIFIER: %q has an empty part; a column name is "+
+					"letters, digits and underscores, optionally qualified with a dot", name)
+		}
+		for j, r := range part {
+			letter := r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+			digit := r >= '0' && r <= '9'
+			switch {
+			case letter || (digit && j > 0):
+				continue
+			case digit:
+				// Legal later, not first: saying "contains a digit" would be
+				// wrong and would send someone looking at the wrong character.
+				return fmt.Errorf(
+					"WATERMARK_COLUMN_NOT_AN_IDENTIFIER: %q starts with a digit, which a column "+
+						"name cannot. It is placed into the query as an identifier, so a value "+
+						"that is not one would change the query. It came from the destination "+
+						"table's properties; check what wrote it there", name)
+			default:
+				return fmt.Errorf(
+					"WATERMARK_COLUMN_NOT_AN_IDENTIFIER: %q contains %q, which a column name "+
+						"cannot. It is placed into the query as an identifier, so a value that "+
+						"is not one would change the query. It came from the destination "+
+						"table's properties; check what wrote it there",
+					name, string(r))
+			}
+		}
+		_ = i
+	}
+
+	return nil
+}
+
 // boundLiteral renders a watermark as a SQL literal, or refuses.
 //
 // The value is inlined into the extraction's WHERE clause, and it does not come
