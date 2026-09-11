@@ -87,6 +87,25 @@ Apache-2.0 §5 already places inbound contributions under the outbound licence
 by default, so DCO here is extra rigour rather than the thing that makes the
 licensing work — worth keeping, and worth not faking.
 
+## Identity
+
+Commits in the open repositories are authored as
+
+    Xogta Technologies Limited <dev@xogtatech.com>
+
+set per repository with `git config user.email`, not globally, so work in
+other checkouts is unaffected. The reason is narrow and practical: an author
+field is metadata nobody looks at until the repository is public and somebody
+greps it, and a personal address published in a commit cannot be withdrawn
+afterwards. `ci/oss-release-gate.sh` checks the configured identity and the
+most recent commit for exactly this.
+
+`mainframego` carries eight commits from before this — v0.1.0 through v1.0.3,
+already published — under a personal address. They stay. Correcting them means
+force-pushing over commits the Go module proxy has recorded and other people
+may have fetched, which trades a small disclosure for a broken published
+history.
+
 ## Tags
 
 Releases are **signed annotated tags**, per `mainframego/RELEASE.md`, which is

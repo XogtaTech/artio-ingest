@@ -232,6 +232,34 @@ check_open_tree() {
 	ok "$label: no compiled binaries committed" $? "$bins"
 	rm -f "$list"
 
+	# --- who the commits say wrote this ---------------------------------------
+	#
+	# Tracked files were the easy half. A repository can carry no personal name
+	# in any file and still publish one on every commit, because the author
+	# field is metadata nobody looks at until the repository is public and
+	# somebody greps it.
+	#
+	# Only the configured identity and HEAD are checked, deliberately. History
+	# that has already been published cannot be corrected without force-pushing
+	# over commits other people may have fetched, and a gate that fails forever
+	# on something nobody may fix is one people learn to ignore.
+	if [ "$rel" = "." ]; then
+		configured=$(git -C "$repo" config user.email 2>/dev/null || echo "")
+		echo "${configured:-unset}" | grep -qvE '@(gmail|hotmail|outlook|live|yahoo|icloud)\.'
+		ok "$label: commits are configured under a corporate identity" $? "${configured:-unset}"
+
+		head_author=$(git -C "$repo" log -1 --format='%ae' 2>/dev/null || echo "")
+		echo "$head_author" | grep -qvE '@(gmail|hotmail|outlook|live|yahoo|icloud)\.'
+		ok "$label: the most recent commit is not personally attributed" $? "$head_author"
+
+		stale=$(git -C "$repo" log --format='%ae' 2>/dev/null \
+			| grep -cE '@(gmail|hotmail|outlook|live|yahoo|icloud)\.' || true)
+		[ "${stale:-0}" -eq 0 ] \
+			&& printf '  ok    %s: no personal identity anywhere in history\n' "$label" \
+			&& pass=$((pass + 1)) \
+			|| printf '  note  %s: %s earlier commits are personally attributed (published; not rewritable)\n' "$label" "$stale"
+	fi
+
 	# --- attribution --------------------------------------------------------
 	# Direct requires only. An indirect one is in go.mod because the graph
 	# put it there, not because this module asked for it, and demanding a
