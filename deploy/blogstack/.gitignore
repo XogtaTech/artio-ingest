@@ -4,11 +4,18 @@ data/
 # Key material and vault credentials for the bench runs
 run.env
 
-# Compiled helpers (sources are kept: loadgen/ paracmp/ genhard/)
+# Compiled helpers (sources are kept: loadgen/ paracmp/ genhard/ cryptobench/).
+# The patterns here used to be `gen` and `*-bin`, which match none of the four
+# binaries that were actually being built, so 82 MB of Mach-O went in with
+# them ignored on paper. Named in full instead.
 gen
 *-bin
 snook-extract
 snook-run
+cryptobench/cryptobench
+genhard/genhard
+loadgen/loadgen
+paracmp/paracmp
 
 # Run outputs. rdw-clear.parquet holds pre-protection values.
 *.parquet
