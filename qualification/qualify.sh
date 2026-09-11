@@ -465,6 +465,56 @@ fi
 record 7 "NOT RUN" "another person diagnoses a blocked batch from the runbook" \
 	"by construction: a script cannot stand in for somebody who did not write the system. docs/RUNBOOK.md is what they read; block a batch by stopping a mirror mid-fan-out and hand it over"
 
+# ── 8. the HANA connector, against a real SAP HANA ──────────────────
+#
+# The connector's own suite proves it satisfies the published contract against
+# a scripted database/sql driver. It cannot prove that HANA behaves as the
+# stub does — the wire protocol, the DSN as go-hdb parses it, and HANA's own
+# type names all sit past where a stub reaches.
+#
+# That gap is not theoretical. It hid a defect where go-hdb's DECIMAL, which
+# is `type Decimal big.Rat` and therefore has none of big.Rat's methods,
+# rendered as "{{false [2469]} {false [2]}}" — every amount in an SAP system
+# arriving in the warehouse as Go struct internals, with the whole suite
+# green. It was caught by constructing the driver's type by hand on
+# suspicion, and the next one of its kind will not be.
+hana_dir="$root/snook-hana"
+if [ ! -d "$hana_dir" ]; then
+	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+		"snook-hana is not in this checkout"
+elif ! command -v go >/dev/null 2>&1; then
+	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+		"go is not installed; the live tests are go tests"
+elif [ -z "${SNOOK_HANA_HOST:-}" ] || [ -z "${SNOOK_HANA_USER:-}" ] || [ -z "${SNOOK_HANA_PASSWORD:-}" ]; then
+	# The rig can supply one, but only if somebody asked for it: the image is
+	# 6.4 GB and the instance wants 8 GB of memory.
+	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+		"set SNOOK_HANA_HOST, SNOOK_HANA_USER and SNOOK_HANA_PASSWORD, or start one with 'docker compose --profile hana up -d hana' on an amd64 host"
+else
+	# -v is not for the log's benefit. Without it `go test` prints "ok" for a
+	# package whose every test skipped, and the skip check below silently
+	# matches nothing — which is how the first version of this step reported
+	# PASS for a run with no credentials that tested precisely nothing. The
+	# guard above now makes that unreachable; this is the second lock on the
+	# same door, because that failure is the one thing this report must never
+	# do.
+	if (cd "$hana_dir" && go test -v -run TestLive ./... >"$out/step8.log" 2>&1); then
+		if grep -q -- "--- SKIP" "$out/step8.log" || ! grep -q -- "--- PASS: TestLive" "$out/step8.log"; then
+			record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+				"the live tests did not actually run against a server; see $out/step8.log"
+		else
+			record 8 PASS "the HANA connector against a real SAP HANA" \
+				"types, NULL, conformance and credential handling, over the wire"
+		fi
+	elif grep -qiE "io_setup|Function not implemented" "$out/step8.log"; then
+		record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+			"HANA could not start: io_setup(2) is ENOSYS under x86-64 emulation. This needs an amd64 host; see snook-hana/testdata/hana-express/README.md"
+	else
+		record 8 FAIL "the HANA connector against a real SAP HANA" \
+			"the live tests failed; see $out/step8.log"
+	fi
+fi
+
 # ── the report ──────────────────────────────────────────────────────
 verdict=INCOMPLETE
 if [ "$fail" -gt 0 ]; then

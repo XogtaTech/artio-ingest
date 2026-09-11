@@ -11,6 +11,15 @@ nobody has to infer it from a passing report.
 `snook-ship` and `snook-load` from one host, against a SQL source, writing
 Apache Iceberg through a REST catalog into S3-compatible object storage.
 
+**SAP HANA as a source**, through the `hana` connector and the published
+connector contract. Step 8 of the exercise runs the connector's live tests
+against a real instance: HANA's own types over the wire, NULL distinguished
+from the empty string, the conformance suite, and a wrong password that must
+not come back carrying the password. It reports NOT RUN without one, and the
+rig can start HANA Express behind the `hana` compose profile — on an amd64
+host. Apple Silicon cannot run it: HANA's persistence layer calls
+`io_setup(2)`, and the x86-64 emulation layer returns ENOSYS.
+
 **Transformation.** `snook-etl` reading and writing the same tables, with a
 declared memory budget. *Declared, not exercised* — see below.
 

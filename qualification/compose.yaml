@@ -70,6 +70,51 @@ services:
       timeout: 3s
       retries: 30
 
+  # SAP HANA Express, behind a profile so it is opt-in.
+  #
+  #   docker compose --profile hana up -d hana
+  #
+  # Not in the default rig: the image is 6.4 GB and the instance wants about
+  # 8 GB of memory, which is not a cost to impose on a run that is exercising
+  # Postgres ingestion.
+  #
+  # amd64 only, and not merely "unsupported" on ARM. HANA's persistence layer
+  # calls io_setup(2), and the x86-64 emulation layer on Apple Silicon returns
+  # ENOSYS for it, so the nameserver dies during persistence initialisation
+  # whatever the configuration. Proven by the same syscall succeeding natively
+  # on arm64 in the same VM. There is no local workaround; run this on an
+  # amd64 host.
+  hana:
+    profiles: ["hana"]
+    image: saplabs/hanaexpress:latest
+    platform: linux/amd64
+    container_name: qual-hana
+    command:
+      - "--passwords-url"
+      - "file:///hana/mounts/password.json"
+      - "--agree-to-sap-license"
+    ports:
+      - "127.0.0.1:39013:39013"
+      - "127.0.0.1:39017:39017"
+      - "127.0.0.1:39041-39045:39041-39045"
+    volumes:
+      - ${SNOOK_QUAL_DATA:-~/.snook/qualification-data}/hana:/hana/mounts
+    ulimits:
+      nofile: {soft: 1048576, hard: 1048576}
+    # SAP's documented run command also sets kernel.shmmax, shmall and shmmni.
+    # None is here: Docker's VM already reports far more than SAP's minimum for
+    # the first two, so setting them would lower them, and Docker refuses the
+    # documented shmmni outright. They are minimums for a bare-metal SUSE host
+    # rather than requirements of the container.
+    sysctls:
+      net.ipv4.ip_local_port_range: "40000 60999"
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q 'Startup finished' /tmp/hdb_start.log 2>/dev/null || pgrep -f hdbnameserver"]
+      interval: 20s
+      timeout: 5s
+      retries: 90
+      start_period: 300s
+
   # The destination.
   catalog:
     image: apache/iceberg-rest-fixture:latest
