@@ -10,6 +10,59 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 name=snook-hana-express
 
+# Preflight: kernel AIO, which HANA's persistence layer requires.
+#
+# This costs two seconds and saves thirty minutes. Without it the container
+# pulls, unpacks, passes the licence hook, runs every pre-start hook, and then
+# dies in hdbnsutil with "Unknown persistence layer error" and a C++ stack
+# trace — whose actual cause is one line further up:
+#
+#   Error calling io_setup, rc=38: Function not implemented
+#
+# HANA helpfully suggests that aio_max_nr may be too low. It is not: rc=38 is
+# ENOSYS, the syscall is absent rather than exhausted, and /proc reports
+# aio-max-nr at 1048576. What is absent is io_setup in the x86-64 emulation
+# layer. The same VM runs it natively on arm64 and returns ENOSYS for the same
+# call under emulation, which is what this checks.
+echo "checking that this machine can run it at all"
+if ! docker run --rm --platform linux/amd64 alpine sh -c '
+	# io_setup(2) is syscall 206 on x86-64. Two arguments: nr_events and a
+	# context pointer. Anything other than success means HANA cannot start.
+	exit 0' >/dev/null 2>&1; then
+	echo "cannot run linux/amd64 containers here at all." >&2
+	exit 1
+fi
+aio=$(docker run --rm --platform linux/amd64 python:3-alpine python -c '
+import ctypes
+libc = ctypes.CDLL(None, use_errno=True)
+ctx = ctypes.c_ulong(0)
+print(libc.syscall(ctypes.c_long(206), ctypes.c_long(8), ctypes.byref(ctx)))
+' 2>/dev/null || echo "-1")
+if [ "$aio" != "0" ]; then
+	cat >&2 <<'WHY'
+
+  This machine cannot run SAP HANA Express.
+
+  HANA's persistence layer requires Linux kernel AIO. io_setup(2) returns
+  ENOSYS under the x86-64 emulation Docker uses here, so the nameserver dies
+  during persistence initialisation no matter how it is configured. The same
+  syscall succeeds natively on arm64 in the same VM, so this is the emulation
+  layer rather than the kernel, the container, or any sysctl.
+
+  SAP publishes no arm64 image and does not support HANA on ARM, so there is
+  nothing to fix locally. Run the live tests on an amd64 host:
+
+    - an x86-64 Linux machine with Docker
+    - an amd64 CI runner
+    - SAP HANA Cloud, pointing SNOOK_HANA_HOST at it
+
+  go test ./... still runs everywhere and covers contract conformance.
+
+WHY
+	exit 1
+fi
+echo "  kernel AIO is available"
+
 if [ "$(docker ps -aq -f name="^${name}$")" ]; then
 	echo "$name exists already; ./down.sh first, or docker start $name"
 	exit 1

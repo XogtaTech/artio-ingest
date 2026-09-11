@@ -197,6 +197,14 @@ unless `SNOOK_HANA_HOST` is set; `testdata/hana-express/` starts one on Docker.
 Until that has been run, this connector is contract-conformant and not yet
 field-proven, and the README says so.
 
+**It has not been run, and not for want of trying.** SAP HANA Express is amd64
+only and its persistence layer requires Linux kernel AIO. Under Docker
+Desktop's x86-64 emulation on Apple Silicon, `io_setup(2)` returns `ENOSYS`,
+so the nameserver dies during persistence initialisation regardless of
+configuration — proven by the same syscall succeeding natively on arm64 in the
+same VM. `testdata/hana-express/up.sh` now detects this in two seconds and
+says so. The live run needs an amd64 host.
+
 The decimal bug above is the argument for doing it. It was caught without a
 server, but only because the driver's type was constructed by hand on
 suspicion. The next one of its kind will not be found that way.

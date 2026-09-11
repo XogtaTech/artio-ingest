@@ -7,13 +7,52 @@ sit past where a stub can reach. This directory starts a real one.
 
 ## What you need
 
-SAP HANA Express Edition, free for up to 32 GB of data, on Docker. It is
-**amd64 only**: SAP publishes no arm64 image and does not support HANA on ARM.
-On Apple Silicon it runs under emulation, slowly, and is not something SAP will
-help with. Treat a green run here as evidence and a red one as inconclusive
-until it has been repeated on amd64.
+SAP HANA Express Edition, free for up to 32 GB of data, on Docker. Roughly
+8 GB of memory given to Docker and 10 GB of disk.
 
-Needs roughly 8 GB of memory given to Docker and 10 GB of disk.
+**An amd64 host. Apple Silicon will not work, and cannot be made to.**
+
+That is stronger than the usual "unsupported". `up.sh` checks for it and
+refuses in about two seconds, rather than letting the container spend half an
+hour arriving at the same conclusion.
+
+## Why Apple Silicon cannot run it
+
+The image is amd64 only — SAP publishes no arm64 build. Under Docker
+Desktop's x86-64 emulation the container starts, passes the licence hook, runs
+every pre-start hook, and then dies initialising persistence:
+
+```
+Error calling io_setup, rc=38: Function not implemented
+...
+error: Unknown persistence layer error
+```
+
+HANA's own trace suggests the kernel parameter `aio_max_nr` may be too low.
+It is not, and following that hint is a dead end: rc=38 is `ENOSYS`, meaning
+the syscall is **absent** rather than exhausted, and `/proc/sys/fs/aio-max-nr`
+reports 1048576.
+
+What is absent is `io_setup(2)` — Linux kernel AIO, which HANA's persistence
+layer requires — from the x86-64 emulation layer. The same VM, same kernel,
+same `aio-max-nr`:
+
+| container | `io_setup(2)` |
+|---|---|
+| `--platform linux/arm64` | returns 0 |
+| `--platform linux/amd64` | `ENOSYS` |
+
+So it is the emulation, not the kernel, not the container, and not any
+sysctl. No configuration fixes it.
+
+## Where to run the live tests instead
+
+- an x86-64 Linux machine with Docker
+- an amd64 CI runner
+- SAP HANA Cloud, with `SNOOK_HANA_HOST` pointed at it
+
+`go test ./...` runs everywhere and covers contract conformance; only
+`TestLive*` needs a server.
 
 ## Start it
 
@@ -21,8 +60,7 @@ Needs roughly 8 GB of memory given to Docker and 10 GB of disk.
 ./up.sh
 ```
 
-Then, once it reports ready — which takes several minutes the first time, and
-considerably longer under emulation:
+Then, once it reports ready — several minutes the first time:
 
 ```sh
 export SNOOK_HANA_HOST=localhost:39041
