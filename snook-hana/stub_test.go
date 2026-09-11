@@ -8,6 +8,15 @@ package hana
 // value formatting, sticky EOF, double Close, cancellation. The part it
 // cannot reach — the wire protocol, the DSN, HANA's own type names — is
 // covered by the live test in live_test.go, which needs a server.
+//
+// It hands back go-hdb's OWN types rather than the ones the documentation
+// describes, and that distinction is not pedantry. The first version returned
+// *big.Rat for a DECIMAL because that is what a Decimal is said to be. go-hdb
+// returns `type Decimal big.Rat`, a named type inheriting none of big.Rat's
+// methods, and the connector rendered it as "{{false [2469]} {false [2]}}" —
+// every amount in an SAP system reaching the warehouse as struct internals,
+// looking like data, with every test green. A stub modelled on the
+// documentation tests the documentation.
 
 import (
 	"context"
@@ -19,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	hdb "github.com/SAP/go-hdb/driver"
 )
 
 type script struct {
@@ -142,9 +153,12 @@ func init() {
 }
 
 // Values the stub can hand back, matching what go-hdb produces.
-var (
-	someTime = time.Date(2026, 9, 11, 14, 30, 5, 123456700, time.UTC)
-	someRat  = newRat(123456, 100) // 1234.56
-)
+var someTime = time.Date(2026, 9, 11, 14, 30, 5, 123456700, time.UTC)
 
-func newRat(num, den int64) *big.Rat { return big.NewRat(num, den) }
+// newRat produces what go-hdb actually puts in a driver.Value for a DECIMAL:
+// its own hdb.Decimal, not a *big.Rat.
+func newRat(num, den int64) driver.Value {
+	d := hdb.Decimal(*big.NewRat(num, den))
+
+	return &d
+}

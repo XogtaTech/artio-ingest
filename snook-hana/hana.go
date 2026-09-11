@@ -15,6 +15,7 @@ package hana
 import (
 	"context"
 	"database/sql"
+	sqldriver "database/sql/driver"
 	"errors"
 	"fmt"
 	"math/big"
@@ -295,7 +296,13 @@ func (s *source) Next() ([]string, []bool, error) {
 
 			continue
 		}
-		s.values[i], s.present[i] = text(v, s.kindAt(i), s.scaleAt(i)), true
+		rendered, err := text(v, s.kindAt(i), s.scaleAt(i))
+		if err != nil {
+			s.done = true
+
+			return nil, nil, fmt.Errorf("hana: column %s: %w", s.cols[i], err)
+		}
+		s.values[i], s.present[i] = rendered, true
 	}
 
 	return s.values, s.present, nil
@@ -321,47 +328,81 @@ func (s *source) scaleAt(i int) int {
 
 // text renders one value the way the contract wants it: as the string a
 // person would recognise, with no locale and no inference.
-func text(v any, kind string, scale int) string {
+//
+// It returns an error rather than falling back to fmt.Sprint on a type it
+// does not know. That fallback is what hid the bug this function was written
+// with: go-hdb returns DECIMAL as its own driver.Decimal, which is
+// `type Decimal big.Rat` — a named type, inheriting none of big.Rat's
+// methods — and fmt.Sprint rendered it as "{{false [2469]} {false [2]}}".
+// Every amount in an SAP system would have reached the warehouse as struct
+// internals, looking like data. A wrong value is worse than an error here
+// because nothing downstream can tell.
+func text(v any, kind string, scale int) (string, error) {
+	// driver.Valuer first, which is the standard library's own escape hatch
+	// for a driver's private types and covers go-hdb's Decimal, NullDecimal,
+	// NullLob and NullBytes in one rule rather than four. Bounded, because a
+	// Valuer that returns itself would otherwise not terminate.
+	for depth := 0; depth < 4; depth++ {
+		valuer, ok := v.(sqldriver.Valuer)
+		if !ok {
+			break
+		}
+		inner, err := valuer.Value()
+		if err != nil {
+			return "", fmt.Errorf("converting a %T: %w", v, err)
+		}
+		if inner == nil {
+			// A null wrapper — NullDecimal with Valid false, say. The caller
+			// has already handled a bare nil; this is the wrapped form.
+			return "", nil
+		}
+		v = inner
+	}
+
 	switch t := v.(type) {
 	case string:
-		return t
+		return t, nil
 	case []byte:
 		// NVARCHAR and CLOB arrive as bytes from some drivers and as string
 		// from others. Binary columns are hex, because a BLOB pasted raw
 		// into a text pipeline is not recoverable.
 		if isBinary(kind) {
-			return fmt.Sprintf("%X", t)
+			return fmt.Sprintf("%X", t), nil
 		}
 
-		return string(t)
+		return string(t), nil
 	case time.Time:
 		switch {
 		case kind == "DATE" || kind == "DAYDATE":
-			return t.Format("2006-01-02")
+			return t.Format("2006-01-02"), nil
 		case kind == "TIME" || kind == "SECONDTIME":
-			return t.Format("15:04:05")
+			return t.Format("15:04:05"), nil
 		default:
 			// TIMESTAMP, SECONDDATE, LONGDATE. RFC 3339 with nanoseconds so
 			// HANA's seven fractional digits survive the trip.
-			return t.Format(time.RFC3339Nano)
+			return t.Format(time.RFC3339Nano), nil
 		}
 	case bool:
-		return strconv.FormatBool(t)
+		return strconv.FormatBool(t), nil
 	case int64:
-		return strconv.FormatInt(t, 10)
+		return strconv.FormatInt(t, 10), nil
 	case float64:
 		// -1 keeps the shortest representation that round-trips, rather
 		// than padding a REAL out to seventeen digits.
-		return strconv.FormatFloat(t, 'g', -1, 64)
+		return strconv.FormatFloat(t, 'g', -1, 64), nil
 	case *big.Rat:
-		// go-hdb's DECIMAL. Rendered at the column's declared scale so an
-		// exact decimal does not become a float on the way out — the one
-		// conversion that silently changes money.
-		return ratString(t, scale)
+		// The DECIMAL, once driver.Valuer has unwrapped it. Rendered at the
+		// column's declared scale so an exact decimal does not become a
+		// float on the way out — the one conversion that silently changes
+		// money.
+		return ratString(t, scale), nil
+	case big.Rat:
+		return ratString(&t, scale), nil
 	case fmt.Stringer:
-		return t.String()
+		return t.String(), nil
 	default:
-		return fmt.Sprint(t)
+		return "", fmt.Errorf("no text form for a %T from a %s column; "+
+			"this is a gap in the connector rather than in your data", v, kind)
 	}
 }
 

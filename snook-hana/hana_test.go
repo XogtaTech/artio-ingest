@@ -31,7 +31,7 @@ func TestConformance(t *testing.T) {
 		cols:  []string{"BUKRS", "BELNR", "WRBTR", "BUDAT", "NOTE"},
 		kinds: []string{"NVARCHAR", "NVARCHAR", "DECIMAL", "DATE", "NVARCHAR"},
 		rows: [][]driver.Value{
-			{"1000", "4900000001", someRat, someTime, nil},
+			{"1000", "4900000001", newRat(123456, 100), someTime, nil},
 			{"1000", "4900000002", nil, someTime, ""},
 		},
 	})

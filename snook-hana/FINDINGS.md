@@ -119,6 +119,56 @@ conformance check rather than something each connector author remembers.
 and an assertion that the sentinel appears in no error returned by `Open` or
 `Next`.
 
+## The bug a stub cannot find
+
+Everything above was learned by writing the connector. This was learned by
+distrusting the test harness, and it is the most useful thing in this file.
+
+The scripted driver returned `*big.Rat` for a DECIMAL, because that is what
+go-hdb's documentation calls a Decimal: *"the driver representation of a
+database decimal field value as big.Rat"*. Every test passed.
+
+go-hdb does not return `*big.Rat`. It returns
+
+```go
+type Decimal big.Rat
+```
+
+A **named type** defined on `big.Rat`, which in Go inherits none of
+`big.Rat`'s methods. It matched no case in the renderer's type switch, fell
+through to `fmt.Sprint`, and produced:
+
+```
+{{false [2469]} {false [2]}}
+```
+
+That is `1234.50`. Every amount in an SAP system would have arrived in the
+warehouse as Go struct internals — not as an error, not as a crash, but as a
+string that looks like data, in a column typed as text, with fifteen tests
+green and a conformance suite that passed.
+
+It was found by constructing go-hdb's own type and putting it through the
+renderer — four lines, no server. The stub had been modelled on the
+documentation, so it tested the documentation.
+
+Two things changed as a result.
+
+**`driver.Valuer` is consulted first.** It is the standard library's own
+escape hatch for a driver's private types, and go-hdb's `Decimal`,
+`NullDecimal`, `NullLob` and `NullBytes` all implement it. One rule covers
+four types, and future ones, and other drivers'.
+
+**There is no `fmt.Sprint` fallback any more.** An unrecognised type is now an
+error naming the column and the Go type. Rendering something nobody
+anticipated is how this got that far: a wrong value is worse than an error
+precisely because nothing downstream can tell, and a fallback that always
+produces *something* guarantees the failure is silent.
+
+**And the stub now returns go-hdb's real types**, so the conformance fixture
+exercises the path that was broken. A test harness modelled on what a
+dependency is documented to do tests the documentation; the harness has to be
+modelled on what the dependency does.
+
 ## What this connector had to get right that the contract does not mention
 
 - **A table name is not a bind parameter.** No SQL dialect has a placeholder
@@ -143,6 +193,10 @@ cancellation — and covers none of the wire protocol, the DSN as go-hdb parses
 it, or HANA's own type names as they actually arrive.
 
 `live_test.go` runs the same fixtures against a real instance and is skipped
-unless `SNOOK_HANA_DSN` is set. Until that has been run against an actual HANA,
-this connector is contract-conformant and not yet field-proven, and the README
-says so.
+unless `SNOOK_HANA_HOST` is set; `testdata/hana-express/` starts one on Docker.
+Until that has been run, this connector is contract-conformant and not yet
+field-proven, and the README says so.
+
+The decimal bug above is the argument for doing it. It was caught without a
+server, but only because the driver's type was constructed by hand on
+suspicion. The next one of its kind will not be found that way.
