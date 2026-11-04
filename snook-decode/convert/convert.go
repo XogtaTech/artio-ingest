@@ -202,9 +202,13 @@ func runWithRootSharded(root *copybook.Node, in io.Reader, open ShardOpener,
 		return nil, err
 	}
 
+	// The column-at-a-time path, for flat fixed-width layouts. See fast.go.
+	fast := newFastPath(root, rcfg, dec, mixed, cfg)
+
 	var (
 		stats     []ShardStat
-		w         *parquetw.Writer
+		w         recordWriter
+		flat      *parquetw.FlatWriter
 		sink      io.WriteCloser
 		shardRows int
 	)
@@ -215,6 +219,15 @@ func runWithRootSharded(root *copybook.Node, in io.Reader, open ShardOpener,
 		s, err := open(len(stats))
 		if err != nil {
 			return err
+		}
+		if fast != nil {
+			fwr, err := parquetw.NewFlatWriter(s, root, dec, codec, cfg.BatchSize, behaviourFor(cfg))
+			if err != nil {
+				_ = s.Close()
+				return err
+			}
+			sink, w, flat, shardRows = s, fwr, fwr, 0
+			return nil
 		}
 		nw, err := parquetw.NewWriter(s, root, dec, codec, cfg.BatchSize, behaviourFor(cfg))
 		if err != nil {
@@ -241,7 +254,7 @@ func runWithRootSharded(root *copybook.Node, in io.Reader, open ShardOpener,
 			return err
 		}
 		stats = append(stats, ShardStat{Rows: shardRows, Bytes: bytes})
-		w, sink = nil, nil
+		w, flat, sink = nil, nil, nil
 		return nil
 	}
 	abandon := func() {
@@ -256,12 +269,76 @@ func runWithRootSharded(root *copybook.Node, in io.Reader, open ShardOpener,
 		return nil, err
 	}
 
-	rr := reader.NewWithConfig(in, rcfg)
 	skip := strings.EqualFold(cfg.OnRecordError, "skip")
 	count, skipped := 0, 0
 	// prevBytes and lastDelta track how much a row group costs, so the cut
 	// happens before one more would overshoot the target rather than after.
 	var prevBytes, lastDelta int64
+	// maybeRoll cuts to the next output when the current one is big enough. It
+	// is called after every record on the record path and after every block on
+	// the column path.
+	maybeRoll := func() error {
+		if target <= 0 {
+			return nil
+		}
+		// BytesWritten counts finalized row groups only, so this can only roll
+		// on a row-group boundary — which is exactly where a Parquet file may
+		// be cut.
+		if b := w.BytesWritten(); b > 0 {
+			if b > prevBytes {
+				lastDelta = b - prevBytes
+				prevBytes = b
+			}
+			if b+lastDelta >= target {
+				if err := closeShard(); err != nil {
+					return err
+				}
+				if err := openShard(); err != nil {
+					return err
+				}
+				prevBytes, lastDelta = 0, 0
+			}
+		}
+		return nil
+	}
+
+	if fast != nil {
+		rest, fail, err := fast.run(in, func() *parquetw.FlatWriter { return flat }, func(rec []byte) error {
+			if err := w.WriteRecord(rec); err != nil {
+				if skip {
+					skipped++
+					return nil
+				}
+				abandon()
+				return fmt.Errorf("writing record %d: %w", count+1, err)
+			}
+			count++
+			shardRows++
+			return nil
+		}, func(rows int) error {
+			count += rows
+			shardRows += rows
+			return maybeRoll()
+		})
+		switch fail {
+		case failRead:
+			abandon()
+			return stats, fmt.Errorf("reading record %d: %w", count+1, err)
+		case failWrite:
+			abandon()
+			return stats, fmt.Errorf("writing record %d: %w", count+1, err)
+		case failDone:
+			return stats, err
+		case failNone:
+			// Only a partial final record is left, and the record reader owns
+			// the verdict on it. It must not be sniffed for gzip: the stream's
+			// head was, and this is not the head.
+			rcfg.NoDecompress = true
+		}
+		in = rest
+	}
+
+	rr := reader.NewWithConfig(in, rcfg)
 	for {
 		rec, err := rr.Next()
 		if err == io.EOF {
@@ -282,26 +359,8 @@ func runWithRootSharded(root *copybook.Node, in io.Reader, open ShardOpener,
 		count++
 		shardRows++
 
-		if target <= 0 {
-			continue
-		}
-		// BytesWritten counts finalized row groups only, so this can only roll
-		// on a row-group boundary — which is exactly where a Parquet file may
-		// be cut.
-		if b := w.BytesWritten(); b > 0 {
-			if b > prevBytes {
-				lastDelta = b - prevBytes
-				prevBytes = b
-			}
-			if b+lastDelta >= target {
-				if err := closeShard(); err != nil {
-					return stats, err
-				}
-				if err := openShard(); err != nil {
-					return stats, err
-				}
-				prevBytes, lastDelta = 0, 0
-			}
+		if err := maybeRoll(); err != nil {
+			return stats, err
 		}
 	}
 	if skipped > 0 {
