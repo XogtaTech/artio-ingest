@@ -214,9 +214,7 @@ func TestFastPathInvalidCells(t *testing.T) {
 		}
 	}
 	data := fastData(200, bad)
-	// on_record_error=skip is deliberately not compared: with it the record
-	// writer itself panics ("field N has 198 rows, want 200") whenever a record
-	// fails after its first columns were appended, with or without this path.
+	// on_record_error=skip and halt are covered by TestInvalidDataPolicies.
 	for _, mode := range []struct {
 		name string
 		mut  func(*config.Config)

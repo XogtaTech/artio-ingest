@@ -244,8 +244,8 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 	}, nil
 }
 
-// WriteRecord decodes one raw record and appends it to the current batch.
-func (w *Writer) WriteRecord(rec []byte) error {
+// writeRecord decodes one raw record and appends it to the current batch.
+func (w *Writer) writeRecord(rec []byte) error {
 	if w.nest {
 		return w.writeNest(rec)
 	}
