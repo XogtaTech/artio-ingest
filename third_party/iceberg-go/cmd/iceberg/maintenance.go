@@ -21,6 +21,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -75,7 +76,8 @@ type UpgradeCmd struct {
 
 type RollbackCmd struct {
 	TableID    string `arg:"positional,required" help:"full path to a table"`
-	SnapshotID int64  `arg:"--snapshot-id,required" help:"snapshot ID to roll back to"`
+	SnapshotID *int64 `arg:"--snapshot-id" help:"snapshot ID to roll back to (mutually exclusive with --timestamp)"`
+	Timestamp  string `arg:"--timestamp" help:"RFC3339 timestamp to roll back to; fractional seconds accepted (mutually exclusive with --snapshot-id)"`
 	Yes        bool   `arg:"--yes" help:"skip confirmation prompt"`
 }
 
@@ -89,8 +91,15 @@ type BranchCreateCmd struct {
 	Yes                bool   `arg:"--yes" help:"skip confirmation prompt"`
 }
 
+type BranchDeleteCmd struct {
+	TableID    string `arg:"positional,required" help:"full path to a table"`
+	BranchName string `arg:"positional,required" help:"branch name"`
+	Yes        bool   `arg:"--yes" help:"skip confirmation prompt"`
+}
+
 type BranchCmd struct {
 	Create *BranchCreateCmd `arg:"subcommand:create" help:"create a branch"`
+	Delete *BranchDeleteCmd `arg:"subcommand:delete" help:"delete a branch"`
 }
 
 type TagCreateCmd struct {
@@ -101,8 +110,15 @@ type TagCreateCmd struct {
 	Yes        bool   `arg:"--yes" help:"skip confirmation prompt"`
 }
 
+type TagDeleteCmd struct {
+	TableID string `arg:"positional,required" help:"full path to a table"`
+	TagName string `arg:"positional,required" help:"tag name"`
+	Yes     bool   `arg:"--yes" help:"skip confirmation prompt"`
+}
+
 type TagCmd struct {
 	Create *TagCreateCmd `arg:"subcommand:create" help:"create a tag"`
+	Delete *TagDeleteCmd `arg:"subcommand:delete" help:"delete a tag"`
 }
 
 // Result types
@@ -157,7 +173,7 @@ type CleanOrphanFilesResult struct {
 
 type OrphanFileEntry struct {
 	Path      string `json:"path"`
-	SizeBytes int64  `json:"size_bytes,omitempty"`
+	SizeBytes int64  `json:"size_bytes"`
 }
 
 type UpgradeResult struct {
@@ -184,6 +200,13 @@ type RefCreatedResult struct {
 	MinSnapshotsToKeep *int   `json:"min_snapshots_to_keep,omitempty"`
 }
 
+type RefDeletedResult struct {
+	Table      string `json:"table"`
+	RefName    string `json:"ref_name"`
+	RefType    string `json:"ref_type"`
+	SnapshotID int64  `json:"snapshot_id"`
+}
+
 // Shared helpers
 
 func parseDuration(s string) (time.Duration, error) {
@@ -192,19 +215,33 @@ func parseDuration(s string) (time.Duration, error) {
 		return 0, errors.New("empty duration string")
 	}
 
-	if strings.HasSuffix(s, "d") {
-		daysStr := strings.TrimSuffix(s, "d")
+	if before, ok := strings.CutSuffix(s, "d"); ok {
+		daysStr := before
 		days, err := strconv.ParseFloat(daysStr, 64)
 		if err != nil {
 			return 0, fmt.Errorf("invalid day duration %q: %w", s, err)
 		}
+		if math.IsNaN(days) || math.IsInf(days, 0) {
+			return 0, fmt.Errorf("invalid day duration %q: must be finite", s)
+		}
+		if days < 0 {
+			return 0, fmt.Errorf("invalid day duration %q: must be non-negative", s)
+		}
 
-		return time.Duration(days * float64(24*time.Hour)), nil
+		nanos := days * float64(24*time.Hour)
+		if nanos >= float64(uint64(1)<<63) {
+			return 0, fmt.Errorf("invalid day duration %q: overflows time.Duration", s)
+		}
+
+		return time.Duration(nanos), nil
 	}
 
 	d, err := time.ParseDuration(s)
 	if err != nil {
 		return 0, fmt.Errorf("invalid duration %q: %w", s, err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("invalid duration %q: must be non-negative", s)
 	}
 
 	return d, nil

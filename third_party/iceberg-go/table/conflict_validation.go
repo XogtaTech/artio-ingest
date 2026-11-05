@@ -47,12 +47,21 @@ package table
 // outputs are public.
 
 import (
+	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
+	"slices"
 	"sort"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/apache/iceberg-go"
+	iceberginternal "github.com/apache/iceberg-go/internal"
 	iceio "github.com/apache/iceberg-go/io"
+	"github.com/apache/iceberg-go/table/internal"
 	"github.com/google/uuid"
 )
 
@@ -92,23 +101,31 @@ const (
 	// Older Java releases and some pyiceberg codepaths used
 	// "snapshot"; set this property explicitly to snapshot if you are
 	// migrating from a pipeline that relied on that behavior.
+	// write.merge.isolation-level is not modeled separately here yet;
+	// merge-style producers continue to use write.update.isolation-level.
 	WriteUpdateIsolationLevelKey     = "write.update.isolation-level"
 	WriteUpdateIsolationLevelDefault = IsolationSerializable
 )
 
+// ErrInvalidIsolationLevel is returned when a configured isolation level
+// value is invalid. It is terminal for the current commit attempt and does
+// not wrap ErrCommitFailed, so config errors are not retried as conflicts.
+var ErrInvalidIsolationLevel = errors.New("invalid isolation level")
+
 // readIsolationLevel returns the isolation level for the given
-// property key, falling back to defVal for a missing or unrecognized
-// value.
-func readIsolationLevel(props iceberg.Properties, key string, defVal IsolationLevel) IsolationLevel {
+// property key, falling back to defVal when the key is absent.
+func readIsolationLevel(props iceberg.Properties, key string, defVal IsolationLevel) (IsolationLevel, error) {
 	v, ok := props[key]
-	if !ok {
-		return defVal
+	if !ok || v == "" {
+		return defVal, nil
 	}
-	switch IsolationLevel(v) {
+
+	lower := IsolationLevel(strings.ToLower(v))
+	switch lower {
 	case IsolationSerializable, IsolationSnapshot:
-		return IsolationLevel(v)
+		return lower, nil
 	default:
-		return defVal
+		return defVal, fmt.Errorf("%w: %q for property %q", ErrInvalidIsolationLevel, v, key)
 	}
 }
 
@@ -153,11 +170,11 @@ var (
 // concurrent commits and validators return nil without reading
 // manifests.
 //
-// conflictContext is immutable once constructed — do NOT reuse the
-// same context across retry attempts that re-fetch catalog state,
-// because the cached concurrent-snapshot walk becomes stale. There
-// is deliberately no Refresh or mutator method; a refresh must flow
-// as a fresh call to newConflictContext(newBase, newCurrent, ...).
+// The metadata and concurrent-snapshot walk are fixed once constructed — do
+// NOT reuse the same context across retry attempts that re-fetch catalog
+// state, because both the walk and its read caches would become stale. There
+// is deliberately no Refresh or mutator method; a refresh must flow as a
+// fresh call to newConflictContext(newBase, newCurrent, ...).
 type conflictContext struct {
 	current       Metadata
 	branch        string
@@ -166,6 +183,223 @@ type conflictContext struct {
 
 	// Resolved once; subsequent validator calls reuse the walk.
 	concurrent []Snapshot
+
+	// Lazily caches raw manifest bytes for this validation attempt. The
+	// cache is intentionally scoped to the context because all validators
+	// inspect the same immutable metadata snapshot, while ManifestFile.Entries
+	// still performs descriptor-specific inheritance for each logical read.
+	manifestIO *conflictManifestIO
+
+	// Parsed manifest-list descriptors are also shared across validators.
+	manifestLists map[int64]conflictManifestList
+}
+
+type conflictManifestList struct {
+	manifests []iceberg.ManifestFile
+	err       error
+}
+
+const maxConflictManifestCacheBytes = 64 << 20
+
+var errConflictManifestIOReadOnly = errors.New("conflict manifest IO is read-only")
+
+// conflictManifestIO is a read-through cache used only while conflict
+// validators inspect one conflictContext. Manifest files are immutable after
+// they are committed, so the same path can be safely served from the cached
+// bytes to later validators without reopening the backing object store.
+//
+// The cache stores raw bytes instead of decoded entries. The first read still
+// streams from the backing IO and is recorded only when it has consumed the
+// size reported by Stat, so an early validator exit does not cache a partial
+// manifest. The cache is bounded per validation attempt; reads after the
+// bound fall through to the backing IO. Later reads stream decoded entries
+// from completed bytes and let each ManifestFile descriptor apply its own
+// inheritance metadata.
+type conflictManifestIO struct {
+	base        iceio.IO
+	files       map[string][]byte
+	cachedBytes int64
+}
+
+func newConflictManifestIO(base iceio.IO) *conflictManifestIO {
+	return &conflictManifestIO{
+		base:  base,
+		files: make(map[string][]byte),
+	}
+}
+
+func (c *conflictManifestIO) Open(name string) (iceio.File, error) {
+	if data, ok := c.files[name]; ok {
+		return newConflictManifestFile(name, data), nil
+	}
+
+	f, err := c.base.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if c.cachedBytes >= maxConflictManifestCacheBytes {
+		return f, nil
+	}
+
+	info, statErr := f.Stat()
+	if statErr != nil || info == nil || info.Size() < 0 {
+		if statIO, ok := c.base.(iceio.StatIO); ok {
+			info, statErr = statIO.Stat(name)
+		}
+	}
+	if statErr != nil || info == nil || info.Size() < 0 {
+		return f, nil
+	}
+
+	return &conflictManifestRecordingFile{
+		base:         f,
+		cache:        c,
+		name:         name,
+		expectedSize: info.Size(),
+		cacheLimit:   maxConflictManifestCacheBytes - c.cachedBytes,
+		cacheable:    true,
+		complete:     info.Size() == 0,
+	}, nil
+}
+
+func (c *conflictManifestIO) Remove(string) error {
+	return errConflictManifestIOReadOnly
+}
+
+func (c *conflictManifestIO) Stat(name string) (fs.FileInfo, error) {
+	if data, ok := c.files[name]; ok {
+		return conflictManifestFileInfo{name: name, size: int64(len(data))}, nil
+	}
+
+	if statIO, ok := c.base.(iceio.StatIO); ok {
+		return statIO.Stat(name)
+	}
+
+	f, err := c.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	return f.Stat()
+}
+
+type conflictManifestFile struct {
+	*bytes.Reader
+	name string
+	size int64
+}
+
+func newConflictManifestFile(name string, data []byte) *conflictManifestFile {
+	return &conflictManifestFile{
+		Reader: bytes.NewReader(data),
+		name:   name,
+		size:   int64(len(data)),
+	}
+}
+
+func (f *conflictManifestFile) Close() error { return nil }
+
+func (f *conflictManifestFile) Stat() (fs.FileInfo, error) {
+	return conflictManifestFileInfo{name: f.name, size: f.size}, nil
+}
+
+type conflictManifestRecordingFile struct {
+	base         iceio.File
+	cache        *conflictManifestIO
+	name         string
+	expectedSize int64
+	cacheLimit   int64
+	data         []byte
+	cacheable    bool
+	complete     bool
+}
+
+func (f *conflictManifestRecordingFile) Read(p []byte) (int, error) {
+	n, err := f.base.Read(p)
+	if f.cacheable && n > 0 {
+		if int64(len(f.data))+int64(n) > f.cacheLimit {
+			f.cacheable = false
+			f.data = nil
+		} else {
+			f.data = append(f.data, p[:n]...)
+			f.complete = int64(len(f.data)) == f.expectedSize
+		}
+	}
+
+	return n, err
+}
+
+func (f *conflictManifestRecordingFile) ReadAt(p []byte, offset int64) (int, error) {
+	f.disableCaching()
+
+	return f.base.ReadAt(p, offset)
+}
+
+func (f *conflictManifestRecordingFile) Seek(offset int64, whence int) (int64, error) {
+	f.disableCaching()
+
+	return f.base.Seek(offset, whence)
+}
+
+func (f *conflictManifestRecordingFile) Stat() (fs.FileInfo, error) {
+	return f.base.Stat()
+}
+
+func (f *conflictManifestRecordingFile) Close() error {
+	err := f.base.Close()
+	if err == nil && f.cacheable && f.complete && int64(len(f.data)) == f.expectedSize {
+		f.cache.files[f.name] = f.data
+		f.cache.cachedBytes += int64(len(f.data))
+	}
+
+	return err
+}
+
+func (f *conflictManifestRecordingFile) disableCaching() {
+	f.cacheable = false
+	f.complete = false
+	f.data = nil
+}
+
+var (
+	_ iceio.IO   = (*conflictManifestIO)(nil)
+	_ iceio.File = (*conflictManifestFile)(nil)
+	_ iceio.File = (*conflictManifestRecordingFile)(nil)
+)
+
+type conflictManifestFileInfo struct {
+	name string
+	size int64
+}
+
+func (f conflictManifestFileInfo) Name() string       { return f.name }
+func (f conflictManifestFileInfo) Size() int64        { return f.size }
+func (f conflictManifestFileInfo) Mode() fs.FileMode  { return 0 }
+func (f conflictManifestFileInfo) ModTime() time.Time { return time.Time{} }
+func (f conflictManifestFileInfo) IsDir() bool        { return false }
+func (f conflictManifestFileInfo) Sys() any           { return nil }
+
+func (c *conflictContext) manifestReadIO() *conflictManifestIO {
+	if c.manifestIO == nil {
+		c.manifestIO = newConflictManifestIO(c.fs)
+	}
+
+	return c.manifestIO
+}
+
+func (c *conflictContext) manifestsFor(snap Snapshot) ([]iceberg.ManifestFile, error) {
+	if c.manifestLists == nil {
+		c.manifestLists = make(map[int64]conflictManifestList)
+	}
+	if cached, ok := c.manifestLists[snap.SnapshotID]; ok {
+		return cached.manifests, cached.err
+	}
+
+	manifests, err := snap.Manifests(c.fs)
+	c.manifestLists[snap.SnapshotID] = conflictManifestList{manifests: manifests, err: err}
+
+	return manifests, err
 }
 
 // newConflictContext builds a validation context for the given
@@ -244,20 +478,30 @@ func newConflictContext(base, current Metadata, branch string, fs iceio.IO, case
 // The visitor returns early if the callback returns a non-nil error.
 func (c *conflictContext) forEachAddedEntry(content iceberg.ManifestContent, visit func(Snapshot, iceberg.ManifestEntry) error) error {
 	for _, snap := range c.concurrent {
-		for entry, err := range snap.entries(c.fs, content) {
-			if err != nil {
-				return fmt.Errorf("loading entries for concurrent snapshot %d: %w", snap.SnapshotID, err)
-			}
-			if entry.Status() != iceberg.EntryStatusADDED {
+		manifests, err := c.manifestsFor(snap)
+		if err != nil {
+			return fmt.Errorf("loading entries for concurrent snapshot %d: %w", snap.SnapshotID, err)
+		}
+		for _, mf := range manifests {
+			if content >= 0 && mf.ManifestContent() != content {
 				continue
 			}
-			if entry.SnapshotID() != snap.SnapshotID {
-				// Entry was inherited from a prior snapshot and is
-				// not attributable to this concurrent commit.
-				continue
-			}
-			if err := visit(snap, entry); err != nil {
-				return err
+
+			for entry, err := range mf.Entries(c.manifestReadIO(), false) {
+				if err != nil {
+					return fmt.Errorf("loading entries for concurrent snapshot %d: %w", snap.SnapshotID, err)
+				}
+				if entry.Status() != iceberg.EntryStatusADDED {
+					continue
+				}
+				if entry.SnapshotID() != snap.SnapshotID {
+					// Entry was inherited from a prior snapshot and is
+					// not attributable to this concurrent commit.
+					continue
+				}
+				if err := visit(snap, entry); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -266,11 +510,19 @@ func (c *conflictContext) forEachAddedEntry(content iceberg.ManifestContent, vis
 }
 
 // validateDataFilesExist verifies that every file path in
-// referencedPaths is still reachable from the current branch head.
+// referencedPaths is still a live data file on the current branch head.
 // This is the check a position-delete commit performs to prove the
 // files it references have not been removed by a concurrent commit
 // (at which point the pos-delete would apply to rewritten data and
 // produce incorrect results).
+//
+// A file counts as present only if the head carries a non-deleted entry
+// (ADDED or EXISTING) for it. A DELETED entry — left behind by a
+// concurrent compaction or overwrite that rewrote the file — does NOT
+// satisfy existence: the rows moved to a new file, so the pos-delete is
+// orphaned and the commit must be rejected. This mirrors Java's
+// MergingSnapshotProducer, which treats a concurrently-deleted entry for
+// a referenced path as a conflict.
 //
 // Returns ErrDataFilesMissing listing the first few missing paths.
 // The committer should treat this as unrecoverable for the current
@@ -294,15 +546,29 @@ func validateDataFilesExist(ctx *conflictContext, referencedPaths []string) erro
 		return fmt.Errorf("%w: branch %q missing on current metadata", ErrCommitDiverged, ctx.branch)
 	}
 
-	for df, err := range head.dataFiles(ctx.fs, nil) {
-		if err != nil {
-			return fmt.Errorf("iterating data files for current head %d: %w", head.SnapshotID, err)
+	manifests, err := ctx.manifestsFor(*head)
+	if err != nil {
+		return fmt.Errorf("iterating data files for current head %d: %w", head.SnapshotID, err)
+	}
+	for _, mf := range manifests {
+		if mf.ManifestContent() != iceberg.ManifestContentData {
+			continue
 		}
-		if _, ok := needed[df.FilePath()]; ok {
-			delete(needed, df.FilePath())
-			if len(needed) == 0 {
-				return nil
+		for entry, err := range mf.Entries(ctx.manifestReadIO(), false) {
+			if err != nil {
+				return fmt.Errorf("iterating data files for current head %d: %w", head.SnapshotID, err)
 			}
+			// A DELETED entry means the file was removed (e.g. rewritten by a
+			// concurrent compaction); it is no longer live data a pos-delete can
+			// apply to, so it does not satisfy existence.
+			if entry.Status() == iceberg.EntryStatusDELETED {
+				continue
+			}
+			path := entry.DataFile().FilePath()
+			delete(needed, path)
+		}
+		if len(needed) == 0 {
+			return nil
 		}
 	}
 
@@ -329,7 +595,7 @@ func validateDataFilesExist(ctx *conflictContext, referencedPaths []string) erro
 // predicate call this so that a concurrent append into the same
 // partition is rejected before the commit overwrites it.
 //
-// The check runs in two layers:
+// The check runs in three layers:
 //  1. A manifest-level partition-summary evaluator prunes manifests
 //     whose summaries cannot overlap the filter.
 //  2. Inside surviving manifests, every ADDED entry attributed to the
@@ -337,10 +603,8 @@ func validateDataFilesExist(ctx *conflictContext, referencedPaths []string) erro
 //     evaluator on its partition tuple, so a manifest whose summary
 //     straddles the filter only triggers a conflict when at least
 //     one actual added file's partition value satisfies the filter.
-//
-// Per-file metric evaluation (a third pass in Java that refines
-// beyond partition for columns not in the spec) is TODO and tracked
-// under issue #830 follow-ups.
+//  3. The surviving files are evaluated against their column metrics so
+//     files whose bounds cannot match the filter are ignored.
 func validateAddedDataFilesMatchingFilter(ctx *conflictContext, filter iceberg.BooleanExpression) error {
 	if len(ctx.concurrent) == 0 {
 		return nil
@@ -357,17 +621,25 @@ func validateAddedDataFilesMatchingFilter(ctx *conflictContext, filter iceberg.B
 	// buildPartitionEvaluator) so there is one code path that pruning
 	// semantics flow through.
 	partitionFilters := newKeyDefaultMapWrapErr(func(specID int) (iceberg.BooleanExpression, error) {
-		return buildPartitionProjection(specID, ctx.current, filter, ctx.caseSensitive)
+		return buildPartitionProjection(specID, ctx.current, ctx.current.CurrentSchema(), filter, ctx.caseSensitive)
 	})
 	manifestEvals := newKeyDefaultMapWrapErr(func(specID int) (func(iceberg.ManifestFile) (bool, error), error) {
-		return buildManifestEvaluator(specID, ctx.current, partitionFilters, ctx.caseSensitive)
+		return buildManifestEvaluator(specID, ctx.current, ctx.current.CurrentSchema(), partitionFilters, ctx.caseSensitive)
 	})
 	partitionEvals := newKeyDefaultMapWrapErr(func(specID int) (func(iceberg.DataFile) (bool, error), error) {
-		return buildPartitionEvaluator(specID, ctx.current, partitionFilters, ctx.caseSensitive)
+		return buildPartitionEvaluator(specID, ctx.current, ctx.current.CurrentSchema(), partitionFilters, ctx.caseSensitive)
 	})
+	// Eval copies each file's metrics into fresh evaluator state, so this
+	// evaluator can be reused across concurrent manifests.
+	// includeEmptyFiles=false is intentional: an empty file has no rows that
+	// can match the filter and must not create a conflict.
+	metricsEval, err := newInclusiveMetricsEvaluator(ctx.current.CurrentSchema(), filter, ctx.caseSensitive, false)
+	if err != nil {
+		return fmt.Errorf("failed to build metrics evaluator: %w", err)
+	}
 
 	for _, snap := range ctx.concurrent {
-		manifests, err := snap.Manifests(ctx.fs)
+		manifests, err := ctx.manifestsFor(snap)
 		if err != nil {
 			return fmt.Errorf("loading manifests for concurrent snapshot %d: %w", snap.SnapshotID, err)
 		}
@@ -376,7 +648,10 @@ func validateAddedDataFilesMatchingFilter(ctx *conflictContext, filter iceberg.B
 				continue
 			}
 
-			mEval := manifestEvals.Get(int(mf.PartitionSpecID()))
+			mEval, err := manifestEvals.Get(int(mf.PartitionSpecID()))
+			if err != nil {
+				return fmt.Errorf("failed to build manifest evaluator for spec %d: %w", mf.PartitionSpecID(), err)
+			}
 			keep, err := mEval(mf)
 			if err != nil {
 				return err
@@ -385,8 +660,11 @@ func validateAddedDataFilesMatchingFilter(ctx *conflictContext, filter iceberg.B
 				continue
 			}
 
-			pEval := partitionEvals.Get(int(mf.PartitionSpecID()))
-			for e, err := range mf.Entries(ctx.fs, false) {
+			pEval, err := partitionEvals.Get(int(mf.PartitionSpecID()))
+			if err != nil {
+				return fmt.Errorf("failed to build partition evaluator for spec %d: %w", mf.PartitionSpecID(), err)
+			}
+			for e, err := range mf.Entries(ctx.manifestReadIO(), false) {
 				if err != nil {
 					return fmt.Errorf("reading entries from manifest %s: %w", mf.FilePath(), err)
 				}
@@ -396,6 +674,13 @@ func validateAddedDataFilesMatchingFilter(ctx *conflictContext, filter iceberg.B
 				matches, err := pEval(e.DataFile())
 				if err != nil {
 					return err
+				}
+				if !matches {
+					continue
+				}
+				matches, err = metricsEval(e.DataFile())
+				if err != nil {
+					return fmt.Errorf("evaluating metrics for data file %s: %w", e.DataFile().FilePath(), err)
 				}
 				if !matches {
 					continue
@@ -461,14 +746,24 @@ func validateNoConflictingDataFilesInPartitions(ctx *conflictContext, eqDeleteFi
 	return validateNoConflictingDataFiles(ctx, filter, level)
 }
 
+type equalityDeletePartitionSpecInfo struct {
+	fields       map[int]iceberg.PartitionField
+	sourceFields map[int]equalityDeleteSourceFieldInfo
+}
+
+type equalityDeleteSourceFieldInfo struct {
+	name  string
+	found bool
+}
+
 // eqDeletePartitionsToFilter converts equality-delete data files into an
 // OR-of-ANDs BooleanExpression in row (source) space, suitable for passing
 // to validateAddedDataFilesMatchingFilter.
 //
-// For each eq-delete file it resolves each partition field ID to the source
-// schema field name via the file's partition spec, then builds an EqualTo
-// predicate using Reference(sourceFieldName). Multiple fields within one
-// partition are AND-ed; multiple eq-delete files are OR-ed.
+// For each distinct (spec ID, partition) tuple it resolves each partition
+// field ID to the source schema field name via the file's partition spec, then
+// builds an EqualTo predicate using Reference(sourceFieldName). Multiple
+// fields within one partition are AND-ed; multiple partitions are OR-ed.
 //
 // The resulting expression is projected per-concurrent-manifest's spec ID
 // inside validateAddedDataFilesMatchingFilter (via buildPartitionProjection),
@@ -480,21 +775,32 @@ func validateNoConflictingDataFilesInPartitions(ctx *conflictContext, eqDeleteFi
 // RowDelta.validate).
 func eqDeletePartitionsToFilter(files []iceberg.DataFile, meta Metadata) (iceberg.BooleanExpression, error) {
 	terms := make([]iceberg.BooleanExpression, 0, len(files))
+	specInfoByID := make(map[int]*equalityDeletePartitionSpecInfo)
+	seen := make(map[string]struct{}, len(files))
+	var currentSchema *iceberg.Schema
+
 	for _, f := range files {
-		p := f.Partition()
+		p := iceberginternal.BorrowedDataFilePartition(f)
 		if len(p) == 0 {
 			return iceberg.AlwaysTrue{}, nil
 		}
 
-		spec := meta.PartitionSpecByID(int(f.SpecID()))
-		if spec == nil {
-			return nil, fmt.Errorf("partition spec ID %d not found in metadata", f.SpecID())
-		}
+		specID := int(f.SpecID())
+		specInfo, ok := specInfoByID[specID]
+		if !ok {
+			spec := meta.PartitionSpecByID(specID)
+			if spec == nil {
+				return nil, fmt.Errorf("partition spec ID %d not found in metadata", f.SpecID())
+			}
 
-		// Build partition field ID → PartitionField lookup for this spec.
-		partFieldByID := make(map[int]iceberg.PartitionField, spec.NumFields())
-		for _, pf := range spec.Fields() {
-			partFieldByID[pf.FieldID] = pf
+			specInfo = &equalityDeletePartitionSpecInfo{
+				fields:       make(map[int]iceberg.PartitionField, spec.NumFields()),
+				sourceFields: make(map[int]equalityDeleteSourceFieldInfo, spec.NumFields()),
+			}
+			for _, pf := range spec.Fields() {
+				specInfo.fields[pf.FieldID] = pf
+			}
+			specInfoByID[specID] = specInfo
 		}
 
 		// Sort partition field IDs for deterministic expression order.
@@ -512,7 +818,7 @@ func eqDeletePartitionsToFilter(files []iceberg.DataFile, meta Metadata) (iceber
 		// until a full PartitionSet-style partition-space approach is added.
 		identityOnly := true
 		for _, fid := range fieldIDs {
-			if pf, ok := partFieldByID[fid]; ok {
+			if pf, ok := specInfo.fields[fid]; ok {
 				if _, isIdentity := pf.Transform.(iceberg.IdentityTransform); !isIdentity {
 					identityOnly = false
 
@@ -521,30 +827,55 @@ func eqDeletePartitionsToFilter(files []iceberg.DataFile, meta Metadata) (iceber
 			}
 		}
 		if !identityOnly {
-			terms = append(terms, iceberg.AlwaysTrue{})
+			return iceberg.AlwaysTrue{}, nil
+		}
 
-			continue
+		// canonicalPartitionKey is injective for the supported partition values
+		// and includes the spec ID. If a custom Literal implementation is not
+		// part of that closed set, skip deduplication and let the existing literal
+		// conversion below preserve its behavior.
+		if key, err := canonicalPartitionKey(f.SpecID(), p); err == nil {
+			if _, duplicate := seen[key]; duplicate {
+				continue
+			}
+			seen[key] = struct{}{}
 		}
 
 		conjuncts := make([]iceberg.BooleanExpression, 0, len(p))
 		for _, partFieldID := range fieldIDs {
-			pf, ok := partFieldByID[partFieldID]
+			pf, ok := specInfo.fields[partFieldID]
 			if !ok {
 				return nil, fmt.Errorf("partition field ID %d not found in spec %d", partFieldID, f.SpecID())
 			}
 
-			// Resolve to source schema field to obtain the Reference name.
-			sourceField, ok := meta.CurrentSchema().FindFieldByID(pf.SourceID())
-			if !ok {
+			// Resolve each source field at most once per partition spec. The
+			// current schema is cloned lazily, and only once for this filter.
+			sourceField, resolved := specInfo.sourceFields[partFieldID]
+			if !resolved {
+				if currentSchema == nil {
+					currentSchema = meta.CurrentSchema()
+				}
+				field, found := currentSchema.FindFieldByID(pf.SourceID())
+				sourceField = equalityDeleteSourceFieldInfo{name: field.Name, found: found}
+				specInfo.sourceFields[partFieldID] = sourceField
+			}
+			if !sourceField.found {
 				return nil, fmt.Errorf("source field ID %d (partition field %q) not found in schema", pf.SourceID(), pf.Name)
 			}
 
-			lit, err := anyToLiteral(p[partFieldID])
-			if err != nil {
-				return nil, fmt.Errorf("partition field %q: %w", sourceField.Name, err)
+			value := p[partFieldID]
+			if value == nil {
+				conjuncts = append(conjuncts, iceberg.IsNull(iceberg.Reference(sourceField.name)))
+
+				continue
 			}
 
-			conjuncts = append(conjuncts, iceberg.LiteralPredicate(iceberg.OpEQ, iceberg.Reference(sourceField.Name), lit))
+			lit, err := internal.LiteralForPartitionValue(value)
+			if err != nil {
+				return nil, fmt.Errorf("partition field %q: %w", sourceField.name, err)
+			}
+
+			conjuncts = append(conjuncts, iceberg.LiteralPredicate(iceberg.OpEQ, iceberg.Reference(sourceField.name), lit))
 		}
 
 		if len(conjuncts) == 1 {
@@ -565,82 +896,67 @@ func eqDeletePartitionsToFilter(files []iceberg.DataFile, meta Metadata) (iceber
 	return iceberg.NewOr(terms[0], terms[1], terms[2:]...), nil
 }
 
-// anyToLiteral converts a dynamically-typed partition value (as
-// stored in iceberg.DataFile.Partition()) to an iceberg.Literal.
-// The supported types mirror the iceberg.LiteralType constraint.
-func anyToLiteral(v any) (iceberg.Literal, error) {
-	switch val := v.(type) {
-	case bool:
-		return iceberg.NewLiteral(val), nil
-	case int32:
-		return iceberg.NewLiteral(val), nil
-	case int64:
-		return iceberg.NewLiteral(val), nil
-	case float32:
-		return iceberg.NewLiteral(val), nil
-	case float64:
-		return iceberg.NewLiteral(val), nil
-	case string:
-		return iceberg.NewLiteral(val), nil
-	case []byte:
-		return iceberg.NewLiteral(val), nil
-	case iceberg.Date:
-		return iceberg.NewLiteral(val), nil
-	case iceberg.Time:
-		return iceberg.NewLiteral(val), nil
-	case iceberg.Timestamp:
-		return iceberg.NewLiteral(val), nil
-	case iceberg.TimestampNano:
-		return iceberg.NewLiteral(val), nil
-	case iceberg.Decimal:
-		return iceberg.NewLiteral(val), nil
-	case iceberg.DecimalLiteral:
-		// convertAvroValueToIcebergType returns the named type DecimalLiteral
-		// (type DecimalLiteral Decimal), not Decimal itself. Handle both.
-		return iceberg.NewLiteral(iceberg.Decimal(val)), nil
-	case uuid.UUID:
-		return iceberg.NewLiteral(val), nil
-	default:
-		return nil, fmt.Errorf("unsupported partition value type %T", v)
-	}
-}
-
 // validateNoNewDeletesForRewrittenFiles rejects the commit if any
 // concurrent snapshot added delete files that would be lost when the
-// committer's rewrite replaces a data file.
+// committer's rewrite replaces one of rewrittenFiles.
 //
 // Two cases are flagged:
 //
-//   - A position-delete whose referenced-data-file path is one of
-//     rewrittenPaths — the delete applies to a file the rewrite is
-//     removing, so the delete would be orphaned and its semantics
-//     lost.
+//   - A position-delete that resolves to one of the rewritten paths,
+//     via referencedDataFilePath (explicit referenced_data_file, then
+//     equal file_path lower/upper bounds), or, when no single path can
+//     be resolved, whose (specID, partition) matches a rewritten file
+//     — the delete applies to a file the rewrite is removing, so it
+//     would be orphaned and its semantics lost. This mirrors Java's
+//     DeleteFileIndex, which indexes path-scoped deletes by path and
+//     falls back to indexing partition-scoped deletes by (specId,
+//     partition).
 //
 //   - An equality-delete added by a concurrent snapshot — these apply
-//     by predicate, not by path, so we cannot precisely check
-//     overlap without the rewritten files' partition tuples. The
-//     conservative behavior is to reject any concurrent eq-delete,
-//     which matches Java's approach for RewriteFiles and avoids
-//     silently losing deletes. A follow-up PR will accept optional
-//     partition-overlap hints and narrow this check.
-func validateNoNewDeletesForRewrittenFiles(ctx *conflictContext, rewrittenPaths []string) error {
-	if len(rewrittenPaths) == 0 || len(ctx.concurrent) == 0 {
+//     by predicate, not by path, so we cannot precisely check overlap
+//     without the rewritten files' partition tuples. The conservative
+//     behavior is to reject any concurrent eq-delete, which matches
+//     Java's approach for RewriteFiles and avoids silently losing
+//     deletes. A follow-up PR will accept optional partition-overlap
+//     hints to narrow this check.
+func validateNoNewDeletesForRewrittenFiles(ctx *conflictContext, rewrittenFiles []iceberg.DataFile) error {
+	if len(rewrittenFiles) == 0 || len(ctx.concurrent) == 0 {
 		return nil
 	}
-	rewritten := make(map[string]struct{}, len(rewrittenPaths))
-	for _, p := range rewrittenPaths {
-		rewritten[p] = struct{}{}
+
+	rewrittenPaths := make(map[string]struct{}, len(rewrittenFiles))
+	rewrittenPartitions := make(map[string]struct{}, len(rewrittenFiles))
+	for _, df := range rewrittenFiles {
+		rewrittenPaths[df.FilePath()] = struct{}{}
+		key, err := canonicalPartitionKey(df.SpecID(), dataFilePartition(df))
+		if err != nil {
+			return fmt.Errorf("building partition conflict key for rewritten file %s (spec %d): %w",
+				df.FilePath(), df.SpecID(), err)
+		}
+		rewrittenPartitions[key] = struct{}{}
 	}
 
 	return ctx.forEachAddedEntry(iceberg.ManifestContentDeletes, func(snap Snapshot, e iceberg.ManifestEntry) error {
 		df := e.DataFile()
 		switch df.ContentType() {
 		case iceberg.EntryContentPosDeletes:
-			if ref := df.ReferencedDataFile(); ref != nil {
-				if _, overlap := rewritten[*ref]; overlap {
+			if path := referencedDataFilePath(df); path != "" {
+				if _, overlap := rewrittenPaths[path]; overlap {
 					return fmt.Errorf("%w: snapshot %d added pos-delete %s referencing rewritten file %s",
-						ErrConflictingDeleteFiles, snap.SnapshotID, df.FilePath(), *ref)
+						ErrConflictingDeleteFiles, snap.SnapshotID, df.FilePath(), path)
 				}
+
+				return nil
+			}
+
+			key, err := canonicalPartitionKey(df.SpecID(), dataFilePartition(df))
+			if err != nil {
+				return fmt.Errorf("building partition conflict key for concurrent pos-delete %s (spec %d): %w",
+					df.FilePath(), df.SpecID(), err)
+			}
+			if _, overlap := rewrittenPartitions[key]; overlap {
+				return fmt.Errorf("%w: snapshot %d added partition-scoped pos-delete %s overlapping rewritten partition (spec %d)",
+					ErrConflictingDeleteFiles, snap.SnapshotID, df.FilePath(), df.SpecID())
 			}
 
 			return nil
@@ -656,4 +972,147 @@ func validateNoNewDeletesForRewrittenFiles(ctx *conflictContext, rewrittenPaths 
 
 		return nil
 	})
+}
+
+// referencedDataFilePath resolves the single data file a pos-delete
+// targets, mirroring Java ContentFileUtil.referencedDataFile: explicit
+// referenced_data_file first, then equal file_path lower/upper bounds.
+// Returns "" when the delete is partition-scoped (no single data file
+// can be determined), which callers must treat conservatively via a
+// partition-tuple match rather than skipping the delete.
+func referencedDataFilePath(df iceberg.DataFile) string {
+	if ref := iceberginternal.BorrowedDataFileReferencedDataFile(df); ref != nil && *ref != "" {
+		return *ref
+	}
+
+	lowerBounds, upperBounds := iceberginternal.BorrowedDataFileBounds(df)
+	lower := lowerBounds[filePathFieldID]
+	upper := upperBounds[filePathFieldID]
+	if len(lower) == 0 || !bytes.Equal(lower, upper) {
+		return ""
+	}
+
+	lit, err := iceberg.LiteralFromBytes(iceberg.PrimitiveTypes.String, lower)
+	if err != nil {
+		return ""
+	}
+	value, ok := lit.(iceberg.TypedLiteral[string])
+	if !ok {
+		return ""
+	}
+
+	return value.Value()
+}
+
+// filePathFieldID is the reserved field ID of the file_path column in a
+// positional delete file, sourced from the canonical delete schema.
+var filePathFieldID = func() int {
+	f, _ := iceberg.PositionalDeleteSchema.FindFieldByName("file_path")
+
+	return f.ID
+}()
+
+// canonicalPartitionKey returns a deterministic, injective string key for a
+// (specID, partition) tuple. Partition values are compared post-transform
+// (direct equality), matching Java's DeleteFileIndex — no transform-aware
+// logic is needed because both sides store the same post-transform
+// representation.
+//
+// Values are encoded type-normalized across the known Avro-decode and
+// write-side representations (see appendCanonicalPartitionValue):
+// integer-backed types are unified per field, so e.g. an int32 and an
+// iceberg.Date carrying the same day match. An unknown value type fails the
+// key build rather than falling back to lossy formatting that could silently
+// mismatch.
+//
+// Different spec IDs never match, even with identical-looking tuples:
+// Java's DeleteFileIndex keys its PartitionMap by specId, and field IDs
+// are only meaningful within a single spec.
+func canonicalPartitionKey(specID int32, partition map[int]any) (string, error) {
+	var idStorage [8]int
+	ids := idStorage[:0]
+	if len(partition) > len(idStorage) {
+		ids = make([]int, 0, len(partition))
+	}
+	for id := range partition {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+
+	var bufStorage [256]byte
+	buf := strconv.AppendInt(bufStorage[:0], int64(specID), 10)
+	buf = append(buf, '|')
+	for _, id := range ids {
+		buf = strconv.AppendInt(buf, int64(id), 10)
+		buf = append(buf, ':')
+		var err error
+		buf, err = appendCanonicalPartitionValue(buf, partition[id])
+		if err != nil {
+			return "", fmt.Errorf("partition field %d: %w", id, err)
+		}
+		buf = append(buf, ';')
+	}
+
+	return string(buf), nil
+}
+
+// appendCanonicalPartitionValue encodes one partition value into dst by
+// semantic class, so different Go representations of the same logical
+// value produce the same bytes:
+//
+//   - integer-backed types (int/int32/int64, Date, Time, Timestamp,
+//     TimestampNano) collapse into one class — within a single
+//     (specID, fieldID) the logical type is fixed, so this only
+//     tolerates decoder representation drift, never conflates two
+//     logical values of one field;
+//   - uuid.UUID and []byte collapse into raw-bytes hex;
+//   - Decimal and DecimalLiteral collapse into (scale, unscaled).
+//
+// String values are length-prefixed so keys stay injective for inputs
+// containing the field separators. Unknown types return an error.
+func appendCanonicalPartitionValue(dst []byte, v any) ([]byte, error) {
+	switch v := v.(type) {
+	case nil:
+		return append(dst, 'z'), nil
+	case bool:
+		return strconv.AppendBool(append(dst, 'b', ':'), v), nil
+	case int:
+		return strconv.AppendInt(append(dst, 'i', ':'), int64(v), 10), nil
+	case int32:
+		return strconv.AppendInt(append(dst, 'i', ':'), int64(v), 10), nil
+	case int64:
+		return strconv.AppendInt(append(dst, 'i', ':'), v, 10), nil
+	case iceberg.Date:
+		return strconv.AppendInt(append(dst, 'i', ':'), int64(v), 10), nil
+	case iceberg.Time:
+		return strconv.AppendInt(append(dst, 'i', ':'), int64(v), 10), nil
+	case iceberg.Timestamp:
+		return strconv.AppendInt(append(dst, 'i', ':'), int64(v), 10), nil
+	case iceberg.TimestampNano:
+		return strconv.AppendInt(append(dst, 'i', ':'), int64(v), 10), nil
+	case float32:
+		return strconv.AppendFloat(append(dst, 'f', ':'), float64(v), 'x', -1, 64), nil
+	case float64:
+		return strconv.AppendFloat(append(dst, 'f', ':'), v, 'x', -1, 64), nil
+	case string:
+		dst = strconv.AppendInt(append(dst, 's', ':'), int64(len(v)), 10)
+
+		return append(append(dst, ':'), v...), nil
+	case []byte:
+		return hex.AppendEncode(append(dst, 'B', ':'), v), nil
+	case uuid.UUID:
+		return hex.AppendEncode(append(dst, 'B', ':'), v[:]), nil
+	case iceberg.Decimal:
+		return appendCanonicalPartitionDecimal(dst, v), nil
+	case iceberg.DecimalLiteral:
+		return appendCanonicalPartitionDecimal(dst, iceberg.Decimal(v)), nil
+	default:
+		return nil, fmt.Errorf("unsupported partition value type %T in canonical key", v)
+	}
+}
+
+func appendCanonicalPartitionDecimal(dst []byte, v iceberg.Decimal) []byte {
+	dst = strconv.AppendInt(append(dst, 'd', ':'), int64(v.Scale), 10)
+
+	return append(append(dst, ':'), v.Val.BigInt().String()...)
 }

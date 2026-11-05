@@ -15,17 +15,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package gocloud
+//go:build armbe || arm64be || m68k || mips || mips64 || mips64p32 || ppc || ppc64 || s390 || s390x || shbe || sparc || sparc64
 
-import "strings"
+package substrait
 
-func propertiesWithPrefix(props map[string]string, prefix string) map[string]string {
-	result := map[string]string{}
-	for k, v := range props {
-		if strings.HasPrefix(k, prefix) {
-			result[strings.TrimPrefix(k, prefix)] = v
-		}
-	}
-
-	return result
-}
+// hostIsLE is a compile-time constant on known big-endian GOARCHes so the
+// compiler can dead-code-eliminate the little-endian branch in toDecimalLiteral.
+const hostIsLE = false

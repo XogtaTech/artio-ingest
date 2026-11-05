@@ -19,13 +19,68 @@ package internal
 
 import (
 	"cmp"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"iter"
 	"slices"
 	"sync/atomic"
+
+	"golang.org/x/exp/constraints"
 )
+
+// EncodeDefaultBytes returns the Iceberg JSON single-value representation for
+// binary and fixed defaults.
+func EncodeDefaultBytes(value []byte) string {
+	return hex.EncodeToString(value)
+}
+
+// DecodeDefaultBytes decodes the Iceberg hex representation for binary and
+// fixed defaults. Base64 is accepted only for compatibility with metadata
+// written by iceberg-go v0.6.0. Hex wins when both encodings are valid.
+// fixedLen is -1 for binary and the required width for fixed values.
+func DecodeDefaultBytes(value string, fixedLen int) ([]byte, error) {
+	hexValue, hexErr := hex.DecodeString(value)
+	if hexErr == nil && (fixedLen < 0 || len(hexValue) == fixedLen) {
+		return hexValue, nil
+	}
+
+	base64Value, base64Err := base64.StdEncoding.DecodeString(value)
+	if base64Err == nil && (fixedLen < 0 || len(base64Value) == fixedLen) {
+		return base64Value, nil
+	}
+
+	if hexErr == nil {
+		return nil, fmt.Errorf("hex value has %d bytes, expected %d", len(hexValue), fixedLen)
+	}
+	if base64Err == nil {
+		return nil, fmt.Errorf("legacy base64 value has %d bytes, expected %d", len(base64Value), fixedLen)
+	}
+
+	return nil, fmt.Errorf("invalid hex or legacy base64 value: hex: %v; base64: %v", hexErr, base64Err)
+}
+
+// SchemaRef marks schema access that may return references to internal state.
+// It is restricted to packages within this module by Go's internal package rules.
+type SchemaRef struct{}
+
+// PartitionSpecRef marks partition-spec access that may return references to
+// internal state. It is restricted to packages within this module by Go's
+// internal package rules.
+type PartitionSpecRef struct{}
+
+// FloorDiv performs floored integer division, rounding toward negative infinity.
+// This matches Java's Math.floorDiv behavior for negative dividends.
+func FloorDiv[T constraints.Integer](a, b T) T {
+	d := a / b
+	if (a^b) < 0 && d*b != a {
+		d--
+	}
+
+	return d
+}
 
 // Helper function to find the difference between two slices (a - b).
 func Difference(a, b []string) []string {
@@ -83,8 +138,19 @@ func PackingIterator[T any](itr iter.Seq[T], targetWeight int64, lookback int, w
 			return maxBin
 		}
 
-		var out Bin[T]
-		out, bins = bins[0], bins[1:]
+		out := bins[0]
+		if lookback == 1 {
+			// Keep the two-bin buffer for the next FIFO eviction.
+			if len(bins) == 2 {
+				bins[0] = bins[1]
+				bins[1] = Bin[T]{}
+			} else {
+				bins[0] = Bin[T]{}
+			}
+			bins = bins[:len(bins)-1]
+		} else {
+			bins = bins[1:]
+		}
 
 		return out
 	}
@@ -128,18 +194,24 @@ func (s *SlicePacker[T]) Pack(items []T, weightFunc func(T) int64) [][]T {
 }
 
 func (s *SlicePacker[T]) PackEnd(items []T, weightFunc func(T) int64) [][]T {
-	items = slices.Clone(items)
-	slices.Reverse(items)
-	packed := s.Pack(items, weightFunc)
+	packed := slices.Collect(PackingIterator(func(yield func(T) bool) {
+		for i := len(items); i > 0; i-- {
+			if !yield(items[i-1]) {
+				return
+			}
+		}
+	}, s.TargetWeight, s.Lookback, weightFunc, s.LargestBinFirst))
 	slices.Reverse(packed)
 
-	result := make([][]T, 0, len(packed))
 	for _, items := range packed {
 		slices.Reverse(items)
-		result = append(result, items)
 	}
 
-	return result
+	if packed == nil {
+		return make([][]T, 0)
+	}
+
+	return packed
 }
 
 type CountingWriter struct {

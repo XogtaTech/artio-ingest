@@ -1,31 +1,37 @@
-# iceberg-go v0.6.0, with three patches and one addition
+# iceberg-go v0.7.0, with one cherry-pick, two patches and one addition
 
-`github.com/apache/iceberg-go` at v0.6.0, source only (its tests and test
-data are not copied). Three of the changes are upstream bugs found against a
-live catalog rather than by reading, and each blocks a write entirely rather
-than degrading it: the first two came from Databricks Unity Catalog, the
-third from a Hive Metastore. The fourth is not a bug fix but a missing
-filesystem. The modules that write
-Iceberg point at this copy with a `replace` directive; nothing else about
-the dependency changes, and the patches are small enough to re-apply to a
-later release, or to drop when the release carries them.
+`github.com/apache/iceberg-go` at v0.7.0 (2026-09-28), source only (its tests
+and test data are not copied; `io/hdfs/hdfs_test.go` is the fork's own).
+Upgraded from the v0.6.0 fork on 2026-11-04. The modules that write Iceberg
+point at this copy with a `replace` directive. go.mod needs Go 1.25.9; the
+dependents are on 1.26.8, and the upgrade raises their arrow-go to v18.8.0.
 
-## 1. A truncated bound that is not valid UTF-8 (`transforms.go`)
+## Cherry-pick: apply existing deletes when a copy-on-write rewrite reads a file
 
-`TruncateTransform` sliced a string to `Width` **bytes**. Iceberg truncates
-to code points. The default metrics mode is `truncate(16)`, so a column
-whose values begin with a multi-byte character (a masked phone number
-starting with `•`, U+2022, three bytes) got a lower bound ending mid
-character. Every Go reader tolerates it; Databricks reads bounds as UTF-8
-on the Java side and refuses the whole commit with a message that names
-nothing: `Could not process table operation. [ErrorCode: 2012]`.
+Upstream commit 1df76d8 (2026-10-15, "fix(table): apply existing deletes when
+cow rewrites a data file (#2046)", after v0.7.0). Before it, a copy-on-write
+delete/overwrite built its rewrite task from the bare data file, so the file
+was read without its positional/equality deletes and rows an earlier
+merge-on-read commit had removed came back. Now the classifier returns manifest
+entries, `readPlanningDeletes` indexes the live deletes, and
+`fileScanTaskForDataEntry` gives the rewrite a task that carries them; the
+removed file also takes its deletion vector with it (v3).
 
-The string branch now truncates by rune.
+Only `table/table.go` (doc comments) and `table/transaction.go` are taken; its
+tests are not copied. Applied with `git apply --reject`; three `transaction.go`
+hunks did not apply and were resolved by hand: (a) the
+`classifyFilesForFilteredDeletions` signature and its returns, adapted to the
+manifest-entry form without the same commit's neighbours (the NULL-aware
+strict-evaluator change is not in v0.7.0 and was not taken); (b) the
+`removed := ...` / `rewriteValidator` block at the end of
+`performCopyOnWriteDeletion`, which does not exist in v0.7.0 (a later upstream
+change) and was skipped. The refactor 7ed6b98 (moves the code to
+`transaction_delete.go`) is not taken.
 
-## 2. A name mapping a catalog will not accept (`table/transaction.go`)
+## 1. A name mapping a catalog will not accept (`table/transaction.go`)
 
 A transaction writes the table property `schema.name-mapping.default`
-whenever the table has none, at five call sites. Unity Catalog forbids
+whenever the table has none, at five call sites (all five are still unconditional in v0.7.0). Unity Catalog forbids
 that key outright: it refuses any request carrying it, on table creation
 and on commit alike, so an append is impossible while the write is
 unconditional. The property exists for files that carry no Iceberg field
@@ -36,25 +42,7 @@ stamps before it pushes, so the mapping is redundant there.
 loader sets it when the catalog provider is `unity`, and nothing else
 changes for any other catalog.
 
-## 3. A namespace that cannot be created (`catalog/hive/hive.go`)
-
-`Catalog.CreateNamespace` sets the metastore's `Database.locationUri` only
-from an explicit `location` property. Thrift's Go binding gives that field a
-plain `string`, so an unset location travels as `""` rather than being
-omitted, and the metastore answers
-
-    MetaException(Can not create a Path from an empty string)
-
-instead of applying its own default. Every namespace creation therefore fails
-unless the caller passes a location — while `HiveOptions.Warehouse`, which
-exists for exactly this, is parsed from the properties and then never read.
-
-The location now falls back to Hive's own convention,
-`<warehouse>/<database>.db`, and the table location follows from the
-namespace. With no warehouse either, the error says which of the two to set
-rather than repeating the metastore's `IllegalArgumentException`.
-
-## 4. An HDFS FileIO (`io/hdfs/`, new)
+## 2. An HDFS FileIO (`io/hdfs/`, new)
 
 Upstream registers `file` and, through `io/gocloud`, the object stores:
 `s3`, `s3a`, `s3n`, `oss`, `gs`, `abfs`, `abfss`, `wasb`, `wasbs`. There is no
@@ -99,7 +87,7 @@ which is a fork of the same client carrying exactly that change. Both are the
 next things to add if a deployment asks for them, and neither is pretended at
 in the meantime.
 
-## 5. The config response's capability list (`catalog/rest/rest.go`)
+## 3. The config response's capability list (`catalog/rest/rest.go`, adapted to v0.7.0)
 
 `/v1/config` returns an `endpoints` array in the spec's `METHOD /path` form,
 and the client reads that response only for `defaults` and `overrides`,
@@ -108,7 +96,7 @@ Microsoft Fabric's OneLake returns six entries, all `GET` or `HEAD`, because
 its Iceberg view is generated from Delta tables and it accepts no metadata
 write at all.
 
-`configResponse.Endpoints` now keeps it and `Catalog.Endpoints()` exposes it.
+v0.7.0 does parse the list, into a private `endpointSet` for its own capability negotiation (substituting a default set when the list is absent), but exposes nothing, and the set cannot tell "said nothing" from "said the defaults". The patch keeps the raw list (`rawEndpoints`, set where the config response is read) and `Catalog.Endpoints()` returns it.
 snooketl uses it to refuse a catalog declared writable that publishes only
 read endpoints, at the point the catalog is opened rather than at the first
 commit — after a run has done its reads, its joins and its whole transform.
@@ -117,3 +105,14 @@ The field is optional, so `nil` means the catalog said nothing, not that it
 supports nothing. Anything reading this has to keep the two apart; the
 accessor's documentation says so, and the tests on the snooketl side cover
 absence, an empty list and an unparseable one.
+
+## Patches dropped because v0.7.0 carries them
+
+- **Truncate transform on UTF-8 bounds (`transforms.go`).** v0.7.0's
+  `truncateString` truncates by code point, same as the fork's patch.
+- **Hive namespace location (`catalog/hive/hive.go`).** v0.7.0's
+  `CreateNamespace` defaults `LocationUri` through `defaultNamespaceLocation`
+  (`<warehouse>/<db>.db`). One difference: with no warehouse and no location
+  it now sends the empty string on and the metastore's own
+  "Can not create a Path from an empty string" comes back, where the fork said
+  which of the two properties to set.

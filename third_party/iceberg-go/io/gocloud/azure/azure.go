@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package gocloud
+package azure
 
 import (
 	"context"
@@ -25,10 +25,12 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/apache/iceberg-go/io"
+	"github.com/apache/iceberg-go/io/gocloud/blobfs"
 	"gocloud.dev/blob"
 	"gocloud.dev/blob/azureblob"
 )
@@ -43,6 +45,22 @@ type adlsLocation struct {
 	containerName string // Container (bucket) name
 	hostname      string // Hostname of the Azure storage account
 	path          string // Object path within the container
+}
+
+type azureCredentialFactories struct {
+	newDefaultCredential func(*azidentity.DefaultAzureCredentialOptions) (azcore.TokenCredential, error)
+	newManagedIdentity   func(*azidentity.ManagedIdentityCredentialOptions) (azcore.TokenCredential, error)
+}
+
+func productionAzureCredentialFactories() azureCredentialFactories {
+	return azureCredentialFactories{
+		newDefaultCredential: func(opts *azidentity.DefaultAzureCredentialOptions) (azcore.TokenCredential, error) {
+			return azidentity.NewDefaultAzureCredential(opts)
+		},
+		newManagedIdentity: func(opts *azidentity.ManagedIdentityCredentialOptions) (azcore.TokenCredential, error) {
+			return azidentity.NewManagedIdentityCredential(opts)
+		},
+	}
 }
 
 // createServiceURL creates an Azure blob service URL with the given parameters
@@ -108,6 +126,15 @@ func newAdlsLocation(adlsURI *url.URL) (*adlsLocation, error) {
 
 // Construct a Azure bucket from a URL
 func createAzureBucket(ctx context.Context, parsed *url.URL, props map[string]string) (*blob.Bucket, error) {
+	return createAzureBucketWithCredentialFactories(ctx, parsed, props, productionAzureCredentialFactories())
+}
+
+func createAzureBucketWithCredentialFactories(
+	ctx context.Context,
+	parsed *url.URL,
+	props map[string]string,
+	credentialFactories azureCredentialFactories,
+) (*blob.Bucket, error) {
 	adlsSasTokens := propertiesWithPrefix(props, io.ADLSSasTokenPrefix)
 	adlsConnectionStrings := propertiesWithPrefix(props, io.ADLSConnectionStringPrefix)
 
@@ -159,13 +186,35 @@ func createAzureBucket(ctx context.Context, parsed *url.URL, props map[string]st
 		if err != nil {
 			return nil, fmt.Errorf("failed container.NewClientFromConnectionString: %w", err)
 		}
+	} else if props[io.ADLSManagedIdentityEnabled] == "true" {
+		containerURL, err := createContainerURL(location.accountName, protocol, endpoint, "", location.containerName)
+		if err != nil {
+			return nil, err
+		}
+
+		var miOpts *azidentity.ManagedIdentityCredentialOptions
+		if clientID := props[io.ADLSClientID]; clientID != "" {
+			miOpts = &azidentity.ManagedIdentityCredentialOptions{
+				ID: azidentity.ClientID(clientID),
+			}
+		}
+
+		cred, err := credentialFactories.newManagedIdentity(miOpts)
+		if err != nil {
+			return nil, fmt.Errorf("failed azidentity.NewManagedIdentityCredential: %w", err)
+		}
+
+		client, err = container.NewClient(containerURL, cred, nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed container.NewClient: %w", err)
+		}
 	} else {
 		containerURL, err := createContainerURL(location.accountName, protocol, endpoint, "", location.containerName)
 		if err != nil {
 			return nil, err
 		}
 
-		cred, err := azidentity.NewDefaultAzureCredential(nil)
+		cred, err := credentialFactories.newDefaultCredential(nil)
 		if err != nil {
 			return nil, fmt.Errorf("failed azidentity.NewDefaultAzureCredential: %w", err)
 		}
@@ -179,21 +228,44 @@ func createAzureBucket(ctx context.Context, parsed *url.URL, props map[string]st
 	return azureblob.OpenBucket(ctx, client, nil)
 }
 
-// adlsKeyExtractor creates a key extractor for Azure schemes using the adlsURIPattern pattern
-func adlsKeyExtractor() KeyExtractor {
-	return func(location string) (string, error) {
+func adlsAuthority(parsed *url.URL) string {
+	if parsed.User == nil {
+		return parsed.Hostname()
+	}
+
+	return parsed.User.Username() + "@" + parsed.Hostname()
+}
+
+func adlsObjectLocationExtractor(parsedURL *url.URL) blobfs.ObjectLocationExtractor {
+	expectedAuthority := adlsAuthority(parsedURL)
+
+	return func(location string) (blobfs.ObjectLocation, error) {
 		matches := adlsURIPattern.FindStringSubmatch(location)
 		if len(matches) < 4 {
-			return "", fmt.Errorf("invalid ADLS location: %s", location)
+			return blobfs.ObjectLocation{}, fmt.Errorf("invalid ADLS location: %s", location)
+		}
+
+		authority := matches[2]
+		if authority != expectedAuthority {
+			return blobfs.ObjectLocation{}, fmt.Errorf("%w: URI authority %q does not match configured authority %q",
+				blobfs.ErrUnsupportedObjectAuthority,
+				authority, expectedAuthority)
 		}
 
 		uriPath := matches[3]
-		key := strings.TrimPrefix(uriPath, "/")
-
-		if key == "" {
-			return "", fmt.Errorf("URI path is empty: %s", location)
+		if uriPath != "" && !strings.HasPrefix(uriPath, "/") {
+			return blobfs.ObjectLocation{}, fmt.Errorf("URI authority %q must be followed by an object path: %s",
+				authority, location)
 		}
 
-		return key, nil
+		key := strings.TrimPrefix(uriPath, "/")
+
+		parsed := blobfs.NewObjectLocation(matches[1], authority, key)
+
+		if key == "" {
+			return parsed, fmt.Errorf("%w: %s", blobfs.ErrEmptyObjectKey, location)
+		}
+
+		return parsed, nil
 	}
 }

@@ -18,15 +18,16 @@
 package internal
 
 import (
-	"bytes"
 	"container/heap"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -35,6 +36,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/decimal"
 	"github.com/apache/arrow-go/v18/arrow/decimal128"
 	"github.com/apache/iceberg-go"
+	iceberginternal "github.com/apache/iceberg-go/internal"
 	"github.com/twmb/avro/atype"
 	"golang.org/x/sync/errgroup"
 )
@@ -81,11 +83,27 @@ func (pq *pqueue[T]) Pop() any {
 // based on the comesAfter and isNext functions. The values are read in from
 // the provided source and then re-ordered before being sent to the output.
 func MakeSequencedChan[T any](bufferSize uint, source <-chan T, comesAfter, isNext func(a, b *T) bool, initial T) <-chan T {
+	return MakeSequencedChanWithDiscard(bufferSize, source, comesAfter, isNext, initial, nil)
+}
+
+// MakeSequencedChanWithDiscard is MakeSequencedChan with a callback for values
+// that remain in the reorder queue when the source is closed. Values already
+// sent to the output are not passed to discard.
+func MakeSequencedChanWithDiscard[T any](bufferSize uint, source <-chan T, comesAfter, isNext func(a, b *T) bool, initial T, discard func(T)) <-chan T {
 	pq := pqueue[T]{queue: make([]*T, 0), compare: comesAfter}
 	heap.Init(&pq)
 	previous, out := &initial, make(chan T, bufferSize)
 	go func() {
 		defer close(out)
+		defer func() {
+			if discard == nil {
+				return
+			}
+
+			for _, val := range pq.queue {
+				discard(*val)
+			}
+		}()
 		for val := range source {
 			heap.Push(&pq, &val)
 			for pq.Len() > 0 && isNext(previous, pq.queue[0]) {
@@ -159,13 +177,22 @@ func PartitionRecordValue(field iceberg.PartitionField, val iceberg.Literal, sch
 		return ret, nil
 	}
 
-	f, ok := schema.FindFieldByID(field.SourceID())
+	f, ok := schema.FindFieldByIDRef(field.SourceID(), iceberginternal.SchemaRef{})
 	if !ok {
 		return ret, fmt.Errorf("%w: could not find source field in schema for %s",
 			iceberg.ErrInvalidSchema, field.String())
 	}
 
-	out, err := val.To(f.Type)
+	return partitionRecordValue(val, f.Type)
+}
+
+func partitionRecordValue(val iceberg.Literal, sourceType iceberg.Type) (iceberg.Optional[iceberg.Literal], error) {
+	var ret iceberg.Optional[iceberg.Literal]
+	if val == nil {
+		return ret, nil
+	}
+
+	out, err := val.To(sourceType)
 	if err != nil {
 		return ret, err
 	}
@@ -206,6 +233,9 @@ type DataFileStatistics struct {
 	ColAggs          map[int]StatsAgg
 	SplitOffsets     []int64
 	EqualityFieldIDs []int
+	// Variant bounds: serialized variant objects keyed by parent variant field id.
+	VariantLowerBounds map[int][]byte
+	VariantUpperBounds map[int][]byte
 }
 
 func (d *DataFileStatistics) PartitionValue(field iceberg.PartitionField, sc *iceberg.Schema) any {
@@ -218,8 +248,22 @@ func (d *DataFileStatistics) PartitionValue(field iceberg.PartitionField, sc *ic
 		return nil
 	}
 
-	lowerRec := must(PartitionRecordValue(field, agg.Min(), sc))
-	upperRec := must(PartitionRecordValue(field, agg.Max(), sc))
+	sourceField, ok := sc.FindFieldByIDRef(field.SourceID(), iceberginternal.SchemaRef{})
+	if !ok {
+		panic(fmt.Errorf("%w: could not find source field in schema for %s",
+			iceberg.ErrInvalidSchema, field.String()))
+	}
+
+	return d.partitionValueWithSourceType(field, agg, sourceField.Type)
+}
+
+func (d *DataFileStatistics) partitionValueWithSourceType(field iceberg.PartitionField, agg StatsAgg, sourceType iceberg.Type) any {
+	if agg == nil {
+		return nil
+	}
+
+	lowerRec := must(partitionRecordValue(agg.Min(), sourceType))
+	upperRec := must(partitionRecordValue(agg.Max(), sourceType))
 
 	lowerT := field.Transform.Apply(lowerRec)
 	upperT := field.Transform.Apply(upperRec)
@@ -248,33 +292,47 @@ type DataFileOpts struct {
 	Content         iceberg.ManifestEntryContent
 	FileSize        int64
 	PartitionValues map[int]any
-	SortOrderID     int
+	// SortOrderID claims the file's rows are fully sorted by that order; zero
+	// makes no claim and leaves the field absent.
+	SortOrderID int
+	// FirstRowID is honored only for EntryContentData; the spec requires it to
+	// be null for delete files.
+	FirstRowID         *int64
+	ReferencedDataFile *string
 }
+
+// unsortedSortOrderID mirrors table.UnsortedSortOrderID.
+const unsortedSortOrderID = 0
 
 func (d *DataFileStatistics) ToDataFile(opts DataFileOpts) iceberg.DataFile {
 	var fieldIDToPartitionData map[int]any
 	fieldIDToLogicalType := make(map[int]string)
-	fieldIDToFixedSize := make(map[int]int)
 
 	if !opts.Spec.Equals(*iceberg.UnpartitionedSpec) {
 		fieldIDToPartitionData = make(map[int]any)
 		for _, field := range opts.Spec.Fields() {
+			sourceField, sourceFieldFound := opts.Schema.FindFieldByIDRef(
+				field.SourceID(), iceberginternal.SchemaRef{})
 			partitionVal := opts.PartitionValues[field.FieldID]
-			if partitionVal != nil {
-				val := d.PartitionValue(field, opts.Schema)
-				if val != nil {
-					fieldIDToPartitionData[field.FieldID] = val
-				} else {
-					fieldIDToPartitionData[field.FieldID] = partitionVal
-				}
-			} else {
+			switch {
+			case partitionVal != nil:
+				// prioritizing caller-supplied value.
+				fieldIDToPartitionData[field.FieldID] = partitionVal
+			case field.Transform.PreservesOrder() && sourceFieldFound:
+				fieldIDToPartitionData[field.FieldID] = d.partitionValueWithSourceType(
+					field, d.ColAggs[field.SourceID()], sourceField.Type)
+			case field.Transform.PreservesOrder():
+				// Preserve the existing error path for an invalid schema. This branch
+				// is not part of the valid hot path because sourceFieldFound is false.
+				fieldIDToPartitionData[field.FieldID] = d.PartitionValue(field, opts.Schema)
+			default:
 				fieldIDToPartitionData[field.FieldID] = nil
 			}
 
-			if sourceField, ok := opts.Schema.FindFieldByID(field.SourceID()); ok {
+			if sourceFieldFound {
 				resultType := field.Transform.ResultType(sourceField.Type)
 
-				switch rt := resultType.(type) {
+				switch resultType.(type) {
 				case iceberg.DateType:
 					fieldIDToLogicalType[field.FieldID] = atype.Date
 				case iceberg.TimeType:
@@ -285,7 +343,6 @@ func (d *DataFileStatistics) ToDataFile(opts DataFileOpts) iceberg.DataFile {
 					fieldIDToLogicalType[field.FieldID] = atype.TimestampMicros
 				case iceberg.DecimalType:
 					fieldIDToLogicalType[field.FieldID] = atype.Decimal
-					fieldIDToFixedSize[field.FieldID] = rt.Scale()
 				case iceberg.UUIDType:
 					fieldIDToLogicalType[field.FieldID] = atype.UUID
 				}
@@ -294,11 +351,10 @@ func (d *DataFileStatistics) ToDataFile(opts DataFileOpts) iceberg.DataFile {
 	}
 
 	bldr, err := iceberg.NewDataFileBuilder(opts.Spec, opts.Content,
-		opts.Path, opts.Format, fieldIDToPartitionData, fieldIDToLogicalType, fieldIDToFixedSize, d.RecordCount, opts.FileSize)
+		opts.Path, opts.Format, fieldIDToPartitionData, fieldIDToLogicalType, nil, d.RecordCount, opts.FileSize)
 	if err != nil {
 		panic(err)
 	}
-
 	lowerBounds := make(map[int][]byte)
 	upperBounds := make(map[int][]byte)
 
@@ -312,6 +368,10 @@ func (d *DataFileStatistics) ToDataFile(opts DataFileOpts) iceberg.DataFile {
 			upperBounds[fieldID] = max
 		}
 	}
+
+	// Variant bounds are serialized objects keyed by the parent variant field id.
+	maps.Copy(lowerBounds, d.VariantLowerBounds)
+	maps.Copy(upperBounds, d.VariantUpperBounds)
 
 	if len(lowerBounds) > 0 {
 		bldr.LowerBoundValues(lowerBounds)
@@ -330,7 +390,18 @@ func (d *DataFileStatistics) ToDataFile(opts DataFileOpts) iceberg.DataFile {
 		bldr.EqualityFieldIDs(d.EqualityFieldIDs)
 	}
 
-	bldr.SortOrderID(opts.SortOrderID)
+	// Claim invariants are enforced upstream in defaultDataFileWriter.writeFile.
+	if opts.SortOrderID != unsortedSortOrderID {
+		bldr.SortOrderID(opts.SortOrderID)
+	}
+
+	if opts.FirstRowID != nil && opts.Content == iceberg.EntryContentData {
+		bldr.FirstRowID(*opts.FirstRowID)
+	}
+
+	if opts.ReferencedDataFile != nil && opts.Content == iceberg.EntryContentPosDeletes {
+		bldr.ReferencedDataFile(*opts.ReferencedDataFile)
+	}
 
 	return bldr.Build()
 }
@@ -504,39 +575,72 @@ func (s *statsAggregator[T]) MaxAsBytes() ([]byte, error) {
 	}
 }
 
-func TruncateUpperBoundText(s string, trunc int) string {
-	if trunc >= utf8.RuneCountInString(s) {
-		return s
-	}
-
-	result := []rune(s)[:trunc]
-	for i := len(result) - 1; i >= 0; i-- {
-		next := result[i] + 1
-		if utf8.ValidRune(next) {
-			result[i] = next
-
-			return string(result)
+// truncateString returns the prefix containing at most width UTF-8 code
+// points. The boolean is true when the input was actually truncated.
+func truncateString(s string, width int) (string, bool) {
+	for idx := range s {
+		if width == 0 {
+			return s[:idx], true
 		}
+
+		width--
 	}
 
-	return ""
+	return s, false
+}
+
+func TruncateUpperBoundText(s string, trunc int) string {
+	result, _ := truncateUpperBoundText(s, trunc)
+
+	return result
+}
+
+func truncateUpperBoundText(s string, trunc int) (string, bool) {
+	result, truncated := truncateString(s, trunc)
+	if !truncated {
+		return s, false
+	}
+
+	for len(result) > 0 {
+		r, size := utf8.DecodeLastRuneInString(result)
+		if next, ok := nextValidRune(r); ok {
+			return result[:len(result)-size] + string(next), true
+		}
+
+		result = result[:len(result)-size]
+	}
+
+	return "", true
+}
+
+func nextValidRune(r rune) (rune, bool) {
+	switch {
+	case r == '\uD7FF':
+		return '\uE000', true
+	case r >= utf8.MaxRune:
+		return 0, false
+	default:
+		return r + 1, true
+	}
 }
 
 func TruncateUpperBoundBinary(val []byte, trunc int) []byte {
+	if trunc < 0 {
+		// A negative width cannot describe a prefix. Keep the original bound
+		// instead of panicking on the slice expression below.
+		return slices.Clone(val)
+	}
 	if trunc >= len(val) {
-		return val
+		return slices.Clone(val)
 	}
 
-	result := val[:trunc]
-	if bytes.Equal(result, val) {
-		return result
-	}
+	result := slices.Clone(val[:trunc])
 
 	for i := len(result) - 1; i >= 0; i-- {
 		if result[i] < 255 {
 			result[i]++
 
-			return result
+			return result[:i+1]
 		}
 	}
 
