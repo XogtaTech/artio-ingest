@@ -16,3 +16,8 @@ snook-load/snook-load
 snook-run/snook-run
 snook-ship/snook-ship
 qualification/evidence/
+
+# release tarballs and a scale run's state are artefacts, not source
+dist-estate/
+deploy/platform-demo/scale-gcp/.release/
+deploy/platform-demo/scale-gcp/.state/
