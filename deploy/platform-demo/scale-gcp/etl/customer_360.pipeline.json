@@ -1,0 +1,712 @@
+{
+  "version": "1.5",
+  "pipeline": {
+    "name": "customer_360",
+    "blocks": [
+      {
+        "name": "df_feat",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "silver.customer_day_features"
+        },
+        "columns": [
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          },
+          {
+            "name": "segment",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "home_branch",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "kyc_risk_rating",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "kyc_risk_level",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "txn_count",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "net_amount",
+            "type": "decimal(18,2)",
+            "keep": true
+          },
+          {
+            "name": "purchase_amount",
+            "type": "decimal(18,2)",
+            "keep": true
+          },
+          {
+            "name": "avg_txn_amount",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "decline_count",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "decline_rate",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "return_count",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "card_not_present_rate",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "night_txn_count",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "max_txn_risk_level",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "is_pep",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "is_sanctioned",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "aml_risk_score",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "credit_score",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "income_band",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "tenure_days",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "digital_events",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "digital_success_rate",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "net_amount",
+            "type": "decimal(18,2)",
+            "keep": true,
+            "alias": "spend_rank_in_branch",
+            "transform": {
+              "fn": "rank",
+              "window": {
+                "partitionBy": [
+                  "home_branch"
+                ],
+                "orderBy": [
+                  {
+                    "column": "net_amount",
+                    "desc": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "net_amount",
+            "type": "decimal(18,2)",
+            "keep": true,
+            "alias": "spend_decile",
+            "transform": {
+              "fn": "ntile",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": 10
+                }
+              ],
+              "window": {
+                "orderBy": [
+                  {
+                    "column": "net_amount",
+                    "desc": true
+                  },
+                  {
+                    "column": "customer_id"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "net_amount",
+            "type": "decimal(18,2)",
+            "keep": true,
+            "alias": "spend_percentile_in_segment",
+            "transform": {
+              "fn": "percent_rank",
+              "window": {
+                "partitionBy": [
+                  "segment"
+                ],
+                "orderBy": [
+                  {
+                    "column": "net_amount"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "net_amount",
+            "type": "decimal(18,2)",
+            "keep": true,
+            "alias": "next_higher_spend_in_branch",
+            "transform": {
+              "fn": "lag",
+              "window": {
+                "partitionBy": [
+                  "home_branch"
+                ],
+                "orderBy": [
+                  {
+                    "column": "net_amount",
+                    "desc": true
+                  },
+                  {
+                    "column": "customer_id"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "kyc_risk_level",
+            "type": "bigint",
+            "keep": true,
+            "alias": "combined_risk_level",
+            "transform": {
+              "fn": "greatest",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "max_txn_risk_level"
+                }
+              ]
+            }
+          },
+          {
+            "name": "max_txn_risk_level",
+            "type": "bigint",
+            "keep": true,
+            "alias": "txn_risk_label",
+            "transform": {
+              "fn": "elt",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "LOW"
+                },
+                {
+                  "kind": "literal",
+                  "value": "MEDIUM"
+                },
+                {
+                  "kind": "literal",
+                  "value": "HIGH"
+                }
+              ]
+            }
+          },
+          {
+            "name": "digital_events",
+            "type": "bigint",
+            "keep": true,
+            "alias": "digitally_active",
+            "transform": {
+              "fn": "if",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                },
+                {
+                  "kind": "literal",
+                  "value": "N"
+                }
+              ]
+            }
+          },
+          {
+            "name": "return_count",
+            "type": "bigint",
+            "keep": true,
+            "alias": "return_ratio",
+            "transform": {
+              "fn": "try_divide",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "txn_count"
+                }
+              ]
+            }
+          },
+          {
+            "name": "digital_events",
+            "type": "bigint",
+            "keep": true,
+            "alias": "digital_to_card_ratio",
+            "transform": {
+              "fn": "try_divide",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "txn_count"
+                }
+              ]
+            }
+          },
+          {
+            "name": "tenure_days",
+            "type": "bigint",
+            "keep": true,
+            "alias": "tenure_years",
+            "transform": {
+              "fn": "try_divide",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": 365.25
+                }
+              ]
+            }
+          },
+          {
+            "name": "segment",
+            "type": "string",
+            "keep": true,
+            "alias": "segment_code",
+            "transform": {
+              "fn": "left",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": 3
+                }
+              ]
+            }
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_dim",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "silver.customer_dim"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true,
+            "alias": "customer_id"
+          },
+          {
+            "name": "CITY",
+            "type": "string",
+            "keep": true,
+            "alias": "city"
+          },
+          {
+            "name": "STATE_CD",
+            "type": "string",
+            "keep": true,
+            "alias": "state_cd"
+          },
+          {
+            "name": "KYC_STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "kyc_status"
+          },
+          {
+            "name": "STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "customer_status"
+          },
+          {
+            "name": "STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "is_dormant",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "DORMANT"
+                }
+              ]
+            }
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true,
+            "alias": "dim_version_from"
+          },
+          {
+            "name": "UPDATED_TS",
+            "type": "string",
+            "keep": true,
+            "alias": "profile_updated_on",
+            "transform": {
+              "fn": "to_date"
+            }
+          },
+          {
+            "name": "is_current",
+            "type": "boolean",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "is_current = true"
+        ]
+      },
+      {
+        "name": "df_branch",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.branch"
+        },
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true,
+            "alias": "home_branch"
+          },
+          {
+            "name": "branch_name",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "region",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "province",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_type",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "keep": true,
+            "alias": "branch_status"
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true,
+            "alias": "branch_age_days",
+            "transform": {
+              "fn": "datediff",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "opened_on"
+                }
+              ]
+            }
+          },
+          {
+            "name": "opened_on",
+            "type": "string",
+            "keep": false
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "customer_360",
+        "format": "iceberg",
+        "catalog": "gcp-biglake",
+        "table": "gold.customer_360",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "description": "One row per customer active on the business day: the day's features with window rankings (spend rank within the home branch, spend decile, spend percentile within the segment, the next-higher spend in the branch), derived bands and ratios (combined KYC and transaction risk level, return and digital-to-card ratios, tenure in years), the current dimension's location and KYC status, and branch, segment and region context from aggregates joined back (branch average and high-risk counts, segment averages, region totals rolled up from the branch totals).",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "joins": [
+      {
+        "name": "branch_totals",
+        "left": "df_feat",
+        "type": "passthrough",
+        "filters": [
+          "customer_id IS NOT NULL"
+        ],
+        "groupBy": [
+          "home_branch"
+        ],
+        "aggregates": [
+          {
+            "column": "customer_id",
+            "fn": "count",
+            "alias": "branch_active_customers"
+          },
+          {
+            "column": "net_amount",
+            "fn": "sum",
+            "alias": "branch_net_amount"
+          },
+          {
+            "column": "net_amount",
+            "fn": "avg",
+            "alias": "branch_avg_spend"
+          },
+          {
+            "column": "net_amount",
+            "fn": "max",
+            "alias": "branch_max_spend"
+          },
+          {
+            "column": "decline_rate",
+            "fn": "avg",
+            "alias": "branch_avg_decline_rate"
+          },
+          {
+            "column": "is_pep",
+            "fn": "sum",
+            "alias": "branch_active_pep_customers"
+          },
+          {
+            "column": "tenure_days",
+            "fn": "avg",
+            "alias": "branch_avg_tenure_days"
+          }
+        ]
+      },
+      {
+        "name": "segment_totals",
+        "left": "df_feat",
+        "type": "passthrough",
+        "filters": [
+          "customer_id IS NOT NULL"
+        ],
+        "groupBy": [
+          "segment"
+        ],
+        "aggregates": [
+          {
+            "column": "customer_id",
+            "fn": "count",
+            "alias": "segment_active_customers"
+          },
+          {
+            "column": "net_amount",
+            "fn": "avg",
+            "alias": "segment_avg_spend"
+          },
+          {
+            "column": "avg_txn_amount",
+            "fn": "stddev",
+            "alias": "segment_ticket_stddev"
+          },
+          {
+            "column": "digital_events",
+            "fn": "avg",
+            "alias": "segment_avg_digital_events"
+          }
+        ]
+      },
+      {
+        "name": "high_risk_by_branch",
+        "left": "df_feat",
+        "type": "passthrough",
+        "filters": [
+          "kyc_risk_level = 3 OR is_pep = 1 OR is_sanctioned = 1 OR aml_risk_score >= 90"
+        ],
+        "groupBy": [
+          "home_branch"
+        ],
+        "aggregates": [
+          {
+            "column": "customer_id",
+            "fn": "count",
+            "alias": "branch_high_risk_customers"
+          },
+          {
+            "column": "net_amount",
+            "fn": "sum",
+            "alias": "branch_high_risk_spend"
+          }
+        ]
+      },
+      {
+        "name": "branch_region",
+        "left": "branch_totals",
+        "right": "df_branch",
+        "type": "left",
+        "using": [
+          "home_branch"
+        ]
+      },
+      {
+        "name": "region_totals",
+        "left": "branch_region",
+        "type": "passthrough",
+        "filters": [
+          "region IS NOT NULL"
+        ],
+        "groupBy": [
+          "region"
+        ],
+        "aggregates": [
+          {
+            "column": "home_branch",
+            "fn": "count",
+            "alias": "region_active_branches"
+          },
+          {
+            "column": "branch_active_customers",
+            "fn": "sum",
+            "alias": "region_active_customers"
+          },
+          {
+            "column": "branch_net_amount",
+            "fn": "sum",
+            "alias": "region_net_amount"
+          },
+          {
+            "column": "branch_avg_spend",
+            "fn": "avg",
+            "alias": "region_avg_branch_spend"
+          },
+          {
+            "column": "branch_max_spend",
+            "fn": "max",
+            "alias": "region_max_spend"
+          }
+        ]
+      },
+      {
+        "name": "with_dim",
+        "left": "df_dim",
+        "right": "df_feat",
+        "type": "inner",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "with_segment",
+        "left": "with_dim",
+        "right": "segment_totals",
+        "type": "left",
+        "using": [
+          "segment"
+        ]
+      },
+      {
+        "name": "with_branch",
+        "left": "with_segment",
+        "right": "branch_region",
+        "type": "left",
+        "using": [
+          "home_branch"
+        ]
+      },
+      {
+        "name": "with_branch_risk",
+        "left": "with_branch",
+        "right": "high_risk_by_branch",
+        "type": "left",
+        "using": [
+          "home_branch"
+        ]
+      },
+      {
+        "name": "customer_360",
+        "left": "with_branch_risk",
+        "right": "region_totals",
+        "type": "left",
+        "using": [
+          "region"
+        ]
+      }
+    ]
+  }
+}

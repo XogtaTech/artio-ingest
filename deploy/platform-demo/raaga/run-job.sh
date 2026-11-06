@@ -24,12 +24,17 @@ case "$kind" in
 esac
 . "$D/env.sh"
 export PATH="${SNOOK_BIN:-$HOME/.snook/bin}:$PATH"
+# Where a run's contracts, run state and evidence live: the demo's own, unless
+# the job names others (the scale runs keep theirs under scale-gcp/).
+CONTRACTS=${SNOOK_CONTRACTS_DIR:-$D/contracts}
+RUNSTATE=${SNOOK_RUN_STATE:-$D/.state/runs}
+EVIDENCE=${SNOOK_EVIDENCE_DIR:-$D/evidence}
 name=$1; shift
 case "$kind" in
   archive)
-    exec snook-run archive "$D/contracts/$name.yaml" -state "$D/.state/runs" -to "$D/.state/archive" ;;
+    exec snook-run archive "$CONTRACTS/$name.yaml" -state "$RUNSTATE" -to "$D/.state/archive" ;;
   ingest)
-    out="$D/evidence/runs/$name"; mkdir -p "$out"
+    out="$EVIDENCE/runs/$name"; mkdir -p "$out"
     # What Raaga released this run for, if a file watch did: on the record.
     [ -n "${RAAGA_WATCH_FILES:-}" ] && echo "raaga file watch: ${RAAGA_WATCH_FILES} (${RAAGA_WATCH_PATTERN:-} in ${RAAGA_WATCH_PATH:-})"
     # A control file released this run: snook-run reads it from RAAGA_MARKER_FILE.
@@ -40,7 +45,7 @@ case "$kind" in
     # as -business-date (default $RAAGA_PARAM_BUSINESS_DATE) and, when a
     # control file released the run, from the file itself.
     echo "raaga business date: ${RAAGA_PARAM_BUSINESS_DATE:-(none: today)}"
-    exec snook-run run "$D/contracts/$name.yaml" -state "$D/.state/runs" -bin-dir "${SNOOK_BIN:-$HOME/.snook/bin}" \
+    exec snook-run run "$CONTRACTS/$name.yaml" -state "$RUNSTATE" -bin-dir "${SNOOK_BIN:-$HOME/.snook/bin}" \
       -raaga-context "$D/raaga/context-$name.json" -evidence-out "$out/raaga-evidence.json" \
       -metrics-push "$SNOOK_PUSHGATEWAY" "$@" ;;
   etl)

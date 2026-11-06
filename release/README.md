@@ -1,0 +1,54 @@
+# Binary releases
+
+Customers get binaries, never source. This directory is how they get them.
+
+| File | Runs where | What it does |
+|---|---|---|
+| `package.sh` | a release machine with the four sibling checkouts | Cross-compiles the tools for every platform, archives them and writes `SHA256SUMS` |
+| `install.sh` | the customer's host, usually as `curl ... \| sh` | Downloads, verifies and installs one platform's archive |
+
+## Cutting a release
+
+    SNOOK_VERSION=1.4.0 sh release/package.sh dist
+
+It refuses to run if any of the four repositories has uncommitted changes, or
+if `dist/1.4.0` already exists. Builds are `CGO_ENABLED=0 -trimpath -s -w`, and
+the script fails if any binary still contains the build machine's path.
+
+To publish a patch to an older line without making it the default, set
+`SNOOK_SET_LATEST=no`.
+
+## Publishing
+
+Upload `dist/` as it is to the download host. `install.sh` expects exactly this
+layout under its base URL:
+
+    <base>/install.sh
+    <base>/latest.txt                                    one line: the default version
+    <base>/<version>/SHA256SUMS
+    <base>/<version>/snook-<version>-<os>-<arch>.tar.gz
+
+The default base URL is `https://downloads.xogtatech.com/snook`, set in
+`install.sh`. Never overwrite a published `<version>/`: customers who
+reinstall a version must get the same bytes.
+
+Each archive contains `bin/`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and `VERSION`.
+It contains no source.
+
+## What the installer guarantees
+
+- Nothing is installed unless the archive matches `SHA256SUMS`.
+- Every tool runs, and reports the requested version, from the install
+  directory before the live installation is changed. A wrong-architecture
+  archive or a failed upgrade leaves the previous version in place.
+- All tools switch together through `<install-dir>/current`.
+- The version it replaced is kept for rollback, and older versions are removed.
+- It does not overwrite a command it did not install, and `--uninstall` removes
+  only a directory that looks like one of its installations.
+
+## Not covered yet
+
+`SHA256SUMS` comes from the same server as the archives, so it detects
+corruption but not a compromised download host. Signing `SHA256SUMS`
+(minisign or cosign, with the public key embedded in `install.sh`) would close
+that gap.

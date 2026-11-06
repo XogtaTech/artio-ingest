@@ -1,0 +1,825 @@
+{
+  "version": "1.5",
+  "pipeline": {
+    "name": "aml_alert_candidates",
+    "blocks": [
+      {
+        "name": "df_txn",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.card_txn"
+        },
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true
+          },
+          {
+            "name": "merchant_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "merchant_country",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "merchant_category_cd",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "fraud_score",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true,
+            "alias": "is_declined",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "DECLINED"
+                }
+              ]
+            }
+          },
+          {
+            "name": "txn_type",
+            "type": "string",
+            "keep": true,
+            "alias": "is_cash_advance",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "CASHADV"
+                }
+              ]
+            }
+          },
+          {
+            "name": "card_present",
+            "type": "string",
+            "keep": true,
+            "alias": "is_card_not_present",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "N"
+                }
+              ]
+            }
+          },
+          {
+            "name": "txn_time",
+            "type": "int",
+            "keep": true,
+            "alias": "txn_hour_frac",
+            "transform": {
+              "fn": "try_divide",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": 10000
+                }
+              ]
+            }
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_seq",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.card_txn"
+        },
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "txn_time",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true
+          },
+          {
+            "name": "merchant_category_cd",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "txn_time",
+            "type": "int",
+            "keep": true,
+            "alias": "prev_txn_time",
+            "transform": {
+              "fn": "lag",
+              "window": {
+                "partitionBy": [
+                  "customer_id"
+                ],
+                "orderBy": [
+                  {
+                    "column": "txn_time"
+                  },
+                  {
+                    "column": "txn_id"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true,
+            "alias": "prev_txn_amount",
+            "transform": {
+              "fn": "lag",
+              "window": {
+                "partitionBy": [
+                  "customer_id"
+                ],
+                "orderBy": [
+                  {
+                    "column": "txn_time"
+                  },
+                  {
+                    "column": "txn_id"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true,
+            "alias": "amount_rank_desc",
+            "transform": {
+              "fn": "rank",
+              "window": {
+                "partitionBy": [
+                  "customer_id"
+                ],
+                "orderBy": [
+                  {
+                    "column": "txn_amount",
+                    "desc": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": false
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'",
+          "txn_status = 'APPROVED'"
+        ]
+      },
+      {
+        "name": "df_profile",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.customer_profile"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true,
+            "alias": "customer_id"
+          },
+          {
+            "name": "PEP_FLAG",
+            "type": "string",
+            "keep": true,
+            "alias": "is_pep",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "SANCTIONS_FLAG",
+            "type": "string",
+            "keep": true,
+            "alias": "is_sanctioned",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "AML_RISK_SCORE",
+            "type": "int",
+            "keep": true,
+            "alias": "aml_risk_score"
+          },
+          {
+            "name": "SOURCE_OF_FUNDS",
+            "type": "string",
+            "keep": true,
+            "alias": "source_of_funds"
+          },
+          {
+            "name": "OCCUPATION",
+            "type": "string",
+            "keep": true,
+            "alias": "occupation",
+            "transform": {
+              "fn": "initcap"
+            }
+          },
+          {
+            "name": "EMPLOYMENT_STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "employment_status"
+          },
+          {
+            "name": "ID_DOC_TYPE",
+            "type": "string",
+            "keep": true,
+            "alias": "id_doc_type"
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true,
+            "alias": "days_since_kyc_review",
+            "transform": {
+              "fn": "datediff",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "KYC_REVIEWED_ON"
+                }
+              ]
+            }
+          },
+          {
+            "name": "ID_DOC_EXPIRY",
+            "type": "string",
+            "keep": true,
+            "alias": "days_to_id_expiry",
+            "transform": {
+              "fn": "datediff",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "business_date"
+                }
+              ]
+            }
+          },
+          {
+            "name": "KYC_REVIEWED_ON",
+            "type": "string",
+            "keep": false
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_dim",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "silver.customer_dim"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true,
+            "alias": "customer_id"
+          },
+          {
+            "name": "SEGMENT",
+            "type": "string",
+            "keep": true,
+            "alias": "segment"
+          },
+          {
+            "name": "BRANCH_CODE",
+            "type": "string",
+            "keep": true,
+            "alias": "home_branch"
+          },
+          {
+            "name": "KYC_STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "kyc_status"
+          },
+          {
+            "name": "KYC_RISK_RATING",
+            "type": "string",
+            "keep": true,
+            "alias": "kyc_risk_rating"
+          },
+          {
+            "name": "STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "customer_status"
+          },
+          {
+            "name": "is_current",
+            "type": "boolean",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "is_current = true"
+        ]
+      },
+      {
+        "name": "df_branch",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.branch"
+        },
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true,
+            "alias": "home_branch"
+          },
+          {
+            "name": "branch_name",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "region",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "province",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_type",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "alerts",
+        "format": "iceberg",
+        "catalog": "gcp-biglake",
+        "table": "gold.aml_alert_candidates",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "description": "Customers whose card activity on the business day trips at least one AML rule, with the evidence for each: velocity (transaction count, distinct merchants), rapid succession and repeated identical amounts found by window functions over each customer's approved transactions in time order, amounts just under the 10,000 reporting threshold, large-value, night-time, cross-border and high-risk-MCC activity, cash advances, and the customer's largest transaction of the day, joined to the KYC snapshot (PEP, sanctions, AML score, KYC review age, ID expiry), the current dimension and the home branch. Candidates for review, not alerts.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "joins": [
+      {
+        "name": "velocity",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "txn_id IS NOT NULL"
+        ],
+        "groupBy": [
+          "business_date",
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "net_amount"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "max",
+            "alias": "max_txn_amount"
+          },
+          {
+            "column": "merchant_id",
+            "fn": "approx_count_distinct",
+            "alias": "distinct_merchants"
+          },
+          {
+            "column": "is_card_not_present",
+            "fn": "sum",
+            "alias": "card_not_present_count"
+          },
+          {
+            "column": "is_declined",
+            "fn": "sum",
+            "alias": "decline_count"
+          },
+          {
+            "column": "is_cash_advance",
+            "fn": "sum",
+            "alias": "cash_advance_count"
+          },
+          {
+            "column": "fraud_score",
+            "fn": "max",
+            "alias": "max_fraud_score"
+          },
+          {
+            "column": "txn_hour_frac",
+            "fn": "min",
+            "alias": "first_txn_clock"
+          },
+          {
+            "column": "txn_hour_frac",
+            "fn": "max",
+            "alias": "last_txn_clock"
+          }
+        ]
+      },
+      {
+        "name": "structuring",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "txn_status = 'APPROVED'",
+          "txn_amount BETWEEN 9000 AND 9999.99"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "near_threshold_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "near_threshold_amount"
+          }
+        ]
+      },
+      {
+        "name": "large_value",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "txn_status = 'APPROVED'",
+          "txn_amount >= 5000"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "large_txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "large_txn_amount"
+          }
+        ]
+      },
+      {
+        "name": "night",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "txn_hour_frac < 5"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "night_txn_count"
+          }
+        ]
+      },
+      {
+        "name": "cross_border",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "merchant_country <> 'CA'"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "foreign_txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "foreign_txn_amount"
+          }
+        ]
+      },
+      {
+        "name": "risky_merchant",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "merchant_category_cd IN (4829, 6051, 6211, 7995)"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "high_risk_mcc_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "high_risk_mcc_amount"
+          }
+        ]
+      },
+      {
+        "name": "rapid",
+        "left": "df_seq",
+        "type": "passthrough",
+        "filters": [
+          "prev_txn_time IS NOT NULL",
+          "try_subtract(txn_time, prev_txn_time) < 500"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "rapid_succession_count"
+          }
+        ]
+      },
+      {
+        "name": "repeats",
+        "left": "df_seq",
+        "type": "passthrough",
+        "filters": [
+          "prev_txn_amount IS NOT NULL",
+          "nullif(txn_amount, prev_txn_amount) IS NULL"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "repeated_amount_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "repeated_amount_total"
+          }
+        ]
+      },
+      {
+        "name": "top_txn",
+        "left": "df_seq",
+        "type": "passthrough",
+        "filters": [
+          "amount_rank_desc = 1"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_amount",
+            "fn": "max",
+            "alias": "top_txn_amount"
+          },
+          {
+            "column": "merchant_category_cd",
+            "fn": "first",
+            "alias": "top_txn_mcc"
+          }
+        ]
+      },
+      {
+        "name": "r_structuring",
+        "left": "velocity",
+        "right": "structuring",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "r_large",
+        "left": "r_structuring",
+        "right": "large_value",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "r_night",
+        "left": "r_large",
+        "right": "night",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "r_cross_border",
+        "left": "r_night",
+        "right": "cross_border",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "r_merchant",
+        "left": "r_cross_border",
+        "right": "risky_merchant",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "r_rapid",
+        "left": "r_merchant",
+        "right": "rapid",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "r_repeats",
+        "left": "r_rapid",
+        "right": "repeats",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "r_top",
+        "left": "r_repeats",
+        "right": "top_txn",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "candidates",
+        "left": "df_profile",
+        "right": "r_top",
+        "type": "inner",
+        "using": [
+          "customer_id"
+        ],
+        "filters": [
+          "rapid_succession_count >= 2 OR repeated_amount_count >= 1 OR near_threshold_count >= 1 OR high_risk_mcc_count >= 1 OR txn_count >= 12 OR cash_advance_count >= 3 OR (foreign_txn_count >= 1 AND large_txn_count >= 1) OR is_sanctioned = 1 OR (is_pep = 1 AND large_txn_count >= 1) OR (aml_risk_score >= 95 AND net_amount >= 5000)"
+        ]
+      },
+      {
+        "name": "with_dim",
+        "left": "df_dim",
+        "right": "candidates",
+        "type": "inner",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "alerts",
+        "left": "with_dim",
+        "right": "df_branch",
+        "type": "left",
+        "using": [
+          "home_branch"
+        ]
+      }
+    ]
+  }
+}

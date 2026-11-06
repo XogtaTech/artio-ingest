@@ -1,0 +1,15 @@
+{
+  "gcp-biglake": {
+    "kind": "rest",
+    "warehouse": "s3://warehouse/",
+    "access": "readwrite",
+    "properties": {
+      "uri": "http://localhost:8182",
+      "s3.endpoint": "http://localhost:9000",
+      "s3.access-key-id": "minioadmin",
+      "s3.secret-access-key": "minioadmin",
+      "s3.path-style-access": "true",
+      "s3.region": "us-east-1"
+    }
+  }
+}

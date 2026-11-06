@@ -1,8 +1,32 @@
 # Installing the platform
 
+## For customers: the binary release
+
+Customers install prebuilt binaries and never receive source:
+
+    curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sh
+    curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sudo sh -s -- --version 1.4.0
+
+`release/install.sh --help` lists the options. It verifies the archive against
+`SHA256SUMS`, runs every tool before switching anything, switches all tools
+together through one `current` symlink, and keeps the previous version for
+rollback. Air-gapped hosts use `--archive` and `--checksums` with files copied
+across; an internal mirror uses `--base-url` (https or file).
+
+| Platform | Tools |
+|---|---|
+| linux amd64, arm64, ppc64le; macOS amd64, arm64 | all six |
+| AIX ppc64 | `snook-decode`, `snook-ship` (the mainframe-side pair; the rest do not build for AIX) |
+
+`release/package.sh` builds that release; `release/README.md` covers
+publishing it.
+
+## Internal: building from source
+
     sh docs/install.sh [prefix]        # default /usr/local
 
-That script is the procedure. This document explains what it does and what it
+That script is the procedure for building from the estate's source, which is
+what development and qualification use. This document explains what it does and what it
 needs; it does not repeat the commands, because a document that repeats
 commands drifts from them and the drift is invisible until somebody follows the
 document on a machine that has never had this project on it.

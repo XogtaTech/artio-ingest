@@ -1,0 +1,134 @@
+# Derived from contracts/branch-lookup.yaml by scale-gcp/contracts.py local; do not edit.
+contract: 1
+name: branch-lookup
+description: 'Branch reference data for reporting. Owner: retail-banking data office. A full snapshot
+  every business day, one partition per day. Every shard is also written to a second bucket, and the second
+  catalog is told: one load, two lakes.'
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: vault:secret/data/snook/branch#dsn
+  table: public.branch
+schema:
+  fields:
+  - name: branch_code
+    type: varchar(5)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: branch_name
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: region
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: province
+    type: bpchar
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: city
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: address
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: postal_cd
+    type: varchar(7)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: manager_name
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: manager_email
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: phone
+    type: varchar(14)
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: opened_on
+    type: date
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: branch_type
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: timezone
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: status
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8182
+    props_ref: env:CATALOG_PROPS
+  table: raw.branch
+  load:
+    mode: snapshot
+    partition_by: business_date
+  landed_prefix: s3://warehouse/landed/branch
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: matches_pattern
+    column: timezone
+    pattern: ^(?!.*\b\d{13,19}\b).*$
+    on_fail: warn
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: manager_email
+    class: pii
+    mode: pseudonymize
+    tweak_scope: dataset
+    classified_by: both
+  - name: manager_name
+    class: pii
+    mode: encrypt
+    subject_column: branch_code
+    subject_type: branch
+    determinism: subject
+    classified_by: values
+  - name: phone
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: both

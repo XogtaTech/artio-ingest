@@ -114,6 +114,15 @@ func copybook(fs []field) string {
 // every row a different card would measure a case no card file has ever been.
 var cards int64 = 1_000_000
 
+// customers is how many distinct CUST-IDs the file holds; 0 keeps one per row.
+//
+// It matters for the same reason cards does, on the other vault. A per-subject
+// key is minted once per distinct customer, so one customer per row asks
+// Keyring to mint a key for every record — a hundred million keys for a file
+// whose million cards say it has about a million customers. With -customers
+// equal to -cards each customer owns one card, as in an issuer's file.
+var customers int64
+
 // cardBase shifts the card range, so two generated files can hold card numbers
 // that have never been seen before and neither benefits from the other having
 // been loaded first.
@@ -145,7 +154,11 @@ func writeField(buf []byte, f field, seq int64) {
 			}
 		}
 	case display:
-		s := fmt.Sprintf("%0*d", f.n, seq%pow10(f.n))
+		v := seq % pow10(f.n)
+		if f.name == "CUST-ID" && customers > 0 {
+			v = seq % customers
+		}
+		s := fmt.Sprintf("%0*d", f.n, v)
 		for i := 0; i < f.n; i++ {
 			buf[i] = ebcdic(s[i])
 		}
@@ -191,7 +204,10 @@ func main() {
 	dataPath := flag.String("data", "", "EBCDIC output path")
 	cbPath := flag.String("copybook", "", "copybook output path")
 	flag.Int64Var(&cards, "cards", 1000000, "distinct card numbers in the file")
+	flag.Int64Var(&customers, "customers", 0, "distinct CUST-IDs in the file (0: one per row)")
 	flag.Int64Var(&cardBase, "card-base", 0, "shift the card range by this much")
+	seqBase := flag.Int64("seq-base", 0,
+		"the record number this file starts at. One generator writes about a\n\tmillion rows a second, so a file of a billion takes a quarter of an hour\n\tof one core; N generators with -seq-base 0, R, 2R ... write slices that\n\tconcatenate into exactly the file one generator would have written,\n\tbecause every field is a function of the record number and nothing else.")
 	flag.Parse()
 
 	fs := layout()
@@ -221,7 +237,7 @@ func main() {
 	w := bufio.NewWriterSize(out, 8<<20)
 
 	rec := make([]byte, width)
-	for r := int64(0); r < *rows; r++ {
+	for r := *seqBase; r < *seqBase+*rows; r++ {
 		off := 0
 		for _, f := range fs {
 			writeField(rec[off:off+f.bytes()], f, r)

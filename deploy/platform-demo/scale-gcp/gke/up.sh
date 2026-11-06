@@ -1,0 +1,153 @@
+#!/bin/sh
+# Everything the GCP scale runs need, in one project, from nothing. Idempotent:
+# a step whose result exists is skipped. Run with an owner's gcloud login; the
+# runs themselves use the service account this makes, never that login.
+#
+#   PROJECT=<project id> scale-gcp/gke/up.sh [step ...]
+#
+# Steps, in order (all when none is named):
+#   apis      enable the services
+#   lake      the lake bucket, the BigLake Iceberg catalog, the runner service account
+#   vault     the runner's key and the names, into the estate's Vault (secret/snook/cloud/gcp)
+#   release   the private release bucket, with the platform release published into it
+#   install   install the platform on this machine from that bucket, with curl
+#   cluster   the GKE Autopilot cluster, workload identity for the agent, Artifact Registry
+#   image     the GKE agent image, the platform installed into it from the release bucket
+#   bus       Raaga's bus in the cluster
+#   agent     the GKE agent (Helm)
+#
+# REGION (default us-central1), CLUSTER (snook-scale), CATALOG (snook_scale),
+# SNOOK_VERSION (the release in scale-gcp/.release/latest.txt) and
+# AGENT_CPU / AGENT_MEMORY / AGENT_SCRATCH (the ETL pod: 8, 32Gi, 200Gi).
+set -eu
+H=$(cd "$(dirname "$0")/.." && pwd); DEMO=$(cd "$H/.." && pwd); X=$(cd "$DEMO/../../.." && pwd)
+: "${PROJECT:?set PROJECT to the GCP project id}"
+REGION=${REGION:-us-central1}; CLUSTER=${CLUSTER:-snook-scale}; CATALOG=${CATALOG:-snook_scale}
+BUCKET=${BUCKET:-snook-scale-lake-$PROJECT}; RELBUCKET=${RELBUCKET:-snook-scale-release-$PROJECT}
+SA_NAME=snook-scale-runner; SA="$SA_NAME@$PROJECT.iam.gserviceaccount.com"
+REPO="$REGION-docker.pkg.dev/$PROJECT/snook-scale"
+VERSION=${SNOOK_VERSION:-$(cat "$H/.release/latest.txt")}
+RELEASE_URL="https://storage.googleapis.com/$RELBUCKET/snook"
+ST="$H/.state/gke"; mkdir -p "$ST"; chmod 700 "$ST"
+KUBE="$ST/kubeconfig"
+g() { gcloud --project "$PROJECT" --quiet "$@"; }
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+
+step_apis() {
+	say "apis"
+	g services enable storage.googleapis.com biglake.googleapis.com bigquery.googleapis.com \
+		container.googleapis.com artifactregistry.googleapis.com iam.googleapis.com \
+		iamcredentials.googleapis.com cloudresourcemanager.googleapis.com
+}
+
+step_lake() {
+	say "lake: gs://$BUCKET, catalog $CATALOG, $SA"
+	g storage buckets describe "gs://$BUCKET" >/dev/null 2>&1 ||
+		g storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access
+	g biglake iceberg catalogs describe "$CATALOG" >/dev/null 2>&1 ||
+		g biglake iceberg catalogs create "$CATALOG" --catalog-type biglake \
+			--default-location "gs://$BUCKET/warehouse" --credential-mode end-user
+	g iam service-accounts describe "$SA" >/dev/null 2>&1 ||
+		g iam service-accounts create "$SA_NAME" --display-name "snook scale runner"
+	for role in roles/biglake.admin roles/serviceusage.serviceUsageConsumer roles/bigquery.user; do
+		g projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" --role "$role" --condition=None >/dev/null
+	done
+	g storage buckets add-iam-policy-binding "gs://$BUCKET" --member "serviceAccount:$SA" --role roles/storage.objectAdmin >/dev/null
+}
+
+# The key goes from gcloud to Vault through a file only this user can read,
+# and the file is removed; it is never printed.
+step_vault() {
+	say "vault: secret/snook/cloud/gcp"
+	. "$DEMO/.state/vault/root.env"
+	key="$ST/key.json"
+	(umask 077; g iam service-accounts keys create "$key" --iam-account "$SA" >/dev/null)
+	python3 - "$key" "$PROJECT" "$BUCKET" "$CATALOG" "$DEMO/.state/vault/gcp-key.json" <<'PY' | curl -sf -o /dev/null -H "X-Vault-Token: $VAULT_ROOT_TOKEN" -X POST --data @- http://127.0.0.1:18300/v1/secret/data/snook/cloud/gcp
+import base64, json, sys
+key, project, bucket, catalog, keyfile = sys.argv[1:6]
+print(json.dumps({"data": {
+    "GCP_PROJECT": project, "SNOOK_GCS_BUCKET": bucket, "GCP_BIGLAKE_CATALOG": catalog,
+    "GOOGLE_APPLICATION_CREDENTIALS_B64": base64.b64encode(open(key, "rb").read()).decode(),
+    # The contracts read CATALOG_PROPS from here by reference; it names the
+    # key file vault/env.sh writes from GOOGLE_APPLICATION_CREDENTIALS_B64.
+    "CATALOG_URI": "https://biglake.googleapis.com/iceberg/v1/restcatalog",
+    "CATALOG_PROPS": f"warehouse=bl://projects/{project}/catalogs/{catalog},gcp.project={project},"
+                     f"gcp.catalog={catalog},gcp.credentials-file={keyfile}",
+    "LANDED_PREFIX": f"gs://{bucket}/landed"}}))
+PY
+	rm -f "$key"
+	echo "  written (the key is not shown)"
+}
+
+step_release() {
+	say "release: $VERSION -> gs://$RELBUCKET/snook (private)"
+	g storage buckets describe "gs://$RELBUCKET" >/dev/null 2>&1 ||
+		g storage buckets create "gs://$RELBUCKET" --location="$REGION" --uniform-bucket-level-access \
+			--public-access-prevention
+	cp "$X/snook/release/install.sh" "$H/.release/install.sh"
+	g storage rsync -r "$H/.release" "gs://$RELBUCKET/snook"
+	g storage buckets add-iam-policy-binding "gs://$RELBUCKET" --member "serviceAccount:$SA" --role roles/storage.objectViewer >/dev/null
+}
+
+# The customer's procedure, on this machine: curl the installer from the
+# private bucket and run it, with a token for the bucket. What was installed
+# before (by the local rehearsal) is replaced by what the bucket serves.
+step_install() {
+	say "install: curl $RELEASE_URL/install.sh | sh"
+	T=$(gcloud auth print-access-token)
+	curl -fsSL -H "Authorization: Bearer $T" "$RELEASE_URL/install.sh" |
+		SNOOK_DOWNLOAD_TOKEN=$T sh -s -- --base-url "$RELEASE_URL" --version "$VERSION"
+}
+
+step_cluster() {
+	say "cluster: $CLUSTER (Autopilot, $REGION)"
+	g container clusters describe "$CLUSTER" --region "$REGION" >/dev/null 2>&1 ||
+		g container clusters create-auto "$CLUSTER" --region "$REGION" --release-channel regular
+	export KUBECONFIG="$KUBE"
+	g container clusters get-credentials "$CLUSTER" --region "$REGION" >/dev/null
+	g iam service-accounts add-iam-policy-binding "$SA" --role roles/iam.workloadIdentityUser \
+		--member "serviceAccount:$PROJECT.svc.id.goog[raaga/raaga-agent]" >/dev/null
+	g artifacts repositories describe snook-scale --location "$REGION" >/dev/null 2>&1 ||
+		g artifacts repositories create snook-scale --repository-format=docker --location "$REGION"
+}
+
+step_image() {
+	say "image: $REPO/raaga-agent:$VERSION"
+	sed "s/\"bl:\/\/projects\/[^\"]*\"/\"bl:\/\/projects\/$PROJECT\/catalogs\/$CATALOG\"/; s/\"gcp.project\": \"[^\"]*\"/\"gcp.project\": \"$PROJECT\"/; s/\"gcp.catalog\": \"[^\"]*\"/\"gcp.catalog\": \"$CATALOG\"/" \
+		"$DEMO/etl/catalogs.gke.json" >"$H/gke/catalogs.gke.json"
+	gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin "https://$REGION-docker.pkg.dev" >/dev/null
+	SNOOK_DOWNLOAD_TOKEN=$(gcloud auth print-access-token) docker buildx build --platform linux/amd64 \
+		-f "$H/gke/agent.Dockerfile" --build-context raaga="$X/raaga" --build-context demo="$DEMO" \
+		--build-arg RELEASE_URL="$RELEASE_URL" --build-arg SNOOK_VERSION="$VERSION" \
+		--secret id=snook_token,env=SNOOK_DOWNLOAD_TOKEN -t "$REPO/raaga-agent:$VERSION" --push "$H/gke"
+}
+
+step_bus() {
+	say "bus: raaga-bus in the cluster"
+	export KUBECONFIG="$KUBE"
+	kubectl get namespace raaga >/dev/null 2>&1 || kubectl create namespace raaga
+	if ! kubectl -n raaga get secret raaga-bus-password >/dev/null 2>&1; then
+		(umask 077; openssl rand -hex 24 | tr -d "\n" >"$ST/bus-password")
+		kubectl -n raaga create secret generic raaga-bus-password --from-file=password="$ST/bus-password" >/dev/null
+		kubectl -n raaga create secret generic raaga-bus-database \
+			--from-literal=dsn="postgres://raaga:$(cat "$ST/bus-password")@raaga-bus.raaga.svc.cluster.local:5432/raaga?sslmode=disable" >/dev/null
+	fi
+	kubectl apply -f "$H/gke/bus.yaml"
+	kubectl -n raaga rollout status statefulset/raaga-bus --timeout=10m
+}
+
+step_agent() {
+	say "agent: gke-agent (${AGENT_CPU:-8} CPU, ${AGENT_MEMORY:-32Gi}, scratch ${AGENT_SCRATCH:-200Gi})"
+	export KUBECONFIG="$KUBE"
+	sed -e "s|REPLACE_SA|$SA|; s|REPLACE_IMAGE|$REPO/raaga-agent|; s|REPLACE_TAG|$VERSION|" \
+		-e "s|REPLACE_CPU|${AGENT_CPU:-8}|g; s|REPLACE_MEMORY|${AGENT_MEMORY:-32Gi}|g; s|REPLACE_SCRATCH|${AGENT_SCRATCH:-200Gi}|" \
+		"$H/gke/agent-values.yaml" >"$ST/agent-values.yaml"
+	kubectl -n raaga create configmap snook-etl-env --from-literal=GOMEMLIMIT="${ETL_GOMEMLIMIT:-26GiB}" \
+		--from-literal=SNOOK_ETL_MEMORY="${ETL_MEMORY:-20GiB}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+	helm dependency build "$X/raaga/deploy/helm/agent" >/dev/null 2>&1 || true
+	helm upgrade --install raaga-agent "$X/raaga/deploy/helm/agent" -n raaga -f "$ST/agent-values.yaml" --wait --timeout 20m
+	kubectl -n raaga get pods -o wide
+}
+
+ALL="apis lake vault release install cluster image bus agent"
+for s in ${*:-$ALL}; do "step_$s"; done

@@ -1,0 +1,219 @@
+{
+  "version": "1.4",
+  "pipeline": {
+    "name": "digital_engagement",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "blocks": [
+      {
+        "name": "df_events",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "bench.customer_event"
+        },
+        "columns": [
+          {
+            "name": "event_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "event_type",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "channel",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "outcome",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "amount_cents",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "latency_ms",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_dim",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "bench_silver.customer_dim"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "string",
+            "alias": "customer_id",
+            "keep": true
+          },
+          {
+            "name": "SEGMENT",
+            "type": "string",
+            "alias": "segment",
+            "keep": true
+          },
+          {
+            "name": "is_current",
+            "type": "boolean",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "is_current = true"
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "with_segment",
+        "left": "df_events",
+        "right": "df_dim",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "engagement",
+        "left": "with_segment",
+        "type": "passthrough",
+        "groupBy": [
+          "business_date",
+          "segment",
+          "channel"
+        ],
+        "aggregates": [
+          {
+            "column": "event_id",
+            "fn": "count",
+            "alias": "events"
+          },
+          {
+            "column": "customer_id",
+            "fn": "approx_count_distinct",
+            "alias": "active_customers"
+          },
+          {
+            "column": "latency_ms",
+            "fn": "avg",
+            "alias": "avg_latency_ms"
+          }
+        ],
+        "filters": [
+          "event_id IS NOT NULL"
+        ]
+      },
+      {
+        "name": "failures",
+        "left": "with_segment",
+        "type": "passthrough",
+        "filters": [
+          "outcome <> 'OK'"
+        ],
+        "groupBy": [
+          "business_date",
+          "segment",
+          "channel"
+        ],
+        "aggregates": [
+          {
+            "column": "event_id",
+            "fn": "count",
+            "alias": "failed_events"
+          }
+        ]
+      },
+      {
+        "name": "payments",
+        "left": "with_segment",
+        "type": "passthrough",
+        "filters": [
+          "event_type IN ('TRANSFER','BILL_PAY')",
+          "outcome = 'OK'"
+        ],
+        "groupBy": [
+          "business_date",
+          "segment",
+          "channel"
+        ],
+        "aggregates": [
+          {
+            "column": "event_id",
+            "fn": "count",
+            "alias": "payments"
+          },
+          {
+            "column": "amount_cents",
+            "fn": "sum",
+            "alias": "payment_cents"
+          }
+        ]
+      },
+      {
+        "name": "with_failures",
+        "left": "engagement",
+        "right": "failures",
+        "type": "left",
+        "using": [
+          "business_date",
+          "segment",
+          "channel"
+        ]
+      },
+      {
+        "name": "digital",
+        "left": "with_failures",
+        "right": "payments",
+        "type": "left",
+        "using": [
+          "business_date",
+          "segment",
+          "channel"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "digital",
+        "format": "iceberg",
+        "catalog": "gcp-biglake",
+        "table": "bench_gold.digital_engagement",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ]
+  }
+}

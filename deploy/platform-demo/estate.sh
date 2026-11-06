@@ -204,6 +204,14 @@ up_keyring() {
       echo "KEYRING_RESTRICTED_CAPABILITY=$(openssl rand -hex 24)"
     } > "$ST/keyring.env"
   fi
+  # keyvaultd refuses every data call unless a service token is set
+  # (KEYRING_API_TOKEN); an env file written before that check gains one, and
+  # a container started without it is recreated. The extract presents it as
+  # SNOOK_KEYRING_AUTH (env.sh).
+  if ! grep -q '^KEYRING_API_TOKEN=' "$ST/keyring.env"; then
+    (umask 077; echo "KEYRING_API_TOKEN=$(openssl rand -hex 32)" >> "$ST/keyring.env")
+    docker rm -f keyring-keyvaultd >/dev/null 2>&1 || true
+  fi
   if ! exists keyring-keyvaultd; then
     docker image inspect keyring/keyvaultd >/dev/null 2>&1 || (cd "$KEYRING" && docker build -q -f deploy/Dockerfile -t keyring/keyvaultd . >/dev/null)
     docker volume create keyring-index >/dev/null
@@ -307,6 +315,10 @@ purge() {
 case "${1:-}" in
   status) status; exit 0 ;;
   purge)  purge; exit 0 ;;
+  # Named services only, nothing stopped: for runs whose sources are not the
+  # phases' (scale-gcp/ brings its own Postgres profile in place of Oracle).
+  up)     shift; for s in "$@"; do "up_$(echo "$s" | tr - _)"; echo "  up $s"; done; exit 0 ;;
+  down)   shift; for s in "$@"; do "down_$(echo "$s" | tr - _)"; done; exit 0 ;;
   0|1|2|3|4|5) ;;
   *) sed -n 2,20p "$0"; exit 2 ;;
 esac

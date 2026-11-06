@@ -1,0 +1,137 @@
+# Derived from contracts/customer-events.yaml by scale-gcp/contracts.py local; do not edit.
+contract: 1
+name: customer-events
+description: 'Digital-banking customer events from the channels'' Kafka topic. Owner: digital channels.
+  Read once a day as a bounded window of the topic, one partition per business day; the day''s window
+  replaces the day''s partition.'
+source:
+  kind: kafka
+  brokers: 127.0.0.1:9094
+  topic: retail.customer-events
+schema:
+  fields:
+  - name: amount_cents
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: branch_code
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: channel
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: customer_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: device
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: email
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: event_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: event_ts
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: event_type
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ip_address
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: latency_ms
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: outcome
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: risk_score
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: session_id
+    type: string
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8182
+    props_ref: env:CATALOG_PROPS
+  table: raw.customer_event
+  load:
+    mode: snapshot
+    partition_by: business_date
+  landed_prefix: s3://warehouse/landed/customer_event
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: matches_pattern
+    column: session_id
+    pattern: ^(?!.*\b\d{13,19}\b).*$
+    on_fail: warn
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: email
+    class: pii
+    mode: pseudonymize
+    tweak_scope: dataset
+    classified_by: both
+  - name: ip_address
+    class: pii
+    mode: mask
+    mask_keep_last: 3
+    classified_by: values
+  - name: device
+    class: pii
+    mode: pseudonymize
+    tweak_scope: dataset
+    classified_by: none
+  - name: session_id
+    class: pii
+    mode: pseudonymize
+    tweak_scope: dataset
+    classified_by: values
+  - name: customer_id
+    class: pii
+    mode: none
+    classified_by: values

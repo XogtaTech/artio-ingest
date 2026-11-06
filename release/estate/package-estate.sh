@@ -1,0 +1,286 @@
+#!/bin/sh
+# Build the estate release: one archive per role, for machines rather than laptops.
+#
+# release/package.sh publishes the six tools a customer runs against their own
+# data. This publishes the services those tools talk to — the two vaults and
+# the source-side toolchain — so that a host can be brought up from a URL and a
+# role name instead of a checkout and a person who remembers the order.
+#
+# The layout is release/package.sh's, because estate-install.sh verifies it the
+# same way and an admin should not have to learn two:
+#
+#   <outdir>/install.sh
+#   <outdir>/latest.txt                                       the default version
+#   <outdir>/<version>/xogta-<role>-<version>-<os>-<arch>.tar.gz
+#   <outdir>/<version>/SHA256SUMS
+#
+# Usage:  XOGTA_VERSION=0.1.0 sh release/estate/package-estate.sh [outdir]
+#
+#   XOGTA_TARGETS="linux/amd64 linux/arm64"   default is linux/amd64: these are
+#                                             servers, and every other platform
+#                                             in package.sh is a workstation
+#   XOGTA_ROLES="keyring custody source"      default is all of them
+#   XOGTA_ALLOW_DIRTY=yes                     rehearse from uncommitted trees
+#   XOGTA_SET_LATEST=no                       publish without moving latest.txt
+set -eu
+
+version=${XOGTA_VERSION:?set XOGTA_VERSION to the release being cut, e.g. 0.1.0}
+version=${version#v}
+case $version in
+	*[!0-9A-Za-z.+-]* | "" | .* ) echo "BAD_VERSION: '$version'" >&2; exit 1 ;;
+esac
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+estate=$(CDPATH= cd -- "$here/.." && pwd)
+out=${1:-$here/dist-estate}
+mkdir -p "$out"
+out=$(CDPATH= cd -- "$out" && pwd)
+
+if [ -e "$out/$version" ]; then
+	echo "ALREADY_RELEASED: $out/$version exists. A published version is immutable; cut a new one." >&2
+	exit 1
+fi
+
+# snook-custody joins the sibling list release/package.sh needs: the vault
+# services live there, and nothing in this repository builds them. raaga is
+# checked later, and only when the raaga role is being built: it ships charts
+# rather than binaries, and most releases do not need it.
+for sibling in keyring snook-custody snooketl mainframego; do
+	if [ ! -d "$estate/$sibling" ]; then
+		echo "MISSING_SIBLING: $estate/$sibling is not there (see docs/INSTALL.md)." >&2
+		exit 1
+	fi
+done
+
+if command -v sha256sum >/dev/null 2>&1; then
+	sha256() { sha256sum "$@"; }
+elif command -v shasum >/dev/null 2>&1; then
+	sha256() { shasum -a 256 "$@"; }
+else
+	echo "NO_SHA256: need sha256sum or shasum." >&2
+	exit 1
+fi
+
+if [ "${XOGTA_ALLOW_DIRTY:-no}" != yes ] && command -v git >/dev/null 2>&1; then
+	for repo in "$here" "$estate/keyring" "$estate/snook-custody" "$estate/snooketl" "$estate/mainframego"; do
+		[ -d "$repo/.git" ] || continue
+		if [ -n "$(cd "$repo" && git status --porcelain)" ]; then
+			echo "DIRTY_TREE: $repo has uncommitted changes; a release is built from commits." >&2
+			exit 1
+		fi
+	done
+fi
+
+git_head() {
+	if command -v git >/dev/null 2>&1 && [ -d "$1/.git" ]; then
+		(cd "$1" && git rev-parse HEAD)
+	fi
+}
+
+# What each role runs. "<module dir>:<package under that dir>:<installed name>",
+# the module dir relative to the estate so a sibling repository sits in the same
+# list as this one.
+#
+# keyring is the key vault and the custodian CLI that erases a subject.
+# custody is the five services plus the two setup tools its schema and its
+# shard files come from — a box that cannot lay out its own storage is a box
+# that needs a laptop present to finish the install.
+# source is package.sh's tool list: the machine that reads the mainframe file
+# talks to both vaults and needs all of it.
+keyring_tools="keyring/keyvault:./cmd/keyvaultd:keyvaultd
+keyring/custodian:./cmd/keyring-custodian:keyring-custodian"
+
+custody_tools="snook-custody/gateway:./cmd/gateway:tok-gateway
+snook-custody/tokenizesvc:./cmd/tokenize:tok-tokenize
+snook-custody/vaultsvc:./cmd/vaultsvc:tok-vaultsvc
+snook-custody/hmacsvc:./cmd/hmacsvc:tok-hmacsvc
+snook-custody/rotatesvc:./cmd/rotate:tok-rotate
+snook-custody/core:./cmd/schemagen:tok-schemagen
+snook-custody/core:./cmd/shardinit:tok-shardinit"
+
+target_tools="snook/snook-load:./cmd/snook-load:snook-load
+snook/snook-ship:./cmd/snook-ship:snook-ship
+snooketl:./cmd/snook-etl:snook-etl"
+
+source_tools="snook/snook-decode:./cmd/snook-decode:snook-decode
+snook/snook-extract:./cmd/snook-extract:snook-extract
+snook/snook-ship:./cmd/snook-ship:snook-ship
+snook/snook-load:./cmd/snook-load:snook-load
+snook/snook-run:./cmd/snook-run:snook-run
+snooketl:./cmd/snook-etl:snook-etl"
+
+roles=${XOGTA_ROLES:-keyring custody source raaga standby target}
+targets=${XOGTA_TARGETS:-linux/amd64}
+
+tarflags=""
+if [ "$(uname -s)" = Darwin ]; then
+	tarflags="--no-xattrs --no-mac-metadata"
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT INT TERM
+stage="$work/$version"
+mkdir -p "$stage"
+
+# The revision stamped into a binary is its own repository's, so a manifest or
+# a -version says which build of that service is running rather than which
+# build of this one.
+stamp_for() {
+	rev=$(git_head "$estate/$1")
+	printf '%s' "-s -w -X github.com/XogtaTech/snook-obs/version.Version=$version -X main.version=$version${rev:+ -X github.com/XogtaTech/snook-obs/version.Revision=$rev -X main.revision=$rev}"
+}
+
+
+# Every helper a role calls must exist in lib.sh.
+#
+# This is here because it has already happened: an edit to lib.sh removed
+# pg_tls and pg_app_role along with the function being rewritten, the archives
+# built and verified cleanly, and two hosts got as far as "pg_tls: not found"
+# at the step that gives Postgres its certificate. A shell script cannot be
+# compiled, so this is the nearest thing to a compiler it gets.
+missing=""
+defined=$(grep -oE '^[a-z_][a-z0-9_]*\(\)' "$here/release/estate/lib.sh" | tr -d '()' | sort -u)
+
+# Names that look like helpers and are not. Postgres ships some as commands,
+# and others are configuration keys and catalogue views that appear inside
+# strings: pg_hba.conf, the pg_stat_replication view, ssl_* GUCs. The list is
+# explicit so that an unrecognised name fails the build rather than being
+# quietly matched away — a new one here costs a line, a missed helper costs a
+# host at the step that needed it.
+not_a_function="pg_createcluster pg_ctlcluster pg_lsclusters pg_dropcluster
+pg_basebackup pg_isready pg_dump pg_restore pg_config pg_upgrade pg_hba
+pg_stat_replication pg_stat_wal_receiver pg_read_all_stats pg_is_in_recovery
+pg_prewarm pg_roles pg_authid pg_replication_slots pg_tables pg_class pg_namespace
+tls_cert_file tls_key_file tls_min_version"
+
+for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/roles/*/run.sh; do
+	[ -r "$rolefile" ] || continue
+	# Command position is not only the start of a line: the helper that went
+	# missing was reached through "if pg_tls ...", and mem_mb is only ever
+	# called as "$(mem_mb)". Anchoring to the line start could not see either,
+	# which is how a guard against this defect failed to catch this defect.
+	# Comments go first so that prose naming a helper cannot fail a build.
+	called=$(sed 's/#.*//' "$rolefile" |
+		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|install_unit|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install)' |
+		grep -oE '[a-z0-9_]+$' | sort -u)
+	for fn in $called; do
+		skip=no
+		for known in $not_a_function; do
+			case $fn in "$known" ) skip=yes ;; esac
+		done
+		[ "$skip" = no ] || continue
+		printf '%s\n' "$defined" | grep -qx "$fn" ||
+			missing="$missing$(basename "$(dirname "$rolefile")")/$(basename "$rolefile"): $fn\n"
+	done
+done
+if [ -n "$missing" ]; then
+	printf 'UNDEFINED_HELPER: a role calls something lib.sh does not define:\n' >&2
+	printf "$missing" >&2
+	exit 1
+fi
+
+echo "estate release $version -> $out/$version"
+for target in $targets; do
+	os=${target%/*}
+	arch=${target#*/}
+	for role in $roles; do
+		case $role in
+			keyring ) tools=$keyring_tools ;;
+			custody ) tools=$custody_tools ;;
+			source )  tools=$source_tools ;;
+			raaga )   tools="" ;;
+			standby ) tools="" ;;   # postgres only: the distribution's, not ours
+			target )  tools=$target_tools ;;
+			* ) echo "UNKNOWN_ROLE: $role" >&2; exit 1 ;;
+		esac
+
+		name="xogta-$role-$version-$os-$arch"
+		root="$work/$name"
+		mkdir -p "$root/bin"
+
+		[ -n "$tools" ] && echo "$tools" | while IFS=: read -r dir pkg tool; do
+			printf '  %-14s %-8s %s\n' "$target" "$role" "$tool"
+			# snook-etl stamps a different symbol; -X on a symbol a binary does
+			# not have is ignored, so one flag set covers every tool.
+			( cd "$estate/$dir" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
+				go build -trimpath -buildvcs=false \
+				-ldflags "$(stamp_for "${dir%%/*}") -X github.com/xogtatech/snook-etl/internal/version.Version=$version" \
+				-o "$root/bin/$tool" "$pkg" )
+		done
+
+		# The benchmark generator travels with the source role. It is a single
+		# stdlib program under docs/measurements with no module of its own, so
+		# it is built in a throwaway one rather than given a go.mod that would
+		# make it look like a shipped tool.
+		if [ "$role" = source ]; then
+			gen="$here/docs/measurements/100m-ebcdic/harness"
+			genmod="$work/genmod"
+			rm -rf "$genmod"; mkdir -p "$genmod"
+			cp "$gen/gen.go" "$genmod/"
+			( cd "$genmod" && go mod init xogtagen >/dev/null 2>&1 &&
+				CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$root/bin/xogta-gen" . )
+			printf '  %-14s %-8s %s\n' "$target" "$role" "xogta-gen"
+		fi
+
+		# -trimpath should leave no trace of the build machine. Checked rather
+		# than trusted: a leaked path tells whoever holds the archive where the
+		# source lives and whose machine built it.
+		for f in "$root"/bin/*; do
+			[ -f "$f" ] || continue    # a role may ship charts and no binaries
+			if grep -q -F "$estate" "$f"; then
+				echo "PATH_LEAK: $f contains $estate" >&2
+				exit 1
+			fi
+		done
+
+		# The role's own files: the systemd units, the tuned postgresql.conf
+		# fragments, and the setup script estate-install.sh runs. They travel
+		# in the archive so an installed host holds everything it needs to be
+		# rebuilt, and so a fix to a unit file is a release rather than an ssh
+		# session.
+		if [ -d "$here/release/estate/roles/$role" ]; then
+			cp -R "$here/release/estate/roles/$role" "$root/role"
+		else
+			echo "MISSING_ROLE_FILES: release/estate/roles/$role" >&2
+			exit 1
+		fi
+		cp "$here/release/estate/lib.sh" "$root/role/lib.sh"
+
+		# The source role carries the copybook its generator writes against, so
+		# a benchmark on a fresh host needs nothing copied by hand.
+		if [ "$role" = source ]; then
+			cp "$here/docs/measurements/100m-ebcdic/harness/cust100.cpy" "$root/role/cust100.cpy"
+		fi
+		# The raaga role carries the charts rather than binaries: the control
+		# plane is deployed, not installed.
+		if [ "$role" = raaga ]; then
+			[ -d "$estate/raaga/deploy/helm/master" ] ||
+				{ echo "MISSING_SIBLING: $estate/raaga (needed for the raaga role)" >&2; exit 1; }
+			mkdir -p "$root/role/charts"
+			# master and its bus only. The agent chart carries an Airflow DAG,
+			# which is source, and this estate deploys no agents: the source
+			# hosts are the workload.
+			for chart in master postgres; do
+				[ -d "$estate/raaga/deploy/helm/$chart" ] &&
+					cp -R "$estate/raaga/deploy/helm/$chart" "$root/role/charts/$chart"
+			done
+		fi
+		cp "$here/LICENSE" "$root/LICENSE"
+		printf '%s\n' "$version" >"$root/VERSION"
+
+		( cd "$work" && tar $tarflags -cf - "$name" | gzip -9 >"$stage/$name.tar.gz" )
+		rm -rf "$root"
+	done
+done
+
+( cd "$stage" && sha256 *.tar.gz >SHA256SUMS )
+
+mv "$stage" "$out/$version"
+cp "$here/release/estate/install.sh" "$out/install.sh"
+if [ "${XOGTA_SET_LATEST:-yes}" = yes ]; then
+	printf '%s\n' "$version" >"$out/latest.txt"
+fi
+
+echo "published tree:"
+( cd "$out" && find . -type f | sort | sed 's/^\./  /' )
+cat "$out/$version/SHA256SUMS"

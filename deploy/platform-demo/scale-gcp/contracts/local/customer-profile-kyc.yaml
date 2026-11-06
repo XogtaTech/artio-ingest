@@ -1,0 +1,273 @@
+# Derived from contracts/customer-profile-kyc.yaml by scale-gcp/contracts.py local; do not edit.
+contract: 1
+name: customer-profile-kyc
+description: 'KYC customer profile from the core banking Postgres (the scale runs). Owner: retail-banking
+  data office. Names and addresses encrypted per customer with Keyring; SSN and ID document number format-preserved;
+  email pseudonymised for joins; phones masked. A full snapshot every business day, one partition per
+  day. From day 4 the table carries LOYALTY_TIER and no longer PREFERRED_LANG.'
+source:
+  kind: sql
+  engine: postgres
+  dsn_ref: vault:secret/data/snook/kyc-scale#dsn
+  table: kyc.customer_profile
+schema:
+  fields:
+  - name: CUSTOMER_ID
+    type: int8
+    nullable: true
+  - name: CUST_TYPE
+    type: varchar(12)
+    nullable: true
+  - name: TITLE
+    type: varchar(6)
+    nullable: true
+  - name: FIRST_NAME
+    type: varchar(40)
+    nullable: true
+  - name: MIDDLE_NAME
+    type: varchar(40)
+    nullable: true
+  - name: LAST_NAME
+    type: varchar(40)
+    nullable: true
+  - name: SUFFIX
+    type: varchar(6)
+    nullable: true
+  - name: GENDER
+    type: bpchar
+    nullable: true
+  - name: DOB
+    type: date
+    nullable: true
+  - name: SSN
+    type: varchar(9)
+    nullable: true
+  - name: NATIONALITY
+    type: bpchar
+    nullable: true
+  - name: MARITAL_STATUS
+    type: varchar(10)
+    nullable: true
+  - name: EMAIL
+    type: varchar(80)
+    nullable: true
+  - name: PHONE_MOBILE
+    type: varchar(10)
+    nullable: true
+  - name: PHONE_HOME
+    type: varchar(10)
+    nullable: true
+  - name: PHONE_WORK
+    type: varchar(10)
+    nullable: true
+  - name: ADDR_LINE1
+    type: varchar(60)
+    nullable: true
+  - name: ADDR_LINE2
+    type: varchar(20)
+    nullable: true
+  - name: CITY
+    type: varchar(40)
+    nullable: true
+  - name: STATE_CD
+    type: bpchar
+    nullable: true
+  - name: POSTAL_CD
+    type: varchar(7)
+    nullable: true
+  - name: COUNTRY_CD
+    type: bpchar
+    nullable: true
+  - name: RESIDENCE_SINCE
+    type: date
+    nullable: true
+  - name: EMPLOYER
+    type: varchar(60)
+    nullable: true
+  - name: OCCUPATION
+    type: varchar(30)
+    nullable: true
+  - name: INCOME_BAND
+    type: varchar(10)
+    nullable: true
+  - name: EMPLOYMENT_STATUS
+    type: varchar(15)
+    nullable: true
+  - name: ID_DOC_TYPE
+    type: varchar(16)
+    nullable: true
+  - name: ID_DOC_NUMBER
+    type: varchar(12)
+    nullable: true
+  - name: ID_DOC_EXPIRY
+    type: date
+    nullable: true
+  - name: ID_ISSUING_COUNTRY
+    type: bpchar
+    nullable: true
+  - name: KYC_STATUS
+    type: varchar(10)
+    nullable: true
+  - name: KYC_REVIEWED_ON
+    type: date
+    nullable: true
+  - name: KYC_RISK_RATING
+    type: varchar(6)
+    nullable: true
+  - name: PEP_FLAG
+    type: bpchar
+    nullable: true
+  - name: SANCTIONS_FLAG
+    type: bpchar
+    nullable: true
+  - name: AML_RISK_SCORE
+    type: int2
+    nullable: true
+  - name: SOURCE_OF_FUNDS
+    type: varchar(12)
+    nullable: true
+  - name: BRANCH_CODE
+    type: varchar(5)
+    nullable: true
+  - name: RELATIONSHIP_MGR_ID
+    type: varchar(6)
+    nullable: true
+  - name: ONBOARDED_ON
+    type: date
+    nullable: true
+  - name: CHANNEL
+    type: varchar(8)
+    nullable: true
+  - name: SEGMENT
+    type: varchar(10)
+    nullable: true
+  - name: CREDIT_SCORE
+    type: int2
+    nullable: true
+  - name: CONSENT_MARKETING
+    type: bpchar
+    nullable: true
+  - name: LAST_LOGIN_TS
+    type: timestamp
+    nullable: true
+  - name: STATUS
+    type: varchar(8)
+    nullable: true
+  - name: UPDATED_TS
+    type: timestamp
+    nullable: true
+  - name: CREATED_TS
+    type: timestamp
+    nullable: true
+  - name: LOYALTY_TIER
+    type: varchar(10)
+    nullable: true
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
+destination:
+  format: iceberg
+  catalog:
+    provider: rest
+    uri: http://localhost:8182
+    props_ref: env:CATALOG_PROPS
+  table: raw.customer_profile
+  load:
+    mode: snapshot
+    partition_by: business_date
+  landed_prefix: s3://warehouse/landed/customer_profile
+  create_if_absent: true
+  schema_evolution: add
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: matches_pattern
+    column: STATE_CD
+    pattern: ^(?!.*\b\d{13,19}\b).*$
+    on_fail: warn
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: CITY
+    class: pii
+    mode: none
+    classified_by: values
+  - name: EMAIL
+    class: pii
+    mode: pseudonymize
+    tweak_scope: dataset
+    classified_by: both
+  - name: FIRST_NAME
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: LAST_NAME
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: MIDDLE_NAME
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: PHONE_HOME
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: both
+  - name: PHONE_MOBILE
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: both
+  - name: PHONE_WORK
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: both
+  - name: SSN
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: both
+  - name: DOB
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: none
+  - name: ADDR_LINE1
+    class: pii
+    mode: encrypt
+    subject_column: CUSTOMER_ID
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: ID_DOC_NUMBER
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: values
+  - name: POSTAL_CD
+    class: pii
+    mode: mask
+    mask_keep_last: 3
+    classified_by: none
+extract:
+  parallel: 8
+  partition_column: CUSTOMER_ID

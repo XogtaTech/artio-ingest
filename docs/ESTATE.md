@@ -1,0 +1,296 @@
+# Installing the estate across machines
+
+Everything else in this repository installs a toolchain. This installs the
+services that toolchain talks to, on the machines they belong on, with one
+command per host.
+
+    curl -fsSL https://downloads.xogtatech.com/estate/install.sh | sudo sh -s -- --role keyring
+
+Five roles, as many hosts as the estate has:
+
+| role | what runs there | reachable from |
+|---|---|---|
+| `keyring` | keyvaultd and its Postgres primary | the source systems |
+| `custody` | gateway, tokenize, vaultsvc, hmacsvc, HashiCorp Vault, its Postgres primary | the source systems, through the gateway only |
+| `standby` | one vault's synchronous Postgres standby, and nothing else | its primary |
+| `source` | the snook tools; no listener at all — may appear many times (six in `estate.inventory.11box`) | nothing |
+| `raaga` | k3s, the Raaga master chart, Prometheus and Grafana — usually rides on a standby host (`standby,raaga`) | an operator |
+| `target` | SeaweedFS (S3), an Iceberg catalog and the loader | the source systems |
+
+A source host declares `SOURCE_KIND=ebcdic`, `postgres` or `kafka`, and the
+role installs the upstream to match: the generator, a source database, or a
+single-node broker. The contract, the five protections and both vaults are the
+same whichever it reads — which is the point of running all three against one
+estate.
+
+`standby` and `source` may appear more than once — one standby per vault, and
+as many source systems as there are machines to spare. Several sources at once
+is worth measuring: a vault that is fast for one caller and slow for five is a
+vault nobody has measured. The 11-box estate
+(`release/estate/estate.inventory.11box`) runs `source` six times — four
+`ebcdic`, one `postgres`, one `kafka` — beside custody, keyring, their two
+standbys and a target. `keyring`, `custody`, `target` and `raaga` are found by
+role and may each appear once; `estate.sh` refuses an inventory that repeats
+one, or repeats a host name or private address.
+
+`raaga` rides on a standby, as `standby,raaga` on keyring's standby host: WAL
+replay is single-threaded and leaves the cores idle, and the control plane
+needs about one of them. It gets its own host only when there is a spare.
+
+Six sources are also what the connection pools are sized for. keyvaultd's
+pool must exceed the number of concurrent callers — sources ×
+`XOGTA_KEYRING_CONC`, 6 × 16 = 96 — so the keyring role installs
+`pool_max_conns=256` (`KEYRING_POOL_MAX_CONNS`), custody's vaultsvc and
+tokenize get 256 each (`CUSTODY_POOL_MAX_CONNS`), and every cluster gets
+`max_connections=1000` so a standby is never configured below its primary.
+
+`release/estate/package-estate.sh` builds the archives, `release/estate/estate.sh`
+brings up a whole estate from one machine, and `release/estate/install.sh` is
+what a single host runs.
+
+## The shape of it
+
+    source ──────── mutual TLS ────────▶ custody gateway ──┬─▶ tokenize ──▶ hmacsvc (unix socket)
+       │                                                   └─▶ vaultsvc ──▶ Vault
+       └─────────── mutual TLS ────────▶ keyvaultd
+
+    every hop above is TLS, verified against one estate CA
+    each vault streams to a synchronous standby, over TLS, on its own host
+    nothing listens on a public interface
+
+**hmacsvc cannot be moved.** It has no TCP listener in any deployment — it is a
+unix socket by design, so it lives wherever tokenize lives. That is why custody
+is one host rather than four.
+
+**Each vault needs a synchronous standby**, on its own host or beside its
+primary. Both vaults refuse to mint without one: a key or a token that would
+not survive a failover protects data that would. Give a vault a `standby` host
+in the inventory and the pair splits across two machines, which is what a
+failover plan actually looks like — and it puts the network into the wait that
+every Custody commit already pays, because Custody waits for the standby to
+*replay* each commit rather than merely receive it.
+
+## Transport: a VLAN or a tunnel
+
+`TRANSPORT=vlan` uses the provider's private network; `TRANSPORT=wireguard`
+builds a tunnel for hosts that share nothing but the public internet. **The
+choice does not change what is encrypted.** Every hop is TLS, verified against
+the estate CA, in both cases — including Postgres replication. What the tunnel
+adds is a second layer, and what it costs is CPU in the middle of the numbers
+being measured, which is why a 10 Gbit private network is better left alone.
+
+Until recently keyvaultd, vaultsvc and tokenizesvc had no TLS at all: they
+served plain HTTP and were kept honest by docker network membership, which
+works exactly as long as the whole estate is one machine. They now have TLS
+listeners and verify their callers' certificates. Either transport then adds:
+
+- a service binds its private address, or loopback, and never a public one;
+- `nftables` drops everything that is not from the private network, except ssh
+  and (under wireguard) the tunnel port;
+- the gateway is the only service any other host talks to, and it demands a
+  client certificate.
+
+## Certificates
+
+One CA per estate, issued by `estate.sh init` on the operator's machine and
+never on a host. A host that issues its own certificate proves nothing to the
+others; a CA that lives off the estate is what makes "this is the source
+system" a statement the vaults can check.
+
+Each host gets one certificate with `serverAuth` and `clientAuth`, valid for a
+year, naming its private address and `<name>.<estate>`. It serves with it and
+presents it when calling. Postgres uses the same pair, including for
+replication, so the hop from a vault to its database is encrypted and verified
+like every other.
+
+There is no option anywhere to skip verification. An `https` endpoint with no
+CA configured is refused at startup, naming the setting, rather than falling
+back to the system roots and failing later with a message about certificates.
+
+## Bringing one up
+
+On the machine with the SSH keys:
+
+    cd snook
+    XOGTA_VERSION=0.1.0 sh release/estate/package-estate.sh ./dist-estate
+
+    cat > estate.inventory <<'EOF'
+    ESTATE_NAME=lab
+    VERSION=0.1.0
+    SSH_USER=root
+    TRANSPORT=vlan
+    PRIVATE_CIDR=10.0.0.0/24
+    HOSTS="
+    kr      keyring  203.0.113.11  10.0.0.11
+    kr-sb   standby  203.0.113.12  10.0.0.12  STANDBY_OF=keyring
+    cu      custody  203.0.113.13  10.0.0.13
+    cu-sb   standby  203.0.113.14  10.0.0.14  STANDBY_OF=custody
+    ra      raaga    203.0.113.15  10.0.0.15
+    src1    source   203.0.113.16  10.0.0.16  SOURCE_KIND=ebcdic
+    src2    source   203.0.113.17  10.0.0.17  SOURCE_KIND=postgres
+    src3    source   203.0.113.18  10.0.0.18  SOURCE_KIND=kafka
+    "
+    EOF
+
+    sh release/estate/estate.sh up
+
+`up` is `init`, `push`, `install`, `status`. It issues the CA, a certificate
+per host and (under wireguard) the mesh keys; copies each host its own archive
+and configuration; installs the vaults and their standbys together — a primary
+waits for its standby to attach, and the standby waits for its primary to
+listen — then the control plane, then the source systems, which check both
+vaults before they call themselves done.
+
+`./estate-state` holds the CA key, every host key, every mesh key and the
+shared credentials — the keyring API token, the gateway credential and both
+replication passwords. It is the most sensitive directory on the operator's
+machine. Nothing in it is ever copied anywhere but the host it belongs to.
+
+## What each host generates for itself
+
+Some secrets must not come from the operator's machine, and these do not:
+
+| secret | where it is made | what happens if it is lost |
+|---|---|---|
+| the two KEKs | the keyring host, once | every wrapped key in that database is scrap |
+| `k_index` and the DEK | the custody host's Vault, once | every token and sealed PAN is unreadable |
+| Vault's unseal key and root token | the custody host | the vault cannot be unsealed |
+| Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
+| the FF1 key | the source host | FPE columns cannot be reproduced |
+
+`/etc/xogta/keyring.env` and `/etc/xogta/vault-init.env` are the two files
+worth backing up the way an HSM partition would be. **Vault's unseal key is
+written next to its data**, which a production deployment must not do — there
+it belongs with custodians, or auto-unseal removes the question. It is said
+plainly here because a test estate that hides this looks like a production one
+that has solved it.
+
+## Disks
+
+Each host claims its spare NVMe devices: one filesystem at `/srv/pg` for a
+vault or a standby, and every spare device striped into `/srv/xogta` on a
+source system, because the extract is read back once at full speed and a lost
+stripe loses a file that is regenerated rather than data that matters. A device
+that already holds a filesystem, a partition or an array is never touched.
+
+Without this everything lands on the boot disk, and a 228 GiB extract on a
+500 GB boot disk fails hours into a run rather than at install time.
+
+## NUMA and DDR4
+
+Two sockets of DDR4 is two NUMA nodes, and three defaults are wrong for that:
+
+- **Transparent huge pages off.** Postgres asks for explicit huge pages above
+  32 GB of buffers; THP on top of that stalls under a write-heavy load while
+  the kernel defragments.
+- **Postgres started under `numactl --interleave=all`.** A 64 GB buffer pool
+  allocated on one node means every backend on the other socket reads across
+  the interconnect. Interleaving makes every backend equally far from memory,
+  which is the best answer short of pinning backends to nodes.
+- **`vm.zone_reclaim_mode=0` and `vm.swappiness=1`.** A machine with 256 GB
+  should never swap a vault's buffers, and local reclaim on a NUMA box evicts
+  cache rather than using the other socket's free memory.
+
+The source role also records `XOGTA_DECODE_WORKERS` as the count of *physical*
+cores rather than threads. The decode touches every byte once, so it is
+bandwidth-bound: the second thread of a core mostly waits for memory the first
+thread is already waiting for.
+
+## Why the Postgres settings are what they are
+
+The installer does not use the distribution's defaults, because on this
+workload they cost about 4× throughput. Measured on 2026-09-21, minting into a
+vault holding 12–17M rows:
+
+| standby | mints/second | trend |
+|---|---|---|
+| 1 GB buffers, default background writer | 16,200 | falling |
+| 4 GB buffers, tuned writer and read-ahead | 58,000–69,000 | flat over 3M |
+
+Custody commits with `synchronous_commit=remote_apply`, so every commit waits
+for the standby to *replay* it, and replay is single-threaded. With too little
+memory the replay reads a page from disk and evicts a dirty one for nearly
+every record — about a million of each per million mints — and the whole estate
+waits behind it. The settings in `release/estate/lib.sh` give each cluster a
+quarter of the host's RAM — a third when it is the only cluster on that host,
+which is what a `standby` host is — raise `bgwriter_lru_maxpages` from 100 to
+1000, drop `bgwriter_delay` to 10 ms, and deepen replay read-ahead
+(`maintenance_io_concurrency` 128, `wal_decode_buffer_size` 16 MB). Above
+32 GB of shared buffers they also request huge pages, because 4 KiB pages at
+that size cost gigabytes of page tables.
+
+Checkpoints are timer-driven: `max_wal_size` 64 GB, `checkpoint_timeout`
+30 min, `wal_compression` on. With 1 GB, custody forced a checkpoint about
+every 20 seconds and, with `full_page_writes`, wrote ~100 GB of WAL for a
+2.9 GB database; at 64 GB it wrote 6.2 GB per 10M mints and premint doubled
+(2026-09-25). The cost is crash recovery that may replay up to 64 GB of WAL.
+The Go services on the mint path (keyvaultd, vaultsvc, tokenize) run with
+`GOGC=800` (`XOGTA_GOGC`): vaultsvc at the default spent two thirds of its CPU
+in the collector.
+
+The installer also pre-loads each vault's tables and indexes into memory when
+it finishes (`pg_prewarm`, heaps first so indexes survive), because a cold
+vault reads every random page from disk.
+
+**Give the vault hosts real memory.** These are the numbers that decide the
+run: 64 GB per vault host is comfortable for tens of millions of keys, 16 GB is
+not.
+
+## Metrics and logs
+
+Every service already exposed Prometheus metrics; nothing collected them. Now
+the admin listeners bind the private address, every host runs a node exporter,
+every database host a Postgres exporter, and the control host runs Prometheus
+and Grafana. The scrape configuration is generated from the inventory by
+`estate.sh init`, so a host that moves cannot leave a stale target behind.
+
+Because a leased box is returned with everything on it, `estate.sh harvest`
+copies home, incrementally and repeatably:
+
+- the journal since the last harvest, by cursor, so nothing is copied twice or
+  missed in between;
+- the Postgres logs, settings, table sizes and `pg_stat_statements`;
+- the configuration as installed, with **every secret's value replaced** — the
+  shape survives, the credentials stay on the host that made them;
+- what the runs wrote: manifests, stage timings, resource usage, summaries;
+- the machine's own facts: CPU, memory, NUMA, disks, firewall, packages,
+  versions;
+- and from the control host, a Prometheus snapshot of the series themselves.
+
+`estate.sh watch` runs that on a loop. Harvesting only at the end is a plan
+that fails the first time a box dies at hour seven. The journal is configured
+persistent and unthrottled for the same reason: a rate-limited log is a
+question nobody can answer afterwards.
+
+`RUNBOOK.md` is the session itself — one agent per box, ten hours, the phases
+in order, and what each agent records.
+
+## Verifying an installation
+
+`estate.sh status` reports each host's mesh handshakes, its `xogta-*` units and
+its Postgres clusters. On the source host, the installer already checked that
+it can reach both vaults over TLS with its own certificate, and said so.
+
+To check a refusal rather than an acceptance — the more useful direction — call
+a vault with a certificate the estate CA did not sign:
+
+    curl --cacert /etc/xogta/tls/ca.pem --cert rogue.crt --key rogue.key \
+      https://10.77.0.10:18090/v1/encrypt
+
+The vault logs `TLS handshake error ... failed to verify certificate` and the
+client gets no answer. A vault that accepts that call is not configured the way
+this document describes.
+
+## What is not here yet
+
+- **Nothing is signed.** `SHA256SUMS` vouches for the archives; nothing vouches
+  for `SHA256SUMS` (`release/README.md` names minisign and cosign as the fix).
+- **Certificates are not renewed.** They last a year and are reissued by
+  deleting `estate-state/<role>/host.crt` and running `init` and `push` again.
+- **Debian and Ubuntu only.** Other distributions are refused by name rather
+  than half-installed.
+- **One estate per operator directory.** `estate-state` is the estate; two of
+  them need two directories.
+- **A standby is not promoted automatically.** These scripts build the pair and
+  prove it is synchronous; a failover is still an operator with `pg_ctl
+  promote` and a DSN to change.

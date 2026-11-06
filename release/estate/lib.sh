@@ -1,0 +1,974 @@
+#!/bin/sh
+# Shared shell for the estate role installers. Sourced, never executed.
+#
+# Everything here runs on the host being installed, as root, on a machine that
+# may have nothing on it yet. It is POSIX sh for the same reason install.sh is:
+# the first thing a fresh OVH image has is /bin/sh, and the second thing it has
+# is opinions about which shell is really bash.
+#
+# Debian and Ubuntu only. RHEL derivatives are refused by name rather than
+# attempted, because a half-supported package manager fails somewhere in the
+# middle, with a Postgres already half installed.
+
+say()  { printf '%s\n' "$*"; }
+step() { printf '\n== %s\n' "$*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
+fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+need_root() {
+	[ "$(id -u)" = 0 ] || fail "this must run as root (it installs packages and systemd units)"
+}
+
+# os_check sets $OS_ID and $OS_CODENAME, or refuses.
+os_check() {
+	[ -r /etc/os-release ] || fail "no /etc/os-release: unsupported system"
+	# shellcheck disable=SC1091
+	. /etc/os-release
+	OS_ID=$ID
+	OS_CODENAME=${VERSION_CODENAME:-}
+	case $OS_ID in
+		debian | ubuntu ) ;;
+		* ) fail "unsupported distribution '$OS_ID'; this installs on debian or ubuntu" ;;
+	esac
+	[ -n "$OS_CODENAME" ] || fail "no VERSION_CODENAME in /etc/os-release"
+}
+
+apt_quiet() {
+	DEBIAN_FRONTEND=noninteractive apt-get -qq -o Dpkg::Use-Pty=0 "$@"
+}
+
+pkg_install() {
+	[ -n "${APT_UPDATED:-}" ] || { apt_quiet update; APT_UPDATED=1; }
+	apt_quiet install -y --no-install-recommends "$@" >/dev/null
+}
+
+rand_hex() { openssl rand -hex "${1:-32}"; }
+
+# write_secret_env writes a root-only environment file for a systemd unit.
+# Secrets reach a service through EnvironmentFile and never through a command
+# line, because /proc/<pid>/cmdline is world-readable and `ps` is how a key
+# ends up in a screenshot.
+write_secret_env() {
+	path=$1; shift
+	# In a subshell: umask is a property of the shell, and setting it here
+	# leaked into everything written afterwards — including postgresql.conf.d,
+	# which Postgres then could not read, so the cluster refused to start with
+	# a permission error three steps away from the cause.
+	(
+		umask 077
+		mkdir -p "$(dirname "$path")"
+		: >"$path"
+		# Values are single-quoted. These files are read two ways: systemd's
+		# EnvironmentFile=, which strips one layer of quotes, and "set -a; .
+		# file" in the install steps, which is the shell. Unquoted, a Postgres
+		# DSN carrying "?sslmode=disable&application_name=..." ends the
+		# assignment at the "&" — the shell runs it as a background job, so the
+		# variable is never set in the parent, and the step that needed it
+		# reported the value as missing while the file plainly contained it.
+		for kv in "$@"; do
+			k=${kv%%=*}
+			v=${kv#*=}
+			# A single quote inside a single-quoted string is closed, escaped
+			# and reopened; systemd and the shell both read this back correctly.
+			case $v in
+				*\'* ) v=$(printf '%s' "$v" | sed "s/'/'\\\\''/g") ;;
+			esac
+			printf "%s='%s'\n" "$k" "$v" >>"$path"
+		done
+	)
+	chmod 0600 "$path"
+	chown root:root "$path"
+}
+
+ensure_user() {
+	id -u "$1" >/dev/null 2>&1 && return 0
+	useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$1"
+}
+
+# install_unit writes a unit from stdin and enables it. The caller starts it,
+# so a role can write every unit first and then bring them up in order.
+install_unit() {
+	name=$1
+	cat >"/etc/systemd/system/$name"
+	chmod 0644 "/etc/systemd/system/$name"
+	systemctl daemon-reload
+	systemctl enable "$name" >/dev/null 2>&1 || true
+}
+
+# wait_http polls a URL until it answers 200, or gives up. A service that is
+# "started" is not a service that is ready, and the next step of an install
+# usually needs ready.
+wait_http() {
+	url=$1 tries=${2:-60}
+	while [ "$tries" -gt 0 ]; do
+		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$url" 2>/dev/null || true)
+		[ "$code" = 200 ] && return 0
+		tries=$((tries - 1))
+		sleep 1
+	done
+	return 1
+}
+
+# --------------------------------------------------------------- host tuning --
+#
+# Two sockets of DDR4 make this a NUMA machine, and the defaults on a NUMA
+# machine are wrong for a database in three specific ways.
+host_tune() {
+	pkg_install numactl
+	# Transparent huge pages: Postgres asks for explicit huge pages (see
+	# pg_tune) and THP on top of that causes stalls while khugepaged
+	# defragments under a write-heavy load. Off at boot, not just now.
+	install_unit xogta-thp.service <<'EOF'
+[Unit]
+Description=disable transparent huge pages (explicit huge pages are used instead)
+DefaultDependencies=no
+After=sysinit.target local-fs.target
+Before=postgresql.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+ExecStart=/bin/sh -c 'echo never > /sys/kernel/mm/transparent_hugepage/enabled; echo never > /sys/kernel/mm/transparent_hugepage/defrag'
+
+[Install]
+WantedBy=basic.target
+EOF
+	systemctl start xogta-thp.service >/dev/null 2>&1 || true
+
+	# A machine with 256 GB should not be swapping a vault's buffers out, and
+	# zone_reclaim on a NUMA box makes the kernel reclaim locally rather than
+	# use the other socket's memory — which for a shared buffer pool is the
+	# wrong trade.
+	cat >/etc/sysctl.d/61-xogta-host.conf <<'EOF'
+vm.swappiness = 1
+vm.zone_reclaim_mode = 0
+vm.dirty_background_ratio = 3
+vm.dirty_ratio = 10
+EOF
+	sysctl -q --system >/dev/null 2>&1 || true
+	# Logs are evidence here, and these boxes are returned at the end of the
+	# session: a log that was rate-limited away, or that lived only in a ring
+	# buffer, is a question nobody can answer afterwards.
+	mkdir -p /etc/systemd/journald.conf.d
+	cat >/etc/systemd/journald.conf.d/xogta.conf <<'EOF'
+[Journal]
+Storage=persistent
+Compress=yes
+RateLimitIntervalSec=0
+RateLimitBurst=0
+SystemMaxUse=40G
+SystemMaxFileSize=1G
+MaxRetentionSec=0
+ForwardToSyslog=no
+EOF
+	systemctl restart systemd-journald >/dev/null 2>&1 || true
+	say "host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled$(numa_nodes)"
+}
+
+numa_nodes() {
+	n=$(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | wc -l | tr -d ' ')
+	[ "${n:-0}" -gt 1 ] && printf ', %s NUMA nodes' "$n"
+}
+
+# pg_numa_interleave <cluster>: spread a cluster's shared memory across both
+# sockets instead of filling one.
+#
+# A 64 GB buffer pool allocated on one node means every backend on the other
+# socket reads across the interconnect, and on DDR4 that is the difference
+# between a local read and one that costs twice as much. Interleaving makes
+# every backend equally far away, which is the best answer without pinning
+# backends to nodes.
+pg_numa_interleave() {
+	cluster=$1
+	[ "$(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | wc -l)" -gt 1 ] || return 0
+	unit="postgresql@$PG_VERSION-$cluster"
+	mkdir -p "/etc/systemd/system/$unit.service.d"
+	cat >"/etc/systemd/system/$unit.service.d/10-numa.conf" <<EOF
+[Service]
+ExecStart=
+ExecStart=/usr/bin/numactl --interleave=all /usr/bin/pg_ctlcluster --skip-systemctl-redirect $PG_VERSION-$cluster start
+EOF
+	systemctl daemon-reload
+}
+
+# ------------------------------------------------------------------ storage --
+#
+# These hosts have a small boot disk and several large NVMe devices. Left
+# alone, Postgres and a 228 GiB extract both land on the boot disk and the
+# install fails hours later, out of space, in the middle of a run.
+#
+# storage_prepare <mountpoint> [stripe]
+#   Claims every unmounted, unpartitioned NVMe that is not the boot device,
+#   makes one filesystem and mounts it. With "stripe" and more than one device
+#   it builds a RAID 0 first: for scratch that is read back once, twice the
+#   spindles is twice the read throughput, and losing a striped array loses a
+#   file that is regenerated rather than data that matters.
+storage_prepare() {
+	mountpoint=$1 mode=${2:-single}
+	mkdir -p "$mountpoint"
+	if mountpoint -q "$mountpoint" 2>/dev/null; then
+		say "$mountpoint is already a mount: $(df -h "$mountpoint" | awk 'NR==2 {print $2 " on " $1}')"
+		return 0
+	fi
+	pkg_install util-linux xfsprogs mdadm
+
+	root_dev=$(findmnt -no SOURCE / | sed 's/p\?[0-9]*$//')
+	devs=""
+	for d in /dev/nvme?n1 /dev/nvme??n1; do
+		[ -b "$d" ] || continue
+		case $d in "$root_dev"* ) continue ;; esac
+		# Anything holding a filesystem, a partition or an array is left alone:
+		# this must never eat a disk that already has something on it.
+		lsblk -no FSTYPE,MOUNTPOINT "$d" 2>/dev/null | tr -d ' \n' | grep -q . && continue
+		devs="$devs $d"
+	done
+	# shellcheck disable=SC2086
+	set -- $devs
+	[ $# -gt 0 ] || { warn "no spare NVMe found; $mountpoint stays on the boot disk"; return 0; }
+
+	if [ "$mode" = stripe ] && [ $# -gt 1 ]; then
+		say "striping $* into /dev/md0"
+		mdadm --create /dev/md0 --run --level=0 --raid-devices=$# "$@" >/dev/null 2>&1
+		target=/dev/md0
+		mdadm --detail --scan >>/etc/mdadm/mdadm.conf 2>/dev/null || true
+	else
+		target=$1
+		[ $# -gt 1 ] && say "using $1 for $mountpoint; $(shift; echo "$*") left unused"
+	fi
+
+	mkfs.xfs -f -q "$target" >/dev/null
+	uuid=$(blkid -s UUID -o value "$target")
+	grep -q "$uuid" /etc/fstab 2>/dev/null ||
+		printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint" >>/etc/fstab
+	mount "$mountpoint"
+	say "$mountpoint: $(df -h "$mountpoint" | awk 'NR==2 {print $2}') on $target"
+}
+
+# pg_move_datadir <cluster> <parent>: put a cluster's data on the fast disk.
+# Called before the cluster holds anything, so this is a move of an empty
+# directory rather than a copy of a database.
+pg_move_datadir() {
+	cluster=$1 parent=$2
+	old="/var/lib/postgresql/$PG_VERSION/$cluster"
+	new="$parent/postgresql/$PG_VERSION/$cluster"
+	[ -d "$old" ] || return 0
+	case $(readlink -f "$old") in "$new" ) return 0 ;; esac
+	pg_ctlcluster "$PG_VERSION" "$cluster" stop >/dev/null 2>&1 || true
+	install -d -o postgres -g postgres -m 0750 "$(dirname "$new")"
+	# mv into an existing directory puts the cluster *inside* it, which is how
+	# /srv/pg/postgresql/17/keyring/keyring came to exist: a second run moved a
+	# fresh PGDATA into the previous run's leftovers, then failed with
+	# "unable to remove target: Directory not empty" and left both behind.
+	# The authoritative copy is the one initdb just made; the leftover is kept
+	# under a dated name rather than deleted, because a data directory from a
+	# failed install is sometimes the only record of what it did.
+	if [ -e "$new" ]; then
+		stale="$new.stale-$(date -u +%Y%m%dT%H%M%SZ)"
+		mv "$new" "$stale"
+		warn "moved a data directory left by an earlier run to $stale ($(du -sh "$stale" 2>/dev/null | cut -f1))"
+	fi
+	mv "$old" "$new"
+	ln -sfn "$new" "$old"
+	chown -h postgres:postgres "$old"
+}
+
+# tls_prepare makes the estate CA readable by the accounts that must verify
+# against it — postgres for replication, the service users for their clients.
+#
+# A CA certificate is public by definition; the private key beside it is not,
+# and stays 0600. /etc/xogta arrives 0700 from the operator's push, which is
+# right for the secrets in it and wrong for the one file every service needs:
+# without this, pg_basebackup fails with "root certificate file does not
+# exist", which is true only in the sense that postgres cannot see it.
+tls_prepare() {
+	chmod 0755 /etc/xogta /etc/xogta/tls 2>/dev/null || true
+	chmod 0644 /etc/xogta/tls/ca.pem /etc/xogta/tls/host.crt 2>/dev/null || true
+	chmod 0600 /etc/xogta/tls/host.key 2>/dev/null || true
+	# Everything secret in /etc/xogta keeps its own mode; these are the files
+	# that are secret, and they are 0600 whoever wrote them.
+	for f in /etc/xogta/*.env /etc/xogta/wg.key; do
+		[ -e "$f" ] && chmod 0600 "$f" 2>/dev/null || true
+	done
+}
+
+# --------------------------------------------------------------- transport --
+#
+# Two ways for the hosts to reach each other, and the choice is about what the
+# private network already gives you:
+#
+#   vlan       the provider's private network. Services bind their private
+#              address; every hop is still TLS, verified against the estate CA.
+#   wireguard  a tunnel the estate builds itself, for hosts that share nothing
+#              but the public internet.
+#
+# TLS is not the tunnel's job in either case. It was, before these services had
+# TLS listeners at all — and a 10 Gbit private network is worth measuring
+# without a tunnel's CPU cost in the middle of it.
+#
+# net_setup <transport>: brings the private address up, or checks it is there.
+net_setup() {
+	case ${1:-wireguard} in
+		vlan )
+			# The address is the provider's to hand out; this only refuses to
+			# continue if the host cannot actually use it, which is a much
+			# better error than a connection refused an hour into a run.
+			ip -o addr show | awk '{print $4}' | cut -d/ -f1 | grep -qx "$THIS_BIND_IP" ||
+				fail "$THIS_BIND_IP is not an address of this host; check the VLAN interface"
+			say "private network: $THIS_BIND_IP (vlan, no tunnel)"
+			;;
+		wireguard )
+			wg_install
+			[ -r /etc/xogta/wg.key ] || fail "missing /etc/xogta/wg.key (estate.sh writes it)"
+			[ -r /etc/xogta/wg.peers ] || fail "missing /etc/xogta/wg.peers (estate.sh writes it)"
+			wg_configure "${MESH_IF:-wg0}" "$THIS_BIND_IP/${MESH_PREFIX:-24}" \
+				"${MESH_PORT:-51820}" /etc/xogta/wg.key /etc/xogta/wg.peers
+			say "mesh: $THIS_BIND_IP on ${MESH_IF:-wg0}"
+			;;
+		* ) fail "unknown transport '$1' (vlan or wireguard)" ;;
+	esac
+}
+
+# ---------------------------------------------------------------- wireguard --
+
+wg_install() {
+	pkg_install wireguard-tools
+	modprobe wireguard 2>/dev/null || true
+}
+
+# wg_configure <iface> <cidr> <listen-port> <private-key-file> <peers-file>
+# peers-file holds one "<pubkey> <allowed-ips> <endpoint-or-->" per line.
+wg_configure() {
+	iface=$1 cidr=$2 port=$3 keyfile=$4 peers=$5
+	umask 077
+	conf=/etc/wireguard/$iface.conf
+	mkdir -p /etc/wireguard
+	{
+		printf '[Interface]\n'
+		printf 'Address = %s\n' "$cidr"
+		printf 'ListenPort = %s\n' "$port"
+		printf 'PrivateKey = %s\n' "$(cat "$keyfile")"
+		while read -r pub allowed endpoint; do
+			[ -n "$pub" ] || continue
+			printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n' "$pub" "$allowed"
+			[ "$endpoint" = "-" ] || printf 'Endpoint = %s\nPersistentKeepalive = 25\n' "$endpoint"
+		done <"$peers"
+	} >"$conf"
+	chmod 0600 "$conf"
+	systemctl enable --now "wg-quick@$iface" >/dev/null 2>&1 || systemctl restart "wg-quick@$iface"
+	ip -brief addr show "$iface" >/dev/null 2>&1 || fail "wireguard interface $iface did not come up"
+}
+
+# ----------------------------------------------------------------- postgres --
+#
+# Both vaults run a synchronous primary/standby pair. The pair is what the
+# vaults' own gates check — keyvaultd refuses to mint without a standby in
+# sync — so it is not optional and not a later step.
+
+PG_VERSION=${PG_VERSION:-17}
+
+pg_install() {
+	pkg_install curl ca-certificates gnupg
+	if [ ! -f /usr/share/keyrings/pgdg.gpg ]; then
+		curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc |
+			gpg --dearmor -o /usr/share/keyrings/pgdg.gpg
+		printf 'deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
+			"$OS_CODENAME" >/etc/apt/sources.list.d/pgdg.list
+		APT_UPDATED=
+	fi
+	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
+	# Debian creates a "main" cluster on install. The roles create their own
+	# with their own tuning, so the default is removed rather than left running
+	# on 5432 holding memory nothing uses.
+	if pg_lsclusters -h 2>/dev/null | grep -q "^$PG_VERSION *main "; then
+		pg_dropcluster --stop "$PG_VERSION" main
+	fi
+}
+
+# mem_mb prints total RAM in MiB. The tuning below is a share of it, because
+# the numbers that mattered in testing were ratios: the standby needs its
+# indexes in memory or replay falls behind and every commit waits for it.
+# mem_mb is what this host may actually use: /proc/meminfo, unless a cgroup
+# limit says less. Sizing a buffer pool from the machine's memory while running
+# under a smaller limit is how a standby gets killed by the kernel halfway
+# through a run — which is not a hypothetical.
+mem_mb() {
+	total=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
+	for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+		[ -r "$f" ] || continue
+		lim=$(cat "$f" 2>/dev/null)
+		case $lim in
+			max | "" | *[!0-9]* ) continue ;;
+		esac
+		lim=$((lim / 1048576))
+		# A limit at or above the machine's memory is no limit at all.
+		[ "$lim" -gt 0 ] && [ "$lim" -lt "$total" ] && total=$lim
+	done
+	printf '%d' "$total"
+}
+
+# pg_tune writes the settings that took cold minting from 16k to 69k keys a
+# second on the same hardware (see docs/ESTATE.md, "Why these settings").
+#   $1 cluster name, $2 role: primary | standby
+pg_tune() {
+	cluster=$1 kind=$2
+	total=$(mem_mb)
+	# A quarter of RAM when the pair shares a host, a third when this host runs
+	# one cluster of its own. What matters is that the standby's replay finds
+	# its pages in memory: starve it and every commit on the primary waits for
+	# a disk read on the standby.
+	if [ "${PG_ONE_CLUSTER_PER_HOST:-no}" = yes ]; then
+		buffers=$((total / 3))
+	else
+		buffers=$((total / 4))
+	fi
+	[ "$buffers" -lt 256 ] && buffers=256
+	# Above ~32 GB of buffers, 4 KiB pages cost gigabytes of page tables and
+	# the TLB misses show up as CPU. Huge pages are requested rather than
+	# required, so a host that cannot reserve them still starts.
+	if [ "$buffers" -gt 32768 ]; then
+		pages=$(( (buffers + 2047) / 2 ))    # 2 MiB huge pages, plus headroom
+		sysctl -q -w "vm.nr_hugepages=$pages" 2>/dev/null || true
+		grep -q '^vm.nr_hugepages' /etc/sysctl.d/60-xogta-pg.conf 2>/dev/null ||
+			printf 'vm.nr_hugepages = %s\n' "$pages" >/etc/sysctl.d/60-xogta-pg.conf
+	fi
+	cpus=$(nproc 2>/dev/null || echo 8)
+	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
+	mkdir -p "$(dirname "$conf")"
+	chmod 0755 "$(dirname "$conf")"
+	{
+		printf 'shared_buffers = %sMB\n' "$buffers"
+		printf 'effective_cache_size = %sMB\n' "$((total / 2))"
+		# Measured on 25 Sep (estate-lab/results-mint-20260925, "The dominant
+		# cost is checkpoint-driven WAL amplification"): with max_wal_size
+		# too small, checkpoints are forced by WAL volume rather than the
+		# timer, full_page_writes re-emits every touched page after each,
+		# and custody wrote ~100 GB of WAL for a 2.9 GB database while every
+		# backend queued on WALInsert. 64GB / 30min / compression on made
+		# checkpoints timer-driven: 6.2 GB of WAL per 10M, premint 38k ->
+		# 75k mints/s, and the "vault size" decay gone. The CPU compression
+		# costs was free on boxes 87-99% idle. A crash now replays up to
+		# 64 GB of WAL, which is the price; budget the disk for it.
+		printf 'max_wal_size = 64GB\n'
+		printf 'min_wal_size = 2GB\n'
+		printf 'checkpoint_timeout = 30min\n'
+		printf 'checkpoint_completion_target = 0.9\n'
+		printf 'wal_compression = lz4\n'
+		printf 'huge_pages = try\n'
+		# The vault services open a pool per process and the estate may hold
+		# several source systems at once; 200 was the single-host number and
+		# 500 the three-source one. Six sources size keyvaultd's pool at 256
+		# and custody's vaultsvc and tokenize at 256 each (512 on one
+		# cluster), so 1000 leaves room for the exporter and an operator —
+		# on 25 Sep two pools of 600 against 1200 locked the operator out.
+		# A hot standby refuses to start with max_connections below its
+		# primary's, so this one default serves both; override it per host
+		# only in pairs.
+		printf 'max_connections = %s\n' "${PG_MAX_CONNECTIONS:-1000}"
+		printf 'max_worker_processes = %s\n' "$cpus"
+		printf 'max_parallel_workers = %s\n' "$((cpus / 2))"
+		printf 'max_parallel_maintenance_workers = 4\n'
+		# An index build or a vacuum on tens of millions of rows should use the
+		# machine rather than the default 64 MB.
+		printf 'maintenance_work_mem = 2GB\n'
+		printf 'work_mem = 64MB\n'
+		# NVMe: a random read costs about what a sequential one does, and the
+		# planner's 1990s default of 4.0 says otherwise.
+		printf 'random_page_cost = 1.1\n'
+		# The write-back and read-ahead settings are the standby's, and they
+		# are what keeps replay off the disk. Harmless on a primary, which is
+		# why both get them rather than the install having two shapes.
+		printf 'bgwriter_lru_maxpages = 1000\n'
+		printf 'bgwriter_delay = 10ms\n'
+		printf 'bgwriter_lru_multiplier = 4\n'
+		printf 'maintenance_io_concurrency = 128\n'
+		printf 'effective_io_concurrency = 64\n'
+		printf 'wal_decode_buffer_size = 16MB\n'
+		printf 'wal_keep_size = 2GB\n'
+		# What a slow run needs afterwards, when the box is gone: checkpoints,
+		# lock waits, autovacuum, temp spills, and a timestamped prefix.
+		printf 'logging_collector = on\n'
+		printf "log_directory = 'log'\n"
+		printf "log_filename = 'postgresql-%%Y%%m%%d.log'\n"
+		printf "log_line_prefix = '%%m [%%p] %%q%%u@%%d '\n"
+		printf 'log_checkpoints = on\n'
+		printf 'log_lock_waits = on\n'
+		printf 'log_temp_files = 0\n'
+		printf 'log_autovacuum_min_duration = 0\n'
+		printf 'log_min_duration_statement = 5000\n'
+		printf 'log_rotation_size = 0\n'
+		printf 'track_io_timing = on\n'
+		printf 'compute_query_id = on\n'
+		# pg_stat_statements is how a run explains itself afterwards: which
+		# statement took the time, how many calls, how much of it was I/O.
+		printf "shared_preload_libraries = 'pg_stat_statements'\n"
+		printf 'pg_stat_statements.max = 10000\n'
+		printf 'pg_stat_statements.track = all\n'
+		if [ "$kind" = primary ]; then
+			printf 'wal_level = replica\n'
+			printf 'max_wal_senders = 8\n'
+			printf 'max_replication_slots = 8\n'
+			# synchronous_standby_names is deliberately NOT set here. Setting
+			# it before a standby exists makes the very next write — creating
+			# the replication role — block forever waiting for a standby that
+			# cannot attach until that role exists. pg_enable_sync turns it on
+			# once the standby is actually streaming.
+		else
+			printf 'hot_standby = on\n'
+		fi
+	} >"$conf"
+	# Postgres reads this as the postgres user; it is configuration, not a
+	# secret, and it must be readable.
+	chmod 0644 "$conf"
+}
+
+# pg_create_primary <cluster> <port> <replication password> [standby cidr]
+#
+# A standby on another host is the deployment worth testing: it is what a real
+# failover plan looks like, and it is the hop every synchronous commit waits
+# for. The cidr says where that standby may connect from; without one the pair
+# is local and only loopback is allowed.
+pg_create_primary() {
+	cluster=$1 port=$2 replpass=$3 standby_cidr=${4:-}
+	if ! pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
+		pg_createcluster "$PG_VERSION" "$cluster" -p "$port" >/dev/null
+	fi
+	pg_tune "$cluster" primary
+	pg_tls_clear_stale "$cluster"
+	# The pair talks over the loopback of this host: a vault's standby is on
+	# the same machine as its primary in this estate, and nothing else may
+	# reach the database at all.
+	hba="/etc/postgresql/$PG_VERSION/$cluster/pg_hba.conf"
+	grep -q 'xogta replication' "$hba" 2>/dev/null || {
+		printf '# xogta replication\nhost replication replicator 127.0.0.1/32 scram-sha-256\n' >>"$hba"
+		[ -n "$standby_cidr" ] &&
+			printf 'hostssl replication replicator %s scram-sha-256\n' "$standby_cidr" >>"$hba"
+	}
+	# A primary whose standby is elsewhere must answer on the private address.
+	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
+	if [ -n "$standby_cidr" ] && ! grep -q '^listen_addresses' "$conf" 2>/dev/null; then
+		printf "listen_addresses = 'localhost,%s'\n" "$THIS_BIND_IP" >>"$conf"
+		chmod 0644 "$conf"
+	fi
+	pg_ctlcluster "$PG_VERSION" "$cluster" start >/dev/null 2>&1 ||
+		pg_ctlcluster "$PG_VERSION" "$cluster" start ||
+		{ tail -20 "/var/log/postgresql/postgresql-$PG_VERSION-$cluster.log" 2>/dev/null
+		  fail "the $cluster cluster would not start"; }
+	# Created if absent, and its password set every time. A cluster that
+	# survives a re-run keeps the role from the previous one, whose password no
+	# longer matches what the standby was given — which looks exactly like a
+	# pg_hba problem and is not one. The password goes in on stdin, never as an
+	# argument, because a psql command line is visible in ps.
+	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='replicator'\"" | grep -q 1 ||
+		printf "CREATE ROLE replicator WITH REPLICATION LOGIN;\n" |
+			su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
+	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$replpass" |
+		su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
+	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
+		su postgres -c "psql -p $port -qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
+}
+
+# pg_create_standby <cluster> <port> <primary host> <primary port> <password>
+#
+# Retries, because the primary is being installed at the same time and passes
+# through three states before it is ready: not listening at all, listening with
+# the distribution's default snakeoil certificate, and finally listening with
+# the estate's. Only the third succeeds, and "certificate verify failed"
+# against the second is a race rather than a misconfiguration — so this waits
+# for it rather than failing the install.
+pg_create_standby() {
+	cluster=$1 port=$2 primary_host=$3 primary_port=$4 replpass=$5
+	data="/var/lib/postgresql/$PG_VERSION/$cluster"
+	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
+		pg_ctlcluster "$PG_VERSION" "$cluster" stop >/dev/null 2>&1 || true
+		pg_dropcluster "$PG_VERSION" "$cluster"
+	fi
+	pg_createcluster "$PG_VERSION" "$cluster" -p "$port" >/dev/null
+	rm -rf "${data:?}/"*
+
+	# The data directory moves to the fast disk while it is still empty, so the
+	# base backup writes tens of gigabytes to NVMe rather than to the boot disk
+	# and then having to be moved.
+	pg_move_datadir "$cluster" "${PG_DATA_ROOT:-/srv/pg}"
+
+	tries=${PG_BASEBACKUP_TRIES:-60}
+	while :; do
+		if su postgres -c "PGPASSWORD='$replpass' PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem \
+			pg_basebackup -h $primary_host -p $primary_port -U replicator -D $data -R -S standby1 -X stream -c fast" \
+			>/tmp/basebackup.err 2>&1; then
+			break
+		fi
+		tries=$((tries - 1))
+		if [ "$tries" -le 0 ]; then
+			tail -3 /tmp/basebackup.err >&2
+			fail "the base backup from $primary_host:$primary_port did not succeed"
+		fi
+		# Say what it is waiting on the first time and then every tenth try, so
+		# a genuine failure is visible without a wall of identical lines.
+		case $tries in
+			59 | 50 | 40 | 30 | 20 | 10 )
+				say "  waiting for $primary_host:$primary_port ($(tail -1 /tmp/basebackup.err | cut -c1-90))" ;;
+		esac
+		rm -rf "${data:?}/"*
+		sleep 10
+	done
+	rm -f /tmp/basebackup.err
+
+	pg_tune "$cluster" standby
+	pg_tls_clear_stale "$cluster"
+	su postgres -c "printf \"primary_conninfo = 'host=$primary_host port=$primary_port user=replicator password=$replpass application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n\" >> $data/postgresql.auto.conf"
+	pg_ctlcluster "$PG_VERSION" "$cluster" start >/dev/null
+}
+
+# pg_tls <cluster>: serve TLS from the estate's certificate.
+#
+# The vault reaches its database over TCP on this host's loopback, and the
+# standby reaches it across the network; both carry wrapped keys and sealed
+# card numbers. Without this the cluster keeps the distribution's self-signed
+# certificate, the standby refuses it with "unknown ca", and the pair never
+# forms — which is exactly what happened before this function existed.
+# Postgres refuses to start when ssl_cert_file names a file that is not there,
+# and the file it names lives in PGDATA while the configuration that names it
+# lives in /etc/postgresql. Dropping a cluster takes the first and leaves the
+# second, so the next run's fresh initdb meets a drop-in from the last run
+# demanding a certificate that no longer exists:
+#
+#   FATAL: could not load server certificate file ".../server.crt"
+#
+# which stops the cluster before anything else in the install can run. The
+# drop-in is only ever valid together with the certificates it points at, so
+# when they are gone it goes too; pg_tls writes both back moments later.
+pg_tls_clear_stale() {
+	cluster=$1
+	dir="/var/lib/postgresql/$PG_VERSION/$cluster"
+	confd="/etc/postgresql/$PG_VERSION/$cluster/conf.d"
+	changed=no
+
+	conf="$confd/20-xogta-tls.conf"
+	if [ -f "$conf" ] && [ ! -f "$dir/server.crt" ]; then
+		rm -f "$conf"
+		changed=yes
+		say "  removed a TLS drop-in left by an earlier run (its certificates are gone)"
+	fi
+
+	# The synchronous setting is the other piece of state that outlives its
+	# cluster, and it is the more dangerous one. Bringing a pair up goes:
+	# start asynchronous, give the primary its certificate, wait for the
+	# standby to attach, and only then require synchronous commit. A
+	# 30-xogta-sync.conf left by an earlier run names a standby that is not
+	# there yet, so the very first write — CREATE ROLE replicator — waits for a
+	# synchronous commit that can never happen, and the install hangs before it
+	# can create the role the standby needs in order to attach. pg_enable_sync
+	# writes this file back at the right moment.
+	sync="$confd/30-xogta-sync.conf"
+	if [ -f "$sync" ]; then
+		rm -f "$sync"
+		changed=yes
+		say "  removed a synchronous-replication drop-in left by an earlier run"
+	fi
+
+	# A running cluster keeps the old values until it is told otherwise, so
+	# deleting the file is not enough when the cluster survived the last run.
+	if [ "$changed" = yes ] && pg_lsclusters -h 2>/dev/null |
+		awk -v v="$PG_VERSION" -v c="$cluster" '$1==v && $2==c {print $4}' | grep -q online; then
+		pg_ctlcluster "$PG_VERSION" "$cluster" reload >/dev/null 2>&1 || true
+	fi
+}
+
+pg_tls() {
+	cluster=$1
+	dir="/var/lib/postgresql/$PG_VERSION/$cluster"
+	install -o postgres -g postgres -m 0600 /etc/xogta/tls/host.key "$dir/server.key"
+	install -o postgres -g postgres -m 0644 /etc/xogta/tls/host.crt "$dir/server.crt"
+	install -o postgres -g postgres -m 0644 /etc/xogta/tls/ca.pem "$dir/root.crt"
+	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/20-xogta-tls.conf"
+	mkdir -p "$(dirname "$conf")"
+	chmod 0755 "$(dirname "$conf")"
+	{
+		printf 'ssl = on\n'
+		printf "ssl_cert_file = '%s/server.crt'\n" "$dir"
+		printf "ssl_key_file = '%s/server.key'\n" "$dir"
+		printf "ssl_ca_file = '%s/root.crt'\n" "$dir"
+		printf 'ssl_min_protocol_version = TLSv1.2\n'
+	} >"$conf"
+	chmod 0644 "$conf"
+	# Replication included: hostssl, so the standby's stream is encrypted and
+	# verified rather than merely encrypted.
+	hba="/etc/postgresql/$PG_VERSION/$cluster/pg_hba.conf"
+	if ! grep -q 'xogta tls' "$hba" 2>/dev/null; then
+		{
+			printf '# xogta tls: encrypted only, from this host\n'
+			printf 'hostssl all all 127.0.0.1/32 scram-sha-256\n'
+		} >>"$hba"
+	fi
+}
+
+# pg_app_role <port> <db> <role> <password>: the account a service connects as.
+# Not postgres: a service that owns the cluster can drop it.
+pg_app_role() {
+	port=$1 db=$2 role=$3 pass=$4
+	# The password goes in on stdin, never as an argument: a psql command line
+	# is visible in ps to every account on the box.
+	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
+		printf "CREATE ROLE %s LOGIN;\n" "$role" |
+			su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
+	# Set every run, like the replication role's. A role that survives a
+	# re-install keeps the password from the previous one, and the services are
+	# configured with the new one: the database then refuses its own
+	# application with "password authentication failed", which looks like a
+	# configuration error and is really a stale role.
+	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$pass" |
+		su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
+	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
+		su postgres -c "createdb -p $port -O $role $db"
+	su postgres -c "psql -p $port -d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
+	# pg_stat_replication shows its columns as NULL to an unprivileged caller,
+	# and both vaults read it to decide whether they may mint at all: without
+	# this they see a standby with no sync_state and refuse to start. This is
+	# the read-only monitoring role, not superuser.
+	su postgres -c "psql -p $port -qc \"GRANT pg_read_all_stats TO $role\"" >/dev/null
+}
+
+# pg_wait_attached <port> [tries]: wait for the standby to be streaming at all,
+# synchronously or not. This is the state the primary can reach on its own.
+# Table privileges for an application role whose tables it does not own.
+#
+# GRANT ALL ON SCHEMA public lets a role create objects; it says nothing about
+# objects that already exist. Custody's schema is generated and applied as
+# postgres, so every table belongs to postgres, and the service — connecting as
+# tok_app — was refused by the first table it touched:
+#
+#   pgstore: reading watermark: ERROR: permission denied for table delta_watermark
+#
+# The default privileges line matters as much as the grants: partitions and
+# tables created by postgres after this point would otherwise arrive
+# unreadable, and the failure would come back at some later run.
+pg_grant_app() {
+	port=$1 db=$2 role=$3
+	su postgres -c "psql -p $port -d $db -q -v ON_ERROR_STOP=1" >/dev/null <<SQL
+GRANT USAGE ON SCHEMA public TO $role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO $role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO $role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO $role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO $role;
+SQL
+}
+
+pg_wait_attached() {
+	port=$1 tries=${2:-180}
+	while [ "$tries" -gt 0 ]; do
+		state=$(su postgres -c "psql -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
+		[ "$state" = streaming ] && return 0
+		tries=$((tries - 1))
+		sleep 2
+	done
+	return 1
+}
+
+# pg_enable_sync <cluster> <port>: promote the attached standby to synchronous.
+#
+# Separate from cluster creation, and after it, because the order matters: a
+# primary that demands a synchronous standby before one exists cannot complete
+# the writes that let a standby exist.
+pg_enable_sync() {
+	cluster=$1 port=$2
+	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/30-xogta-sync.conf"
+	printf "synchronous_standby_names = 'standby1'\n" >"$conf"
+	chmod 0644 "$conf"
+	su postgres -c "psql -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
+}
+
+# pg_wait_sync <primary port>: the pair is not up until the primary says the
+# standby is synchronous. Every gate in both vaults depends on this being true.
+pg_wait_sync() {
+	port=$1 tries=${2:-120}
+	while [ "$tries" -gt 0 ]; do
+		state=$(su postgres -c "psql -p $port -qtAc \"SELECT sync_state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
+		[ "$state" = sync ] && return 0
+		tries=$((tries - 1))
+		sleep 1
+	done
+	return 1
+}
+
+# pg_prewarm_all loads a database's tables and indexes into shared buffers,
+# heaps first so the indexes are the ones that survive if they do not all fit.
+# A cold vault reads every random page from disk instead, which is the
+# difference between minting tens of thousands a second and hundreds.
+pg_prewarm_all() {
+	port=$1 db=$2
+	su postgres -c "psql -p $port -d $db -qc 'CREATE EXTENSION IF NOT EXISTS pg_prewarm'" >/dev/null 2>&1 || return 0
+	su postgres -c "psql -p $port -d $db -qtAc \"SELECT sum(pg_prewarm(relid)) FROM pg_stat_user_tables\"" >/dev/null 2>&1 || true
+	su postgres -c "psql -p $port -d $db -qtAc \"SELECT sum(pg_prewarm(indexrelid)) FROM pg_stat_user_indexes\"" >/dev/null 2>&1 || true
+}
+
+# ----------------------------------------------------------------- metrics --
+#
+# Every service here already exposes Prometheus metrics on its admin listener,
+# and until now nothing collected them. Two exporters fill the gaps the
+# services cannot see: the machine itself, and Postgres.
+#
+# The admin listeners bind the private address rather than loopback, because a
+# metric nobody can scrape is a metric nobody has. The firewall is what keeps
+# that private.
+metrics_node() {
+	pkg_install prometheus-node-exporter
+	mkdir -p /etc/systemd/system/prometheus-node-exporter.service.d
+	cat >/etc/systemd/system/prometheus-node-exporter.service.d/10-bind.conf <<EOF
+[Service]
+Environment="ARGS=--web.listen-address=$THIS_BIND_IP:9100 --collector.processes"
+EOF
+	systemctl daemon-reload
+	systemctl enable --now prometheus-node-exporter >/dev/null 2>&1 ||
+		systemctl restart prometheus-node-exporter
+	say "node exporter on $THIS_BIND_IP:9100"
+}
+
+# metrics_postgres <dsn>: the database's own view — commits, replication lag,
+# buffers, checkpoints. The lag is the number that mattered most in testing.
+metrics_postgres() {
+	dsn=$1
+	pkg_install prometheus-postgres-exporter
+	write_secret_env /etc/xogta/postgres-exporter.env "DATA_SOURCE_NAME=$dsn"
+	mkdir -p /etc/systemd/system/prometheus-postgres-exporter.service.d
+	cat >/etc/systemd/system/prometheus-postgres-exporter.service.d/10-bind.conf <<EOF
+[Service]
+EnvironmentFile=/etc/xogta/postgres-exporter.env
+Environment="ARGS=--web.listen-address=$THIS_BIND_IP:9187"
+EOF
+	systemctl daemon-reload
+	systemctl enable --now prometheus-postgres-exporter >/dev/null 2>&1 ||
+		systemctl restart prometheus-postgres-exporter
+	say "postgres exporter on $THIS_BIND_IP:9187"
+}
+
+# metrics_server: Prometheus and Grafana on the control host. The scrape
+# configuration is written by estate.sh from the inventory and delivered as
+# /etc/xogta/prometheus.yml — a target list maintained apart from the estate it
+# describes is a target list that goes stale.
+metrics_server() {
+	[ -r /etc/xogta/prometheus.yml ] || { warn "no /etc/xogta/prometheus.yml; skipping the metrics server"; return 0; }
+	# Ubuntu dropped the prometheus package after 23.10, so the archive is
+	# tried first and the upstream release is the fallback. Either way the
+	# service is ours, with our flags: the packaged unit's are not the ones
+	# that let a snapshot be carried home.
+	if pkg_install prometheus 2>/dev/null && [ -x /usr/bin/prometheus ]; then
+		prom_bin=/usr/bin/prometheus
+	elif [ -x /usr/local/bin/prometheus ]; then
+		prom_bin=/usr/local/bin/prometheus
+	else
+		v=${PROMETHEUS_VERSION:-2.53.2}
+		a=$(uname -m); case $a in x86_64) a=amd64 ;; aarch64) a=arm64 ;; esac
+		curl -fsSL -o /tmp/prom.tgz \
+			"https://github.com/prometheus/prometheus/releases/download/v$v/prometheus-$v.linux-$a.tar.gz" ||
+			{ warn "could not fetch prometheus; skipping the metrics server"; return 0; }
+		tar xzf /tmp/prom.tgz -C /tmp
+		install -m 0755 "/tmp/prometheus-$v.linux-$a/prometheus" /usr/local/bin/prometheus
+		install -m 0755 "/tmp/prometheus-$v.linux-$a/promtool" /usr/local/bin/promtool
+		rm -rf /tmp/prom.tgz "/tmp/prometheus-$v.linux-$a"
+		prom_bin=/usr/local/bin/prometheus
+		say "prometheus $v installed from upstream (not in this distribution's archive)"
+	fi
+	ensure_user prometheus
+	install -d -o prometheus -g prometheus -m 0750 /var/lib/prometheus /etc/prometheus
+	install -o prometheus -g prometheus -m 0644 /etc/xogta/prometheus.yml /etc/prometheus/prometheus.yml
+	install_unit xogta-prometheus.service <<EOF
+[Unit]
+Description=xogtatech estate metrics
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=prometheus
+Group=prometheus
+ExecStart=$prom_bin --config.file=/etc/prometheus/prometheus.yml \
+  --storage.tsdb.path=/var/lib/prometheus \
+  --storage.tsdb.retention.time=30d \
+  --web.listen-address=$THIS_BIND_IP:9090 \
+  --web.enable-admin-api
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/prometheus
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	systemctl restart xogta-prometheus.service
+	# The packaged one, if apt installed it, would fight ours for the port.
+	systemctl disable --now prometheus >/dev/null 2>&1 || true
+	# The admin API is what lets a snapshot be taken and carried home; these
+	# boxes are returned at the end of the session and the series go with them
+	# unless something copies them first.
+	say "prometheus on $THIS_BIND_IP:9090"
+
+	# Grafana is optional: the numbers are in Prometheus either way, and a
+	# session that cannot install it should not fail for a dashboard.
+	if [ ! -f /usr/share/keyrings/grafana.gpg ]; then
+		curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /usr/share/keyrings/grafana.gpg 2>/dev/null || true
+		printf 'deb [signed-by=/usr/share/keyrings/grafana.gpg] https://apt.grafana.com stable main\n' \
+			>/etc/apt/sources.list.d/grafana.list
+		APT_UPDATED=
+	fi
+	if pkg_install grafana 2>/dev/null; then
+		mkdir -p /etc/grafana/provisioning/datasources
+		cat >/etc/grafana/provisioning/datasources/xogta.yaml <<EOF
+apiVersion: 1
+datasources:
+  - name: estate
+    type: prometheus
+    access: proxy
+    url: http://$THIS_BIND_IP:9090
+    isDefault: true
+EOF
+		sed -i "s/^;\?http_addr =.*/http_addr = $THIS_BIND_IP/" /etc/grafana/grafana.ini 2>/dev/null || true
+		systemctl enable --now grafana-server >/dev/null 2>&1 || true
+		say "grafana on $THIS_BIND_IP:3000 (admin/admin, change it)"
+	else
+		warn "grafana did not install; prometheus has the data regardless"
+	fi
+}
+
+# ---------------------------------------------------------------- firewall --
+#
+# The docker networks that segmented the test environment do not exist here.
+# What replaces them is: bind to the mesh, and refuse everything else.
+
+# fw_apply <transport> <private cidr> [ssh port] [wg port]
+#
+# The docker networks that segmented the test environment do not exist here.
+# What replaces them is: bind the private address, and drop everything else.
+# Under wireguard the interface is the boundary; under vlan it is the subnet,
+# because the interface also carries whatever else the provider puts on it.
+fw_apply() {
+	transport=$1 private_cidr=$2 ssh_port=${3:-22} wg_port=${4:-51820}
+	pkg_install nftables
+	if [ "$transport" = wireguard ]; then
+		trusted="iifname \"${MESH_IF:-wg0}\" accept"
+	else
+		trusted="ip saddr $private_cidr accept"
+	fi
+	cat >/etc/nftables.conf <<EOF
+#!/usr/sbin/nft -f
+# Written by the xogta estate installer. The mesh is trusted; the public
+# interface carries ssh and wireguard, and nothing else reaches a service.
+flush ruleset
+table inet filter {
+	chain input {
+		type filter hook input priority 0; policy drop;
+		ct state established,related accept
+		iif lo accept
+		$trusted
+		tcp dport $ssh_port accept
+		udp dport $wg_port accept
+		ip protocol icmp accept
+		ip6 nexthdr ipv6-icmp accept
+	}
+	chain forward { type filter hook forward priority 0; policy drop; }
+	chain output  { type filter hook output priority 0; policy accept; }
+}
+EOF
+	chmod 0644 /etc/nftables.conf
+	systemctl enable --now nftables >/dev/null 2>&1 || systemctl restart nftables
+}

@@ -14,6 +14,8 @@ export SNOOK_VAULT_PATH=/v1/batch/tokenize
 export SNOOK_VAULT_AUTH=batch-door-in-cde            # the batch door is inside the CDE and unauthenticated
 export SNOOK_VAULT_LICENCE=demo                      # lets the authoring UI offer vault-token
 export SNOOK_KEYRING_URI=http://127.0.0.1:18090
+# Keyring's service token, and nothing else from its env file (which holds the KEKs).
+[ -f "$D/.state/keyring.env" ] && export SNOOK_KEYRING_AUTH="$(sed -n 's/^KEYRING_API_TOKEN=//p' "$D/.state/keyring.env")"
 export BRANCH_DSN='postgres://snook:snookpw@127.0.0.1:5433/sourcedb?sslmode=disable'
 export CATALOG_PROPS='warehouse=s3://warehouse/,s3.endpoint=http://localhost:9000,s3.access-key-id=minioadmin,s3.secret-access-key=minioadmin,s3.path-style-access=true,s3.region=us-east-1'
 export SNOOK_S3_PROPS="$CATALOG_PROPS"

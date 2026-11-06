@@ -1,0 +1,52 @@
+# The 11-box estate: six sources, both vaults each with a standby on its own
+# host, and one target. Use it with:
+#
+#   INVENTORY=./estate.inventory.11box sh estate.sh up
+#
+# Filling in the addresses: the public column is what this machine reaches
+# over ssh (the lease's public IPv4); the private column is the address on the
+# lease's private VLAN (`ip -brief addr` on each box, the interface in
+# PRIVATE_CIDR). Every private address must sit inside PRIVATE_CIDR — the
+# firewall admits the estate by that range — and no two hosts may share a name
+# or an address (estate.sh refuses the inventory if they do). The 203.0.113.x /
+# 10.0.0.x values below are documentation placeholders and reach nothing.
+# Boxes without a private network: TRANSPORT=wireguard, and make the private
+# column the mesh addresses you want inside PRIVATE_CIDR.
+#
+# Which box takes which role, strongest machine to lightest (see ESTATE.md and
+# FLEET.md from the 25 Sep session):
+#   custody  most CPU per row and the largest working set; the best disk
+#   cu-sb    custody's standby; its disk is on custody's commit path, so it
+#            gets the other good disk
+#   keyring  subjects in tables plus a mapped index held in RAM
+#   kr-sb    keyring's standby, and raaga (control plane and metrics) rides on
+#            it as before: replay is single-threaded and leaves cores idle
+#   source   decode + FF1 is pure CPU; six of them, so "how does the estate
+#            scale with callers" is measured rather than assumed
+#   target   disk and network bound
+#
+# Pools are sized for six sources: keyring installs pool_max_conns=256
+# (6 sources x XOGTA_KEYRING_CONC 16 = 96 callers; the pool must exceed the
+# callers, see keyring's README), and lib.sh sets max_connections=1000 on every
+# cluster so primaries and standbys agree.
+ESTATE_NAME=lab11
+VERSION=0.1.12
+SSH_USER=root
+TRANSPORT=vlan
+PRIVATE_CIDR=10.0.0.0/24
+PARTITIONS=64
+
+# name    role            public          private        extras
+HOSTS="
+cu      custody         203.0.113.10    10.0.0.10
+cu-sb   standby         203.0.113.11    10.0.0.11      STANDBY_OF=custody
+kr      keyring         203.0.113.12    10.0.0.12
+kr-sb   standby,raaga   203.0.113.13    10.0.0.13      STANDBY_OF=keyring
+src1    source          203.0.113.21    10.0.0.21      SOURCE_KIND=ebcdic
+src2    source          203.0.113.22    10.0.0.22      SOURCE_KIND=ebcdic
+src3    source          203.0.113.23    10.0.0.23      SOURCE_KIND=ebcdic
+src4    source          203.0.113.24    10.0.0.24      SOURCE_KIND=ebcdic
+src5    source          203.0.113.25    10.0.0.25      SOURCE_KIND=postgres
+src6    source          203.0.113.26    10.0.0.26      SOURCE_KIND=kafka
+tgt     target          203.0.113.30    10.0.0.30
+"

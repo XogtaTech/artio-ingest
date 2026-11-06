@@ -1,0 +1,748 @@
+{
+  "version": "1.5",
+  "pipeline": {
+    "name": "branch_risk_daily",
+    "blocks": [
+      {
+        "name": "df_txn",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.card_txn"
+        },
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true
+          },
+          {
+            "name": "fraud_score",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true,
+            "alias": "is_declined",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "DECLINED"
+                }
+              ]
+            }
+          },
+          {
+            "name": "return_flag",
+            "type": "string",
+            "keep": true,
+            "alias": "is_return",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "card_present",
+            "type": "string",
+            "keep": true,
+            "alias": "is_card_not_present",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "N"
+                }
+              ]
+            }
+          },
+          {
+            "name": "txn_type",
+            "type": "string",
+            "keep": true,
+            "alias": "is_cash_advance",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "CASHADV"
+                }
+              ]
+            }
+          },
+          {
+            "name": "risk_band",
+            "type": "string",
+            "keep": true,
+            "alias": "txn_risk_level",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "LOW,MEDIUM,HIGH"
+                }
+              ]
+            }
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_profile",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.customer_profile"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true,
+            "alias": "customer_id"
+          },
+          {
+            "name": "PEP_FLAG",
+            "type": "string",
+            "keep": true,
+            "alias": "is_pep",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "SANCTIONS_FLAG",
+            "type": "string",
+            "keep": true,
+            "alias": "is_sanctioned",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "AML_RISK_SCORE",
+            "type": "int",
+            "keep": true,
+            "alias": "aml_risk_score"
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_dim",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "silver.customer_dim"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true,
+            "alias": "customer_id"
+          },
+          {
+            "name": "BRANCH_CODE",
+            "type": "string",
+            "keep": true,
+            "alias": "home_branch"
+          },
+          {
+            "name": "SEGMENT",
+            "type": "string",
+            "keep": true,
+            "alias": "segment"
+          },
+          {
+            "name": "KYC_RISK_RATING",
+            "type": "string",
+            "keep": true,
+            "alias": "kyc_risk_level",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "LOW,MEDIUM,HIGH"
+                }
+              ]
+            }
+          },
+          {
+            "name": "STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "customer_status"
+          },
+          {
+            "name": "is_current",
+            "type": "boolean",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "is_current = true"
+        ]
+      },
+      {
+        "name": "df_branch",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.branch"
+        },
+        "columns": [
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_name",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_name",
+            "type": "string",
+            "keep": true,
+            "alias": "branch_name_upper",
+            "transform": {
+              "fn": "upper"
+            }
+          },
+          {
+            "name": "region",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "province",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_type",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "keep": true,
+            "alias": "branch_status"
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true,
+            "alias": "branch_age_days",
+            "transform": {
+              "fn": "datediff",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "opened_on"
+                }
+              ]
+            }
+          },
+          {
+            "name": "opened_on",
+            "type": "string",
+            "keep": true,
+            "alias": "branch_age_rank_in_region",
+            "transform": {
+              "fn": "rank",
+              "window": {
+                "partitionBy": [
+                  "region"
+                ],
+                "orderBy": [
+                  {
+                    "column": "opened_on"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_events",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.customer_event"
+        },
+        "columns": [
+          {
+            "name": "event_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "branch_code",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "outcome",
+            "type": "string",
+            "keep": true,
+            "alias": "is_successful",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "OK"
+                }
+              ]
+            }
+          },
+          {
+            "name": "event_type",
+            "type": "string",
+            "keep": true,
+            "alias": "is_login",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "LOGIN"
+                }
+              ]
+            }
+          },
+          {
+            "name": "latency_ms",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "branch_risk",
+        "format": "iceberg",
+        "catalog": "gcp-biglake",
+        "table": "gold.branch_risk_daily",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "description": "Risk and performance per branch for the business day: every card transaction joined to its customer's KYC snapshot (PEP, sanctions, AML score) and current dimension (home branch, segment, KYC risk, status), then rolled up per transacting branch — volume, net amount, active customers, decline, return and card-not-present rates, cash advances, fraud score, high-risk exposure, visits by customers of other branches, premium-segment share and dormant-customer activity — with the branch's digital events, its age and age rank in its region, and the region's totals rolled up from the branch rows and joined back.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "joins": [
+      {
+        "name": "txn_risk",
+        "left": "df_profile",
+        "right": "df_txn",
+        "type": "inner",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "txn_customer",
+        "left": "df_dim",
+        "right": "txn_risk",
+        "type": "inner",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "branch_txn",
+        "left": "txn_customer",
+        "type": "passthrough",
+        "filters": [
+          "txn_id IS NOT NULL"
+        ],
+        "groupBy": [
+          "business_date",
+          "branch_code"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "net_amount"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "avg",
+            "alias": "avg_ticket"
+          },
+          {
+            "column": "customer_id",
+            "fn": "approx_count_distinct",
+            "alias": "active_customers"
+          },
+          {
+            "column": "is_declined",
+            "fn": "sum",
+            "alias": "decline_count"
+          },
+          {
+            "column": "is_declined",
+            "fn": "avg",
+            "alias": "decline_rate"
+          },
+          {
+            "column": "is_return",
+            "fn": "sum",
+            "alias": "return_count"
+          },
+          {
+            "column": "is_card_not_present",
+            "fn": "avg",
+            "alias": "card_not_present_rate"
+          },
+          {
+            "column": "is_cash_advance",
+            "fn": "sum",
+            "alias": "cash_advance_count"
+          },
+          {
+            "column": "fraud_score",
+            "fn": "avg",
+            "alias": "avg_fraud_score"
+          },
+          {
+            "column": "txn_risk_level",
+            "fn": "max",
+            "alias": "max_txn_risk_level"
+          },
+          {
+            "column": "aml_risk_score",
+            "fn": "avg",
+            "alias": "avg_customer_aml_score"
+          },
+          {
+            "column": "is_pep",
+            "fn": "sum",
+            "alias": "pep_txn_count"
+          },
+          {
+            "column": "is_sanctioned",
+            "fn": "sum",
+            "alias": "sanctioned_txn_count"
+          }
+        ]
+      },
+      {
+        "name": "high_risk_exposure",
+        "left": "txn_customer",
+        "type": "passthrough",
+        "filters": [
+          "kyc_risk_level = 3 OR is_pep = 1 OR is_sanctioned = 1 OR aml_risk_score >= 80"
+        ],
+        "groupBy": [
+          "branch_code"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "high_risk_txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "high_risk_amount"
+          },
+          {
+            "column": "customer_id",
+            "fn": "approx_count_distinct",
+            "alias": "high_risk_customers"
+          }
+        ]
+      },
+      {
+        "name": "visitors",
+        "left": "txn_customer",
+        "type": "passthrough",
+        "filters": [
+          "nullif(branch_code, home_branch) IS NOT NULL"
+        ],
+        "groupBy": [
+          "branch_code"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "off_home_txn_count"
+          },
+          {
+            "column": "customer_id",
+            "fn": "approx_count_distinct",
+            "alias": "visiting_customers"
+          }
+        ]
+      },
+      {
+        "name": "premium_mix",
+        "left": "txn_customer",
+        "type": "passthrough",
+        "filters": [
+          "segment IN ('PRIVATE', 'AFFLUENT')"
+        ],
+        "groupBy": [
+          "branch_code"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "premium_txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "premium_amount"
+          }
+        ]
+      },
+      {
+        "name": "dormant_activity",
+        "left": "txn_customer",
+        "type": "passthrough",
+        "filters": [
+          "customer_status = 'DORMANT'"
+        ],
+        "groupBy": [
+          "branch_code"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "dormant_customer_txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "dormant_customer_amount"
+          }
+        ]
+      },
+      {
+        "name": "digital_by_branch",
+        "left": "df_events",
+        "type": "passthrough",
+        "filters": [
+          "event_id IS NOT NULL"
+        ],
+        "groupBy": [
+          "branch_code"
+        ],
+        "aggregates": [
+          {
+            "column": "event_id",
+            "fn": "count",
+            "alias": "digital_events"
+          },
+          {
+            "column": "is_successful",
+            "fn": "avg",
+            "alias": "digital_success_rate"
+          },
+          {
+            "column": "is_login",
+            "fn": "sum",
+            "alias": "digital_logins"
+          },
+          {
+            "column": "latency_ms",
+            "fn": "avg",
+            "alias": "avg_digital_latency_ms"
+          }
+        ]
+      },
+      {
+        "name": "branch_day",
+        "left": "df_branch",
+        "right": "branch_txn",
+        "type": "inner",
+        "using": [
+          "branch_code"
+        ]
+      },
+      {
+        "name": "region_totals",
+        "left": "branch_day",
+        "type": "passthrough",
+        "filters": [
+          "region IS NOT NULL"
+        ],
+        "groupBy": [
+          "region"
+        ],
+        "aggregates": [
+          {
+            "column": "branch_code",
+            "fn": "count",
+            "alias": "region_active_branches"
+          },
+          {
+            "column": "txn_count",
+            "fn": "sum",
+            "alias": "region_txn_count"
+          },
+          {
+            "column": "net_amount",
+            "fn": "sum",
+            "alias": "region_net_amount"
+          },
+          {
+            "column": "decline_rate",
+            "fn": "avg",
+            "alias": "region_avg_decline_rate"
+          }
+        ]
+      },
+      {
+        "name": "with_high_risk",
+        "left": "branch_day",
+        "right": "high_risk_exposure",
+        "type": "left",
+        "using": [
+          "branch_code"
+        ]
+      },
+      {
+        "name": "with_visitors",
+        "left": "with_high_risk",
+        "right": "visitors",
+        "type": "left",
+        "using": [
+          "branch_code"
+        ]
+      },
+      {
+        "name": "with_premium",
+        "left": "with_visitors",
+        "right": "premium_mix",
+        "type": "left",
+        "using": [
+          "branch_code"
+        ]
+      },
+      {
+        "name": "with_dormant",
+        "left": "with_premium",
+        "right": "dormant_activity",
+        "type": "left",
+        "using": [
+          "branch_code"
+        ]
+      },
+      {
+        "name": "with_digital",
+        "left": "with_dormant",
+        "right": "digital_by_branch",
+        "type": "left",
+        "using": [
+          "branch_code"
+        ]
+      },
+      {
+        "name": "branch_risk",
+        "left": "with_digital",
+        "right": "region_totals",
+        "type": "left",
+        "using": [
+          "region"
+        ]
+      }
+    ]
+  }
+}

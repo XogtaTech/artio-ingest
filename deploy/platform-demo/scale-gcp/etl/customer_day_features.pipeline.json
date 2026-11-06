@@ -1,0 +1,847 @@
+{
+  "version": "1.5",
+  "pipeline": {
+    "name": "customer_day_features",
+    "blocks": [
+      {
+        "name": "df_txn",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.card_txn"
+        },
+        "columns": [
+          {
+            "name": "txn_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "return_flag",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "txn_amount",
+            "type": "decimal(11,2)",
+            "keep": true
+          },
+          {
+            "name": "merchant_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "fraud_score",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "txn_status",
+            "type": "string",
+            "keep": true,
+            "alias": "is_declined",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "DECLINED"
+                }
+              ]
+            }
+          },
+          {
+            "name": "return_flag",
+            "type": "string",
+            "keep": true,
+            "alias": "is_return",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "card_present",
+            "type": "string",
+            "keep": true,
+            "alias": "is_card_not_present",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "N"
+                }
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "type": "string",
+            "keep": true,
+            "alias": "is_ecommerce",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "ECOM"
+                }
+              ]
+            }
+          },
+          {
+            "name": "txn_type",
+            "type": "string",
+            "keep": true,
+            "alias": "is_cash_advance",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "CASHADV"
+                }
+              ]
+            }
+          },
+          {
+            "name": "risk_band",
+            "type": "string",
+            "keep": true,
+            "alias": "txn_risk_level",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "LOW,MEDIUM,HIGH"
+                }
+              ]
+            }
+          },
+          {
+            "name": "txn_time",
+            "type": "int",
+            "keep": true,
+            "alias": "txn_hour_frac",
+            "transform": {
+              "fn": "try_divide",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": 10000
+                }
+              ]
+            }
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_profile",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.customer_profile"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true,
+            "alias": "customer_id"
+          },
+          {
+            "name": "PEP_FLAG",
+            "type": "string",
+            "keep": true,
+            "alias": "is_pep",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "SANCTIONS_FLAG",
+            "type": "string",
+            "keep": true,
+            "alias": "is_sanctioned",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "AML_RISK_SCORE",
+            "type": "int",
+            "keep": true,
+            "alias": "aml_risk_score"
+          },
+          {
+            "name": "CREDIT_SCORE",
+            "type": "int",
+            "keep": true,
+            "alias": "credit_score"
+          },
+          {
+            "name": "INCOME_BAND",
+            "type": "string",
+            "keep": true,
+            "alias": "income_band"
+          },
+          {
+            "name": "INCOME_BAND",
+            "type": "string",
+            "keep": true,
+            "alias": "income_band_rank",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "<25K,25-50K,50-75K,75-100K,100-150K,150-250K,>250K"
+                }
+              ]
+            }
+          },
+          {
+            "name": "EMPLOYMENT_STATUS",
+            "type": "string",
+            "keep": true,
+            "alias": "employment_status"
+          },
+          {
+            "name": "OCCUPATION",
+            "type": "string",
+            "keep": true,
+            "alias": "occupation",
+            "transform": {
+              "fn": "initcap"
+            }
+          },
+          {
+            "name": "SOURCE_OF_FUNDS",
+            "type": "string",
+            "keep": true,
+            "alias": "source_of_funds"
+          },
+          {
+            "name": "CHANNEL",
+            "type": "string",
+            "keep": true,
+            "alias": "onboarding_channel",
+            "transform": {
+              "fn": "lower"
+            }
+          },
+          {
+            "name": "ONBOARDED_ON",
+            "type": "string",
+            "keep": true,
+            "alias": "onboarded_year",
+            "transform": {
+              "fn": "year"
+            }
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true,
+            "alias": "tenure_days",
+            "transform": {
+              "fn": "datediff",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "ONBOARDED_ON"
+                }
+              ]
+            }
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": true,
+            "alias": "days_since_kyc_review",
+            "transform": {
+              "fn": "datediff",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "KYC_REVIEWED_ON"
+                }
+              ]
+            }
+          },
+          {
+            "name": "ID_DOC_EXPIRY",
+            "type": "string",
+            "keep": true,
+            "alias": "days_to_id_expiry",
+            "transform": {
+              "fn": "datediff",
+              "args": [
+                {
+                  "kind": "column",
+                  "value": "business_date"
+                }
+              ]
+            }
+          },
+          {
+            "name": "CONSENT_MARKETING",
+            "type": "string",
+            "keep": true,
+            "alias": "marketing_consent",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "Y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "RELATIONSHIP_MGR_ID",
+            "type": "string",
+            "keep": true,
+            "alias": "has_relationship_manager",
+            "transform": {
+              "fn": "nvl2",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": 1
+                },
+                {
+                  "kind": "literal",
+                  "value": 0
+                }
+              ]
+            }
+          },
+          {
+            "name": "LOYALTY_TIER",
+            "type": "string",
+            "keep": true,
+            "alias": "loyalty_tier",
+            "transform": {
+              "fn": "coalesce",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "NONE"
+                }
+              ]
+            }
+          },
+          {
+            "name": "KYC_REVIEWED_ON",
+            "type": "string",
+            "keep": false
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      },
+      {
+        "name": "df_dim",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "silver.customer_dim"
+        },
+        "columns": [
+          {
+            "name": "CUSTOMER_ID",
+            "type": "bigint",
+            "keep": true,
+            "alias": "customer_id"
+          },
+          {
+            "name": "SEGMENT",
+            "type": "string",
+            "keep": true,
+            "alias": "segment"
+          },
+          {
+            "name": "BRANCH_CODE",
+            "type": "string",
+            "keep": true,
+            "alias": "home_branch"
+          },
+          {
+            "name": "KYC_RISK_RATING",
+            "type": "string",
+            "keep": true,
+            "alias": "kyc_risk_rating"
+          },
+          {
+            "name": "KYC_RISK_RATING",
+            "type": "string",
+            "keep": true,
+            "alias": "kyc_risk_level",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "LOW,MEDIUM,HIGH"
+                }
+              ]
+            }
+          },
+          {
+            "name": "is_current",
+            "type": "boolean",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "is_current = true"
+        ]
+      },
+      {
+        "name": "df_events",
+        "source": {
+          "kind": "iceberg",
+          "catalog": "gcp-biglake",
+          "table": "raw.customer_event"
+        },
+        "columns": [
+          {
+            "name": "event_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "customer_id",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "event_type",
+            "type": "string",
+            "keep": true,
+            "alias": "is_login",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "LOGIN"
+                }
+              ]
+            }
+          },
+          {
+            "name": "event_type",
+            "type": "string",
+            "keep": true,
+            "alias": "is_transfer",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "TRANSFER"
+                }
+              ]
+            }
+          },
+          {
+            "name": "event_type",
+            "type": "string",
+            "keep": true,
+            "alias": "is_bill_payment",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "BILL_PAY"
+                }
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "type": "string",
+            "keep": true,
+            "alias": "is_successful",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "OK"
+                }
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "type": "string",
+            "keep": true,
+            "alias": "is_app",
+            "transform": {
+              "fn": "find_in_set",
+              "args": [
+                {
+                  "kind": "literal",
+                  "value": "APP"
+                }
+              ]
+            }
+          },
+          {
+            "name": "amount_cents",
+            "type": "bigint",
+            "keep": true
+          },
+          {
+            "name": "latency_ms",
+            "type": "int",
+            "keep": true
+          },
+          {
+            "name": "risk_score",
+            "type": "double",
+            "keep": true
+          },
+          {
+            "name": "session_id",
+            "type": "string",
+            "keep": true
+          },
+          {
+            "name": "business_date",
+            "type": "date",
+            "keep": false
+          }
+        ],
+        "filters": [
+          "business_date = '${business_date}'"
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "features",
+        "format": "iceberg",
+        "catalog": "gcp-biglake",
+        "table": "silver.customer_day_features",
+        "load": {
+          "mode": "overwrite",
+          "strategy": "table",
+          "overwriteFilter": "business_date = '${business_date}'"
+        }
+      }
+    ],
+    "description": "One row per customer with card activity on the business day: the day's card behaviour (volume, net spend, declines, returns, card-not-present and e-commerce share, cash advances, night activity, the riskiest band touched) joined to the day's KYC profile snapshot (PEP and sanctions flags, AML and credit scores, income band, tenure and KYC-review age, ID expiry) and the current customer dimension, with the customer's digital engagement for the day. Only non-sensitive profile columns are read; names, DOB, addresses, SSN, ID numbers, email, phones and postal codes are never touched, and the card PAN is not read at all. Feeds customer_360.",
+    "parameters": [
+      {
+        "name": "business_date",
+        "type": "date"
+      }
+    ],
+    "joins": [
+      {
+        "name": "txn_by_customer",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "txn_id IS NOT NULL"
+        ],
+        "groupBy": [
+          "business_date",
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "net_amount"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "avg",
+            "alias": "avg_txn_amount"
+          },
+          {
+            "column": "is_declined",
+            "fn": "sum",
+            "alias": "decline_count"
+          },
+          {
+            "column": "is_declined",
+            "fn": "avg",
+            "alias": "decline_rate"
+          },
+          {
+            "column": "is_return",
+            "fn": "sum",
+            "alias": "return_count"
+          },
+          {
+            "column": "is_card_not_present",
+            "fn": "avg",
+            "alias": "card_not_present_rate"
+          },
+          {
+            "column": "is_ecommerce",
+            "fn": "sum",
+            "alias": "ecommerce_txn_count"
+          },
+          {
+            "column": "is_cash_advance",
+            "fn": "sum",
+            "alias": "cash_advance_count"
+          },
+          {
+            "column": "txn_risk_level",
+            "fn": "max",
+            "alias": "max_txn_risk_level"
+          },
+          {
+            "column": "fraud_score",
+            "fn": "avg",
+            "alias": "avg_fraud_score"
+          },
+          {
+            "column": "fraud_score",
+            "fn": "max",
+            "alias": "max_fraud_score"
+          },
+          {
+            "column": "merchant_id",
+            "fn": "approx_count_distinct",
+            "alias": "distinct_merchants"
+          },
+          {
+            "column": "txn_hour_frac",
+            "fn": "min",
+            "alias": "first_txn_clock"
+          },
+          {
+            "column": "txn_hour_frac",
+            "fn": "max",
+            "alias": "last_txn_clock"
+          }
+        ]
+      },
+      {
+        "name": "purchases",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "txn_status = 'APPROVED'",
+          "return_flag = 'N'"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "purchase_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "purchase_amount"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "max",
+            "alias": "largest_purchase"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "min",
+            "alias": "smallest_purchase"
+          }
+        ]
+      },
+      {
+        "name": "night_activity",
+        "left": "df_txn",
+        "type": "passthrough",
+        "filters": [
+          "txn_hour_frac < 6"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "txn_id",
+            "fn": "count",
+            "alias": "night_txn_count"
+          },
+          {
+            "column": "txn_amount",
+            "fn": "sum",
+            "alias": "night_amount"
+          }
+        ]
+      },
+      {
+        "name": "digital_by_customer",
+        "left": "df_events",
+        "type": "passthrough",
+        "filters": [
+          "event_id IS NOT NULL"
+        ],
+        "groupBy": [
+          "customer_id"
+        ],
+        "aggregates": [
+          {
+            "column": "event_id",
+            "fn": "count",
+            "alias": "digital_events"
+          },
+          {
+            "column": "is_login",
+            "fn": "sum",
+            "alias": "logins"
+          },
+          {
+            "column": "is_transfer",
+            "fn": "sum",
+            "alias": "transfers"
+          },
+          {
+            "column": "is_bill_payment",
+            "fn": "sum",
+            "alias": "bill_payments"
+          },
+          {
+            "column": "is_successful",
+            "fn": "avg",
+            "alias": "digital_success_rate"
+          },
+          {
+            "column": "is_app",
+            "fn": "sum",
+            "alias": "app_events"
+          },
+          {
+            "column": "amount_cents",
+            "fn": "sum",
+            "alias": "digital_payment_cents"
+          },
+          {
+            "column": "latency_ms",
+            "fn": "avg",
+            "alias": "avg_latency_ms"
+          },
+          {
+            "column": "risk_score",
+            "fn": "max",
+            "alias": "max_session_risk_score"
+          },
+          {
+            "column": "session_id",
+            "fn": "approx_count_distinct",
+            "alias": "digital_sessions"
+          }
+        ]
+      },
+      {
+        "name": "card_day",
+        "left": "txn_by_customer",
+        "right": "purchases",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "card_day_night",
+        "left": "card_day",
+        "right": "night_activity",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "with_profile",
+        "left": "df_profile",
+        "right": "card_day_night",
+        "type": "inner",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "with_dim",
+        "left": "df_dim",
+        "right": "with_profile",
+        "type": "inner",
+        "using": [
+          "customer_id"
+        ]
+      },
+      {
+        "name": "features",
+        "left": "with_dim",
+        "right": "digital_by_customer",
+        "type": "left",
+        "using": [
+          "customer_id"
+        ]
+      }
+    ]
+  }
+}

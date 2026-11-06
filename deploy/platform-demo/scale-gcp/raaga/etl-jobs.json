@@ -1,0 +1,10 @@
+[
+  {"job_id": "etl-customer-dim-scd2", "pipeline": "customer_dim_scd2", "after": ["ingest-customer-profile"],
+   "name": "Silver: customer dimension SCD2 from the day's snapshot (silver.customer_dim)"},
+  {"job_id": "etl-customer-txn-summary", "pipeline": "customer_txn_summary", "after": ["ingest-card-txn", "etl-customer-dim-scd2"],
+   "name": "Gold: the day's card activity per customer with the current segment (gold.customer_txn_summary)"},
+  {"job_id": "etl-branch-performance", "pipeline": "branch_performance", "after": ["ingest-branch", "ingest-card-txn"],
+   "name": "Gold: the day's branch performance (gold.branch_performance)"},
+  {"job_id": "etl-digital-engagement", "pipeline": "digital_engagement", "after": ["ingest-customer-events", "etl-customer-dim-scd2"],
+   "name": "Gold: the day's digital activity per segment and channel (gold.digital_engagement)"}
+]
