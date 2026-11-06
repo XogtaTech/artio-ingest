@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"os"
 	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -204,7 +205,17 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 	}
 	schema := arrow.NewSchema(fields, nil)
 	cw := &countWriter{w: w}
-	props := parquet.NewWriterProperties(parquet.WithCompression(codec))
+	// Dictionary encoding is on by default and is actively harmful for
+	// protected columns. A token is a high-cardinality random value, so the
+	// dictionary never converges: a CPU profile of a warm 100M run spent 12.6%
+	// of all samples in arrow hashing.HashTable.lookup and another 6.4% in
+	// upsize, while the same writer on undecorated source columns ran at
+	// 381k rows/s. SNOOK_PARQUET_DICTIONARY=off turns it off.
+	opts := []parquet.WriterProperty{parquet.WithCompression(codec)}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("SNOOK_PARQUET_DICTIONARY")), "off") {
+		opts = append(opts, parquet.WithDictionaryDefault(false))
+	}
+	props := parquet.NewWriterProperties(opts...)
 	fw, err := pqarrow.NewFileWriter(schema, cw, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		return nil, err
