@@ -20,7 +20,7 @@ be exposed to the cloud.
 | snook-obs | Request ids, Prometheus metrics, W3C/OTLP tracing, JSON logging and live/ready, stdlib only, copied into custody's and keyring's cores | Code complete; tests included |
 | snook-secrets | Credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with current and previous versions for rotation, and the scanner that keeps values out of contracts | Code complete; tests included; CI-gated |
 | snook-api / snook-ui | Contract authoring control plane (dev-phase; meant to bind loopback, path-confined, capability-aware); sessions via LDAP bind and OIDC authorization-code flow; publishes contracts to GitHub or Bitbucket | Code complete |
-| snook-custody | The licensed vault that mints irreversible surrogate tokens | **Not in this repository.** Separate repo, separate licence; the open-core boundary runs exactly there (docs/packaging.md). Its client half ships here as `snook-tokstage/tokclient` |
+| snook-custody | The licensed vault that mints irreversible surrogate tokens | **Not in this repository.** Separate repo, the same licence terms; the packaging boundary runs exactly there (docs/packaging.md). Its client half ships here as `snook-tokstage/tokclient` |
 | keyring | Per-subject data encryption keys and their destruction (crypto-shredding), for the `encrypt` mode | **Not in this repository.** A sibling checkout at `../keyring` is needed to build snook-extract and snook-tokstage, whose `go.mod` files replace `keyring/client` and `keyring/core` with it |
 
 The DB2 and ODBC source types need a native driver installed on the host that
@@ -169,3 +169,13 @@ the current credential and the version before the last rotation, so a
 password rotated mid-run still opens. `snook-run validate` and the
 `no secrets in contracts` CI job refuse a contract that carries a value.
 See `snook-secrets/README.md`.
+
+## Licence
+
+**Business Source License 1.1**, converting to Apache-2.0 on 2030-08-31. You may
+read, modify and run it anywhere for development, testing and evaluation.
+Production use is free for an organization that, with its affiliates, has
+fewer than 50 employees and less than US$50 million in annual revenue; any
+other production deployment needs a commercial licence from Xogta Technologies
+Limited, and no one may offer it as a hosted service under the grant. See
+[LICENSE](LICENSE).
