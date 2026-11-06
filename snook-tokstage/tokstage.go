@@ -25,6 +25,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"math"
 	"runtime"
 	"sort"
@@ -562,17 +563,7 @@ func (s *Stage) ApplyColumnCtx(ctx context.Context, name string, values []string
 		return out, nil
 	}
 
-	if c.spec.Mode == ModePseudonymize || c.spec.Mode == ModeMask {
-		for k, i := range idx {
-			out[i] = c.transformText(raw[k])
-		}
-		s.mu.Lock()
-		s.stats.ValuesTokens += int64(len(idx))
-		s.mu.Unlock()
-		return out, nil
-	}
-
-	if err := s.encryptAll(c, out, idx, raw); err != nil {
+	if err := s.protectAll(c, out, idx, raw); err != nil {
 		return nil, fmt.Errorf("tokstage: column %s: %w", name, err)
 	}
 	s.mu.Lock()
@@ -581,18 +572,19 @@ func (s *Stage) ApplyColumnCtx(ctx context.Context, name string, values []string
 	return out, nil
 }
 
-// encryptAll enciphers the column across up to Workers goroutines.
+// protectAll applies a local operator — FF1, pseudonymize or mask — across up
+// to Workers goroutines.
 //
-// FF1 is arithmetic on one value with no reference to any other, which is what
-// makes this safe to split and why the output does not depend on how it was
-// split: worker w writes only out[idx[k]] for the k it owns, and enciphering a
-// value is a pure function of the value, the key and the tweak. A run with four
-// workers and a run with one produce the same bytes.
+// Each is arithmetic on one value with no reference to any other, which is
+// what makes this safe to split and why the output does not depend on how it
+// was split: worker w writes only out[idx[k]] for the k it owns, and
+// protecting a value is a pure function of the value, the key and the tweak.
+// A run with four workers and a run with one produce the same bytes.
 //
 // The split is contiguous rather than interleaved so each worker walks values
-// of similar shape, and each holds its own scratch — the buffers in it are
-// reused down the worker's slice and shared with nobody.
-func (s *Stage) encryptAll(c *column, out []string, idx []int, raw []string) error {
+// of similar shape, and each holds its own scratch — the buffers and the HMAC
+// state in it are reused down the worker's slice and shared with nobody.
+func (s *Stage) protectAll(c *column, out []string, idx []int, raw []string) error {
 	n := len(raw)
 	workers := s.workers
 	if max := n / minPerWorker; workers > max {
@@ -601,7 +593,7 @@ func (s *Stage) encryptAll(c *column, out []string, idx []int, raw []string) err
 	if workers <= 1 {
 		sc := newScratch(len(raw[0]))
 		for k := range raw {
-			v, err := c.encrypt(raw[k], sc)
+			v, err := c.protect(raw[k], sc)
 			if err != nil {
 				return err
 			}
@@ -627,7 +619,7 @@ func (s *Stage) encryptAll(c *column, out []string, idx []int, raw []string) err
 			defer wg.Done()
 			sc := newScratch(len(raw[lo]))
 			for k := lo; k < hi; k++ {
-				v, err := c.encrypt(raw[k], sc)
+				v, err := c.protect(raw[k], sc)
 				if err != nil {
 					errs[w] = err
 					return
@@ -699,7 +691,15 @@ type scratch struct {
 	runes []rune
 	pos   []int
 	vals  []uint16
+	enc   []uint16 // the cipher's output, written in place of a fresh slice
 	upper []bool
+
+	// The keyed HMAC for pseudonymize, built on first use and Reset between
+	// values. Constructing one per value meant a fresh hash state and the
+	// inner and outer key pads recomputed a million times a second; Reset
+	// keeps the pads and clears only the running digest.
+	mac hash.Hash
+	sum [sha256.Size]byte
 }
 
 // newScratch sizes the buffers from the first value in the column, which for a
@@ -711,18 +711,46 @@ func newScratch(n int) *scratch {
 		runes: make([]rune, 0, n),
 		pos:   make([]int, 0, n),
 		vals:  make([]uint16, 0, n),
+		enc:   make([]uint16, 0, n),
 		upper: make([]bool, 0, n),
 	}
 }
 
-// transformText applies the text-protection operators: pseudonymize and mask.
-//
+// protect applies the column's local operator to one value.
+func (c *column) protect(value string, sc *scratch) (string, error) {
+	switch c.spec.Mode {
+	case ModePseudonymize:
+		return c.pseudonymize(value, sc), nil
+	case ModeMask:
+		return c.mask(value), nil
+	default:
+		return c.encrypt(value, sc)
+	}
+}
+
 // pseudonymize is a keyed HMAC over the scope's tweak plus the value —
 // deterministic, so the same name maps to the same surrogate everywhere the
 // contract allows linkage, and different wherever it forbids it. Truncated to
 // 80 bits: beyond collision-range honesty there is nothing to preserve, which
 // is the point — unlike fpe there is no format to keep.
-//
+func (c *column) pseudonymize(value string, sc *scratch) string {
+	if sc.mac == nil {
+		sc.mac = hmac.New(sha256.New, c.pkey)
+	} else {
+		sc.mac.Reset()
+	}
+	sc.mac.Write([]byte(value))
+	sc.mac.Sum(sc.sum[:0])
+
+	// "psn_" and the first twenty hex characters, which are the first ten
+	// bytes of the MAC: the same output the string concatenation produced,
+	// built once on the stack and converted once.
+	var buf [4 + 20]byte
+	copy(buf[:4], "psn_")
+	hex.Encode(buf[4:], sc.sum[:10])
+	return string(buf[:])
+}
+
 // mask keeps shape, hides content. Separators survive (a masked phone number
 // still reads as a phone number); trailing alphanumerics may survive per
 // MaskKeepLast for display conventions like card-last-four.
@@ -734,13 +762,7 @@ func newScratch(n int) *scratch {
 // lineage facet and the catalog tag both asserted a masking that had not
 // happened. At least one character is always masked; a mode named mask that
 // returns its input is worse than no mode at all.
-func (c *column) transformText(value string) string {
-	if c.spec.Mode == ModePseudonymize {
-		mac := hmac.New(sha256.New, c.pkey)
-		mac.Write([]byte(value))
-		return "psn_" + hex.EncodeToString(mac.Sum(nil))[:20]
-	}
-
+func (c *column) mask(value string) string {
 	runes := []rune(value)
 	alnum := 0
 	for _, r := range runes {
@@ -841,13 +863,14 @@ func (c *column) encrypt(value string, sc *scratch) (string, error) {
 			return "", fmt.Errorf(
 				"tokstage: luhn column received a non-digit value %q", value)
 		}
-		enc, err = cipher.EncryptLuhn(c.tweak, vals)
+		enc, err = cipher.EncryptLuhnTo(sc.enc[:0], c.tweak, vals)
 	} else {
-		enc, err = cipher.Encrypt(c.tweak, vals)
+		enc, err = cipher.EncryptTo(sc.enc[:0], c.tweak, vals)
 	}
 	if err != nil {
 		return "", err
 	}
+	sc.enc = enc
 	for k, i := range pos {
 		v := enc[k]
 		var r rune

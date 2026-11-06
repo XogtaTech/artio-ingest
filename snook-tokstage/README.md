@@ -75,3 +75,31 @@ to misuse. `go.mod` requires `github.com/xogtatech/keyring/core`, replaced
 with the sibling checkout at `../../keyring/core`, although no file in this
 module imports it; the interfaces above are how Keyring stays out of the
 import graph.
+
+## Cost
+
+Measured on a 12-core M4 Pro, Go 1.26, `go test -bench . -benchmem`
+(`bench_test.go`), before and after the 2 November 2026 pass over the
+cipher's hot path:
+
+| | before | after |
+|---|---|---|
+| FF1 alone, 9 digits | 1,219 ns, 11 allocs | 687 ns, 1 alloc (0 via `EncryptTo`) |
+| `ApplyColumn`, FPE, 10k SINs | 1.40M values/s, 12 allocs/value | 2.31M values/s, 1 alloc/value |
+| `ApplyColumn` overlapped on 12 cores | 3.8M values/s | 6.4M values/s |
+| `ApplyColumn`, pseudonymize, 10k names | — | 14.1M values/s |
+
+What changed, in order of effect: the CBC-MAC chaining value over P and the
+fixed part of Q is computed once per call rather than once per round (three of
+every four AES block calls were re-hashing the same bytes); the Feistel
+arithmetic runs on machine words whenever a half fits one, which is every PAN,
+SIN and phone number, with the `math/big` path kept for longer values and the
+two held together by `TestFastPathMatchesBigPath`; the CBC-MAC XORs a block at
+a time; `EncryptTo` writes into the caller's buffer; pseudonymize keeps one
+HMAC per worker and resets it. The remaining allocation per value is the
+output string.
+
+None of this moves a run on its own. The extract is latency-bound in its
+transform stage before it is CPU-bound here (see
+`estate-lab/FINDINGS-retrieval.md`); what this buys is headroom on the source
+machines once that stage is widened.

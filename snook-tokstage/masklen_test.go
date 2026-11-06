@@ -15,7 +15,7 @@ func TestMaskNeverReturnsTheValueWhole(t *testing.T) {
 	const pan = "4111111111111111" // 16 alphanumerics
 	for _, keep := range []int{0, 4, 15, 16, 17, 32} {
 		c := &column{spec: Column{Mode: ModeMask, MaskKeepLast: keep}}
-		got := c.transformText(pan)
+		got := c.mask(pan)
 		if got == pan {
 			t.Errorf("mask_keep_last=%d returned the value unchanged: %q", keep, got)
 		}
@@ -30,7 +30,7 @@ func TestMaskNeverReturnsTheValueWhole(t *testing.T) {
 func TestMaskOnAValueShorterThanTheKeep(t *testing.T) {
 	for _, tc := range []struct{ value string }{{"AB-12"}, {"7"}, {"ab"}} {
 		c := &column{spec: Column{Mode: ModeMask, MaskKeepLast: 32}}
-		got := c.transformText(tc.value)
+		got := c.mask(tc.value)
 		if got == tc.value {
 			t.Errorf("%q came back unchanged under a keep larger than itself", tc.value)
 		}
@@ -41,11 +41,11 @@ func TestMaskOnAValueShorterThanTheKeep(t *testing.T) {
 // exactly that many, and separators still survive so the shape reads.
 func TestMaskStillKeepsWhatItIsAskedTo(t *testing.T) {
 	c := &column{spec: Column{Mode: ModeMask, MaskKeepLast: 4}}
-	if got, want := c.transformText("4111111111111111"), "••••••••••••1111"; got != want {
+	if got, want := c.mask("4111111111111111"), "••••••••••••1111"; got != want {
 		t.Errorf("keep=4 over a pan: got %q want %q", got, want)
 	}
 	c = &column{spec: Column{Mode: ModeMask, MaskKeepLast: 2}}
-	if got, want := c.transformText("555-1234"), "•••-••34"; got != want {
+	if got, want := c.mask("555-1234"), "•••-••34"; got != want {
 		t.Errorf("separators must survive: got %q want %q", got, want)
 	}
 }

@@ -30,15 +30,25 @@ var ErrLuhn = errors.New("fpe: value does not satisfy the Luhn check")
 // MinDomain comfortably, but a short Luhn field may not, and this returns
 // ErrDomain rather than weakening the guard.
 func (f *FF1) EncryptLuhn(tweak []byte, x []uint16) ([]uint16, error) {
-	return f.luhn(tweak, x, false)
+	return f.luhn(nil, tweak, x, false)
 }
 
 // DecryptLuhn inverts EncryptLuhn.
 func (f *FF1) DecryptLuhn(tweak []byte, x []uint16) ([]uint16, error) {
-	return f.luhn(tweak, x, true)
+	return f.luhn(nil, tweak, x, true)
 }
 
-func (f *FF1) luhn(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
+// EncryptLuhnTo is EncryptLuhn writing into dst; see EncryptTo.
+func (f *FF1) EncryptLuhnTo(dst []uint16, tweak []byte, x []uint16) ([]uint16, error) {
+	return f.luhn(dst, tweak, x, false)
+}
+
+// DecryptLuhnTo is DecryptLuhn writing into dst; see EncryptTo.
+func (f *FF1) DecryptLuhnTo(dst []uint16, tweak []byte, x []uint16) ([]uint16, error) {
+	return f.luhn(dst, tweak, x, true)
+}
+
+func (f *FF1) luhn(dst []uint16, tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 	if f.radix != 10 {
 		return nil, fmt.Errorf("fpe: Luhn preservation needs radix 10, got %d", f.radix)
 	}
@@ -51,18 +61,16 @@ func (f *FF1) luhn(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 
 	payload := x[:len(x)-1]
 
-	var out []uint16
-	var err error
-	if invert {
-		out, err = f.Decrypt(tweak, payload)
-	} else {
-		out, err = f.Encrypt(tweak, payload)
+	// Room for the check digit too, so the append below does not grow.
+	if cap(dst) < len(x) {
+		dst = make([]uint16, 0, len(x))
 	}
+	out, err := f.round(dst, tweak, payload, invert)
 	if err != nil {
 		return nil, err
 	}
 
-	return append(out, LuhnCheck(out)), nil
+	return append(out, luhnCheckOf(out)), nil
 }
 
 // LuhnValid reports whether a decimal numeral string satisfies the Luhn check,
@@ -76,10 +84,25 @@ func LuhnValid(x []uint16) bool {
 
 // LuhnCheck returns the check digit that makes payload a valid Luhn number when
 // appended to it.
-func LuhnCheck(payload []uint16) uint16 {
-	// The check digit will sit at position 0 counting from the right, where it
-	// is never doubled, so it contributes its own value to the sum.
-	sum := luhnSum(append(append([]uint16(nil), payload...), 0))
+func LuhnCheck(payload []uint16) uint16 { return luhnCheckOf(payload) }
+
+// luhnCheckOf is LuhnCheck without copying the payload. The check digit will
+// sit at position 0 counting from the right, where it is never doubled, so
+// summing payload||0 is summing the payload with every position moved up one.
+func luhnCheckOf(payload []uint16) uint16 {
+	sum := 0
+	n := len(payload)
+	for i, d := range payload {
+		pos := n - i // the position once the check digit occupies zero
+		v := int(d)
+		if pos%2 == 1 {
+			v *= 2
+			if v > 9 {
+				v -= 9
+			}
+		}
+		sum += v
+	}
 	return uint16((10 - sum%10) % 10)
 }
 

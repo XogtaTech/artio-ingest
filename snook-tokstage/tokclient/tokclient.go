@@ -96,6 +96,8 @@ type Client struct {
 	auth        string
 	concurrency int
 	window      int
+	// minPerRequest is the floor on a divided part. Zero means MinPerRequest.
+	minPerRequest int
 	// sem bounds requests in flight across the client, not per call.
 	sem chan struct{}
 	// Fields rather than the constants, so a test can walk the ladder fast.
@@ -136,6 +138,18 @@ type Options struct {
 	// Concurrency is how many requests may be in flight at once. Zero means
 	// DefaultConcurrency.
 	Concurrency int
+
+	// MinPerRequest is the least work a divided part may carry. Zero means
+	// MinPerRequest.
+	//
+	// It is the real ceiling on concurrency, and it was a constant until a
+	// 100M-row load made that visible: plan() will not create more parts than
+	// n/MinPerRequest, so a reader handing over 8192 values could never have
+	// more than eight requests in flight however high Concurrency was set,
+	// and the vaults sat at 5-9% CPU while the client waited. A caller that
+	// knows its vault is dedicated and near can afford smaller parts; the
+	// default stays where it was for one that does not.
+	MinPerRequest int
 	// Window overrides the values carried by one request; zero means Window.
 	// One request is one transaction, so this sets how often the vault's
 	// primary waits for its standby.
@@ -188,11 +202,16 @@ func New(o Options) (*Client, error) {
 	if win <= 0 {
 		win = Window
 	}
+	minPer := o.MinPerRequest
+	if minPer <= 0 {
+		minPer = MinPerRequest
+	}
 	return &Client{endpoint: ep, path: path, http: hc,
 		auth: strings.TrimSpace(o.Auth), concurrency: conc, window: win,
-		sem:        make(chan struct{}, conc),
-		maxElapsed: o.MaxElapsed,
-		retryBase:  RetryBase, retryMax: RetryMax}, nil
+		minPerRequest: minPer,
+		sem:           make(chan struct{}, conc),
+		maxElapsed:    o.MaxElapsed,
+		retryBase:     RetryBase, retryMax: RetryMax}, nil
 }
 
 // Stats returns what the vault reported over this client's lifetime.
@@ -252,7 +271,11 @@ func (c *Client) plan(n int) []int {
 	parts := (n + window - 1) / window
 	limit := c.concurrencyLimit()
 	if parts < limit {
-		if want := n / MinPerRequest; want > parts {
+		minPer := c.minPerRequest
+		if minPer <= 0 {
+			minPer = MinPerRequest
+		}
+		if want := n / minPer; want > parts {
 			parts = want
 		}
 		if parts > limit {

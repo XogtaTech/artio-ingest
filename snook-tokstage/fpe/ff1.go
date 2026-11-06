@@ -64,16 +64,24 @@
 // allocation off the per-value path — see round() — because at 179 allocations
 // per value the encryption contended on the allocator well before it contended
 // on cores, and parallelism cannot fix what the allocator is serialising.
+//
+// The second pass took it from eleven allocations a value to none: the Feistel
+// arithmetic runs on machine words whenever the halves fit one (every PAN, SIN
+// and phone number does), the CBC-MAC XORs a block at a time, and EncryptTo
+// writes into the caller's buffer. What remains is the AES itself, which is
+// hardware on every platform this ships to.
 package fpe
 
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
 	"math/big"
+	"math/bits"
 	"sync"
 )
 
@@ -133,6 +141,10 @@ type FF1 struct {
 
 	lengths sync.Map  // int(n) -> *params
 	pool    sync.Pool // *work
+
+	// noFast disables the machine-word Feistel path so a test can hold the
+	// two arithmetic paths against each other. Never set outside tests.
+	noFast bool
 }
 
 // params are the round constants for one input length. They depend only on the
@@ -145,6 +157,21 @@ type params struct {
 	modU *big.Int
 	modV *big.Int
 	err  error // domain check for this length, computed once
+
+	// fast is set when the longer half fits a single chunk, so radix^v fits
+	// a uint64 and every quantity the Feistel round manipulates — NUM of a
+	// half, the round output y reduced modulo radix^m, their sum — is a
+	// machine word. That is every value this platform tokenizes: a 19-digit
+	// PAN splits into halves of 9 and 10, and radix 36 fits twelve
+	// characters a half. The big.Int path remains for anything longer, and
+	// TestFastPathMatchesBigPath holds the two against each other.
+	//
+	// Before this, each round's modular add cost a heap allocation inside
+	// math/big (ten of the eleven allocations per value) and roughly a
+	// quarter of the CPU time, which at a million values a second is the
+	// allocator being asked to keep up with the cipher.
+	fast           bool
+	modU64, modV64 uint64
 }
 
 // work is the scratch for one call, rented from the pool and returned at the
@@ -156,6 +183,7 @@ type work struct {
 	q      []byte
 	s      []byte
 	r      []byte // 16 bytes: the PRF output, then the keystream seed
+	r0     []byte // 16 bytes: the CBC-MAC chaining value over the fixed prefix
 	tmp    []byte // 16 bytes: CBC-MAC scratch
 	blk    []byte // 16 bytes
 	enc    []byte // 16 bytes
@@ -208,7 +236,8 @@ func newUnchecked(key []byte, radix int) (*FF1, error) {
 
 	f.pool.New = func() any {
 		return &work{
-			r: make([]byte, aes.BlockSize), tmp: make([]byte, aes.BlockSize),
+			r: make([]byte, aes.BlockSize), r0: make([]byte, aes.BlockSize),
+			tmp: make([]byte, aes.BlockSize),
 			blk: make([]byte, aes.BlockSize), enc: make([]byte, aes.BlockSize),
 			ctr: make([]byte, aes.BlockSize),
 			y:   new(big.Int), c: new(big.Int), num: new(big.Int),
@@ -235,12 +264,26 @@ func (f *FF1) Radix() int { return int(f.radix) }
 // value under a different tweak enciphers differently, which is how cross-dataset
 // linkage becomes an explicit choice rather than an accident.
 func (f *FF1) Encrypt(tweak []byte, x []uint16) ([]uint16, error) {
-	return f.round(tweak, x, false)
+	return f.round(nil, tweak, x, false)
 }
 
 // Decrypt is the inverse of Encrypt under the same key, radix and tweak.
 func (f *FF1) Decrypt(tweak []byte, x []uint16) ([]uint16, error) {
-	return f.round(tweak, x, true)
+	return f.round(nil, tweak, x, true)
+}
+
+// EncryptTo is Encrypt writing its result into dst, which is grown if it
+// cannot hold len(x) numerals. With a dst of sufficient capacity the call
+// allocates nothing, which is what lets a column loop reuse one buffer for
+// every value. dst may be x itself: the halves are copied out before anything
+// is written back.
+func (f *FF1) EncryptTo(dst []uint16, tweak []byte, x []uint16) ([]uint16, error) {
+	return f.round(dst, tweak, x, false)
+}
+
+// DecryptTo is Decrypt writing into dst; see EncryptTo.
+func (f *FF1) DecryptTo(dst []uint16, tweak []byte, x []uint16) ([]uint16, error) {
+	return f.round(dst, tweak, x, true)
 }
 
 // paramsFor returns the round constants for an input of length n, computing
@@ -261,6 +304,14 @@ func (f *FF1) paramsFor(n int) *params {
 	p.d = 4*((p.bLen+3)/4) + 4
 	p.modU = new(big.Int).Exp(f.rbig, big.NewInt(int64(p.u)), nil)
 	p.modV = new(big.Int).Exp(f.rbig, big.NewInt(int64(p.v)), nil)
+
+	// v >= u, so if radix^v fits a word both moduli do. chunk is by
+	// construction the largest k with radix^k <= MaxUint64.
+	if !f.noFast && p.v <= f.chunk {
+		p.fast = true
+		p.modU64 = f.pow64(p.u)
+		p.modV64 = f.pow64(p.v)
+	}
 
 	// radix^n >= MinDomain, computed without overflowing for long inputs.
 	switch {
@@ -286,9 +337,14 @@ func (f *FF1) paramsFor(n int) *params {
 // Everything the ten rounds touch is rented once from the pool: the two halves
 // swap buffers instead of being reallocated, Q is built once and only its last
 // bLen+1 bytes are rewritten per round, and the numeral conversions write into
-// big.Ints that keep their backing storage. Only the returned slice is fresh,
-// because the caller keeps it.
-func (f *FF1) round(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
+// big.Ints that keep their backing storage. The result goes into dst, or into
+// a fresh slice when dst cannot hold it, because the caller keeps it and the
+// halves go back in the pool.
+//
+// When the halves fit a machine word (params.fast) the round arithmetic runs
+// on uint64 and touches no big.Int at all; the two paths compute the same
+// function and TestFastPathMatchesBigPath holds them together.
+func (f *FF1) round(dst []uint16, tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 	n := len(x)
 	p := f.paramsFor(n)
 	if p.err != nil {
@@ -340,6 +396,31 @@ func (f *FF1) round(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 	stepAt := t + pad
 	numAt := stepAt + 1
 
+	// PRF(P || Q) is a CBC-MAC, and only the last block of Q — [step] and
+	// NUM(src) — changes between rounds whenever bLen + 1 fits a block. The
+	// chaining value over P and the rest of Q is therefore the same in all
+	// ten rounds and is computed once here; each round then costs one block
+	// call for the MAC instead of one per 16 bytes of tweak. This is the same
+	// function SP 800-38G defines, evaluated with the common prefix shared.
+	tail := q[qLen-aes.BlockSize:]
+	prefixed := p.bLen+1 <= aes.BlockSize
+	if prefixed {
+		clear(w.r0)
+		f.cbcmac(w.r0, pblk[:], w.tmp)
+		f.cbcmac(w.r0, q[:qLen-aes.BlockSize], w.tmp)
+	}
+	prf := func() []byte {
+		if prefixed {
+			copy(w.r, w.r0)
+			f.cbcmac(w.r, tail, w.tmp)
+		} else {
+			clear(w.r)
+			f.cbcmac(w.r, pblk[:], w.tmp)
+			f.cbcmac(w.r, q, w.tmp)
+		}
+		return f.expand(w, p.d)
+	}
+
 	for i := 0; i < rounds; i++ {
 		step := i
 		if invert {
@@ -355,15 +436,43 @@ func (f *FF1) round(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 		}
 
 		q[stepAt] = byte(step)
+
+		m := v
+		if step%2 == 0 {
+			m = u
+		}
+
+		if p.fast {
+			// NUM(src) as a word, written big-endian into the bLen bytes
+			// that end Q; it fits because bLen covers radix^v - 1 and
+			// len(src) <= v.
+			putBE(q[numAt:], f.fold(src))
+			s := prf()
+
+			mod := p.modV64
+			if step%2 == 0 {
+				mod = p.modU64
+			}
+			y := modBE(s, mod)
+			if invert {
+				out := b[:m]
+				f.strWord(out, subMod(f.fold(b), y, mod))
+				a, b = out, a
+			} else {
+				out := a[:m]
+				f.strWord(out, addMod(f.fold(a), y, mod))
+				a, b = b, out
+			}
+			continue
+		}
+
 		f.numInto(w.num, src, w)
 		w.num.FillBytes(q[numAt:]) // panics if it does not fit; by construction it does
 
-		w.y.SetBytes(f.expand(w, pblk[:], q, p.d))
+		w.y.SetBytes(prf())
 
-		m := v
 		mod := p.modV
 		if step%2 == 0 {
-			m = u
 			mod = p.modU
 		}
 
@@ -388,34 +497,114 @@ func (f *FF1) round(tweak []byte, x []uint16, invert bool) ([]uint16, error) {
 		}
 	}
 
-	// Fresh, because the caller keeps it and the halves go back in the pool.
-	res := make([]uint16, 0, n)
-	res = append(res, a...)
+	// Copied out, because the caller keeps it and the halves go back in the
+	// pool. dst may alias x: a and b live in the pool's buffers, so the copy
+	// reads nothing the append overwrites.
+	if cap(dst) < n {
+		dst = make([]uint16, 0, n)
+	}
+	res := append(dst[:0], a...)
 	return append(res, b...), nil
 }
 
-// expand builds S, the d-byte keystream for one round: PRF(P||Q) followed by as
-// many CIPH_K(R xor [j]^16) blocks as d requires.
-//
-// P and Q are MACed in sequence rather than concatenated first. CBC-MAC is
-// sequential over blocks, so chaining the two gives the same result as MACing
-// the join, without building the joined buffer.
-func (f *FF1) expand(w *work, p, q []byte, d int) []byte {
-	for i := range w.r {
-		w.r[i] = 0
+// pow64 is radix^k for k <= chunk, which cannot overflow by chunk's definition.
+func (f *FF1) pow64(k int) uint64 {
+	v := uint64(1)
+	for i := 0; i < k; i++ {
+		v *= uint64(f.radix)
 	}
-	f.cbcmac(w.r, p, w.tmp)
-	f.cbcmac(w.r, q, w.tmp)
+	return v
+}
 
+// putBE writes v big-endian into all of dst, zero-padded on the left. The
+// caller guarantees v < 256^len(dst).
+func putBE(dst []byte, v uint64) {
+	for i := len(dst) - 1; i >= 0; i-- {
+		dst[i] = byte(v)
+		v >>= 8
+	}
+}
+
+// modBE is NUM(s) mod m for a big-endian byte string of any length — the
+// round output y reduced modulo radix^m without ever holding y itself, which
+// at d = 16 is a 128-bit quantity.
+//
+// Below 2^56 the running value times 256 plus a byte still fits a word. Above
+// it the product is taken in two words and reduced with a 128-by-64 division;
+// hi is reduced first so the division's precondition (hi < m) holds whatever
+// m is.
+func modBE(s []byte, m uint64) uint64 {
+	var acc uint64
+	if m <= 1<<56 {
+		for _, c := range s {
+			acc = (acc<<8 | uint64(c)) % m
+		}
+		return acc
+	}
+	for _, c := range s {
+		hi, lo := bits.Mul64(acc, 256)
+		lo, carry := bits.Add64(lo, uint64(c), 0)
+		hi += carry
+		acc = bits.Rem64(hi%m, lo, m)
+	}
+	return acc
+}
+
+// addMod is (x + y) mod m for x, y < m, without the sum ever overflowing: a
+// carry out means the true sum is 2^64 + lo, and subtracting m from that
+// wraps back to exactly the right residue.
+func addMod(x, y, m uint64) uint64 {
+	lo, carry := bits.Add64(x, y, 0)
+	if carry != 0 || lo >= m {
+		lo -= m
+	}
+	return lo
+}
+
+// subMod is (x - y) mod m for x, y < m, kept non-negative like big.Int.Mod.
+func subMod(x, y, m uint64) uint64 {
+	if x >= y {
+		return x - y
+	}
+	return x + (m - y)
+}
+
+// strWord is STR^m_radix for a value that fits a word: v written as len(out)
+// numerals, zero-padded on the left.
+//
+// Radix 10 is spelled out so the division is by a constant, which the
+// compiler turns into a multiply; a division by a variable radix is the
+// slowest instruction in the whole round.
+func (f *FF1) strWord(out []uint16, v uint64) {
+	if f.radix == 10 {
+		for i := len(out) - 1; i >= 0; i-- {
+			out[i] = uint16(v % 10)
+			v /= 10
+		}
+		return
+	}
+	r := uint64(f.radix)
+	for i := len(out) - 1; i >= 0; i-- {
+		out[i] = uint16(v % r)
+		v /= r
+	}
+}
+
+// expand builds S, the d-byte keystream for one round, from the PRF output
+// already in w.r: R followed by as many CIPH_K(R xor [j]^16) blocks as d
+// requires.
+//
+// The PRF itself is computed by the caller, which MACs P and Q in sequence
+// rather than concatenating them: CBC-MAC is sequential over blocks, so
+// chaining the two gives the same result as MACing the join.
+func (f *FF1) expand(w *work, d int) []byte {
 	w.s = growBytes(w.s, ((d+15)/16)*16)
 	s := append(w.s[:0], w.r...)
 
 	for j := 1; len(s) < d; j++ {
 		binary.BigEndian.PutUint64(w.ctr[:8], 0)
 		binary.BigEndian.PutUint64(w.ctr[8:], uint64(j))
-		for k := range w.blk {
-			w.blk[k] = w.r[k] ^ w.ctr[k]
-		}
+		subtle.XORBytes(w.blk, w.r, w.ctr)
 		f.block.Encrypt(w.enc, w.blk)
 		s = append(s, w.enc...)
 	}
@@ -427,11 +616,13 @@ func (f *FF1) expand(w *work, p, q []byte, d int) []byte {
 // y. With y zeroed beforehand this is PRF as SP 800-38G defines it. The input is
 // always block-aligned by construction: P is 16 bytes and Q is padded to a
 // multiple of 16.
+//
+// The XOR goes through crypto/subtle, which does it a word (or a vector) at a
+// time. As a byte loop it was the single hottest line in the cipher: a fifth
+// of an encryption's time, more than the AES block calls it feeds.
 func (f *FF1) cbcmac(y, x, tmp []byte) {
 	for i := 0; i < len(x); i += aes.BlockSize {
-		for j := 0; j < aes.BlockSize; j++ {
-			tmp[j] = y[j] ^ x[i+j]
-		}
+		subtle.XORBytes(tmp, y, x[i:i+aes.BlockSize])
 		f.block.Encrypt(y, tmp)
 	}
 }
@@ -457,8 +648,18 @@ func (f *FF1) numInto(z *big.Int, x []uint16, w *work) *big.Int {
 }
 
 // fold reads up to chunk numerals as a single uint64.
+//
+// Radix 10 is spelled out so the multiply is by a constant: decimal is what
+// nearly every value through this package is, and the general form costs a
+// variable multiply per numeral.
 func (f *FF1) fold(x []uint16) uint64 {
 	var acc uint64
+	if f.radix == 10 {
+		for _, d := range x {
+			acc = acc*10 + uint64(d)
+		}
+		return acc
+	}
 	for _, d := range x {
 		acc = acc*uint64(f.radix) + uint64(d)
 	}
