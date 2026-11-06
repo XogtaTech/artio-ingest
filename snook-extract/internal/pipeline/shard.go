@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -20,6 +21,18 @@ import (
 // small enough to parallelise a scan and to retry a failed upload without
 // resending an hour of work.
 const ShardBytes int64 = 128 << 20
+
+// writeBuffer is what sits between the Parquet writer and the shard.
+//
+// Parquet writes in small pieces — page headers, dictionary pages, the column
+// chunk metadata after each column — and it writes them straight at whatever
+// it was given. Given a file that meant one write syscall per piece: profiling
+// a five-million-row extract found 11.5 seconds of CPU inside write(2) alone,
+// about a quarter of the run, for 700 MB of output.
+//
+// 4 MiB in front of it turns those into a few hundred writes. It costs 4 MiB
+// per open shard, and only one shard is open at a time.
+const writeBuffer = 4 << 20
 
 // Sink creates the shards. A filesystem and an object store differ only here.
 type Sink interface {
@@ -54,6 +67,7 @@ type ShardedWriter struct {
 	cur    io.WriteCloser
 	fw     *pqarrow.FileWriter
 	count  *countingWriter
+	buf    *bufio.Writer
 	digest hash.Hash
 	name   string
 	rows   int64
@@ -105,7 +119,11 @@ func (s *ShardedWriter) Write(rec arrow.Record) error {
 	// Checked after the write and between batches. Parquet buffers a row group
 	// before flushing, so the count lags the true size — the shards come out
 	// near the limit rather than exactly at it, which is what the limit is for.
-	if s.count.n >= s.limit {
+	//
+	// What has reached the sink plus what is still in the write buffer: the
+	// buffer holds up to 4 MiB, and counting only the far side of it made a
+	// shard limit smaller than that unreachable.
+	if s.count.n+int64(s.buf.Buffered()) >= s.limit {
 		return s.roll()
 	}
 	return nil
@@ -118,9 +136,12 @@ func (s *ShardedWriter) open() error {
 	}
 	s.cur, s.name = w, name
 	s.digest = sha256.New()
+	// The digest and the byte count are taken on the far side of the buffer,
+	// so they still describe exactly the bytes the shard receives.
 	s.count = &countingWriter{w: w, h: s.digest}
+	s.buf = bufio.NewWriterSize(s.count, writeBuffer)
 	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
-	fw, err := pqarrow.NewFileWriter(s.schema, s.count, props, pqarrow.DefaultWriterProps())
+	fw, err := pqarrow.NewFileWriter(s.schema, s.buf, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		w.Close()
 		return fmt.Errorf("parquet writer: %w", err)
@@ -139,6 +160,13 @@ func (s *ShardedWriter) roll() error {
 		s.cur.Close()
 		s.fw = nil
 		return err
+	}
+	// Flushed before the shard is closed and before its size and digest are
+	// read: what is still in the buffer is part of the file.
+	if err := s.buf.Flush(); err != nil {
+		s.cur.Close()
+		s.fw = nil
+		return fmt.Errorf("flush shard %s: %w", s.name, err)
 	}
 	// The Parquet writer does not own this sink, so the shard is closed here —
 	// and for an object store that close is the upload completing, which is why

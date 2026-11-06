@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -61,8 +62,10 @@ func (m *memReader) Next() (arrow.Record, error) {
 func (m *memReader) Close() error { return nil }
 
 // spyTok records what it was asked to protect, so a test can prove the
-// validate stage ran first.
+// validate stage ran first. Locked, because Run applies the stage to several
+// batches at once and a Tokenizer must be safe for that.
 type spyTok struct {
+	mu   sync.Mutex
 	seen []string
 	fail string
 }
@@ -73,7 +76,9 @@ func (s *spyTok) Apply(c, v string) (string, error) {
 	if v == s.fail {
 		return "", io.ErrUnexpectedEOF
 	}
+	s.mu.Lock()
 	s.seen = append(s.seen, v)
+	s.mu.Unlock()
 	return "999-99-9999", nil
 }
 

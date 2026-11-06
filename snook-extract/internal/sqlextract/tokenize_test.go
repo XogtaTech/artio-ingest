@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -20,10 +21,12 @@ import (
 // cover: they use an in-memory reader, and the thing most likely to break in a
 // port is the reader.
 
+// stubTok is applied from several transform workers at once now that the
+// pipeline overlaps batches, so the count is atomic.
 type stubTok struct {
 	names   []string
 	failOn  string
-	applied int
+	applied atomic.Int64
 }
 
 func (s *stubTok) Names() []string { return s.names }
@@ -41,7 +44,7 @@ func (s *stubTok) Apply(col, value string) (string, error) {
 	if value == s.failOn {
 		return "", fmt.Errorf("refusing %q", value)
 	}
-	s.applied++
+	s.applied.Add(1)
 	return "XX" + strings.Repeat("*", len(value)-2), nil
 }
 
@@ -94,8 +97,8 @@ func TestNoCleartextIsEverWritten(t *testing.T) {
 	if rows != 3 {
 		t.Fatalf("rows = %d, want 3", rows)
 	}
-	if tok.applied != 2 {
-		t.Errorf("applied to %d values, want 2 (the third is NULL)", tok.applied)
+	if tok.applied.Load() != 2 {
+		t.Errorf("applied to %d values, want 2 (the third is NULL)", tok.applied.Load())
 	}
 
 	raw, err := os.ReadFile(out)
@@ -196,8 +199,8 @@ func TestProtectionMatchesColumnNamesCaseInsensitively(t *testing.T) {
 		stages(t, tok)); err != nil {
 		t.Fatal(err)
 	}
-	if tok.applied != 2 {
-		t.Errorf("applied to %d values, want 2", tok.applied)
+	if tok.applied.Load() != 2 {
+		t.Errorf("applied to %d values, want 2", tok.applied.Load())
 	}
 }
 
@@ -234,8 +237,8 @@ func TestSmallBatchesPreserveEveryRow(t *testing.T) {
 	if rows != 3 {
 		t.Fatalf("rows = %d across single-row batches, want 3", rows)
 	}
-	if tok.applied != 2 {
-		t.Errorf("applied to %d values, want 2", tok.applied)
+	if tok.applied.Load() != 2 {
+		t.Errorf("applied to %d values, want 2", tok.applied.Load())
 	}
 }
 

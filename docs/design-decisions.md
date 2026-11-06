@@ -27,6 +27,34 @@ otherwise have nothing to fail against.
 
 ---
 
+## Transforms run on N workers, reordered before the writer (`-transform-workers`, `-in-flight`)
+
+One transform goroutine with one batch per seam was right on a laptop and wrong
+at scale: while tokenize waited on a custody or keyring round trip nothing else
+was transformed, which capped a 112-core box at ~87k rows/s with the vaults
+>85% idle (`estate-lab/FINDINGS-retrieval.md`, "The actual cause").
+
+`pipeline.RunWith` numbers each batch as it is read, runs the whole transform
+chain for a batch on whichever of N workers takes it, and the writer takes
+batches strictly by number from a small reorder buffer, so the files are still
+byte for byte `RunSerial`'s. A semaphore taken before `Next` and returned after
+the write bounds the batches resident at `InFlight`, which is the memory
+budget (at 131,072 rows a batch is ~64 MB; 16 in flight is ~1 GB). Defaults:
+`SNOOK_TRANSFORM_WORKERS` / `SNOOK_IN_FLIGHT`, else min(GOMAXPROCS, 8) workers
+and twice that in flight; the CLI flags override both. Transforms must be safe
+for concurrent `Apply` (tokstage, the dq evaluator and the key collector
+already lock their own state). The earliest-stage, then earliest-batch, error
+wins. The unload path is unaffected: snook-decode owns that loop and runs one
+chain per `-decode-workers`.
+
+premint now sizes its vault clients with the same `vaultBudget` the unload
+uses; at the library default of 2 the keyring paced minting at 15.9k/s on a
+98%-idle box. The derived keyring budget is capped at 128 per pipeline
+(`MaxKeyringInFlightPerPipeline`): 896 callers against a 600-connection pool
+deadlocked keyring.
+
+---
+
 ## Framing is a separate question from encoding (`record_format`)
 
 An EBCDIC file may be fixed (F/FB), RDW (V) or BDW (VB). The contract had no

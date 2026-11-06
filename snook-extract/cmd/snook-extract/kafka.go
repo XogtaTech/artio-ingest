@@ -58,7 +58,9 @@ func runKafka(args []string) int {
 	vaultConc := addVaultConcurrencyFlag(fs)
 	keyringConc := addKeyringConcurrencyFlag(fs)
 	vaultWindow := addVaultWindowFlag(fs)
+	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
+	applyPipelineFlags()
 
 	if *emit == "json" {
 		// A sample is read the way a run reads, and printed the way
@@ -145,7 +147,9 @@ func runKafka(args []string) int {
 		}
 	}
 
-	stage, err := buildStage(*tokSpec, *label, *tokWorkers, *vaultConc, *keyringConc, *vaultWindow)
+	stage, err := buildStage(*tokSpec, *label, *tokWorkers,
+		vaultBudget(*vaultConc, transformWorkers()),
+		keyringBudget(*keyringConc, transformWorkers()), *vaultWindow)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2

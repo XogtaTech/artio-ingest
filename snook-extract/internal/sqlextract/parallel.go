@@ -49,6 +49,11 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return 0, nil, nil, err
 	}
+	// Every SQL site below takes the column as the dialect must read it: a
+	// name the dialect would fold to another case is quoted, and one it would
+	// not is left exactly as it arrived.
+	o := applyOptions(opts)
+	partCol = QuoteIdent(o.dialect, partCol)
 
 	// Ask the source what the column looks like before deciding how to cut it.
 	// Equal-width ranges are right only for a dense key; on a sparse or skewed

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 
@@ -19,6 +20,7 @@ import (
 type ParquetWriter struct {
 	path string
 	f    *os.File
+	buf  *bufio.Writer
 	fw   *pqarrow.FileWriter
 }
 
@@ -28,13 +30,16 @@ func NewParquetWriter(path string, schema *arrow.Schema) (*ParquetWriter, error)
 	if err != nil {
 		return nil, err
 	}
+	// Buffered: Parquet writes in small pieces, and unbuffered that is a write
+	// syscall each. See writeBuffer in shard.go for what it measured.
+	buf := bufio.NewWriterSize(f, writeBuffer)
 	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
-	fw, err := pqarrow.NewFileWriter(schema, f, props, pqarrow.DefaultWriterProps())
+	fw, err := pqarrow.NewFileWriter(schema, buf, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		f.Close()
 		return nil, fmt.Errorf("parquet writer: %w", err)
 	}
-	return &ParquetWriter{path: path, f: f, fw: fw}, nil
+	return &ParquetWriter{path: path, f: f, buf: buf, fw: fw}, nil
 }
 
 // Write appends one batch. An empty batch is skipped rather than written: a
@@ -49,15 +54,22 @@ func (w *ParquetWriter) Write(rec arrow.Record) error {
 // Close finalizes the file. Safe to call twice, because Run closes on the
 // error path and again on the success path.
 //
-// Only the Parquet writer is closed: it owns the file handle and closes it
-// too, so closing the handle here as well reports "file already closed" on
-// every successful run.
+// The Parquet writer no longer holds the file: it writes through a buffer, so
+// what it closes is the buffer's far side and the file is this type's to
+// flush and close. Flush first, or the tail of the footer never reaches the
+// disk and the file is unreadable.
 func (w *ParquetWriter) Close() error {
 	if w.fw == nil {
 		return nil
 	}
 	err := w.fw.Close()
 	w.fw = nil
+	if ferr := w.buf.Flush(); err == nil {
+		err = ferr
+	}
+	if cerr := w.f.Close(); err == nil {
+		err = cerr
+	}
 	return err
 }
 

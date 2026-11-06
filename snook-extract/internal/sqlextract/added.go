@@ -30,6 +30,14 @@ type Option func(*options)
 type options struct {
 	added   []AddedColumn
 	mirrors []string
+	dialect string
+}
+
+// WithDialect names the driver, so an identifier that the dialect would fold
+// away is quoted where it is placed into a query. Empty leaves every
+// identifier bare, which is what every caller did before this existed.
+func WithDialect(driver string) Option {
+	return func(o *options) { o.dialect = driver }
 }
 
 // WithMirrors writes every shard to these further locations in the same

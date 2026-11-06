@@ -22,6 +22,42 @@ func addDQFlag(fs *flag.FlagSet) *string {
 		"contract dq.rules as JSON; column-scoped rules are evaluated in the stream")
 }
 
+// addPipelineFlags registers -transform-workers and -in-flight and returns
+// the function that hands them to the pipeline package; call it after Parse
+// and before the run.
+//
+// They size pipeline.Run: how many batches are transformed at once, and how
+// many may be resident between read and write. Zero leaves each to
+// SNOOK_TRANSFORM_WORKERS / SNOOK_IN_FLIGHT and then to auto
+// (min(GOMAXPROCS, 8) workers, twice that in flight). One worker was the old
+// fixed shape, and it left a tokenize stage waiting on a vault holding up
+// every other batch.
+func addPipelineFlags(fs *flag.FlagSet) func() {
+	workers := fs.Int("transform-workers", 0,
+		"batches transformed at the same time (0 = auto: min(GOMAXPROCS, 8), or\n\t\t"+
+			pipeline.TransformWorkersEnv+"). Overlaps one batch's vault round trip\n\t\t"+
+			"with the others'. The unload path ignores it: there each of\n\t\t"+
+			"-decode-workers runs its own transform chain")
+	inFlight := fs.Int("in-flight", 0,
+		"batches resident between read and write at once (0 = auto: twice the\n\t\t"+
+			"transform workers, or "+pipeline.InFlightEnv+"); the memory budget of the\n\t\t"+
+			"overlapped pipeline. Ignored by the unload path, as -transform-workers is")
+	return func() {
+		pipeline.SetDefaultOptions(pipeline.Options{
+			TransformWorkers: max(*workers, 0), InFlight: max(*inFlight, 0),
+		})
+	}
+}
+
+// transformWorkers is the number of transform workers the overlapped
+// pipeline will run after the flags have been applied: what the sql, files
+// and kafka paths size their vault budgets against, as the unload sizes its
+// against -decode-workers. Eight workers sharing a vault client told to keep
+// two requests in flight would spend most of their time waiting on it.
+func transformWorkers() int {
+	return pipeline.DefaultOptions().Resolved().TransformWorkers
+}
+
 // buildValidate makes the validate stage from the contract's rules, or nil
 // when none are column-scoped.
 func buildValidate(spec string) (*pipeline.Validate, error) {

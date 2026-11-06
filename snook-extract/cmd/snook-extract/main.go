@@ -13,7 +13,10 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"runtime"
+	"runtime/pprof"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -34,6 +37,7 @@ func usage() {
 
 Usage:
   snook-extract unload (-loadcard <file.ctl> | -copybook <file.cpy>) -data <file.dat> -out <file.parquet> [options]
+  snook-extract premint -copybook <file.cpy> -data <file.dat> -tokenize <json> [options]
   snook-extract sql    -driver <postgres|mysql|sqlserver|oracle|db2> -dsn <dsn> -out <path> (-query <sql> | -from-table <t>) [-bulk]
   snook-extract kafka -brokers <b1,b2> -topic <t> -columns <a,b,c> -out <f.parquet>
   snook-extract verify -manifest <file.manifest.json> [-prev-manifest <file>]
@@ -55,15 +59,97 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	// SNOOK_CPUPROFILE, not a flag: this process is usually started by
+	// snook-run rather than by a person, and an environment variable reaches
+	// it without the contract or the runner having to carry a profiling
+	// option. Empty means no profile, which is every run but an investigation.
+	stopProfile := func() {}
+	if path := os.Getenv("SNOOK_CPUPROFILE"); path != "" {
+		f, err := os.Create(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cpuprofile: %v\n", err)
+			os.Exit(2)
+		}
+		if err := pprof.StartCPUProfile(f); err != nil {
+			fmt.Fprintf(os.Stderr, "cpuprofile: %v\n", err)
+			os.Exit(2)
+		}
+		stopProfile = func() {
+			pprof.StopCPUProfile()
+			_ = f.Close()
+		}
+	}
+	// SNOOK_BLOCKPROFILE and SNOOK_MUTEXPROFILE, for the opposite question to
+	// the one a CPU profile answers.
+	//
+	// A CPU profile samples what is running. An extract that is waiting on two
+	// vault services is not running: on 112 cores it used 1.43 of them with one
+	// runnable thread, so a CPU profile of it is a profile of almost nothing.
+	// These two say where goroutines *park* — which channel, which lock, which
+	// round trip — which is the only way to find a serialisation that is not
+	// visible in the source.
+	//
+	// Both carry a sampling rate: 1 means every event, which is what an
+	// investigation wants and what a production run must never pay for.
+	stopBlock := func() {}
+	if path := os.Getenv("SNOOK_BLOCKPROFILE"); path != "" {
+		rate := 1
+		if v := os.Getenv("SNOOK_BLOCKPROFILE_RATE"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				rate = n
+			}
+		}
+		runtime.SetBlockProfileRate(rate)
+		stopBlock = func() {
+			f, err := os.Create(path)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "blockprofile: %v\n", err)
+				return
+			}
+			if err := pprof.Lookup("block").WriteTo(f, 0); err != nil {
+				fmt.Fprintf(os.Stderr, "blockprofile: %v\n", err)
+			}
+			_ = f.Close()
+			runtime.SetBlockProfileRate(0)
+		}
+	}
+	stopMutex := func() {}
+	if path := os.Getenv("SNOOK_MUTEXPROFILE"); path != "" {
+		frac := 1
+		if v := os.Getenv("SNOOK_MUTEXPROFILE_FRACTION"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				frac = n
+			}
+		}
+		runtime.SetMutexProfileFraction(frac)
+		stopMutex = func() {
+			f, err := os.Create(path)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "mutexprofile: %v\n", err)
+				return
+			}
+			if err := pprof.Lookup("mutex").WriteTo(f, 0); err != nil {
+				fmt.Fprintf(os.Stderr, "mutexprofile: %v\n", err)
+			}
+			_ = f.Close()
+			runtime.SetMutexProfileFraction(0)
+		}
+	}
+
 	// Traces are buffered; a process that exits without flushing loses the
 	// spans for exactly the calls a slow run would want to see.
 	exit := func(code int) {
+		stopProfile()
+		stopBlock()
+		stopMutex()
 		flushTraces()
 		os.Exit(code)
 	}
 	switch os.Args[1] {
 	case "unload":
 		exit(runUnload(os.Args[2:]))
+	case "premint":
+		exit(runPremint(os.Args[2:]))
 	case "sql":
 		exit(runSQL(os.Args[2:]))
 	case "kafka":
@@ -124,6 +210,12 @@ func runUnload(args []string) int {
 		"keep a local copy of each shard while it uploads, and retain it if the\n		upload fails, so a run against an unreachable destination does not lose\n		what it read")
 	decodeWorkers := fs.Int("decode-workers", 0,
 		"decode this many record ranges at the same time (0 or 1 reads on a\n		single core). Needs -record-format fixed, where a record boundary is\n		arithmetic and nothing has to be scanned to find it. Not an EBCDIC\n		limit: an EBCDIC file may be fixed, rdw or bdw. Combines with\n		-shard-bytes: that sets how large a piece is, this sets how many are\n		decoded at once, and only that many outputs are ever open")
+	// Parquet compression. Exposed because it is a large share of the work:
+	// a CPU profile of a 2M-row unload put 57% of samples inside the Parquet
+	// writer, a quarter of that in the codec. An operator moving data inside
+	// one estate can trade size for speed; one shipping it over a link cannot.
+	compression := fs.String("compression", "",
+		"parquet codec: snappy (default), zstd, gzip, or none")
 	batchRows := fs.Int("batch-rows", 0,
 		"records decoded before the batch is handed on (0 uses the default of\n		8192). It is the unit every later stage works in: the tokenize stage\n		protects one batch at a time, and a vault-token column turns each batch\n		into requests, so this decides how much work one round trip carries")
 	dqSpec := addDQFlag(fs)
@@ -132,7 +224,9 @@ func runUnload(args []string) int {
 	vaultConc := addVaultConcurrencyFlag(fs)
 	keyringConc := addKeyringConcurrencyFlag(fs)
 	vaultWindow := addVaultWindowFlag(fs)
+	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
+	applyPipelineFlags()
 
 	given := 0
 	for _, v := range []string{*loadcard, *copybookPath, *layoutSpec} {
@@ -216,6 +310,15 @@ func runUnload(args []string) int {
 	// schema builder. Deriving them from the descriptor string instead would be
 	// a second copy of a rule that already exists here.
 	decodeCfg, err := cfgFor(*codePage, *encoding, *asciiCharset, *recordFormat)
+	if c := strings.ToLower(strings.TrimSpace(*compression)); c != "" {
+		switch c {
+		case "snappy", "zstd", "gzip", "none", "uncompressed":
+			decodeCfg.Compression = c
+		default:
+			fmt.Fprintf(os.Stderr, "-compression %q: want snappy, zstd, gzip or none\n", *compression)
+			return 2
+		}
+	}
 	if *batchRows > 0 {
 		decodeCfg.BatchSize = *batchRows
 	}
@@ -330,7 +433,11 @@ func runUnload(args []string) int {
 	// The stages run inside snook-decode's flush, on each decoded batch, so a
 	// protected column is never written in the clear — not even to the file
 	// that stays on this machine.
-	stage, err := buildStage(*tokSpec, *table, *tokWorkers, *vaultConc, *keyringConc, *vaultWindow)
+	// Sized against the decode fan-out: this path runs -decode-workers
+	// transform chains at once and they share one budget. See vaultBudget.
+	stage, err := buildStage(*tokSpec, *table, *tokWorkers,
+		vaultBudget(*vaultConc, *decodeWorkers),
+		keyringBudget(*keyringConc, *decodeWorkers), *vaultWindow)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2

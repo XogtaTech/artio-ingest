@@ -85,7 +85,9 @@ func runSQL(args []string) int {
 	vaultConc := addVaultConcurrencyFlag(fs)
 	keyringConc := addKeyringConcurrencyFlag(fs)
 	vaultWindow := addVaultWindowFlag(fs)
+	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
+	applyPipelineFlags()
 
 	// Checked here, before a connection is opened: a value that is not a column
 	// name will not become one, and there is no reason to hand credentials to a
@@ -219,7 +221,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		lower, haveLower = pm.Watermark.Value, true
 	}
 	if effCol != "" {
-		v, valid, err := sqlextract.MaxValue(db, q, effCol)
+		v, valid, err := sqlextract.MaxValue(db, q, sqlextract.QuoteIdent(drv, effCol))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "watermark max: %v\n", err)
 			return 1
@@ -239,7 +241,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 				fmt.Fprintln(os.Stderr, err)
 				return 2
 			}
-			conds = append(conds, fmt.Sprintf("%s > %s", effCol, lit))
+			conds = append(conds, fmt.Sprintf("%s > %s", sqlextract.QuoteIdent(drv, effCol), lit))
 		}
 		if haveUpper {
 			lit, err := boundLiteral(drv, upper)
@@ -247,7 +249,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 				fmt.Fprintln(os.Stderr, err)
 				return 2
 			}
-			conds = append(conds, fmt.Sprintf("%s <= %s", effCol, lit))
+			conds = append(conds, fmt.Sprintf("%s <= %s", sqlextract.QuoteIdent(drv, effCol), lit))
 		}
 		effQ = fmt.Sprintf("SELECT * FROM (%s) snook_extract_w WHERE %s", q, strings.Join(conds, " AND "))
 	}
@@ -255,7 +257,12 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	// Built before a single row is read: a contract that declares protection
 	// this run cannot apply must fail before it touches the source, not after
 	// it has written a file somebody has to remember to delete.
-	stage, err := buildStage(*tokSpec, *label, *tokWorkers, *vaultConc, *keyringConc, *vaultWindow)
+	// One pipeline per range partition, each with its own transform workers,
+	// so the budget is sized for all of them together; vaultBudget's cap still
+	// bounds what one process puts on a vault.
+	lanes := transformWorkers() * max(*parallel, 1)
+	stage, err := buildStage(*tokSpec, *label, *tokWorkers,
+		vaultBudget(*vaultConc, lanes), keyringBudget(*keyringConc, lanes), *vaultWindow)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tokenize: %v\n", err)
 		return 2
@@ -274,6 +281,9 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		return 2
 	}
 	var extractOpts []sqlextract.Option
+	// The dialect, so an identifier it would fold away is quoted where it
+	// reaches a query (sqlextract.QuoteIdent).
+	extractOpts = append(extractOpts, sqlextract.WithDialect(drv))
 	if len(added) > 0 {
 		cols := make([]sqlextract.AddedColumn, len(added))
 		for i, a := range added {

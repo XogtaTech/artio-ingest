@@ -131,6 +131,30 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   quiesced sources or partition on an immutable key when exactness
   matters.
 
+  COL is placed in the query as an identifier, and it is quoted when the
+  dialect would otherwise fold it to another case: a Postgres column
+  created as `"CUSTOMER_ID"` is addressed as `"CUSTOMER_ID"`, while
+  `customer_id` there, and `CUSTOMER_ID` on Oracle, go in bare as they
+  always have. Without that, every table generated from an upper-case
+  source schema refused a parallel read with `column "customer_id" does
+  not exist`. The same applies to `-watermark-column` and
+  `-since-watermark-column`. The name is still checked before it is used:
+  letters, digits, underscores and the qualifying dot, so quoting is about
+  case rather than about safety.
+
+  What it is worth, measured on 5,000,000 rows of a 50-column customer
+  profile out of Postgres, on twelve cores:
+
+  | readers | wall |
+  |---:|---:|
+  | 1 | 27.4 s |
+  | 4 | 15.4 s |
+  | 8 | 11.4 s |
+
+  The source is what paces this: that Postgres takes 24.5 s to produce the
+  same rows to `/dev/null`, so what the readers divide is the server's work
+  rather than this tool's.
+
   **Shards and destinations**, on every extractor: `-shard-bytes` rolls to
   a new output at about that size (the memory budget on the source system;
   default 128 MB for sql/files/kafka, one file for unload). `-out` may be a

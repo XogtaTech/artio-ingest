@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +44,23 @@ const (
 	// front door a source system should be able to reach — proxies
 	// /v1/tokenize. Both take an array and return positional tokens.
 	VaultPathEnv = "SNOOK_VAULT_PATH"
+
+	// How this source system verifies each vault, and what it presents when
+	// the vault asks who is calling. By reference like everything else here:
+	// a certificate path is deployment configuration, and the key it names
+	// must not be in a manifest or a process list.
+	//
+	// Both vaults are separate services with separate certificates, so each
+	// has its own three. A deployment where one estate CA signs everything
+	// points all six at the same files, which is a deployment's decision
+	// rather than this tool's assumption.
+	KeyringCAEnv   = "SNOOK_KEYRING_CA"
+	KeyringCertEnv = "SNOOK_KEYRING_CLIENT_CERT"
+	KeyringKeyEnv  = "SNOOK_KEYRING_CLIENT_KEY"
+
+	VaultCAEnv   = "SNOOK_VAULT_CA"
+	VaultCertEnv = "SNOOK_VAULT_CLIENT_CERT"
+	VaultKeyEnv  = "SNOOK_VAULT_CLIENT_KEY"
 )
 
 // addTokenizeFlag registers -tokenize: the contract's tokenization columns,
@@ -117,11 +137,104 @@ func addVaultWindowFlag(fs *flag.FlagSet) *int {
 			"primary waits for its standby")
 }
 
+// InFlightPerWorker and MaxVaultInFlight size a vault budget against the
+// decode fan-out.
+//
+// Eight, from the measured latency distribution rather than taste. Throughput
+// is concurrency over latency: at the 706ms mean of the Sep 2026 run a budget
+// of 64 predicts 72.5k values/s and 87k was measured, so the model holds. The
+// same arithmetic puts 56 workers x4 at ~254k and x8 at ~508k, and the target
+// is 400k. Four was the cautious number; it is also the one that misses.
+//
+// The ceiling matters as much as the multiplier: a vault is a shared service,
+// and an extract that opens a thousand concurrent requests is a denial of
+// service to everything else using it. 512 is the most any one run may take.
+const (
+	InFlightPerWorker = 8
+	MaxVaultInFlight  = 512
+)
+
+// vaultBudget sizes a vault's in-flight budget for a run that decodes in
+// parallel.
+//
+// The budget is per-process, not per-worker: tokclient's semaphore "bounds
+// requests in flight across the client, not per call". So a flat number shared
+// by N decode workers is that number divided by N requests each, and at the
+// defaults that is about one. Every worker then blocks on its own single round
+// trip and the parallel decode collapses into a serial chain of them. Measured
+// on 112 cores: 56 workers delivering ~1.5k rows/s each against ~25k rows/s of
+// decode capacity apiece, with the vault idle and capable of 2.4M rows/s.
+//
+// An explicit flag still wins. An operator capping what a shared vault sees
+// must be able to, and this must not quietly overrule them.
+func vaultBudget(flag, decodeWorkers int) int {
+	if flag > 0 {
+		return flag
+	}
+	if decodeWorkers < 2 {
+		return 0 // one worker: the library default is right
+	}
+	b := decodeWorkers * InFlightPerWorker
+	if b > MaxVaultInFlight {
+		b = MaxVaultInFlight
+	}
+	return b
+}
+
+// MaxKeyringInFlightPerPipeline caps the keyring budget vaultBudget derives
+// for one pipeline.
+//
+// Keyring's connection pool is finite, and overrunning it is not a slowdown:
+// on the estate-lab benchmark 896 concurrent callers against a pool of 600
+// deadlocked the keyring connection pool. 128 per pipeline keeps several
+// pipelines on one keyring inside the pool. Custody's budget is
+// not capped here; MaxVaultInFlight still bounds both.
+const MaxKeyringInFlightPerPipeline = 128
+
+// keyringBudget is vaultBudget for the key vault: the same derivation, capped
+// at MaxKeyringInFlightPerPipeline. An explicit flag still wins, as it does in
+// vaultBudget — the operator setting it is making that decision on purpose.
+func keyringBudget(flag, decodeWorkers int) int {
+	b := vaultBudget(flag, decodeWorkers)
+	if flag <= 0 && b > MaxKeyringInFlightPerPipeline {
+		b = MaxKeyringInFlightPerPipeline
+	}
+	return b
+}
+
 // buildStage returns the stage for this run, or nil when nothing is declared.
 //
 // dataset names the contract, which is what a `dataset`-scoped tweak is scoped
 // to — so the same value tokenizes alike across every column of one pipeline
 // and differently in another, unless the author asks for `shared`.
+
+// envInt reads a tuning override, returning 0 (meaning "the library default")
+// when it is unset or unusable.
+func envInt(name string) int {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// envDuration reads a timeout override the same way.
+func envDuration(name string, fallback time.Duration) time.Duration {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return fallback
+	}
+	return d
+}
+
 func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWindow int) (*tokstage.Stage, error) {
 	if strings.TrimSpace(spec) == "" {
 		return nil, nil
@@ -160,10 +273,22 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 	// zones, two capacities.
 	var keys tokstage.KeyVault
 	if uri := strings.TrimSpace(os.Getenv(KeyringURIEnv)); uri != "" {
+		tlsCfg, err := estateTLS(uri, KeyringCAEnv, KeyringCertEnv, KeyringKeyEnv)
+		if err != nil {
+			return nil, err
+		}
 		k, err := keyringclient.New(keyringclient.Options{
 			Endpoint: uri, Auth: os.Getenv(KeyringAuthEnv),
 			Concurrency: keyringConc, Window: vaultWindow,
-			HTTPClient: tracedClient(keyringConc, 60*time.Second),
+			// The ceiling on how many requests can actually be in flight:
+			// plan() never makes more parts than n/MinPerRequest.
+			MinPerRequest: envInt("SNOOK_KEYRING_MIN_PER_REQUEST"),
+			// Bounds a whole batch, every attempt and wait together. The
+			// default is 90s, which a large -batch-rows exceeds on a cold
+			// vault: the run dies with "context deadline exceeded" on the
+			// keyring column while every service involved is healthy.
+			MaxElapsed: envDuration("SNOOK_KEYRING_MAX_ELAPSED", 0),
+			HTTPClient: tracedClient(keyringConc, envDuration("SNOOK_KEYRING_TIMEOUT", 60*time.Second), tlsCfg),
 			// The dataset travels with every request so a later erasure can
 			// name which datasets hold this subject's ciphertext, from what
 			// the vault observed rather than what someone reconstructed.
@@ -177,10 +302,16 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 
 	var vault tokstage.Vault
 	if uri := strings.TrimSpace(os.Getenv(VaultURIEnv)); uri != "" {
+		tlsCfg, err := estateTLS(uri, VaultCAEnv, VaultCertEnv, VaultKeyEnv)
+		if err != nil {
+			return nil, err
+		}
 		v, err := tokclient.New(tokclient.Options{
 			Endpoint: uri, Auth: os.Getenv(VaultAuthEnv),
 			Path: os.Getenv(VaultPathEnv), Concurrency: custodyConc, Window: vaultWindow,
-			HTTPClient: tracedClient(custodyConc, 60*time.Second),
+			MinPerRequest: envInt("SNOOK_VAULT_MIN_PER_REQUEST"),
+			MaxElapsed:    envDuration("SNOOK_VAULT_MAX_ELAPSED", 0),
+			HTTPClient:    tracedClient(custodyConc, envDuration("SNOOK_VAULT_TIMEOUT", 60*time.Second), tlsCfg),
 		})
 		if err != nil {
 			return nil, err
@@ -243,12 +374,13 @@ func (a keyringAdapter) Encrypt(
 // TRACEPARENT; every vault and keyring call then lands under that step in
 // the trace, which is what turns "the run was slow" into "the vault was".
 // With no TRACEPARENT and no OTLP endpoint the transport is a pass-through.
-func tracedClient(conc int, timeout time.Duration) *http.Client {
+func tracedClient(conc int, timeout time.Duration, tlsCfg *tls.Config) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	if conc <= 0 {
 		conc = 1
 	}
 	tr.MaxIdleConnsPerHost = conc
+	tr.TLSClientConfig = tlsCfg
 	parent, _ := trace.ParentFromEnv()
 	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent)}
 }
@@ -273,4 +405,51 @@ func flushTraces() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = tracerProv.Shutdown(ctx)
+}
+
+// estateTLS is how this source system talks to one vault over TLS, or nil when
+// the endpoint is plaintext — a single-host test environment, where the vault
+// is on this machine's loopback.
+//
+// An https endpoint with no CA named is refused rather than verified against
+// the system roots. The estate's certificates come from the estate's own CA;
+// falling back would turn a configuration mistake into a handshake error at
+// the first card, and the message would be about certificates rather than
+// about the variable nobody set.
+func estateTLS(endpoint, caEnv, certEnv, keyEnv string) (*tls.Config, error) {
+	ca := strings.TrimSpace(os.Getenv(caEnv))
+	cert := strings.TrimSpace(os.Getenv(certEnv))
+	key := strings.TrimSpace(os.Getenv(keyEnv))
+
+	if !strings.HasPrefix(strings.TrimSpace(endpoint), "https://") {
+		if ca != "" || cert != "" || key != "" {
+			return nil, fmt.Errorf("%s is plaintext, but %s, %s or %s is set",
+				endpoint, caEnv, certEnv, keyEnv)
+		}
+		return nil, nil
+	}
+	if ca == "" {
+		return nil, fmt.Errorf("%s is https, so %s must name the estate CA", endpoint, caEnv)
+	}
+	pem, err := os.ReadFile(ca)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", caEnv, err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("%s: %s contains no usable certificates", caEnv, ca)
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
+	switch {
+	case cert == "" && key == "":
+	case cert == "" || key == "":
+		return nil, fmt.Errorf("%s and %s go together", certEnv, keyEnv)
+	default:
+		pair, err := tls.LoadX509KeyPair(cert, key)
+		if err != nil {
+			return nil, fmt.Errorf("client certificate: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{pair}
+	}
+	return cfg, nil
 }

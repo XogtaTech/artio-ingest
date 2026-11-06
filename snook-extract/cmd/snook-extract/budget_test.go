@@ -92,3 +92,31 @@ func TestEncryptDemandsItsContractFields(t *testing.T) {
 }
 
 var _ = tokstage.ModeEncrypt
+
+// The vault budgets: an explicit flag wins, one decode worker leaves the
+// library default, otherwise InFlightPerWorker per worker up to
+// MaxVaultInFlight — and for the keyring, up to MaxKeyringInFlightPerPipeline.
+func TestVaultBudgets(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		flag, decodeWorkers   int
+		wantVault, wantKeyrng int
+	}{
+		{"flag wins", 7, 56, 7, 7},
+		{"flag above the keyring cap still wins", 300, 56, 300, 300},
+		{"no decode workers", 0, 0, 0, 0},
+		{"one decode worker", 0, 1, 0, 0},
+		{"per-worker product", 0, 4, 4 * InFlightPerWorker, 4 * InFlightPerWorker},
+		{"keyring cap", 0, 56, 56 * InFlightPerWorker, MaxKeyringInFlightPerPipeline},
+		{"both caps", 0, 112, MaxVaultInFlight, MaxKeyringInFlightPerPipeline},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := vaultBudget(tc.flag, tc.decodeWorkers); got != tc.wantVault {
+				t.Errorf("vaultBudget(%d, %d) = %d, want %d", tc.flag, tc.decodeWorkers, got, tc.wantVault)
+			}
+			if got := keyringBudget(tc.flag, tc.decodeWorkers); got != tc.wantKeyrng {
+				t.Errorf("keyringBudget(%d, %d) = %d, want %d", tc.flag, tc.decodeWorkers, got, tc.wantKeyrng)
+			}
+		})
+	}
+}
