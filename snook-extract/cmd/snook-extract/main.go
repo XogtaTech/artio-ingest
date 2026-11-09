@@ -410,10 +410,9 @@ func runUnload(args []string) int {
 		return 1
 	}
 	m.Source.LoadcardPath = schemaPath
-	if m.Source.DataSHA256, _, err = manifest.FileSHA256(*data); err != nil {
-		fmt.Fprintf(os.Stderr, "hash data: %v\n", err)
-		return 1
-	}
+	// The data file's hash runs beside the conversion, which reads the same
+	// bytes; it is collected before the manifest is written.
+	dataHash := manifest.FileSHA256Async(*data)
 	m.Source.DataPath = *data
 
 	// Decode via the snook-decode engine.
@@ -472,6 +471,10 @@ func runUnload(args []string) int {
 	size, digest := recordShards(m, shards, *out, "")
 	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, rows
 	m.Output.Mirrors = mirrors
+	if m.Source.DataSHA256, _, err = dataHash(); err != nil {
+		fmt.Fprintf(os.Stderr, "hash data: %v\n", err)
+		return 1
+	}
 
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)
