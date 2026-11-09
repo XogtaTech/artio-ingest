@@ -29,9 +29,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
@@ -63,33 +65,50 @@ type Config struct {
 	// MaxMessages caps a run. Zero means the whole window.
 	MaxMessages int64
 	BatchSize   int
+	// PartitionReaders is how many partitions are read at once. Zero means
+	// all of them, which is what the broker can serve; fewer is for a box
+	// that should not open that many connections.
+	PartitionReaders int
 }
 
 // Reader consumes a bounded window of a topic as record batches.
+//
+// Partitions are read concurrently. The window is already bounded per
+// partition, so nothing about a partition's read depends on another's: each is
+// fetched, decoded and built into record batches by its own goroutine, and
+// Next only drains a bounded channel of finished batches. One reader walking
+// the partitions in turn left the broker, the cores and the network idle for
+// all but one partition at a time, and was the ceiling of the whole pipeline.
+// A batch holds messages of one partition, in offset order; batches of
+// different partitions interleave in whatever order they finish.
 type Reader struct {
-	cfg     Config
-	schema  *arrow.Schema
-	fields  []manifest.Field
-	rb      *array.RecordBuilder
-	readers []*partitionReader
-	idx     int
+	cfg    Config
+	schema *arrow.Schema
+	fields []manifest.Field
+	dec    *decoder
+	open   opener
+	jobs   []Bound // partitions with something to read
+	bounds []Bound
+
+	started bool
+	cancel  context.CancelFunc
+	out     chan batchResult
 	read    int64
+	err     error
 
 	// Dropped counts keys no column was declared for. Reported rather than
 	// silently ignored: it usually means the producer changed and the contract
-	// has not.
+	// has not. Safe to read once Next has returned io.EOF or an error.
 	Dropped map[string]int64
-	bounds  []Bound
+	mu      sync.Mutex
 }
 
-type partitionReader struct {
-	r     *kafka.Reader
-	last  int64
-	part  int
-	spent bool
+type batchResult struct {
+	rec arrow.Record
+	err error
 }
 
-// New captures the window and prepares one reader per partition.
+// New captures the window; partitions are connected when reading starts.
 func New(ctx context.Context, cfg Config) (*Reader, error) {
 	if len(cfg.Brokers) == 0 || cfg.Topic == "" {
 		return nil, fmt.Errorf("kafka: brokers and topic are required")
@@ -100,9 +119,6 @@ func New(ctx context.Context, cfg Config) (*Reader, error) {
 				"them, and inferring them per run would move the contract " +
 				"fingerprint; declare schema.fields in the contract")
 	}
-	if cfg.BatchSize <= 0 {
-		cfg.BatchSize = 10000
-	}
 
 	parts, err := kafka.LookupPartitions(ctx, "tcp", cfg.Brokers[0], cfg.Topic)
 	if err != nil {
@@ -110,49 +126,47 @@ func New(ctx context.Context, cfg Config) (*Reader, error) {
 	}
 	sort.Slice(parts, func(i, j int) bool { return parts[i].ID < parts[j].ID })
 
+	var bounds []Bound
+	for _, p := range parts {
+		first, last, err := offsets(ctx, cfg.Brokers[0], cfg.Topic, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if since, ok := cfg.Since[p.ID]; ok && since > first {
+			first = since
+		}
+		bounds = append(bounds, Bound{Partition: p.ID, First: first, Last: last})
+	}
+	return newReader(cfg, bounds, brokerOpener(cfg.Brokers, cfg.Topic)), nil
+}
+
+// newReader is New after the broker has been asked: it takes the window and a
+// way to open a partition, which is all the reading needs.
+func newReader(cfg Config, bounds []Bound, open opener) *Reader {
+	if cfg.BatchSize <= 0 {
+		cfg.BatchSize = 10000
+	}
 	afields := make([]arrow.Field, len(cfg.Columns))
 	mfields := make([]manifest.Field, len(cfg.Columns))
 	for i, c := range cfg.Columns {
 		afields[i] = arrow.Field{Name: c, Type: arrow.BinaryTypes.String, Nullable: true}
 		mfields[i] = manifest.Field{Name: c, Type: "string", Nullable: true}
 	}
-
 	r := &Reader{
 		cfg:     cfg,
 		schema:  arrow.NewSchema(afields, nil),
 		fields:  mfields,
+		dec:     newDecoder(cfg.Columns),
+		open:    open,
+		bounds:  bounds,
 		Dropped: map[string]int64{},
 	}
-	r.rb = array.NewRecordBuilder(memory.NewGoAllocator(), r.schema)
-
-	for _, p := range parts {
-		first, last, err := offsets(ctx, cfg.Brokers[0], cfg.Topic, p.ID)
-		if err != nil {
-			r.closeAll()
-			return nil, err
+	for _, b := range bounds {
+		if b.First < b.Last { // else nothing new in this partition
+			r.jobs = append(r.jobs, b)
 		}
-		if since, ok := cfg.Since[p.ID]; ok && since > first {
-			first = since
-		}
-		r.bounds = append(r.bounds, Bound{Partition: p.ID, First: first, Last: last})
-		if first >= last {
-			continue // nothing new in this partition
-		}
-		kr := kafka.NewReader(kafka.ReaderConfig{
-			Brokers:   cfg.Brokers,
-			Topic:     cfg.Topic,
-			Partition: p.ID,
-			MinBytes:  1,
-			MaxBytes:  10 << 20,
-		})
-		if err := kr.SetOffset(first); err != nil {
-			kr.Close()
-			r.closeAll()
-			return nil, fmt.Errorf("kafka: seek partition %d: %w", p.ID, err)
-		}
-		r.readers = append(r.readers, &partitionReader{r: kr, last: last, part: p.ID})
 	}
-	return r, nil
+	return r
 }
 
 func offsets(ctx context.Context, broker, topic string, partition int) (int64, int64, error) {
@@ -175,85 +189,195 @@ func (r *Reader) Fields() []manifest.Field { return r.fields }
 // Last back as Since and continues from there.
 func (r *Reader) Bounds() []Bound { return r.bounds }
 
-// Next fills one batch, moving on to the next partition as each is exhausted.
+// Next returns the next finished batch, or io.EOF when the whole window has
+// been consumed.
 func (r *Reader) Next() (arrow.Record, error) {
-	held := 0
-	for held < r.cfg.BatchSize {
-		if r.cfg.MaxMessages > 0 && r.read >= r.cfg.MaxMessages {
-			break
-		}
-		pr := r.current()
-		if pr == nil {
-			break
-		}
-		msg, err := pr.r.ReadMessage(context.Background())
-		if err != nil {
-			if err == io.EOF {
-				pr.spent = true
-				continue
-			}
-			return nil, fmt.Errorf("kafka: read partition %d: %w", pr.part, err)
-		}
-		if msg.Offset >= pr.last {
-			// Past the window this run captured. The message belongs to the
-			// next run, and reading it would make the window unreproducible.
-			pr.spent = true
-			continue
-		}
-		if err := r.appendMessage(msg.Value); err != nil {
-			return nil, fmt.Errorf("kafka: partition %d offset %d: %w",
-				pr.part, msg.Offset, err)
-		}
-		held++
-		r.read++
-		if msg.Offset+1 >= pr.last {
-			pr.spent = true
-		}
+	if r.err != nil {
+		return nil, r.err
 	}
-	if held == 0 {
+	if !r.started {
+		r.start()
+	}
+	if r.cfg.MaxMessages > 0 && r.read >= r.cfg.MaxMessages {
+		r.err = io.EOF
 		return nil, io.EOF
 	}
-	return r.rb.NewRecord(), nil
+	res, ok := <-r.out
+	if !ok {
+		r.err = io.EOF
+		return nil, io.EOF
+	}
+	if res.err != nil {
+		r.err = res.err
+		r.cancel()
+		return nil, res.err
+	}
+	n := res.rec.NumRows()
+	if max := r.cfg.MaxMessages; max > 0 && r.read+n > max {
+		// A capped run reads partitions one after another (see start), so the
+		// cap cuts the last batch rather than choosing among partitions.
+		cut := res.rec.NewSlice(0, max-r.read)
+		res.rec.Release()
+		res.rec, n = cut, cut.NumRows()
+	}
+	r.read += n
+	return res.rec, nil
 }
 
-func (r *Reader) current() *partitionReader {
-	for r.idx < len(r.readers) {
-		if !r.readers[r.idx].spent {
-			return r.readers[r.idx]
-		}
-		r.readers[r.idx].r.Close()
-		r.idx++
+// start launches the partition readers. A -max-messages cap means "the first N
+// messages of the window", which only has a meaning if partitions are read in
+// order, so a capped run uses one reader and keeps that meaning.
+func (r *Reader) start() {
+	r.started = true
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	n := r.cfg.PartitionReaders
+	if n <= 0 || n > len(r.jobs) {
+		n = len(r.jobs)
 	}
-	return nil
+	if r.cfg.MaxMessages > 0 {
+		n = 1
+	}
+	// A few batches per reader, not an unbounded queue: a slow writer should
+	// stall the fetchers, not fill memory with decoded topic.
+	r.out = make(chan batchResult, 2*n+1)
+	queue := make(chan Bound, len(r.jobs))
+	for _, j := range r.jobs {
+		queue <- j
+	}
+	close(queue)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for b := range queue {
+				if err := r.readPartition(ctx, b); err != nil {
+					if ctx.Err() == nil {
+						r.send(ctx, batchResult{err: fmt.Errorf("kafka: read partition %d: %w", b.Partition, err)})
+						cancel()
+					}
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		wg.Wait()
+		close(r.out)
+	}()
 }
 
-func (r *Reader) appendMessage(raw []byte) error {
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return fmt.Errorf("message is not a JSON object: %w", err)
-	}
-	for i, name := range r.cfg.Columns {
-		b := r.rb.Field(i).(*array.StringBuilder)
-		v, ok := obj[name]
-		if !ok || v == nil {
-			b.AppendNull()
-			continue
+func (r *Reader) send(ctx context.Context, res batchResult) bool {
+	select {
+	case r.out <- res:
+		return true
+	case <-ctx.Done():
+		if res.rec != nil {
+			res.rec.Release()
 		}
-		b.Append(scalar(v))
+		return false
 	}
-	for k := range obj {
-		declared := false
-		for _, name := range r.cfg.Columns {
-			if k == name {
-				declared = true
-				break
+}
+
+// decodeSem bounds decode goroutines across all partitions at GOMAXPROCS, so
+// sixteen partitions each fanning out do not become sixteen times the cores.
+var decodeSem = make(chan struct{}, runtime.GOMAXPROCS(0))
+
+// readPartition fetches one partition's window and emits it as batches of at
+// most BatchSize messages, in offset order.
+func (r *Reader) readPartition(ctx context.Context, b Bound) error {
+	f, err := r.open(ctx, b.Partition, b.First, b.Last)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	rb := array.NewRecordBuilder(memory.NewGoAllocator(), r.schema)
+	defer rb.Release()
+	for {
+		msgs, err := f.Fetch(ctx)
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for len(msgs) > 0 {
+			n := min(len(msgs), r.cfg.BatchSize)
+			rec, err := r.build(rb, b.Partition, msgs[:n])
+			if err != nil {
+				return err
+			}
+			msgs = msgs[n:]
+			if !r.send(ctx, batchResult{rec: rec}) {
+				return ctx.Err()
 			}
 		}
-		if !declared {
+	}
+}
+
+// build decodes msgs — across cores, since the messages are independent —
+// and appends them to rb in order, so the batch keeps the partition's order.
+func (r *Reader) build(rb *array.RecordBuilder, partition int, msgs []message) (arrow.Record, error) {
+	nc := r.dec.ncols
+	vals := make([]string, len(msgs)*nc)
+	valid := make([]bool, len(msgs)*nc)
+
+	const minPerWorker = 256
+	parts := min(cap(decodeSem), (len(msgs)+minPerWorker-1)/minPerWorker)
+	parts = max(parts, 1)
+	step := (len(msgs) + parts - 1) / parts
+	type partOut struct {
+		dropped []string
+		err     error
+	}
+	outs := make([]partOut, parts)
+	var wg sync.WaitGroup
+	for p := 0; p < parts; p++ {
+		lo, hi := p*step, min((p+1)*step, len(msgs))
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			decodeSem <- struct{}{}
+			defer func() { <-decodeSem }()
+			o := &outs[p]
+			for i := lo; i < hi; i++ {
+				var err error
+				o.dropped, err = r.dec.decode(msgs[i].Value,
+					vals[i*nc:(i+1)*nc], valid[i*nc:(i+1)*nc], o.dropped)
+				if err != nil {
+					o.err = fmt.Errorf("partition %d offset %d: %w", partition, msgs[i].Offset, err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for _, o := range outs {
+		if o.err != nil {
+			return nil, o.err
+		}
+	}
+
+	rb.Reserve(len(msgs))
+	for c := 0; c < nc; c++ {
+		b := rb.Field(c).(*array.StringBuilder)
+		for i := range msgs {
+			if valid[i*nc+c] {
+				b.Append(vals[i*nc+c])
+			} else {
+				b.AppendNull()
+			}
+		}
+	}
+	r.mu.Lock()
+	for _, o := range outs {
+		for _, k := range o.dropped {
 			r.Dropped[k]++
 		}
 	}
-	return nil
+	r.mu.Unlock()
+	return rb.NewRecord(), nil
 }
 
 // scalar renders a JSON value as text, matching the JSONL converter so the two
@@ -282,17 +406,16 @@ func scalar(v any) string {
 }
 
 func (r *Reader) Close() error {
-	r.closeAll()
-	if r.rb != nil {
-		r.rb.Release()
+	if r.started {
+		r.cancel()
+		// Let the readers finish and release what they had already built.
+		for res := range r.out {
+			if res.rec != nil {
+				res.rec.Release()
+			}
+		}
 	}
 	return nil
-}
-
-func (r *Reader) closeAll() {
-	for _, pr := range r.readers {
-		pr.r.Close()
-	}
 }
 
 // DroppedSummary renders the undeclared keys for a warning, most frequent

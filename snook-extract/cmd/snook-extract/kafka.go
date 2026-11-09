@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/XogtaTech/snook-extract/internal/kafkaread"
 	"github.com/XogtaTech/snook-extract/internal/manifest"
@@ -49,6 +50,7 @@ func runKafka(args []string) int {
 	fs.Var(&mirrors, "mirror", "a further location every shard is written to, in the same pass; repeatable")
 	emit := fs.String("emit", "", "json: print up to -max-messages decoded messages as a JSON array and stop; "+
 		"a sample for whoever is authoring the contract, with the columns the messages carry. No Parquet, no manifest")
+	partitionReaders := fs.Int("partition-readers", 0, "partitions read concurrently (0: all of them)")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
 	shardBytes := fs.Int64("shard-bytes", 0,
 		"roll to a new output file at about this many bytes (default 128MB)")
@@ -165,6 +167,7 @@ func runKafka(args []string) int {
 	r, err := kafkaread.New(ctx, kafkaread.Config{
 		Brokers: strings.Split(*brokers, ","), Topic: *topic, Columns: cols,
 		Since: start, MaxMessages: *maxMessages, BatchSize: *batch,
+		PartitionReaders: *partitionReaders,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -199,7 +202,9 @@ func runKafka(args []string) int {
 		return 1
 	}
 	w := pipeline.NewShardedWriter(sink, src.Schema(), *shardBytes)
+	began := time.Now()
 	rows, err := pipeline.Run(src, stages, w)
+	elapsed := time.Since(began)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -241,6 +246,11 @@ func runKafka(args []string) int {
 	for _, b := range r.Bounds() {
 		fmt.Printf("  partition %d: %s..%s\n", b.Partition,
 			strconv.FormatInt(b.First, 10), strconv.FormatInt(b.Last, 10))
+	}
+	// On stderr, so the stdout lines the fleet scripts parse are unchanged.
+	if secs := elapsed.Seconds(); secs > 0 {
+		fmt.Fprintf(os.Stderr, "snook-extract: kafka %s %.0f messages/s (%d messages in %.2fs)\n",
+			*topic, float64(rows)/secs, rows, secs)
 	}
 	if dqFailed {
 		return 1
