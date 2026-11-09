@@ -298,14 +298,6 @@ func runUnload(args []string) int {
 		fmt.Fprintf(os.Stderr, "parse schema source: %v\n", err)
 		return 1
 	}
-	// Order matters here. The fields and the fingerprint are taken from the
-	// SOURCE names, so drift detection keeps comparing like with like and adding
-	// an alias to a running pipeline does not read as a schema change. Only
-	// afterwards are the nodes renamed, so everything downstream of this point —
-	// the Parquet schema and the row builder alike — sees one set of names.
-	m.Schema.Fields = manifest.FieldsFromNode(root)
-	m.Schema.Fingerprint = manifest.Fingerprint(m.Schema.Fields)
-
 	// The types the writer will actually produce, taken from the writer's own
 	// schema builder. Deriving them from the descriptor string instead would be
 	// a second copy of a rule that already exists here.
@@ -346,6 +338,17 @@ func runUnload(args []string) int {
 				"padded to their maximum width")
 		return 2
 	}
+	// The fields and the fingerprint are taken from the SOURCE names, so drift
+	// detection keeps comparing like with like and adding an alias to a running
+	// pipeline does not read as a schema change; renames come later. FILLER
+	// fields are resolved first, exactly as the converter resolves them for the
+	// file it writes (dropped, or kept as FILLER_1, FILLER_2, ...): a manifest
+	// that listed two columns named "filler" against a file that held filler_1
+	// and filler_2 was refused by every loader for every copybook with a
+	// FILLER in it, which is most of them.
+	copybook.ResolveFillers(root, decodeCfg.DropGroupFillers, decodeCfg.DropValueFillers)
+	m.Schema.Fields = manifest.FieldsFromNode(root)
+	m.Schema.Fingerprint = manifest.Fingerprint(m.Schema.Fields)
 	annotateWrittenTypes(m.Schema.Fields, root, decodeCfg)
 
 	renames, err := parseRenames(*renameSpec)
