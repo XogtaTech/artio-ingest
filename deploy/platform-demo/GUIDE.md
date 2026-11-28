@@ -124,8 +124,10 @@ between phases as the work that needs them completes.
 
 On a Mac (Apple silicon or Intel), with:
 
-- the five repositories cloned side by side in one directory: `artio-ingest`,
-  `artio-etl`, `artio-orchestra`, `artio-keyring` and `artio-custody`;
+- the six repositories cloned side by side in one directory: `artio-ingest`,
+  `artio-etl`, `artio-orchestra`, `artio-keyring`, `artio-custody` and
+  `mainframego` (the mainframe decoding library the extractor and the ETL
+  build against);
 - Go, Python 3.9 or later and Node.js (`brew install go python node`);
 - Docker with at least 8 GB for its VM: Colima
   (`brew install colima docker docker-compose`, then

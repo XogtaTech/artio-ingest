@@ -9,9 +9,11 @@
 #   ARTIO_BIN=/some/dir ./setup.sh
 #
 # Needs Go, Python 3.9 or later, Node with npm, Docker (Colima or Docker
-# Desktop, with at least 8 GB for its VM), and the five checkouts side by side
+# Desktop, with at least 8 GB for its VM), and the six checkouts side by side
 # in one directory: artio-ingest (this repository), artio-etl,
-# artio-orchestra, artio-keyring and artio-custody.
+# artio-orchestra, artio-keyring, artio-custody and mainframego (the
+# mainframe decoding library artio-extract, artio-decode and artio-etl build
+# against).
 #
 # The tools are the six release/package.sh ships, so a demo built from source
 # runs what a customer installs. With a release installed instead
@@ -27,7 +29,7 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "setup.sh: $1 is not on PATH;
 need "$PY" "install Python 3.9 or later"
 need npm "install Node.js (it brings npm)"
 missing=""
-for r in artio-etl artio-orchestra artio-keyring artio-custody; do [ -d "$ESTATE/$r" ] || missing="$missing $r"; done
+for r in artio-etl artio-orchestra artio-keyring artio-custody mainframego; do [ -d "$ESTATE/$r" ] || missing="$missing $r"; done
 [ -z "$missing" ] || { echo "setup.sh: missing beside artio-ingest in $ESTATE:$missing; clone them there" >&2; exit 2; }
 
 # Docker: the estate's services run in its VM. Phase 2 (Oracle and Artio
