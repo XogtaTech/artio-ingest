@@ -233,7 +233,11 @@ up_mysql()   { $COMPOSE -f "$COMPOSE_SRC" up -d source-mysql >/dev/null 2>&1;   
 up_mariadb() { $COMPOSE -f "$COMPOSE_SRC" up -d source-mariadb >/dev/null 2>&1; for _ in $(seq 1 90); do [ "$(health_of artio-src-mariadb)" = healthy ] && return 0; sleep 2; done; echo "  mariadb not ready" >&2; return 1; }
 up_mssql() {
   $COMPOSE -f "$COMPOSE_SRC" up -d source-mssql >/dev/null 2>&1
-  for _ in $(seq 1 90); do docker logs artio-src-mssql 2>&1 | grep -q 'Recovery is complete' && return 0; sleep 2; done
+  # Ready is the recovery line of this start: every start logs one, so on a
+  # restart the whole log matched at once and the load met a server still
+  # coming up. The image has no sqlcmd to ask it instead.
+  started=$(docker inspect -f '{{.State.StartedAt}}' artio-src-mssql)
+  for _ in $(seq 1 90); do docker logs --since "$started" artio-src-mssql 2>&1 | grep -q 'Recovery is complete' && return 0; sleep 2; done
   echo "  mssql not ready" >&2; return 1
 }
 up_db2() {
