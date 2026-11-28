@@ -2,8 +2,8 @@ contract: 1
 name: customers_ebcdic
 source:
   kind: unload
-  data: /home/artio/snook-guide-data/customers.ebcdic
-  copybook: /home/artio/snook-guide-data/customers.cpy
+  data: /home/artio/artio-guide-data/customers.ebcdic
+  copybook: /home/artio/artio-guide-data/customers.cpy
   encoding: ebcdic
   code_page: cp037
 schema:
@@ -41,7 +41,7 @@ destination:
   table: guide.customers_ebcdic
   load:
     mode: append
-  landed_prefix: file:///home/artio/.snook/landed
+  landed_prefix: file:///home/artio/.artio/landed
   create_if_absent: true
 policy:
   schema_check: fingerprint

@@ -11,7 +11,7 @@ import re
 import shutil
 import sys
 
-STATE = pathlib.Path.home() / ".snook"
+STATE = pathlib.Path.home() / ".artio"
 CONNS = STATE / "connections.json"
 DRAFTS = STATE / "drafts.json"
 apply = "--apply" in sys.argv

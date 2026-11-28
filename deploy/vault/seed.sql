@@ -1,6 +1,6 @@
 -- The database side of the rotation-in-progress case: role app still has
 -- pw-v1 while Vault's current version says pw-v2.
---   docker exec -i keyring-test-pg psql -U postgres -d keyring < deploy/vault/seed.sql
+--   docker exec -i artio-keyring-test-pg psql -U postgres -d artio_keyring < deploy/vault/seed.sql
 DROP ROLE IF EXISTS app;
 CREATE ROLE app LOGIN PASSWORD 'pw-v1';
 CREATE SCHEMA IF NOT EXISTS claims;

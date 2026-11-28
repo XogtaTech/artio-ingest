@@ -12,7 +12,7 @@
 # Rows go from the generator straight into COPY, one stream per worker over a
 # disjoint id range, so no CSV is ever written to disk. The primary key is
 # built after the load. The container keeps its data in the volume
-# snook-kyc-pg; `docker rm -v snook-src-kyc` and the volume are the teardown.
+# artio-kyc-pg; `docker rm -v artio-src-kyc` and the volume are the teardown.
 #
 # The source runs with fsync off. It is a generated source, rebuilt from the
 # generator whenever it is lost, and not the system under test.
@@ -29,19 +29,19 @@ fi
 . "$ST/kyc.env"
 (umask 077; printf 'KYC_DSN=postgres://kyc:%s@127.0.0.1:%s/kyc?sslmode=disable\n' "$KYC_PG_PASSWORD" "$PORT" >"$ST/kyc-dsn.env")
 
-if ! docker inspect snook-src-kyc >/dev/null 2>&1; then
-	docker volume create snook-kyc-pg >/dev/null
-	docker run -d --name snook-src-kyc -p "$PORT:5432" --shm-size 2g \
+if ! docker inspect artio-src-kyc >/dev/null 2>&1; then
+	docker volume create artio-kyc-pg >/dev/null
+	docker run -d --name artio-src-kyc -p "$PORT:5432" --shm-size 2g \
 		-e POSTGRES_USER=kyc -e POSTGRES_PASSWORD="$KYC_PG_PASSWORD" -e POSTGRES_DB=kyc \
-		-v snook-kyc-pg:/var/lib/postgresql/data postgres:17 \
+		-v artio-kyc-pg:/var/lib/postgresql/data postgres:17 \
 		-c shared_buffers=2GB -c maintenance_work_mem=2GB -c max_wal_size=32GB \
 		-c fsync=off -c synchronous_commit=off -c full_page_writes=off \
 		-c max_parallel_maintenance_workers=4 -c work_mem=64MB >/dev/null
 else
-	docker start snook-src-kyc >/dev/null
+	docker start artio-src-kyc >/dev/null
 fi
-for _ in $(seq 1 60); do docker exec snook-src-kyc pg_isready -U kyc -d kyc -q 2>/dev/null && break; sleep 1; done
-psql() { docker exec -i snook-src-kyc psql -v ON_ERROR_STOP=1 -q -U kyc -d kyc "$@"; }
+for _ in $(seq 1 60); do docker exec artio-src-kyc pg_isready -U kyc -d kyc -q 2>/dev/null && break; sleep 1; done
+psql() { docker exec -i artio-src-kyc psql -v ON_ERROR_STOP=1 -q -U kyc -d kyc "$@"; }
 
 psql <<'SQL'
 DROP SCHEMA IF EXISTS kyc CASCADE;

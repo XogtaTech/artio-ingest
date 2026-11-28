@@ -2,14 +2,14 @@
 
 Every run below reads 10,000,000 rows, applies **five kinds of protection**
 across **two independent vaults**, and writes Parquet with a manifest saying
-exactly what it did. Nothing is mocked: Custody is the real deployment —
+exactly what it did. Nothing is mocked: Artio Custody is the real deployment —
 gateway, tokenize service, vault service, HMAC service, and Postgres with a
-synchronous standby — and Keyring is a real key vault with its own replicated
+synchronous standby — and Artio Keyring is a real key vault with its own replicated
 Postgres.
 
-Per row: a card number tokenised by Custody, a national ID format-preserved, a
+Per row: a card number tokenised by Artio Custody, a national ID format-preserved, a
 phone pseudonymised, a code masked, and a per-person attribute encrypted under
-that person's own key from Keyring. **50 million protection operations and 20
+that person's own key from Artio Keyring. **50 million protection operations and 20
 million vault round trips per run.**
 
 ## Cold and warm
@@ -54,7 +54,7 @@ architectural decision rather than any tuning:
 | Postgres, warm | 40.7s | 45.4s (+11.6%) |
 | Postgres, cold | 87.2s | 101.3s (+16.1%) |
 
-In the earlier shape, Keyring handed a per-subject data encryption key to the
+In the earlier shape, Artio Keyring handed a per-subject data encryption key to the
 pipeline, which did the encryption locally. It was quicker because a key is per
 *subject*: one fetch served every row belonging to that person. It also meant a
 live key sat in the pipeline's heap for the length of a run, where a core dump
@@ -88,7 +88,7 @@ Peak memory is 88–372 MB.
 ./coldwarm.sh      # both passes, from empty vaults
 ```
 
-Needs the Custody stack (`deploy/testenv/up.sh` in the tokenization repo) and
-Keyring (`make dr-up`). `bench.sh` records wall clock, CPU, parallelism and peak
+Needs the Artio Custody stack (`deploy/testenv/up.sh` in the tokenization repo) and
+Artio Keyring (`make dr-up`). `bench.sh` records wall clock, CPU, parallelism and peak
 RSS, and refuses to record a run that exited non-zero — a failed run must never
 become a row.

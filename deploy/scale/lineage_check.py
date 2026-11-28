@@ -11,13 +11,13 @@ import collections
 import json
 import pathlib
 
-STATE = pathlib.Path.home() / ".snook" / "scale" / "state"
+STATE = pathlib.Path.home() / ".artio" / "scale" / "state"
 
 
 def events(path: pathlib.Path):
     """Yield each OpenLineage event in the file.
 
-    snook-run writes a document with an openlineage_events array rather than
+    artio-run writes a document with an openlineage_events array rather than
     one event per line, so reading it as JSONL yields strings and fails
     confusingly on the first .get().
     """

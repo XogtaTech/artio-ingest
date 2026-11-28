@@ -1,4 +1,4 @@
-# Raaga master on EKS for the demo: SQLite state on gp3, the Postgres bus in
+# Artio Orchestra master on EKS for the demo: SQLite state on gp3, the Postgres bus in
 # the cluster, header auth as the laptop's console uses, no Airflow.
 master:
   tenantId: xogta
@@ -12,26 +12,33 @@ master:
   registry:
     postgres:
       enabled: true
-      secretName: raaga-master-registry
+      secretName: artio-orchestra-master-registry
       secretKey: dsn
   serviceAccount:
     create: true
-    name: raaga-master
+    name: artio-orchestra-master
   backup:
     enabled: false
   auth:
     mode: header
+    # register.py creates environments and resources, which needs the
+    # administrator role. The API is a ClusterIP service reached only through
+    # kubectl port-forward, so whoever can send the role header already holds
+    # this cluster's credentials. That is what declaring the header trusted
+    # means here. A shared or exposed deployment uses jwks instead.
+    adminRole: admin
+    headerRolesTrusted: true
   image:
-    repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/raaga-master
+    repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/artio-orchestra-master
     tag: demo
     pullPolicy: Always
   notifications:
-    secretName: raaga-notification-webhooks
+    secretName: artio-orchestra-notification-webhooks
     secretKey: webhooks.json
 transport: postgres
 bus:
   postgres:
-    secretName: raaga-bus-database
+    secretName: artio-orchestra-bus-database
     secretKey: dsn
 airflow:
   enabled: false

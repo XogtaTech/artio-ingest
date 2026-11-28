@@ -4,15 +4,15 @@ Nothing here hand-writes a contract. Every pipeline goes the route a person
 would take through the UI, over the same HTTP API the UI calls:
 
     register connection -> discover schema -> classify -> accept -> save draft
-    -> render and validate the contract -> provision the table -> snook-run run
+    -> render and validate the contract -> provision the table -> artio-run run
 
 That matters more than it sounds. Hand-authoring 180 contracts would test the
 YAML parser and nothing else; going through the API exercises the schema
 readers, the Presidio classifier, the draft store, contract rendering, and
-snook-run's own validation — which is where the failures actually are.
+artio-run's own validation — which is where the failures actually are.
 
 The one step that is not the platform's is provisioning the destination table:
-`snook-run provision` is designed and not built, so the table is created
+`artio-run provision` is designed and not built, so the table is created
 directly against the Iceberg REST catalog. That is recorded as a gap rather
 than hidden, because it is exactly the sort of thing a scale run should surface.
 """
@@ -31,14 +31,14 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import emr_schema as S
 
-API = os.environ.get("SNOOK_API", "http://localhost:8081")
-CATALOG = os.environ.get("SNOOK_CATALOG", "http://localhost:8181")
-ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".snook" / "scale"))
+API = os.environ.get("ARTIO_API", "http://localhost:8081")
+CATALOG = os.environ.get("ARTIO_CATALOG", "http://localhost:8181")
+ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".artio" / "scale"))
 DATA = ROOT / "data"
 OUT = ROOT / "out"
 CONTRACTS = OUT / "contracts"
 RESULTS = OUT / "results"
-BIN = pathlib.Path.home() / ".snook" / "bin"
+BIN = pathlib.Path.home() / ".artio" / "bin"
 STATE = ROOT / "runstate"
 
 DSN_ENV = {
@@ -166,7 +166,7 @@ def fingerprint(fields: list[dict]) -> str:
     """The platform's schema fingerprint, byte-for-byte.
 
     sha256 over json.Marshal of sorted [NAME_UPPER, type, "true"/"false"]
-    triples — the same construction snook-extract and snook-run both use. It has
+    triples — the same construction artio-extract and artio-run both use. It has
     to match exactly or the run reports drift on its first execution.
     """
     import hashlib
@@ -271,7 +271,7 @@ def run_one(stype: str, table: str) -> dict:
         env = dict(os.environ)
         env["PATH"] = f"{BIN}:{env.get('PATH', '')}"
         proc = subprocess.run(
-            [str(BIN / "snook-run"), "run", str(contract_path),
+            [str(BIN / "artio-run"), "run", str(contract_path),
              "-state", str(STATE)],
             capture_output=True, text=True, timeout=900, env=env, cwd=str(ROOT))
         step("exit_code", proc.returncode)

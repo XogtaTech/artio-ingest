@@ -6,7 +6,7 @@ Vault (`vault/put.sh cloud/<cloud> …`) and reach the tools by reference.
 
 | Directory | Holds |
 |---|---|
-| `aws/` | `policy-this-machine.json`, the IAM policy for this machine's principal (Run 1); for EKS (Run 2) `deploy.sh`, `down.sh`, the values for Raaga's master and agent charts (`master-values.yaml`, `agent-values.yaml`), the agent image with snook-etl in it (`agent.Dockerfile`) and the namespace, storage class and bus manifests under `k8s/` |
+| `aws/` | `policy-this-machine.json`, the IAM policy for this machine's principal (Run 1); for EKS (Run 2) `deploy.sh`, `down.sh`, the values for Artio Orchestra's master and agent charts (`master-values.yaml`, `agent-values.yaml`), the agent image with artio-etl in it (`agent.Dockerfile`) and the namespace, storage class and bus manifests under `k8s/` |
 | `gcp/` | the Cloud Shell commands for the service account, the bucket and the BigLake catalog (Run 1) and for the GKE cluster and its workload-identity binding (Run 2) in its README; `deploy.sh` and `agent-values.yaml` for the agent chart on GKE |
 | `teardown-all.sh` | Delete the estate in every cloud. Read-only by default; `--delete` removes the clusters and the NAT gateways, load balancers, volumes and elastic IPs that keep billing after them; `--nuke` removes the containing GCP project, the Azure resource groups and the eksctl CloudFormation stacks. AWS has no delete-all below closing the account, which is why the three modes differ per cloud. |
 | `azure/` | a note on the service principal and the Polaris catalog it would use; no scripts or values yet |
@@ -15,14 +15,14 @@ Vault (`vault/put.sh cloud/<cloud> …`) and reach the tools by reference.
 The Vault paths the runs read, one secret per cloud, each with the keys
 its tools expect:
 
-    secret/snook/cloud/aws        AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY SNOOK_CLOUD_BUCKET SNOOK_GLUE_DATABASE
-    secret/snook/cloud/gcp        GCP_PROJECT SNOOK_GCS_BUCKET GCP_BIGLAKE_CATALOG GOOGLE_APPLICATION_CREDENTIALS_B64
-    secret/snook/cloud/azure      the keys azure/README.md names; nothing reads them yet
+    secret/artio/cloud/aws        AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY ARTIO_CLOUD_BUCKET ARTIO_GLUE_DATABASE
+    secret/artio/cloud/gcp        GCP_PROJECT ARTIO_GCS_BUCKET GCP_BIGLAKE_CATALOG GOOGLE_APPLICATION_CREDENTIALS_B64
+    secret/artio/cloud/azure      the keys azure/README.md names; nothing reads them yet
 
-`vault/env.sh cloud/<cloud>` logs in with the snook-run AppRole and exports
+`vault/env.sh cloud/<cloud>` logs in with the artio-run AppRole and exports
 that secret's keys into the shell; for GCP it also writes the key file to
 `.state/vault/gcp-key.json` and derives `CATALOG_URI`, `CATALOG_PROPS` and
-`LANDED_PREFIX`. `env.sh` selects the target from `SNOOK_TARGET` or, absent
+`LANDED_PREFIX`. `env.sh` selects the target from `ARTIO_TARGET` or, absent
 that, `.state/target` (local, the default; aws; gcp; azure; or several,
 "aws gcp", in which case every named cloud's secret is loaded and the
 generic names are the first's). The contracts and the pipelines name the

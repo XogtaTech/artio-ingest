@@ -8,7 +8,7 @@
 #   . vault/env.sh cloud/aws && cloud/aws/down.sh [up]
 set -eu
 : "${AWS_REGION:?}"
-CLUSTER="${CLUSTER:-snook-demo}"; NODEGROUP="${NODEGROUP:-work5}"
+CLUSTER="${CLUSTER:-artio-demo}"; NODEGROUP="${NODEGROUP:-work5}"
 case "${1:-down}" in
   up)   want="minSize=0,maxSize=2,desiredSize=2" ;;
   down) want="minSize=0,maxSize=2,desiredSize=0" ;;

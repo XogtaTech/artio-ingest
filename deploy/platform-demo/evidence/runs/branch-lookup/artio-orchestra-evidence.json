@@ -1,0 +1,1009 @@
+{
+  "schema_version": "1.1.0",
+  "project_id": "retail-banking",
+  "dataset_id": "raw.branch_lookup",
+  "native_run_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+  "business_date": "2026-09-02",
+  "artifacts": [
+    {
+      "artifact_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:run-manifest",
+      "tenant_id": "xogta",
+      "kind": "run_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy/platform-demo/.state/runs/branch-lookup/runs/20261126T234137.833967000Z/run.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "904cff10e5a8d28117be65fb472c1a8e25af3385726e278dcdc42dd052d3b2e6",
+      "producer_run_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+      "retention_class": "standard",
+      "created_at": "2026-11-26T23:41:38.30809074Z",
+      "size_bytes": 5216,
+      "schema_fingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
+      "classification": "pii"
+    },
+    {
+      "artifact_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:extract-manifest",
+      "tenant_id": "xogta",
+      "kind": "extract_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy/platform-demo/.state/runs/branch-lookup/runs/20261126T234137.833967000Z/extract.manifest.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "67c9f109ce9fb2ed691a5ba6109ce466621b072a232b6cf64f7c53bf445a6e24",
+      "producer_run_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+      "retention_class": "standard",
+      "created_at": "2026-11-26T23:41:38.027590475Z",
+      "size_bytes": 3057,
+      "schema_fingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
+      "classification": "pii"
+    },
+    {
+      "artifact_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:ingest-manifest",
+      "tenant_id": "xogta",
+      "kind": "ingest_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy/platform-demo/.state/runs/branch-lookup/runs/20261126T234137.833967000Z/ingest.manifest.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "9fbe3b9bc8c8bbb47b8a8fee6d0cf4e9f65945e836186d8b9bcbf067ceddc70e",
+      "producer_run_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+      "retention_class": "standard",
+      "created_at": "2026-11-26T23:41:38.303347261Z",
+      "size_bytes": 712,
+      "schema_fingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
+      "classification": "pii"
+    }
+  ],
+  "dataset_versions": [
+    {
+      "dataset_version_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:dataset",
+      "tenant_id": "xogta",
+      "producer_run_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+      "schema_fingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
+      "definition_version": "branch-lookup/1",
+      "created_at": "2026-11-26T23:41:38.30809074Z"
+    }
+  ],
+  "evidence_events": [
+    {
+      "event_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:extract",
+      "tenant_id": "xogta",
+      "correlation_id": "35d37d1b-3736-4a66-ab8f-2ff040567273",
+      "component_name": "artio-extract",
+      "component_version": "artio-run/0.1.0",
+      "native_run_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+      "environment_id": "platform-demo",
+      "identity_audit_handle": "rajesh@xogtatech",
+      "operation_type": "EXTRACT",
+      "status": "SUCCEEDED",
+      "input_artifact_ids": [],
+      "output_artifact_ids": [
+        "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:extract-manifest"
+      ],
+      "consumed_dataset_version_ids": [],
+      "produced_dataset_version_ids": [],
+      "native_manifest_artifact_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:extract-manifest",
+      "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
+      "occurred_at": "2026-11-26T23:41:38Z"
+    },
+    {
+      "event_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:ingest",
+      "tenant_id": "xogta",
+      "correlation_id": "35d37d1b-3736-4a66-ab8f-2ff040567273",
+      "component_name": "artio-load",
+      "component_version": "artio-run/0.1.0",
+      "native_run_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+      "environment_id": "platform-demo",
+      "identity_audit_handle": "rajesh@xogtatech",
+      "operation_type": "INGEST",
+      "status": "SUCCEEDED",
+      "input_artifact_ids": [],
+      "output_artifact_ids": [
+        "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:ingest-manifest",
+        "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:run-manifest"
+      ],
+      "consumed_dataset_version_ids": [],
+      "produced_dataset_version_ids": [
+        "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:dataset"
+      ],
+      "native_manifest_artifact_id": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69:ingest-manifest",
+      "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
+      "occurred_at": "2026-11-26T23:41:38Z"
+    }
+  ],
+  "openlineage_events": [
+    {
+      "eventTime": "2026-11-26T23:41:37.833967Z",
+      "eventType": "START",
+      "run": {
+        "runId": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+        "facets": {
+          "artioLineage": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/ArtioLineageRunFacet.json",
+            "contractFingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
+            "columnLineageDigest": "234afc819a7d34970a6462e4db2273a0cb96baf27836bc536ae0abcdcba49f7a",
+            "maskedColumns": [
+              "manager_name"
+            ],
+            "derivedFrom": "contract"
+          },
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-09-03T00:00:00Z",
+            "nominalStartTime": "2026-09-02T00:00:00Z"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:xogta:retail-banking",
+        "name": "branch-lookup",
+        "facets": {}
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+          "name": "public.branch",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "branch_code",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "region",
+                  "type": "utf8"
+                },
+                {
+                  "name": "province",
+                  "type": "utf8"
+                },
+                {
+                  "name": "city",
+                  "type": "utf8"
+                },
+                {
+                  "name": "address",
+                  "type": "utf8"
+                },
+                {
+                  "name": "postal_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "manager_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "manager_email",
+                  "type": "utf8"
+                },
+                {
+                  "name": "phone",
+                  "type": "utf8"
+                },
+                {
+                  "name": "opened_on",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_type",
+                  "type": "utf8"
+                },
+                {
+                  "name": "timezone",
+                  "type": "utf8"
+                },
+                {
+                  "name": "status",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8182",
+          "name": "raw.branch",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "branch_code",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_name",
+                  "type": "string"
+                },
+                {
+                  "name": "region",
+                  "type": "string"
+                },
+                {
+                  "name": "province",
+                  "type": "string"
+                },
+                {
+                  "name": "city",
+                  "type": "string"
+                },
+                {
+                  "name": "address",
+                  "type": "string"
+                },
+                {
+                  "name": "postal_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "manager_name",
+                  "type": "string"
+                },
+                {
+                  "name": "manager_email",
+                  "type": "string"
+                },
+                {
+                  "name": "phone",
+                  "type": "string"
+                },
+                {
+                  "name": "opened_on",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_type",
+                  "type": "string"
+                },
+                {
+                  "name": "timezone",
+                  "type": "string"
+                },
+                {
+                  "name": "status",
+                  "type": "string"
+                },
+                {
+                  "name": "business_date",
+                  "type": "date"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "address": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "address",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "branch_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "branch_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_type": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "branch_type",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "city": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "city",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "manager_email": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "manager_email",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "manager_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "manager_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "opened_on": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "opened_on",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "phone": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "phone",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "postal_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "postal_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "province": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "province",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "region": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "region",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "status": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "status",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "timezone": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "timezone",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-11-26T23:41:38Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "01a21a3c-6ea9-7c06-98e2-ab1279e40c69",
+        "facets": {
+          "artioLineage": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/ArtioLineageRunFacet.json",
+            "contractFingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
+            "columnLineageDigest": "234afc819a7d34970a6462e4db2273a0cb96baf27836bc536ae0abcdcba49f7a",
+            "maskedColumns": [
+              "manager_name"
+            ],
+            "derivedFrom": "contract"
+          },
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-09-03T00:00:00Z",
+            "nominalStartTime": "2026-09-02T00:00:00Z"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:xogta:retail-banking",
+        "name": "branch-lookup",
+        "facets": {}
+      },
+      "inputs": [
+        {
+          "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+          "name": "public.branch",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "branch_code",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "region",
+                  "type": "utf8"
+                },
+                {
+                  "name": "province",
+                  "type": "utf8"
+                },
+                {
+                  "name": "city",
+                  "type": "utf8"
+                },
+                {
+                  "name": "address",
+                  "type": "utf8"
+                },
+                {
+                  "name": "postal_cd",
+                  "type": "utf8"
+                },
+                {
+                  "name": "manager_name",
+                  "type": "utf8"
+                },
+                {
+                  "name": "manager_email",
+                  "type": "utf8"
+                },
+                {
+                  "name": "phone",
+                  "type": "utf8"
+                },
+                {
+                  "name": "opened_on",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_type",
+                  "type": "utf8"
+                },
+                {
+                  "name": "timezone",
+                  "type": "utf8"
+                },
+                {
+                  "name": "status",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8182",
+          "name": "raw.branch",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "branch_code",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_name",
+                  "type": "string"
+                },
+                {
+                  "name": "region",
+                  "type": "string"
+                },
+                {
+                  "name": "province",
+                  "type": "string"
+                },
+                {
+                  "name": "city",
+                  "type": "string"
+                },
+                {
+                  "name": "address",
+                  "type": "string"
+                },
+                {
+                  "name": "postal_cd",
+                  "type": "string"
+                },
+                {
+                  "name": "manager_name",
+                  "type": "string"
+                },
+                {
+                  "name": "manager_email",
+                  "type": "string"
+                },
+                {
+                  "name": "phone",
+                  "type": "string"
+                },
+                {
+                  "name": "opened_on",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_type",
+                  "type": "string"
+                },
+                {
+                  "name": "timezone",
+                  "type": "string"
+                },
+                {
+                  "name": "status",
+                  "type": "string"
+                },
+                {
+                  "name": "business_date",
+                  "type": "date"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "address": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "address",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "branch_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "branch_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_type": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "branch_type",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "city": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "city",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "manager_email": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "manager_email",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "manager_name": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "manager_name",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "TRANSFORMATION",
+                          "description": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                          "masking": true
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                  "transformationType": "TRANSFORMATION"
+                },
+                "opened_on": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "opened_on",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "phone": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "phone",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "postal_cd": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "postal_cd",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "province": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "province",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "region": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "region",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "status": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "status",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "timezone": {
+                  "inputFields": [
+                    {
+                      "namespace": "urn:xogta:source:postgres:523b0361203b4b6a1090a8b0",
+                      "name": "public.branch",
+                      "field": "timezone",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}

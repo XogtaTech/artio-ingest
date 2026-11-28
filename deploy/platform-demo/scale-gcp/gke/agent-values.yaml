@@ -1,7 +1,7 @@
-# The Raaga agent for gcp-gke in the scale runs (filled in by up.sh). Every
+# The Artio Orchestra agent for gcp-gke in the scale runs (filled in by up.sh). Every
 # ETL dispatch runs inside this pod, one at a time (the pod-gcp-gke resource),
 # so the pod is sized for the largest pipeline at 100M customers, and its
-# /tmp, where snook-etl spills, is a disk of its own.
+# /tmp, where artio-etl spills, is a disk of its own.
 agent:
   id: gke-agent
   tenantId: xogta
@@ -9,7 +9,7 @@ agent:
   childAirflowRef: gke
   serviceAccount:
     create: true
-    name: raaga-agent
+    name: artio-orchestra-agent
     annotations:
       iam.gke.io/gcp-service-account: REPLACE_SA
   image:
@@ -20,7 +20,7 @@ agent:
     - gcp-gke
   logs:
     enabled: true
-    path: /var/lib/raaga/logs
+    path: /var/lib/artio-orchestra/logs
   # Autopilot bills requests; requests equal limits so the pod is not
   # squeezed by neighbours while it is measured.
   resources:
@@ -30,14 +30,14 @@ agent:
     size: REPLACE_SCRATCH
     storageClassName: standard-rwo
     fsGroup: 10001
-  # GOMEMLIMIT and SNOOK_ETL_MEMORY for run-job-eks.sh, sized with the pod.
+  # GOMEMLIMIT and ARTIO_ETL_MEMORY for run-job-eks.sh, sized with the pod.
   extraEnvFrom:
     - configMapRef:
-        name: snook-etl-env
+        name: artio-etl-env
 transport: postgres
 bus:
   postgres:
-    secretName: raaga-bus-database
+    secretName: artio-orchestra-bus-database
     secretKey: dsn
 airflow:
   enabled: false

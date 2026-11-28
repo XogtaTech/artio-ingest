@@ -7,7 +7,7 @@
 #
 # What it ends up with:
 #
-#   the snook tools in /usr/local/bin
+#   the artio tools in /usr/local/bin
 #   /etc/xogta/source.env — the two endpoints, the two credentials, and the
 #   certificates this host presents to each vault
 #
@@ -45,7 +45,7 @@ done
 [ -r /etc/xogta/secrets.env ] || fail "missing /etc/xogta/secrets.env (estate.sh writes it)"
 # shellcheck disable=SC1091
 . /etc/xogta/secrets.env
-: "${KEYRING_API_TOKEN:?secrets.env must set KEYRING_API_TOKEN}"
+: "${ARTIO_KEYRING_API_TOKEN:?secrets.env must set ARTIO_KEYRING_API_TOKEN}"
 : "${CUSTODY_SOURCE_CREDENTIAL:?secrets.env must set CUSTODY_SOURCE_CREDENTIAL}"
 
 GATEWAY_PORT=${GATEWAY_PORT:-8443}
@@ -107,7 +107,7 @@ if [ -n "${TARGET_BIND_IP:-}" ]; then
 	: "${S3_SECRET_KEY:?secrets.env must set S3_SECRET_KEY when a target exists}"
 	S3_PORT=${S3_PORT:-9000}
 	BUCKET=${S3_BUCKET:-landing}
-	TARGET_ENV="SNOOK_S3_PROPS=s3.endpoint=https://$TARGET_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1"
+	TARGET_ENV="ARTIO_S3_PROPS=s3.endpoint=https://$TARGET_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1"
 	say "destination: s3://$BUCKET on https://$TARGET_BIND_IP:$S3_PORT"
 else
 	TARGET_ENV="#no target host in this estate; output stays local"
@@ -257,23 +257,23 @@ if [ -r /etc/xogta/source.env ]; then
 	say "keeping the FF1 key already in /etc/xogta/source.env"
 	# shellcheck disable=SC1091
 	. /etc/xogta/source.env
-	FPE_KEY=$SNOOK_FPE_KEY
+	FPE_KEY=$ARTIO_FPE_KEY
 else
 	FPE_KEY=$(rand_hex 32)
 fi
 write_secret_env /etc/xogta/source.env \
-	"SNOOK_VAULT_URI=https://$CUSTODY_BIND_IP:$GATEWAY_PORT" \
-	"SNOOK_VAULT_PATH=${SNOOK_VAULT_PATH:-/v1/batch/tokenize}" \
-	"SNOOK_VAULT_AUTH=$CUSTODY_SOURCE_CREDENTIAL" \
-	"SNOOK_VAULT_CA=$TLS/ca.pem" \
-	"SNOOK_VAULT_CLIENT_CERT=$TLS/host.crt" \
-	"SNOOK_VAULT_CLIENT_KEY=$TLS/host.key" \
-	"SNOOK_KEYRING_URI=https://$KEYRING_BIND_IP:$KEYRING_PORT" \
-	"SNOOK_KEYRING_AUTH=$KEYRING_API_TOKEN" \
-	"SNOOK_KEYRING_CA=$TLS/ca.pem" \
-	"SNOOK_KEYRING_CLIENT_CERT=$TLS/host.crt" \
-	"SNOOK_KEYRING_CLIENT_KEY=$TLS/host.key" \
-	"SNOOK_FPE_KEY=$FPE_KEY" \
+	"ARTIO_VAULT_URI=https://$CUSTODY_BIND_IP:$GATEWAY_PORT" \
+	"ARTIO_VAULT_PATH=${ARTIO_VAULT_PATH:-/v1/batch/tokenize}" \
+	"ARTIO_VAULT_AUTH=$CUSTODY_SOURCE_CREDENTIAL" \
+	"ARTIO_VAULT_CA=$TLS/ca.pem" \
+	"ARTIO_VAULT_CLIENT_CERT=$TLS/host.crt" \
+	"ARTIO_VAULT_CLIENT_KEY=$TLS/host.key" \
+	"ARTIO_KEYRING_URI=https://$KEYRING_BIND_IP:$KEYRING_PORT" \
+	"ARTIO_KEYRING_AUTH=$ARTIO_KEYRING_API_TOKEN" \
+	"ARTIO_KEYRING_CA=$TLS/ca.pem" \
+	"ARTIO_KEYRING_CLIENT_CERT=$TLS/host.crt" \
+	"ARTIO_KEYRING_CLIENT_KEY=$TLS/host.key" \
+	"ARTIO_FPE_KEY=$FPE_KEY" \
 	"XOGTA_WORK_DIR=$WORK" \
 	"XOGTA_SOURCE_KIND=$SOURCE_KIND" \
 	"XOGTA_SOURCE_DSN=${SOURCE_DSN:-}" \

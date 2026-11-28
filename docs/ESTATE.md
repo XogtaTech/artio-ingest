@@ -10,11 +10,11 @@ Five roles, as many hosts as the estate has:
 
 | role | what runs there | reachable from |
 |---|---|---|
-| `keyring` | keyvaultd and its Postgres primary | the source systems |
+| `keyring` | artio-keyringd and its Postgres primary | the source systems |
 | `custody` | gateway, tokenize, vaultsvc, hmacsvc, HashiCorp Vault, its Postgres primary | the source systems, through the gateway only |
 | `standby` | one vault's synchronous Postgres standby, and nothing else | its primary |
-| `source` | the snook tools; no listener at all — may appear many times (six in `estate.inventory.11box`) | nothing |
-| `raaga` | k3s, the Raaga master chart, Prometheus and Grafana — usually rides on a standby host (`standby,raaga`) | an operator |
+| `source` | the Artio Ingest tools; no listener at all — may appear many times (six in `estate.inventory.11box`) | nothing |
+| `artio-orchestra` | k3s, the Artio Orchestra master chart, Prometheus and Grafana — usually rides on a standby host (`standby,artio-orchestra`) | an operator |
 | `target` | SeaweedFS (S3), an Iceberg catalog and the loader | the source systems |
 
 A source host declares `SOURCE_KIND=ebcdic`, `postgres` or `kafka`, and the
@@ -29,15 +29,15 @@ is worth measuring: a vault that is fast for one caller and slow for five is a
 vault nobody has measured. The 11-box estate
 (`release/estate/estate.inventory.11box`) runs `source` six times — four
 `ebcdic`, one `postgres`, one `kafka` — beside custody, keyring, their two
-standbys and a target. `keyring`, `custody`, `target` and `raaga` are found by
+standbys and a target. `keyring`, `custody`, `target` and `artio-orchestra` are found by
 role and may each appear once; `estate.sh` refuses an inventory that repeats
 one, or repeats a host name or private address.
 
-`raaga` rides on a standby, as `standby,raaga` on keyring's standby host: WAL
+`artio-orchestra` rides on a standby, as `standby,artio-orchestra` on keyring's standby host: WAL
 replay is single-threaded and leaves the cores idle, and the control plane
 needs about one of them. It gets its own host only when there is a spare.
 
-Six sources are also what the connection pools are sized for. keyvaultd's
+Six sources are also what the connection pools are sized for. artio-keyringd's
 pool must exceed the number of concurrent callers — sources ×
 `XOGTA_KEYRING_CONC`, 6 × 16 = 96 — so the keyring role installs
 `pool_max_conns=256` (`KEYRING_POOL_MAX_CONNS`), custody's vaultsvc and
@@ -52,7 +52,7 @@ what a single host runs.
 
     source ──────── mutual TLS ────────▶ custody gateway ──┬─▶ tokenize ──▶ hmacsvc (unix socket)
        │                                                   └─▶ vaultsvc ──▶ Vault
-       └─────────── mutual TLS ────────▶ keyvaultd
+       └─────────── mutual TLS ────────▶ artio-keyringd
 
     every hop above is TLS, verified against one estate CA
     each vault streams to a synchronous standby, over TLS, on its own host
@@ -67,7 +67,7 @@ primary. Both vaults refuse to mint without one: a key or a token that would
 not survive a failover protects data that would. Give a vault a `standby` host
 in the inventory and the pair splits across two machines, which is what a
 failover plan actually looks like — and it puts the network into the wait that
-every Custody commit already pays, because Custody waits for the standby to
+every Artio Custody commit already pays, because Artio Custody waits for the standby to
 *replay* each commit rather than merely receive it.
 
 ## Transport: a VLAN or a tunnel
@@ -79,7 +79,7 @@ the estate CA, in both cases — including Postgres replication. What the tunnel
 adds is a second layer, and what it costs is CPU in the middle of the numbers
 being measured, which is why a 10 Gbit private network is better left alone.
 
-Until recently keyvaultd, vaultsvc and tokenizesvc had no TLS at all: they
+Until recently artio-keyringd, vaultsvc and tokenizesvc had no TLS at all: they
 served plain HTTP and were kept honest by docker network membership, which
 works exactly as long as the whole estate is one machine. They now have TLS
 listeners and verify their callers' certificates. Either transport then adds:
@@ -111,7 +111,7 @@ back to the system roots and failing later with a message about certificates.
 
 On the machine with the SSH keys:
 
-    cd snook
+    cd artio-ingest
     XOGTA_VERSION=0.1.0 sh release/estate/package-estate.sh ./dist-estate
 
     cat > estate.inventory <<'EOF'
@@ -125,7 +125,7 @@ On the machine with the SSH keys:
     kr-sb   standby  203.0.113.12  10.0.0.12  STANDBY_OF=keyring
     cu      custody  203.0.113.13  10.0.0.13
     cu-sb   standby  203.0.113.14  10.0.0.14  STANDBY_OF=custody
-    ra      raaga    203.0.113.15  10.0.0.15
+    ra      artio-orchestra    203.0.113.15  10.0.0.15
     src1    source   203.0.113.16  10.0.0.16  SOURCE_KIND=ebcdic
     src2    source   203.0.113.17  10.0.0.17  SOURCE_KIND=postgres
     src3    source   203.0.113.18  10.0.0.18  SOURCE_KIND=kafka
@@ -207,7 +207,7 @@ vault holding 12–17M rows:
 | 1 GB buffers, default background writer | 16,200 | falling |
 | 4 GB buffers, tuned writer and read-ahead | 58,000–69,000 | flat over 3M |
 
-Custody commits with `synchronous_commit=remote_apply`, so every commit waits
+Artio Custody commits with `synchronous_commit=remote_apply`, so every commit waits
 for the standby to *replay* it, and replay is single-threaded. With too little
 memory the replay reads a page from disk and evicts a dirty one for nearly
 every record — about a million of each per million mints — and the whole estate
@@ -224,7 +224,7 @@ Checkpoints are timer-driven: `max_wal_size` 64 GB, `checkpoint_timeout`
 every 20 seconds and, with `full_page_writes`, wrote ~100 GB of WAL for a
 2.9 GB database; at 64 GB it wrote 6.2 GB per 10M mints and premint doubled
 (2026-09-25). The cost is crash recovery that may replay up to 64 GB of WAL.
-The Go services on the mint path (keyvaultd, vaultsvc, tokenize) run with
+The Go services on the mint path (artio-keyringd, vaultsvc, tokenize) run with
 `GOGC=800` (`XOGTA_GOGC`): vaultsvc at the default spent two thirds of its CPU
 in the collector.
 

@@ -8,9 +8,9 @@
 -- before the integration can be created.
 
 USE ROLE ACCOUNTADMIN;
-CREATE DATABASE IF NOT EXISTS snook;
-CREATE WAREHOUSE IF NOT EXISTS snook_wh WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60;
-USE DATABASE snook; USE WAREHOUSE snook_wh;
+CREATE DATABASE IF NOT EXISTS artio;
+CREATE WAREHOUSE IF NOT EXISTS artio_wh WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60;
+USE DATABASE artio; USE WAREHOUSE artio_wh;
 
 -- 1. Snowflake's OIDC issuer, for the pool below.
 SELECT SYSTEM$GET_WORKLOAD_IDENTITY_ISSUER_URL();
@@ -28,14 +28,14 @@ SELECT SYSTEM$GET_WORKLOAD_IDENTITY_ISSUER_URL();
 --      --attribute-mapping='google.subject=assertion.sub'
 --    echo "audience: //iam.googleapis.com/projects/$N/locations/global/workloadIdentityPools/snowflake/providers/snowflake"
 
-CREATE OR REPLACE CATALOG INTEGRATION snook_biglake
+CREATE OR REPLACE CATALOG INTEGRATION artio_biglake
   CATALOG_SOURCE = ICEBERG_REST
   TABLE_FORMAT = ICEBERG
   REST_CONFIG = (
     CATALOG_URI = 'https://biglake.googleapis.com/iceberg/v1/restcatalog'
     -- The warehouse the loader names. BigLake also accepts a bare GCS prefix
     -- here for its older shape; this estate uses a named catalog.
-    CATALOG_NAME = 'bl://projects/snook-demo-260905/catalogs/snook_demo'
+    CATALOG_NAME = 'bl://projects/snook-demo-260905/catalogs/artio_demo'
     ADDITIONAL_HEADERS = ( 'x-goog-user-project' = 'snook-demo-260905' )
   )
   REST_AUTHENTICATION = (
@@ -48,7 +48,7 @@ CREATE OR REPLACE CATALOG INTEGRATION snook_biglake
   ENABLED = TRUE;
 
 -- 3. WORKLOAD_IDENTITY_FEDERATION_SUBJECT from here is the subject to grant.
-DESCRIBE CATALOG INTEGRATION snook_biglake;
+DESCRIBE CATALOG INTEGRATION artio_biglake;
 
 -- 4. In Cloud Shell, with that subject:
 --    export S='principal://iam.googleapis.com/projects/'$N'/locations/global/workloadIdentityPools/snowflake/subject/<subject>'
@@ -58,9 +58,9 @@ DESCRIBE CATALOG INTEGRATION snook_biglake;
 --      gs://snook-demo-snook-demo-260905-260905 --member="$S" --role=roles/storage.objectViewer
 
 -- 5. The external volume, for the Parquet itself.
-CREATE OR REPLACE EXTERNAL VOLUME snook_gcs
+CREATE OR REPLACE EXTERNAL VOLUME artio_gcs
   STORAGE_LOCATIONS = ((
-    NAME = 'snook-gcs'
+    NAME = 'artio-gcs'
     STORAGE_PROVIDER = 'GCS'
     STORAGE_BASE_URL = 'gcs://snook-demo-snook-demo-260905-260905/'
   ))
@@ -68,38 +68,38 @@ CREATE OR REPLACE EXTERNAL VOLUME snook_gcs
 
 -- STORAGE_GCP_SERVICE_ACCOUNT from here needs roles/storage.objectViewer on
 -- the same bucket.
-DESCRIBE EXTERNAL VOLUME snook_gcs;
-SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME('snook_gcs');
-SELECT SYSTEM$VERIFY_CATALOG_INTEGRATION('snook_biglake');
+DESCRIBE EXTERNAL VOLUME artio_gcs;
+SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME('artio_gcs');
+SELECT SYSTEM$VERIFY_CATALOG_INTEGRATION('artio_biglake');
 
 -- 6. The tables, named exactly as on AWS.
-CREATE SCHEMA IF NOT EXISTS snook.raw;
-CREATE SCHEMA IF NOT EXISTS snook.silver;
-CREATE SCHEMA IF NOT EXISTS snook.gold;
+CREATE SCHEMA IF NOT EXISTS artio.raw;
+CREATE SCHEMA IF NOT EXISTS artio.silver;
+CREATE SCHEMA IF NOT EXISTS artio.gold;
 
-CREATE OR REPLACE ICEBERG TABLE snook.raw.customer_profile
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.customer_profile
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'customer_profile' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.card_txn
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.card_txn
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'card_txn' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.branch
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.branch
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'branch' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.customer_event
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.customer_event
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'customer_event' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.silver.customer_dim
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.silver.customer_dim
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'silver' CATALOG_TABLE_NAME = 'customer_dim' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.customer_txn_summary
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.customer_txn_summary
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'gold' CATALOG_TABLE_NAME = 'customer_txn_summary' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.branch_performance
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.branch_performance
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'gold' CATALOG_TABLE_NAME = 'branch_performance' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.digital_engagement
-  EXTERNAL_VOLUME = 'snook_gcs' CATALOG = 'snook_biglake'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.digital_engagement
+  EXTERNAL_VOLUME = 'artio_gcs' CATALOG = 'artio_biglake'
   CATALOG_NAMESPACE = 'gold' CATALOG_TABLE_NAME = 'digital_engagement' AUTO_REFRESH = TRUE;
 
 -- 7. Then run probe.sql in this account.

@@ -32,7 +32,7 @@ what happened to a table, the table owns it; anything else holding a copy is a
 cache and must be able to be wrong without consequence.
 
 The watermark therefore goes onto the commit, as
-`snook-load.watermark-column` and `snook-load.watermark-value`, taken from the
+`artio-load.watermark-column` and `artio-load.watermark-value`, taken from the
 input manifest. `ice.LatestWatermark` reads it back from the table's own
 ancestry, newest first, stopping at the first commit that names one — so a
 compaction, which writes a snapshot naming none, does not read as a contract
@@ -42,8 +42,8 @@ The value is opaque to the loader. A SQL source's watermark is a column's
 maximum; a Kafka source's is a JSON array of per-partition offsets. Both are a
 `(column, value)` pair and the loader has no business knowing which it holds.
 
-`snook-run` asks the destination before an incremental extract, through a new
-`snook-load watermark` subcommand — opening catalogs is snook-load's job, and
+`artio-run` asks the destination before an incremental extract, through a new
+`artio-load watermark` subcommand — opening catalogs is artio-load's job, and
 the orchestrator's relationship with it is already "build argv and run it". Two
 lines come back, column then value, so a value containing spaces, quotes or
 JSON needs no escaping. The local manifest chain remains as a fallback, and is

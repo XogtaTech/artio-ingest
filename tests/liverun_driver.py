@@ -91,7 +91,7 @@ def populate():
     log("DB", f"populated: PATIENT={n_p:,} CLAIM={n_c:,} rows in {DB}")
     return con
 
-# ═══ Extraction (the snook-extract flow, live) ════════════════════════════
+# ═══ Extraction (the artio-extract flow, live) ════════════════════════════
 SCHEMAS = {
     "PATIENT": [("PATIENT_ID","integer",False),("MEMBER_ID","varchar(20)",False),
                 ("FIRST_NAME","varchar(50)",True),("LAST_NAME","varchar(50)",True),
@@ -165,7 +165,7 @@ def extract(con, table, outdir, parallel=1, partcol=None, wm_col=None,
         path = f"{outdir}/part-00000.jsonl"
         total = write_part(path, rows, cols, [key])
         parts.append({"path": path, "rows": total, "sha256": sha(path), "query": q})
-    m = {"tool": "snook-extract", "mode": "sql", "table": table,
+    m = {"tool": "artio-extract", "mode": "sql", "table": table,
          "source": {"driver": "sqlite", "query": q},
          "output": {"path": outdir, "rows": total, "parts": parts},
          "schema": {"fields": fields_of(table),

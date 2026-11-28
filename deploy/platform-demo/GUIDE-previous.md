@@ -117,7 +117,7 @@ The purge takes Raaga's Postgres and Marquez's data volumes with it now
 phase 0: the first purge of this run had left 65 runs of history, the
 lineage and the lake's tables behind.
 
-![Raaga after registration: eleven jobs, no runs](evidence/raaga/overview-day1.png)
+![Raaga after registration: eleven jobs, no runs](evidence/artio-orchestra/overview-day1.png)
 
 ## 1. The contracts, authored in the snook UI
 
@@ -268,7 +268,7 @@ scheduler keeps them, and a dispatch for a dependent job carries them as
 its own, so the SCD2 build runs for the day the control file named without
 anyone typing it again.
 
-![The jobs page](evidence/raaga/jobs-graph.png)
+![The jobs page](evidence/artio-orchestra/jobs-graph.png)
 
 ## 3. Day 1
 
@@ -303,7 +303,7 @@ After the card feed, Custody's vault held 1,171,542 PANs — the distinct
 cards behind the day's 2,000,000 transactions — each represented in the
 feed by its token.
 
-![Runs: day 1](evidence/raaga/runs-day1.png)
+![Runs: day 1](evidence/artio-orchestra/runs-day1.png)
 
 ## 4. Day 2
 
@@ -331,7 +331,7 @@ version for exactly those whose tracked columns differed and left the
 rest alone. From the first control file to the estate closed: eleven
 and a half minutes.
 
-![Runs: day 2](evidence/raaga/runs-day2.png)
+![Runs: day 2](evidence/artio-orchestra/runs-day2.png)
 
 ## 5. Day 3
 
@@ -360,7 +360,7 @@ marked as such now and sit lowest, the control file above them, the
 run's own request on top. The card ingestion itself was never wrong:
 snook-run reads the control file it was released by.
 
-![Runs: day 3](evidence/raaga/runs-day3.png)
+![Runs: day 3](evidence/artio-orchestra/runs-day3.png)
 
 ## 5b. Day 4: the sources change, the contracts are edited
 
@@ -497,7 +497,7 @@ partitions so the erased customer's last version closed on the right day
 | estate-phase-4, etl-customer-txn-summary | the card feed completing | | 20 s, 14 s |
 | estate-phase-5 | the operator | | 4 s |
 
-![Runs: day 4](evidence/raaga/runs-day4.png)
+![Runs: day 4](evidence/artio-orchestra/runs-day4.png)
 
 **What schema evolution left behind.** The catalog's record, and the probe
 that reads every partition for the columns that changed
@@ -610,7 +610,7 @@ previous window; from day 5 the ingestion completing releases it.
 20260904T170324 rows ? | offsets p0:499163-665717 p1:499765-666469 p2:499713-666058 p3:500186-667105 p4:501237-668165 p5:499936-666486
 ```
 
-![Runs: the stream's four days](evidence/raaga/runs-stream.png)
+![Runs: the stream's four days](evidence/artio-orchestra/runs-stream.png)
 
 **What a reader sees.** The windows, one per business day, and the first
 and last event each holds (`probe_stream_windows`):
@@ -868,7 +868,7 @@ the estate and the ingestion still live. The four ETL jobs were
 re-registered with one environment variable changed
 (`RAAGA_ETL_ENVIRONMENT=aws-eks`); nothing in a pipeline changed.
 
-![the three environments, and who serves each](evidence/cloud/eks/raaga-03-environments.png)
+![the three environments, and who serves each](evidence/cloud/eks/artio-orchestra-03-environments.png)
 
 **Day 5**, from the same control files, with a fifth day of changes in
 Oracle and a fifth card feed on the second copybook. The master on EKS
@@ -894,7 +894,7 @@ ETL jobs ran in the pod.
 | 15:40 | etl-digital-engagement | **aws-eks** | 15 segment×channel rows | 34 s |
 | 15:40 | estate-phase-5 | platform-demo | | 7 s |
 
-![the runs page: one master, two environments](evidence/cloud/eks/raaga-05-runs.png)
+![the runs page: one master, two environments](evidence/cloud/eks/artio-orchestra-05-runs.png)
 
 The pod's own log of each run begins with the line the runner prints —
 `snook-etl on raaga-agent-5d8489cbdb-tx262 in environment aws-eks:
@@ -1006,7 +1006,7 @@ where the lake it reads is, and GCP's lake gets its own ETL on GKE, next.
 | 17:44 | etl-digital-engagement | **aws-eks** | 15 segment×channel rows | 33 s |
 | 17:45 | estate-phase-5 | platform-demo | | 7 s |
 
-![the runs page after day 6](evidence/cloud/eks-day6/raaga-05-runs.png)
+![the runs page after day 6](evidence/cloud/eks-day6/artio-orchestra-05-runs.png)
 
 The profile snapshot took 698 s against 593 s on day 5: the second
 uplink, 4.4 GB to GCS at 16 MB/s, overlapped with the first and cost
@@ -1066,7 +1066,7 @@ from the GKE API into a kubeconfig of its own, and pushes the image with
 the key as the registry password. The ETL jobs were registered a second
 time, as `<job>-gcp` in `gcp-gke`, depending on the same ingestion jobs.
 
-![three environments, three agents, one master](evidence/cloud/gke/raaga-03-environments.png)
+![three environments, three agents, one master](evidence/cloud/gke/artio-orchestra-03-environments.png)
 
 **The runs.** The first dimension build reached the pod and was evicted
 twice — Autopilot gives a pod one gigabyte of scratch unless it asks for
@@ -1084,7 +1084,7 @@ at a time per pod since, the rest ran in turn.
 | 18:43 | etl-customer-txn-summary-gcp | **gcp-gke** | 1,545,871 customers with activity | 60 s |
 | 18:44 | etl-digital-engagement-gcp | **gcp-gke** | 15 segment×channel rows | 29 s |
 
-![the runs page: three environments](evidence/cloud/gke-day6/raaga-05-runs.png)
+![the runs page: three environments](evidence/cloud/gke-day6/artio-orchestra-05-runs.png)
 
 **The answer.** Day 6's gold on BigLake, built by a pod in GCP from the
 bronze the ingestion landed there, beside day 6's gold on Glue, built by
@@ -1650,11 +1650,11 @@ snook-run pushes its metrics to the Pushgateway at the end of every run
 and snook-etl at the end of every pipeline; Grafana has a dashboard for
 each.
 
-![Grafana: snook platform](evidence/observability/grafana-snook-platform.png)
+![Grafana: snook platform](evidence/observability/grafana-artio-platform.png)
 
-![Grafana: snooketl pipelines](evidence/observability/grafana-snooketl-pipelines.png)
+![Grafana: snooketl pipelines](evidence/observability/grafana-artio-etl-pipelines.png)
 
-![Tempo: a snook-run trace](evidence/observability/tempo-trace-snook-run.png)
+![Tempo: a snook-run trace](evidence/observability/tempo-trace-artio-run.png)
 
 ## 8. The estate, and what it cost
 
@@ -1771,14 +1771,14 @@ that move the estate between phases, wired so that each phase's work depends
 on its estate job and the next estate job depends on that work. Run now on
 any job waits until its dependencies' latest runs are SUCCESS.
 
-![Raaga: the fifteen registered jobs](evidence/raaga/raaga-02-jobs.png)
+![Raaga: the fifteen registered jobs](evidence/artio-orchestra/raaga-02-jobs.png)
 
 The first job run from the console is `estate-phase-2` itself — a no-op
 here, since the estate is already at phase 2, but it is what the customer
 load depends on, and it is how a fresh machine would begin.
 
-![Raaga: Run now on estate-phase-2](evidence/raaga/raaga-05-run-now-estate-phase-2.png)
-![Raaga: the run reaches SUCCESS](evidence/raaga/raaga-06-runs-estate-phase-2-success.png)
+![Raaga: Run now on estate-phase-2](evidence/artio-orchestra/raaga-05-run-now-estate-phase-2.png)
+![Raaga: the run reaches SUCCESS](evidence/artio-orchestra/raaga-06-runs-estate-phase-2-success.png)
 
 ## 4. Authoring the customer profile contract in the UI
 
@@ -1851,7 +1851,7 @@ the same binary the jobs use, and the contract is written to
 
 ## 5. The customer profile, loaded from Raaga's console
 
-    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga ingest-customer-profile oracle-day2-changes ingest-customer-profile
+    ../../snook-api/.venv/bin/python raaga/console.py evidence/artio-orchestra ingest-customer-profile oracle-day2-changes ingest-customer-profile
 
 `raaga/console.py` opens Raaga's console in a real browser, sets the project
 and operator, clicks **Run now** on each job in turn, waits for the run to
@@ -1867,8 +1867,8 @@ Parquet, and snook-load merges it into `raw.customer_profile` — created on
 this first run. (This walk-through's first pass had a second job for the
 daily delta; a table load is one job whose mode is the operator's to set.)
 
-![Run now: ingest-customer-profile](evidence/raaga/raaga-05-run-now-ingest-customer-profile.png)
-![SUCCESS](evidence/raaga/raaga-06-runs-ingest-customer-profile-success.png)
+![Run now: ingest-customer-profile](evidence/artio-orchestra/raaga-05-run-now-ingest-customer-profile.png)
+![SUCCESS](evidence/artio-orchestra/raaga-06-runs-ingest-customer-profile-success.png)
 
 | | |
 |---|---|
@@ -1882,8 +1882,8 @@ changes to 100,000 profiles — moves, segment changes, closures — with
 `UPDATED_TS = 2026-09-02`. A source job in the same graph, so the incremental
 that follows depends on it.
 
-![Run now: oracle-day2-changes](evidence/raaga/raaga-07-run-now-oracle-day2-changes.png)
-![SUCCESS](evidence/raaga/raaga-08-runs-oracle-day2-changes-success.png)
+![Run now: oracle-day2-changes](evidence/artio-orchestra/raaga-07-run-now-oracle-day2-changes.png)
+![SUCCESS](evidence/artio-orchestra/raaga-08-runs-oracle-day2-changes-success.png)
 
 **5.3 The same job, the next day.** `ingest-customer-profile` again: this
 time there is a previous run, so snook-extract reads only rows past the
@@ -1894,8 +1894,8 @@ would have reloaded the table instead — the job's mode is a run parameter,
 typed into the field beside Run now, and reaches the job as
 `RAAGA_PARAM_MODE`.
 
-![Run now: ingest-customer-profile-daily](evidence/raaga/raaga-09-run-now-ingest-customer-profile-daily.png)
-![SUCCESS](evidence/raaga/raaga-10-runs-ingest-customer-profile-daily-success.png)
+![Run now: ingest-customer-profile-daily](evidence/artio-orchestra/raaga-09-run-now-ingest-customer-profile-daily.png)
+![SUCCESS](evidence/artio-orchestra/raaga-10-runs-ingest-customer-profile-daily-success.png)
 
 | | |
 |---|---|
@@ -1915,7 +1915,7 @@ does. The day-4 close was released this way:
   "note": "day-4 close: nothing changed since 2026-09-02" }
 ```
 
-![Runs: the profile job released by its control file](evidence/raaga/runs-customer-marker-success.png)
+![Runs: the profile job released by its control file](evidence/artio-orchestra/runs-customer-marker-success.png)
 
 A table contract has no archive, so what becomes of its control file is
 Raaga's business, not the job's: when the run it released succeeds, the
@@ -1931,7 +1931,7 @@ estate came back for it:
   "note": "day-5 close" }
 ```
 
-![Runs: the profile job released by its control file, the marker marked used](evidence/raaga/runs-customer-marker-used.png)
+![Runs: the profile job released by its control file, the marker marked used](evidence/artio-orchestra/runs-customer-marker-used.png)
 
 The landing folder afterwards:
 
@@ -1963,8 +1963,8 @@ networks, and the batch door forwarded to the host. `evidence/estate/phase-3.txt
 shows the result: eight `tok-*` containers, Oracle and Keyring exited, the
 VM at 2.3 GB.
 
-![Run now: estate-phase-3](evidence/raaga/raaga-05-run-now-estate-phase-3.png)
-![SUCCESS](evidence/raaga/raaga-06-runs-estate-phase-3-success.png)
+![Run now: estate-phase-3](evidence/artio-orchestra/raaga-05-run-now-estate-phase-3.png)
+![SUCCESS](evidence/artio-orchestra/raaga-06-runs-estate-phase-3-success.png)
 
 The first attempt failed (`raaga-06-runs-estate-phase-3-failed.png`), and
 the failure is part of the record: Custody's test environment bind-mounts
@@ -2029,7 +2029,7 @@ that sees nothing for ten minutes ends SKIPPED and is replaced, and the
 files a run has ingested are moved out of the landing directory by a
 separate job, `archive-card-feed`, once the run has succeeded.
 
-![Jobs: ingest-card-txn is a file watch, archive-card-feed depends on it](evidence/raaga/jobs-with-file-watch.png)
+![Jobs: ingest-card-txn is a file watch, archive-card-feed depends on it](evidence/artio-orchestra/jobs-with-file-watch.png)
 
 **8.1 Day 1 lands.** The day-1 file is already in the landing directory
 when the job is enabled; the Agent treats what is present at the first
@@ -2037,8 +2037,8 @@ watch as an arrival, so nothing that landed before the watch began is
 lost. The run starts within seconds. Its log opens with what Raaga released
 it for: `raaga file watch: …/card_txn_2026-09-01.dat`.
 
-![Runs: the watch-released run in flight](evidence/raaga/runs-card-watch-released-day1.png)
-![Runs: day 1 SUCCESS](evidence/raaga/runs-card-watch-day1-success.png)
+![Runs: the watch-released run in flight](evidence/artio-orchestra/runs-card-watch-released-day1.png)
+![Runs: day 1 SUCCESS](evidence/artio-orchestra/runs-card-watch-day1-success.png)
 
 **8.2 Day 2 lands.**
 
@@ -2047,7 +2047,7 @@ it for: `raaga file watch: …/card_txn_2026-09-01.dat`.
 Nothing else. The next watcher, dispatched when day 1's run ended, sees a
 file it has not run for, and runs.
 
-![Runs: day 2 released by its arrival](evidence/raaga/runs-card-watch-day2-success.png)
+![Runs: day 2 released by its arrival](evidence/artio-orchestra/runs-card-watch-day2-success.png)
 
 | Run | Released by | Records | PANs tokenised | Wall |
 |---|---|---|---|---|
@@ -2084,7 +2084,7 @@ with the data it described.
 }
 ```
 
-![Runs: day 5 released by its control file](evidence/raaga/runs-card-marker-day5-success.png)
+![Runs: day 5 released by its control file](evidence/artio-orchestra/runs-card-marker-day5-success.png)
 
 | Run | Released by | Verified against the marker | Records | Wall |
 |---|---|---|---|---|
@@ -2146,7 +2146,7 @@ that named the fault:
 run failed: marker card_txn_2026-09-07.ctl says 499999 records; the extract read 500000
 ```
 
-![Runs: day 6 reconciled, day 7 refused](evidence/raaga/runs-card-reconciliation.png)
+![Runs: day 6 reconciled, day 7 refused](evidence/artio-orchestra/runs-card-reconciliation.png)
 
 A table load reconciles the same way. The day-6 profile close said the KYC
 system had changed no profiles (`"records": 0`), and the delta agreed:
@@ -2235,7 +2235,7 @@ top. Day 9, read from Marquez after its run:
 run 00:07:47Z  outcome succeeded  business_date 2026-09-09 (control file)
 Marquez GET /api/v1/jobs/runs/02f0c24d-3090-4d0b-add4-f83a6940d5e6/facets?type=run
   nominalTime: 2026-09-09T00:00:00Z -> 2026-09-10T00:00:00Z   (the run itself ran 00:07:47Z to 00:08:01Z on the 4th)
-evidence/runs/card-txn/raaga-evidence.json: "business_date": "2026-09-09"
+evidence/runs/card-txn/artio-orchestra-evidence.json: "business_date": "2026-09-09"
 ```
 
 snook-etl does not carry the date itself: it is an ingestion fact. A
@@ -2254,7 +2254,7 @@ status: succeeded   rowsRead: {"df": 5}
 into the landing directory: the watch releases the run, the run ingests it,
 and the run's last line is the move.
 
-![Runs: day 3 released by its arrival, archived by its run](evidence/raaga/runs-card-watch-day3-success.png)
+![Runs: day 3 released by its arrival, archived by its run](evidence/artio-orchestra/runs-card-watch-day3-success.png)
 
 The two earlier days' files, ingested before the contract named an
 archive, were moved with the one-off `snook-run archive`.
@@ -2280,8 +2280,8 @@ downstream calls the batch door — and the branch Postgres is started. It is
 the lightest phase in the VM (`evidence/estate/phase-4.txt`), which is
 deliberate: snook-etl is the largest host process of the day and runs here.
 
-![Run now: estate-phase-4](evidence/raaga/raaga-05-run-now-estate-phase-4.png)
-![SUCCESS](evidence/raaga/raaga-06-runs-estate-phase-4-success.png)
+![Run now: estate-phase-4](evidence/artio-orchestra/raaga-05-run-now-estate-phase-4.png)
+![SUCCESS](evidence/artio-orchestra/raaga-06-runs-estate-phase-4-success.png)
 
     docker exec -i snook-src-pg psql -U snook -d sourcedb < postgres/branches.sql
 
@@ -2309,13 +2309,13 @@ Destination `raw.branch`, upsert on `branch_code`.
 
 ## 11. Aggregation, from Raaga's console
 
-    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga ingest-branch etl-customer-txn-summary etl-branch-performance etl-customer-dim-scd2-day1 etl-customer-dim-scd2-day2
+    ../../snook-api/.venv/bin/python raaga/console.py evidence/artio-orchestra ingest-branch etl-customer-txn-summary etl-branch-performance etl-customer-dim-scd2-day1 etl-customer-dim-scd2-day2
 
 **11.1 The branch lookup lands.** `ingest-branch`: 60 rows, upsert into
 `raw.branch`, two seconds.
 
-![Run now: ingest-branch](evidence/raaga/raaga-05-run-now-ingest-branch.png)
-![SUCCESS](evidence/raaga/raaga-06-runs-ingest-branch-success.png)
+![Run now: ingest-branch](evidence/artio-orchestra/raaga-05-run-now-ingest-branch.png)
+![SUCCESS](evidence/artio-orchestra/raaga-06-runs-ingest-branch-success.png)
 
 **11.2 Customer transaction summary.** `etl-customer-txn-summary` runs
 snooketl on `etl/customer_txn_summary.pipeline.json`: the 12,000,000-row
@@ -2323,8 +2323,8 @@ feed read from Iceberg through the same REST catalog snook-load wrote to,
 three pass-through aggregations grouped by customer (purchases, returns,
 declines), left-joined into one row per customer.
 
-![Run now: etl-customer-txn-summary](evidence/raaga/raaga-07-run-now-etl-customer-txn-summary.png)
-![SUCCESS](evidence/raaga/raaga-08-runs-etl-customer-txn-summary-success.png)
+![Run now: etl-customer-txn-summary](evidence/artio-orchestra/raaga-07-run-now-etl-customer-txn-summary.png)
+![SUCCESS](evidence/artio-orchestra/raaga-08-runs-etl-customer-txn-summary-success.png)
 
 | | |
 |---|---|
@@ -2338,8 +2338,8 @@ declines), left-joined into one row per customer.
 branch lookup read live from Postgres, and groups by branch, region and
 type: transaction count, net amount, average ticket, distinct customers.
 
-![Run now: etl-branch-performance](evidence/raaga/raaga-09-run-now-etl-branch-performance.png)
-![SUCCESS](evidence/raaga/raaga-10-runs-etl-branch-performance-success.png)
+![Run now: etl-branch-performance](evidence/artio-orchestra/raaga-09-run-now-etl-branch-performance.png)
+![SUCCESS](evidence/artio-orchestra/raaga-10-runs-etl-branch-performance-success.png)
 
 | | |
 |---|---|
@@ -2356,8 +2356,8 @@ resolved by `run-job.sh` at run time) — so the history is right however
 many daily merges have landed since. Every profile opens a version,
 effective from its `UPDATED_TS`, current, with no end.
 
-![Run now: etl-customer-dim-scd2-day1](evidence/raaga/raaga-05-run-now-etl-customer-dim-scd2-day1.png)
-![The Runs page at the end of the day: both dimension builds SUCCESS](evidence/raaga/raaga-05-runs.png)
+![Run now: etl-customer-dim-scd2-day1](evidence/artio-orchestra/raaga-05-run-now-etl-customer-dim-scd2-day1.png)
+![The Runs page at the end of the day: both dimension builds SUCCESS](evidence/artio-orchestra/raaga-05-runs.png)
 
 | | |
 |---|---|
@@ -2378,9 +2378,9 @@ columns; where they differ the old version is closed at the new
 `UPDATED_TS` and a new one opened; where nothing tracked changed, nothing
 is written.
 
-![Run now: etl-customer-dim-scd2-day2](evidence/raaga/raaga-13-run-now-etl-customer-dim-scd2-day2.png)
+![Run now: etl-customer-dim-scd2-day2](evidence/artio-orchestra/raaga-13-run-now-etl-customer-dim-scd2-day2.png)
 
-The console browser that started this pair was killed by host memory pressure while snook-etl held 5 GB, after it had clicked Run now on both; Raaga queued day 2 behind day 1 and ran it when day 1 succeeded. The record is the Runs page above and `evidence/raaga/runs.txt`.
+The console browser that started this pair was killed by host memory pressure while snook-etl held 5 GB, after it had clicked Run now on both; Raaga queued day 2 behind day 1 and ran it when day 1 succeeded. The record is the Runs page above and `evidence/artio-orchestra/runs.txt`.
 
 | | |
 |---|---|
@@ -2393,7 +2393,7 @@ The console browser that started this pair was killed by host memory pressure wh
 
 ## 12. A reload on request, and the estate for evidence
 
-    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga estate-phase-2 ingest-customer-profile@mode=full estate-phase-5
+    ../../snook-api/.venv/bin/python raaga/console.py evidence/artio-orchestra estate-phase-2 ingest-customer-profile@mode=full estate-phase-5
 
 Two more runs close the operating day. `estate-phase-2` brings Oracle and
 Keyring back (the DAG can walk backwards as well as forwards; a phase is a
@@ -2403,8 +2403,8 @@ continue, re-reads every row and re-encrypts 46.7M values under the keys
 Keyring already holds — the load that once killed Keyring at 12 GB, now
 held under its memory policy.
 
-![Run now with a parameter: mode=full](evidence/raaga/raaga-05-run-now-ingest-customer-profile.png)
-![The Runs page at the end of the day: the reload SUCCESS, phase 5 after it](evidence/raaga/runs-final.png)
+![Run now with a parameter: mode=full](evidence/artio-orchestra/raaga-05-run-now-ingest-customer-profile.png)
+![The Runs page at the end of the day: the reload SUCCESS, phase 5 after it](evidence/artio-orchestra/runs-final.png)
 
 | | |
 |---|---|
@@ -2415,10 +2415,10 @@ held under its memory policy.
 Then `estate-phase-5`: everything but Raaga, the lake, metrics and lineage
 is stopped. The authoring UI goes too; the contracts are written.
 
-![Run now: estate-phase-5](evidence/raaga/raaga-09-run-now-estate-phase-5.png)
-![SUCCESS](evidence/raaga/raaga-10-runs-estate-phase-5-success.png)
+![Run now: estate-phase-5](evidence/artio-orchestra/raaga-09-run-now-estate-phase-5.png)
+![SUCCESS](evidence/artio-orchestra/raaga-10-runs-estate-phase-5-success.png)
 
-`evidence/raaga/runs.txt` is the whole day as Raaga recorded it, in order,
+`evidence/artio-orchestra/runs.txt` is the whole day as Raaga recorded it, in order,
 failures included; `evidence/estate/*.txt` is what the machine looked like
 at every phase.
 
@@ -2435,7 +2435,7 @@ customer profile's last run is the day-3 incremental, which is why its
 rows-extracted panel reads zero — the dashboard is about the last run, and
 the last run found nothing new.
 
-![Grafana: the snook-platform dashboard](evidence/observability/grafana-snook-platform.png)
+![Grafana: the snook-platform dashboard](evidence/observability/grafana-artio-platform.png)
 
 snooketl has its own dashboard, `snooketl pipelines`, from the last-run
 gauges each run pushes: outcome and duration per pipeline, rows read per
@@ -2445,13 +2445,13 @@ which is why the platform dashboard above shows only ingestion
 (`snooketl` 72f8a92 added the push and a `metrics` subcommand that replays
 a manifest; the four runs here were replayed from theirs).
 
-![Grafana: the snooketl pipelines dashboard](evidence/observability/grafana-snooketl-pipelines.png)
+![Grafana: the snooketl pipelines dashboard](evidence/observability/grafana-artio-etl-pipelines.png)
 
 **13.2 Prometheus and the Pushgateway.** The same series at the source: the
 query page for `snook_run_last_succeeded`, the targets page, and the
 Pushgateway's groups, one per pipeline.
 
-![Prometheus: snook_run_last_succeeded](evidence/observability/prometheus-snook-run-last-succeeded.png)
+![Prometheus: snook_run_last_succeeded](evidence/observability/prometheus-artio-run-last-succeeded.png)
 ![Prometheus targets](evidence/observability/prometheus-targets.png)
 ![Pushgateway groups](evidence/observability/pushgateway-groups.png)
 
@@ -2459,7 +2459,7 @@ Pushgateway's groups, one per pipeline.
 collector, which forwards to Tempo; Grafana Explore shows one run's trace,
 found by service name.
 
-![Tempo: one run's trace in Grafana Explore](evidence/observability/tempo-trace-snook-run.png)
+![Tempo: one run's trace in Grafana Explore](evidence/observability/tempo-trace-artio-run.png)
 
 **13.4 Lineage in Marquez.** Every run reports OpenLineage events to
 Marquez, with a column-level lineage facet: for each output column, the
@@ -2472,21 +2472,21 @@ home page lists the jobs it has seen; searching a table opens its graph.
 ![raw.branch](evidence/lineage/marquez-lineage-raw.branch.png)
 
 The governance bundle each run writes for Raaga
-(`evidence/runs/<pipeline>/raaga-evidence.json`) carries the same events,
+(`evidence/runs/<pipeline>/artio-orchestra-evidence.json`) carries the same events,
 so the lineage in Marquez and the evidence Raaga imported come from one
 emission.
 
 ## 14. Raaga, at the end of the day
 
-    ../../snook-api/.venv/bin/python raaga/console.py evidence/raaga
+    ../../snook-api/.venv/bin/python raaga/console.py evidence/artio-orchestra
 
 The console's pages after the last run: the overview, the jobs, the runs,
 the environment, the lineage Raaga assembled from the evidence bundles.
 
-![Overview](evidence/raaga/raaga-01-overview.png)
-![Runs](evidence/raaga/raaga-05-runs.png)
-![Environments](evidence/raaga/raaga-03-environments.png)
-![Lineage](evidence/raaga/raaga-04-lineage.png)
+![Overview](evidence/artio-orchestra/raaga-01-overview.png)
+![Runs](evidence/artio-orchestra/raaga-05-runs.png)
+![Environments](evidence/artio-orchestra/raaga-03-environments.png)
+![Lineage](evidence/artio-orchestra/raaga-04-lineage.png)
 
 What is still running is phase 5 — Raaga, the lake, metrics, lineage — so
 the pages above can be opened live: Raaga on http://127.0.0.1:5174, Grafana

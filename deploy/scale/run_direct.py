@@ -22,15 +22,15 @@ import yaml
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import emr_schema as S
 
-ROOT = pathlib.Path.home() / ".snook" / "scale"
+ROOT = pathlib.Path.home() / ".artio" / "scale"
 CONTRACTS = ROOT / "out" / "contracts"
 DIRECT = ROOT / "out" / "direct-contracts"
 RESULTS = ROOT / "out" / "results" / "direct.jsonl"
-BIN = pathlib.Path.home() / ".snook" / "bin"
-WAREHOUSE = pathlib.Path.home() / ".snook" / "warehouse"
+BIN = pathlib.Path.home() / ".artio" / "bin"
+WAREHOUSE = pathlib.Path.home() / ".artio" / "warehouse"
 CATALOG = "http://localhost:8181"
 
-# Only the engines snook-extract actually has a driver for. sqlite is absent
+# Only the engines artio-extract actually has a driver for. sqlite is absent
 # because it has none — the matrix found that by having 18 contracts validate
 # happily and then fail at execution.
 ENGINES = ["postgres", "mysql", "mariadb"]
@@ -78,7 +78,7 @@ def run_one(engine: str, table: str) -> dict:
     env = dict(os.environ)
     env["PATH"] = f"{BIN}:{env.get('PATH', '')}"
     started = time.time()
-    proc = subprocess.run([str(BIN / "snook-run"), "run", str(path)],
+    proc = subprocess.run([str(BIN / "artio-run"), "run", str(path)],
                           capture_output=True, text=True, timeout=900,
                           env=env, cwd=str(ROOT))
     elapsed = round(time.time() - started, 2)

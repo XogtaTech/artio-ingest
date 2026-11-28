@@ -1,8 +1,8 @@
 """Populate the enterprise engines: SQL Server, Oracle, DB2.
 
-These are the three snook-extract has always had drivers for and the authoring
+These are the three artio-extract has always had drivers for and the authoring
 API could not sample, so they were absent from the first scale run. The API now
-samples through snook-extract, which is what makes them authorable at all.
+samples through artio-extract, which is what makes them authorable at all.
 
 Each engine gets the same 18-table EMR schema with its own prefix, so a table
 name says which engine produced it.
@@ -50,7 +50,7 @@ def create_sql(table: str, prefix: str, engine: str) -> str:
 
 def load_oracle():
     import oracledb
-    conn = oracledb.connect(user="system", password="snook",
+    conn = oracledb.connect(user="system", password="artio",
                             dsn="localhost:55544/FREEPDB1")
     cur = conn.cursor()
     prefix = "orc"
@@ -72,7 +72,7 @@ def load_oracle():
 def load_sqlserver():
     import pymssql
     conn = pymssql.connect(server="localhost", port=55543, user="sa",
-                           password="Snook_Passw0rd!", database="master")
+                           password="Artio_Passw0rd!", database="master")
     cur = conn.cursor()
     prefix = "mss"
     for table in S.TABLES:
@@ -92,7 +92,7 @@ def load_db2():
     import ibm_db_dbi
     conn = ibm_db_dbi.connect(
         "DATABASE=emr;HOSTNAME=localhost;PORT=55545;PROTOCOL=TCPIP;"
-        "UID=db2inst1;PWD=snookpass;", "", "")
+        "UID=db2inst1;PWD=artiopass;", "", "")
     cur = conn.cursor()
     prefix = "db2"
     for table in S.TABLES:

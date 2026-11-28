@@ -1,5 +1,5 @@
 #!/bin/sh
-# Benchmark one pipeline with a given snook-etl binary and flags.
+# Benchmark one pipeline with a given artio-etl binary and flags.
 set -eu
 H=$(cd "$(dirname "$0")/.." && pwd)
 bin=$1; name=$2; shift 2

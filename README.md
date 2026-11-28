@@ -1,7 +1,7 @@
 # xogtatech data platform
 
 All-Go, no-JVM lakehouse ingestion: extract anywhere, transfer to any cloud,
-and ingest to Iceberg. Raaga schedules single-run `snook-run` contracts and receives
+and ingest to Iceberg. Artio Orchestra schedules single-run `artio-run` contracts and receives
 transport-neutral governance evidence without requiring on-prem endpoints to
 be exposed to the cloud.
 
@@ -9,19 +9,19 @@ be exposed to the cloud.
 
 | Tool | Role | Status |
 |---|---|---|
-| gomainframe | Published Apache-2.0 Go module for copybooks, EBCDIC, mainframe numeric formats, framing, and DB2 LOAD cards | Consumed as `github.com/xogtatech/gomainframe` v1.0.3, pinned in snook-decode and snook-extract (strict packed-decimal sign validation: a digit in the sign position is a framing error, not a positive number). Upgrading from v1.0.2 makes decoding stricter: mis-framed records that used to decode into plausible values now fail |
-| snook-decode | gomainframe records to Arrow/Parquet (pure Go, AIX); owns the decode loop, its Parquet writer, and shard rolling | Built and conformance-tested |
-| snook-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase/SQLite pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `sql -bulk` (PG COPY binary), `files` (csv/jsonl/avro/parquet), `kafka` (bounded topic windows), `verify`, `resync` (delivers shards a run had to hold locally); parallel, watermark incremental, manifests; `-shard-bytes` on every extractor including `unload`; column DQ and tokenization in the stream | Code complete; tests included |
-| snook-ship | Any-cloud transfer: azcopy / rclone / native SDK backends (native = the only backend on AIX; `make dist-aix-ppc64`) | Code complete incl. native backend; keeps its own CI workflow |
-| snook-load | Iceberg read/write: `append` (zero-rewrite AddFiles), `snapshot` (replace one partition), atomic `upsert` (copy-on-write), `catalog` (browse namespaces, tables, columns); catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; `-create-if-absent` and gated schema evolution; replay guard (input-manifest SHA), commit-conflict retry, orphan cleanup; an append-only Delta adapter behind `-tags delta`; merge-on-read declined loudly (docs/repro-iceberg-mor) | Code complete; iceberg-go v0.6.0 seams isolated in internal/ice/ice.go |
-| snook-run | Single-run contracts: `scaffold`, `validate`, `scan-secrets`, `run`, `status`, `archive`; capability-gated validation, drift and history DQ pre-commit, Raaga governance bundles, OpenLineage run events, metrics and a trace per run | Code complete; `validate` refuses features the toolchain cannot honour |
-| snook-tokstage | In-stream protection: FF1 format-preserving encryption (NIST-vector tested), the snook-custody batch client, `encrypt` under a per-subject key from Keyring, and the text operators `pseudonymize` (keyed HMAC) and `mask`; optional Luhn check-digit preservation on fpe columns | Code complete |
-| snook-dq | Column-level data-quality checks over record batches and Parquet, evaluated before any commit | Shared by extract (in the stream) and load (pre-commit) |
-| snook-obs | Request ids, Prometheus metrics, W3C/OTLP tracing, JSON logging and live/ready, stdlib only, copied into custody's and keyring's cores | Code complete; tests included |
-| snook-secrets | Credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with current and previous versions for rotation, and the scanner that keeps values out of contracts | Code complete; tests included; CI-gated |
-| snook-api / snook-ui | Contract authoring control plane (dev-phase; meant to bind loopback, path-confined, capability-aware); sessions via LDAP bind and OIDC authorization-code flow; publishes contracts to GitHub or Bitbucket | Code complete |
-| snook-custody | The licensed vault that mints irreversible surrogate tokens | **Not in this repository.** Separate repo, the same licence terms; the packaging boundary runs exactly there (docs/packaging.md). Its client half ships here as `snook-tokstage/tokclient` |
-| keyring | Per-subject data encryption keys and their destruction (crypto-shredding), for the `encrypt` mode | **Not in this repository.** A sibling checkout at `../keyring` is needed to build snook-extract and snook-tokstage, whose `go.mod` files replace `keyring/client` and `keyring/core` with it |
+| gomainframe | Published Apache-2.0 Go module for copybooks, EBCDIC, mainframe numeric formats, framing, and DB2 LOAD cards | Consumed as `github.com/xogtatech/gomainframe` v1.0.3, pinned in artio-decode and artio-extract (strict packed-decimal sign validation: a digit in the sign position is a framing error, not a positive number). Upgrading from v1.0.2 makes decoding stricter: mis-framed records that used to decode into plausible values now fail |
+| artio-decode | gomainframe records to Arrow/Parquet (pure Go, AIX); owns the decode loop, its Parquet writer, and shard rolling | Built and conformance-tested |
+| artio-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase/SQLite pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `sql -bulk` (PG COPY binary), `files` (csv/jsonl/avro/parquet), `kafka` (bounded topic windows), `verify`, `resync` (delivers shards a run had to hold locally); parallel, watermark incremental, manifests; `-shard-bytes` on every extractor including `unload`; column DQ and tokenization in the stream | Code complete; tests included |
+| artio-ship | Any-cloud transfer: azcopy / rclone / native SDK backends (native = the only backend on AIX; `make dist-aix-ppc64`) | Code complete incl. native backend; keeps its own CI workflow |
+| artio-load | Iceberg read/write: `append` (zero-rewrite AddFiles), `snapshot` (replace one partition), atomic `upsert` (copy-on-write), `catalog` (browse namespaces, tables, columns); catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; `-create-if-absent` and gated schema evolution; replay guard (input-manifest SHA), commit-conflict retry, orphan cleanup; an append-only Delta adapter behind `-tags delta`; merge-on-read declined loudly (docs/repro-iceberg-mor) | Code complete; iceberg-go v0.6.0 seams isolated in internal/ice/ice.go |
+| artio-run | Single-run contracts: `scaffold`, `validate`, `scan-secrets`, `run`, `status`, `archive`; capability-gated validation, drift and history DQ pre-commit, Artio Orchestra governance bundles, OpenLineage run events, metrics and a trace per run | Code complete; `validate` refuses features the toolchain cannot honour |
+| artio-tokstage | In-stream protection: FF1 format-preserving encryption (NIST-vector tested), the artio-custody batch client, `encrypt` under a per-subject key from Artio Keyring, and the text operators `pseudonymize` (keyed HMAC) and `mask`; optional Luhn check-digit preservation on fpe columns | Code complete |
+| artio-dq | Column-level data-quality checks over record batches and Parquet, evaluated before any commit | Shared by extract (in the stream) and load (pre-commit) |
+| artio-obs | Request ids, Prometheus metrics, W3C/OTLP tracing, JSON logging and live/ready, stdlib only, copied into custody's and keyring's cores | Code complete; tests included |
+| artio-secrets | Credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with current and previous versions for rotation, and the scanner that keeps values out of contracts | Code complete; tests included; CI-gated |
+| artio-ingest-api / artio-ingest-ui | Contract authoring control plane (dev-phase; meant to bind loopback, path-confined, capability-aware); sessions via LDAP bind and OIDC authorization-code flow; publishes contracts to GitHub or Bitbucket | Code complete |
+| artio-custody | The licensed vault that mints irreversible surrogate tokens | **Not in this repository.** Separate repo, the same licence terms; the packaging boundary runs exactly there (docs/packaging.md). Its client half ships here as `artio-tokstage/tokclient` |
+| keyring | Per-subject data encryption keys and their destruction (crypto-shredding), for the `encrypt` mode | **Not in this repository.** A sibling checkout at `../artio-keyring` is needed to build artio-extract and artio-tokstage, whose `go.mod` files replace `artio-keyring/client` and `artio-keyring/core` with it |
 
 The DB2 and ODBC source types need a native driver installed on the host that
 runs the extract; it is the operator's prerequisite and is deliberately not
@@ -29,50 +29,50 @@ bundled. See [docs/native-drivers.md](docs/native-drivers.md).
 
 See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for what can run with what,
 and `.github/workflows/` for what gates every push (all nine Go modules,
-gofmt, vet, govulncheck, race-detected tests, plus snook-api's pytest suite,
-snook-ui's build and the contract secret scan; nightly: the parity suite,
+gofmt, vet, govulncheck, race-detected tests, plus artio-ingest-api's pytest suite,
+artio-ingest-ui's build and the contract secret scan; nightly: the parity suite,
 the whole toolchain uncached, fuzz bursts).
 
 ## The custody boundary
 
-`vault-token` mode calls snook-custody, which is not in this tree and is not
+`vault-token` mode calls artio-custody, which is not in this tree and is not
 required to build or test anything here. What is here is `tokclient`, and it
 ships in the OSS core deliberately: putting the client behind the licence would
 mean the free binaries could not be the same binaries.
 
 The client fails closed by rule: vault unreachable, batch timeout, or
 partial-batch ambiguity aborts the run. A tokenization client that degrades
-gracefully is a client that writes card numbers to a lakehouse. Custody must be
+gracefully is a client that writes card numbers to a lakehouse. Artio Custody must be
 at least as new as the tokclient talking to it: the client assumes idempotent
 assignment under retry, which early vault prototypes did not guarantee.
 
 ## Build order (dev machine)
 
-    cd snook-decode   && go build ./cmd/snook-decode && go test ./...
-    cd snook-extract  && go build ./cmd/snook-extract && go test ./...
+    cd artio-decode   && go build ./cmd/artio-decode && go test ./...
+    cd artio-extract  && go build ./cmd/artio-extract && go test ./...
                     # variants: -tags db2sql (IBM clidriver), -tags odbcsql (unixODBC)
                     # both need a C library this project does not ship:
                     # see docs/native-drivers.md
-    cd snook-ship     && go build ./cmd/snook-ship
-    cd snook-load     && go build ./cmd/snook-load      # -tags delta for the Delta adapter
-    cd snook-run      && go build ./cmd/snook-run && go test ./...
+    cd artio-ship     && go build ./cmd/artio-ship
+    cd artio-load     && go build ./cmd/artio-load      # -tags delta for the Delta adapter
+    cd artio-run      && go build ./cmd/artio-run && go test ./...
 
-The libraries (snook-dq, snook-tokstage, snook-obs, snook-secrets) are
+The libraries (artio-dq, artio-tokstage, artio-obs, artio-secrets) are
 reached through `go.mod` `replace` lines pointing at siblings in this
-layout: snook-extract's at ../snook-decode, ../snook-dq, ../snook-obs and
-../snook-tokstage (and ../../keyring); snook-load's at ../snook-dq;
-snook-run's at ../snook-obs and ../snook-secrets. snook-api locates the
-built binaries on PATH or in `~/.snook/bin`.
+layout: artio-extract's at ../artio-decode, ../artio-dq, ../artio-obs and
+../artio-tokstage (and ../../artio-keyring); artio-load's at ../artio-dq;
+artio-run's at ../artio-obs and ../artio-secrets. artio-ingest-api locates the
+built binaries on PATH or in `~/.artio/bin`.
 
 ## Seams
 
-The iceberg-go calls in snook-load/internal/ice/ice.go are each marked
+The iceberg-go calls in artio-load/internal/ice/ice.go are each marked
 `// SEAM:` with the alternative shape they were written against, because
 that API moved between releases; the pin is v0.6.0. The other places a
 dependency's surface is load-bearing: `compute.FilterTable` in
-snook-load/internal/ingest, azblob `UploadFileOptions` and aws-sdk-go-v2
-`BaseEndpoint` / `UsePathStyle` in snook-ship's native backend, and the
-driver-name strings in snook-extract/cmd/snook-extract/drivers.go.
+artio-load/internal/ingest, azblob `UploadFileOptions` and aws-sdk-go-v2
+`BaseEndpoint` / `UsePathStyle` in artio-ship's native backend, and the
+driver-name strings in artio-extract/cmd/artio-extract/drivers.go.
 
 ## Tests
 
@@ -107,12 +107,12 @@ Not deployment manifests: the rigs that produce the evidence the docs cite.
 |---|---|
 | `deploy/platform-demo/` | The demonstration estate, below |
 | `deploy/scale/` | The scale matrix over 13 source types (csv, jsonl, parquet, avro, ebcdic, fixed-width, postgres, mysql, mariadb, sqlite, sqlserver, oracle, db2), driven by `run_matrix.py` / `run_direct.py`, with cost and lineage checks. Results in `artifacts/SCALE-REPORT.md` and per-run lineage JSON |
-| `deploy/blogstack/` | Protected ingestion at ten million rows against a real Custody and Keyring, cold and warm; `RESULTS.md`, and `CRYPTOBENCH.md` for the vault in both directions |
+| `deploy/blogstack/` | Protected ingestion at ten million rows against a real Artio Custody and Artio Keyring, cold and warm; `RESULTS.md`, and `CRYPTOBENCH.md` for the vault in both directions |
 | `deploy/testbed/` | Classification corpus and EBCDIC generators, incl. wide-card fixtures. Findings in `CLASSIFICATION-FINDINGS.md` |
 | `deploy/uie2e/` | Browser-to-Iceberg end-to-end: docker-compose plus `ui_e2e.py`, walking sign-in through a run that creates the table |
 | `deploy/marquez/` | OpenLineage collector stack for reading emitted bundles back, with `replay.sh` |
 | `deploy/vault/` | A local HashiCorp Vault with an AppRole and a rotated secret; `verify.sh` runs a `vault:` contract end to end through the real extract, falling back across the rotation |
-| `deploy/observability/` | Prometheus, Pushgateway, OTel collector, Tempo and Grafana with the provisioned `Snook platform` dashboard (runs, SLA, data quality, tokenization volume, services); `smoke.sh` proves a push and a span land |
+| `deploy/observability/` | Prometheus, Pushgateway, OTel collector, Tempo and Grafana with the provisioned `Artio Ingest platform` dashboard (runs, SLA, data quality, tokenization volume, services); `smoke.sh` proves a push and a span land |
 | `deploy/migrations/` | One-off data migrations for the authoring store (catalog/connection splits, duplicate merges) |
 
 Articles and their generated assets live in `docs/articles/` and
@@ -123,11 +123,11 @@ Articles and their generated assets live in `docs/articles/` and
 `deploy/platform-demo/` runs one retail-banking estate end to end on one
 machine: a 10M-row KYC profile in Oracle, a 10M-record EBCDIC card feed
 described by a copybook, and a branch lookup in Postgres. The three
-contracts were authored in the snook UI with a screenshot at every step,
-protected five ways (`encrypt` under each customer's own Keyring key,
-`fpe`, `pseudonymize`, `mask`, and `vault-token` through Custody), ingested
-by `snook-run` into Iceberg, aggregated by snooketl, and every run started
-from Raaga's console: watermark deltas, `mode=full` reloads, file-watch
+contracts were authored in the Artio Ingest UI with a screenshot at every step,
+protected five ways (`encrypt` under each customer's own Artio Keyring key,
+`fpe`, `pseudonymize`, `mask`, and `vault-token` through Artio Custody), ingested
+by `artio-run` into Iceberg, aggregated by artio-etl, and every run started
+from Artio Orchestra's console: watermark deltas, `mode=full` reloads, file-watch
 arrivals, control files with counts and digests, a business date carried
 into the table and the lineage. `README.md` there holds the measured numbers
 and the findings; `GUIDE.md` the day-by-day walk; `RUNBOOK.md` and
@@ -137,38 +137,38 @@ manifests, governance bundles) is under `evidence/`.
 
 ## Pending build work (designed, not yet coded)
 
-snook-load: `append -local`; snook-ship: `-input-manifest` chain link;
-`-json` output modes; `snook-run run -step`; `snook-run provision`;
+artio-load: `append -local`; artio-ship: `-input-manifest` chain link;
+`-json` output modes; `artio-run run -step`; `artio-run provision`;
 sample-based engine validation (`validate -source`); the standalone
-one-time backfill tool; snook-decode roadmap items (IXF, FastExport/TPT;
-see snook-decode/ROADMAP.md). Delta ingest is append-only and separately
+one-time backfill tool; artio-decode roadmap items (IXF, FastExport/TPT;
+see artio-decode/ROADMAP.md). Delta ingest is append-only and separately
 built; see docs/COMPATIBILITY.md.
 
 ## Observability
 
-`snook-run` logs JSON with the pipeline and run id on every line, opens one
-trace per run with a span per step (continued into snook-extract's keyring
+`artio-run` logs JSON with the pipeline and run id on every line, opens one
+trace per run with a span per step (continued into artio-extract's keyring
 and custody calls through `TRACEPARENT`), and publishes the run's metrics
 twice: to `<run dir>/metrics.prom` always, and to a Pushgateway with
-`-metrics-push` or `SNOOK_PUSHGATEWAY`. They are gauges describing the
+`-metrics-push` or `ARTIO_PUSHGATEWAY`. They are gauges describing the
 last run of each pipeline (outcome, duration, per-step time and exit
 code, rows extracted, values protected, DQ verdicts), which is what the
-SLA and data-quality rows of the dashboard read. snook-api carries a
+SLA and data-quality rows of the dashboard read. artio-ingest-api carries a
 request id on every response, logs JSON, and serves `/v1/live`,
 `/v1/ready` and `/metrics`. See `deploy/observability/README.md`.
 
 ## Secrets
 
 A contract, a connection and a remote hold references, never values.
-`dsn_ref`, `auth_ref`, `props_ref` (and snook-api's `dsn_ref`, `props_ref`
+`dsn_ref`, `auth_ref`, `props_ref` (and artio-ingest-api's `dsn_ref`, `props_ref`
 and `token_ref`) accept `env:NAME`, `file:/path`,
 `vault:<mount>/data/<path>#<key>`, `awssm:<name>#<key>` and
-`azkv:<vault>/<secret>`; snook-run resolves them at run time against
-whatever backends the environment configures and hands snook-extract both
+`azkv:<vault>/<secret>`; artio-run resolves them at run time against
+whatever backends the environment configures and hands artio-extract both
 the current credential and the version before the last rotation, so a
-password rotated mid-run still opens. `snook-run validate` and the
+password rotated mid-run still opens. `artio-run validate` and the
 `no secrets in contracts` CI job refuse a contract that carries a value.
-See `snook-secrets/README.md`.
+See `artio-secrets/README.md`.
 
 ## Licence
 

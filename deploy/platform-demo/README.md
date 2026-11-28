@@ -1,9 +1,9 @@
-# Platform demonstration: snook ingests, snooketl aggregates, Raaga orchestrates
+# Platform demonstration: Artio Ingest ingests, artio-etl aggregates, Artio Orchestra orchestrates
 
 One retail-banking estate, end to end, on one machine, and in the later
 runs on EKS and GKE as well. Four sources, four protected ingestions
-authored in the snook UI (`contracts/`), four ETL pipelines in snooketl
-(`etl/`), all of it registered as jobs in Raaga and run from Raaga's
+authored in the Artio Ingest UI (`contracts/`), four ETL pipelines in artio-etl
+(`etl/`), all of it registered as jobs in Artio Orchestra and run from Artio Orchestra's
 console. Every number below was measured here, on the second complete run;
 the third run and the cloud runs follow further down, and the evidence
 directory holds the screenshots, run manifests and governance bundles that
@@ -13,13 +13,13 @@ back them.
 
 | Source | What | Where | Rows |
 |---|---|---|---|
-| KYC customer profile | 50 columns: names, DOB, SSN, ID document, contact details, address, employment, KYC status, risk, branch, segment | Oracle Free (`snook-src-oracle`, schema `KYC`) | 10,000,000 |
+| KYC customer profile | 50 columns: names, DOB, SSN, ID document, contact details, address, employment, KYC status, risk, branch, segment | Oracle Free (`artio-src-oracle`, schema `KYC`) | 10,000,000 |
 | Card transactions | 100-field fixed-length EBCDIC (cp037) with COMP-3 amounts, described by a COBOL copybook: customer id, Luhn-valid PAN, merchant id/name/MCC/city, terminal, auth, response, amounts, flags | mainframe feed as files, day 1 and day 2 | 10,000,000 + 2,000,000 |
-| Branch lookup | 60 branches over 5 regions | Postgres (`snook-src-pg`) | 60 |
+| Branch lookup | 60 branches over 5 regions | Postgres (`artio-src-pg`) | 60 |
 
 A fourth source joined in the third run: digital-banking customer events
 (logins, balance views, transfers, card controls, support chats) as JSON on
-the Kafka topic `retail.customer-events` (`snook-src-kafka`, broker on
+the Kafka topic `retail.customer-events` (`artio-src-kafka`, broker on
 9094), one business day per run from `gen-events/`, ingested by the
 `customer-events` contract into `raw.customer_event`.
 
@@ -33,10 +33,14 @@ the generator that also emits its copybook, so the two cannot drift.
 | Path | What |
 |---|---|
 | `estate.sh` | the estate as phases; starts what a phase needs and stops the rest |
+| `ehr/` | the EHR set: `ehr.sh` runs 18 EMR tables in any of 13 source kinds (234 pipelines) as Orchestra jobs into `bank-lake`; `ehr.py` loads the engines and makes the scale run's UI-authored contracts this demo's |
+| `day.sh` | one business day on this machine: the sources brought to the day, the day started, its control files dropped, every run printed until gold |
+| `catalogs/` | where `bank-lake`, the lake every contract and pipeline names, is: `local.json` this machine's, `clouds.json` the three clouds; one file per environment, read by artio-run, artio-etl and the authoring API |
+| `setup.sh` | once per machine: the six tools the jobs run into `~/.artio/bin`, the artio-orchestra and artio-ingest-api venvs, the three consoles' npm packages |
 | `env.sh` | sourced before anything runs: the environment every tool reads, no value in it |
 | `vault/` | the estate's HashiCorp Vault: `up.sh`, `put.sh`, `env.sh`, `seed.sh`, `down.sh`, `policy.hcl` |
-| `raaga/` | `up.sh` / `down.sh` (Raaga on this machine), `up-cloud.sh` / `down-cloud.sh` (this machine's agent against a master on EKS), `register.py`, `run-job.sh`, `run-job-eks.sh`, `console.py`, one Raaga context file per contract |
-| `contracts/`, `etl/` | the four snook contracts; the four snooketl pipelines, the probe pipelines, `catalogs*.json` and `connections*.json` per lake, `etl/gke/` re-pointed at BigLake |
+| `artio-orchestra/` | `up.sh` / `down.sh` (Artio Orchestra on this machine), `up-cloud.sh` / `down-cloud.sh` (this machine's agent against a master on EKS), `register.py`, `run-job.sh`, `run-job-eks.sh`, `console.py`, one Artio Orchestra context file per contract |
+| `contracts/`, `etl/` | the four Artio Ingest contracts; the four artio-etl pipelines (the same files in every cloud: each names `bank-lake`), the probe pipelines, each cloud pod's `catalogs.<cloud>.json` and `connections.<cloud>.json` |
 | `ui/` | `journey.py` and `etl-journey.py`, which author a contract or a pipeline in a real browser and photograph every step |
 | `cloud/` | what the multi-cloud runs need, by cloud, and `cloud/artio/` for the Iceberg replication Jobs (`cloud/README.md`) |
 | `evidence/`, `evidence.py` | the screenshots, manifests, bundles and rendered tables; `evidence.py` photographs the tables, the dashboards and the lineage |
@@ -46,60 +50,63 @@ the generator that also emits its copybook, so the two cannot drift.
 ## Running it
 
 `estate.sh <phase>` brings the machine to a phase and stops everything the
-phase does not name: 1 is the constant plane (Raaga and its console, the
+phase does not name: 1 is the constant plane (Artio Orchestra and its console, the
 lake with its two REST catalogs, the observability stack, Marquez on 3001,
-the estate's Vault, the authoring UIs of snook and snooketl); 2 adds Oracle
-and Keyring; 3 Custody; 4 the branch Postgres, the Kafka broker and
-Keyring; 5 is the constant plane without the authoring UIs; 0 nothing.
+the estate's Vault, the authoring UIs of Artio Ingest and artio-etl); 2 adds Oracle
+and Artio Keyring; 3 Artio Custody; 4 the branch Postgres, the Kafka broker and
+Artio Keyring; 5 is the constant plane without the authoring UIs; 0 nothing.
 `estate.sh status` shows what is up and what it costs; `estate.sh purge`
 is the only thing that deletes, and it keeps the Vault's store.
 
 `. ./env.sh` before running anything by hand. It generates the FPE key
 once into `.state/fpe.env`, reads the Oracle DSN `oracle/load.sh` wrote,
-points the tools at Custody's batch door, Keyring, the lake, the
-Pushgateway, the collector and Marquez, and exports the snook-run AppRole
-so `vault:` references resolve. The target is `SNOOK_TARGET` or, absent
+points the tools at Artio Custody's batch door, Artio Keyring, the lake, the
+Pushgateway, the collector and Marquez, and exports the artio-run AppRole
+so `vault:` references resolve. The target is `ARTIO_TARGET` or, absent
 that, `.state/target`: `echo aws > .state/target` and every run from then
 on, the Agent's included, carries that cloud's secret from Vault; `aws gcp`
 loads both with the first as primary.
 
 `vault/up.sh` starts the Vault (file storage under `.state/vault`,
 initialised once, unsealed on every start, port `VAULT_PORT` 18300) with
-the policy `snook-demo` and the AppRoles `snook-run`, `snook-ship` and
-`snook-etl`; `vault/put.sh <path> <key>...` writes a secret's keys under
-`secret/snook/<path>`, prompted and never echoed; `vault/seed.sh` moves the
+the policy `artio-demo` and the AppRoles `artio-run`, `artio-ship` and
+`artio-etl`; `vault/put.sh <path> <key>...` writes a secret's keys under
+`secret/artio/<path>`, prompted and never echoed; `vault/seed.sh` moves the
 demo's own dev values (the Oracle and branch DSNs, the lake properties, the
-Keyring capability) into it; `. vault/env.sh cloud/<cloud>` exports one
+Artio Keyring capability) into it; `. vault/env.sh cloud/<cloud>` exports one
 secret's keys into the shell for the tools that read their credentials from
 the environment (`cloud/README.md`).
 
-`raaga/up.sh` runs Raaga's Master API on 8080, the scheduler, the outcome
+`artio-orchestra/up.sh` runs Artio Orchestra's Master API on 8080, the scheduler, the outcome
 consumer and the Agent `mac-host-agent` (environment `platform-demo`) as
-host processes over the Postgres bus on 5455, pids under `.state/raaga/`;
-it expects the raaga repository beside this one (`RAAGA_REPO`) with a venv
-(`RAAGA_VENV`). `raaga/up-cloud.sh` is the cloud shape: the master,
+host processes over the Postgres bus on 5455, pids under `.state/artio-orchestra/`;
+it expects the artio-orchestra repository beside this one (`ARTIO_ORCHESTRA_REPO`) with a venv
+(`ARTIO_ORCHESTRA_VENV`). It grants the administrator role through the role header
+(`ARTIO_ORCHESTRA_ADMIN_ROLE=admin`, `ARTIO_ORCHESTRA_HEADER_TRUST=true`), which
+`register.py` needs to create environments; that is sound only because the API binds
+127.0.0.1 for the one person at this machine. It refuses to start if 8080 is taken. `artio-orchestra/up-cloud.sh` is the cloud shape: the master,
 scheduler and consumer on EKS (`cloud/aws/deploy.sh`), two `kubectl`
 port-forwards (the bus on 5439, the master's API on 8080) and this
 machine's agent against them, so the console and `register.py` see the
-master where the local one was; `raaga/down-cloud.sh` stops the agent and
+master where the local one was; `artio-orchestra/down-cloud.sh` stops the agent and
 the forwards.
 
-`SNOOK_BIN=<dir holding snook-run and snook-etl> python3 raaga/register.py
-[master url]` registers the project's resources, environments and the
+`python3 artio-orchestra/register.py [master url]` (the tools from `ARTIO_BIN`,
+else `~/.artio/bin`, which `./setup.sh` fills, else `PATH`) registers the project's resources, environments and the
 jobs with their schedules and dependencies; it is idempotent and brings an
 existing job to this file's definition. The ingestions are released by
 control files in `.state/landing/` (`<source>_*.ctl`), the estate jobs by
 Run now, and each ETL job by the jobs it depends on. Three variables place
-the ETL: `RAAGA_ETL_ENVIRONMENT` (default `platform-demo`; `aws-eks` or
+the ETL: `ARTIO_ORCHESTRA_ETL_ENVIRONMENT` (default `platform-demo`; `aws-eks` or
 `gcp-gke` sends the ETL jobs to that cluster's agent, running
-`raaga/run-job-eks.sh` from the agent image), `RAAGA_ETL_ALSO`
+`artio-orchestra/run-job-eks.sh` from the agent image), `ARTIO_ORCHESTRA_ETL_ALSO`
 (`"gcp-gke:gcp"` registers every ETL job again as `<job>-gcp` in a second
-cloud) and `RAAGA_ETL_PRIMARY` (the environment whose ETL jobs are enabled
+cloud) and `ARTIO_ORCHESTRA_ETL_PRIMARY` (the environment whose ETL jobs are enabled
 today; every other cloud's are disabled and the estate's phases wait on
-its builds). `raaga/run-job.sh <kind> ...` is what each job runs on this
+its builds). `artio-orchestra/run-job.sh <kind> ...` is what each job runs on this
 machine: `estate <phase>`, `ingest <contract>`, `etl <pipeline>`,
 `oracle-day2`, `oracle-schema`, `archive <contract>`.
-`python3 raaga/console.py <shots dir> [job id ...]` presses Run now in a
+`python3 artio-orchestra/console.py <shots dir> [job id ...]` presses Run now in a
 real browser and photographs the run; `python3 ui/journey.py
 ui/<pipeline>.json evidence/ui/<pipeline> contracts/<pipeline>.yaml` authors
 a contract the same way.
@@ -112,18 +119,18 @@ Kubernetes Jobs that replicate silver and gold between the two lakes
 pass from this machine). Every script there reads its credentials from
 Vault through `vault/env.sh` and prints none.
 
-## Ingestion (snook)
+## Ingestion (Artio Ingest)
 
-The three contracts were authored in the snook UI, in a real browser, with a
+The three contracts were authored in the Artio Ingest UI, in a real browser, with a
 screenshot at every step (`evidence/ui/<pipeline>/`). The classifier proposed
 what it could; a reviewer declared the rest by hand and accepted each
-decision. `snook-run validate` ran inside the page. The contracts it wrote
+decision. `artio-run validate` ran inside the page. The contracts it wrote
 are in `contracts/`.
 
 | Pipeline | Protection declared | Destination |
 |---|---|---|
-| customer-profile-kyc | FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 → **encrypt** under the customer's own Keyring key (erasable per person); SSN, ID_DOC_NUMBER → **fpe**; EMAIL → **pseudonymize** (joinable); PHONE_* → **mask** keep 4; POSTAL_CD → mask keep 3; CITY classified, in the clear. One job: its first run is the full load, every later run the watermark delta, and `mode=full` from Raaga a reload | `raw.customer_profile`, upsert on CUSTOMER_ID, watermark UPDATED_TS |
-| card-txn | card_number → **vault-token** through Custody's batch door; customer_id classified, in the clear (the join key). One contract for the feed: its source is the landing pattern `.state/landing/card_txn_*.dat`, each run takes the oldest file the contract has not ingested, and the contract's `archive_to` moves the file out of the landing directory as the last step of a successful run. Raaga runs it on arrival: the job's schedule is a file watch, not a clock | `raw.card_txn`, direct-ingest append |
+| customer-profile-kyc | FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 → **encrypt** under the customer's own Artio Keyring key (erasable per person); SSN, ID_DOC_NUMBER → **fpe**; EMAIL → **pseudonymize** (joinable); PHONE_* → **mask** keep 4; POSTAL_CD → mask keep 3; CITY classified, in the clear. One job: its first run is the full load, every later run the watermark delta, and `mode=full` from Artio Orchestra a reload | `raw.customer_profile`, upsert on CUSTOMER_ID, watermark UPDATED_TS |
+| card-txn | card_number → **vault-token** through Artio Custody's batch door; customer_id classified, in the clear (the join key). One contract for the feed: its source is the landing pattern `.state/landing/card_txn_*.dat`, each run takes the oldest file the contract has not ingested, and the contract's `archive_to` moves the file out of the landing directory as the last step of a successful run. Artio Orchestra runs it on arrival: the job's schedule is a file watch, not a clock | `raw.card_txn`, direct-ingest append |
 | branch-lookup | manager_email, manager_name, phone classified, in the clear | `raw.branch`, upsert on branch_code |
 
 What a downstream reader sees of the profile (`etl/probe_customer.pipeline.json`):
@@ -139,16 +146,16 @@ the phone keeps its last four.
 
 ### Measured
 
-Every run was started from Raaga's console; the numbers are from the run
+Every run was started from Artio Orchestra's console; the numbers are from the run
 manifests under `.state/runs/` and the console's own run records.
 
-| Run (from Raaga) | Rows | Values protected | Wall |
+| Run (from Artio Orchestra) | Rows | Values protected | Wall |
 |---|---|---|---|
-| ingest-customer-profile, day 1 full load | 10,000,000 | 116,667,359 — 46,667,359 encrypted through Keyring (one key per customer, minted as it went), 20,000,000 FPE, 10,000,000 pseudonymised, 40,000,000 masked | 448 s |
+| ingest-customer-profile, day 1 full load | 10,000,000 | 116,667,359 — 46,667,359 encrypted through Artio Keyring (one key per customer, minted as it went), 20,000,000 FPE, 10,000,000 pseudonymised, 40,000,000 masked | 448 s |
 | ingest-customer-profile, second run (100,000 profiles changed in Oracle; the watermark delta) | 100,000 | 1,166,637 | 82 s |
 | ingest-customer-profile, third run, nothing new | 0 | 0 | 10 s |
 | ingest-customer-profile with `mode=full` (a reload on request) | 10,000,000 | 116,667,359 (46,667,359 re-encrypted under existing keys) | 1,392 s (the host under memory pressure; keyring held 1.2 GB) |
-| ingest-card-txn, day 1 (released by the file's arrival) | 10,000,000 | 10,000,000 PANs through Custody | 285 s |
+| ingest-card-txn, day 1 (released by the file's arrival) | 10,000,000 | 10,000,000 PANs through Artio Custody | 285 s |
 | ingest-card-txn, day 2 (arrival) | 2,000,000 | 2,000,000 PANs | 51 s |
 | ingest-card-txn, day 3 (arrival; archived by the contract at the end) | 500,000 | 500,000 PANs | 11 s |
 | ingest-customer-profile, released by a control file (`mode=incremental`, nothing new) | 0 | 0 | 5 s |
@@ -160,18 +167,17 @@ manifests under `.state/runs/` and the console's own run records.
 | ingest-card-txn, day 9 (the business day is the run's nominal window in Marquez and a field of the evidence bundle) | 500,000 | 500,000 PANs | 16 s |
 | ingest-branch | 60 | 0 (classified, in the clear) | 2 s |
 
-Keyring finished the day-1 load at 1.04 GB under a 6 GB cap, with the
+Artio Keyring finished the day-1 load at 1.04 GB under a 6 GB cap, with the
 memory policy from the earlier run in force; the same load had killed it
 at 12 GB before that policy existed.
 
-## Aggregation (snooketl)
+## Aggregation (artio-etl)
 
 `etl/` holds the pipelines and the catalogs files; they read the protected
-Iceberg tables through the same catalog snook-load wrote to. Today there
-are four (`digital_engagement` joined in the third run), the catalogs are
-named per lake (`catalogs.json` the local lake and Glue by Vault reference,
-`catalogs.aws.json`, `catalogs.gcp.json`, `catalogs.eks.json` and
-`catalogs.gke.json`), and the customer dimension is written to
+Iceberg tables through the same catalog artio-load wrote to. Today there
+are four (`digital_engagement` joined in the third run), every pipeline names
+one catalog, `bank-lake`, which `catalogs/local.json` makes this machine's lake
+and each cloud's pod reads from its own `etl/catalogs.<cloud>.json`, and the customer dimension is written to
 `silver.customer_dim`; the tables below are from the second run, when it
 was `gold.customer_dim`.
 
@@ -181,36 +187,36 @@ was `gold.customer_dim`.
 | branch_performance | the feed joined to the branch lookup from Postgres, per branch and region: count, net amount, average ticket, distinct customers | `gold.branch_performance` (overwrite) |
 | customer_dim_scd2 | the profile as a historized dimension: a move, a segment change or a closure closes the open version and opens a new one, effective from UPDATED_TS; day 1 reads the pinned day-1 snapshot, day 2 the changed rows | `gold.customer_dim` (scd2) |
 
-| Pipeline (run from Raaga) | Read | Wrote | Wall |
+| Pipeline (run from Artio Orchestra) | Read | Wrote | Wall |
 |---|---|---|---|
 | customer_txn_summary | 12,000,000 transactions | `gold.customer_txn_summary`, 6,340,550 customers (overwrite) | 61 s |
 | branch_performance | 12,000,000 transactions, 60 branches (Postgres, live) | `gold.branch_performance`, 60 rows (overwrite) | 19 s |
-| customer_dim_scd2, day 1 (pinned to the day-1 snapshot) | 10,000,000 profiles | `gold.customer_dim`, 10,000,000 versions opened (merge-on-read, Iceberg v2) | 123 s, snook-etl 5.0 GB peak |
+| customer_dim_scd2, day 1 (pinned to the day-1 snapshot) | 10,000,000 profiles | `gold.customer_dim`, 10,000,000 versions opened (merge-on-read, Iceberg v2) | 123 s, artio-etl 5.0 GB peak |
 | customer_dim_scd2, day 2 (`since=2026-09-02`) | 100,000 changed profiles | 93,315 versions closed and 93,315 opened; 6,685 unchanged on the tracked columns | 502 s |
 
 `evidence/tables/` holds a rendered sample of every table, as a reader sees
 it: the protected profile, the tokenised feed, both summaries, and three
 customers' two versions each in the dimension.
 
-## Orchestration (Raaga)
+## Orchestration (Artio Orchestra)
 
-Raaga's Master API, scheduler, outcome consumer and one Agent run on this
-machine over its Postgres bus (`raaga/up.sh`); the Agent executes each job's
+Artio Orchestra's Master API, scheduler, outcome consumer and one Agent run on this
+machine over its Postgres bus (`artio-orchestra/up.sh`); the Agent executes each job's
 command as a local process, which is what makes `localhost` mean the
 services above. The jobs, their schedules and their dependencies are
-registered by `raaga/register.py`; `raaga/run-job.sh` is what each job runs
-here, `raaga/run-job-eks.sh` what an ETL job runs on a cluster's agent.
+registered by `artio-orchestra/register.py`; `artio-orchestra/run-job.sh` is what each job runs
+here, `artio-orchestra/run-job-eks.sh` what an ETL job runs on a cluster's agent.
 The graph also carries the estate's lifecycle: `estate-phase-N` jobs run
 `estate.sh`, which starts what a phase needs and stops what it does not, and
 the work of each phase depends on its estate job while the next estate job
-depends on that work — so Oracle and Keyring are stopped by the DAG the
+depends on that work — so Oracle and Artio Keyring are stopped by the DAG the
 moment the last load that needs them has succeeded, and every estate job
 holds the same unit resource so no two transitions overlap (`RUNBOOK.md`).
-Runs were started with **Run now** in Raaga's console in a real browser
-(`raaga/console.py`), and every snook-run carries a Raaga execution context
+Runs were started with **Run now** in Artio Orchestra's console in a real browser
+(`artio-orchestra/console.py`), and every artio-run carries a Artio Orchestra execution context
 and writes a governance evidence bundle (`evidence/runs/<pipeline>/`).
 
-Two things about Raaga shaped the day. A manual run is not an override: it
+Two things about Artio Orchestra shaped the day. A manual run is not an override: it
 waits in the request queue until the job's dependencies have a successful
 latest run, so the SCD2 day-1 build could not start until the full customer
 load had itself succeeded from the console. And a job's launch spec is read
@@ -220,7 +226,7 @@ on the waiting request without re-submitting it.
 The complete run history follows, failures included, because the failures
 are where the findings came from. Each failed run names its cause.
 
-Every run of the day, in order, as Raaga recorded it (`evidence/raaga/runs.txt`;
+Every run of the day, in order, as Artio Orchestra recorded it (`evidence/artio-orchestra/runs.txt`;
 the console screenshots are beside it):
 
 | Job | Started | Outcome | Wall | If it failed or was skipped, why |
@@ -229,7 +235,7 @@ the console screenshots are beside it):
 | ingest-customer-profile | 17:56:46Z | SUCCESS | 448 s |  |
 | oracle-day2-changes | 18:04:21Z | SUCCESS | 22 s |  |
 | ingest-customer-profile-daily | 18:04:52Z | SUCCESS | 82 s |  |
-| estate-phase-3 | 18:07:25Z | FAILED | 15 s | the Docker VM could not open the Desktop folder to build Custody (finding 3) |
+| estate-phase-3 | 18:07:25Z | FAILED | 15 s | the Docker VM could not open the Desktop folder to build Artio Custody (finding 3) |
 | estate-phase-3 | 18:11:28Z | SUCCESS | 292 s |  |
 | ingest-card-txn-day1 | 18:19:25Z | SUCCESS | 280 s |  |
 | ingest-card-txn-day2 | 18:24:16Z | SUCCESS | 52 s |  |
@@ -244,7 +250,7 @@ the console screenshots are beside it):
 | ingest-customer-profile-daily | 19:34:58Z | SUCCESS | 10 s |  |
 | estate-phase-5 | 19:35:17Z | SUCCESS | 7 s |  |
 | estate-phase-3 | 20:38:02Z | SUCCESS | 127 s |  |
-| ingest-card-txn | 20:47:09Z | FAILED | 30 s | Custody's batch door gone: its dev-mode Vault had been restarted (finding 7) |
+| ingest-card-txn | 20:47:09Z | FAILED | 30 s | Artio Custody's batch door gone: its dev-mode Vault had been restarted (finding 7) |
 | ingest-card-txn | 20:48:02Z | RUNNING |  |  |
 | ingest-card-txn | 20:52:39Z | SKIPPED | 0 s | a second watcher for the same job, or nothing arrived in time |
 | ingest-card-txn | 20:52:44Z | SUCCESS | 287 s |  |
@@ -281,32 +287,32 @@ the console screenshots are beside it):
 | ingest-customer-profile | 23:47:46Z | SUCCESS | 3 s | profile close with effective_date 2026-09-07; the manifest carries it as the business date |
 | estate-phase-5 | 23:48:31Z | SUCCESS | 6 s |  |
 | estate-phase-3 | 23:54:28Z | SUCCESS | 69 s |  |
-| ingest-card-txn | 23:59:25Z | FAILED | 25 s | day 8, first try: Custody's vault had exited at start behind a healthy gateway (finding 13); "vault unreachable: EOF" at record 8,192 |
+| ingest-card-txn | 23:59:25Z | FAILED | 25 s | day 8, first try: Artio Custody's vault had exited at start behind a healthy gateway (finding 13); "vault unreachable: EOF" at record 8,192 |
 | ingest-card-txn | 00:01:46Z | SUCCESS | 15 s | day 8: business_date from the control file stamped as a new column; the table gained it by additive evolution |
 | estate-phase-5 | 00:03:28Z | SUCCESS | 6 s |  |
 
 ## What the run found, and what changed because of it
 
 This is the second complete run. The first (kept in git history) found the
-Keyring memory policy, the parameter expansion, the snapshot pin, the
+Artio Keyring memory policy, the parameter expansion, the snapshot pin, the
 bounded decode sample, the Oracle watermark literal and the zero-row day.
-Running it again from nothing, with the estate in phases and Raaga carrying
+Running it again from nothing, with the estate in phases and Artio Orchestra carrying
 the lifecycle, found these:
 
-1. **A ten-million-key merge overflowed the stack** (`snooketl` 7a2a11e).
+1. **A ten-million-key merge overflowed the stack** (`artio-etl` 7a2a11e).
    The SCD2 day-1 build chained the batch's keys with OR one row at a time,
    and iceberg-go's expression visitor recurses per term. A single-column
    key is now one IN over the distinct values, a composite key a balanced
    tree, and a table with no snapshot is not scanned at all. Day 1 then
    built 10,000,000 versions in 123 s.
-2. **Unquoted placeholders failed at planning** (`snooketl` a6fc2a3).
+2. **Unquoted placeholders failed at planning** (`artio-etl` a6fc2a3).
    `CUSTOMER_ID IN (${ids})` was compiled before parameters were expanded.
    Expansion now runs first, on a copy of the document.
 3. **The Docker VM lost the Desktop folder.** macOS privacy denied the
-   Virtualization VM the Desktop folder mid-day; Custody's environment,
+   Virtualization VM the Desktop folder mid-day; Artio Custody's environment,
    which bind-mounts its repository to build its shard tools, could not
    start. `estate.sh` detects a repository the VM cannot open and builds
-   from a worktree of the same commit under `~/.snook/src`. The lasting fix
+   from a worktree of the same commit under `~/.artio/src`. The lasting fix
    is a click in System Settings, and the guide says so.
 4. **A daemon started from a job kept the job open.** `cd … && nohup cmd &`
    backgrounds the whole list, so a forked copy of the estate script
@@ -314,23 +320,23 @@ the lifecycle, found these:
    phase-2 transition showed RUNNING for twenty minutes after it finished.
    Daemons are now started as `( cd …; exec nohup cmd ) &` with their
    descriptors on files.
-5. **An invalid OpenLineage producer** (`snook` dd5cdb2). The Raaga
+5. **An invalid OpenLineage producer** (`artio` dd5cdb2). The Artio Orchestra
    context's `component_version` was written into the producer URI verbatim
    and had spaces in it; Marquez answered 500 and the customer runs' lineage
-   was lost until a later run re-emitted it. snook-run now refuses such a
+   was lost until a later run re-emitted it. artio-run now refuses such a
    context at load, naming the field.
-6. **Raaga's Master could not be installed** (`raaga` 4b6bc86): a hard
+6. **Artio Orchestra's Master could not be installed** (`artio-orchestra` 4b6bc86): a hard
    dependency on a package no index served. The bundle parser falls back to
    an in-repo implementation; the package is an extra.
-7. **A feed is an event, not two contracts** (`snook` 6f4f1e3, 448b178; `raaga` d11e993, 6c6701b, e5f59bb, 046776b). The first run had a
+7. **A feed is an event, not two contracts** (`artio` 6f4f1e3, 448b178; `artio-orchestra` d11e993, 6c6701b, e5f59bb, 046776b). The first run had a
    contract per day of the card feed and a Run now per day. Now a file
    source names a landing pattern, each run takes the oldest file the
    contract's ledger does not hold, and the contract's `archive_to` moves it
-   out of the landing directory when the run succeeds. Raaga's schedule for
+   out of the landing directory when the run succeeds. Artio Orchestra's schedule for
    the job is a file watch: the Agent holds the dispatched job until a new
    file has landed and sat still, runs it with the file in
-   `RAAGA_WATCH_FILES`, and keeps one watcher per job. Getting there found
-   four things in Raaga: the watch fired on "a file exists" and told the job
+   `ARTIO_ORCHESTRA_WATCH_FILES`, and keeps one watcher per job. Getting there found
+   four things in Artio Orchestra: the watch fired on "a file exists" and told the job
    nothing; a held dispatch was re-checked only when its bus lease expired
    (five minutes); `max_concurrent` had never counted anything, because the
    Master never populated running jobs; and marking a watcher RUNNING made
@@ -338,25 +344,25 @@ the lifecycle, found these:
    Master now tracks in-flight dispatches separately and a watcher is
    silent. Two more surfaced on the way: two watchers of one job held at
    the Agent skipped each other every cycle and starved the bus
-   (`raaga` c7a91bf), and a table added to a Postgres component's
+   (`artio-orchestra` c7a91bf), and a table added to a Postgres component's
    migration never reached a running database until the component's
-   version was bumped (`raaga` d6ae172); and the Postgres bus, which
+   version was bumped (`artio-orchestra` d6ae172); and the Postgres bus, which
    commits offsets as a contiguous prefix, redelivered every record it had
    acknowledged above a held dispatch — the consumer processed the same
    finished record every cycle and never reached anything newer
-   (`raaga` a95662b). Custody's dev-mode Vault, stopped
+   (`artio-orchestra` a95662b). Artio Custody's dev-mode Vault, stopped
    and started by the estate, came back empty; its test environment now
-   keeps its keys and reseeds (`snook-custody` 05183c7).
-8. **A table load is one job with a mode** (`raaga` 046776b, `snook`
+   keeps its keys and reseeds (`artio-custody` 05183c7).
+8. **A table load is one job with a mode** (`artio-orchestra` 046776b, `artio`
    448b178). Run now takes parameters; `mode=full` reloads, anything else
    continues from the watermark, and the first run is the full load because
    there is nothing to continue from.
-9. **The event is the control file** (`raaga` 121907a, `snook` 50c5578). A
+9. **The event is the control file** (`artio-orchestra` 121907a, `artio` 50c5578). A
    feed in practice is the data file followed by a marker whose arrival
    means complete, and the marker carries what the run needs. A watch on
    the marker (`marker: json`) hands its fields to the job as
-   `RAAGA_PARAM_*`; snook-run reads the same file through
-   `RAAGA_MARKER_FILE`, takes the data file it names, checks the digest
+   `ARTIO_ORCHESTRA_PARAM_*`; artio-run reads the same file through
+   `ARTIO_ORCHESTRA_MARKER_FILE`, takes the data file it names, checks the digest
    and record count it promises, and archives it with the data. The same
    mechanism releases the table load: a control file that names the mode
    and the business date. Because the marker names the file, the run does
@@ -366,7 +372,7 @@ the lifecycle, found these:
    predated the schedule change and still carried the old `card_txn_*.dat`
    pattern, so a schedule change reaches the next watcher, not the one in
    hand. Day 5 is the clean run. A marker whose run succeeded is renamed
-   `<name>.used` by the Agent (`raaga` e7143f0) unless the job archived it
+   `<name>.used` by the Agent (`artio-orchestra` e7143f0) unless the job archived it
    first, so the landing folder records what was taken and a restarted
    Agent does not release it again; a failed run leaves its marker alone.
    What a marker may promise is optional and reconciled: `records`,
@@ -378,23 +384,23 @@ the lifecycle, found these:
    on the manifest with its source, usable in a table source's query, and
    stamped on the landed rows by the card contract's added `business_date`
    column with additive schema evolution, and reported outward by every run
-   as lineage's nominal window and a field of the Raaga evidence bundle
-   (`snook` 55e16c8, 8eafd3d, e85cc5f).
-   snook-etl does not carry it: a pipeline that wants the day declares an
-   ordinary parameter and `run-job.sh` forwards Raaga's `RAAGA_PARAM_*` as
+   as lineage's nominal window and a field of the Artio Orchestra evidence bundle
+   (`artio` 55e16c8, 8eafd3d, e85cc5f).
+   artio-etl does not carry it: a pipeline that wants the day declares an
+   ordinary parameter and `run-job.sh` forwards Artio Orchestra's `ARTIO_ORCHESTRA_PARAM_*` as
    `--param`, which is how the day-8 probe read five rows.
-10. **snooketl was invisible in Grafana** (`snooketl` 72f8a92). snook-run
-   pushed its runs to the Pushgateway and snooketl pushed nothing, so the
+10. **artio-etl was invisible in Grafana** (`artio-etl` 72f8a92). artio-run
+   pushed its runs to the Pushgateway and artio-etl pushed nothing, so the
    day's aggregation had no dashboard. Each run now pushes last-run gauges
    (outcome, duration, rows read and written, what a merge did), and the
-   `snooketl pipelines` dashboard reads them; `snook-etl metrics` replays a
+   `artio-etl pipelines` dashboard reads them; `artio-etl metrics` replays a
    manifest for a gateway that was away.
-11. **Host memory is the ceiling now, not the VM.** snook-etl peaked at
+11. **Host memory is the ceiling now, not the VM.** artio-etl peaked at
    5.0 GB building the dimension; the authoring API (a 1 GB classifier
    model) and a headless browser were killed under the pressure. The phases
    keep the VM under 7 GB; the host side of phase 4 deserves the same care.
 
-12. **Custody's restore exited 1 after succeeding** (`snook-custody` 0c43059).
+12. **Artio Custody's restore exited 1 after succeeding** (`artio-custody` 0c43059).
    Found when phase 3 failed three times in a row with nothing in the log
    after `up authoring`: the testenv's reseed script ended with a listing
    that grepped for an indent docker had already trimmed from its
@@ -402,7 +408,7 @@ the lifecycle, found these:
    which `set -e` in the reconciler made a failed phase. The listing is
    indented after the grep now, and an empty one is allowed.
 
-13. **Custody reported ready in front of a dead vault** (`snook-custody`
+13. **Artio Custody reported ready in front of a dead vault** (`artio-custody`
    9c1e669, `estate.sh`). The token vault refuses to start unless
    synchronous replication is being enforced; started a second after its
    primary, the standby was not yet streaming, tokenize exited, and the
@@ -416,45 +422,46 @@ the lifecycle, found these:
 
     ./oracle/load.sh 10000000              # the profile table
     (cd .. && go run ./deploy/platform-demo/gen-txn -rows 10000000 -day 1 ...)
-    ./postgres/branches.sql                # via psql into snook-src-pg
+    ./postgres/branches.sql                # via psql into artio-src-pg
     . ./env.sh                             # secrets in .state/, never here
     python3 ui/journey.py ui/<pipeline>.json evidence/ui/<pipeline> contracts/<pipeline>.yaml
-    SNOOK_BIN=<dir holding snook-run and snook-etl> python3 raaga/register.py
-    ./raaga/up.sh                          # Master API, scheduler, outcome consumer, one Agent
-    python3 raaga/console.py evidence/raaga <job id>
+    ./setup.sh                                       # the tools, the venvs, the consoles' packages
+    ./artio-orchestra/up.sh                          # Master API, scheduler, outcome consumer, one Agent
+    python3 artio-orchestra/register.py
+    python3 artio-orchestra/console.py evidence/artio-orchestra <job id>
 
 ## Third run: bronze, silver and gold on the business day
 
 Started from nothing again, with every ingestion a full daily snapshot
 partitioned by the control file's `business_date`, the customer dimension
 built as SCD2 from those snapshots, and the gold tables on top; three
-business days, driven by Raaga. The guide is `GUIDE.md`; the two runs
+business days, driven by Artio Orchestra. The guide is `GUIDE.md`; the two runs
 before it are in `GUIDE-previous.md`.
 
 What this run added to the platform before a row moved:
 
-- **snook-load `snapshot`** (`snook` 6ef0256): a load that owns one
+- **artio-load `snapshot`** (`artio` 6ef0256): a load that owns one
   partition of its table — created with an identity partition on the
   column the first time, the day's rows replaced and the files added in one
   commit after that.
-- **`load.mode: snapshot` with `partition_by`** in snook-run contracts, the
-  authoring API and the UI (`snook` 6ef0256).
-- **`snook-extract sql -add`** (`snook` 31eef45): constant columns on a
+- **`load.mode: snapshot` with `partition_by`** in artio-run contracts, the
+  authoring API and the UI (`artio` 6ef0256).
+- **`artio-extract sql -add`** (`artio` 31eef45): constant columns on a
   table extract, which only the file path had; found when day 1's profile
   snapshot failed with "flag provided but not defined: -add".
-- **A dependent run inherits its upstream's parameters** (`raaga`
-  bf49844): the Agent reports every `RAAGA_PARAM_*` in its outcome, the
+- **A dependent run inherits its upstream's parameters** (`artio-orchestra`
+  bf49844): the Agent reports every `ARTIO_ORCHESTRA_PARAM_*` in its outcome, the
   scheduler keeps them, and a dependent dispatch carries them.
-- **A dependency-only job runs once per upstream completion** (`raaga`
+- **A dependency-only job runs once per upstream completion** (`artio-orchestra`
   61f171e): its slot is the moment its latest dependency last finished,
   not the clock; before this such jobs had to be manual.
-- **`load.overwriteFilter`** in snook-etl (`snooketl` a552a29): an
+- **`load.overwriteFilter`** in artio-etl (`artio-etl` a552a29): an
   overwrite that owns only the rows its filter names, so a gold table keeps
   every other day's.
 
 Findings during the run:
 
-1. **A SQL extract with an added column read as schema drift** (`snook`
+1. **A SQL extract with an added column read as schema drift** (`artio`
    35db94c). The new `-add` put the added column into the manifest's
    fields, so the run's fingerprint no longer matched the contract's, which
    is over the source columns; the file path had always kept the two apart.
@@ -464,18 +471,18 @@ Findings during the run:
 2. **The purge was not a purge** (`estate.sh`, `marquez.sh`). `./estate.sh
    purge` began with phase 0; a stop that failed there ended the script
    under `set -e` before any volume or the state directory was touched, so
-   the "fresh" estate came back with 65 Raaga runs, Marquez's lineage and
+   the "fresh" estate came back with 65 Artio Orchestra runs, Marquez's lineage and
    the lake's old tables — day 1's snapshot met `raw.customer_profile`
    unpartitioned, with six snapshots from the run before. Two more things
-   hid behind it: Raaga's Postgres and Marquez's database keep their data in
+   hid behind it: Artio Orchestra's Postgres and Marquez's database keep their data in
    anonymous volumes that `docker rm -f` leaves behind. The purge now
    continues past a failed phase 0, removes those containers with `-v`,
    prunes dangling volumes, and the run started from nothing a second time.
-3. **An inherited note became four parameters** (`raaga/run-job.sh`).
+3. **An inherited note became four parameters** (`artio-orchestra/run-job.sh`).
    The first SCD2 run received the control file's note, "day-1 close: the
    full KYC profile snapshot…", through the parameter hand-off, and the
    script's word-splitting loop turned it into `--param close:=close:` and
-   friends. Harmless to snook-etl, which ignores parameters nobody names,
+   friends. Harmless to artio-etl, which ignores parameters nobody names,
    but wrong: the environment is read a line at a time now and each value
    stays whole.
 4. **The card contract had never needed `create_if_absent`** (`contracts/
@@ -483,13 +490,13 @@ Findings during the run:
    the first snapshot was refused for want of a table. The contract says it
    now, as the other two always had.
 5. **A pushed-down join filter named an alias the table did not have**
-   (`snooketl` 16800ad). The gold summary reads the silver dimension with
+   (`artio-etl` 16800ad). The gold summary reads the silver dimension with
    `CUSTOMER_ID` aliased to `customer_id` to join the card feed; the planner
    pushed a clause on the key into the dimension's scan in the exposed name,
    and the Iceberg scan panicked binding `customer_id` against
    `CUSTOMER_ID`. Both spellings resolve to the source column now.
 6. **The SCD2 merge scanned its superseded rows once per incoming row**
-   (`snooketl` 9819598). Day 1's build, all inserts, took 135 s; day 2's
+   (`artio-etl` 9819598). Day 1's build, all inserts, took 135 s; day 2's
    first real merge had not committed after forty minutes at five cores.
    A sample of the process showed the time in key-string building and the
    garbage collector: for every unchanged incoming row the merge asked
@@ -498,17 +505,17 @@ Findings during the run:
    the way — ten million rows times a hundred thousand. The keys being
    superseded are a set now, and a row's signature is built without an
    expression. The build was stopped and run again on the fixed engine.
-7. **A merge in progress ignores a stop** (`snooketl`, open). SIGTERM
-   closes snook-etl's cursors through its context, but the SCD2 merge loop
+7. **A merge in progress ignores a stop** (`artio-etl`, open). SIGTERM
+   closes artio-etl's cursors through its context, but the SCD2 merge loop
    never looks at the context, so the day-2 build carried on for eight
-   minutes after it was told to stop, holding Raaga's one-run-at-a-time
+   minutes after it was told to stop, holding Artio Orchestra's one-run-at-a-time
    slot and the rerun behind it; it took SIGKILL. The merge should check
    for cancellation between rows.
 8. **One dependency completing was taken for the day starting again**
-   (`raaga` ee76b48). The first version of the dependency slot fired a job
+   (`artio-orchestra` ee76b48). The first version of the dependency slot fired a job
    when the latest of its dependencies completed. On day 2 the rebuilt
    dimension released the customer summary before the card feed had run,
-   the summary's completion released phase 5, and phase 5 stopped Custody
+   the summary's completion released phase 5, and phase 5 stopped Artio Custody
    under the day-2 card feed: "vault unreachable" at record 8,192, from
    the estate's own hand this time. Every dependency must now have
    completed since the job's own last outcome.
@@ -517,15 +524,15 @@ What the second pass — authoring everything in the UIs — found and
 changed:
 
 9. **A connection saved in the page was "no connection" at write time**
-   (`snook` 74de265). The API kept a new connection in memory and the
+   (`artio` 74de265). The API kept a new connection in memory and the
    contract render opened the store fresh from disk. The render uses the
    API's live store now.
-10. **The editor could not say what the engine could do** (`snooketl`
+10. **The editor could not say what the engine could do** (`artio-etl`
     f38e589, 523a488, 08bc71b). Block filters, run parameters and an
     overwrite's filter had no place in the inspector or the schema; the
     editor also had no control plane to save to outside production. All
     three edit now, the schema allows the filter, and a directory-backed
-    control plane answers the editor's contract with snook-etl judging
+    control plane answers the editor's contract with artio-etl judging
     every save.
 11. **A contract authored against a full catalog is not the contract that
     runs from nothing**. With last night's tables still in the lake the UI
@@ -534,14 +541,14 @@ changed:
     were dropped and the three contracts authored again against an empty
     catalog.
 
-12. **Phase 4 stopped Keyring under a contract that encrypts** (`estate.sh`).
+12. **Phase 4 stopped Artio Keyring under a contract that encrypts** (`estate.sh`).
     The branch contract, now protecting its manager's name under the
-    branch's key, met "connection refused" from Keyring on its first run:
+    branch's key, met "connection refused" from Artio Keyring on its first run:
     phase 4 had been "branch Postgres up, everything else stopped" since
     the days when the branch master went in the clear. A phase is defined
-    by what its contracts need; phase 4 keeps Keyring now.
+    by what its contracts need; phase 4 keeps Artio Keyring now.
 
-13. **An inherited value outranked the control file** (`raaga` 225caca).
+13. **An inherited value outranked the control file** (`artio-orchestra` 225caca).
     Day 3's branch performance ran for 2026-09-02: the estate jobs pass
     parameters down the chain, and a watch job's environment put those
     inherited values above the control file that had just released it.
@@ -549,14 +556,14 @@ changed:
     control file, then the run's own request, outrank them. The day-3
     branch performance was run again by hand with the right day.
 
-14. **The UI could not find its own contracts** (`snook` discovery). The
+14. **The UI could not find its own contracts** (`artio` discovery). The
     API's draft store lives in the state directory the purge wipes, so the
     drafts authored before the purge were gone; the contracts were on disk,
     and *Open existing* did not list them because discovery scanned a fixed
     test bed rather than the deployment's browse roots. It scans the browse
     roots first now, and day 4's edits started from the files.
 
-15. **Re-classifying a contract forgot the reviewer's decisions** (`snook`
+15. **Re-classifying a contract forgot the reviewer's decisions** (`artio`
     UI). On day 4 the profile contract was edited after its table changed;
     running the classifier again replaced every decision with the
     classifier's proposals, and the four columns the reviewer had declared
@@ -568,7 +575,7 @@ changed:
     edit that can silently drop a protection is the kind of fault this
     platform exists to prevent, and the UI was the place it lived.
 
-16. **Keyring refused to re-onboard an erased subject** (by design, and
+16. **Artio Keyring refused to re-onboard an erased subject** (by design, and
     it stopped the day). Customer 97 was erased on day 3; the day-4
     snapshot from Oracle still carried the customer, and the extract
     stopped at the first column to be encrypted under that subject:
@@ -583,7 +590,7 @@ changed:
     the demo answers.
 
 17. **The estate closed on day 4 before the branch feed had landed**
-    (`raaga`). Phase 5 waits for both gold tables. The day-3 branch
+    (`artio-orchestra`). Phase 5 waits for both gold tables. The day-3 branch
     performance had been re-run by hand (finding 13) *after* day 3's
     close, so when the day-4 customer summary completed, both
     dependencies were newer than phase 5's last run and it fired — and
@@ -594,7 +601,7 @@ changed:
     phase 4 by hand, landing the branch file again, and closing by hand,
     since the close had already spent the day's summary.
 
-18. **A column added by schema evolution read back as null** (`snook-load`).
+18. **A column added by schema evolution read back as null** (`artio-load`).
     The day-4 profile snapshot landed `LOYALTY_TIER` and the card feed
     `auth_channel`; both were in the table schemas (schema 1, one column
     added, the retired one kept) and both read as null from every row of
@@ -609,7 +616,7 @@ changed:
     on.
 
 19. **The erased customer's last version closed on the zero date**
-    (`snooketl`). A version deleted by absence from a snapshot ends at the
+    (`artio-etl`). A version deleted by absence from a snapshot ends at the
     snapshot instant, which arrives as the text of the `business_date`
     parameter; written as it came into the date column `effective_to`, it
     became 0001-01-01. The instant is now converted to the column's kind.
@@ -617,7 +624,7 @@ changed:
     right: customer 97's last version closed on 2026-09-04, deleted.
 
 20. **The card feed's new column was read as a different column**
-    (`snook-extract`, `snook-load`). With finding 18 fixed, the profile's
+    (`artio-extract`, `artio-load`). With finding 18 fixed, the profile's
     new column read correctly and the card feed's still did not. The
     unload path stamps Iceberg field ids into its Parquet by position,
     which agrees with the table for the file the table was created from
@@ -632,29 +639,29 @@ changed:
     caught this one too; a probe that only counted rows would not have.
 
 21. **A stream's schema could not be read before its columns were typed**
-    (`snook` UI). Read schema was off for a Kafka source until every column
+    (`artio` UI). Read schema was off for a Kafka source until every column
     had been named by hand, on the grounds that a topic cannot be re-read
     to discover them — true of a run, whose columns must be the contract's,
     and beside the point for the person writing that contract, who has to
     see the messages first. The classifier was already sampling the topic
     for its values. Read schema now samples the topic the way a run reads
-    it (`snook-extract kafka -emit json`), fills the columns, and the
+    it (`artio-extract kafka -emit json`), fills the columns, and the
     reviewer keeps, renames or removes them; the run still reads only what
     the contract declares.
 
 22. **The stream's first window was refused for the business-date column
-    it was asked to carry** (`snook-extract`). The run passes the
+    it was asked to carry** (`artio-extract`). The run passes the
     contract's added column to the extract as `-add`; the SQL and unload
     paths took it, the Kafka path did not know the flag, and the window
     stopped at usage text. The wrapper that stamps the business day on
     every row is one reader around another and never depended on the
     source; it now wraps the stream too, and the manifest's fields stay
-    the source's. Before that, the run had wanted a Raaga context file for
+    the source's. Before that, the run had wanted a Artio Orchestra context file for
     the contract that the three older sources had by hand; the stream got
     its own.
 
 23. **A mirror's copy carried a different name from the primary's**
-    (`snook-extract`). The first load into a second catalog over a mirror
+    (`artio-extract`). The first load into a second catalog over a mirror
     found the copy under `landed/branch.parquet` while the manifest, and
     the loader sent to the mirror, named `landed/branch/branch-lookup-<run>.parquet`,
     so the loader pushed the shard again. A mirror is a location now and
@@ -666,7 +673,7 @@ changed:
     MinIO.
 
 24. **The loader created the namespace before asking whether it existed**
-    (`snook-load`, the first Glue pre-check). A principal allowed to use a
+    (`artio-load`, the first Glue pre-check). A principal allowed to use a
     Glue database and not to create one — the least privilege a governed
     catalog hands out — was refused with `AccessDeniedException` on a
     database that already existed, because the create came first and its
@@ -674,7 +681,7 @@ changed:
     created.
 
 25. **A column the contract added was not evolved into the table**
-    (`snook-load`, the Glue evolution pre-check). Drift is judged against
+    (`artio-load`, the Glue evolution pre-check). Drift is judged against
     the manifest's source fields, and the columns the contract adds — the
     business day above all — are not among them; so a table that lacked
     one was never evolved for it, and the commit failed at the name
@@ -683,8 +690,8 @@ changed:
     `schema_evolution`; with evolution off, the refusal names the columns
     and the setting, before anything is uploaded.
 
-26. **snooketl could not read a Glue table from its catalog properties
-    alone** (`snooketl`). A Glue catalog resolves its tables' files through
+26. **artio-etl could not read a Glue table from its catalog properties
+    alone** (`artio-etl`). A Glue catalog resolves its tables' files through
     the AWS SDK's own configuration, not the catalog properties, so a
     catalogs file that named the region and the keys by reference from
     Vault still read "region was not a valid DNS name" at the first
@@ -692,7 +699,7 @@ changed:
     nothing is there; a pod with a role keeps its own.
 
 27. **A contract re-pointed at another catalog kept its old endpoint**
-    (`snook` API). Opening a contract loads its provider and endpoint onto
+    (`artio` API). Opening a contract loads its provider and endpoint onto
     the draft as the job's own values, and those won over the catalog the
     reviewer then picked — the card contract came out naming the Glue
     catalog's landed prefix and the local REST catalog's endpoint. A named
@@ -703,11 +710,11 @@ changed:
     name and the control plane refused the save as a conflict, which is
     the control plane being right.
 
-28. **The first cloud snapshot was refused at its first shard** (`snook-load`).
+28. **The first cloud snapshot was refused at its first shard** (`artio-load`).
     Ten million rows extracted and protected in eight minutes, the table
     created in Glue, and the first upload refused with "region was not a
-    valid DNS name": the loader's object writer, like snooketl's reader
-    (finding 26), took its region from the AWS environment, which the Raaga
+    valid DNS name": the loader's object writer, like artio-etl's reader
+    (finding 26), took its region from the AWS environment, which the Artio Orchestra
     agent does not have, rather than from the catalog properties the
     contract carries by reference. The loader now seeds the SDK from the
     catalog's properties; and the estate gained its target switch,
@@ -716,8 +723,8 @@ changed:
     it had the environment. The day was run again from the control file.
 
 29. **The first cloud dimension build was refused at the namespace**
-    (`snooketl`). The same shape as finding 24 on the writing side:
-    snooketl's Iceberg target created the namespace before asking whether
+    (`artio-etl`). The same shape as finding 24 on the writing side:
+    artio-etl's Iceberg target created the namespace before asking whether
     it existed, and the demo's principal may use `silver` but not make
     databases. Asked first now; the build was requested again by hand,
     since its dependency had completed before the failure.
@@ -756,7 +763,7 @@ changed:
     containers died at `exec format error`. Every image is built for
     linux/amd64 now, whatever machine builds it, and the Dockerfiles say so.
 
-34. **The master chart's SQLite backend and its three pods** (`raaga`, the
+34. **The master chart's SQLite backend and its three pods** (`artio-orchestra`, the
     chart). With `storageBackend: sqlite` the chart's control pod, its
     outcome consumer and its notifier each opened the same file on one
     ReadWriteOnce volume, and none could: `unable to open database file`.
@@ -765,8 +772,8 @@ changed:
     chart's own README recommends for more than one pod; the notifier
     also refuses an empty channel map, and gets an inert channel.
 
-35. **The workers' health probes and a small node** (`raaga`, the charts).
-    Every Raaga worker answers its readiness and liveness probes with a
+35. **The workers' health probes and a small node** (`artio-orchestra`, the charts).
+    Every Artio Orchestra worker answers its readiness and liveness probes with a
     Python program that reads a heartbeat file; the kubelet's default gives a
     probe one second, and starting an interpreter on an m7i-flex.large took
     longer, so the scheduler, the notifier and the outcome consumer were
@@ -774,7 +781,7 @@ changed:
     charts now set the probes' timeout from a value, `health.probeTimeoutSeconds`,
     five seconds by default.
 
-36. **One heartbeat per child reference** (`raaga`, the master). The master
+36. **One heartbeat per child reference** (`artio-orchestra`, the master). The master
     keeps an agent's heartbeat under its *child Airflow reference*, not its
     agent id; two agents with the reference `none` share one row, and the
     laptop's, reporting every five seconds, hid the cluster's. The EKS agent
@@ -791,7 +798,7 @@ changed:
     contract did.
 
 38. **An identity scheme the broker does not know stops the scheduler**
-    (`raaga`, the master; `platform-demo`, `register.py`). The EKS
+    (`artio-orchestra`, the master; `platform-demo`, `register.py`). The EKS
     environment was registered with a runtime identity of a made-up scheme
     (`eks-pod-identity://…`); the API accepted it, and the first dispatch
     into that environment raised inside the scheduler's loop, every cycle,
@@ -802,7 +809,7 @@ changed:
     mint at registration, and the scheduler ought to fail the run, not the loop.
 
 39. **The first job on the cluster's pod** (`platform-demo`,
-    `raaga/run-job-eks.sh`). It reached the pod, printed its line and failed
+    `artio-orchestra/run-job-eks.sh`). It reached the pod, printed its line and failed
     in 241 ms on `mkdir … evidence/etl: Read-only file system` — the runner
     copied from the laptop's still made an evidence directory beside the
     code, and the agent's image is read-only by the chart's security
@@ -810,24 +817,24 @@ changed:
     master; the line is gone.
 
 40. **An inherited parameter is a sentence** (`platform-demo`,
-    `raaga/run-job-eks.sh`). The ETL job inherits its dependency's
+    `artio-orchestra/run-job-eks.sh`). The ETL job inherits its dependency's
     parameters, and the profile ingest's include the control file's note —
     "day-5 close: the full KYC profile snapshot is ready to be read". The
-    pod's runner split the environment on whitespace and handed snook-etl
+    pod's runner split the environment on whitespace and handed artio-etl
     `--param the=the --param full=full …`. It now passes each parameter as
     one argument, whatever it holds; the laptop's runner never had the
     problem because it reads the same values in a different way.
 
-41. **Ten million rows in a pod** (`platform-demo`, `raaga/run-job-eks.sh`,
+41. **Ten million rows in a pod** (`platform-demo`, `artio-orchestra/run-job-eks.sh`,
     `cloud/aws/agent-values.yaml`). The SCD2 build over the day's full
     snapshot was killed at the container's 6 GiB limit — twice, because the
     agent's lease re-delivered the same dispatch to the restarted pod. The
-    laptop's run had the machine's memory and never spilled. snook-etl takes
+    laptop's run had the machine's memory and never spilled. artio-etl takes
     the memory it may use and spills its joins to disk under it; the pod's
     runner now gives it 4 GiB and the pod's scratch space, and the agent asks
     the scheduler for 4 Gi so it lands where that exists.
 
-42. **Two agents, one dispatch topic** (`raaga`, the agent). A project's
+42. **Two agents, one dispatch topic** (`artio-orchestra`, the agent). A project's
     work goes on one topic and every agent of the project reads all of it;
     an agent that reads another agent's dispatch raises (`work targets
     eks-agent, not mac-host-agent`), retries it with backoff and finally
@@ -838,7 +845,7 @@ changed:
     addressed to another; better, the target belongs in the topic or the
     key.
 
-43. **The write held the frame twice** (`snooketl`, `internal/targets`).
+43. **The write held the frame twice** (`artio-etl`, `internal/targets`).
     Bounding the joins' memory and telling the Go runtime the pod's ceiling
     did not save the SCD2 build: the pod peaked at 6.9 GB against a 6.8 GiB
     limit three more times, while a dry run of the same day on the laptop
@@ -849,7 +856,7 @@ changed:
     table takes its schema from the fields without building a record at all.
     The laptop never noticed because it had the memory to spare.
 
-44. **The merge held the whole dimension** (`snooketl`, `internal/targets`,
+44. **The merge held the whole dimension** (`artio-etl`, `internal/targets`,
     `internal/sources`). The batched write was not enough either: the pod
     still peaked at 6.9 GB. A history merge read every open row of the
     dimension into one frame — ten million rows of seventeen columns — to
@@ -859,7 +866,7 @@ changed:
     the rows it closes; the table itself is never held. What a laptop with
     memory to spare hides, a pod with a limit finds.
 
-45. **The history merge streams** (`snooketl`, `internal/targets`,
+45. **The history merge streams** (`artio-etl`, `internal/targets`,
     `internal/runner`). Walking the open rows in batches still peaked at
     6.5 GB, because the incoming day was still whole and so were the merge's
     key maps. A history merge is a join by key, and the engine's grace join
@@ -888,7 +895,7 @@ the whole lake replicated from Glue over S3 to BigLake over GCS by Artio
 DR's Iceberg replicator, every snapshot of every table, in
 `evidence/cloud/replica/`.
 
-46. **A browse that forgot the Vault** (`snook-api`, `catalogbrowse.py`).
+46. **A browse that forgot the Vault** (`artio-ingest-api`, `catalogbrowse.py`).
     Registering the BigLake catalog in the UI went through, but browsing it
     answered "Unsupported warehouse name format. Provided:" — nothing. The
     API resolved a catalog's properties for a browse only when the reference
@@ -897,7 +904,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     from the environment anyway. The browse now resolves whatever scheme the
     reference names, the way the contract run already did.
 
-47. **A token as a property** (`snook-load`, `snooketl`, the REST catalog
+47. **A token as a property** (`artio-load`, `artio-etl`, the REST catalog
     library). Google's Iceberg REST catalog takes an OAuth2 bearer token, and
     the library accepts `token` as a catalog property — and ignores it when a
     catalog is loaded by name. Both tools open BigLake through the library's
@@ -907,7 +914,7 @@ DR's Iceberg replicator, every snapshot of every table, in
 48. **`set --` in a sourced file** (`platform-demo`, `env.sh`). Loading
     two clouds' secrets at once, the environment file split its target list
     with `set --`, which replaces the positional parameters of the script
-    that sourced it: the runner then handed snook-run `aws gcp` in place of
+    that sourced it: the runner then handed artio-run `aws gcp` in place of
     the contract's path, and day 6's first ingestion failed in under a
     second with `unexpected argument "gcp"`. The words are now walked with
     parameter expansion and the arguments left alone. Sourcing is sharing a
@@ -923,10 +930,10 @@ DR's Iceberg replicator, every snapshot of every table, in
     a private link.
 
 50. **An editor without its control plane** (`platform-demo`, `estate.sh`).
-    Re-pointing the four pipelines at BigLake in the snooketl editor failed
+    Re-pointing the four pipelines at BigLake in the artio-etl editor failed
     at the first click: the picker listed nothing. The editor was up, the
     control plane it proxies to — the process that holds the pipelines and
-    lets snook-etl judge a save — was not, because the estate's authoring
+    lets artio-etl judge a save — was not, because the estate's authoring
     plane never started it; it had been started by hand on the day the
     pipelines were first authored and had not survived. Both are the
     authoring plane's now, up and down with it.
@@ -941,12 +948,12 @@ DR's Iceberg replicator, every snapshot of every table, in
     caps, which has to be known: a pod that spills declares its scratch the
     way it declares its memory.
 
-52. **One pod, three jobs** (`raaga`, the agent; `platform-demo`,
+52. **One pod, three jobs** (`artio-orchestra`, the agent; `platform-demo`,
     `register.py`). The moment the GKE agent appeared, the scheduler
     released everything whose inputs were complete — the branch table, and
     after the dimension, the two gold builds together with a second
     dimension build the dependency rule owed it — and the agent ran every
-    dispatch it was handed at once. Three snook-etl processes in a 6.8 GiB
+    dispatch it was handed at once. Three artio-etl processes in a 6.8 GiB
     pod were killed together, and their leases brought them back together.
     A job's `max_concurrent` is per job, not per agent, and the agent has no
     ceiling of its own. The demo puts every cluster environment's ETL jobs
@@ -954,7 +961,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     master hands a pod one job at a time; an agent ought to be able to say
     how many it takes.
 
-53. **A cancelled run is the latest run** (`raaga`, the master). Cancelling
+53. **A cancelled run is the latest run** (`artio-orchestra`, the master). Cancelling
     the three runs that had been killed together left the dimension job's
     latest run CANCELLED, and a manual Run now of the gold builds waited
     forever on a dependency whose latest run was not SUCCESS — though the
@@ -977,7 +984,7 @@ DR's Iceberg replicator, every snapshot of every table, in
 55. **One name in two secrets** (`platform-demo`, Vault, `cloud/artio`).
     The replicator's first run on the cluster refused every table: "is not
     in the source bucket". The GCP secret had been given a copy of the
-    generic name `SNOOK_CLOUD_BUCKET` for convenience, so which bucket the
+    generic name `ARTIO_CLOUD_BUCKET` for convenience, so which bucket the
     name meant depended on which secret was loaded last, and the deploy
     script had loaded GCP's. The generic name now lives in one secret, the
     primary's; a cloud's own names are prefixed with the cloud. A name that
@@ -1010,13 +1017,13 @@ DR's Iceberg replicator, every snapshot of every table, in
     — the graph re-registered with the primary. A dependency names a job;
     which cloud runs the job is a property of the day.
 
-59. **A schedule re-registered mid-day** (`raaga`, the scheduler;
+59. **A schedule re-registered mid-day** (`artio-orchestra`, the scheduler;
     `platform-demo`, `register.py`). Re-registering the estate's phases for
     the primary switch (finding 58) while day 8's profile snapshot was
     being read gave the new schedules a first evaluation, and a
     dependency-only job's first slot is "the last time my dependencies
     finished" — which for phase 3 was the GKE dimension build of day 6.
-    Phase 3 ran at once, stopped Oracle and Keyring, and the extract in
+    Phase 3 ran at once, stopped Oracle and Artio Keyring, and the extract in
     flight failed after 336 s; a gold build fired the same way for a day
     already built. A newly registered dependency-only schedule should start
     from now, not from history; until then, the graph is re-registered
@@ -1060,7 +1067,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     covering whatever the caller added, and a test pins it. A compatible
     store is a fine place to develop and a poor place to be certain.
 
-64. **What a disabled job remembers** (`raaga`, `master/scheduler_loop.py`).
+64. **What a disabled job remembers** (`artio-orchestra`, `master/scheduler_loop.py`).
     Finding 59 had the observation and the wrong lesson. Day 9 began with
     the primary switched back to AWS before anything else moved, and the
     AWS ETL jobs fired at once all the same — the SCD2 build on a day-8
@@ -1074,7 +1081,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     no longer a request to catch up on the day it sat out. The register
     ordering of finding 59 was a superstition that happened to hold once.
 
-65. **The master's rolling update on a cluster with no room** (`raaga`,
+65. **The master's rolling update on a cluster with no room** (`artio-orchestra`,
     `deploy/helm/master`; `cloud/aws/master-values.yaml`). The chart
     rolls the master on Postgres, where a second replica can stand beside
     the first; on the demo's two nodes the new pod sat Pending, cpu and
@@ -1083,7 +1090,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     now overrides the backend's default, and the demo sets Recreate. A
     chart's sensible default assumes a cluster with headroom.
 
-66. **An agent on a port-forward** (`platform-demo`, `raaga/up-cloud.sh`).
+66. **An agent on a port-forward** (`platform-demo`, `artio-orchestra/up-cloud.sh`).
     This machine's agent reaches the bus on the cluster through a kubectl
     port-forward. At 21:53 the forward reported "lost connection to pod",
     the agent's Postgres session died with it, the agent exited, and for
@@ -1107,7 +1114,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     reads a different property is Polaris's to say; the demo's catalogs on
     Azure have the container as their base.
 
-68. **What the loader assumed of a catalog** (`snook-load`). Two habits the
+68. **What the loader assumed of a catalog** (`artio-load`). Two habits the
     REST catalogs before Polaris had tolerated: a namespace created with a
     null property set, which Polaris reads as a custom, empty location and
     refuses, and the `catalog` browse subcommand handing iceberg-go the
@@ -1115,7 +1122,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     kind it is (`rest`), which every load already normalised. An empty map
     and one normalisation, found by a pre-check that takes four seconds.
 
-69. **An identity the agent never had** (`platform-demo`, `raaga/up-cloud.sh`).
+69. **An identity the agent never had** (`platform-demo`, `artio-orchestra/up-cloud.sh`).
     Day 10's first profile ingest failed in three seconds: the extract was
     asked to mirror to ADLS, and the process had no Azure identity to do
     it with. This machine's agent inherits its environment from the shell
@@ -1127,7 +1134,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     is one of them.
 
 70. **Two masters for a quarter of an hour** (`platform-demo`, `estate.sh`).
-    The estate's phase 3 brings Raaga up if its health check fails. On day
+    The estate's phase 3 brings Artio Orchestra up if its health check fails. On day
     10 the tunnel to the master on EKS had dropped, the check failed, and
     the phase started the local master and a local agent beside the cloud
     ones: two schedulers with the same schedules, one of them holding the
@@ -1137,7 +1144,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     check re-opens the tunnel and starts nothing. A health check that
     cannot tell "gone" from "unreachable" should not be allowed to act.
 
-71. **A connection that did not know it was dead** (`raaga`, `agent`;
+71. **A connection that did not know it was dead** (`artio-orchestra`, `agent`;
     `platform-demo`, `cloud/*/deploy.sh`). The AKS agent reaches the bus
     on EKS through the public load balancer, which drops a connection that
     has been idle for a few minutes and tells neither end. The agent's
@@ -1159,7 +1166,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     that was current when it was read.
 
 73. **The property the client actually reads** (`platform-demo`;
-    `snook-load` and `snooketl` pass properties through untouched). A
+    `artio-load` and `artio-etl` pass properties through untouched). A
     catalog whose OAuth token endpoint is not its own address needs that
     address named, and `iceberg-go` v0.6.0 reads it from
     `rest.authorization-url`. It ignores `oauth2-server-uri`, the name the
@@ -1171,7 +1178,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     waiting for the next catalog.
 
 74. **What Unity would not say** (`platform-demo`; `third_party/iceberg-go`,
-    `snook-load`). A commit to a managed Iceberg table in Unity Catalog
+    `artio-load`). A commit to a managed Iceberg table in Unity Catalog
     answered `Could not process table operation. [ErrorCode: 2012]`, five
     hundred, no detail, with the request already stripped to a single
     add-snapshot and a set-snapshot-ref. Three causes, none of them
@@ -1189,7 +1196,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     code is a catalog telling you it found three things wrong and would
     rather not say which.
 
-75. **One snapshot at a time** (`platform-demo`, `snook-load`). Day 12's
+75. **One snapshot at a time** (`platform-demo`, `artio-load`). Day 12's
     profile ingest reached Unity Catalog and was refused: "Adding multiple
     snapshots in a single update is not supported." A full daily snapshot
     replaces its own partition, which the Iceberg client does as a delete
@@ -1231,7 +1238,7 @@ DR's Iceberg replicator, every snapshot of every table, in
     because a replication that quietly upgrades a table is a replication
     that stops a query engine reading it.
 
-78. **A default that only bites through an old image** (`snook-etl`,
+78. **A default that only bites through an old image** (`artio-etl`,
     `platform-demo`). The merge encoding resolved to merge-on-read whenever
     the table could hold delete files, so a pipeline that said nothing got
     the cheap write. Every pipeline said `copy-on-write` after finding 77 —
@@ -1245,11 +1252,11 @@ DR's Iceberg replicator, every snapshot of every table, in
     copy-on-write at every format version, with merge-on-read reachable
     only by name.
 
-79. **The image that could not be rebuilt** (`snooketl`). Three separate
+79. **The image that could not be rebuilt** (`artio-etl`). Three separate
     failures in one day traced to stale container images, and the reason
-    they were stale was one missing line: `snooketl`'s `go.mod` replaces
-    `apache/iceberg-go` with the patched fork under `snook/third_party`,
-    and the Dockerfile copied `snook/snook-secrets` into the build context
+    they were stale was one missing line: `artio-etl`'s `go.mod` replaces
+    `apache/iceberg-go` with the patched fork under `artio-ingest/third_party`,
+    and the Dockerfile copied `artio-ingest/artio-secrets` into the build context
     but not the fork. `go mod download` had failed ever since, so every
     rebuild was a silent no-op that left the previous image in place — one
     without Unity catalog support, months of changes behind. A build that
@@ -1278,8 +1285,8 @@ DR's Iceberg replicator, every snapshot of every table, in
     exactly what finding 77 gave up. `cloud/artio/README.md` carries the
     measurements and the arithmetic.
 
-Every run of the three days, as Raaga recorded it (the fourth pass, on the
-UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
+Every run of the three days, as Artio Orchestra recorded it (the fourth pass, on the
+UI-authored contracts and pipelines; `evidence/artio-orchestra/runs.txt`):
 
 | Job | Started | Outcome | Wall | If it failed or ran wrong, why |
 |---|---|---|---|---|
@@ -1290,8 +1297,8 @@ UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 | ingest-card-txn | 12:12:16Z | SUCCESS | 67 s |  |
 | etl-customer-txn-summary | 12:13:26Z | SUCCESS | 14 s |  |
 | estate-phase-4 | 12:13:26Z | SUCCESS | 10 s |  |
-| ingest-branch | 12:13:48Z | FAILED | 6 s | day 1: Keyring was stopped by phase 4 under a contract that encrypts (finding 12) |
-| estate-phase-4 | 12:14:37Z | SUCCESS | 17 s | day 1: phase 4 again, now keeping Keyring |
+| ingest-branch | 12:13:48Z | FAILED | 6 s | day 1: Artio Keyring was stopped by phase 4 under a contract that encrypts (finding 12) |
+| estate-phase-4 | 12:14:37Z | SUCCESS | 17 s | day 1: phase 4 again, now keeping Artio Keyring |
 | ingest-branch | 12:15:07Z | SUCCESS | 1 s |  |
 | etl-branch-performance | 12:15:09Z | SUCCESS | 5 s |  |
 | estate-phase-5 | 12:15:16Z | SUCCESS | 5 s |  |
@@ -1319,7 +1326,7 @@ UI-authored contracts and pipelines; `evidence/raaga/runs.txt`):
 | estate-phase-5 | 12:50:14Z | SUCCESS | 4 s |  |
 | etl-branch-performance | 12:53:54Z | SUCCESS | 4 s |  |
 
-Day 4, as Raaga recorded it — the schema-evolution day, run three times
+Day 4, as Artio Orchestra recorded it — the schema-evolution day, run three times
 (findings 16 to 20; the dimension rebuilt from its four partitions after
 finding 19, which is the four `etl-customer-dim-scd2` runs the operator
 started, each followed by a phase 3 the dependency rule released):
@@ -1329,7 +1336,7 @@ started, each followed by a phase 3 the dependency rule released):
 | estate-phase-2 | 13:04:09Z | SUCCESS | 17 s |  |
 | oracle-day-changes | 13:04:28Z | SUCCESS | 28 s |  |
 | oracle-schema-change | 13:04:59Z | SUCCESS | 111 s |  |
-| ingest-customer-profile | 13:37:31Z | FAILED | 4 s | Keyring refused an erased subject (finding 16) |
+| ingest-customer-profile | 13:37:31Z | FAILED | 4 s | Artio Keyring refused an erased subject (finding 16) |
 | ingest-customer-profile | 13:51:48Z | SUCCESS | 350 s |  |
 | etl-customer-dim-scd2 | 13:57:39Z | SUCCESS | 146 s |  |
 | estate-phase-3 | 14:00:05Z | SUCCESS | 25 s |  |
@@ -1370,8 +1377,8 @@ The stream, its four days caught up after day 4 (findings 21 and 22):
 
 | Job | Started | Outcome | Wall | If it failed or ran wrong, why |
 |---|---|---|---|---|
-| ingest-customer-events | 16:55:31Z | FAILED | 0 s | no Raaga context file for the contract (finding 22); then the Kafka extract did not know -add (finding 22) |
-| ingest-customer-events | 16:56:32Z | FAILED | 1 s | no Raaga context file for the contract (finding 22); then the Kafka extract did not know -add (finding 22) |
+| ingest-customer-events | 16:55:31Z | FAILED | 0 s | no Artio Orchestra context file for the contract (finding 22); then the Kafka extract did not know -add (finding 22) |
+| ingest-customer-events | 16:56:32Z | FAILED | 1 s | no Artio Orchestra context file for the contract (finding 22); then the Kafka extract did not know -add (finding 22) |
 | ingest-customer-events | 16:57:46Z | SUCCESS | 61 s |  |
 | etl-digital-engagement | 16:58:52Z | SUCCESS | 7 s |  |
 | ingest-customer-events | 16:59:39Z | SUCCESS | 61 s |  |

@@ -46,7 +46,7 @@ jobs:
       - name: Full toolchain, uncached
         run: |
           set -e
-          for m in snook-decode snook-extract snook-load snook-run snook-dq snook-ship snook-tokstage; do
+          for m in artio-decode artio-extract artio-load artio-run artio-dq artio-ship artio-tokstage; do
             echo "── $m ──────────────────────────"
             (cd "$m" && go test ./... -race -count=1 -timeout=1200s)
           done
@@ -57,18 +57,18 @@ jobs:
       - name: Fuzz parsers
         run: |
           set -e
-          (cd snook-decode && go test ./config/ -run xxx -fuzz FuzzFromOptions -fuzztime 3m)
-          (cd snook-load && go test ./cmd/snook-load/ -run xxx -fuzz FuzzParseProps -fuzztime 3m)
-          (cd snook-run && go test ./internal/contract/ -run xxx -fuzz FuzzLoadWithCapabilities -fuzztime 3m)
+          (cd artio-decode && go test ./config/ -run xxx -fuzz FuzzFromOptions -fuzztime 3m)
+          (cd artio-load && go test ./cmd/artio-load/ -run xxx -fuzz FuzzParseProps -fuzztime 3m)
+          (cd artio-run && go test ./internal/contract/ -run xxx -fuzz FuzzLoadWithCapabilities -fuzztime 3m)
 
-      - name: snook-api
-        working-directory: snook-api
+      - name: artio-ingest-api
+        working-directory: artio-ingest-api
         run: |
           pip install -r requirements.txt
           PYTHONPATH=src python -m pytest tests/ -q
 
-      - name: snook-ui
-        working-directory: snook-ui
+      - name: artio-ingest-ui
+        working-directory: artio-ingest-ui
         run: |
           npm ci
           npm run build

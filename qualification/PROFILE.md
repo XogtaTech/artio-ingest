@@ -7,8 +7,8 @@ nobody has to infer it from a passing report.
 
 ## In the profile
 
-**Ingestion, on premises.** `snook-run` orchestrating `snook-extract`,
-`snook-ship` and `snook-load` from one host, against a SQL source, writing
+**Ingestion, on premises.** `artio-run` orchestrating `artio-extract`,
+`artio-ship` and `artio-load` from one host, against a SQL source, writing
 Apache Iceberg through a REST catalog into S3-compatible object storage.
 
 **SAP HANA as a source**, through the `hana` connector and the published
@@ -20,7 +20,7 @@ rig can start HANA Express behind the `hana` compose profile — on an amd64
 host. Apple Silicon cannot run it: HANA's persistence layer calls
 `io_setup(2)`, and the x86-64 emulation layer returns ENOSYS.
 
-**Transformation.** `snook-etl` reading and writing the same tables, with a
+**Transformation.** `artio-etl` reading and writing the same tables, with a
 declared memory budget. *Declared, not exercised* — see below.
 
 **Fan-out.** One destination catalog plus mirrors, through
@@ -47,7 +47,7 @@ stated or a passing report implies more than it earned.
 Not exercised by `qualify.sh` today:
 
 - **The transformation engine.** The contract is ingestion only: a source read,
-  protected, landed into two catalogs. `snook-etl` is installed and its version
+  protected, landed into two catalogs. `artio-etl` is installed and its version
   is checked, and no pipeline document is run through it.
 - **Keyring-backed protection.** The contract protects `email` with the local
   `mask` mode, which is computed in the extractor and contacts nothing. The
@@ -71,7 +71,7 @@ Named, because a reader will otherwise assume the qualification covers them:
 - **The native-driver extractors.** DB2 and ODBC need a vendor C library. They
   are not installed by `docs/install.sh` and are not exercised here.
 - **Snowflake and Databricks as readers.** Task #47 remains blocked.
-- **Multi-host orchestration.** Raaga dispatches to agents; this exercise runs
+- **Multi-host orchestration.** Artio Orchestra dispatches to agents; this exercise runs
   one host.
 - **Scale.** See the thresholds below. Nothing here says anything about a
   workload larger than those.

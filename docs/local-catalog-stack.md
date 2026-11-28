@@ -15,13 +15,13 @@ path with more work, and the Databricks path not at all.
 | Unity Catalog (OSS) | 8090 | running, and does not carry what we use |
 | Apache Polaris | 8183 | running and authenticating, no catalog yet |
 
-All on the `snookbench` docker network. MinIO is reachable from other containers
-as `http://snook-minio:9000` and from the host as `http://localhost:9000`.
+All on the `artiobench` docker network. MinIO is reachable from other containers
+as `http://artio-minio:9000` and from the host as `http://localhost:9000`.
 
 ## What this already paid for
 
 Running the loader against MinIO rather than a local warehouse found that
-**snook-load could not write to object storage at all** — the `s3://` scheme was
+**artio-load could not write to object storage at all** — the `s3://` scheme was
 never registered, so any catalog on object storage would fail on first read. The
 whole cloud plan assumes S3. That alone justified the container.
 

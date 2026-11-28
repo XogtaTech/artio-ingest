@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/XogtaTech/snook-secrets"
+	"github.com/XogtaTech/artio-secrets"
 )
 
 func main() {
 	r := secrets.FromEnv()
-	s, err := r.Resolve(context.Background(), "vault:secret/snook/claims-db#dsn")
+	s, err := r.Resolve(context.Background(), "vault:secret/artio/claims-db#dsn")
 	if err != nil {
 		fmt.Println("resolve:", err)
 		os.Exit(1)
@@ -26,7 +26,7 @@ func main() {
 		fmt.Println("policy not enforced:", err)
 		os.Exit(1)
 	}
-	if _, err := r.Resolve(context.Background(), "vault:secret/snook/missing#y"); !errors.Is(err, secrets.ErrNotFound) {
+	if _, err := r.Resolve(context.Background(), "vault:secret/artio/missing#y"); !errors.Is(err, secrets.ErrNotFound) {
 		fmt.Println("missing:", err)
 		os.Exit(1)
 	}

@@ -856,7 +856,7 @@ type Catalog struct {
 	props     iceberg.Properties
 	endpoints endpointSet
 
-	// SNOOK PATCH: the raw capability list from /v1/config. See Endpoints.
+	// ARTIO PATCH: the raw capability list from /v1/config. See Endpoints.
 	rawEndpoints []string
 
 	namespaceSeparator string
@@ -2761,7 +2761,7 @@ func (r *Catalog) CheckFunctionExists(ctx context.Context, identifier table.Iden
 // Endpoints is the capability list the catalog returned from /v1/config, in
 // the spec's "METHOD /path" form, or nil where it returned none.
 //
-// SNOOK PATCH: upstream parses the list into a private endpointSet (and
+// ARTIO PATCH: upstream parses the list into a private endpointSet (and
 // substitutes a default set when it is absent), so a caller cannot tell a
 // catalog that published nothing from one that published the defaults. The
 // list is how a REST catalog says what it can do: Microsoft Fabric's OneLake

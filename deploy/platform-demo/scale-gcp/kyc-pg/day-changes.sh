@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")"
 ROWS=${1:?rows}; CHANGED=${2:?changed}; BD=${3:?business_date}
 DAY=$(( 10#${BD#2026-09-} ))
-psql() { docker exec -i snook-src-kyc psql -v ON_ERROR_STOP=1 -q -U kyc -d kyc "$@"; }
+psql() { docker exec -i artio-src-kyc psql -v ON_ERROR_STOP=1 -q -U kyc -d kyc "$@"; }
 psql <<'SQL'
 DROP TABLE IF EXISTS kyc.day_changes;
 CREATE UNLOGGED TABLE kyc.day_changes (LIKE kyc.customer_profile INCLUDING DEFAULTS);

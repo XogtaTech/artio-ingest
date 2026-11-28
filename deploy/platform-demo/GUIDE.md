@@ -6,8 +6,8 @@ happen during ingestion, before a row lands anywhere; the sources stay on
 premises and push the protected data up; every ingestion lands in three
 clouds at the same time, AWS, Google Cloud and Azure; the ETL runs on a
 different cloud each day, and disaster-recovery replicas on the other two
-keep up on their own. Every contract was authored in the snook UI, every
-pipeline in the snooketl editor, every step driven by Raaga, and every
+keep up on their own. Every contract was authored in the Artio Ingest UI, every
+pipeline in the artio-etl editor, every step driven by Artio Orchestra, and every
 number below measured on the run it describes.
 
 This is the platform's third complete run and the only one that is current.
@@ -23,15 +23,15 @@ drift apart, which is what happened to the eleven-day one.
 1. **The platform assembled, from nothing** (1 to 6). The estate comes up,
    the contracts are composed in the authoring UI without a line typed by
    hand, the pipelines are drawn in the editor, a Kafka topic joins as a
-   fifth source, and Raaga's graph shows the jobs and what waits on what.
+   fifth source, and Artio Orchestra's graph shows the jobs and what waits on what.
 2. **Lean engines: Go, no JVM, no cluster** (4). The extract, the loader
    and the ETL are single static binaries in a 31.6 MB image — the same
    build on the laptop and in all three clouds, starting instantly,
    bounded in memory, with nothing to provision or keep warm between runs.
 3. **PCI tokenization and customer-level encryption during ingestion,
    before landing on any cloud** (2, 8 to 10, 13). The card number is
-   tokenized through Custody and the person's names, birth date and address
-   are encrypted under that customer's own key through Keyring, inside the
+   tokenized through Artio Custody and the person's names, birth date and address
+   are encrypted under that customer's own key through Artio Keyring, inside the
    extract stream — so no clear value reaches a disk, a lake or a cloud.
 4. **On premises, push based** (7 to 10). The sources stay where they are
    and nothing in the cloud reaches into the premises: the extract runs
@@ -103,18 +103,18 @@ dimension's current rows, and own one day of themselves per run.
 
 | Layer | Table | Built by | Keyed on the day how |
 |---|---|---|---|
-| bronze | `raw.customer_profile` | snook-run, from Oracle, `load.mode: snapshot` | partition `business_date` |
-| bronze | `raw.card_txn` | snook-run, from the mainframe EBCDIC feed, PAN tokenised | partition `business_date` |
-| bronze | `raw.branch` | snook-run, from Postgres | partition `business_date` |
-| bronze | `raw.customer_event` | snook-run, from a Kafka topic, one bounded window a day | partition `business_date` |
-| silver | `silver.customer_dim` | snook-etl SCD2, copy-on-write | `effectiveFrom: business_date`; absent keys closed on the day |
-| gold | `gold.customer_txn_summary` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
-| gold | `gold.branch_performance` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
-| gold | `gold.digital_engagement` | snook-etl | rows carry `business_date`; the day's rows replaced per run |
+| bronze | `raw.customer_profile` | artio-run, from Oracle, `load.mode: snapshot` | partition `business_date` |
+| bronze | `raw.card_txn` | artio-run, from the mainframe EBCDIC feed, PAN tokenised | partition `business_date` |
+| bronze | `raw.branch` | artio-run, from Postgres | partition `business_date` |
+| bronze | `raw.customer_event` | artio-run, from a Kafka topic, one bounded window a day | partition `business_date` |
+| silver | `silver.customer_dim` | artio-etl SCD2, copy-on-write | `effectiveFrom: business_date`; absent keys closed on the day |
+| gold | `gold.customer_txn_summary` | artio-etl | rows carry `business_date`; the day's rows replaced per run |
+| gold | `gold.branch_performance` | artio-etl | rows carry `business_date`; the day's rows replaced per run |
+| gold | `gold.digital_engagement` | artio-etl | rows carry `business_date`; the day's rows replaced per run |
 
-**Who drives it.** Raaga. The operator starts a day (the estate's phase 2)
+**Who drives it.** Artio Orchestra. The operator starts a day (the estate's phase 2)
 and, from day 2, applies the day's source changes; after that the day is
-Raaga's. A control file releases each ingestion and hands its
+Artio Orchestra's. A control file releases each ingestion and hands its
 `business_date` to the run; the ETL that depends on an ingestion runs once
 when it completes, with the same `business_date`, because a dependent run
 inherits the parameters of the runs it waited for; and the estate moves
@@ -122,17 +122,100 @@ between phases as the work that needs them completes.
 
 ## 1. Start from nothing
 
+On a Mac (Apple silicon or Intel), with:
+
+- the five repositories cloned side by side in one directory: `artio-ingest`,
+  `artio-etl`, `artio-orchestra`, `artio-keyring` and `artio-custody`;
+- Go, Python 3.9 or later and Node.js (`brew install go python node`);
+- Docker with at least 8 GB for its VM: Colima
+  (`brew install colima docker docker-compose`, then
+  `colima start --cpu 4 --memory 8`) or Docker Desktop.
+
+`setup.sh` checks each of these and says what is missing. Then, from
+`artio-ingest/deploy/platform-demo`:
+
+    ./setup.sh                 # once: the tools into ~/.artio/bin, the Python environments, the consoles' packages
     ./estate.sh purge          # every container, volume and the demo's state
-    ./estate.sh 1              # the constant plane: Raaga, the lake, metrics, lineage, authoring
-    SNOOK_BIN=$HOME/.snook/bin ../../../raaga/.venv/bin/python raaga/register.py
+    ./estate.sh 1              # the constant plane: Artio Orchestra, the lake, metrics, lineage, authoring
+    ../../../artio-orchestra/.venv/bin/python artio-orchestra/register.py
 
-![Raaga after registration: eleven jobs, no runs](evidence/raaga/overview-day1.png)
+`setup.sh` builds the tools from the checkouts; with a release installed
+instead (`release/install.sh`), run it with `ARTIO_SKIP_TOOLS=1` and
+`register.py` finds the tools on `PATH`.
 
-## 2. The contracts, authored in the snook UI
+Every service listens on 127.0.0.1 only. Before starting one, `estate.sh`
+checks that its ports are free and, if another program holds one, stops and
+names it. The two ports most often taken on a Mac can move. Set them once,
+before `estate.sh 1`, in the shell you run the demo from; they are kept in
+`.state/ports.env`, so every later script and every job reads them without
+being told again:
+
+    export ARTIO_ORCHESTRA_PORT=18080   # Artio Orchestra's API, 8080 by default
+    export ARTIO_LAKE_PORT=19000        # the lake's S3 endpoint, 9000 by default
+
+Then a business day, on this machine alone:
+
+    ./day.sh 1 100000          # day 1 (2026-09-01) for 100,000 customers; the run below used 10,000,000
+    ./day.sh 2 100000          # day 2: 1% of the profiles change
+
+`day.sh` brings the sources to the day (the Oracle profile, the branch
+table, the day's Kafka window, the mainframe feed and its control file),
+starts the day with `estate-phase-2` and lands the profile's control file;
+from there it is Artio Orchestra's, and the script prints each job as it
+runs until `estate-phase-5` succeeds. The other control files land as their
+sources come up, the way a sender's would: the card feed's once
+`estate-phase-3` has started Artio Custody, the branch table's and the
+stream's once `estate-phase-4` has started them. No contract or pipeline says
+where the lake is. Each names `bank-lake`, and a catalogs file says what
+`bank-lake` is: `catalogs/local.json` this machine's lake, `catalogs/clouds.json`
+Glue with BigLake and Unity Catalog committed in the same load. artio-run,
+artio-etl and the authoring API read the same file, chosen by `ARTIO_TARGET`
+(`local` by default) or named outright with `ARTIO_CATALOGS_FILE`, so the
+contracts that ran in three clouds are the ones that run here, unchanged,
+and nothing here needs a cloud account. The sources are produced in the
+shape today's contracts read, after the schema changes sections 9 and 10
+walk through.
+
+### The EHR set: breadth, as many tables as you want to test
+
+Beside the bank's four sources, `ehr/ehr.sh` runs an ambulatory EMR: 18
+tables (patient, encounter, claim, prescription, lab results and the rest)
+in each of 13 source kinds, 234 pipelines in all, each one an Artio
+Orchestra job into `bank-lake`. Pick the kinds you would use:
+
+    ./ehr/ehr.sh --list                 # the kinds, and the engine each needs
+    ./ehr/ehr.sh postgres oracle csv    # 54 pipelines
+    ./ehr/ehr.sh all                    # all 234
+
+| Kind | Source | Engine started for it |
+|---|---|---|
+| csv, jsonl, parquet, avro | files | none |
+| fixed, ebcdic | mainframe-style records and copybooks (ASCII, cp037) | none |
+| sqlite | a database file | none |
+| postgres, mysql, mariadb | open-source databases | the branch Postgres, MySQL 8.4, MariaDB 11.4 |
+| oracle, sqlserver | enterprise databases | Oracle Free, Azure SQL Edge (SQL Server's wire protocol, native on Apple silicon) |
+| db2 | IBM Db2 | Db2 Community (amd64 only: emulated on Apple silicon, several minutes to start the first time) |
+
+`ehr.sh` starts each engine when its kinds come up, loads the 18 tables,
+runs their pipelines four at a time (`EHR_PARALLEL`) and stops it again, so
+the set fits beside the rest of the demo; 2,000 rows a table unless
+`EHR_ROWS` says otherwise. Every pipeline protects what its contract says:
+format-preserving encryption on the identifiers, two card columns a kind
+tokenised by Artio Custody. The contracts are the ones authored through the
+Artio Ingest UI in the scale run (`deploy/scale/artifacts/contracts/`), made
+this demo's by `ehr/ehr.py`: `bank-lake`, this checkout's files and engines.
+Db2 needs IBM's driver in artio-extract; `ARTIO_WITH_DB2=1 ./setup.sh`
+fetches it into `~/.artio/db2` (its licence is IBM's) and builds against it.
+At the end the script prints, for every kind, how many pipelines ran,
+passed and failed, and the log of any that failed.
+
+![Artio Orchestra after registration: eleven jobs, no runs](evidence/artio-orchestra/overview-day1.png)
+
+## 2. The contracts, authored in the Artio Ingest UI
 
 Nothing here was written by hand into a contract. A reviewer walks the
 authoring UI for each source; the contract at the end is composed by the
-page, validated by `snook-run validate` inside it, and written to
+page, validated by `artio-run validate` inside it, and written to
 `contracts/` by the API. The walk is scripted (`ui/journey.py`) so that
 every step is on the record as a screenshot.
 
@@ -151,11 +234,11 @@ platform has is used on this one table:
 
 | Columns | Class | Decision | Done by |
 |---|---|---|---|
-| FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 | pii | **encrypt**, under the customer's own key (subject `customer`, keyed by CUSTOMER_ID) | Keyring: one key per person, so one person can be erased |
-| SSN, ID_DOC_NUMBER | pii | **format-preserving encryption**, column tweak | snook, FF1 under the dataset key: still looks like an SSN, joins and validates as one |
-| EMAIL | pii | **pseudonymize**, dataset scope | snook: the same address gives the same pseudonym across the dataset, so joins survive |
-| PHONE_MOBILE, PHONE_HOME, PHONE_WORK | pii | **mask**, last 4 kept | snook |
-| POSTAL_CD | pii | **mask**, last 3 kept | snook |
+| FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 | pii | **encrypt**, under the customer's own key (subject `customer`, keyed by CUSTOMER_ID) | Artio Keyring: one key per person, so one person can be erased |
+| SSN, ID_DOC_NUMBER | pii | **format-preserving encryption**, column tweak | Artio Ingest, FF1 under the dataset key: still looks like an SSN, joins and validates as one |
+| EMAIL | pii | **pseudonymize**, dataset scope | Artio Ingest: the same address gives the same pseudonym across the dataset, so joins survive |
+| PHONE_MOBILE, PHONE_HOME, PHONE_WORK | pii | **mask**, last 4 kept | Artio Ingest |
+| POSTAL_CD | pii | **mask**, last 3 kept | Artio Ingest |
 | CITY | pii | in the clear, by decision | |
 
 ![Classified](evidence/ui/customer-profile-kyc/04-classified.png)
@@ -171,9 +254,9 @@ is not in the catalog yet, so *Create it on the first run* is ticked.
 ![Validated and saved](evidence/ui/customer-profile-kyc/09-validated.png)
 
 **2.4 The card feed (mainframe EBCDIC).** The source is a landing pattern
-and a copybook; snook-decode reads a bounded sample from the file to
+and a copybook; artio-decode reads a bounded sample from the file to
 propose the schema; the classifier finds the PAN, and the decision is
-**vault-token**: the PAN leaves the extract as a token issued by Custody,
+**vault-token**: the PAN leaves the extract as a token issued by Artio Custody,
 and nothing downstream ever holds cardholder data.
 
 ![Card: source](evidence/ui/card-txn/02-source.png)
@@ -203,11 +286,11 @@ destination:
   create_if_absent: true
 ```
 
-## 3. The pipelines, authored in the snooketl editor
+## 3. The pipelines, authored in the artio-etl editor
 
-The silver and gold pipelines were built in snooketl's editor — the
+The silver and gold pipelines were built in artio-etl's editor — the
 canvas, the inspector, Save — against a control plane that keeps the
-pipelines in `etl/` and lets snook-etl judge every save. The walk is
+pipelines in `etl/` and lets artio-etl judge every save. The walk is
 scripted too (`ui/etl-journey.py`): Add source, columns, filters, Add
 join, Group and aggregate, Add target load, the run parameters, Save.
 
@@ -235,9 +318,9 @@ snapshot, grouped by branch.
 
 ## 4. The engines: Go, no JVM, no cluster to keep warm
 
-Three binaries do the work. `snook-extract` reads a source and protects
-the data as it streams; `snook-load` commits the protected shards into
-each catalog; `snook-etl` runs the pipelines. They are Go, statically
+Three binaries do the work. `artio-extract` reads a source and protects
+the data as it streams; `artio-load` commits the protected shards into
+each catalog; `artio-etl` runs the pipelines. They are Go, statically
 linked, and that is the reason several of the claims in this document are
 possible at all.
 
@@ -255,8 +338,8 @@ What that bought, measured on this run: the SCD2 over ten million rows in
 one node, no cluster behind it — and each gold table in between thirteen
 and seventy-seven seconds. A day's four pipelines finish in about four
 minutes. On the ingestion side the extract streams ten million rows out of
-Oracle, tokenizes the card number through Custody and encrypts each
-person's fields under their own key through Keyring *inside the stream*,
+Oracle, tokenizes the card number through Artio Custody and encrypts each
+person's fields under their own key through Artio Keyring *inside the stream*,
 and writes the day's Parquet shards in about seven minutes on a laptop.
 
 **What each kind of work actually costs.** Measured on this run, by
@@ -309,9 +392,9 @@ change.
 Two things in that pair of tables are worth pausing on.
 
 **Ingestion is nearly free, and it streams.** Ten million customer rows
-are read from Oracle, the card number tokenized through Custody, the
+are read from Oracle, the card number tokenized through Artio Custody, the
 names, birth date and address encrypted under each customer's own key
-through Keyring, encoded to Parquet and committed into three clouds — in
+through Artio Keyring, encoded to Parquet and committed into three clouds — in
 **597 MiB** of memory. Nothing is buffered; protection happens row by row
 inside the stream. The EBCDIC feed is the memory-heaviest of the four at
 1.1 GiB because a fixed-width record has to be decoded and re-laid out,
@@ -383,7 +466,7 @@ partition.
     ./estate.sh 4
     ./.state/gen-events -brokers 127.0.0.1:9094 -topic retail.customer-events -day 1 -events 1000000
 
-**The contract, authored in the snook UI.** A stream is connection-shaped:
+**The contract, authored in the Artio Ingest UI.** A stream is connection-shaped:
 the brokers on a connection shared between pipelines, the topic on the job.
 *Read schema* takes a bounded sample of the topic the way a run reads it
 and proposes the fourteen keys the messages carry; the reviewer keeps them
@@ -406,7 +489,7 @@ table does:
 ![The stream's decisions](evidence/ui/customer-events/05-decisions.png)
 ![The contract: a topic, a snapshot partitioned by the business day](evidence/ui/customer-events/08-contract.png)
 
-**The gold table, in the snooketl editor.** The day's window of the
+**The gold table, in the artio-etl editor.** The day's window of the
 stream joined to the dimension's current rows for the customer's segment,
 then three passthroughs — engagement, failures, payments — grouped by
 day, segment and channel, and an overwrite that owns only the day's rows:
@@ -415,7 +498,7 @@ day, segment and channel, and an overwrite that owns only the day's rows:
 ![Digital engagement: the stream block](evidence/ui/etl/digital_engagement/02-block-df_events.png)
 ![Digital engagement: the target load](evidence/ui/etl/digital_engagement/10-target-gold-digital_engagement.png)
 
-**Raaga.** Two more jobs: `ingest-customer-events`, released by
+**Artio Orchestra.** Two more jobs: `ingest-customer-events`, released by
 `customer_events_*.ctl` and waiting for phase 4, and
 `etl-digital-engagement`, released by the ingestion and the SCD2 build
 completing; the estate's close now waits for three gold tables.
@@ -469,30 +552,30 @@ payments counted:
 | 2026-09-02 | 15 | 1000000 | 299352 | 100112 | 12595044052 |
 | 2026-09-03 | 15 | 1000000 | 299851 | 100186 | 12583946334 |
 
-## 6. Raaga's graph
+## 6. Artio Orchestra's graph
 
 Eleven jobs and their schedules:
 
 | Job | Released by | Waits for | Then |
 |---|---|---|---|
-| estate-phase-2 | the operator | | Oracle and Keyring up |
+| estate-phase-2 | the operator | | Oracle and Artio Keyring up |
 | oracle-day-changes | the operator, `business_date=…` | | a day's changes in Oracle |
 | ingest-customer-profile | `customer_profile_*.ctl` | estate-phase-2 | `raw.customer_profile`, one partition |
 | etl-customer-dim-scd2 | its dependency completing | ingest-customer-profile | `silver.customer_dim` |
-| estate-phase-3 | its dependency completing | etl-customer-dim-scd2 | Custody up, Oracle and Keyring stopped |
+| estate-phase-3 | its dependency completing | etl-customer-dim-scd2 | Artio Custody up, Oracle and Artio Keyring stopped |
 | ingest-card-txn | `card_txn_*.ctl` | estate-phase-3 | `raw.card_txn`, one partition |
-| estate-phase-4 | its dependency completing | ingest-card-txn | branch Postgres up, Custody stopped |
+| estate-phase-4 | its dependency completing | ingest-card-txn | branch Postgres up, Artio Custody stopped |
 | ingest-branch | `branch_*.ctl` | estate-phase-4 | `raw.branch`, one partition |
 | etl-customer-txn-summary | its dependencies completing | ingest-card-txn, etl-customer-dim-scd2 | `gold.customer_txn_summary` |
 | etl-branch-performance | its dependencies completing | ingest-branch, ingest-card-txn | `gold.branch_performance` |
 | estate-phase-5 | its dependencies completing | both gold jobs | only the constant plane left up |
 
-Two things in Raaga make "its dependency completing" mean what it says.
+Two things in Artio Orchestra make "its dependency completing" mean what it says.
 A job that only waits for others has no clock: its slot is the moment the
 latest of its dependencies last finished, the ledger's claim on that slot
 makes it one run, and the upstream finishing again tomorrow makes a new
 slot. And a dependent run inherits the parameters of the runs it waited
-for: the Agent reports every `RAAGA_PARAM_*` a run had in its outcome, the
+for: the Agent reports every `ARTIO_ORCHESTRA_PARAM_*` a run had in its outcome, the
 scheduler keeps them, and a dispatch for a dependent job carries them as
 its own, so the SCD2 build runs for the day the control file named without
 anyone typing it again.
@@ -506,7 +589,7 @@ data file and a record count or hash for reconciliation, and it is renamed
 { "business_date": "2026-09-01", "sender": "kyc-operations", "note": "day-1 close: the full KYC profile snapshot is ready to be read" }
 ```
 
-![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)
+![The jobs page, with the stream](evidence/artio-orchestra/jobs-graph-stream.png)
 
 ## 7. One load, several catalogs — and a Vault for every credential
 
@@ -528,16 +611,16 @@ land. Authored in the UI beside the mirrors:
 The branch feed on day 3, as the run recorded it:
 
 ```
-snook-load: pushed 1 file(s) to s3://snook-demo-…/landed/branch
-snook-load: replaced partition business_date=2026-09-03 of raw.branch      # Glue
-snook-load: classification unchanged for 3 column(s)
-snook-load: Glue column parameters set on 3 column(s)
-snook-load: replaced partition business_date=2026-09-03 of raw.branch      # BigLake
-snook-load: classification unchanged for 3 column(s)
-snook-load: -object-prefix @table resolved to abfss://…/__unitystorage/…
-snook-load: pushed 1 file(s) to abfss://…
-snook-load: replaced partition business_date=2026-09-03 of raw.branch in two commits (this catalog takes one snapshot per update)
-snook-load: classification unchanged for 3 column(s)
+artio-load: pushed 1 file(s) to s3://artio-demo-…/landed/branch
+artio-load: replaced partition business_date=2026-09-03 of raw.branch      # Glue
+artio-load: classification unchanged for 3 column(s)
+artio-load: Glue column parameters set on 3 column(s)
+artio-load: replaced partition business_date=2026-09-03 of raw.branch      # BigLake
+artio-load: classification unchanged for 3 column(s)
+artio-load: -object-prefix @table resolved to abfss://…/__unitystorage/…
+artio-load: pushed 1 file(s) to abfss://…
+artio-load: replaced partition business_date=2026-09-03 of raw.branch in two commits (this catalog takes one snapshot per update)
+artio-load: classification unchanged for 3 column(s)
 ```
 
 One read of the source, one digest, three catalogs told. Each holds
@@ -550,7 +633,7 @@ result, reached the way each catalog requires.
 **A Vault for every credential.** Every credential the platform reads
 lives in a HashiCorp Vault in the estate: one policy over the platform's
 paths, an AppRole for each tool, the ids on disk at mode 600 and never
-printed. A contract carries a reference — `vault:secret/data/snook/branch#dsn`
+printed. A contract carries a reference — `vault:secret/data/artio/branch#dsn`
 — and the run resolves it; the authoring UI takes the reference in the
 connection form and never a value. The AppRole reads its policy's paths
 and is refused outside them; the Vault survives a restart with its
@@ -566,10 +649,10 @@ over S3.
 
 | Job | Where | Wall | What it did |
 |---|---|---|---|
-| estate-phase-2 | this machine | 12 s | Raaga, the lake, Oracle and Keyring up |
+| estate-phase-2 | this machine | 12 s | Artio Orchestra, the lake, Oracle and Artio Keyring up |
 | ingest-customer-profile | this machine → 3 clouds | 13 m 31 s | 10,000,000 rows → partition 2026-09-01 |
 | etl-customer-dim-scd2 | EKS | 2 m 21 s | 10,000,000 rows into a new `silver.customer_dim` |
-| estate-phase-3 | this machine | 20 s | Custody up; Oracle and Keyring stopped |
+| estate-phase-3 | this machine | 20 s | Artio Custody up; Oracle and Artio Keyring stopped |
 | ingest-card-txn | this machine → 3 clouds | 3 m 29 s | 2,000,000 rows → partition 2026-09-01 |
 | etl-customer-txn-summary | EKS | 50 s | 1,545,810 customers with activity |
 | estate-phase-4 | this machine | 24 s | branch Postgres and the broker up |
@@ -623,7 +706,7 @@ still runs.
 
 The workload moves again, to AKS, and the day's tables are built through
 Databricks Unity Catalog's Iceberg REST endpoint over ADLS. No Databricks
-compute runs: the same snook-etl in a pod reads and writes the same
+compute runs: the same artio-etl in a pod reads and writes the same
 Iceberg tables, and the catalog is the only thing that differs.
 
 | Job | Where | Wall | What it did |
@@ -764,13 +847,13 @@ their replacements.
 section: the card number is a token, and the person's names, birth date
 and address are ciphertext under that customer's own key.
 
-## 13. Custody and Keyring: what protected the data, on the record
+## 13. Artio Custody and Artio Keyring: what protected the data, on the record
 
 Two services do the protection the contracts asked for, and both leave
 evidence a reader can check.
 
-**Custody, for the PAN.** Every card row's PAN went out of the extract as
-a 16-hex-character token from Custody's vault, over the batch door, 10,000
+**Artio Custody, for the PAN.** Every card row's PAN went out of the extract as
+a 16-hex-character token from Artio Custody's vault, over the batch door, 10,000
 values a request. The token is the same for the same PAN every day, so
 the feed still joins on it; the PAN itself is in the vault and nowhere
 else.
@@ -778,7 +861,7 @@ else.
 After day 1 the vault held 1,171,542 PANs, the distinct cards behind the
 day's 2,000,000 transactions, each represented in `raw.card_txn` by a
 token. Who may turn a token back into a PAN is a matter of principal and
-capability at Custody's gateway, and three test principals show it. One
+capability at Artio Custody's gateway, and three test principals show it. One
 token from the day-2 feed, presented by each (the PAN masked here; the
 settlement principal received it whole):
 
@@ -801,14 +884,14 @@ Only the principal attested to the cardholder-data environment with
 and the brand, which is all a statement needs; the checkout principal,
 which may tokenise and look up, gets nothing back.
 
-**Keyring, for the person.** Every profile row's names, birth date and
-address are encrypted under the customer's own key; Keyring holds one
+**Artio Keyring, for the person.** Every profile row's names, birth date and
+address are encrypted under the customer's own key; Artio Keyring holds one
 subject per customer and a sighting for every dataset the customer's
 data landed in. That is what makes an erasure possible: destroy one
 person's key and their data, wherever it was copied, is ciphertext with
 no key — the copy need not be found.
 
-After day 1's profile snapshot Keyring held 10,000,000 subjects and
+After day 1's profile snapshot Artio Keyring held 10,000,000 subjects and
 10,000,000 sightings; after the branch master, sixty more, the branches
 whose managers' names are encrypted under the branch's key. Every one of
 the three days added its sightings, in every cloud the day landed in.
@@ -818,18 +901,18 @@ the custodian acted on it with the operator's own tool, which writes its
 attestation before it reports success:
 
 ```
-$ keyring-custodian status -subject customer:97
+$ artio-keyring status -subject customer:97
 customer:97: live — operational key available
   seen in customer-profile-kyc
 
-$ keyring-custodian erase -subject customer:97 -reason "deletion request DR-2026-0903-097" -requested 2026-09-03
+$ artio-keyring erase -subject customer:97 -reason "deletion request DR-2026-0903-097" -requested 2026-09-03
 customer:97: erased
   across customer-profile-kyc
   1 key(s) destroyed: dek-8UuTS6Nd2hfh
   actioned in 4 of 30 days — within the statutory window
   evidence: evidence/keyring/erasure/erase-customer_97-20260907T233955.265Z.json
 
-$ keyring-custodian status -subject customer:97
+$ artio-keyring status -subject customer:97
 customer:97: erased — operational key destroyed at 2026-09-07T23:39:55Z
   seen in customer-profile-kyc
 ```
@@ -856,7 +939,7 @@ vault process.
 
 **An erasure holds against the next snapshot.** The day's profile snapshot
 was run again while the system of record still carried customer 97.
-Keyring refused to encrypt for an erased subject and the ingestion stopped
+Artio Keyring refused to encrypt for an erased subject and the ingestion stopped
 at the first such column, three seconds in, before a row was written:
 
 ```
@@ -869,7 +952,7 @@ absence. An erasure that the next feed could undo would be no erasure.
 
 ## 14. Lineage and metrics
 
-Every snook-run ingestion emits OpenLineage to Marquez, and the run's
+Every artio-run ingestion emits OpenLineage to Marquez, and the run's
 nominal window is its business day, so Marquez lists a feed read after
 midnight under the day it was for.
 
@@ -877,21 +960,21 @@ midnight under the day it was for.
 
 ![Marquez: raw.card_txn](evidence/lineage/marquez-lineage-raw.card_txn.png)
 
-snook-run pushes its metrics to the Pushgateway at the end of every run
-and snook-etl at the end of every pipeline; Grafana has a dashboard for
+artio-run pushes its metrics to the Pushgateway at the end of every run
+and artio-etl at the end of every pipeline; Grafana has a dashboard for
 each.
 
-![Grafana: snook platform](evidence/observability/grafana-snook-platform.png)
+![Grafana: artio platform](evidence/observability/grafana-artio-platform.png)
 
-![Grafana: snooketl pipelines](evidence/observability/grafana-snooketl-pipelines.png)
+![Grafana: artio-etl pipelines](evidence/observability/grafana-artio-etl-pipelines.png)
 
-![Tempo: a snook-run trace](evidence/observability/tempo-trace-snook-run.png)
+![Tempo: a artio-run trace](evidence/observability/tempo-trace-artio-run.png)
 
 ## 15. The estate, and what it cost
 
 The estate moves between its phases every day, every transition but the
 first of each day released by the work that needed it completing. Phase 2
-(Oracle and Keyring) for the profile snapshot, phase 3 (Custody) for the
+(Oracle and Artio Keyring) for the profile snapshot, phase 3 (Artio Custody) for the
 card feed, phase 4 (the branch Postgres and the broker) for the branch
 master and the stream, phase 5 (the constant plane alone) at the close.
 
@@ -906,7 +989,7 @@ The operator's part of a day is starting it, applying the source changes
 and dropping four files; the platform's part is the rest, on whichever
 cloud the day belongs to.
 
-![The jobs page, with the stream](evidence/raaga/jobs-graph-stream.png)
+![The jobs page, with the stream](evidence/artio-orchestra/jobs-graph-stream.png)
 
 **What it costs to run.** The demo's IAM user cannot read the account's
 bill, so these are list prices against the resources the run used, to be

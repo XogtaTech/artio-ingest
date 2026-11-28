@@ -24,7 +24,7 @@ def fingerprint(fields: list[dict]) -> str:
     """The platform's schema fingerprint, byte for byte.
 
     sha256 over json.Marshal of sorted [NAME_UPPER, type, "true"/"false"]
-    triples — the construction snook-extract and snook-run both use. It has to
+    triples — the construction artio-extract and artio-run both use. It has to
     match exactly, or the run reports drift on its first execution.
     """
     canon = sorted(

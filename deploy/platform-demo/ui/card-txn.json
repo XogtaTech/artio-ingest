@@ -1,13 +1,13 @@
 {
   "name": "card-txn",
-  "description": "Card transactions from the mainframe daily feed: one contract, a run per file that lands. The PAN is tokenised by Custody before it leaves the extract; nothing downstream holds cardholder data. A full snapshot every business day, one partition per day. From day 4 the feed is on its second copybook: AUTH-CHANNEL added, REF-CODE-20 retired.",
+  "description": "Card transactions from the mainframe daily feed: one contract, a run per file that lands. The PAN is tokenised by Artio Custody before it leaves the extract; nothing downstream holds cardholder data. A full snapshot every business day, one partition per day. From day 4 the feed is on its second copybook: AUTH-CHANNEL added, REF-CODE-20 retired.",
   "accepted_by": "rajesh (platform demo)",
   "source": {
     "kind": "copybook",
-    "path": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing/card_txn_*.dat",
-    "copybook": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn_v2.cpy",
+    "path": ".state/landing/card_txn_*.dat",
+    "copybook": ".state/data/card_txn_v2.cpy",
     "code_page": "cp037",
-    "archive_to": "/home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/archive"
+    "archive_to": ".state/archive"
   },
   "regions": [
     "Canada",
@@ -24,28 +24,13 @@
     }
   },
   "destination": {
-    "catalog": "aws-glue",
+    "catalog": "bank-lake",
     "namespace": "raw",
     "table": "raw.card_txn",
     "flow": "direct-ingest",
     "load_mode": "snapshot",
-    "landed_prefix": "s3://snook-demo-749771281141-260905/landed/card_txn",
     "partition_by": "business_date",
-    "schema_evolution": "add",
-    "mirrors": [
-      "gs://snook-demo-snook-demo-260905-260905/landed/card_txn",
-      "abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/card_txn"
-    ],
-    "catalogs_also": [
-      {
-        "catalog": "gcp-biglake",
-        "mirror": "gs://snook-demo-snook-demo-260905-260905/landed/card_txn"
-      },
-      {
-        "catalog": "azure-polaris",
-        "mirror": "abfss://lake@snookdemoys79f9xz.dfs.core.windows.net/landed/card_txn"
-      }
-    ]
+    "schema_evolution": "add"
   },
   "row_count_min": true,
   "added": [

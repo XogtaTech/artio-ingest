@@ -1,7 +1,7 @@
 # Marquez, for looking at the column lineage a run emitted.
 #
 # This is a *development and demonstration* facility. It is not the governance
-# system of record — Raaga holds that, with project-scoped OpenLineage storage
+# system of record — Artio Orchestra holds that, with project-scoped OpenLineage storage
 # and the hash chain. Marquez here answers a narrower question quickly: did this
 # run emit the column lineage it should have, and does the graph look right?
 #
@@ -20,12 +20,12 @@
 # unauthenticated and is meant for a laptop or a dev network, not a production
 # segment.
 
-name: snook-marquez
+name: artio-marquez
 
 services:
   db:
     image: postgres:16-alpine
-    container_name: snook-marquez-db
+    container_name: artio-marquez-db
     environment:
       POSTGRES_USER: marquez
       POSTGRES_PASSWORD: marquez
@@ -42,7 +42,7 @@ services:
 
   api:
     image: marquezproject/marquez:0.51.1
-    container_name: snook-marquez-api
+    container_name: artio-marquez-api
     depends_on:
       db:
         condition: service_healthy
@@ -62,7 +62,7 @@ services:
 
   web:
     image: marquezproject/marquez-web:0.51.1
-    container_name: snook-marquez-web
+    container_name: artio-marquez-web
     depends_on:
       - api
     environment:

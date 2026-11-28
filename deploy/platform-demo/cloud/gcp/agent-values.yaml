@@ -1,5 +1,5 @@
-# Raaga agent on GKE for the demo: the gcp-gke environment, the image that
-# carries snook-etl and the pipelines, the pod's Google identity for the lake
+# Artio Orchestra agent on GKE for the demo: the gcp-gke environment, the image that
+# carries artio-etl and the pipelines, the pod's Google identity for the lake
 # through Workload Identity, the Postgres bus on EKS reached over its public
 # address, no Airflow — a dispatch runs in this pod.
 agent:
@@ -9,11 +9,11 @@ agent:
   childAirflowRef: gke
   serviceAccount:
     create: true
-    name: raaga-agent
+    name: artio-orchestra-agent
     annotations:
       iam.gke.io/gcp-service-account: REPLACE_SA
   image:
-    repository: REPLACE_REGION-docker.pkg.dev/REPLACE_PROJECT/snook-demo/raaga-agent
+    repository: REPLACE_REGION-docker.pkg.dev/REPLACE_PROJECT/artio-demo/artio-orchestra-agent
     tag: demo
     pullPolicy: Always
   targetEnvironments:
@@ -23,7 +23,7 @@ agent:
     size: 2Gi
   logs:
     enabled: true
-    path: /var/lib/raaga/logs
+    path: /var/lib/artio-orchestra/logs
   # Autopilot bills what is requested; the SCD2 build over ten million rows
   # needs the same room it needed on EKS.
   # Autopilot caps a pod's ephemeral storage at 1 GiB unless it asks for
@@ -34,7 +34,7 @@ agent:
 transport: postgres
 bus:
   postgres:
-    secretName: raaga-bus-database
+    secretName: artio-orchestra-bus-database
     secretKey: dsn
 airflow:
   enabled: false

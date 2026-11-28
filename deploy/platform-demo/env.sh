@@ -3,30 +3,43 @@
 D="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
 mkdir -p "$D/.state"
 if [ ! -f "$D/.state/fpe.env" ]; then     # generated once, never printed
-  (umask 077; echo "SNOOK_FPE_KEY=$(openssl rand -hex 32)" > "$D/.state/fpe.env")
+  (umask 077; echo "ARTIO_FPE_KEY=$(openssl rand -hex 32)" > "$D/.state/fpe.env")
 fi
+# A key file from before the rename names the old variable: same key, new name.
+grep -q '^SNOOK_FPE_KEY=' "$D/.state/fpe.env" && sed -i.bak 's/^SNOOK_FPE_KEY=/ARTIO_FPE_KEY=/' "$D/.state/fpe.env" && rm -f "$D/.state/fpe.env.bak"
 set -a
-. "$D/.state/fpe.env"                                                   # SNOOK_FPE_KEY: fpe and pseudonymize
+. "$D/.state/fpe.env"                                                   # ARTIO_FPE_KEY: fpe and pseudonymize
 [ -f "$D/oracle/.state/kyc-dsn.env" ] && . "$D/oracle/.state/kyc-dsn.env"  # KYC_DSN: written by oracle/load.sh
 set +a
-export SNOOK_VAULT_URI=http://127.0.0.1:18081       # custody's batch door, forwarded from tok-tokenize
-export SNOOK_VAULT_PATH=/v1/batch/tokenize
-export SNOOK_VAULT_AUTH=batch-door-in-cde            # the batch door is inside the CDE and unauthenticated
-export SNOOK_VAULT_LICENCE=demo                      # lets the authoring UI offer vault-token
-export SNOOK_KEYRING_URI=http://127.0.0.1:18090
-# Keyring's service token, and nothing else from its env file (which holds the KEKs).
-[ -f "$D/.state/keyring.env" ] && export SNOOK_KEYRING_AUTH="$(sed -n 's/^KEYRING_API_TOKEN=//p' "$D/.state/keyring.env")"
-export BRANCH_DSN='postgres://snook:snookpw@127.0.0.1:5433/sourcedb?sslmode=disable'
-export CATALOG_PROPS='warehouse=s3://warehouse/,s3.endpoint=http://localhost:9000,s3.access-key-id=minioadmin,s3.secret-access-key=minioadmin,s3.path-style-access=true,s3.region=us-east-1'
-export SNOOK_S3_PROPS="$CATALOG_PROPS"
-# The estate's Vault, by AppRole: what snook-run, the authoring API and
-# snook-ship log in with to resolve vault: references. The ids are written by
+export ARTIO_VAULT_URI=http://127.0.0.1:18081       # custody's batch door, forwarded from tok-tokenize
+export ARTIO_VAULT_PATH=/v1/batch/tokenize
+export ARTIO_VAULT_AUTH=batch-door-in-cde            # the batch door is inside the CDE and unauthenticated
+export ARTIO_VAULT_LICENCE=demo                      # lets the authoring UI offer vault-token
+export ARTIO_KEYRING_URI=http://127.0.0.1:18090
+# Artio Keyring's service token, and nothing else from its env file (which holds the KEKs).
+[ -f "$D/.state/keyring.env" ] && export ARTIO_KEYRING_AUTH="$(sed -n 's/^ARTIO_KEYRING_API_TOKEN=//p' "$D/.state/keyring.env")"
+# The EHR set's sources (ehr/ehr.sh): the dev credentials the compose file
+# gives each engine, all on 127.0.0.1.
+export EHR_DSN_PG='postgres://artio:artiopw@127.0.0.1:5433/sourcedb?sslmode=disable'
+export EHR_DSN_MYSQL='root:artio@tcp(127.0.0.1:55541)/emr'
+export EHR_DSN_MARIA='root:artio@tcp(127.0.0.1:55542)/emr'
+export EHR_DSN_MSSQL='sqlserver://sa:Artio_Passw0rd!@127.0.0.1:55543?database=master'
+export EHR_DSN_ORACLE='oracle://system:artio@127.0.0.1:55544/FREEPDB1'
+export EHR_DSN_DB2='HOSTNAME=127.0.0.1;DATABASE=emr;PORT=55545;PROTOCOL=TCPIP;UID=db2inst1;PWD=artiopass'
+export EHR_DSN_SQLITE="$D/.state/ehr/data/sqlite/emr.db"
+export BRANCH_DSN='postgres://artio:artiopw@127.0.0.1:5433/sourcedb?sslmode=disable'
+# The lake's S3 port and Artio Orchestra's, as this machine has them (ports.sh).
+. "$D/ports.sh"
+export CATALOG_PROPS="warehouse=s3://warehouse/,s3.endpoint=http://localhost:$ARTIO_LAKE_PORT,s3.access-key-id=minioadmin,s3.secret-access-key=minioadmin,s3.path-style-access=true,s3.region=us-east-1"
+export ARTIO_S3_PROPS="$CATALOG_PROPS"
+# The estate's Vault, by AppRole: what artio-run, the authoring API and
+# artio-ship log in with to resolve vault: references. The ids are written by
 # vault/up.sh into .state (mode 600) and never appear here.
-[ -f "$D/.state/vault/approle-snook-run.env" ] && . "$D/.state/vault/approle-snook-run.env" && export VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
+[ -f "$D/.state/vault/approle-artio-run.env" ] && . "$D/.state/vault/approle-artio-run.env" && export VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
 # The target: local (the default), aws, gcp or azure. The contracts name
 # their catalogs and mirrors themselves and carry references, so the target
 # changes only what the environment-fed tools see — the extract's mirror
-# sinks and snook-ship — which come from that cloud's secret in Vault.
+# sinks and artio-ship — which come from that cloud's secret in Vault.
 # The operator's switch: `echo aws > .state/target` and every run from then
 # on — the agent's included, which has no environment of its own to set —
 # carries that cloud's secret from Vault. Absent, local.
@@ -34,24 +47,36 @@ export SNOOK_S3_PROPS="$CATALOG_PROPS"
 # on every cloud: every named cloud's secret is loaded, the first named last,
 # so the generic names (CATALOG_URI, CATALOG_PROPS, LANDED_PREFIX) are the
 # primary's. The contracts name each cloud's catalog by reference anyway.
-export SNOOK_TARGET="${SNOOK_TARGET:-$(cat "$D/.state/target" 2>/dev/null || echo local)}"
+export ARTIO_TARGET="${ARTIO_TARGET:-$(cat "$D/.state/target" 2>/dev/null || echo local)}"
 # The words are walked without touching the positional parameters: a script
 # that sources this file (run-job.sh) still holds its own arguments after.
-_primary=""; _rest="$SNOOK_TARGET"
+_primary=""; _rest="$ARTIO_TARGET"
 while [ -n "$_rest" ]; do
   _t="${_rest%% *}"
   case "$_rest" in *" "*) _rest="${_rest#* }" ;; *) _rest="" ;; esac
   case "$_t" in
     local|"") ;;
     aws|gcp|azure) [ -z "$_primary" ] && _primary="$_t" || . "$D/vault/env.sh" "cloud/$_t" ;;
-    *) echo "SNOOK_TARGET=$_t is not local, aws, gcp or azure" >&2 ;;
+    *) echo "ARTIO_TARGET=$_t is not local, aws, gcp or azure" >&2 ;;
   esac
 done
 [ -n "$_primary" ] && . "$D/vault/env.sh" "cloud/$_primary"
 unset _t _rest _primary
-export SNOOK_STATE_DIR="$D/.state/snook-api"
-export SNOOK_BROWSE_ROOTS="$D"
+# Where bank-lake, the lake every contract and pipeline names, is for this
+# target: one catalogs file read by artio-run, artio-etl and the authoring API.
+# local is this machine's lake; any cloud target the three clouds of the run
+# in GUIDE.md. ARTIO_CATALOGS_FILE set beforehand names any other.
+if [ -z "${ARTIO_CATALOGS_FILE:-}" ]; then
+  case "$ARTIO_TARGET" in
+    local|"") ARTIO_CATALOGS_FILE="$D/catalogs/local.json" ;;
+    *)        ARTIO_CATALOGS_FILE="$D/catalogs/clouds.json" ;;
+  esac
+fi
+export ARTIO_CATALOGS_FILE
+export ARTIO_LAKE_S3_ENDPOINT="http://localhost:$ARTIO_LAKE_PORT"   # catalogs/local.json reads it
+export ARTIO_STATE_DIR="$D/.state/artio-ingest-api"
+export ARTIO_BROWSE_ROOTS="$D"
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export SNOOK_PUSHGATEWAY=http://127.0.0.1:9093
+export ARTIO_PUSHGATEWAY=http://127.0.0.1:9093
 export OPENLINEAGE_URL=http://localhost:5051              # Marquez, where every run's column lineage goes
 export LOG_FORMAT=json

@@ -11,15 +11,15 @@
 # Repositories are expected as siblings of this one, which is how the demo
 # deployment already reaches them (deploy/platform-demo refers to ../../..).
 # One that is absent is reported and skipped rather than failing the run: a
-# checkout of snook alone is a legitimate thing to have.
+# checkout of artio alone is a legitimate thing to have.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 
-# raaga's gate predates this and runs a different set — python, helm, its own
+# artio-orchestra's gate predates this and runs a different set — python, helm, its own
 # schema compatibility check — so it is invoked by the same name and left to
 # say what it means.
-repos="snook snooketl artio-dr raaga keyring mainframego mainframeconv snook-custody thriftsasl"
+repos="artio-ingest artio-etl artio-dr artio-orchestra artio-keyring mainframego mainframeconv artio-custody thriftsasl"
 
 failed=""
 missing=""

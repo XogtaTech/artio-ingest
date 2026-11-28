@@ -19,7 +19,7 @@ particular should agree, and where they do not the decoder is the suspect.
 
 Both are laid out from the same COBOL copybook, so the record length and field
 offsets are shared and only the encoding differs. That isolates the code-page
-handling: if `snook-decode` reads the ASCII one correctly and the EBCDIC one
+handling: if `artio-decode` reads the ASCII one correctly and the EBCDIC one
 wrongly, the fault is in the translation, not in the layout.
 
 Every field is PIC X (display) — no packed decimal or COMP-3 here. Those are
@@ -95,7 +95,7 @@ def write_parquet(path, data):
 def write_avro(path, data):
     import fastavro
     schema = {
-        "type": "record", "name": "Customer", "namespace": "com.xogtatech.snook",
+        "type": "record", "name": "Customer", "namespace": "com.xogtatech.artio",
         "fields": [{"name": c, "type": "string"} for c in COLUMNS],
     }
     with path.open("wb") as f:

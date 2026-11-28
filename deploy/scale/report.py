@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import emr_schema as S
 
-ROOT = pathlib.Path.home() / ".snook" / "scale"
+ROOT = pathlib.Path.home() / ".artio" / "scale"
 OUT = ROOT / "out"
 STATE = ROOT / "state"
 FUZZ = ROOT / "fuzz"
@@ -165,7 +165,7 @@ def main():
             L.append(f"  e.g. {', '.join(pipes[:6])}\n")
 
     L.append("## What the run produced\n")
-    L.append(f"- **{len(contracts)} contracts** rendered and validated by `snook-run validate`")
+    L.append(f"- **{len(contracts)} contracts** rendered and validated by `artio-run validate`")
     L.append(f"- **{man['run_manifests']} run manifests** — outcomes {man['outcomes']}")
     L.append(f"- **{man['ingest_manifests']} ingest manifests**, {man['rows_ingested']:,} rows committed")
     L.append(f"- **{lin['files']} lineage documents** over {lin['pipelines']} pipelines: "
@@ -218,10 +218,10 @@ def main():
              "extract; it has kept extract's output contract and dropped its execution, "
              "moving the burden to whoever lands the files without giving them a tool. "
              "The manifest is the interface between stages, not the parquet.\n")
-    L.append("That reframes the csv/jsonl/avro gap. Teaching `snook-load` to read CSV "
+    L.append("That reframes the csv/jsonl/avro gap. Teaching `artio-load` to read CSV "
              "would drag the schema read, the digesting and the drift check along with "
              "it, and it would become extract. The smaller fix is a `files` source kind "
-             "for snook-extract, or a `snook-land` that writes a manifest beside "
+             "for artio-extract, or a `artio-land` that writes a manifest beside "
              "arbitrary files — the latter closes the gap immediately for anything "
              "already in parquet.\n")
 

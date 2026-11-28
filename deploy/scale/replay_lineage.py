@@ -1,6 +1,6 @@
 """Replay every lineage document the scale run wrote into Marquez.
 
-snook-run only transmits when it is given a collector URL; otherwise the events
+artio-run only transmits when it is given a collector URL; otherwise the events
 are written beside the run manifest and go no further. This run was launched
 without OPENLINEAGE_URL set, so nothing reached Marquez — and nothing was lost
 either, because the events are on disk exactly as they would have been sent.
@@ -20,7 +20,7 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import lineage_check as L
 
-STATE = pathlib.Path.home() / ".snook" / "scale" / "state"
+STATE = pathlib.Path.home() / ".artio" / "scale" / "state"
 MARQUEZ = "http://localhost:5051/api/v1/lineage"
 
 

@@ -1,4 +1,4 @@
-# Raaga's bus for the GCP-only scale runs: a Postgres in the cluster.
+# Artio Orchestra's bus for the GCP-only scale runs: a Postgres in the cluster.
 #
 # The master and this machine's agent stay on the laptop; the ETL agent runs
 # in GKE. Something both can reach has to carry the messages, and the laptop
@@ -6,31 +6,31 @@
 # agent, and the laptop reaches it through `kubectl port-forward`, an outbound
 # connection to the cluster's API. Nothing in GCP connects to the laptop.
 #
-# The password is in the Secret raaga-bus-database, made by up.sh from a
+# The password is in the Secret artio-orchestra-bus-database, made by up.sh from a
 # value generated on the laptop; it is not in this file.
 apiVersion: v1
 kind: Service
 metadata:
-  name: raaga-bus
-  namespace: raaga
+  name: artio-orchestra-bus
+  namespace: artio-orchestra
 spec:
-  selector: { app: raaga-bus }
+  selector: { app: artio-orchestra-bus }
   ports:
     - { name: pg, port: 5432, targetPort: 5432 }
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: raaga-bus
-  namespace: raaga
+  name: artio-orchestra-bus
+  namespace: artio-orchestra
 spec:
-  serviceName: raaga-bus
+  serviceName: artio-orchestra-bus
   replicas: 1
   selector:
-    matchLabels: { app: raaga-bus }
+    matchLabels: { app: artio-orchestra-bus }
   template:
     metadata:
-      labels: { app: raaga-bus }
+      labels: { app: artio-orchestra-bus }
     spec:
       securityContext:
         runAsNonRoot: true
@@ -41,14 +41,14 @@ spec:
         - name: postgres
           image: postgres:17-alpine
           env:
-            - { name: POSTGRES_DB, value: raaga }
-            - { name: POSTGRES_USER, value: raaga }
+            - { name: POSTGRES_DB, value: artio-orchestra }
+            - { name: POSTGRES_USER, value: artio-orchestra }
             - name: POSTGRES_PASSWORD
-              valueFrom: { secretKeyRef: { name: raaga-bus-password, key: password } }
+              valueFrom: { secretKeyRef: { name: artio-orchestra-bus-password, key: password } }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           ports: [{ containerPort: 5432 }]
           readinessProbe:
-            exec: { command: ["pg_isready", "-U", "raaga", "-d", "raaga"] }
+            exec: { command: ["pg_isready", "-U", "artio-orchestra", "-d", "artio-orchestra"] }
             periodSeconds: 5
           resources:
             requests: { cpu: 500m, memory: 1Gi }

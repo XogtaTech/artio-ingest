@@ -1,5 +1,5 @@
-# Raaga agent on EKS for the demo: the aws-eks environment, the image that
-# carries snook-etl and the pipelines, the pod's role for the lake, the
+# Artio Orchestra agent on EKS for the demo: the aws-eks environment, the image that
+# carries artio-etl and the pipelines, the pod's role for the lake, the
 # Postgres bus in the cluster, no Airflow — a dispatch runs in this pod.
 agent:
   id: eks-agent
@@ -14,9 +14,9 @@ agent:
   # try a web identity that does not exist before anything else.
   serviceAccount:
     create: true
-    name: raaga-agent
+    name: artio-orchestra-agent
   image:
-    repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/raaga-agent
+    repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/artio-orchestra-agent
     tag: demo
     pullPolicy: Always
   targetEnvironments:
@@ -26,7 +26,7 @@ agent:
     size: 2Gi
   logs:
     enabled: true
-    path: /var/lib/raaga/logs
+    path: /var/lib/artio-orchestra/logs
   # Two m7i-flex.large nodes, eight gigabytes each: the ten-million-row
   # dimension build fits beside the master.
   # The request is half a CPU: a rolling update keeps two agents for a
@@ -38,7 +38,7 @@ agent:
 transport: postgres
 bus:
   postgres:
-    secretName: raaga-bus-database
+    secretName: artio-orchestra-bus-database
     secretKey: dsn
 airflow:
   enabled: false

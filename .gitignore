@@ -2,19 +2,19 @@
 *.test
 .claude/
 deploy/testbed/data/
-snook-ui/node_modules
-snook-ui/dist
+artio-ingest-ui/node_modules
+artio-ingest-ui/dist
 __pycache__/
 *.pyc
 .venv/
 
 # Built module binaries. `go build ./...` from inside a module drops the
 # executable beside its source, and a 128MB blob in a diff is nobody's review.
-snook-decode/snook-decode
-snook-extract/snook-extract
-snook-load/snook-load
-snook-run/snook-run
-snook-ship/snook-ship
+artio-decode/artio-decode
+artio-extract/artio-extract
+artio-load/artio-load
+artio-run/artio-run
+artio-ship/artio-ship
 qualification/evidence/
 
 # release tarballs and a scale run's state are artefacts, not source

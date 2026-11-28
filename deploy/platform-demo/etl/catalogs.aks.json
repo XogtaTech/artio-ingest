@@ -1,12 +1,12 @@
 {
-  "azure-polaris": {
+  "bank-lake": {
     "kind": "rest",
-    "warehouse": "snook_demo",
+    "warehouse": "artio_demo",
     "access": "readwrite",
     "properties": {
       "scope": "PRINCIPAL_ROLE:ALL",
-      "oauth2-server-uri": "http://polaris.raaga.svc.cluster.local:8181/api/catalog/v1/oauth/tokens",
-      "uri": "http://polaris.raaga.svc.cluster.local:8181/api/catalog"
+      "oauth2-server-uri": "http://polaris.artio-orchestra.svc.cluster.local:8181/api/catalog/v1/oauth/tokens",
+      "uri": "http://polaris.artio-orchestra.svc.cluster.local:8181/api/catalog"
     },
     "propertiesRef": {
       "credential": "env:POLARIS_CREDENTIAL"

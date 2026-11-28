@@ -85,30 +85,11 @@ schema:
     value: ${run.business_date}
 destination:
   format: iceberg
-  catalog:
-    provider: glue
-    uri: glue://us-east-1
-    props_ref: vault:secret/data/snook/cloud/aws#CATALOG_PROPS
+  catalog: bank-lake
   table: raw.customer_event
   load:
     mode: snapshot
     partition_by: business_date
-  landed_prefix: s3://snook-demo-749771281141-260905/landed/customer_event
-  mirrors:
-  - gs://snook-demo-snook-demo-260905-260905/landed/customer_event
-  catalogs_also:
-  - name: gcp-biglake
-    catalog:
-      provider: biglake
-      uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
-      props_ref: vault:secret/data/snook/cloud/gcp#CATALOG_PROPS
-    mirror: gs://snook-demo-snook-demo-260905-260905/landed/customer_event
-  - name: azure-unity
-    catalog:
-      provider: unity
-      uri: https://adb-7405616010702955.15.azuredatabricks.net/api/2.1/unity-catalog/iceberg-rest
-      props_ref: vault:secret/data/snook/cloud/databricks#CATALOG_PROPS
-    mirror: "@table"
   create_if_absent: true
 policy:
   schema_check: fingerprint

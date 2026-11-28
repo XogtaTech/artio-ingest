@@ -6,7 +6,7 @@
 # here and nothing but the primary may connect.
 #
 # This is the deployment worth measuring. Both vaults gate minting on a standby
-# being in sync, and Custody waits for the standby to *replay* each commit, not
+# being in sync, and Artio Custody waits for the standby to *replay* each commit, not
 # merely to receive it. On one host that wait is a memory copy; across two it is
 # the network plus the replay, which is what a failover plan actually costs.
 #

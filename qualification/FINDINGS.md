@@ -18,7 +18,7 @@ drift from what works.
 
 ## 2. No binary could report its version
 
-`snook-run -version` answered `unknown command "-version"`. An installed binary
+`artio-run -version` answered `unknown command "-version"`. An installed binary
 that cannot say which build it is cannot be checked against a release note, and
 a partial upgrade cannot be told from a complete one.
 
@@ -41,13 +41,13 @@ with a stamped build and reading the field back.
 ## 4. The install needed an undocumented fourth repository
 
 The clean build failed on `mainframego`, which nothing mentioned. `keyring` and
-`snooketl` were known; the fourth was not.
+`artio-etl` were known; the fourth was not.
 
 **Closed.** The list is in `docs/INSTALL.md` with the command that derives it
 from the `replace` directives, so the next one added is findable rather than
 discovered by a failed build.
 
-## 5. `snook-etl` had no version flag either
+## 5. `artio-etl` had no version flag either
 
 Same as finding 2, in the other module. Found because the container ran all
 four binaries rather than the three that had just been fixed.
@@ -59,7 +59,7 @@ four binaries rather than the three that had just been fixed.
 `-catalog-provider` offers `rest | polaris | unity | glue | biglake | sql |
 hive`. The `sql` provider is registered and reachable, and its properties are
 `sql.driver` and `sql.dialect` rather than anything the flag help mentions —
-but no SQL driver is linked into `snook-load`, so every attempt ends at:
+but no SQL driver is linked into `artio-load`, so every attempt ends at:
 
     sql: unknown driver "sqlite" (forgotten import?)
 
@@ -92,7 +92,7 @@ nothing that exists.
 **Open, and minor.** Either the requirement should depend on the modes in use,
 or the field should be documented as a label rather than a reference.
 
-## 8. `snook-load catalog` cannot reach a catalog that needs properties
+## 8. `artio-load catalog` cannot reach a catalog that needs properties
 
 **Wrong, and corrected here rather than quietly dropped.** The subcommand does
 not take `-catalog-props`, which is what I saw; it reads them from
@@ -113,7 +113,7 @@ that refuses is the one that is right.
 
 ## 9. An unreachable catalog reported "no watermark" and exited 0
 
-`snook-load watermark` returned success and printed nothing whether the catalog
+`artio-load watermark` returned success and printed nothing whether the catalog
 was unreachable, the table was absent, or the table simply had no watermark.
 The runner reads an empty answer as "this destination has not been loaded yet",
 so a catalog that was switched off looked exactly like a fresh one.
@@ -129,9 +129,9 @@ asked" from "they disagree" and says which.
 
 ## 10. The replay guard made the retry it exists to protect fail
 
-`snook-load` refuses to apply a batch the table already holds — that is the
+`artio-load` refuses to apply a batch the table already holds — that is the
 guard the whole recovery design rests on. It exited 0 and wrote no ingest
-manifest, and `snook-run` then failed the run with `ingest manifest missing`.
+manifest, and `artio-run` then failed the run with `ingest manifest missing`.
 
 So the ordinary idempotent retry — re-running a load whose batch already
 landed — did not succeed quietly. It failed. And the replay introduced for
@@ -175,7 +175,7 @@ key is a line number.
 
 ## 13. The object store has to be named twice, and neither name is in the contract
 
-`SNOOK_S3_PROPS` configures the extractor's mirror writes.
+`ARTIO_S3_PROPS` configures the extractor's mirror writes.
 `PUSHPARQ_CATALOG_PROPS` configures the loader. They take the same string, and
 nothing in the contract says where the object store is at all — so every
 deployment sets both, keeps them agreeing, and finds out about a mismatch as a

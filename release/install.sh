@@ -1,15 +1,15 @@
 #!/bin/sh
 # Install the xogtatech data platform's command-line tools from a binary release.
 #
-#   curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sh
-#   curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sudo sh -s -- --version 1.4.0
+#   curl -fsSL https://downloads.xogtatech.com/artio/install.sh | sh
+#   curl -fsSL https://downloads.xogtatech.com/artio/install.sh | sudo sh -s -- --version 1.4.0
 #
 # Air-gapped hosts: copy the archive and its SHA256SUMS across, then
 #
-#   sh install.sh --archive snook-1.4.0-linux-amd64.tar.gz --checksums SHA256SUMS
+#   sh install.sh --archive artio-1.4.0-linux-amd64.tar.gz --checksums SHA256SUMS
 #
-# Run as root it installs system-wide (/opt/snook, linked into /usr/local/bin);
-# as anyone else, into their home (~/.local/share/snook, ~/.local/bin). It
+# Run as root it installs system-wide (/opt/artio, linked into /usr/local/bin);
+# as anyone else, into their home (~/.local/share/artio, ~/.local/bin). It
 # never calls sudo itself. Every option has an environment variable, for
 # configuration management that would rather not build a command line.
 #
@@ -19,8 +19,8 @@
 #     before the live installation is touched, so a failed upgrade leaves the
 #     previous version exactly as it was;
 #   - all tools switch version together, through one symlink. A mixed set is
-#     the failure docs/INSTALL.md warns about: snook-run passes flags that an
-#     older snook-load rejects.
+#     the failure docs/INSTALL.md warns about: artio-run passes flags that an
+#     older artio-load rejects.
 #   - the previous version is kept beside the new one, for rollback.
 #
 # The whole script is inside main(), so a download cut short by the network
@@ -34,30 +34,30 @@ Install the xogtatech data platform command-line tools.
 
 Usage: install.sh [options]
 
-  --version VERSION     release to install (default: latest)       SNOOK_VERSION
-  --install-dir DIR     where versions are kept                     SNOOK_INSTALL_DIR
-                        (default: /opt/snook as root, else ~/.local/share/snook)
-  --bin-dir DIR         where the commands are linked               SNOOK_BIN_DIR
+  --version VERSION     release to install (default: latest)       ARTIO_VERSION
+  --install-dir DIR     where versions are kept                     ARTIO_INSTALL_DIR
+                        (default: /opt/artio as root, else ~/.local/share/artio)
+  --bin-dir DIR         where the commands are linked               ARTIO_BIN_DIR
                         (default: /usr/local/bin as root, else ~/.local/bin)
-  --base-url URL        release server or internal mirror           SNOOK_BASE_URL
-                        (default: https://downloads.xogtatech.com/snook)
-  --archive FILE        install from a local archive; no network    SNOOK_ARCHIVE
-  --checksums FILE      SHA256SUMS for --archive (required with it) SNOOK_CHECKSUMS
+  --base-url URL        release server or internal mirror           ARTIO_BASE_URL
+                        (default: https://downloads.xogtatech.com/artio)
+  --archive FILE        install from a local archive; no network    ARTIO_ARCHIVE
+  --checksums FILE      SHA256SUMS for --archive (required with it) ARTIO_CHECKSUMS
   --uninstall           remove the tools and every installed version
 
-  SNOOK_DOWNLOAD_TOKEN  a bearer token sent with every download, for a
+  ARTIO_DOWNLOAD_TOKEN  a bearer token sent with every download, for a
                         release behind authentication (a private bucket)
   -h, --help            show this help
 
 Examples:
-  curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sh
-  curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sudo sh -s -- --version 1.4.0
-  sh install.sh --archive snook-1.4.0-linux-amd64.tar.gz --checksums SHA256SUMS
+  curl -fsSL https://downloads.xogtatech.com/artio/install.sh | sh
+  curl -fsSL https://downloads.xogtatech.com/artio/install.sh | sudo sh -s -- --version 1.4.0
+  sh install.sh --archive artio-1.4.0-linux-amd64.tar.gz --checksums SHA256SUMS
 
   # From a private Google Cloud Storage bucket:
   T=$(gcloud auth print-access-token)
-  curl -fsSL -H "Authorization: Bearer $T" https://storage.googleapis.com/BUCKET/snook/install.sh |
-    SNOOK_DOWNLOAD_TOKEN=$T sh -s -- --base-url https://storage.googleapis.com/BUCKET/snook
+  curl -fsSL -H "Authorization: Bearer $T" https://storage.googleapis.com/BUCKET/artio/install.sh |
+    ARTIO_DOWNLOAD_TOKEN=$T sh -s -- --base-url https://storage.googleapis.com/BUCKET/artio
 EOF
 }
 
@@ -68,12 +68,12 @@ fail() {
 }
 
 main() {
-	version=${SNOOK_VERSION:-latest}
-	install_dir=${SNOOK_INSTALL_DIR:-}
-	bin_dir=${SNOOK_BIN_DIR:-}
-	base_url=${SNOOK_BASE_URL:-https://downloads.xogtatech.com/snook}
-	archive=${SNOOK_ARCHIVE:-}
-	checksums=${SNOOK_CHECKSUMS:-}
+	version=${ARTIO_VERSION:-latest}
+	install_dir=${ARTIO_INSTALL_DIR:-}
+	bin_dir=${ARTIO_BIN_DIR:-}
+	base_url=${ARTIO_BASE_URL:-https://downloads.xogtatech.com/artio}
+	archive=${ARTIO_ARCHIVE:-}
+	checksums=${ARTIO_CHECKSUMS:-}
 	action=install
 
 	while [ $# -gt 0 ]; do
@@ -97,11 +97,11 @@ main() {
 	done
 
 	if [ "$(id -u)" -eq 0 ]; then
-		install_dir=${install_dir:-/opt/snook}
+		install_dir=${install_dir:-/opt/artio}
 		bin_dir=${bin_dir:-/usr/local/bin}
 	else
 		[ -n "${HOME:-}" ] || fail "HOME is not set; pass --install-dir and --bin-dir"
-		install_dir=${install_dir:-$HOME/.local/share/snook}
+		install_dir=${install_dir:-$HOME/.local/share/artio}
 		bin_dir=${bin_dir:-$HOME/.local/bin}
 	fi
 	case $install_dir in /*) ;; *) fail "--install-dir must be an absolute path: $install_dir" ;; esac
@@ -119,7 +119,7 @@ main() {
 	# one that installed them.
 	umask 022
 
-	tmp=$(mktemp -d 2>/dev/null || mktemp -d -t snook-install)
+	tmp=$(mktemp -d 2>/dev/null || mktemp -d -t artio-install)
 	staging=""
 	trap 'rm -rf "$tmp" ${staging:+"$staging"}' EXIT
 	trap 'rm -rf "$tmp" ${staging:+"$staging"}; exit 130' INT TERM
@@ -142,8 +142,8 @@ main() {
 		fi
 		version=${version#v}
 		check_version "$version"
-		file="snook-$version-$platform.tar.gz"
-		say "downloading snook $version for $platform"
+		file="artio-$version-$platform.tar.gz"
+		say "downloading artio $version for $platform"
 		fetch "$base_url/$version/SHA256SUMS" "$tmp/SHA256SUMS" ||
 			fail "cannot download $base_url/$version/SHA256SUMS; is $version a released version?"
 		fetch "$base_url/$version/$file" "$tmp/$file" ||
@@ -156,7 +156,7 @@ main() {
 	mkdir -p "$tmp/unpack"
 	gzip -dc "$tmp/$file" | (cd "$tmp/unpack" && tar -xf -) || fail "cannot unpack $file"
 	src="$tmp/unpack/${file%.tar.gz}"
-	[ -d "$src/bin" ] || fail "$file does not contain ${file%.tar.gz}/bin; not a snook release archive"
+	[ -d "$src/bin" ] || fail "$file does not contain ${file%.tar.gz}/bin; not a artio release archive"
 
 	ensure_writable "$install_dir"
 	ensure_writable "$bin_dir"
@@ -229,7 +229,7 @@ main() {
 	done
 
 	# Links left by a tool an earlier version had and this one does not.
-	for link in "$bin_dir"/snook-*; do
+	for link in "$bin_dir"/artio-*; do
 		[ -L "$link" ] || continue
 		case $(link_target "$link") in
 			"$install_dir"/current/bin/*) [ -e "$link" ] || rm -f "$link" ;;
@@ -250,7 +250,7 @@ main() {
 	fi
 
 	say ""
-	say "installed snook $version into $install_dir/versions/$version"
+	say "installed artio $version into $install_dir/versions/$version"
 	for tool in $tools; do
 		printf '  %s\n' "$bin_dir/$tool"
 	done
@@ -283,14 +283,14 @@ check_version() {
 	esac
 }
 
-# snook-1.4.0-linux-amd64.tar.gz -> 1.4.0. The platform is the last two
+# artio-1.4.0-linux-amd64.tar.gz -> 1.4.0. The platform is the last two
 # dash-separated fields, so a version may itself contain dashes (1.4.0-rc.1).
 archive_version() {
 	case $1 in
-		snook-*-*-*.tar.gz) ;;
-		*) fail "$1 is not named snook-<version>-<os>-<arch>.tar.gz" ;;
+		artio-*-*-*.tar.gz) ;;
+		*) fail "$1 is not named artio-<version>-<os>-<arch>.tar.gz" ;;
 	esac
-	v=${1#snook-}
+	v=${1#artio-}
 	v=${v%.tar.gz}
 	v=${v%-*}
 	v=${v%-*}
@@ -346,14 +346,14 @@ fetch() {
 	# The token goes in a config file only this user can read, never on a
 	# command line, where every other account on the host could see it in ps.
 	auth=""
-	if [ -n "${SNOOK_DOWNLOAD_TOKEN:-}" ]; then
+	if [ -n "${ARTIO_DOWNLOAD_TOKEN:-}" ]; then
 		auth="$tmp/download.conf"
 		if [ ! -f "$auth" ]; then
 			(
 				umask 077
 				case $downloader in
-					curl) printf 'header = "Authorization: Bearer %s"\n' "$SNOOK_DOWNLOAD_TOKEN" ;;
-					wget) printf 'header = Authorization: Bearer %s\n' "$SNOOK_DOWNLOAD_TOKEN" ;;
+					curl) printf 'header = "Authorization: Bearer %s"\n' "$ARTIO_DOWNLOAD_TOKEN" ;;
+					wget) printf 'header = Authorization: Bearer %s\n' "$ARTIO_DOWNLOAD_TOKEN" ;;
 				esac >"$auth"
 			)
 		fi
@@ -397,9 +397,9 @@ uninstall() {
 	# Only a directory this installer made is removed; a mistyped
 	# --install-dir must not become rm -rf of something else.
 	if [ ! -d "$install_dir/versions" ] && [ ! -L "$install_dir/current" ]; then
-		fail "$install_dir does not look like a snook installation; nothing removed"
+		fail "$install_dir does not look like a artio installation; nothing removed"
 	fi
-	for link in "$bin_dir"/snook-*; do
+	for link in "$bin_dir"/artio-*; do
 		[ -L "$link" ] || continue
 		case $(link_target "$link") in
 			"$install_dir"/current/bin/*) rm -f "$link" && say "removed $link" ;;

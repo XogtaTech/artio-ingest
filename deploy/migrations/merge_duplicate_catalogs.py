@@ -32,7 +32,7 @@ import pathlib
 import shutil
 import sys
 
-STATE = pathlib.Path.home() / ".snook"
+STATE = pathlib.Path.home() / ".artio"
 DRAFTS = STATE / "drafts.json"
 CATALOGS = STATE / "catalogs.json"
 

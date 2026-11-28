@@ -19,7 +19,7 @@
 #   cu-sb    custody's standby; its disk is on custody's commit path, so it
 #            gets the other good disk
 #   keyring  subjects in tables plus a mapped index held in RAM
-#   kr-sb    keyring's standby, and raaga (control plane and metrics) rides on
+#   kr-sb    keyring's standby, and artio-orchestra (control plane and metrics) rides on
 #            it as before: replay is single-threaded and leaves cores idle
 #   source   decode + FF1 is pure CPU; six of them, so "how does the estate
 #            scale with callers" is measured rather than assumed
@@ -41,7 +41,7 @@ HOSTS="
 cu      custody         203.0.113.10    10.0.0.10
 cu-sb   standby         203.0.113.11    10.0.0.11      STANDBY_OF=custody
 kr      keyring         203.0.113.12    10.0.0.12
-kr-sb   standby,raaga   203.0.113.13    10.0.0.13      STANDBY_OF=keyring
+kr-sb   standby,orchestra   203.0.113.13    10.0.0.13      STANDBY_OF=keyring
 src1    source          203.0.113.21    10.0.0.21      SOURCE_KIND=ebcdic
 src2    source          203.0.113.22    10.0.0.22      SOURCE_KIND=ebcdic
 src3    source          203.0.113.23    10.0.0.23      SOURCE_KIND=ebcdic

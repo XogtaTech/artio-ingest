@@ -14,7 +14,7 @@ import json
 import pathlib
 import shutil
 
-ROOT = pathlib.Path.home() / ".snook" / "scale"
+ROOT = pathlib.Path.home() / ".artio" / "scale"
 STATE = ROOT / "state"
 DEST = pathlib.Path(__file__).parent / "artifacts"
 

@@ -1,4 +1,4 @@
-# Egress for a snook workload, default-deny with the four things it needs.
+# Egress for a artio workload, default-deny with the four things it needs.
 #
 # REQUIREMENTS.md already enumerates what the platform must reach — the source
 # database, the object store, every catalog the contract names, and the vault —
@@ -17,24 +17,24 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: snook-default-deny-egress
+  name: artio-default-deny-egress
   namespace: qualification
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/part-of: snook
+      app.kubernetes.io/part-of: artio
   policyTypes: [Egress]
   egress: []
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: snook-allowed-egress
+  name: artio-allowed-egress
   namespace: qualification
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/part-of: snook
+      app.kubernetes.io/part-of: artio
   policyTypes: [Egress]
   egress:
     # DNS. Everything else here is by name, so without this nothing resolves

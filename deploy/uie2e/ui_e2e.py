@@ -1,7 +1,7 @@
 """Drive the real browser through the whole authoring journey.
 
-postgres (docker) -> snook-api -> snook-ui -> contract written by the UI
--> snook-run -> Iceberg table created in the REST catalog on MinIO
+postgres (docker) -> artio-ingest-api -> artio-ingest-ui -> contract written by the UI
+-> artio-run -> Iceberg table created in the REST catalog on MinIO
 -> read back independently with pyiceberg.
 
 Journey: New pipeline -> Sources (postgres connection, live table list,
@@ -17,7 +17,7 @@ import os
 DEST_TABLE = os.environ.get("E2E_DEST_TABLE", "raw.ui_e2e_v2")
 CONNECTION = os.environ.get("E2E_CONNECTION", "pg-e2e")
 SOURCE_TABLE = os.environ.get("E2E_SOURCE_TABLE", "public.customers")
-OUT_PATH = os.environ.get("E2E_OUT", "/home/artio/snook-e2e/ui-e2e-v2.yaml")
+OUT_PATH = os.environ.get("E2E_OUT", "/home/artio/artio-e2e/ui-e2e-v2.yaml")
 
 
 def sel_by_option(pg, prefix):
@@ -91,9 +91,9 @@ with sync_playwright() as p:
     pg.get_by_role("button", name="Save draft").click(); pg.wait_for_timeout(1500)
     pg.get_by_role("button", name="Generate and validate").click(); pg.wait_for_timeout(3500)
     body = pg.locator("body").inner_text()
-    idx = body.find("SNOOK-RUN VALIDATE")
+    idx = body.find("ARTIO-RUN VALIDATE")
     verdict = body[idx:idx + 80].split("\n")[1].strip() if idx >= 0 else "?"
-    print("[ui] snook-run validate:", verdict)
+    print("[ui] artio-run validate:", verdict)
     assert verdict == "Valid", body[idx:idx + 300]
 
     pg.get_by_placeholder("/path/to/contracts  or  …/claims.yaml").fill(OUT_PATH)

@@ -13,7 +13,7 @@ source:
 schema:
   # The types the extractor derives, not the ones the DDL uses: Postgres calls
   # it bigint and the driver reports int8, and the contract is a statement
-  # about what the run produces. `snook-run scaffold -from-manifest` writes
+  # about what the run produces. `artio-run scaffold -from-manifest` writes
   # this block from a real extract; it is here by hand because the exercise
   # needs the file before it has a manifest, and the drift check caught every
   # difference on the first run.
@@ -40,7 +40,7 @@ schema:
       iceberg_type: timestamp
 extract:
   watermark_column: updated_at
-# The object store is configured through the environment — SNOOK_S3_PROPS for
+# The object store is configured through the environment — ARTIO_S3_PROPS for
 # the extractor's mirror writes, AWS_* for the loader's catalog — and not in
 # this file. An earlier version of this contract carried a `props:` key under
 # each catalog; there is no such field (it is `props_ref`), the decoder ignored
@@ -60,7 +60,7 @@ destination:
     # qualification. It is the replayable mode — running the same window twice
     # leaves the same table — which is the guarantee an incremental pipeline
     # needs. And it lets the loader push its own files, where append requires
-    # them to have been landed first by snook-ship, which hard-requires a Vault
+    # them to have been landed first by artio-ship, which hard-requires a Vault
     # and an rclone backend that the declared profile does not otherwise need.
     mode: upsert
     keys: [id]

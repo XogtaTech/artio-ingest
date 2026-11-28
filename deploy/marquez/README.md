@@ -1,6 +1,6 @@
 # Marquez — seeing the column lineage
 
-Every `snook-run` run emits OpenLineage events carrying a **column-level lineage
+Every `artio-run` run emits OpenLineage events carrying a **column-level lineage
 facet**: for each output column, which input column it came from and whether it
 was masked on the way. This directory stands up [Marquez](https://marquezproject.ai)
 so you can look at it.
@@ -21,7 +21,7 @@ emulation. It works, and the API takes a couple of minutes to answer its first
 healthcheck. That is the emulator, not a fault.
 
 `example-bundle.json` is a worked example. It is a copy of
-`snook-run/internal/governance/testdata/example-bundle.json`, which
+`artio-run/internal/governance/testdata/example-bundle.json`, which
 `TestWriteExampleBundle` regenerates and fails on when stale, so the emitted
 shape cannot drift from it; when that file changes, copy it here again.
 `marquez.sh` pins the image version with `MARQUEZ_VERSION` (default 0.51.1,
@@ -50,7 +50,7 @@ The facet already has the vocabulary, so nothing bespoke is needed:
 | `encrypt` | `TRANSFORMATION` | **`true`** |
 
 The three protected modes mask, for different reasons: a vault token is
-irreversible without snook-custody, an FPE ciphertext is irreversible without
+irreversible without artio-custody, an FPE ciphertext is irreversible without
 the key, a Keyring-encrypted value is ciphertext until that person's key is
 destroyed, and none of those is downstream. The `description` says which,
 because the distinction matters to an assessor even though the flag is the
@@ -73,7 +73,7 @@ contract review rather than re-deriving anything.
 
 So it is not rediscovered every run. It is computed from the contract and pinned
 by that contract's fingerprint. What every run carries is a **binding** — the
-`snookLineage` run facet:
+`artioLineage` run facet:
 
 ```json
 {
@@ -113,15 +113,15 @@ They are now populated with stock OpenLineage facets, so no second UI is needed:
 |---|---|
 | `nominalTime` | The run's window, shown in the run list |
 | `errorMessage` | Which step failed and with what exit code — on `FAIL` only |
-| `parent` | The Airflow or Raaga run that triggered this one, so a failure links back to its schedule |
+| `parent` | The Airflow or Artio Orchestra run that triggered this one, so a failure links back to its schedule |
 | `documentation` | A one-line description beside the job |
-| `snookLineage` | Masked columns and the lineage binding, readable off the run without walking the dataset graph |
+| `artioLineage` | Masked columns and the lineage binding, readable off the run without walking the dataset graph |
 
 Set `Run.Parent` and `Run.JobDescription` to populate the last two.
 
 ## What this is not
 
-**Not the system of record.** Raaga holds that, with project-scoped OpenLineage
+**Not the system of record.** Artio Orchestra holds that, with project-scoped OpenLineage
 storage and the tamper-evident hash chain. Marquez here answers a narrower
 question quickly: did this run emit the lineage it should have, and does the graph
 look right?
@@ -173,11 +173,11 @@ PROD.CARDS:BRANCH    ->  warehouse.cards:branch
 
 ```json
 { "type": "DIRECT", "subtype": "TRANSFORMATION", "masking": true,
-  "description": "tokenized by snook-custody: replaced with a random 8-byte token, …" }
+  "description": "tokenized by artio-custody: replaced with a random 8-byte token, …" }
 ```
 
 **Run status and the lineage binding are both present**, from the runs endpoint:
-state `COMPLETED`, facets `nominalTime` and `snookLineage`, with
+state `COMPLETED`, facets `nominalTime` and `artioLineage`, with
 `maskedColumns: ["card_number","sin"]`, `derivedFrom: "contract"`, and the digest
 `9ac6198c…`.
 

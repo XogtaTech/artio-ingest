@@ -17,8 +17,8 @@ run the Job is a FAIL, because that is the platform's problem.
 ## What to have ready
 
 In [REQUIREMENTS.md](../REQUIREMENTS.md), with the Vault side beside it. In
-short: a cluster and a context naming it (`kind-snook-qual`, or
-`SNOOK_QUAL_KUBECONTEXT`), the `qualification` namespace, the image reachable
+short: a cluster and a context naming it (`kind-artio-qual`, or
+`ARTIO_QUAL_KUBECONTEXT`), the `qualification` namespace, the image reachable
 by the cluster, and pods able to reach the source, the object store and the
 catalogs.
 
@@ -27,10 +27,10 @@ catalogs.
 Not part of the exercise. Written down because the exercise needs them and
 somebody has to do it:
 
-    kind create cluster --name snook-qual
-    docker network connect snook-qualification_default snook-qual-control-plane
-    docker build -f qualification/Dockerfile -t snook-qual:exercise ..
-    kind load docker-image snook-qual:exercise --name snook-qual
+    kind create cluster --name artio-qual
+    docker network connect artio-qualification_default artio-qual-control-plane
+    docker build -f qualification/Dockerfile -t artio-qual:exercise ..
+    kind load docker-image artio-qual:exercise --name artio-qual
     kubectl create namespace qualification
 
 The network connect gives a pod `qual-minio`, `qual-catalog` and `qual-source`
@@ -60,7 +60,7 @@ line number.
 ## What it exposed and did not fix
 
 The two components read their object-store settings from two different
-environment variables — `SNOOK_S3_PROPS` for the extractor's mirror writes,
+environment variables — `ARTIO_S3_PROPS` for the extractor's mirror writes,
 `PUSHPARQ_CATALOG_PROPS` for the loader — and nothing in the contract says
 where the object store is at all. Every deployment has to know both names and
 keep them agreeing, and a mismatch surfaces as a failed write several

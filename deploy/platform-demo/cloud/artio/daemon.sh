@@ -37,12 +37,12 @@ case "$PRIMARY" in aws|gcp|azure) ;; *) echo "daemon.sh: unknown primary $PRIMAR
 . "$D/vault/env.sh" cloud/aws
 
 case "$PRIMARY" in
-  aws)   aws eks update-kubeconfig --region "${AWS_REGION:?}" --name "${CLUSTER:-snook-demo}" --kubeconfig "$D/.state/vault/eks.kubeconfig" >/dev/null
+  aws)   aws eks update-kubeconfig --region "${AWS_REGION:?}" --name "${CLUSTER:-artio-demo}" --kubeconfig "$D/.state/vault/eks.kubeconfig" >/dev/null
          KUBE="$D/.state/vault/eks.kubeconfig"; SC=gp3
          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
          IMAGE="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/artio-drd:demo" ;;
   gcp)   KUBE=$(sh "$D/cloud/gcp/kubeconfig.sh" | tail -1); SC=standard-rwo
-         IMAGE="${GCP_REGION:-us-central1}-docker.pkg.dev/$GCP_PROJECT/snook-demo/artio-drd:demo" ;;
+         IMAGE="${GCP_REGION:-us-central1}-docker.pkg.dev/$GCP_PROJECT/artio-demo/artio-drd:demo" ;;
   azure) KUBE="${AKS_KUBECONFIG:?}"; SC=default
          IMAGE="${ACR_LOGIN_SERVER:?}/artio-drd:demo" ;;
 esac
@@ -84,7 +84,7 @@ secret() {
     for pair in "$@"; do
       printf '  %s: %s\n' "${pair%%=*}" "$(printf '%s' "${pair#*=}" | base64 | tr -d '\n')"
     done
-  } | kubectl -n raaga apply -f - >/dev/null
+  } | kubectl -n artio-orchestra apply -f - >/dev/null
 }
 
 # secret_file NAME KEY PATH — the same, for a credential that is a file.
@@ -92,7 +92,7 @@ secret_file() {
   {
     printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: Opaque\ndata:\n' "$1"
     printf '  %s: %s\n' "$2" "$(base64 < "$3" | tr -d '\n')"
-  } | kubectl -n raaga apply -f - >/dev/null
+  } | kubectl -n artio-orchestra apply -f - >/dev/null
 }
 
 # The clouds this primary actually replicates to, plus itself. A cluster is
@@ -108,8 +108,8 @@ needs() {
 }
 
 if [ "$STOP" = 1 ]; then
-  kubectl -n raaga delete deploy -l component=artio-iceberg >/dev/null 2>&1 || true
-  kubectl -n raaga delete job artio-dr-once >/dev/null 2>&1 || true
+  kubectl -n artio-orchestra delete deploy -l component=artio-iceberg >/dev/null 2>&1 || true
+  kubectl -n artio-orchestra delete job artio-dr-once >/dev/null 2>&1 || true
   echo "$PRIMARY: replication stopped; its replicas stay where they are"
   exit 0
 fi
@@ -117,7 +117,7 @@ fi
 # The peers' credentials, for the clouds this estate actually names. Each is
 # written through `secret`, which keeps the values out of every process's
 # arguments; see its comment.
-kubectl -n raaga delete secret artio-peer-aws artio-peer-gcp artio-peer-gcp-key artio-unity >/dev/null 2>&1 || true
+kubectl -n artio-orchestra delete secret artio-peer-aws artio-peer-gcp artio-peer-gcp-key artio-unity >/dev/null 2>&1 || true
 
 if needs aws; then
   secret artio-peer-aws \
@@ -126,7 +126,7 @@ fi
 
 if needs gcp; then
   secret artio-peer-gcp "GCP_PROJECT=${GCP_PROJECT:?}" \
-    "GCP_BIGLAKE_CATALOG=${GCP_BIGLAKE_CATALOG:?}" "SNOOK_GCS_BUCKET=${SNOOK_GCS_BUCKET:?}"
+    "GCP_BIGLAKE_CATALOG=${GCP_BIGLAKE_CATALOG:?}" "ARTIO_GCS_BUCKET=${ARTIO_GCS_BUCKET:?}"
   # The Google credential is a file, and the estate names the same GCP entry
   # from both ends, so every cluster that replicates to or from GCP needs it.
   secret_file artio-peer-gcp-key key.json "${GOOGLE_APPLICATION_CREDENTIALS:?}"
@@ -136,33 +136,33 @@ if needs azure; then
   secret artio-unity "CATALOG_URI=${CATALOG_URI:?}" \
     "DATABRICKS_CATALOG=${DATABRICKS_CATALOG:?}" "OAUTH_URI=${OAUTH_URI:?}" \
     "CATALOG_SCOPE=${CATALOG_SCOPE:?}"
-  # snook-azure holds the service principal the Unity catalog authenticates;
+  # artio-azure holds the service principal the Unity catalog authenticates;
   # the AKS cluster already has it, the others are given it here.
-  kubectl -n raaga get secret snook-azure >/dev/null 2>&1 || secret snook-azure \
+  kubectl -n artio-orchestra get secret artio-azure >/dev/null 2>&1 || secret artio-azure \
     "AZURE_CLIENT_ID=${AZURE_CLIENT_ID:?}" "AZURE_CLIENT_SECRET=${AZURE_CLIENT_SECRET:?}" \
     "AZURE_TENANT_ID=${AZURE_TENANT_ID:?}"
 fi
 
-kubectl -n raaga delete configmap artio-target >/dev/null 2>&1 || true
-kubectl -n raaga create configmap artio-target --from-literal=AWS_REGION="${AWS_REGION:?}" \
-  --from-literal=SNOOK_CLOUD_BUCKET="${SNOOK_CLOUD_BUCKET:?}" --from-literal=SNOOK_GCS_BUCKET="$SNOOK_GCS_BUCKET" \
+kubectl -n artio-orchestra delete configmap artio-target >/dev/null 2>&1 || true
+kubectl -n artio-orchestra create configmap artio-target --from-literal=AWS_REGION="${AWS_REGION:?}" \
+  --from-literal=ARTIO_CLOUD_BUCKET="${ARTIO_CLOUD_BUCKET:?}" --from-literal=ARTIO_GCS_BUCKET="$ARTIO_GCS_BUCKET" \
   --from-literal=GCP_PROJECT="$GCP_PROJECT" --from-literal=GCP_BIGLAKE_CATALOG="$GCP_BIGLAKE_CATALOG" \
-  --from-literal=SNOOK_ADLS_ACCOUNT="${SNOOK_ADLS_ACCOUNT:-}" --from-literal=SNOOK_ADLS_CONTAINER="${SNOOK_ADLS_CONTAINER:-lake}" >/dev/null
+  --from-literal=ARTIO_ADLS_ACCOUNT="${ARTIO_ADLS_ACCOUNT:-}" --from-literal=ARTIO_ADLS_CONTAINER="${ARTIO_ADLS_CONTAINER:-lake}" >/dev/null
 
-kubectl -n raaga delete configmap artio-dr-config >/dev/null 2>&1 || true
-kubectl -n raaga create configmap artio-dr-config --from-file=estate.yaml="$D/cloud/artio/estate.yaml" >/dev/null
+kubectl -n artio-orchestra delete configmap artio-dr-config >/dev/null 2>&1 || true
+kubectl -n artio-orchestra create configmap artio-dr-config --from-file=estate.yaml="$D/cloud/artio/estate.yaml" >/dev/null
 if [ "${ONCE:-0}" = 1 ]; then
-  kubectl -n raaga delete job artio-dr-once >/dev/null 2>&1 || true
+  kubectl -n artio-orchestra delete job artio-dr-once >/dev/null 2>&1 || true
   sed -e "s|REPLACE_IMAGE|$IMAGE|" -e "s|REPLACE_SC|$SC|" -e "s|REPLACE_SELF|$PRIMARY|" \
     "$D/cloud/artio/job.yaml" | kubectl apply -f - >/dev/null
-  for _ in $(seq 1 60); do kubectl -n raaga get pods -l app=artio-dr-once -o jsonpath='{.items[0].status.phase}' 2>/dev/null | grep -q "Running\|Succeeded\|Failed" && break; sleep 5; done
-  kubectl -n raaga logs -f job/artio-dr-once 2>&1 | cut -c1-200
-  kubectl -n raaga get job artio-dr-once -o jsonpath='job: succeeded={.status.succeeded} failed={.status.failed}'; echo
+  for _ in $(seq 1 60); do kubectl -n artio-orchestra get pods -l app=artio-dr-once -o jsonpath='{.items[0].status.phase}' 2>/dev/null | grep -q "Running\|Succeeded\|Failed" && break; sleep 5; done
+  kubectl -n artio-orchestra logs -f job/artio-dr-once 2>&1 | cut -c1-200
+  kubectl -n artio-orchestra get job artio-dr-once -o jsonpath='job: succeeded={.status.succeeded} failed={.status.failed}'; echo
   exit 0
 fi
 sed -e "s|REPLACE_IMAGE|$IMAGE|" -e "s|REPLACE_SC|$SC|" -e "s|REPLACE_SELF|$PRIMARY|" \
   "$D/cloud/artio/daemon.yaml" | kubectl apply -f - >/dev/null
-kubectl -n raaga rollout restart deploy/artio-dr >/dev/null 2>&1 || true
-kubectl -n raaga rollout status deploy/artio-dr --timeout=420s
+kubectl -n artio-orchestra rollout restart deploy/artio-dr >/dev/null 2>&1 || true
+kubectl -n artio-orchestra rollout status deploy/artio-dr --timeout=420s
 echo "daemon artio-dr: self=$PRIMARY, replicating to the rest of the estate, polling every 30s"
-kubectl -n raaga get deploy -l component=artio-iceberg
+kubectl -n artio-orchestra get deploy -l component=artio-iceberg

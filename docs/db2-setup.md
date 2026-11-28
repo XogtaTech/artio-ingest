@@ -1,4 +1,4 @@
-# Running DB2 against snook
+# Running DB2 against Artio Ingest
 
 DB2 works. It took three attempts, and each failure looked like something it
 was not, so this records what is actually required.
@@ -8,7 +8,7 @@ was not, so this records what is actually required.
 The image is amd64-only — IBM publishes no arm64 manifest — so on Apple
 Silicon it runs emulated. That is functional and slow.
 
-    docker run -d --name snook-db2 --platform linux/amd64 --privileged=true \
+    docker run -d --name artio-db2 --platform linux/amd64 --privileged=true \
       -e LICENSE=accept -e DB2INSTANCE=db2inst1 -e DB2INST1_PASSWORD=<pw> \
       -e DBNAME=EMRDB -e SAMPLEDB=false -p 55545:50000 \
       icr.io/db2_community/db2
@@ -21,7 +21,7 @@ traces and `cannot access` messages while the instance is being created. They
 are not errors in the sense they appear to be. Wait for the database to answer
 rather than for the log to look calm:
 
-    until docker exec snook-db2 su - db2inst1 -c "db2 connect to EMRDB" \
+    until docker exec artio-db2 su - db2inst1 -c "db2 connect to EMRDB" \
       >/dev/null 2>&1; do sleep 20; done
 
 I abandoned a working container after six minutes because the log looked
@@ -29,33 +29,33 @@ fatal.
 
 ## The driver
 
-snook-extract's DB2 support is behind the `db2sql` build tag because it needs
+artio-extract's DB2 support is behind the `db2sql` build tag because it needs
 CGO and IBM's CLI driver. The driver is the operator's to install and is
-not bundled with snook — see [native-drivers.md](native-drivers.md) for why,
+not bundled with Artio Ingest — see [native-drivers.md](native-drivers.md) for why,
 and for the ODBC equivalent. IBM does publish an arm64 macOS build, which is
 easy to miss:
 
     curl -sSLO https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/\
     drivers/odbc_cli/macarm64_odbc_cli.tar.gz
-    tar xzf macarm64_odbc_cli.tar.gz -C ~/.snook/
+    tar xzf macarm64_odbc_cli.tar.gz -C ~/.artio/
 
 Then build:
 
     CGO_ENABLED=1 \
-      CGO_CFLAGS="-I$HOME/.snook/clidriver/include" \
-      CGO_LDFLAGS="-L$HOME/.snook/clidriver/lib -ldb2" \
-      go build -tags db2sql -o ~/.snook/bin/snook-extract ./cmd/snook-extract
+      CGO_CFLAGS="-I$HOME/.artio/clidriver/include" \
+      CGO_LDFLAGS="-L$HOME/.artio/clidriver/lib -ldb2" \
+      go build -tags db2sql -o ~/.artio/bin/artio-extract ./cmd/artio-extract
 
 One more step on macOS, and it is the one that wastes an afternoon. The
 library's install name is a bare `libdb2.dylib`, so dyld searches the default
 paths and ignores any rpath — an rpath only applies to dependencies recorded as
 `@rpath/...`. Setting `DYLD_LIBRARY_PATH` does not rescue it either, because
 macOS strips `DYLD_*` from the environment when spawning a subprocess, so the
-binary works from a shell and fails the moment snook-api runs it. Point the
+binary works from a shell and fails the moment artio-ingest-api runs it. Point the
 dependency at the library directly:
 
     install_name_tool -change libdb2.dylib \
-      $HOME/.snook/clidriver/lib/libdb2.dylib ~/.snook/bin/snook-extract
+      $HOME/.artio/clidriver/lib/libdb2.dylib ~/.artio/bin/artio-extract
 
 After that it needs no environment at all.
 
@@ -82,5 +82,5 @@ extracted as `PATIENT_ID`.
 ## What it is not
 
 Accio reached DB2 over JDBC through Spark. That path does not transfer here —
-snook is Go and has no JVM — so the CLI driver above is the requirement, not
+Artio Ingest is Go and has no JVM — so the CLI driver above is the requirement, not
 an alternative to something simpler.

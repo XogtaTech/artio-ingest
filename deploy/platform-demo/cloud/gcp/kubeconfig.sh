@@ -8,7 +8,7 @@
 set -eu
 D=$(cd "$(dirname "$0")/../.." && pwd)
 : "${GCP_PROJECT:?}" "${GOOGLE_APPLICATION_CREDENTIALS:?}"
-REGION="${GCP_REGION:-us-central1}"; CLUSTER="${CLUSTER:-snook-demo}"
+REGION="${GCP_REGION:-us-central1}"; CLUSTER="${CLUSTER:-artio-demo}"
 KUBE="$D/.state/vault/gke.kubeconfig"
 python3 - "$REGION" "$CLUSTER" "$KUBE" <<'PY'
 import os, sys, json, base64, time, subprocess, urllib.request, urllib.parse, tempfile

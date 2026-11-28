@@ -4,8 +4,8 @@
 
 Customers install prebuilt binaries and never receive source:
 
-    curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sh
-    curl -fsSL https://downloads.xogtatech.com/snook/install.sh | sudo sh -s -- --version 1.4.0
+    curl -fsSL https://downloads.xogtatech.com/artio/install.sh | sh
+    curl -fsSL https://downloads.xogtatech.com/artio/install.sh | sudo sh -s -- --version 1.4.0
 
 `release/install.sh --help` lists the options. It verifies the archive against
 `SHA256SUMS`, runs every tool before switching anything, switches all tools
@@ -16,7 +16,7 @@ across; an internal mirror uses `--base-url` (https or file).
 | Platform | Tools |
 |---|---|
 | linux amd64, arm64, ppc64le; macOS amd64, arm64 | all six |
-| AIX ppc64 | `snook-decode`, `snook-ship` (the mainframe-side pair; the rest do not build for AIX) |
+| AIX ppc64 | `artio-decode`, `artio-ship` (the mainframe-side pair; the rest do not build for AIX) |
 
 `release/package.sh` builds that release; `release/README.md` covers
 publishing it.
@@ -38,7 +38,7 @@ a procedure that has stopped working stops that build.
 
 Nothing installed, no toolchain, no sibling checkouts:
 
-    docker compose -f snook/deploy/quickstart/compose.yaml up --build
+    docker compose -f artio-ingest/deploy/quickstart/compose.yaml up --build
 
 Then open <http://localhost:8081>. A Postgres source with five customers is
 waiting, the object store and Iceberg catalog are running, and the authoring
@@ -62,10 +62,10 @@ A Go toolchain at or above the version `go.mod` declares, and **four
 repositories checked out as siblings under one parent**:
 
     <parent>/
-      snook/          this repository
-      keyring/        envelope encryption; snook-extract's tokenizer uses it
-      snooketl/       the transformation engine
-      mainframego/    record framing; snook-decode reads copybook data with it
+      artio/          this repository
+      artio-keyring/        envelope encryption; artio-extract's tokenizer uses it
+      artio-etl/       the transformation engine
+      mainframego/    record framing; artio-decode reads copybook data with it
 
 The modules find each other through `go.mod` `replace` directives pointing at
 those paths, so no single repository builds on its own. That is a real property
@@ -78,12 +78,12 @@ the first version of it: on a development machine every sibling is already
 there, so an undocumented dependency costs nothing until the day somebody
 installs from scratch. If a new `replace` is added, this list changes:
 
-    grep -h '=> \.\./\.\./' snook/*/go.mod snooketl/go.mod
+    grep -h '=> \.\./\.\./' artio-ingest/*/go.mod artio-etl/go.mod
 
 ## What it installs
 
-`snook-decode`, `snook-extract`, `snook-ship`, `snook-load`, `snook-run` and
-`snook-etl` into `<prefix>/bin`. Everything else in the tree is a library or a
+`artio-decode`, `artio-extract`, `artio-ship`, `artio-load`, `artio-run` and
+`artio-etl` into `<prefix>/bin`. Everything else in the tree is a library or a
 development tool.
 
 The two extractor variants that need a vendor's C library — `-tags db2sql` and
@@ -94,7 +94,7 @@ not use would make the whole procedure look broken. See `docs/native-drivers.md`
 ## Versions
 
 Every binary answers `-version`, and the value is stamped at install time from
-`git describe`, or from `SNOOK_VERSION` and `SNOOK_REVISION` for a build from a
+`git describe`, or from `ARTIO_VERSION` and `ARTIO_REVISION` for a build from a
 tarball with no git to ask.
 
 This matters more than it looks. The version reaches the `tool_version` field
@@ -106,26 +106,26 @@ custody record exists to answer is usually "does this run predate the fix", and
 
 ## Setting up the authoring API for a team
 
-The default, `SNOOK_AUTH=none`, serves loopback only and treats the person at
+The default, `ARTIO_AUTH=none`, serves loopback only and treats the person at
 that keyboard as the administrator. It is the right posture for one engineer on
 one machine and refuses anything else, so a shared deployment has to choose an
 authentication mode — and, with it, who may change settings.
 
-    SNOOK_SESSION_KEY=$(openssl rand -hex 32)   # required whenever auth is on
-    SNOOK_COOKIE_SECURE=true                    # behind HTTPS, which it should be
-    SNOOK_BROWSE_ROOTS=/srv/pipelines           # narrow the filesystem boundary
+    ARTIO_SESSION_KEY=$(openssl rand -hex 32)   # required whenever auth is on
+    ARTIO_COOKIE_SECURE=true                    # behind HTTPS, which it should be
+    ARTIO_BROWSE_ROOTS=/srv/pipelines           # narrow the filesystem boundary
 
-`SNOOK_BROWSE_ROOTS` is worth setting deliberately. Left unset it is the home
+`ARTIO_BROWSE_ROOTS` is worth setting deliberately. Left unset it is the home
 directory of the account the API runs as, and the API lists and samples file
 contents inside its roots.
 
 ### Against a directory (LDAP)
 
-    SNOOK_AUTH=basic
-    SNOOK_LDAP_URL=ldaps://dc.corp.example
-    SNOOK_LDAP_BIND_DN_TEMPLATE='CN={username},OU=Staff,DC=corp,DC=example'
-    SNOOK_LDAP_CA_CERTS=/etc/ssl/corp-ca.pem    # only for a private CA
-    SNOOK_ADMIN_GROUP='CN=snook-admins,OU=Groups,DC=corp,DC=example'
+    ARTIO_AUTH=basic
+    ARTIO_LDAP_URL=ldaps://dc.corp.example
+    ARTIO_LDAP_BIND_DN_TEMPLATE='CN={username},OU=Staff,DC=corp,DC=example'
+    ARTIO_LDAP_CA_CERTS=/etc/ssl/corp-ca.pem    # only for a private CA
+    ARTIO_ADMIN_GROUP='CN=artio-admins,OU=Groups,DC=corp,DC=example'
 
 The directory must offer LDAPS or StartTLS; there is no cleartext fallback. It
 must also expose `memberOf` on the user's own entry — Active Directory does,
@@ -134,13 +134,13 @@ is read from, over the user's own connection. No service account is involved.
 
 ### Against an identity provider (OIDC)
 
-    SNOOK_AUTH=oidc
-    SNOOK_OIDC_ISSUER=https://keycloak.example/realms/snook
-    SNOOK_OIDC_CLIENT_ID=snook
-    SNOOK_OIDC_CLIENT_SECRET=...
-    SNOOK_OIDC_REDIRECT_URI=https://snook.corp.example/v1/auth/callback
-    SNOOK_OIDC_SCOPE='openid profile email groups'
-    SNOOK_ADMIN_GROUP=snook-admins
+    ARTIO_AUTH=oidc
+    ARTIO_OIDC_ISSUER=https://keycloak.example/realms/artio
+    ARTIO_OIDC_CLIENT_ID=artio
+    ARTIO_OIDC_CLIENT_SECRET=...
+    ARTIO_OIDC_REDIRECT_URI=https://artio.corp.example/v1/auth/callback
+    ARTIO_OIDC_SCOPE='openid profile email groups'
+    ARTIO_ADMIN_GROUP=artio-admins
 
 Most providers send no group claim unless asked, which is what the scope is
 for: Keycloak wants a `groups` client scope, Entra ID emits them only when the
@@ -148,7 +148,7 @@ app registration is configured to.
 
 ### Who may do what
 
-`SNOOK_ADMIN_GROUP` is **required** whenever authentication is on. Its members
+`ARTIO_ADMIN_GROUP` is **required** whenever authentication is on. Its members
 may add and remove connections and catalogs and set the git remote. Everybody
 else may do everything else — discover, classify, draft, map, check quality
 and publish — and may read the settings, because a pipeline is built by
@@ -160,24 +160,24 @@ variable. `docs/AUTHORIZATION.md` is the full description.
 
 ## Verifying an installation
 
-    snook-run -version
-    snook-load -version
-    snook-extract -version
-    snook-etl -version
+    artio-run -version
+    artio-load -version
+    artio-extract -version
+    artio-etl -version
 
 Four lines naming the same version and revision is a complete installation. A
 mixed set means a partial upgrade, which is the failure this check is for:
-`snook-run` passes `-business-date` to `snook-load`, and an older `snook-load`
+`artio-run` passes `-business-date` to `artio-load`, and an older `artio-load`
 rejects it.
 
 For a deployment with authentication on, sign in and ask the API who it thinks
 you are:
 
-    curl -su "$USER" https://snook.corp.example/v1/auth/me
+    curl -su "$USER" https://artio.corp.example/v1/auth/me
 
     {"user":"alice","admin":true,"auth_mode":"basic","admin_group_configured":true}
 
-`admin_group_configured: false` means `SNOOK_ADMIN_GROUP` is unset and nobody
+`admin_group_configured: false` means `ARTIO_ADMIN_GROUP` is unset and nobody
 can change settings. `admin: false` for somebody who should be an
 administrator means the directory did not return the group — on LDAP, check
 that `memberOf` is readable by the user themselves.

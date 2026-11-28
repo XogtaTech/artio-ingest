@@ -17,7 +17,7 @@
 
 // Package hdfs is a FileIO over HDFS, registered for the hdfs:// scheme.
 //
-// SNOOK PATCH: this package does not exist upstream. Import it for its side
+// ARTIO PATCH: this package does not exist upstream. Import it for its side
 // effect, the way io/gocloud is imported for object storage:
 //
 //	import _ "github.com/apache/iceberg-go/io/hdfs"

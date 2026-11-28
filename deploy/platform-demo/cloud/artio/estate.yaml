@@ -21,13 +21,13 @@ clouds:
     catalog:
       kind: glue
       region: ${AWS_REGION}
-      location: s3://${SNOOK_CLOUD_BUCKET}
+      location: s3://${ARTIO_CLOUD_BUCKET}
       # A table's location under the Glue convention, so a replica lands where
       # an AWS reader expects to find it.
       tableLayout: "{ns}.db/{table}"
     store:
       kind: s3
-      bucket: ${SNOOK_CLOUD_BUCKET}
+      bucket: ${ARTIO_CLOUD_BUCKET}
       region: ${AWS_REGION}
       accessKeyId: ${AWS_ACCESS_KEY_ID}
       secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
@@ -39,12 +39,12 @@ clouds:
       uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
       warehouse: bl://projects/${GCP_PROJECT}/catalogs/${GCP_BIGLAKE_CATALOG}
       project: ${GCP_PROJECT}
-      location: gs://${SNOOK_GCS_BUCKET}/warehouse
+      location: gs://${ARTIO_GCS_BUCKET}/warehouse
       tableLayout: "{ns}/{table}"
       serviceAccountKey: /gcp/key.json
     store:
       kind: gcs
-      bucket: ${SNOOK_GCS_BUCKET}
+      bucket: ${ARTIO_GCS_BUCKET}
       serviceAccountKey: /gcp/key.json
       prefix: dr
     namespaceSuffix: ""

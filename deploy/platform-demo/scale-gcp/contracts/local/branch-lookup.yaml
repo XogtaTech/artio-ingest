@@ -7,7 +7,7 @@ description: 'Branch reference data for reporting. Owner: retail-banking data of
 source:
   kind: sql
   engine: postgres
-  dsn_ref: vault:secret/data/snook/branch#dsn
+  dsn_ref: vault:secret/data/artio/branch#dsn
   table: public.branch
 schema:
   fields:

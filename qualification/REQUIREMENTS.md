@@ -18,7 +18,7 @@ The application assumes a cluster exists and that someone else runs it.
 | | Requirement |
 |---|---|
 | **Namespace** | One to deploy into. The exercise uses `qualification`. |
-| **Image** | `snook-qual:exercise` — what `qualification/Dockerfile` builds from `docs/install.sh` — pullable by the cluster, from a registry or preloaded into a local one. |
+| **Image** | `artio-qual:exercise` — what `qualification/Dockerfile` builds from `docs/install.sh` — pullable by the cluster, from a registry or preloaded into a local one. |
 | **Egress** | Pods must resolve and reach the source database, the object store and every catalog the contract names. |
 | **Config** | A ConfigMap carrying the contract, and a Secret carrying the credentials, both mounted by the Job. `k8s/job.yaml` is the shape. |
 | **Nothing else** | No CRDs, no operator, no admission webhook, no cluster-scoped RBAC. The workload is an ordinary Job. |
@@ -27,8 +27,8 @@ The application assumes a cluster exists and that someone else runs it.
 
 The platform needs to reach the source database, the object store, every
 catalog the contract names, and the vault. It needs nothing else, and there is
-no NetworkPolicy shipped for it — Raaga's charts have three, snook and
-snooketl have none.
+no NetworkPolicy shipped for it — Artio Orchestra's charts have three, Artio Ingest and
+artio-etl have none.
 
 `k8s/network-policy.yaml` is that list turned into a policy: a default-deny
 egress and an allow-list beside it. Apply both — NetworkPolicies are additive,
@@ -54,7 +54,7 @@ repaired.
 An honest requirement rather than a design anyone would choose. Two components
 read their object-store settings from two different variables:
 
-    SNOOK_S3_PROPS           the extractor's mirror writes
+    ARTIO_S3_PROPS           the extractor's mirror writes
     PUSHPARQ_CATALOG_PROPS   the loader's catalog and data files
 
 Both take the same `s3.endpoint=...,s3.path-style-access=...` string, and
@@ -78,8 +78,8 @@ what it needs and the deployment is expected to have put it there.
     vault:<mount>/data/<path>#<key>      the form the scaffold writes
     vault:<mount>/<path>#<key>           completed to the KV-v2 form above
 
-`secret/data/snook/cloud/aws#CATALOG_PROPS` reads the key `CATALOG_PROPS` from
-the secret at `snook/cloud/aws` in the `secret` mount. The other schemes a
+`secret/data/artio/cloud/aws#CATALOG_PROPS` reads the key `CATALOG_PROPS` from
+the secret at `artio/cloud/aws` in the `secret` mount. The other schemes a
 reference may use are `env:`, `file:`, `awssm:` and `azkv:`; Vault is the one
 this profile assumes.
 
@@ -90,7 +90,7 @@ this profile assumes.
 | `source.dsn_ref` | The source DSN, whole — `postgres://user:password@host:5432/db?sslmode=require`. Not a password on its own. |
 | `destination.catalog.props_ref` | The catalog's properties as `k=v,k=v`, including the object-store endpoint and `s3.path-style-access` where the store needs it. |
 | `destination.catalogs_also[].catalog.props_ref` | The same, per mirror catalog. Each mirror has its own. |
-| `transfer.auth_ref` | Object-store credentials for `snook-ship`. A reference with no `#key` is passed as a Vault secret *path*, which is what that tool expects. |
+| `transfer.auth_ref` | Object-store credentials for `artio-ship`. A reference with no `#key` is passed as a Vault secret *path*, which is what that tool expects. |
 | `tokenization.vault` | The Vault the tokenizer reaches for `vault-token` and `encrypt` modes. Modes that are computed locally — `mask`, `pseudonymize` — contact nothing, though the schema requires the field regardless. |
 
 ### How the platform authenticates
@@ -125,23 +125,23 @@ current value and no fallback, which works and gives up that one recovery.
 The authoring API separates two roles, and a qualified deployment has to have
 decided which people are in which.
 
-    SNOOK_AUTH=basic|oidc         authorization applies in both
-    SNOOK_ADMIN_GROUP=...         the group whose members may change settings
-    SNOOK_SESSION_KEY=...         >= 32 bytes, required whenever auth is on
-    SNOOK_COOKIE_SECURE=true      behind HTTPS
-    SNOOK_BROWSE_ROOTS=...        narrow the filesystem boundary deliberately
+    ARTIO_AUTH=basic|oidc         authorization applies in both
+    ARTIO_ADMIN_GROUP=...         the group whose members may change settings
+    ARTIO_SESSION_KEY=...         >= 32 bytes, required whenever auth is on
+    ARTIO_COOKIE_SECURE=true      behind HTTPS
+    ARTIO_BROWSE_ROOTS=...        narrow the filesystem boundary deliberately
 
-Members of `SNOOK_ADMIN_GROUP` may add and remove connections and catalogs and
+Members of `ARTIO_ADMIN_GROUP` may add and remove connections and catalogs and
 set the git remote. Everybody else authenticated may discover, classify,
 draft, check and publish, and may read the settings.
 
-`SNOOK_ADMIN_GROUP` is a precondition, not a default: unset means nobody may
+`ARTIO_ADMIN_GROUP` is a precondition, not a default: unset means nobody may
 change settings, and the exercise reports that as a missing precondition
 rather than working around it. The same applies to the key vault —
-`KEYRING_API_TOKEN` on the vault and `SNOOK_KEYRING_AUTH` on the caller must
+`ARTIO_KEYRING_API_TOKEN` on the vault and `ARTIO_KEYRING_AUTH` on the caller must
 hold the same value, or every protection request refuses.
 
-`snook/docs/AUTHORIZATION.md` describes the split; `docs/INSTALL.md` has the
+`artio-ingest/docs/AUTHORIZATION.md` describes the split; `docs/INSTALL.md` has the
 directory and identity-provider settings.
 
 ## What the exercise does with all this

@@ -11,8 +11,8 @@ is gone, so harvesting runs continuously from the first phase, not at the end.
 
 | agent | box | role | owns |
 |---|---|---|---|
-| A1 | kr | keyring | keyvaultd, its Postgres primary |
-| A2 | kr-sb | standby,raaga | keyring's standby, Raaga on k3s, Prometheus and Grafana |
+| A1 | kr | keyring | artio-keyringd, its Postgres primary |
+| A2 | kr-sb | standby,orchestra | keyring's standby, Artio Orchestra on k3s, Prometheus and Grafana |
 | A3 | cu | custody | gateway, tokenize, vaultsvc, hmacsvc, Vault, Postgres primary |
 | A4 | cu-sb | standby | custody's standby |
 | A5 | src1 | source (ebcdic) | the mainframe file and its jobs |
@@ -114,10 +114,10 @@ steady state overstates the cost of running this by an order of magnitude —
 and a headline that quotes only the warm number hides what the first load will
 take.
 
-One thing to watch in the warm runs: Custody resolves from its shards without
-touching Postgres, but Keyring records a sighting per subject per dataset. On a
+One thing to watch in the warm runs: Artio Custody resolves from its shards without
+touching Postgres, but Artio Keyring records a sighting per subject per dataset. On a
 dataset it has seen before those are conflicts that write nothing; on a new
-dataset they are inserts. Whether Keyring's steady state is read-mostly or
+dataset they are inserts. Whether Artio Keyring's steady state is read-mostly or
 write-heavy is a question this session can answer and nothing else has.
 
 ### P3 — 1:30–3:00 · the baseline, one source at a time (A5, then A6, then A7)
@@ -172,7 +172,7 @@ verbatim.
 
 - **A8:** load the delivered Parquet into Iceberg tables, then run the ETL jobs
   over them. Record rows in, rows out, and time.
-- **A2:** drive one of the above through Raaga rather than by hand, so the
+- **A2:** drive one of the above through Artio Orchestra rather than by hand, so the
   orchestrated path is exercised, not just the direct one.
 
 ### P8 — 8:45–9:45 · harvest (all agents, in parallel)
@@ -214,7 +214,7 @@ For anything run by hand, the agent writes the same shape beside it.
 | **resolves per second at steady state** (the operating number) | A5–A7, A1, A3 | warm runs |
 | mints per second, and how it decays with vault size (the migration number) | A1, A3 | cold runs, service logs, Prometheus |
 | what a nightly load with ~1% new keys costs | A5 | P5 |
-| whether Keyring's steady state writes (sightings) or only reads | A1 | Postgres stats across a warm run |
+| whether Artio Keyring's steady state writes (sightings) or only reads | A1 | Postgres stats across a warm run |
 | what a synchronous standby on another host costs | A3, A4 | commit latency against replay lag |
 | rows per second per source kind | A5, A6, A7 | `summary.tsv` per run |
 | what three sources at once do to one vault | A1, A3 | per-source rates in P3 against P4 |
@@ -244,8 +244,8 @@ without reloading the vault.
 
 | agent | box | role | owns |
 |---|---|---|---|
-| A1 | kr | keyring | keyvaultd, its Postgres primary |
-| A2 | kr-sb | standby,raaga | keyring's standby, Raaga, Prometheus and Grafana |
+| A1 | kr | keyring | artio-keyringd, its Postgres primary |
+| A2 | kr-sb | standby,orchestra | keyring's standby, Artio Orchestra, Prometheus and Grafana |
 | A3 | cu | custody | gateway, tokenize, vaultsvc, hmacsvc, Vault, Postgres primary |
 | A4 | cu-sb | standby | custody's standby |
 | A5–A8 | src1–src4 | source (ebcdic) | the mainframe file and its jobs, one box each |
@@ -260,13 +260,13 @@ open P-A until they are as stated:
 
     # A1: the pool exceeds every caller at once (6 x XOGTA_KEYRING_CONC)
     ssh kr "grep -o 'pool_max_conns=[0-9]*' /etc/xogta/keyring.env"          # 256
-    ssh kr "journalctl -u xogta-keyvaultd --no-pager | grep -c pool_max_conns" # 0 warnings
+    ssh kr "journalctl -u xogta-artio-keyringd --no-pager | grep -c pool_max_conns" # 0 warnings
     # A1, A3: the measured Postgres settings are live, on primary and standby
     ssh <box> "su postgres -c \"psql -p 5432 -qAtc \\\"SELECT name, setting FROM pg_settings
       WHERE name IN ('max_wal_size','checkpoint_timeout','wal_compression','max_connections')\\\"\""
                                    # 65536 (MB), 1800 (s), lz4, 1000 — on all four clusters
-    # A1, A3: GOGC=800 is in the environment of keyvaultd, vaultsvc and tokenize
-    ssh <box> 'for p in $(pgrep -f "keyvaultd|tok-vaultsvc|tok-tokenize"); do
+    # A1, A3: GOGC=800 is in the environment of artio-keyringd, vaultsvc and tokenize
+    ssh <box> 'for p in $(pgrep -f "artio-keyringd|tok-vaultsvc|tok-tokenize"); do
       tr "\0" "\n" </proc/$p/environ | grep ^GOGC; done'                    # GOGC=800 each
 
 Every source box runs the same slice shape: the same seed arguments, so every
@@ -282,11 +282,11 @@ kr and cu, written by A1 and A3 with the same label. Labels below are exact.
 For the length of every labelled run, A1 on kr and A3 on cu run:
 
     L=<label>; R=/srv/xogta/results/$L; mkdir -p $R
-    pidstat -u -r -h -C 'keyvaultd|tok-|postgres' 5 >$R/pidstat.txt &      # CPU per process
+    pidstat -u -r -h -C 'artio-keyringd|tok-|postgres' 5 >$R/pidstat.txt &      # CPU per process
     mpstat 5 >$R/mpstat.txt &                                              # CPU per box
     while :; do date -u +%FT%TZ; for p in 18091 9464 9465 9466; do
         curl -s http://$(hostname -I | awk '{print $1}'):$p/metrics 2>/dev/null |
-        grep -E '^(http_requests_in_flight|keyring_subject_keys_total)'; done; sleep 5
+        grep -E '^(http_requests_in_flight|artio_keyring_subject_keys_total)'; done; sleep 5
     done >$R/inflight.txt &
     # ... run ... then kill %1 %2 %3
 
@@ -345,7 +345,7 @@ so this seed is done by hand and its exact command saved as
 
 Record the same table row as P-A (N=6), plus per box `values_minted` and
 `values_looked_up` from `summary.tsv`, and from A1/A3 the minted counter's
-delta (`keyring_subject_keys_total{outcome="minted"}` on kr; custody's assigned
+delta (`artio_keyring_subject_keys_total{outcome="minted"}` on kr; custody's assigned
 counter on cu). Expected minted counts are written in the status file **before**
 the run; a mismatch is the finding. The comparison that matters is P-B's
 aggregate against P-A's N=6: the price of 3% minting at full fan-in.

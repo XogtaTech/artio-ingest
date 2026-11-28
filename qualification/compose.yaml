@@ -14,40 +14,44 @@
 #   sh qualification/rig.sh up      # bring it up
 #   sh qualification/rig.sh down    # take it down, keeping the data
 #   sh qualification/rig.sh clean   # take it down and delete the data
-name: snook-qualification
+name: artio-qualification
 
 services:
   minio:
-    image: minio/minio:latest
+    # MinIO's images were withdrawn from Docker Hub (every minio/minio and
+    # minio/mc pull is refused), so the S3 API is Versity's gateway over a
+    # directory. Same service name, container name, port and credentials:
+    # nothing that talks to the lake changes.
+    image: versity/versitygw:v1.11.0
     container_name: qual-minio
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports: ["127.0.0.1:9100:9000", "127.0.0.1:9101:9001"]
+    entrypoint: ["versitygw"]
+    command: ["--access", "minioadmin", "--secret", "minioadmin", "--port", ":9000", "posix", "/data"]
+    ports: ["127.0.0.1:9100:9000"]
     volumes:
-      # SNOOK_QUAL_DATA must be a path Docker Desktop shares. A directory under
-      # the user's home is shared by default; /tmp is not — a bind mount there
-      # becomes an empty directory inside the VM, silently, and MinIO comes up
-      # with no buckets and no error.
-      - ${SNOOK_QUAL_DATA:-~/.snook/qualification-data}:/data
+      # ARTIO_QUAL_DATA must be a path Docker Desktop shares. A directory under
+      # the user's home is shared by default; /tmp is not: a bind mount there
+      # becomes an empty directory inside the VM, silently, and the store comes
+      # up with no buckets and no error.
+      - ${ARTIO_QUAL_DATA:-~/.artio/qualification-data}:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
       interval: 3s
       timeout: 3s
       retries: 30
 
   minio-init:
-    image: minio/mc:latest
+    image: curlimages/curl:8.10.1
     container_name: qual-minio-init
     depends_on:
       minio: { condition: service_healthy }
+    # Each bucket is created, or found already there on a restart.
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://qual-minio:9000 minioadmin minioadmin;
-      mc mb --ignore-existing local/warehouse;
-      mc mb --ignore-existing local/warehouse-mirror;
-      echo 'buckets ready';
+      ( curl -sf -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user minioadmin:minioadmin -X PUT http://qual-minio:9000/warehouse ||
+      curl -sf -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user minioadmin:minioadmin http://qual-minio:9000/warehouse ) &&
+      ( curl -sf -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user minioadmin:minioadmin -X PUT http://qual-minio:9000/warehouse-mirror ||
+      curl -sf -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user minioadmin:minioadmin http://qual-minio:9000/warehouse-mirror ) &&
+      echo 'buckets ready'
       "
 
   # The source. A real database rather than a CSV, because the profile's
@@ -63,7 +67,7 @@ services:
       PGDATA: /var/lib/postgresql/data/pgdata
     ports: ["127.0.0.1:55432:5432"]
     volumes:
-      - ${SNOOK_QUAL_DATA:-~/.snook/qualification-data}/postgres:/var/lib/postgresql/data
+      - ${ARTIO_QUAL_DATA:-~/.artio/qualification-data}/postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d source"]
       interval: 3s
@@ -98,7 +102,7 @@ services:
       - "127.0.0.1:39017:39017"
       - "127.0.0.1:39041-39045:39041-39045"
     volumes:
-      - ${SNOOK_QUAL_DATA:-~/.snook/qualification-data}/hana:/hana/mounts
+      - ${ARTIO_QUAL_DATA:-~/.artio/qualification-data}/hana:/hana/mounts
     ulimits:
       nofile: {soft: 1048576, hard: 1048576}
     # SAP's documented run command also sets kernel.shmmax, shmall and shmmni.

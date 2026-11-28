@@ -1,11 +1,11 @@
 {
-  "gcp-biglake": {
+  "bank-lake": {
     "kind": "biglake",
-    "warehouse": "bl://projects/snook-demo-260905/catalogs/snook_demo",
+    "warehouse": "bl://projects/snook-demo-260905/catalogs/artio_demo",
     "access": "readwrite",
     "properties": {
       "gcp.project": "snook-demo-260905",
-      "gcp.catalog": "snook_demo"
+      "gcp.catalog": "artio_demo"
     }
   }
 }

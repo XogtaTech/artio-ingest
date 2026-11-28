@@ -1,0 +1,107 @@
+#!/bin/sh
+# Everything the demo runs that is not a container, made once on a fresh
+# machine: the command-line tools, the two Python environments and the three
+# consoles' packages. Safe to run again: what is already there and working is
+# kept, and an environment that no longer runs (moved or half-built) is made
+# again.
+#
+#   ./setup.sh               # tools into ~/.artio/bin
+#   ARTIO_BIN=/some/dir ./setup.sh
+#
+# Needs Go, Python 3.9 or later, Node with npm, Docker (Colima or Docker
+# Desktop, with at least 8 GB for its VM), and the five checkouts side by side
+# in one directory: artio-ingest (this repository), artio-etl,
+# artio-orchestra, artio-keyring and artio-custody.
+#
+# The tools are the six release/package.sh ships, so a demo built from source
+# runs what a customer installs. With a release installed instead
+# (release/install.sh), set ARTIO_SKIP_TOOLS=1: register.py finds the tools on
+# PATH, or in ARTIO_BIN.
+set -eu
+cd "$(dirname "$0")"
+INGEST=$(cd ../.. && pwd); ESTATE=$(cd "$INGEST/.." && pwd)
+BIN=${ARTIO_BIN:-$HOME/.artio/bin}
+PY=${PYTHON:-python3}
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "setup.sh: $1 is not on PATH; $2" >&2; exit 2; }; }
+need "$PY" "install Python 3.9 or later"
+need npm "install Node.js (it brings npm)"
+missing=""
+for r in artio-etl artio-orchestra artio-keyring artio-custody; do [ -d "$ESTATE/$r" ] || missing="$missing $r"; done
+[ -z "$missing" ] || { echo "setup.sh: missing beside artio-ingest in $ESTATE:$missing; clone them there" >&2; exit 2; }
+
+# Docker: the estate's services run in its VM. Phase 2 (Oracle and Artio
+# Keyring) is the largest at about 7 GB, so a smaller VM is stopped here
+# rather than half way through a day.
+need docker "install Colima (brew install colima docker docker-compose) or Docker Desktop"
+docker info >/dev/null 2>&1 || { echo "setup.sh: Docker is installed but not running; start it (colima start --cpu 4 --memory 8, or open Docker Desktop)" >&2; exit 2; }
+docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1 ||
+  { echo "setup.sh: Docker Compose is missing; brew install docker-compose, or use Docker Desktop" >&2; exit 2; }
+mem=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
+if [ "$mem" -lt 7500000000 ]; then
+  echo "setup.sh: Docker's VM has $((mem / 1048576)) MiB; the demo needs 8 GB. Colima: colima stop && colima start --cpu 4 --memory 8. Docker Desktop: Settings > Resources > Memory" >&2
+  exit 2
+fi
+
+if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
+  need go "install Go, or install a release with release/install.sh and set ARTIO_SKIP_TOOLS=1"
+  echo "tools, into $BIN"
+  mkdir -p "$BIN"
+  for t in artio-ingest/artio-decode:artio-decode artio-ingest/artio-extract:artio-extract artio-ingest/artio-ship:artio-ship \
+           artio-ingest/artio-load:artio-load artio-ingest/artio-run:artio-run artio-etl:artio-etl; do
+    dir=${t%%:*}; tool=${t##*:}
+    printf '  %-30s' "$tool"
+    ( cd "$ESTATE/$dir" && go build -trimpath -o "$BIN/$tool" "./cmd/$tool" )
+    echo ok
+  done
+  # Db2, for the EHR set's db2 kind: artio-extract built against IBM's CLI
+  # driver, which IBM publishes for both Mac architectures and this fetches
+  # into ~/.artio/db2 (accepting IBM's licence for it is yours to do).
+  if [ "${ARTIO_WITH_DB2:-0}" = 1 ]; then
+    H="$HOME/.artio/db2/clidriver"
+    if [ ! -f "$H/lib/libdb2.dylib" ]; then
+      echo "  IBM Db2 clidriver, into $HOME/.artio/db2"
+      mkdir -p "$HOME/.artio/db2"
+      ( cd "$ESTATE/artio-ingest/artio-extract" && setup=$(go list -m -f '{{.Dir}}' github.com/ibmdb/go_ibm_db)/installer/setup.go &&
+        cp "$setup" "$HOME/.artio/db2/setup.go" && chmod u+w "$HOME/.artio/db2/setup.go" &&
+        cd "$HOME/.artio/db2" && go run setup.go "$HOME/.artio/db2" >/dev/null )
+    fi
+    printf '  %-30s' "artio-extract (with Db2)"
+    ( cd "$ESTATE/artio-ingest/artio-extract" &&
+      CGO_ENABLED=1 CGO_CFLAGS="-I$H/include" CGO_LDFLAGS="-L$H/lib" \
+        go build -tags db2sql -trimpath -o "$BIN/artio-extract" ./cmd/artio-extract 2>/dev/null )
+    # IBM's library names itself bare (libdb2.dylib), and macOS drops
+    # DYLD_LIBRARY_PATH for the shells the jobs run in, so the binary is told
+    # where it is, and signed again after the edit.
+    install_name_tool -change libdb2.dylib "$H/lib/libdb2.dylib" "$BIN/artio-extract" 2>/dev/null
+    codesign -s - -f "$BIN/artio-extract" 2>/dev/null
+    echo ok
+  fi
+fi
+
+# A venv is kept only if its launcher still runs: one moved with its
+# directory keeps launchers that point at the old path, and fails only when
+# the demo starts.
+venv() {  # <dir> <check: a launcher, or python -c '<imports>'> <pip arguments...>
+  dir=$1 check=$2; shift 2
+  ok() { case "$check" in *" "*) "$dir/bin/python" -c "${check#python -c }" ;; *) "$dir/bin/$check" --version ;; esac >/dev/null 2>&1; }
+  printf '  %-30s' "$(basename "$(dirname "$dir")")"
+  if ok; then echo "kept"; return; fi
+  rm -rf "$dir"
+  "$PY" -m venv "$dir"
+  "$dir/bin/python" -m pip install -q --upgrade pip
+  "$dir/bin/python" -m pip install -q "$@"
+  ok || { echo "setup.sh: $dir was made but does not work ($check)" >&2; exit 1; }
+  echo "made"
+}
+echo "python environments"
+venv "$ESTATE/artio-orchestra/.venv" uvicorn -e "$ESTATE/artio-orchestra"
+venv "$INGEST/artio-ingest-api/.venv" uvicorn -r "$INGEST/artio-ingest-api/requirements.txt"
+venv "$INGEST/deploy/platform-demo/ehr/.venv" "python -c import yaml, pyarrow, fastavro, psycopg, pymysql, oracledb, pymssql" -r "$INGEST/deploy/platform-demo/ehr/requirements.txt"
+
+echo "console packages"
+for d in "$INGEST/artio-ingest-ui" "$ESTATE/artio-orchestra/ui" "$ESTATE/artio-etl/ui"; do
+  printf '  %-30s' "$(basename "$(dirname "$d")")/$(basename "$d")"
+  if [ -x "$d/node_modules/.bin/vite" ]; then echo "kept"; else ( cd "$d" && npm ci --no-audit --no-fund --loglevel=error >/dev/null ); echo "made"; fi
+done
+echo "ready: ./estate.sh 1, then artio-orchestra/register.py (GUIDE.md section 1)"

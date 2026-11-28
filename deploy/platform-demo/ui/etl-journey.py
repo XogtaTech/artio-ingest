@@ -1,4 +1,4 @@
-"""Author one snooketl pipeline in the editor, in a real browser, and photograph
+"""Author one artio-etl pipeline in the editor, in a real browser, and photograph
 every step.
 
     python3 etl-journey.py <pipeline.json> <shots dir> [--editor http://127.0.0.1:5175/]
@@ -7,7 +7,7 @@ The pipeline JSON says what a person would build: the blocks, their columns
 and filters, the joins with their grouping, the target loads, the run
 parameters. The script clicks it in — Add source, the inspector, Add join,
 Group and aggregate, Add target load — and presses Save. What lands on disk
-is what the editor sent to the control plane and snook-etl validated: the
+is what the editor sent to the control plane and artio-etl validated: the
 document the editor holds, not this file.
 """
 import json

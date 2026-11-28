@@ -1,6 +1,6 @@
 # Native drivers are a runtime prerequisite, not a bundled component
 
-Two of snook-extract's source types need a C library that this project does not
+Two of artio-extract's source types need a C library that this project does not
 ship: DB2 (`-tags db2sql`, IBM's CLI driver) and generic ODBC (`-tags odbcsql`,
 a driver manager such as unixODBC). Everything else — Postgres, MySQL, SQL
 Server, Oracle, Sybase, Kafka, files — is pure Go and needs nothing installed.
@@ -40,7 +40,7 @@ Then build against it:
     CGO_ENABLED=1 \
       CGO_CFLAGS="-I$U/include" \
       CGO_LDFLAGS="-L$U/lib -lodbc" \
-      go build -tags odbcsql ./cmd/snook-extract
+      go build -tags odbcsql ./cmd/artio-extract
 
 Two harmless linker warnings on Apple Silicon: `ignoring duplicate libraries:
 '-lodbc'`, and a search for `/usr/local/opt/unixodbc/lib`, which is the Intel
@@ -60,7 +60,7 @@ See [db2-setup.md](db2-setup.md), which covers the arm64 macOS clidriver
 download, the CGO flags, and — the part that wastes an afternoon — the
 `install_name_tool` step. IBM's `libdb2.dylib` records a *bare* install name, so
 dyld ignores rpath and `DYLD_*` is stripped when a subprocess is spawned; the
-binary works from a shell and fails the moment snook-api runs it, until the
+binary works from a shell and fails the moment artio-ingest-api runs it, until the
 dependency is repointed at an absolute path.
 
 ## The installer we do not call

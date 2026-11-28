@@ -31,7 +31,7 @@ INVENTORY=${INVENTORY:-./estate.inventory}
 # name role extras — the same shape the real inventory has, so the rehearsal
 # and the session differ in addresses and nothing else.
 BOXES="kr:keyring:
-kr-sb:standby,raaga:STANDBY_OF=keyring
+kr-sb:standby,orchestra:STANDBY_OF=keyring
 cu:custody:
 cu-sb:standby:STANDBY_OF=custody
 src1:source:SOURCE_KIND=ebcdic
@@ -55,7 +55,7 @@ cmd_up() {
 		lxc network create "$NET" ipv4.address="$SUBNET.1/24" ipv4.nat=true ipv6.address=none >/dev/null
 
 	step "profile"
-	# Containers that run Postgres, lock memory, and (on the raaga box) k3s
+	# Containers that run Postgres, lock memory, and (on the orchestra box) k3s
 	# need more than the default profile allows.
 	lxc profile show "$PROFILE" >/dev/null 2>&1 || lxc profile create "$PROFILE" >/dev/null
 	cat <<EOF | lxc profile edit "$PROFILE"

@@ -2,7 +2,7 @@ contract: 1
 name: customers_parquet
 source:
   kind: files
-  path: /home/artio/snook-guide-data/customers.parquet
+  path: /home/artio/artio-guide-data/customers.parquet
 schema:
   fields:
   - name: customer_id
@@ -28,7 +28,7 @@ destination:
   table: guide.customers_parquet
   load:
     mode: append
-  landed_prefix: file:///home/artio/.snook/landed
+  landed_prefix: file:///home/artio/.artio/landed
   create_if_absent: true
 policy:
   schema_check: fingerprint

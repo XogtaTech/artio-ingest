@@ -16,14 +16,14 @@ makes the loader resolve the table's own location and land under it.
 
 ## Cloud Shell, once
 
-The Entra service principal the demo already uses (`snook-demo-runner`,
+The Entra service principal the demo already uses (`artio-demo-runner`,
 already Storage Blob Data Contributor on the account) is the identity for
 the catalog too, so there is one identity and one secret for the whole
 cloud. Re-export `RG`, `LOC` and `SA` from the Azure setup if the shell
 has been restarted.
 
-    export RG=snook-demo LOC=eastus SA=<the storage account>
-    export SP=$(az ad sp list --display-name snook-demo-runner --query '[0].appId' -o tsv)
+    export RG=artio-demo LOC=eastus SA=<the storage account>
+    export SP=$(az ad sp list --display-name artio-demo-runner --query '[0].appId' -o tsv)
     export TENANT=$(az account show --query tenantId -o tsv)
 
     # 0. `az databricks` lives in an extension, and the resource provider is
@@ -32,16 +32,16 @@ has been restarted.
     az provider register -n Microsoft.Databricks --wait
 
     # 1. The workspace. Premium: Unity Catalog is not on standard.
-    az databricks workspace create -n snook-demo-dbx -g $RG -l $LOC --sku premium -o none
-    export DBX=$(az databricks workspace show -n snook-demo-dbx -g $RG --query workspaceUrl -o tsv)
+    az databricks workspace create -n artio-demo-dbx -g $RG -l $LOC --sku premium -o none
+    export DBX=$(az databricks workspace show -n artio-demo-dbx -g $RG --query workspaceUrl -o tsv)
 
     # 2. An access connector, and its identity on the container. This is how
     #    Unity reaches the storage; the service principal's own role covers
     #    what the loader and the ETL do directly.
-    az databricks access-connector create -n snook-demo-uc -g $RG -l $LOC --identity-type SystemAssigned -o none
-    export CONN=$(az databricks access-connector show -n snook-demo-uc -g $RG --query id -o tsv)
+    az databricks access-connector create -n artio-demo-uc -g $RG -l $LOC --identity-type SystemAssigned -o none
+    export CONN=$(az databricks access-connector show -n artio-demo-uc -g $RG --query id -o tsv)
     az role assignment create --role "Storage Blob Data Contributor" \
-      --assignee-object-id $(az databricks access-connector show -n snook-demo-uc -g $RG --query identity.principalId -o tsv) \
+      --assignee-object-id $(az databricks access-connector show -n artio-demo-uc -g $RG --query identity.principalId -o tsv) \
       --assignee-principal-type ServicePrincipal \
       --scope $(az storage account show -n $SA -g $RG --query id -o tsv) -o none
 
@@ -50,24 +50,24 @@ has been restarted.
     api() { curl -sS -X "$1" "https://$DBX$2" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' ${3:+-d "$3"}; echo; }
 
     # 4. The storage credential, the external location, the catalog and its
-    #    schemas. A workspace provisions its own catalog (snook_demo_dbx) over
+    #    schemas. A workspace provisions its own catalog (artio_demo_dbx) over
     #    Unity's managed storage; using that one needs none of this block, and
     #    is what the demo does. Create these only to hold the tables on the
     #    demo's own container instead.
     api POST /api/2.1/unity-catalog/storage-credentials \
-      "{\"name\":\"snook-demo\",\"azure_managed_identity\":{\"access_connector_id\":\"$CONN\"}}"
+      "{\"name\":\"artio-demo\",\"azure_managed_identity\":{\"access_connector_id\":\"$CONN\"}}"
     api POST /api/2.1/unity-catalog/external-locations \
-      "{\"name\":\"snook-demo\",\"url\":\"abfss://lake@$SA.dfs.core.windows.net/uc\",\"credential_name\":\"snook-demo\"}"
+      "{\"name\":\"artio-demo\",\"url\":\"abfss://lake@$SA.dfs.core.windows.net/uc\",\"credential_name\":\"artio-demo\"}"
     api POST /api/2.1/unity-catalog/catalogs \
-      "{\"name\":\"snook_demo\",\"storage_root\":\"abfss://lake@$SA.dfs.core.windows.net/uc\"}"
+      "{\"name\":\"artio_demo\",\"storage_root\":\"abfss://lake@$SA.dfs.core.windows.net/uc\"}"
     for s in raw silver gold probe; do
-      api POST /api/2.1/unity-catalog/schemas "{\"name\":\"$s\",\"catalog_name\":\"snook_demo\"}"
+      api POST /api/2.1/unity-catalog/schemas "{\"name\":\"$s\",\"catalog_name\":\"artio_demo\"}"
     done
 
     # 5. The service principal in the workspace, and what it may do.
     api POST /api/2.0/preview/scim/v2/ServicePrincipals \
-      "{\"applicationId\":\"$SP\",\"displayName\":\"snook-demo-runner\",\"entitlements\":[{\"value\":\"workspace-access\"}]}"
-    api PATCH /api/2.1/unity-catalog/permissions/catalog/snook_demo \
+      "{\"applicationId\":\"$SP\",\"displayName\":\"artio-demo-runner\",\"entitlements\":[{\"value\":\"workspace-access\"}]}"
+    api PATCH /api/2.1/unity-catalog/permissions/catalog/artio_demo \
       "{\"changes\":[{\"principal\":\"$SP\",\"add\":[\"USE_CATALOG\",\"USE_SCHEMA\",\"CREATE_TABLE\",\"MODIFY\",\"SELECT\",\"APPLY_TAG\",\"EXTERNAL_USE_SCHEMA\"]}]}"
 
     echo "DATABRICKS_HOST=$DBX  AZURE_TENANT_ID=$TENANT"
@@ -101,8 +101,8 @@ writer. Without it, or without the metastore switch above, reads answer
 
 `DATABRICKS_HOST` is the workspace URL without the scheme
 (`adb-<id>.<n>.azuredatabricks.net`); `DATABRICKS_CATALOG` is the catalog
-to use, `snook_demo_dbx` for the one the workspace made for itself. The client id, the secret and the tenant are already in
-`secret/snook/cloud/azure`, and `vault/env.sh cloud/databricks` reads both
+to use, `artio_demo_dbx` for the one the workspace made for itself. The client id, the secret and the tenant are already in
+`secret/artio/cloud/azure`, and `vault/env.sh cloud/databricks` reads both
 secrets, derives the catalog's URI
 (`https://<host>/api/2.1/unity-catalog/iceberg-rest`), its token endpoint
 (Entra's, `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`)

@@ -3,8 +3,8 @@ name: customers_10m_protected
 description: Nightly card master from the AS/400. PAN vaulted; SIN and phone FPE.
 source:
   kind: unload
-  data: /home/artio/snook-guide-data/customer10m.dat
-  copybook: /home/artio/snook-guide-data/customer10m.cpy
+  data: /home/artio/artio-guide-data/customer10m.dat
+  copybook: /home/artio/artio-guide-data/customer10m.cpy
   encoding: ebcdic
   code_page: cp037
 schema:
@@ -61,7 +61,7 @@ destination:
   table: guide.customers_10m_protected
   load:
     mode: append
-  landed_prefix: file:///home/artio/.snook/landed
+  landed_prefix: file:///home/artio/.artio/landed
   create_if_absent: true
 policy:
   schema_check: fingerprint

@@ -26,8 +26,8 @@ Not adjectives. Each of these is a property with something behind it.
 
 | Claim | Where it is checked |
 |---|---|
-| Money arithmetic is exact, not floating point | `snooketl/internal/decimal`, and a cross-engine gate that compares decimals without float conversion |
-| The Go engine and Spark agree | `snooketl/docs/CONFORMANCE.md` — 177 cases through both, tolerances stated, mismatches fail the build |
+| Money arithmetic is exact, not floating point | `artio-etl/internal/decimal`, and a cross-engine gate that compares decimals without float conversion |
+| The Go engine and Spark agree | `artio-etl/docs/CONFORMANCE.md` — 177 cases through both, tolerances stated, mismatches fail the build |
 | A declared memory ceiling is enforced, not reported | `docs/SUPPORTED.md`, which states it precisely: which shapes are refused, which are only measured, and that a refusal on the resident path arrives after some memory has been held. The streaming path bounds its working set and lets the result stream past, because it never holds one |
 | A rerun does not duplicate rows | The batch guard, and `TestTheRecoveryMatrix` across four failure points |
 | The limits are written down | `docs/SUPPORTED.md`, generated from the engine so it cannot drift |

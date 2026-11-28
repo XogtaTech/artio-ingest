@@ -1,8 +1,8 @@
 # The generic ingestion metadata, checked against the platform
 
 Every field in `journey/ingestion.txt` entered through the UI on a new pipeline,
-saved, and executed with `snook-run`. No API shortcuts and no harness: the UI
-authors a contract and stops, so `snook-run run <contract.yaml>` is the product's
+saved, and executed with `artio-run`. No API shortcuts and no harness: the UI
+authors a contract and stops, so `artio-run run <contract.yaml>` is the product's
 execution path.
 
 Two pipelines were built and run:
@@ -13,7 +13,7 @@ Two pipelines were built and run:
 | `claims_file_ingestion_v1` | parquet → `ingest-only` → iceberg, append | 500 rows, 1 snapshot |
 
 Both read back with pyiceberg rather than trusting the writer. Both published
-their classification to the catalog as `snook.classification.*` properties.
+their classification to the catalog as `artio.classification.*` properties.
 
 Of the 21 fields the document lists: **10 can be entered in the UI, 5 are partial
 or API-only, and 6 have no home at all.**
@@ -27,7 +27,7 @@ or API-only, and 6 have no home at all.**
 | `target_catalog` | yes | catalog select |
 | `target_schema` | partial | the Namespace box is local component state and is **never written to the draft** — it only filters the table list, and the namespace must be repeated inside `target_table` |
 | `target_table` | yes | `dest_table`, required to be `namespace.table` |
-| `write_mode` | partial | append and upsert work; **OVERWRITE does not exist**; `scd2` is no longer offered anywhere — the UI, the API and contract validation all refuse it, because snook-load has no scd2 mode. History on an upsert is a separate shape that does render, as the `load.scd2` block |
+| `write_mode` | partial | append and upsert work; **OVERWRITE does not exist**; `scd2` is no longer offered anywhere — the UI, the API and contract validation all refuse it, because artio-load has no scd2 mode. History on an upsert is a separate shape that does render, as the `load.scd2` block |
 | `primary_keys` | yes | `load_keys`, shown only for upsert |
 | `partition_cols` | **absent** | nothing writes an Iceberg partition spec. `partition_column` is a different thing: the column a parallel *read* is split on |
 | `enable_uniform` | n/a | Delta UniForm; `dest_format` picks iceberg or delta directly |
@@ -65,7 +65,7 @@ right, and `direct-ingest` is built for it. For files it cannot currently run:
 - `extract-transfer-ingest` is the only combination that validates, and needs
   rclone or azcopy and a real object store;
 - `s3compat` is offered as a transfer provider but is unreachable either way —
-  snook-ship takes `--endpoint` and the transfer block has no field for one.
+  artio-ship takes `--endpoint` and the transfer block has no field for one.
 
 Parquet plus `ingest-only` is the only append path that runs, and it needs the
 file to arrive already converted *and* carrying a sidecar manifest, which nothing
@@ -78,7 +78,7 @@ for a database.
 ## Present in the engine, unreachable from the UI
 
 - `extract.split_strategy` — validated by the Go contract and passed to
-  snook-extract by the runner, but the API's `render()` has no line for it, so no
+  artio-extract by the runner, but the API's `render()` has no line for it, so no
   contract can carry one.
 - `partition_column`, `parallel`, `source_query`, `policy_schema_check`,
   `policy_on_drift`, `transfer_dest_path`, `luhn_scan`, `vault` — in the draft
@@ -95,7 +95,7 @@ columns, and a named reviewer on the classification.
 Found by building and running, not by reading. All fixed, with tests.
 
 - **Every CLI flag after the contract path was silently ignored** (`e654d7c`).
-  Go's flag parser stops at the first positional, and snook-run's own usage line
+  Go's flag parser stops at the first positional, and artio-run's own usage line
   documents that order — so the documented invocation ran a full extract while
   reporting success. `deploy/scale/run_matrix.py` was affected too.
 - **Six of the eight DQ checks were evaluated by nothing** (`cad53ec`, `f5cca5f`).

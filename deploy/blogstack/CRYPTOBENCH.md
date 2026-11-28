@@ -39,7 +39,7 @@ values a second while the key never leaves.
 ## What the index costs
 
 The resolve index is a map, and its cost is the reason
-`keyring/core/shardidx` exists:
+`artio-keyring/core/shardidx` exists:
 
     10,000,001 subjects loaded in 5.6s, 1,335 MB resident
 

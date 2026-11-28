@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render the distribution guide to a PDF.
 
-    ../../snook-api/.venv/bin/python dist/build.py [GUIDE.md] [dist/<name>.pdf]
+    ../../artio-ingest-api/.venv/bin/python dist/build.py [GUIDE.md] [dist/<name>.pdf]
 
 Markdown in, one self-contained PDF out: the images under evidence/ are
 resampled to print width and embedded, the page is laid out for A4 and
@@ -159,7 +159,7 @@ def main():
     page = ("<!doctype html><html><head><meta charset='utf-8'><title>%s</title>"
             "<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap'>"
             "<style>%s</style></head><body>"
-            "<section class='cover'><p class='eyebrow'>Snook · snooketl · Raaga · Custody · Keyring</p><h1>%s</h1>"
+            "<section class='cover'><p class='eyebrow'>Artio Ingest · artio-etl · Artio Orchestra · Artio Custody · Artio Keyring</p><h1>%s</h1>"
             "<p>%s</p>"
             "<p class='who'>XogtaTech · platform demonstration · %s</p></section>%s"
             "</body></html>") % (H.escape(title), CSS, inline(title), inline(opening), H.escape(span), body)

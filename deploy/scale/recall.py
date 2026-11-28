@@ -22,7 +22,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import emr_schema as S
 
-CONTRACTS = pathlib.Path.home() / ".snook" / "scale" / "out" / "contracts"
+CONTRACTS = pathlib.Path.home() / ".artio" / "scale" / "out" / "contracts"
 
 
 def declared(table: str) -> set[str]:
@@ -102,7 +102,7 @@ if __name__ == "__main__":
 # ASCII at 29.4% against EBCDIC's 47.1%, and those two are the same layout
 # differing only in decode path. Fixed-width pads every value to its declared
 # width, and a padded email address is not an email address to a recogniser
-# matching on shape. EBCDIC goes through snook-decode, which trims; the ASCII
+# matching on shape. EBCDIC goes through artio-decode, which trims; the ASCII
 # fixed path evidently does not.
 #
 # Worth fixing at the sample rather than in the data: trimming a sample before

@@ -9,7 +9,7 @@ working and is not.
 
 ## The first three commands
 
-    snook-run -version                       # which build is this
+    artio-run -version                       # which build is this
     ls <state>/<contract>/runs | tail -3     # the last few runs
     cat <state>/<contract>/runs/<ts>/run.json
 
@@ -25,7 +25,7 @@ usually correct and refusing; the question is what it is refusing about.
 The corollary matters when you are under pressure: **re-running is safe**. Every
 load is guarded on the batch, so offering the same batch twice does nothing the
 second time. You cannot make things worse by running it again, and the guard is
-tested — `TestTheRecoveryMatrix` in snook-run exercises the four points a
+tested — `TestTheRecoveryMatrix` in artio-run exercises the four points a
 delivery can fail at.
 
 ---
@@ -59,7 +59,7 @@ This is working as intended and is not usually an emergency: the contract said
 nobody agreed to. Decide whether the change is wanted:
 
 - **Wanted** — regenerate the schema block from a real extract with
-  `snook-run scaffold -from-manifest`, review the diff, commit it.
+  `artio-run scaffold -from-manifest`, review the diff, commit it.
 - **Not wanted** — the source changed unexpectedly. The pipeline is telling you
   something upstream moved.
 
@@ -84,7 +84,7 @@ a genuinely quiet period at the source — extracts zero rows and fails that rul
 Nothing is wrong with the pipeline or the data. Check the destination's
 watermark against the source's maximum:
 
-    snook-load watermark -catalog-provider rest -catalog-uri <uri> -table <ns.table>
+    artio-load watermark -catalog-provider rest -catalog-uri <uri> -table <ns.table>
 
 If they agree, the pipeline is up to date and the rule fired on an empty window.
 This is a known tension in what `row_count_min` means on an incremental
@@ -94,13 +94,13 @@ the operator's side beyond removing the rule or accepting the noise.
 ## `cannot tell where <table> has got to: <uri> did not answer`
 
 A destination could not be asked for its watermark. It may be unreachable, the
-table may not exist yet, or its `snook-load` may predate the `watermark`
+table may not exist yet, or its `artio-load` may predate the `watermark`
 subcommand.
 
 The run stopped before extracting because it could not tell which window to
 read. Check the catalog is up and reachable from the host the run is on:
 
-    snook-load watermark -catalog-provider rest -catalog-uri <uri> -table <ns.table>
+    artio-load watermark -catalog-provider rest -catalog-uri <uri> -table <ns.table>
 
 Exit 0 with two lines is a healthy answer. Exit 0 with no output means the
 table exists and has no watermark yet. A non-zero exit prints the reason.
@@ -115,7 +115,7 @@ The run refuses because extracting now would re-read rows a destination already
 holds and append them again. Find out which is behind:
 
     for uri in <primary> <mirror...>; do
-      snook-load watermark -catalog-provider rest -catalog-uri "$uri" -table <ns.table>
+      artio-load watermark -catalog-provider rest -catalog-uri "$uri" -table <ns.table>
     done
 
 Then bring them level. Usually the earlier run's batch is still in its run
@@ -134,18 +134,18 @@ the failure will say why.
 
 ## `MISSING_SIBLING` at install time
 
-The estate builds as a group. `snook`, `keyring`, `snooketl` and `mainframego`
+The estate builds as a group. `artio`, `keyring`, `artio-etl` and `mainframego`
 must sit under one parent directory. See `docs/INSTALL.md`.
 
 ## The run succeeded and the numbers look wrong
 
 Check the tool versions first:
 
-    snook-run -version && snook-load -version && snook-extract -version
+    artio-run -version && artio-load -version && artio-extract -version
 
 Four binaries reporting different versions is a partial upgrade, and that is a
-real cause of strange behaviour: `snook-run` passes `-business-date` to
-`snook-load`, and an older `snook-load` rejects it.
+real cause of strange behaviour: `artio-run` passes `-business-date` to
+`artio-load`, and an older `artio-load` rejects it.
 
 Then read the manifest chain. Every step records what it received and what it
 produced, and each links to the one before by hash, so the point where a count

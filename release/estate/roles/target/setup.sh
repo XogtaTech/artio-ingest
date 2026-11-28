@@ -9,7 +9,7 @@
 # What ends up running:
 #
 #   seaweedfs    an S3-compatible object store, TLS from the estate CA
-#   snook-load   the loader, and an Iceberg catalog it keeps beside the data
+#   artio-load   the loader, and an Iceberg catalog it keeps beside the data
 #
 # SeaweedFS rather than MinIO: MinIO withdrew its community binaries in 2025
 # and every download path now answers 410. SeaweedFS ships a static binary,
@@ -205,7 +205,7 @@ step "catalog"
 # A deployment with several would point -catalog-uri at a REST catalog instead.
 install -d -m 0750 "$DATA/catalog"
 write_secret_env /etc/xogta/target.env \
-	"SNOOK_S3_PROPS=s3.endpoint=https://$THIS_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1" \
+	"ARTIO_S3_PROPS=s3.endpoint=https://$THIS_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1" \
 	"AWS_ACCESS_KEY_ID=$S3_ACCESS_KEY" \
 	"AWS_SECRET_ACCESS_KEY=$S3_SECRET_KEY" \
 	"AWS_REGION=us-east-1" \
@@ -229,5 +229,5 @@ else
 	journalctl -u xogta-seaweedfs.service -n 20 --no-pager || true
 	fail "the object store did not become ready"
 fi
-"$BIN/snook-load" -version 2>/dev/null || true
+"$BIN/artio-load" -version 2>/dev/null || true
 say "done: target"

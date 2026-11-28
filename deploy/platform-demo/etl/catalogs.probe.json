@@ -4,12 +4,12 @@
     "warehouse": "s3://snook-demo-749771281141-260905/",
     "access": "readwrite",
     "propertiesRef": {
-      "glue.region": "vault:secret/data/snook/cloud/aws#AWS_REGION",
-      "s3.region": "vault:secret/data/snook/cloud/aws#AWS_REGION",
-      "glue.access-key-id": "vault:secret/data/snook/cloud/aws#AWS_ACCESS_KEY_ID",
-      "glue.secret-access-key": "vault:secret/data/snook/cloud/aws#AWS_SECRET_ACCESS_KEY",
-      "s3.access-key-id": "vault:secret/data/snook/cloud/aws#AWS_ACCESS_KEY_ID",
-      "s3.secret-access-key": "vault:secret/data/snook/cloud/aws#AWS_SECRET_ACCESS_KEY"
+      "glue.region": "vault:secret/data/artio/cloud/aws#AWS_REGION",
+      "s3.region": "vault:secret/data/artio/cloud/aws#AWS_REGION",
+      "glue.access-key-id": "vault:secret/data/artio/cloud/aws#AWS_ACCESS_KEY_ID",
+      "glue.secret-access-key": "vault:secret/data/artio/cloud/aws#AWS_SECRET_ACCESS_KEY",
+      "s3.access-key-id": "vault:secret/data/artio/cloud/aws#AWS_ACCESS_KEY_ID",
+      "s3.secret-access-key": "vault:secret/data/artio/cloud/aws#AWS_SECRET_ACCESS_KEY"
     }
   }
 }

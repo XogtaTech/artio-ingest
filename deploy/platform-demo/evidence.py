@@ -1,7 +1,7 @@
 """Photograph the touchpoints that are not a form to fill in.
 
-The authoring UI and Raaga's console are photographed by ui/journey.py and
-raaga/console.py as they are driven. What is left is what a reader wants to
+The authoring UI and Artio Orchestra's console are photographed by ui/journey.py and
+artio-orchestra/console.py as they are driven. What is left is what a reader wants to
 see afterwards: rows of the tables as a downstream reader sees them, the
 metrics, the traces, and the lineage graph Marquez draws from every run's
 OpenLineage events.
@@ -10,7 +10,7 @@ OpenLineage events.
     .venv/bin/python evidence.py observability <dir>         Grafana dashboard, Prometheus, Pushgateway, a Tempo trace
     .venv/bin/python evidence.py lineage <dir> [dataset...]  Marquez: the namespaces, each dataset's graph and columns
 
-(the Python is snook-api's, which carries Playwright.)
+(the Python is artio-ingest-api's, which carries Playwright.)
 """
 import csv
 import html
@@ -64,24 +64,24 @@ def tables(out, files):
 def observability(out):
     with sync_playwright() as p:
         b, pg = page(p, 1600, 1000)
-        pg.goto(f"{GRAFANA}/d/snook-platform?orgId=1&from=now-6h&to=now&kiosk", wait_until="networkidle"); pg.wait_for_timeout(6000)
-        shot(pg, f"{out}/grafana-snook-platform.png")
-        pg.goto(f"{GRAFANA}/d/snooketl-pipelines?orgId=1&from=now-6h&to=now&kiosk", wait_until="networkidle"); pg.wait_for_timeout(6000)
-        shot(pg, f"{out}/grafana-snooketl-pipelines.png")
+        pg.goto(f"{GRAFANA}/d/artio-platform?orgId=1&from=now-6h&to=now&kiosk", wait_until="networkidle"); pg.wait_for_timeout(6000)
+        shot(pg, f"{out}/grafana-artio-platform.png")
+        pg.goto(f"{GRAFANA}/d/artio-etl-pipelines?orgId=1&from=now-6h&to=now&kiosk", wait_until="networkidle"); pg.wait_for_timeout(6000)
+        shot(pg, f"{out}/grafana-artio-etl-pipelines.png")
         # Prometheus and the Pushgateway keep a connection open, so "network
         # idle" never comes; "load" plus a pause is what a person would do.
-        pg.goto(f"{PROM}/query?g0.expr=snook_run_last_succeeded&g0.tab=table", wait_until="load"); pg.wait_for_timeout(4000)
-        shot(pg, f"{out}/prometheus-snook-run-last-succeeded.png")
+        pg.goto(f"{PROM}/query?g0.expr=artio_run_last_succeeded&g0.tab=table", wait_until="load"); pg.wait_for_timeout(4000)
+        shot(pg, f"{out}/prometheus-artio-run-last-succeeded.png")
         pg.goto(f"{PROM}/targets", wait_until="load"); pg.wait_for_timeout(3000)
         shot(pg, f"{out}/prometheus-targets.png")
         pg.goto(f"{PUSHGW}/", wait_until="load"); pg.wait_for_timeout(2500)
         shot(pg, f"{out}/pushgateway-groups.png")
         # One trace, found through Tempo's search so the screenshot is of a real run.
         try:
-            res = json.load(urllib.request.urlopen("http://127.0.0.1:3200/api/search?tags=service.name%3Dsnook-run&limit=1", timeout=10))
+            res = json.load(urllib.request.urlopen("http://127.0.0.1:3200/api/search?tags=service.name%3Dartio-run&limit=1", timeout=10))
             tid = res["traces"][0]["traceID"]
             pg.goto(f"{GRAFANA}/explore?schemaVersion=1&panes=%7B%22t%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22datasource%22:%7B%22type%22:%22tempo%22,%22uid%22:%22tempo%22%7D,%22queryType%22:%22traceql%22,%22query%22:%22{tid}%22%7D%5D%7D%7D&orgId=1", wait_until="load"); pg.wait_for_timeout(8000)
-            shot(pg, f"{out}/tempo-trace-snook-run.png")
+            shot(pg, f"{out}/tempo-trace-artio-run.png")
         except Exception as e:  # a missing trace is reported, not hidden
             print("[evidence] no trace screenshot:", e, flush=True)
         b.close()

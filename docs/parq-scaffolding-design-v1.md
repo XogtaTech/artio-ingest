@@ -1,12 +1,12 @@
 # Contract Scaffolding & Pipeline Orchestration — Design v1
 
-Working name for the orchestrator binary: **`snook-run`** (umbrella CLI:
-`snook-run scaffold`, `snook-run run`, `snook-run status`). Naming open — see Open
+Working name for the orchestrator binary: **`artio-run`** (umbrella CLI:
+`artio-run scaffold`, `artio-run run`, `artio-run status`). Naming open — see Open
 Questions.
 
 ## 1. Principle
 
-The tool family (snook-decode, snook-extract, snook-ship, snook-load) already speaks a
+The tool family (artio-decode, artio-extract, artio-ship, artio-load) already speaks a
 common protocol: **manifests**. Every step emits one; every consumer
 verifies one.
 
@@ -108,7 +108,7 @@ run:
   flow: extract-transfer-ingest    # optional; inferred when omitted
 ```
 
-Raaga owns schedules, retries, calendars, dependencies, and backfills. The
+Artio Orchestra owns schedules, retries, calendars, dependencies, and backfills. The
 contract describes one execution and contains no scheduler expression.
 
 `catalog.type` remains accepted as a legacy alias for `catalog.provider`.
@@ -116,11 +116,11 @@ Polaris and Unity Iceberg catalogs use Iceberg REST. Delta append supports a
 direct local/S3 table path; Unity Delta requires trusted resolution of
 `delta.table-uri`, and S3 Delta requires a DynamoDB `delta.log-store-table`.
 
-With a Raaga execution context, every governance bundle also carries standard
+With a Artio Orchestra execution context, every governance bundle also carries standard
 OpenLineage 2.0.2 `START` and terminal `COMPLETE`/`FAIL` run events. Input and
 output datasets include the contract schema facet. Source and destination
-`lineage` overrides require both `namespace` and `name`; when omitted, `snook-run`
-infers identities without resolving or recording credential values. Raaga can
+`lineage` overrides require both `namespace` and `name`; when omitted, `artio-run`
+infers identities without resolving or recording credential values. Artio Orchestra can
 collect them through `/projects/{project_id}/governance/openlineage` and forward
 them from the trusted side of the isolation boundary.
 
@@ -131,7 +131,7 @@ Mismatch → `on_drift` policy (v1: fail loudly).
 
 **Evolution workflow** (deliberate, not automatic): source evolves → next
 run fails with a precise field-level diff → operator refreshes the schema
-block (`snook-run scaffold --refresh-schema contracts/customer.yaml`, which
+block (`artio-run scaffold --refresh-schema contracts/customer.yaml`, which
 re-derives it from a fresh manifest or source introspection) → git diff
 shows exactly what changed → review, merge, re-run. The contract's git
 history IS the table's schema history.
@@ -154,32 +154,32 @@ canonical names.
 ### 3.1 extract-ingest
 Host reaches both the source and the catalog/object storage.
 ```
-snook-extract (sql|snapshot|unload) → local Parquet + manifest
-snook-load (append|upsert) -input-manifest <m>
+artio-extract (sql|snapshot|unload) → local Parquet + manifest
+artio-load (append|upsert) -input-manifest <m>
 ```
-- upsert: supported today (snook-load lands batch files via table FileIO).
+- upsert: supported today (artio-load lands batch files via table FileIO).
 - append: requires the ONE tool enhancement this design asks for:
-  `snook-load append -local` — upload manifest parts through table FileIO
+  `artio-load append -local` — upload manifest parts through table FileIO
   (the WriteFile path upsert already uses), then AddFiles. Small, uses
   existing seams.
 
 ### 3.2 extract-transfer-ingest
 ```
-snook-extract → local Parquet + manifest
-snook-ship → provider/bucket/dest_path (native backend on AIX)
-snook-load append -object-prefix <landed_prefix> -input-manifest <m>
+artio-extract → local Parquet + manifest
+artio-ship → provider/bucket/dest_path (native backend on AIX)
+artio-load append -object-prefix <landed_prefix> -input-manifest <m>
 ```
-snook-ship records the snook-extract manifest digest as its transfer input
+artio-ship records the artio-extract manifest digest as its transfer input
 identity (manifest handoff — designed earlier, wiring listed in §7).
 
 ### 3.3 transfer-ingest (files pre-exist)
 Sources: shop-shipped UNLOAD datasets, vendor extracts, engine-side
 exports (CETAS). Two sub-cases:
-- EBCDIC/unload input: `snook-extract unload` (snook-decode engine) converts
+- EBCDIC/unload input: `artio-extract unload` (artio-decode engine) converts
   first — this is "extract" in the decode sense but no source connection.
 - Parquet-ready input: straight to transfer (or already in storage →
   degenerates to ingest-only; CETAS manifests carry external_location
-  and snook-load registers files with zero movement).
+  and artio-load registers files with zero movement).
 
 ## 3.5 DQ — where it executes
 
@@ -190,7 +190,7 @@ limited set by design.**
 - **Row-level tier (primary, open vocabulary):** not_null,
   accepted_range, accepted_values, matches_pattern, max_length — pure
   per-row predicates, O(1) memory per rule, evaluated in the SAME Arrow
-  scan snook-load already performs pre-commit (for upsert, fused with the
+  scan artio-load already performs pre-commit (for upsert, fused with the
   key-set build: one pass produces keys AND verdicts). Adding a new
   row-level check is cheap and stays cheap at any batch size.
 - **Aggregate tier (closed, limited variety):** exactly three —
@@ -204,19 +204,19 @@ Batch-tier failures abort PRE-COMMIT — bad data never lands. Results
 (pass/warn/fail per rule, with failing-row counts) are recorded in the
 run manifest every run.
 
-## 4. `snook-run scaffold` — contract generation
+## 4. `artio-run scaffold` — contract generation
 
 Three evidence sources, in order of preference:
 
-1. **from-manifest** (best): `snook-run scaffold --from-manifest m.json`
-   Reads a snook-extract manifest → source kind/mode, fields (for key
+1. **from-manifest** (best): `artio-run scaffold --from-manifest m.json`
+   Reads a artio-extract manifest → source kind/mode, fields (for key
    suggestions), fingerprint (offered as the pin), watermark column.
-   Workflow: run one ad-hoc snook-extract extract, scaffold from the evidence.
-2. **from-source**: `snook-run scaffold --engine postgres --dsn-ref env:X --table T`
+   Workflow: run one ad-hoc artio-extract extract, scaffold from the evidence.
+2. **from-source**: `artio-run scaffold --engine postgres --dsn-ref env:X --table T`
    LIMIT-0 preflight for columns; primary-key introspection per engine
    where cheap (pg_catalog, sys.indexes; else user fills `keys`).
-3. **from-loadcard**: `snook-run scaffold --loadcard customer.ctl`
-   db2 LOAD-card parse (snook-decode) → fields, null indicators → contract
+3. **from-loadcard**: `artio-run scaffold --loadcard customer.ctl`
+   db2 LOAD-card parse (artio-decode) → fields, null indicators → contract
    with `kind: unload` skeleton.
 
 All three scaffold sources populate the **schema block** (they already
@@ -225,10 +225,10 @@ writes `contracts/<name>.yaml` with destination/transfer stubs marked
 `# TODO`. Contracts live in a git repo — review, diff, approve:
 the GitOps model, no contract database.
 
-## 5. `snook-run run` — execution semantics
+## 5. `artio-run run` — execution semantics
 
 ```
-snook-run run contracts/customer.yaml [--full | --incremental] [--since latest]
+artio-run run contracts/customer.yaml [--full | --incremental] [--since latest]
 ```
 
 1. Resolve flow; resolve `*_ref` indirections (env:, file:, vault:) and
@@ -240,12 +240,12 @@ snook-run run contracts/customer.yaml [--full | --incremental] [--since latest]
    manifest is the chain-of-custody root for the run.
 4. State: `state/<contract>/runs/<ts>/` holds step manifests; `latest`
    symlink enables `--since latest` (watermark continuation via
-   snook-extract's -since-manifest). Filesystem state only — no database.
+   artio-extract's -since-manifest). Filesystem state only — no database.
 5. Resume: re-running a failed run re-executes from the first step whose
    manifest is missing/unverified; completed steps are skipped
    (idempotent by manifest evidence).
 
-`snook-run status` reads state dirs: last run per contract, watermark,
+`artio-run status` reads state dirs: last run per contract, watermark,
 fingerprint drift vs pin.
 
 ## 6. Secrets
@@ -253,22 +253,22 @@ fingerprint drift vs pin.
 `*_ref` grammar: `env:VAR` | `file:/path` | `vault:secret/data/x#key`.
 The runner resolves at execution time and injects via environment.
 Contracts are safe to commit by construction. Vault resolution reuses the
-approach proven in snook-ship (AppRole/Token/K8s auth).
+approach proven in artio-ship (AppRole/Token/K8s auth).
 
 ## 7. Tool enhancements this design requires (small, listed honestly)
 
-1. `snook-load append -local` — upload local manifest parts via table
+1. `artio-load append -local` — upload local manifest parts via table
   FileIO before AddFiles (enables the extract-ingest flow's append).
-2. snook-ship: accept `-input-manifest` and record its digest in the
+2. artio-ship: accept `-input-manifest` and record its digest in the
    transfer manifest (closes the extract→transfer chain link; designed
    earlier, unwired).
-3. snook-extract/snook-load: `-quiet`/`-json` output mode for runner parsing
+3. artio-extract/artio-load: `-quiet`/`-json` output mode for runner parsing
    (exit codes + manifest paths are the contract; human text stays).
 
-4. snook-load: batch-scoped DQ evaluation pre-commit (`-dq-rules` from the
+4. artio-load: batch-scoped DQ evaluation pre-commit (`-dq-rules` from the
    contract via the runner); rule results emitted in its manifest.
 
-Schema-in-contract also unlocks **table provisioning**: `snook-run provision`
+Schema-in-contract also unlocks **table provisioning**: `artio-run provision`
 can CREATE the destination Iceberg table from the contract's schema
 (needs a contract→Iceberg type mapping table). Phased after the runner —
 listed here because it is a capability the schema decision enables, not
@@ -277,17 +277,17 @@ an accident.
 ## 8. Out of scope for v1 (named so they're decisions, not omissions)
 
 - Schema evolution semantics (`on_drift: evolve`) — policy engine phase.
-- Scheduling — Raaga owns schedules, retries, calendars, dependencies,
-  identities, alerting, and backfills. `snook-run` keeps single-run semantics
-  (drift, DQ, native manifests, state) and emits a transport-neutral Raaga
+- Scheduling — Artio Orchestra owns schedules, retries, calendars, dependencies,
+  identities, alerting, and backfills. `artio-run` keeps single-run semantics
+  (drift, DQ, native manifests, state) and emits a transport-neutral Artio Orchestra
   governance bundle. Contracts do not carry a second scheduler's hint.
 - Backfill orchestration — the standalone one-time transfer tool composes
-  with contracts later (`snook-run run --tool backfill`).
+  with contracts later (`artio-run run --tool backfill`).
 - Multi-table transactions, dependency DAGs between contracts.
 
 ## 9. Open questions
 
-1. Orchestrator naming/branding (working name `snook-run`).
+1. Orchestrator naming/branding (working name `artio-run`).
 2. Contract repo conventions: one repo per environment vs per domain?
 3. Key introspection depth in scaffold (PK lookup per engine vs always
    manual)?
@@ -295,5 +295,5 @@ an accident.
    primary vocabulary; aggregates closed at three; referential checks
    are out (query-engine territory, not an ingest gate).
 5. Should the run manifest also be committed to the destination table as
-   a snapshot property (snook-load already records the input manifest
+   a snapshot property (artio-load already records the input manifest
    digest — extending to the run digest closes the loop table-side)?

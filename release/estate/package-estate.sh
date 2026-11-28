@@ -41,11 +41,11 @@ if [ -e "$out/$version" ]; then
 	exit 1
 fi
 
-# snook-custody joins the sibling list release/package.sh needs: the vault
-# services live there, and nothing in this repository builds them. raaga is
-# checked later, and only when the raaga role is being built: it ships charts
+# artio-custody joins the sibling list release/package.sh needs: the vault
+# services live there, and nothing in this repository builds them. artio-orchestra is
+# checked later, and only when the orchestra role is being built: it ships charts
 # rather than binaries, and most releases do not need it.
-for sibling in keyring snook-custody snooketl mainframego; do
+for sibling in artio-keyring artio-custody artio-etl mainframego; do
 	if [ ! -d "$estate/$sibling" ]; then
 		echo "MISSING_SIBLING: $estate/$sibling is not there (see docs/INSTALL.md)." >&2
 		exit 1
@@ -62,7 +62,7 @@ else
 fi
 
 if [ "${XOGTA_ALLOW_DIRTY:-no}" != yes ] && command -v git >/dev/null 2>&1; then
-	for repo in "$here" "$estate/keyring" "$estate/snook-custody" "$estate/snooketl" "$estate/mainframego"; do
+	for repo in "$here" "$estate/artio-keyring" "$estate/artio-custody" "$estate/artio-etl" "$estate/mainframego"; do
 		[ -d "$repo/.git" ] || continue
 		if [ -n "$(cd "$repo" && git status --porcelain)" ]; then
 			echo "DIRTY_TREE: $repo has uncommitted changes; a release is built from commits." >&2
@@ -87,29 +87,29 @@ git_head() {
 # that needs a laptop present to finish the install.
 # source is package.sh's tool list: the machine that reads the mainframe file
 # talks to both vaults and needs all of it.
-keyring_tools="keyring/keyvault:./cmd/keyvaultd:keyvaultd
-keyring/custodian:./cmd/keyring-custodian:keyring-custodian"
+keyring_tools="artio-keyring/keyvault:./cmd/artio-keyringd:artio-keyringd
+artio-keyring/custodian:./cmd/artio-keyring:artio-keyring"
 
-custody_tools="snook-custody/gateway:./cmd/gateway:tok-gateway
-snook-custody/tokenizesvc:./cmd/tokenize:tok-tokenize
-snook-custody/vaultsvc:./cmd/vaultsvc:tok-vaultsvc
-snook-custody/hmacsvc:./cmd/hmacsvc:tok-hmacsvc
-snook-custody/rotatesvc:./cmd/rotate:tok-rotate
-snook-custody/core:./cmd/schemagen:tok-schemagen
-snook-custody/core:./cmd/shardinit:tok-shardinit"
+custody_tools="artio-custody/gateway:./cmd/gateway:tok-gateway
+artio-custody/tokenizesvc:./cmd/tokenize:tok-tokenize
+artio-custody/vaultsvc:./cmd/vaultsvc:tok-vaultsvc
+artio-custody/hmacsvc:./cmd/hmacsvc:tok-hmacsvc
+artio-custody/rotatesvc:./cmd/rotate:tok-rotate
+artio-custody/core:./cmd/schemagen:tok-schemagen
+artio-custody/core:./cmd/shardinit:tok-shardinit"
 
-target_tools="snook/snook-load:./cmd/snook-load:snook-load
-snook/snook-ship:./cmd/snook-ship:snook-ship
-snooketl:./cmd/snook-etl:snook-etl"
+target_tools="artio-ingest/artio-load:./cmd/artio-load:artio-load
+artio-ingest/artio-ship:./cmd/artio-ship:artio-ship
+artio-etl:./cmd/artio-etl:artio-etl"
 
-source_tools="snook/snook-decode:./cmd/snook-decode:snook-decode
-snook/snook-extract:./cmd/snook-extract:snook-extract
-snook/snook-ship:./cmd/snook-ship:snook-ship
-snook/snook-load:./cmd/snook-load:snook-load
-snook/snook-run:./cmd/snook-run:snook-run
-snooketl:./cmd/snook-etl:snook-etl"
+source_tools="artio-ingest/artio-decode:./cmd/artio-decode:artio-decode
+artio-ingest/artio-extract:./cmd/artio-extract:artio-extract
+artio-ingest/artio-ship:./cmd/artio-ship:artio-ship
+artio-ingest/artio-load:./cmd/artio-load:artio-load
+artio-ingest/artio-run:./cmd/artio-run:artio-run
+artio-etl:./cmd/artio-etl:artio-etl"
 
-roles=${XOGTA_ROLES:-keyring custody source raaga standby target}
+roles=${XOGTA_ROLES:-keyring custody source orchestra standby target}
 targets=${XOGTA_TARGETS:-linux/amd64}
 
 tarflags=""
@@ -127,7 +127,7 @@ mkdir -p "$stage"
 # build of this one.
 stamp_for() {
 	rev=$(git_head "$estate/$1")
-	printf '%s' "-s -w -X github.com/XogtaTech/snook-obs/version.Version=$version -X main.version=$version${rev:+ -X github.com/XogtaTech/snook-obs/version.Revision=$rev -X main.revision=$rev}"
+	printf '%s' "-s -w -X github.com/XogtaTech/artio-obs/version.Version=$version -X main.version=$version${rev:+ -X github.com/XogtaTech/artio-obs/version.Revision=$rev -X main.revision=$rev}"
 }
 
 
@@ -188,7 +188,7 @@ for target in $targets; do
 			keyring ) tools=$keyring_tools ;;
 			custody ) tools=$custody_tools ;;
 			source )  tools=$source_tools ;;
-			raaga )   tools="" ;;
+			orchestra )   tools="" ;;
 			standby ) tools="" ;;   # postgres only: the distribution's, not ours
 			target )  tools=$target_tools ;;
 			* ) echo "UNKNOWN_ROLE: $role" >&2; exit 1 ;;
@@ -200,11 +200,11 @@ for target in $targets; do
 
 		[ -n "$tools" ] && echo "$tools" | while IFS=: read -r dir pkg tool; do
 			printf '  %-14s %-8s %s\n' "$target" "$role" "$tool"
-			# snook-etl stamps a different symbol; -X on a symbol a binary does
+			# artio-etl stamps a different symbol; -X on a symbol a binary does
 			# not have is ignored, so one flag set covers every tool.
 			( cd "$estate/$dir" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
 				go build -trimpath -buildvcs=false \
-				-ldflags "$(stamp_for "${dir%%/*}") -X github.com/xogtatech/snook-etl/internal/version.Version=$version" \
+				-ldflags "$(stamp_for "${dir%%/*}") -X github.com/xogtatech/artio-etl/internal/version.Version=$version" \
 				-o "$root/bin/$tool" "$pkg" )
 		done
 
@@ -251,18 +251,18 @@ for target in $targets; do
 		if [ "$role" = source ]; then
 			cp "$here/docs/measurements/100m-ebcdic/harness/cust100.cpy" "$root/role/cust100.cpy"
 		fi
-		# The raaga role carries the charts rather than binaries: the control
+		# The artio-orchestra role carries the charts rather than binaries: the control
 		# plane is deployed, not installed.
-		if [ "$role" = raaga ]; then
-			[ -d "$estate/raaga/deploy/helm/master" ] ||
-				{ echo "MISSING_SIBLING: $estate/raaga (needed for the raaga role)" >&2; exit 1; }
+		if [ "$role" = orchestra ]; then
+			[ -d "$estate/artio-orchestra/deploy/helm/master" ] ||
+				{ echo "MISSING_SIBLING: $estate/artio-orchestra (needed for the orchestra role)" >&2; exit 1; }
 			mkdir -p "$root/role/charts"
 			# master and its bus only. The agent chart carries an Airflow DAG,
 			# which is source, and this estate deploys no agents: the source
 			# hosts are the workload.
 			for chart in master postgres; do
-				[ -d "$estate/raaga/deploy/helm/$chart" ] &&
-					cp -R "$estate/raaga/deploy/helm/$chart" "$root/role/charts/$chart"
+				[ -d "$estate/artio-orchestra/deploy/helm/$chart" ] &&
+					cp -R "$estate/artio-orchestra/deploy/helm/$chart" "$root/role/charts/$chart"
 			done
 		fi
 		cp "$here/LICENSE" "$root/LICENSE"

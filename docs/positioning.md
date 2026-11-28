@@ -75,7 +75,7 @@ merge-on-read — `performMergeOnReadDeletion`, selected by the
 `write.delete.mode` table property on format version 2 and up. Merge-on-read
 writes small delete files instead of rewriting data, so the rewrite disappears
 and with it the memory. We do not use it, and we do not use the library's
-copy-on-write path either: `snook-load` hand-rolls the rewrite and calls
+copy-on-write path either: `artio-load` hand-rolls the rewrite and calls
 `ReplaceFiles` directly, bypassing machinery that already exists.
 
 So the fair statement to a prospect is that copy-on-write costs what

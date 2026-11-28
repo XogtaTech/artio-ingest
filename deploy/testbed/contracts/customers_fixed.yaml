@@ -2,7 +2,7 @@ contract: 1
 name: customers_fixed
 source:
   kind: unload
-  data: /home/artio/snook-guide-data/customers.txt
+  data: /home/artio/artio-guide-data/customers.txt
   layout:
   - name: customer_id
     start: 1
@@ -55,7 +55,7 @@ destination:
   table: guide.customers_fixed
   load:
     mode: append
-  landed_prefix: file:///home/artio/.snook/landed
+  landed_prefix: file:///home/artio/.artio/landed
   create_if_absent: true
 policy:
   schema_check: fingerprint

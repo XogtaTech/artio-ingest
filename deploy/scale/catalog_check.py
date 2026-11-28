@@ -1,7 +1,7 @@
 """Did the classification reach the catalog, on every table that ran?
 
 This is the end of the chain the last few days built: a column is classified in
-the UI, the decision is recorded in the contract, and snook-load publishes it as
+the UI, the decision is recorded in the contract, and artio-load publishes it as
 table properties the moment the rows land. If it holds across 180 pipelines it
 holds.
 """
@@ -13,7 +13,7 @@ import json
 import urllib.request
 
 CATALOG = "http://localhost:8181"
-PREFIX = "snook.classification."
+PREFIX = "artio.classification."
 
 
 def get(path: str):

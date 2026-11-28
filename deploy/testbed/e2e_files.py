@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""End-to-end: five file formats through snook-api to five validated contracts.
+"""End-to-end: five file formats through artio-ingest-api to five validated contracts.
 
     python3 deploy/testbed/e2e_files.py
 
 Registers a connection per format, reads each schema, classifies each, accepts
-the proposals, and renders a contract that `snook-run validate` has to accept.
+the proposals, and renders a contract that `artio-run validate` has to accept.
 
 This is a test harness, so it reports what happened rather than asserting and
 dying on the first difference. The point is to find issues, and a run that stops

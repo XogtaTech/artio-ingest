@@ -1,0 +1,45 @@
+{
+  "bank-lake": {
+    "kind": "glue",
+    "warehouse": "s3://snook-demo-749771281141-260905/",
+    "access": "readwrite",
+    "properties": {
+      "glue.region": "us-east-1",
+      "s3.region": "us-east-1"
+    },
+    "propertiesRef": {
+      "glue.access-key-id": "vault:secret/data/artio/cloud/aws#AWS_ACCESS_KEY_ID",
+      "glue.secret-access-key": "vault:secret/data/artio/cloud/aws#AWS_SECRET_ACCESS_KEY",
+      "s3.access-key-id": "vault:secret/data/artio/cloud/aws#AWS_ACCESS_KEY_ID",
+      "s3.secret-access-key": "vault:secret/data/artio/cloud/aws#AWS_SECRET_ACCESS_KEY"
+    },
+    "also": ["bank-lake-gcp", "bank-lake-azure"]
+  },
+  "bank-lake-gcp": {
+    "kind": "biglake",
+    "warehouse": "bl://projects/snook-demo-260905/catalogs/artio_demo",
+    "landing": "gs://snook-demo-snook-demo-260905-260905/landed",
+    "access": "readwrite",
+    "properties": {
+      "gcp.project": "snook-demo-260905",
+      "gcp.catalog": "artio_demo"
+    },
+    "propertiesRef": {
+      "gcp.credentials-file": "env:GOOGLE_APPLICATION_CREDENTIALS"
+    }
+  },
+  "bank-lake-azure": {
+    "kind": "unity",
+    "warehouse": "artio_demo_dbx",
+    "landing": "@table",
+    "access": "readwrite",
+    "properties": {
+      "uri": "https://adb-7405616010702955.15.azuredatabricks.net/api/2.1/unity-catalog/iceberg-rest",
+      "scope": "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default",
+      "rest.authorization-url": "https://login.microsoftonline.com/94bb9825-8a58-4faf-aca3-f3b394c89d5b/oauth2/v2.0/token"
+    },
+    "propertiesRef": {
+      "credential": "vault:secret/data/artio/cloud/databricks#CATALOG_CREDENTIAL"
+    }
+  }
+}

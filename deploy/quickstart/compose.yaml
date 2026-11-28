@@ -1,12 +1,12 @@
 # The whole platform, one command, nothing installed.
 #
-#   cd <the directory holding snook, keyring, snooketl, mainframego>
-#   docker compose -f snook/deploy/quickstart/compose.yaml up --build
+#   cd <the directory holding artio-ingest, artio-keyring, artio-etl, mainframego>
+#   docker compose -f artio-ingest/deploy/quickstart/compose.yaml up --build
 #
 # then open http://localhost:8081.
 #
-# The build context is the parent directory rather than snook/, because the
-# estate builds as a group — snook's modules reach keyring and snooketl
+# The build context is the parent directory rather than artio-ingest/, because the
+# estate builds as a group — artio-ingest's modules reach artio-keyring and artio-etl
 # through go.mod replace directives pointing at siblings. That is a real
 # constraint of the layout, and the quickstart works with it rather than
 # pretending otherwise.
@@ -15,24 +15,24 @@
 # are in this file in plain sight, and its data lives in volumes that `down -v`
 # removes. Production is the Helm chart, docs/AUTHORIZATION.md and
 # qualification/REQUIREMENTS.md.
-name: snook-quickstart
+name: artio-quickstart
 
 services:
-  snook:
+  artio:
     build:
       context: ../../..
-      dockerfile: snook/deploy/quickstart/Dockerfile
+      dockerfile: artio-ingest/deploy/quickstart/Dockerfile
     ports:
       - "8081:8081"
     environment:
       # Where a pipeline may read files from. Narrow on purpose: the default
       # is the home directory of whoever runs the API, and a quickstart that
       # exposed that would be teaching the wrong thing.
-      SNOOK_BROWSE_ROOTS: /pipelines
+      ARTIO_BROWSE_ROOTS: /pipelines
       # The object store and catalog the sample pipeline writes to. Two
       # variables for one fact, which is a known wart — see
       # qualification/REQUIREMENTS.md.
-      SNOOK_S3_PROPS: "s3.endpoint=http://minio:9000,s3.path-style-access=true"
+      ARTIO_S3_PROPS: "s3.endpoint=http://minio:9000,s3.path-style-access=true"
       PUSHPARQ_CATALOG_PROPS: "s3.endpoint=http://minio:9000,s3.path-style-access=true"
       AWS_REGION: us-east-1
       AWS_ENDPOINT_URL_S3: http://minio:9000
@@ -42,7 +42,7 @@ services:
       - state:/state
       # A named volume, not a bind mount. Mount your own directory here when
       # you have pipelines to open:
-      #   docker compose ... run -v /path/to/pipelines:/pipelines snook
+      #   docker compose ... run -v /path/to/pipelines:/pipelines artio
       - pipelines:/pipelines
     depends_on:
       minio-init:
@@ -66,20 +66,32 @@ services:
       retries: 30
 
   minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
-    command: server /data
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+    # MinIO's images were withdrawn from Docker Hub (every minio/minio and
+    # minio/mc pull is refused), so the S3 API is Versity's gateway over a
+    # directory. Same service name, container name, port and credentials:
+    # nothing that talks to the lake changes.
+    image: versity/versitygw:v1.11.0
+    entrypoint: ["versitygw"]
+    command: ["--access", "minioadmin", "--secret", "minioadmin", "--port", ":9000", "posix", "/data"]
     volumes:
       - warehouse:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   minio-init:
-    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
-    depends_on: [minio]
+    image: curlimages/curl:8.10.1
+    depends_on:
+      minio: { condition: service_healthy }
+    # Each bucket is created, or found already there on a restart.
     entrypoint: >
-      sh -c "until mc alias set q http://minio:9000 minioadmin minioadmin;
-             do sleep 1; done; mc mb --ignore-existing q/warehouse"
+      /bin/sh -c "
+      ( curl -sf -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user minioadmin:minioadmin -X PUT http://minio:9000/warehouse ||
+      curl -sf -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user minioadmin:minioadmin http://minio:9000/warehouse ) &&
+      echo 'buckets ready'
+      "
 
   catalog:
     image: apache/iceberg-rest-fixture:1.9.0

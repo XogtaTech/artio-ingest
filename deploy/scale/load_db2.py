@@ -21,7 +21,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import emr_schema as S
 import make_sources as M
 
-CONTAINER = "snook-db2"
+CONTAINER = "artio-db2"
 DB = "EMRDB"
 PREFIX = "db2"
 BATCH = 250

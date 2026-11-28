@@ -4,7 +4,7 @@
 > landed as **direct writes**; Databricks went through **a hop**.
 >
 > The local Marquez still holds tables from three of them —
-> `snook.glue_protected`, `guide.customers_ebcdic`, `snook.gcp_protected`,
+> `artio.glue_protected`, `guide.customers_ebcdic`, `artio.gcp_protected`,
 > `default.dbx_protected`, `ingest.dbx_protected`. Those events are the earliest
 > runs rather than a complete record: later cloud runs did not all emit to this
 > collector, so treat the local lineage as corroboration and not as the log.
@@ -23,11 +23,11 @@ warehouse left running overnight.
 Two of the four targets already have code in this repo that **has never touched
 a real service**:
 
-- **Unity Catalog column tags** (`snook-load/internal/unity`) — 23 tests against
+- **Unity Catalog column tags** (`artio-load/internal/unity`) — 23 tests against
   a fake HTTP server. The request shape, the create-then-conflict-then-update
   path, tag-key escaping and value normalisation are all exercised; none of it
   has met Databricks.
-- **Glue column Parameters** (`snook-load/internal/glue`) — 14 tests against a
+- **Glue column Parameters** (`artio-load/internal/glue`) — 14 tests against a
   fake Glue API. The read-modify-write is covered; AWS has never seen it.
 
 The other two are scoping questions rather than verification:
@@ -214,12 +214,12 @@ unmentioned weakness into a prioritised fix. See `positioning.md`.
 
 | step | what it proves |
 |---|---|
-| Author 4 contracts through snook-api against a UC-backed source | the SQL schema path against Databricks' own driver |
+| Author 4 contracts through artio-ingest-api against a UC-backed source | the SQL schema path against Databricks' own driver |
 | `direct-ingest` to a UC Iceberg table | writing to the destination and committing by reference on real object storage |
 | Publish classification | table properties survive on a UC catalog |
 | Write column tags via Entity Tag Assignments API | **the untested code** — auth, the bare-object body, conflict-then-PATCH, `APPLY TAG` privilege |
 | Read back `information_schema.column_tags` | tags actually landed and are bound to the right columns |
-| Attach a column mask to `snook_class = 'pci'` | the whole point — a policy binding to what we wrote |
+| Attach a column mask to `artio_class = 'pci'` | the whole point — a policy binding to what we wrote |
 
 Open questions this settles: whether the Entity Tag Assignments API is GA or
 preview on the workspace, whether `tag_value` normalisation (`vault_token`) is

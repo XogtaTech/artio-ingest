@@ -1,0 +1,8 @@
+# The EHR set's data generator and loaders (ehr.py, deploy/scale).
+pyyaml>=6
+pyarrow>=15
+fastavro>=1.9
+psycopg[binary]>=3.1
+pymysql>=1.1
+oracledb>=2
+pymssql>=2.3

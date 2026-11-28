@@ -283,7 +283,7 @@ The run: decode 100M EBCDIC records, apply FF1 format-preserving encryption to
 `ssn` and `phone`, write Parquet.
 
 ```
-snook-extract unload \
+artio-extract unload \
   -copybook cust100.cpy -data big100.dat \
   -out out/part.parquet -decode-workers 8 \
   -tokenize '[{"name":"ssn","class":"pii","mode":"fpe","tweakScope":"column"},
@@ -401,8 +401,8 @@ The same pipelines have been run against four clouds:
 
 | Destination | How it lands | Tables still in the local lineage |
 |---|---|---|
-| **AWS Glue** | direct write | `snook.glue_protected` |
-| **BigQuery** (via BigLake) | direct write | `guide.customers_ebcdic`, `snook.gcp_protected` |
+| **AWS Glue** | direct write | `artio.glue_protected` |
+| **BigQuery** (via BigLake) | direct write | `guide.customers_ebcdic`, `artio.gcp_protected` |
 | **Snowflake** | direct write | — |
 | **Databricks** (Unity Catalog) | **via a hop** | `default.dbx_protected`, `ingest.dbx_protected` |
 
@@ -430,7 +430,7 @@ destination:
   catalog:
     provider: rest
     uri: https://glue.us-east-2.amazonaws.com/iceberg   # or BigLake, or...
-  table: snook.glue_protected
+  table: artio.glue_protected
 ```
 
 That is the part worth taking away: **the same on-prem process, protecting the
@@ -449,7 +449,7 @@ on-prem, and committed into BigQuery without BigQuery ever reaching in.
 One line of the run output deserves more than it got:
 
 ```
-snook-load: classification published for 3 column(s)
+artio-load: classification published for 3 column(s)
 ```
 
 Lineage records what happened. It is evidence, and an assessor can read it. But
@@ -461,7 +461,7 @@ destination's own metadata, in whatever form that destination's governance
 actually binds to:
 
 **Table properties**, on every Iceberg catalog. One entry per column under
-`snook.classification.`, plus the column list, the contract name, and the list
+`artio.classification.`, plus the column list, the contract name, and the list
 of columns deliberately left unprotected. Idempotent, so an unchanged
 classification commits nothing and the table history keeps meaning something.
 A column the contract stops classifying is tombstoned as `declassified` rather
@@ -474,13 +474,13 @@ filter attaches to a column *tag*; a policy written against a property matches
 nothing. Three keys per column, not one packed string:
 
 ```
-snook_class      = pci
-snook_protection = vault_token
-snook_contract   = card-txn-100m
+artio_class      = pci
+artio_protection = vault_token
+artio_contract   = card-txn-100m
 ```
 
 Three rather than one because a policy binds to a key and a value, so
-`snook_class = 'pci'` is a rule somebody can write, while `pci:vault-token` is a
+`artio_class = 'pci'` is a rule somebody can write, while `pci:vault-token` is a
 rule they have to parse. Protection is tagged even when it is `none` — a mask
 policy over PII wants to skip already-tokenized columns, and a reviewer hunting
 exposure wants exactly the opposite.
@@ -629,7 +629,7 @@ And on the `card_number` column edge itself, from the column-lineage API
 (`/api/v1/column-lineage`, which returned **200 field nodes** for this
 pipeline — 100 in, 100 out):
 
-> `transformationDescription`: "tokenized by snook-custody: replaced with a
+> `transformationDescription`: "tokenized by artio-custody: replaced with a
 > random 8-byte token, irreversible without the vault. **Not cardholder data
 > downstream.**"
 
@@ -672,9 +672,9 @@ run failed: destination table bench.card_txn_100m does not exist and
   destination.create_if_absent is not set: add it to the contract, or
   create the table first
 
--evidence-out requires -raaga-context
+-evidence-out requires -artio-orchestra-context
 
-Raaga context requires correlation_id
+Artio Orchestra context requires correlation_id
 ```
 
 The first is the one I care about. It checks that the destination is reachable
@@ -799,12 +799,12 @@ Everything above is in the repository:
 ./gen -rows 100000000 -cards 2000000 -data big100.dat -copybook cust100.cpy
 
 # decode, encipher, write Parquet
-snook-extract unload -copybook cust100.cpy -data big100.dat \
+artio-extract unload -copybook cust100.cpy -data big100.dat \
   -out out/part.parquet -decode-workers 8 -tokenize "$FPE"
 
 # run the contract end to end, emitting lineage
 OPENLINEAGE_URL=http://localhost:5051 \
-  snook-run run card-txn-100m.yaml -raaga-context ctx.json
+  artio-run run card-txn-100m.yaml -artio-orchestra-context ctx.json
 ```
 
 ---

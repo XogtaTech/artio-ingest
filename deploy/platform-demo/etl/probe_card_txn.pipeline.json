@@ -6,7 +6,7 @@
       {
         "name": "business_date",
         "type": "date",
-        "description": "the day to show, as the ingestion's control file said it; Raaga hands it over as RAAGA_PARAM_BUSINESS_DATE"
+        "description": "the day to show, as the ingestion's control file said it; Artio Orchestra hands it over as ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE"
       }
     ],
     "blocks": [
@@ -89,6 +89,6 @@
         }
       }
     ],
-    "description": "A few rows of the card feed as landed: the PAN is a Custody token, the customer id is the join key in the clear."
+    "description": "A few rows of the card feed as landed: the PAN is a Artio Custody token, the customer id is the join key in the clear."
   }
 }

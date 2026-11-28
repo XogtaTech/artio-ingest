@@ -10,7 +10,7 @@ set -eu
 cd "$(dirname "$0")"
 . ./.state/kyc.env
 echo "oracle: day-4 schema change: add LOYALTY_TIER, drop PREFERRED_LANG"
-docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL'
+docker exec -i artio-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL'
 whenever sqlerror exit failure
 ALTER TABLE customer_profile ADD (loyalty_tier VARCHAR2(10));
 UPDATE customer_profile SET loyalty_tier = CASE WHEN credit_score >= 800 THEN 'PLATINUM' WHEN credit_score >= 700 THEN 'GOLD' WHEN credit_score >= 600 THEN 'SILVER' ELSE 'BLUE' END;

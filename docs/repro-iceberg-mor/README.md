@@ -1,8 +1,8 @@
 # A merge-on-read delete over `AddFiles` removes nothing and reports success
 
 This is the reproduction behind the guard `MergeOnReadUnsafe`, defined in
-`snook-load/internal/ice/ice.go` and applied in
-`snook-load/cmd/snook-load/main.go`. It is standalone: no snook code, only
+`artio-load/internal/ice/ice.go` and applied in
+`artio-load/cmd/artio-load/main.go`. It is standalone: no Artio Ingest code, only
 `iceberg-go`'s own API, so it can be filed upstream as it stands.
 
 ## What happens
@@ -42,7 +42,7 @@ committing a file by reference means. So the one path we use is the path the
 delete does not work on, and the table's own `write.delete.mode=merge-on-read`
 is silently ignored.
 
-`snook-load` therefore declines merge-on-read loudly and rewrites instead.
+`artio-load` therefore declines merge-on-read loudly and rewrites instead.
 PyIceberg takes the same position: it recognises the mode, warns, and falls back
 to copy-on-write.
 

@@ -2,13 +2,13 @@
 contract: 1
 name: customer-profile-kyc
 description: 'KYC customer profile from the core banking Postgres (the scale runs). Owner: retail-banking
-  data office. Names and addresses encrypted per customer with Keyring; SSN and ID document number format-preserved;
+  data office. Names and addresses encrypted per customer with Artio Keyring; SSN and ID document number format-preserved;
   email pseudonymised for joins; phones masked. A full snapshot every business day, one partition per
   day. From day 4 the table carries LOYALTY_TIER and no longer PREFERRED_LANG.'
 source:
   kind: sql
   engine: postgres
-  dsn_ref: vault:secret/data/snook/kyc-scale#dsn
+  dsn_ref: vault:secret/data/artio/kyc-scale#dsn
   table: kyc.customer_profile
 schema:
   fields:

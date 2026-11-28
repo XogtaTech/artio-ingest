@@ -1,17 +1,17 @@
 contract: 1
 name: card-txn
 description: 'Card transactions from the mainframe daily feed: one contract, a run
-  per file that lands. The PAN is tokenised by Custody before it leaves the extract;
+  per file that lands. The PAN is tokenised by Artio Custody before it leaves the extract;
   nothing downstream holds cardholder data. A full snapshot every business day, one
   partition per day. From day 4 the feed is on its second copybook: AUTH-CHANNEL added,
   REF-CODE-20 retired.'
 source:
   kind: unload
-  data: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/landing/card_txn_*.dat
-  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/data/card_txn_v2.cpy
+  data: .state/landing/card_txn_*.dat
+  copybook: .state/data/card_txn_v2.cpy
   encoding: ebcdic
   code_page: cp037
-  archive_to: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/.state/archive
+  archive_to: .state/archive
 schema:
   fields:
   - name: txn_id
@@ -520,30 +520,11 @@ schema:
     value: ${run.business_date}
 destination:
   format: iceberg
-  catalog:
-    provider: glue
-    uri: glue://us-east-1
-    props_ref: vault:secret/data/snook/cloud/aws#CATALOG_PROPS
+  catalog: bank-lake
   table: raw.card_txn
   load:
     mode: snapshot
     partition_by: business_date
-  landed_prefix: s3://snook-demo-749771281141-260905/landed/card_txn
-  mirrors:
-  - gs://snook-demo-snook-demo-260905-260905/landed/card_txn
-  catalogs_also:
-  - name: gcp-biglake
-    catalog:
-      provider: biglake
-      uri: https://biglake.googleapis.com/iceberg/v1/restcatalog
-      props_ref: vault:secret/data/snook/cloud/gcp#CATALOG_PROPS
-    mirror: gs://snook-demo-snook-demo-260905-260905/landed/card_txn
-  - name: azure-unity
-    catalog:
-      provider: unity
-      uri: https://adb-7405616010702955.15.azuredatabricks.net/api/2.1/unity-catalog/iceberg-rest
-      props_ref: vault:secret/data/snook/cloud/databricks#CATALOG_PROPS
-    mirror: "@table"
   create_if_absent: true
   schema_evolution: add
 policy:

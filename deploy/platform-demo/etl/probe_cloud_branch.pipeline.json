@@ -8,8 +8,8 @@
         "name": "br",
         "source": {
           "kind": "iceberg",
-          "catalog": "aws-glue",
-          "table": "snook_demo.branch"
+          "catalog": "bank-lake",
+          "table": "artio_demo.branch"
         },
         "columns": [
           {

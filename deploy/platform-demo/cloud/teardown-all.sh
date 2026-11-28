@@ -32,11 +32,11 @@ case "${1:-}" in
 esac
 
 AWS_REGION=${AWS_REGION:-us-east-1}
-AWS_CLUSTER=${AWS_CLUSTER:-snook-demo}
+AWS_CLUSTER=${AWS_CLUSTER:-artio-demo}
 GCP_PROJECT=${GCP_PROJECT:-snook-demo-260905}
 GCP_REGION=${GCP_REGION:-us-central1}
-GCP_CLUSTER=${GCP_CLUSTER:-snook-demo}
-AZ_GROUP=${AZ_GROUP:-snook-demo}
+GCP_CLUSTER=${GCP_CLUSTER:-artio-demo}
+AZ_GROUP=${AZ_GROUP:-artio-demo}
 
 say() { printf '\n== %s\n' "$1"; }
 run() {
@@ -108,7 +108,7 @@ else
 		done
 		for b in $(aws s3api list-buckets --query 'Buckets[].Name' --output text 2>/dev/null); do
 			case "$b" in
-			snook-demo-*|*-snook-*)
+			artio-demo-*|*-artio-*)
 				echo "  bucket $b"
 				# A bucket with objects in it will not delete; empty it first.
 				run aws s3 rm "s3://$b" --recursive
@@ -188,7 +188,7 @@ if command -v docker >/dev/null 2>&1; then
 fi
 if command -v kind >/dev/null 2>&1 && kind get clusters 2>/dev/null | grep -q .; then
 	echo "  kind clusters: $(kind get clusters 2>/dev/null | tr '\n' ' ')"
-	echo "  delete with: kind delete cluster --name snook-qual"
+	echo "  delete with: kind delete cluster --name artio-qual"
 fi
 
 if [ "$DELETE" = no ]; then

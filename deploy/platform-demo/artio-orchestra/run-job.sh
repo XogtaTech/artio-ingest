@@ -1,0 +1,99 @@
+#!/bin/sh
+# What a Artio Orchestra job runs on this machine. The first argument names the kind
+# of job; the environment, binaries and evidence paths are the demo's, so the
+# job's command in Artio Orchestra is short and holds no secret.
+#
+#   run-job.sh estate <phase>                    bring the estate to a phase (starts what it needs, stops the rest)
+#   run-job.sh ingest <contract name> [args]     artio-run, with Artio Orchestra evidence; a table source continues
+#                                                from its last run (the first run is the full load) unless
+#                                                the run parameter mode=full asks for a reload
+#   run-job.sh etl <pipeline name> [--param k=v] artio-etl; a value of @first-append names the
+#                                                first append snapshot of raw.customer_profile
+#   run-job.sh oracle-day2                       apply the day-2 changes to the Oracle profile
+#   run-job.sh archive <contract name>           move files a contract ingested before it named an archive (one-off)
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd)
+kind=$1; shift
+case "$kind" in
+  estate)
+    exec "$D/estate.sh" "$1" ;;
+  oracle-day2)
+    exec "$D/oracle/day2.sh" ;;
+  oracle-schema)
+    exec "$D/oracle/day4-schema.sh" ;;
+esac
+. "$D/env.sh"
+export PATH="${ARTIO_BIN:-$HOME/.artio/bin}:$PATH"
+# Where a run's contracts, run state and evidence live: the demo's own, unless
+# the job names others (the scale runs keep theirs under scale-gcp/).
+CONTRACTS=${ARTIO_CONTRACTS_DIR:-$D/contracts}
+# The contracts and pipelines name their lake, bank-lake; which lake that is
+# here is the catalogs file env.sh chose for ARTIO_TARGET (ARTIO_CATALOGS_FILE),
+# read by artio-run and artio-etl alike. The contracts name the demo's files
+# relative to this directory, so the runs start here.
+cd "$D"
+RUNSTATE=${ARTIO_RUN_STATE:-$D/.state/runs}
+EVIDENCE=${ARTIO_EVIDENCE_DIR:-$D/evidence}
+# Each ingestion's Artio Orchestra context (dataset, definition version,
+# classification): the demo's own beside this script, unless the job names
+# a directory of its own (the EHR set writes one per contract).
+CONTEXTS=${ARTIO_CONTEXT_DIR:-$D/artio-orchestra}
+name=$1; shift
+case "$kind" in
+  archive)
+    exec artio-run archive "$CONTRACTS/$name.yaml" -state "$RUNSTATE" -to "$D/.state/archive" ;;
+  ingest)
+    out="$EVIDENCE/runs/$name"; mkdir -p "$out"
+    # What Artio Orchestra released this run for, if a file watch did: on the record.
+    [ -n "${ARTIO_ORCHESTRA_WATCH_FILES:-}" ] && echo "artio-orchestra file watch: ${ARTIO_ORCHESTRA_WATCH_FILES} (${ARTIO_ORCHESTRA_WATCH_PATTERN:-} in ${ARTIO_ORCHESTRA_WATCH_PATH:-})"
+    # A control file released this run: artio-run reads it from ARTIO_ORCHESTRA_MARKER_FILE.
+    [ -n "${ARTIO_ORCHESTRA_MARKER_FILE:-}" ] && echo "artio-orchestra control file: ${ARTIO_ORCHESTRA_MARKER_FILE}" && echo "artio-orchestra control file parameters: $(env | grep '^ARTIO_ORCHESTRA_PARAM_' | sort | tr '\n' ' ')"
+    # Every ingestion is a full snapshot of its source for the business day
+    # the control file names; the contract's load.mode snapshot replaces
+    # that day's partition and no other. The business date reaches artio-run
+    # as -business-date (default $ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE) and, when a
+    # control file released the run, from the file itself.
+    echo "artio-orchestra business date: ${ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE:-(none: today)}"
+    exec artio-run run "$CONTRACTS/$name.yaml" -state "$RUNSTATE" -bin-dir "${ARTIO_BIN:-$HOME/.artio/bin}" \
+      -artio-orchestra-context "$CONTEXTS/context-$name.json" -evidence-out "$out/artio-orchestra-evidence.json" \
+      -metrics-push "$ARTIO_PUSHGATEWAY" "$@" ;;
+  etl)
+    out="$D/evidence/etl/$name"; mkdir -p "$out"
+    # A snapshot named by role rather than by id, because the id does not
+    # exist until the load that writes it has run, and the job is registered
+    # before then.
+    args=""
+    for a in "$@"; do
+      case "$a" in
+        snapshot=@first-append)
+          id=$(curl -sf http://localhost:8182/v1/namespaces/raw/tables/customer_profile | python3 -c '
+import sys, json
+m = json.load(sys.stdin)["metadata"]
+for s in sorted(m["snapshots"], key=lambda x: x["timestamp-ms"]):
+    if s.get("summary", {}).get("operation") == "append":
+        print(s["snapshot-id"]); break')
+          [ -n "$id" ] || { echo "run-job.sh: raw.customer_profile has no append snapshot yet" >&2; exit 3; }
+          a="snapshot=$id" ;;
+      esac
+      args="$args $a"
+    done
+    # Every run parameter Artio Orchestra handed over (a control file's fields, or the
+    # console's name=value) reaches the pipeline as ${name}: a marker that
+    # says effective_date=2026-09-06 is what ${effective_date} means.
+    # Read the environment a line at a time and keep each value whole: a
+    # control file's note has spaces in it, and word-splitting made it four
+    # parameters. POSIX sh has no arrays; the positional parameters are the
+    # list that survives.
+    env | grep '^ARTIO_ORCHESTRA_PARAM_' | sort > "$out/.params"
+    while IFS= read -r kv; do
+      pname=$(printf '%s' "${kv%%=*}" | sed 's/^ARTIO_ORCHESTRA_PARAM_//' | tr '[:upper:]' '[:lower:]')
+      set -- "$@" --param "$pname=${kv#*=}"
+    done < "$out/.params"
+    rm -f "$out/.params"
+    [ -n "${ARTIO_ORCHESTRA_MARKER_FILE:-}" ] && echo "artio-orchestra control file: ${ARTIO_ORCHESTRA_MARKER_FILE}"
+    echo "artio-etl parameters:$args $*"
+    # shellcheck disable=SC2086
+    cd "$D/etl" && exec artio-etl run --file "$name.pipeline.json" --connections-file connections.json --catalogs-file "$ARTIO_CATALOGS_FILE" \
+      --warehouse "$D/.state/etl-warehouse" --manifest-dir "$out" $args "$@" ;;
+  *) echo "run-job.sh: unknown kind $kind" >&2; exit 2 ;;
+esac

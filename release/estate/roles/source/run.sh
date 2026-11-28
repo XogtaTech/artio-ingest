@@ -195,7 +195,7 @@ do_premint() {
 	rows=$1 cards=$2 customers=$3 label=${4:-premint}
 	[ "$KIND" = ebcdic ] || { say "premint applies to the file source only; skipping"; return 0; }
 	# Pure minting: keep XOGTA_VAULT_WINDOW >= 8192 here (see do_job).
-	record "$label" premint "$BIN/snook-extract" premint \
+	record "$label" premint "$BIN/artio-extract" premint \
 		-copybook "$WORK/cust.cpy" -data "$WORK/big.dat" -table "$TABLE" \
 		-decode-workers "$WORKERS" -vault-window "${XOGTA_VAULT_WINDOW:-20000}" \
 		-chunk "${XOGTA_PREMINT_CHUNK:-2000000}" \
@@ -227,7 +227,7 @@ do_job() {
 	d="$RESULTS/$label"; mkdir -p "$d"
 	case $KIND in
 		ebcdic )
-			record "$label" job "$BIN/snook-extract" unload \
+			record "$label" job "$BIN/artio-extract" unload \
 				-copybook "$WORK/cust.cpy" -data "$WORK/big.dat" \
 				-out "$out" -manifest "$d/manifest.json" -table "$TABLE" \
 				-decode-workers "$WORKERS" -vault-window "${XOGTA_VAULT_WINDOW:-20000}" \
@@ -237,7 +237,7 @@ do_job() {
 				-tokenize "$(tokspec)" "$@"
 			;;
 		postgres )
-			record "$label" job "$BIN/snook-extract" sql \
+			record "$label" job "$BIN/artio-extract" sql \
 				-driver postgres -dsn "${XOGTA_SOURCE_DSN}" \
 				-from-table cards -partition-column seq -parallel "$WORKERS" \
 				-out "$out" -manifest "$d/manifest.json" -table "$TABLE" \
@@ -248,7 +248,7 @@ do_job() {
 				-tokenize "$(tokspec)" "$@"
 			;;
 		kafka )
-			record "$label" job "$BIN/snook-extract" kafka \
+			record "$label" job "$BIN/artio-extract" kafka \
 				-brokers "${XOGTA_SOURCE_BROKERS}" -topic "${XOGTA_TOPIC:-cards}" \
 				-columns cust_id,card_number,ssn,phone,txt_01,txt_02,amount,seq \
 				-max-messages "$rows" \

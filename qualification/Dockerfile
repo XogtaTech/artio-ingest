@@ -13,29 +13,29 @@
 # step added quietly here.
 FROM golang:1.26 AS build
 
-# The estate builds as a group: snook's modules reach keyring and each other
+# The estate builds as a group: artio's modules reach keyring and each other
 # through go.mod replace directives pointing at sibling directories, so the
 # build context is the directory that holds them all rather than one repository.
 WORKDIR /src
-COPY snook /src/snook
-COPY keyring /src/keyring
-COPY snooketl /src/snooketl
+COPY artio-ingest /src/artio-ingest
+COPY artio-keyring /src/artio-keyring
+COPY artio-etl /src/artio-etl
 COPY mainframego /src/mainframego
 
 # Follow docs/INSTALL.md. It is copied in and run rather than transcribed, so
 # the image cannot drift from the document: if the document is wrong, this
 # fails.
-RUN sh /src/snook/docs/install.sh /opt/snook
+RUN sh /src/artio-ingest/docs/install.sh /opt/artio
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /opt/snook /opt/snook
-ENV PATH="/opt/snook/bin:${PATH}"
+COPY --from=build /opt/artio /opt/artio
+ENV PATH="/opt/artio/bin:${PATH}"
 
 # The installed set answers for itself. A container that starts and cannot say
 # what it is is not a deployment, it is a hope.
-RUN snook-run -version && snook-load -version && snook-extract -version
+RUN artio-run -version && artio-load -version && artio-extract -version
 
 WORKDIR /work
 # The Job that runs this sets runAsNonRoot, and the kubelet checks the image

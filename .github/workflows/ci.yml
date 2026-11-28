@@ -11,7 +11,7 @@
 # some of them failed in-tree. Green here is the mechanical substitute for a
 # second pair of eyes.
 #
-# snook-ship keeps its own workflow (it predates this one and carries its
+# artio-ship keeps its own workflow (it predates this one and carries its
 # release pipeline); this file covers everything else.
 
 name: platform-ci
@@ -36,15 +36,15 @@ jobs:
       fail-fast: false
       matrix:
         module:
-          - snook-decode
-          - snook-extract
-          - snook-load
-          - snook-run
-          - snook-dq
-          - snook-ship
-          - snook-tokstage
-          - snook-obs
-          - snook-secrets
+          - artio-decode
+          - artio-extract
+          - artio-load
+          - artio-run
+          - artio-dq
+          - artio-ship
+          - artio-tokstage
+          - artio-obs
+          - artio-secrets
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -102,24 +102,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: snook-secrets/go.mod
+          go-version-file: artio-secrets/go.mod
       - name: scan-secrets
-        working-directory: snook-secrets
+        working-directory: artio-secrets
         run: |
           go run ./cmd/scan-secrets \
             ../deploy/scale/artifacts/contracts \
             ../deploy/testbed/contracts \
             ../deploy/blogstack/contracts \
             ../tests/liverun-artifacts/contracts \
-            ../snook-run/internal/contract/testdata \
-            ../snook-run/internal/governance/testdata
+            ../artio-run/internal/contract/testdata \
+            ../artio-run/internal/governance/testdata
 
-  snook-api:
-    name: python snook-api
+  artio-ingest-api:
+    name: python artio-ingest-api
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: snook-api
+        working-directory: artio-ingest-api
     steps:
       - uses: actions/checkout@v4
 
@@ -133,12 +133,12 @@ jobs:
       - name: Test
         run: PYTHONPATH=src python -m pytest tests/ -q
 
-  snook-ui:
-    name: ui snook-ui
+  artio-ingest-ui:
+    name: ui artio-ingest-ui
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: snook-ui
+        working-directory: artio-ingest-ui
     steps:
       - uses: actions/checkout@v4
 

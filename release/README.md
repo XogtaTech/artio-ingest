@@ -9,14 +9,14 @@ Customers get binaries, never source. This directory is how they get them.
 
 ## Cutting a release
 
-    SNOOK_VERSION=1.4.0 sh release/package.sh dist
+    ARTIO_VERSION=1.4.0 sh release/package.sh dist
 
 It refuses to run if any of the four repositories has uncommitted changes, or
 if `dist/1.4.0` already exists. Builds are `CGO_ENABLED=0 -trimpath -s -w`, and
 the script fails if any binary still contains the build machine's path.
 
 To publish a patch to an older line without making it the default, set
-`SNOOK_SET_LATEST=no`.
+`ARTIO_SET_LATEST=no`.
 
 ## Publishing
 
@@ -26,9 +26,9 @@ layout under its base URL:
     <base>/install.sh
     <base>/latest.txt                                    one line: the default version
     <base>/<version>/SHA256SUMS
-    <base>/<version>/snook-<version>-<os>-<arch>.tar.gz
+    <base>/<version>/artio-<version>-<os>-<arch>.tar.gz
 
-The default base URL is `https://downloads.xogtatech.com/snook`, set in
+The default base URL is `https://downloads.xogtatech.com/artio`, set in
 `install.sh`. Never overwrite a published `<version>/`: customers who
 reinstall a version must get the same bytes.
 

@@ -21,7 +21,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: artio-dr-state
-  namespace: raaga
+  namespace: artio-orchestra
 spec:
   # Named per cluster by the deploy script: EKS has no default class, and the
   # other two spell theirs differently.
@@ -35,7 +35,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: artio-dr
-  namespace: raaga
+  namespace: artio-orchestra
   # The label the stop path selects on: one gesture retires every daemon a
   # cloud runs when it hands the workload over.
   labels: { component: artio-iceberg }
@@ -48,7 +48,7 @@ spec:
     metadata:
       labels: { app: artio-dr, component: artio-iceberg }
     spec:
-      serviceAccountName: raaga-agent
+      serviceAccountName: artio-orchestra-agent
       # The state volume is the daemon's own: a provisioned disk arrives owned
       # by root, and the image runs as distroless nonroot (65532), so the
       # kubelet is told to hand the volume to that group.
@@ -73,7 +73,7 @@ spec:
           envFrom:
             - secretRef: { name: artio-peer-aws, optional: true }
             - secretRef: { name: artio-peer-gcp, optional: true }
-            - secretRef: { name: snook-azure, optional: true }
+            - secretRef: { name: artio-azure, optional: true }
             - secretRef: { name: artio-unity, optional: true }
             - secretRef: { name: artio-polaris, optional: true }
             - configMapRef: { name: artio-target }

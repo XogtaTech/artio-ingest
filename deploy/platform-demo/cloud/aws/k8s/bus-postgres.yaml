@@ -1,12 +1,12 @@
-# The Raaga bus: one PostgreSQL in the cluster, the same transport the laptop
+# The Artio Orchestra bus: one PostgreSQL in the cluster, the same transport the laptop
 # runs. The master and both agents speak to it; nothing else does. Its
-# password is made at deploy time and lives in the Secret raaga-bus-database,
+# password is made at deploy time and lives in the Secret artio-orchestra-bus-database,
 # which the charts read by name.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: raaga-bus-data
-  namespace: raaga
+  name: artio-orchestra-bus-data
+  namespace: artio-orchestra
 spec:
   accessModes: ["ReadWriteOnce"]
   storageClassName: gp3
@@ -17,16 +17,16 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: raaga-bus
-  namespace: raaga
+  name: artio-orchestra-bus
+  namespace: artio-orchestra
 spec:
   replicas: 1
   strategy: { type: Recreate }
   selector:
-    matchLabels: { app: raaga-bus }
+    matchLabels: { app: artio-orchestra-bus }
   template:
     metadata:
-      labels: { app: raaga-bus }
+      labels: { app: artio-orchestra-bus }
     spec:
       containers:
         - name: postgres
@@ -34,29 +34,29 @@ spec:
           args: ["-c", "max_connections=200"]
           env:
             - name: POSTGRES_USER
-              value: raaga
+              value: artio-orchestra
             - name: POSTGRES_DB
-              value: raaga
+              value: artio-orchestra
             - name: POSTGRES_PASSWORD
               valueFrom:
-                secretKeyRef: { name: raaga-bus-database, key: password }
+                secretKeyRef: { name: artio-orchestra-bus-database, key: password }
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           ports: [{ containerPort: 5432, name: pg }]
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
           readinessProbe:
-            exec: { command: ["pg_isready", "-U", "raaga", "-d", "raaga"] }
+            exec: { command: ["pg_isready", "-U", "artio-orchestra", "-d", "artio-orchestra"] }
             periodSeconds: 5
       volumes:
         - name: data
-          persistentVolumeClaim: { claimName: raaga-bus-data }
+          persistentVolumeClaim: { claimName: artio-orchestra-bus-data }
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: raaga-bus
-  namespace: raaga
+  name: artio-orchestra-bus
+  namespace: artio-orchestra
 spec:
-  selector: { app: raaga-bus }
+  selector: { app: artio-orchestra-bus }
   ports: [{ port: 5432, targetPort: pg, name: pg }]

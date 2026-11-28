@@ -4,7 +4,7 @@ name: claims
 source:
   kind: sql
   engine: postgres
-  dsn_ref: vault:secret/snook/claims-db#dsn
+  dsn_ref: vault:secret/artio/claims-db#dsn
   table: claims.patient
 
 schema:                       # generated from run evidence —

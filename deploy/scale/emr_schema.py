@@ -187,7 +187,7 @@ TABLES: dict[str, list[tuple]] = {
 # state directory, so a collision would silently make two pipelines fight over
 # the same table.
 FILE_TYPES = ["csv", "jsonl", "parquet", "avro", "ebcdic", "fixed"]
-# sqlserver is deliberately absent: snook-api has no SQL Server reader, so a
+# sqlserver is deliberately absent: artio-ingest-api has no SQL Server reader, so a
 # contract for it cannot be authored through the platform at all. Recorded as a
 # finding rather than worked around, since working around it would mean
 # hand-authoring a contract and testing nothing.

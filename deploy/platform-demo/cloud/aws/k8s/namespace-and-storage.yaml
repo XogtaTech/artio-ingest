@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: raaga
+  name: artio-orchestra
 ---
 # The master's state and the bus's data on gp3; the EBS CSI driver is an addon
 # on the cluster (see cloud/aws/README.md).

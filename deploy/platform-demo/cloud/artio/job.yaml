@@ -6,7 +6,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: artio-dr-once
-  namespace: raaga
+  namespace: artio-orchestra
   # The label the stop path selects on: one gesture retires every daemon a
   # cloud runs when it hands the workload over.
   labels: { component: artio-iceberg }
@@ -16,7 +16,7 @@ spec:
     metadata:
       labels: { app: artio-dr-once, component: artio-iceberg }
     spec:
-      serviceAccountName: raaga-agent
+      serviceAccountName: artio-orchestra-agent
       restartPolicy: Never
       # The state volume is the daemon's own: a provisioned disk arrives owned
       # by root, and the image runs as distroless nonroot (65532), so the
@@ -42,7 +42,7 @@ spec:
           envFrom:
             - secretRef: { name: artio-peer-aws, optional: true }
             - secretRef: { name: artio-peer-gcp, optional: true }
-            - secretRef: { name: snook-azure, optional: true }
+            - secretRef: { name: artio-azure, optional: true }
             - secretRef: { name: artio-unity, optional: true }
             - secretRef: { name: artio-polaris, optional: true }
             - configMapRef: { name: artio-target }

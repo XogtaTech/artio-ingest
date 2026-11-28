@@ -11,7 +11,7 @@ column, the data-quality rules, the drift policy, the load mode.
     scale-gcp/contracts.py local             the local MinIO lake, to prove the chain first
 
 Writes scale-gcp/contracts/<target>/*.yaml. The profile's schema block is
-taken from `snook-run scaffold` against the Postgres table (scale-gcp/
+taken from `artio-run scaffold` against the Postgres table (scale-gcp/
 .state/kyc-scaffold.yaml), so its source types are what the extract will
 report and the fingerprint check compares like with like.
 """
@@ -34,7 +34,7 @@ def destination(dest, target, bucket, table_dir):
         dest["catalog"] = {
             "provider": "biglake",
             "uri": "https://biglake.googleapis.com/iceberg/v1/restcatalog",
-            "props_ref": "vault:secret/data/snook/cloud/gcp#CATALOG_PROPS",
+            "props_ref": "vault:secret/data/artio/cloud/gcp#CATALOG_PROPS",
         }
         dest["landed_prefix"] = f"gs://{bucket}/landed/{table_dir}"
     else:
@@ -58,12 +58,12 @@ def main():
         destination(c["destination"], target, bucket, table_dir)
         if name == "customer-profile-kyc":
             c["description"] = c["description"].replace("core banking Oracle", "core banking Postgres (the scale runs)")
-            c["source"] = {"kind": "sql", "engine": "postgres", "dsn_ref": "vault:secret/data/snook/kyc-scale#dsn", "table": "kyc.customer_profile"}
+            c["source"] = {"kind": "sql", "engine": "postgres", "dsn_ref": "vault:secret/data/artio/kyc-scale#dsn", "table": "kyc.customer_profile"}
             # Read over several connections, split on the key. The source is
             # what paces this ingestion — Postgres alone takes 24 s to produce
             # 5M of these rows — and eight readers cut 5M from 27 s to 11 s.
             # It needs a partition column the dialect can address, which is why
-            # snook-extract now quotes an identifier it would otherwise fold
+            # artio-extract now quotes an identifier it would otherwise fold
             # (sqlextract.QuoteIdent); before that this column was unusable.
             c["extract"] = dict(c.get("extract") or {}, parallel=int(os.environ.get("SCALE_READERS", "8")),
                                 partition_column="CUSTOMER_ID")

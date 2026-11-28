@@ -3,7 +3,7 @@ name: customers_postgres
 source:
   kind: sql
   engine: postgres
-  dsn_ref: env:SNOOK_DSN_PATIENTS
+  dsn_ref: env:ARTIO_DSN_PATIENTS
   table: public.customers
 schema:
   fields:
@@ -65,7 +65,7 @@ destination:
   table: guide.customers_postgres
   load:
     mode: append
-  landed_prefix: file:///home/artio/.snook/landed
+  landed_prefix: file:///home/artio/.artio/landed
   create_if_absent: true
 policy:
   schema_check: fingerprint

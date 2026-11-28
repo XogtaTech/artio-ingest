@@ -9,9 +9,9 @@
 -- each end in a DESCRIBE whose output goes into AWS before the next step.
 
 USE ROLE ACCOUNTADMIN;
-CREATE DATABASE IF NOT EXISTS snook;
-CREATE WAREHOUSE IF NOT EXISTS snook_wh WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60;
-USE DATABASE snook; USE WAREHOUSE snook_wh;
+CREATE DATABASE IF NOT EXISTS artio;
+CREATE WAREHOUSE IF NOT EXISTS artio_wh WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60;
+USE DATABASE artio; USE WAREHOUSE artio_wh;
 
 -- 1. In AWS, once: a role Snowflake assumes, with read on Glue and on the
 --    bucket. Trust policy is filled in from the DESCRIBEs below.
@@ -31,7 +31,7 @@ USE DATABASE snook; USE WAREHOUSE snook_wh;
 
 -- 2. The catalog integration. CATALOG_NAME is the AWS account id: Glue's
 --    REST surface treats the account as the catalog.
-CREATE OR REPLACE CATALOG INTEGRATION snook_glue
+CREATE OR REPLACE CATALOG INTEGRATION artio_glue
   CATALOG_SOURCE = ICEBERG_REST
   TABLE_FORMAT = ICEBERG
   REST_CONFIG = (
@@ -48,13 +48,13 @@ CREATE OR REPLACE CATALOG INTEGRATION snook_glue
 
 -- Put GLUE_AWS_IAM_USER_ARN into the role's Principal and GLUE_AWS_EXTERNAL_ID
 -- into the sts:ExternalId condition, then continue.
-DESCRIBE CATALOG INTEGRATION snook_glue;
+DESCRIBE CATALOG INTEGRATION artio_glue;
 
 -- 3. The external volume. Glue does not vend credentials, so Snowflake reads
 --    the Parquet directly and needs its own path to the bucket.
-CREATE OR REPLACE EXTERNAL VOLUME snook_s3
+CREATE OR REPLACE EXTERNAL VOLUME artio_s3
   STORAGE_LOCATIONS = ((
-    NAME = 'snook-us-east-1'
+    NAME = 'artio-us-east-1'
     STORAGE_PROVIDER = 'S3'
     STORAGE_BASE_URL = 's3://snook-demo-749771281141-260905/'
     STORAGE_AWS_ROLE_ARN = 'arn:aws:iam::749771281141:role/snowflake-reader'
@@ -63,39 +63,39 @@ CREATE OR REPLACE EXTERNAL VOLUME snook_s3
 
 -- Same errand again: STORAGE_AWS_IAM_USER_ARN and STORAGE_AWS_EXTERNAL_ID
 -- from here go into the same role's trust policy, as a second statement.
-DESCRIBE EXTERNAL VOLUME snook_s3;
-SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME('snook_s3');
-SELECT SYSTEM$VERIFY_CATALOG_INTEGRATION('snook_glue');
+DESCRIBE EXTERNAL VOLUME artio_s3;
+SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME('artio_s3');
+SELECT SYSTEM$VERIFY_CATALOG_INTEGRATION('artio_glue');
 
 -- 4. The tables. One Snowflake schema per Iceberg namespace, names unchanged,
 --    so the probe file runs identically against all three clouds.
-CREATE SCHEMA IF NOT EXISTS snook.raw;
-CREATE SCHEMA IF NOT EXISTS snook.silver;
-CREATE SCHEMA IF NOT EXISTS snook.gold;
+CREATE SCHEMA IF NOT EXISTS artio.raw;
+CREATE SCHEMA IF NOT EXISTS artio.silver;
+CREATE SCHEMA IF NOT EXISTS artio.gold;
 
-CREATE OR REPLACE ICEBERG TABLE snook.raw.customer_profile
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.customer_profile
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'customer_profile' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.card_txn
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.card_txn
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'card_txn' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.branch
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.branch
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'branch' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.customer_event
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.customer_event
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'raw' CATALOG_TABLE_NAME = 'customer_event' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.silver.customer_dim
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.silver.customer_dim
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'silver' CATALOG_TABLE_NAME = 'customer_dim' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.customer_txn_summary
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.customer_txn_summary
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'gold' CATALOG_TABLE_NAME = 'customer_txn_summary' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.branch_performance
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.branch_performance
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'gold' CATALOG_TABLE_NAME = 'branch_performance' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.digital_engagement
-  EXTERNAL_VOLUME = 'snook_s3' CATALOG = 'snook_glue'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.digital_engagement
+  EXTERNAL_VOLUME = 'artio_s3' CATALOG = 'artio_glue'
   CATALOG_NAMESPACE = 'gold' CATALOG_TABLE_NAME = 'digital_engagement' AUTO_REFRESH = TRUE;
 
 -- 5. Then run probe.sql in this account.

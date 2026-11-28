@@ -1,7 +1,7 @@
 #!/bin/sh
 # One business day of a scale run: the sources brought to the day, then the
 # four control files that release it. After the last file lands the day is
-# Raaga's: each control file releases its ingestion here, each ingestion the
+# Artio Orchestra's: each control file releases its ingestion here, each ingestion the
 # ETL that waits on it in GKE.
 #
 #   scale-gcp/day.sh <customers> <business_date> <day>     e.g. 50000000 2026-09-01 1
@@ -24,7 +24,7 @@ for g in gen-txn gen-events; do (cd "$DEMO" && go build -o "$ST/bin/$g" "./$g");
 log "day $DAY ($BD): $ROWS customers, $TXN transactions, $EVENTS events"
 # Day 1 reuses a table already loaded to exactly this size and not yet
 # changed by any day (a load is 8 minutes at 50M, 17 at 100M).
-loaded=$(docker exec snook-src-kyc psql -U kyc -d kyc -tA -c \
+loaded=$(docker exec artio-src-kyc psql -U kyc -d kyc -tA -c \
 	"SELECT count(*) || '/' || count(*) FILTER (WHERE \"UPDATED_TS\" >= DATE '2026-09-01') FROM kyc.customer_profile" 2>/dev/null || echo none)
 if [ "$DAY" = 1 ] && [ "$loaded" = "$ROWS/0" ]; then
 	log "profile already holds $ROWS unchanged customers; not reloaded"
@@ -47,4 +47,4 @@ mv "$LAND/.card_txn_$stamp.ctl" "$LAND/card_txn_$stamp.ctl"
 ctl branch "branch master snapshot"
 ctl customer_events "the day's window of retail.customer-events"
 ctl customer_profile "the day's full KYC snapshot"
-log "day $DAY ($BD): control files landed; the day is Raaga's"
+log "day $DAY ($BD): control files landed; the day is Artio Orchestra's"

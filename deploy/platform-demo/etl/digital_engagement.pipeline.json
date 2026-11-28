@@ -13,7 +13,7 @@
         "name": "df_events",
         "source": {
           "kind": "iceberg",
-          "catalog": "aws-glue",
+          "catalog": "bank-lake",
           "table": "raw.customer_event"
         },
         "columns": [
@@ -45,12 +45,14 @@
           {
             "name": "amount_cents",
             "type": "string",
-            "keep": true
+            "keep": true,
+            "transform": { "fn": "try_cast", "args": [{ "kind": "literal", "value": "bigint" }] }
           },
           {
             "name": "latency_ms",
             "type": "string",
-            "keep": true
+            "keep": true,
+            "transform": { "fn": "try_cast", "args": [{ "kind": "literal", "value": "bigint" }] }
           },
           {
             "name": "business_date",
@@ -66,7 +68,7 @@
         "name": "df_dim",
         "source": {
           "kind": "iceberg",
-          "catalog": "aws-glue",
+          "catalog": "bank-lake",
           "table": "silver.customer_dim"
         },
         "columns": [
@@ -206,7 +208,7 @@
       {
         "block": "digital",
         "format": "iceberg",
-        "catalog": "aws-glue",
+        "catalog": "bank-lake",
         "table": "gold.digital_engagement",
         "load": {
           "mode": "overwrite",

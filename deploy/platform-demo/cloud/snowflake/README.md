@@ -47,7 +47,7 @@ Azure needs one credential the estate does not already have. The loader
 authenticates to Unity's Iceberg REST endpoint with an Entra token; Snowflake
 authenticates to Unity's own token endpoint (`/oidc/v1/token`) with a
 Databricks-issued OAuth secret for the same service principal. Neither
-endpoint accepts the other's credential, so `snook-demo-runner` ends up
+endpoint accepts the other's credential, so `artio-demo-runner` ends up
 holding two secrets for one identity. `azure.sql` says where to generate it.
 
 ## Reading the results

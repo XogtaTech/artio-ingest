@@ -1,0 +1,194 @@
+/* Motion and material, layered over Artio Orchestra rather than into it.
+ *
+ * tokens.css and app.css stay unmodified, so this is one import to drop. It
+ * changes how the existing design feels, never what it is: no new colours, no
+ * new layout, no new components. */
+
+:root {
+  /* Two speeds: colour settles, movement snaps. */
+  --dur: 180ms;
+  --dur-fast: 110ms;
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* macOS renders text lighter than the web default; without this the same font
+   at the same size reads heavier here than in a native window. */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Figures that sit in a column must not jitter as they update. */
+.metric strong,
+.airflow-facts strong,
+.status-text,
+.run-tally,
+td,
+.mono,
+.yaml-out {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Interactive states -------------------------------------------------
+   Everything clickable settles rather than snaps, and compresses under the
+   pointer. The transform is the whole trick: without it a click has no
+   physical answer. */
+
+.nav-item,
+.icon-button,
+.secondary-button,
+.primary-button,
+.danger-button,
+.link-button,
+.chip,
+.pill,
+.picker-row,
+.metric,
+.panel,
+.environment-card,
+.lineage-block {
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    opacity var(--dur) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.icon-button:hover:not(:disabled),
+.secondary-button:hover:not(:disabled),
+.danger-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 4%, var(--surface));
+  border-color: color-mix(in srgb, var(--text) 14%, var(--hairline));
+}
+
+.primary-button:hover:not(:disabled) {
+  background: color-mix(in srgb, black 8%, var(--accent));
+}
+
+.icon-button:active:not(:disabled),
+.secondary-button:active:not(:disabled),
+.primary-button:active:not(:disabled),
+.danger-button:active:not(:disabled),
+.nav-item:active {
+  transform: scale(0.97);
+}
+
+.chip:active,
+.pill:not([data-locked="true"]):active {
+  transform: scale(0.96);
+}
+
+.chip:hover:not(.is-on) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline));
+}
+
+.link-button:hover {
+  color: color-mix(in srgb, black 12%, var(--accent));
+}
+
+/* A card answers the pointer by firming up, not by moving. Cards that move
+   turn a dense table of them into a field of twitching tiles. */
+.metric:hover,
+.environment-card:hover {
+  border-color: color-mix(in srgb, var(--text) 10%, var(--hairline));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+/* ---- Focus --------------------------------------------------------------
+   Form fields already had a ring; buttons and nav had nothing, so keyboard
+   users lost their place entirely on the rail. */
+
+.nav-item:focus-visible,
+.icon-button:focus-visible,
+.secondary-button:focus-visible,
+.primary-button:focus-visible,
+.danger-button:focus-visible,
+.link-button:focus-visible,
+.chip:focus-visible,
+.pill:focus-visible,
+.picker-row:focus-visible,
+.disclosure summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+/* Mouse users never see it; keyboard users always do. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ---- Material -----------------------------------------------------------
+   The bar the content passes under is the one surface worth making
+   translucent. It stays put while the page moves, which is what tells you the
+   page is moving. */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: color-mix(in srgb, var(--canvas) 78%, transparent);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .topbar {
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+  .rail {
+    background: color-mix(in srgb, var(--rail) 82%, transparent);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+}
+
+/* Sticky headers need somewhere to stop, or a jump-link lands under the bar. */
+.content {
+  scroll-padding-top: 96px;
+}
+
+/* ---- Arrival ------------------------------------------------------------
+   Each page is a fresh subtree, so this replays on navigation. Small enough to
+   register as the page settling rather than as an effect. */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.page-stack,
+.stack,
+.metric-grid,
+.card-grid {
+  animation: rise 240ms var(--ease) both;
+}
+
+/* The spinner is the one thing that must keep moving; everything else stops.
+   The base sheet only silenced animation, so transitions would have survived
+   a reduced-motion setting that exists to stop exactly this. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+  .page-stack,
+  .stack,
+  .metric-grid,
+  .card-grid {
+    animation: none;
+  }
+  .spinner {
+    animation-duration: 0.8s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

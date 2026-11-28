@@ -284,7 +284,7 @@ fi
 pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS"
 # Each of vaultsvc and tokenize opens its own pool from this DSN. Unset, pgx
 # takes max(4, NumCPU). The rule is keyring's (its README, "Sizing the
-# connection pool"): the pool must exceed the concurrent callers. Custody runs
+# connection pool"): the pool must exceed the concurrent callers. Artio Custody runs
 # its replication gate before a batch writes anything, so it never holds one
 # connection while waiting for another the way keyring did; but one batch
 # commits per partition in parallel and can hold several connections at once,
@@ -297,7 +297,7 @@ DSN="postgres://tok_app:$PG_APP_PASS@localhost:$PG_PORT/tokenization?sslmode=ver
 # vaultsvc spent two thirds of its CPU in the garbage collector during a mint
 # with no GOGC set (25 Sep, "vaultsvc was spending two thirds of its CPU
 # collecting garbage"): GOGC=800 gave +56% mint rate for 5.4x less CPU.
-# tokenize gets the same; keyvaultd gets it in roles/keyring.
+# tokenize gets the same; artio-keyringd gets it in roles/keyring.
 XOGTA_GOGC=${XOGTA_GOGC:-800}
 
 step "schema and shards"

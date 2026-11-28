@@ -10,9 +10,9 @@ import emr_schema as S
 import make_sources as M
 
 TARGETS = {
-    "postgres": "postgresql://snook:snook@localhost:55540/snook",
-    "mysql":    "mysql://root:snook@localhost:55541/emr",
-    "mariadb":  "mysql://root:snook@localhost:55542/emr",
+    "postgres": "postgresql://artio:artio@localhost:55540/artio",
+    "mysql":    "mysql://root:artio@localhost:55541/emr",
+    "mariadb":  "mysql://root:artio@localhost:55542/emr",
 }
 
 

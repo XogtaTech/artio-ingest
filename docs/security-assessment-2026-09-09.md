@@ -21,25 +21,25 @@ cleartext fallback. Referral following is disabled, username DN components are
 escaped, empty credentials are rejected, and connections are unbound on exit.
 
 **Deployment change:** directories must offer LDAPS or StartTLS. For a private
-CA, set `SNOOK_LDAP_CA_CERTS` to the PEM CA bundle; otherwise system trust is
+CA, set `ARTIO_LDAP_CA_CERTS` to the PEM CA bundle; otherwise system trust is
 used. The certificate must match the configured hostname. HTTP Basic also
 requires HTTPS between browsers and the API when it is not restricted to a
-trusted local development environment. Set `SNOOK_COOKIE_SECURE=true` behind
-HTTPS. Do not expose `SNOOK_AUTH=none` as a shared network service.
+trusted local development environment. Set `ARTIO_COOKIE_SECURE=true` behind
+HTTPS. Do not expose `ARTIO_AUTH=none` as a shared network service.
 
 **Update, same day:** that last sentence is now enforced rather than advised.
-`SNOOK_AUTH=none` refuses any request whose peer is not loopback, because a
+`ARTIO_AUTH=none` refuses any request whose peer is not loopback, because a
 rule with no mechanism holds only while everyone remembers it, and the way
 this one stops holding needs nobody to make a mistake — a container binds
 0.0.0.0 because that is what containers do, and the default goes on meaning
 "no authentication" while quietly ceasing to mean "loopback". What it would
-have served is the home directory: with no `SNOOK_BROWSE_ROOTS` set,
+have served is the home directory: with no `ARTIO_BROWSE_ROOTS` set,
 `browse.roots()` is `~` and the working directory, and the API lists and
 samples file contents inside its roots. A deployment that means to serve the
-network unauthenticated sets `SNOOK_ACCEPT_UNAUTHENTICATED_NETWORK=true` and
+network unauthenticated sets `ARTIO_ACCEPT_UNAUTHENTICATED_NETWORK=true` and
 has said so in a string somebody can grep for.
 
-Tests: `snook-api/tests/test_auth_security.py`, including a real loopback TLS
+Tests: `artio-ingest-api/tests/test_auth_security.py`, including a real loopback TLS
 handshake, an LDAP bind response, and a trusted-directory positive control.
 
 ### High: protection requests followed redirects outside configured endpoints
@@ -50,9 +50,9 @@ authentication headers or accept responses from an unauthorized endpoint.
 Go's default redirect handling is not a sufficient boundary for PANs, PII,
 restricted capabilities, or bearer credentials.
 
-Redirects are now refused by the Keyring encrypt/decrypt client, Snook
-tokenization client, Custody gateway, tokenize-to-vault store client, and
-Custody filetokenize/fileexport HTTP clients. Custom transports and mTLS are
+Redirects are now refused by the Artio Keyring encrypt/decrypt client, Artio Ingest
+tokenization client, Artio Custody gateway, tokenize-to-vault store client, and
+Artio Custody filetokenize/fileexport HTTP clients. Custom transports and mTLS are
 preserved; supplied HTTP clients are copied rather than mutated.
 
 **Deployment change:** configure the final service URL directly. HTTP-to-HTTPS
@@ -73,13 +73,13 @@ Cancellation and deadline errors retain their standard identities. Credential
 rotation still examines the original error internally before sanitization.
 
 OIDC exchange errors no longer copy arbitrary provider exception text into an
-unauthenticated HTTP response. Keyring/tokenization HTTP error bodies no longer
+unauthenticated HTTP response. Artio Keyring/tokenization HTTP error bodies no longer
 enter ordinary error strings: a proxy can echo request data even when the real
-backend normally does not. Keyring's erased-subject structured field remains
+backend normally does not. Artio Keyring's erased-subject structured field remains
 available for authorized remediation, but its generic error string omits the
 subject identity. Treat structured error fields as sensitive data too.
 
-Tests: `snooketl/internal/sources/credential_security_test.go`, the authentication
+Tests: `artio-etl/internal/sources/credential_security_test.go`, the authentication
 security tests, and protection-client error-response regressions.
 
 ## Build security
@@ -100,12 +100,12 @@ binaries; source changes do not patch already-deployed executables.
 
 - 16 authentication tests passed, including real loopback LDAP TLS and OIDC
   authorization-code round trips. No external identity provider was contacted.
-- Race-enabled suites passed for Keyring client/API, Snook tokenization,
-  Custody gateway/store/file commands, SnookETL sources/runner/spill, and Thrift
+- Race-enabled suites passed for Artio Keyring client/API, Artio Ingest tokenization,
+  Artio Custody gateway/store/file commands, ArtioETL sources/runner/spill, and Thrift
   SASL. The concurrent owner-authored spill change was left intact.
 - Post-fix `govulncheck` reported no reachable vulnerabilities in the scanned
-  Keyring client/API, Custody gateway/store client, Snook tokenization,
-  SnookETL source, Thrift SASL, and mainframe reader/copybook/decode packages.
+  Artio Keyring client/API, Artio Custody gateway/store client, Artio Ingest tokenization,
+  ArtioETL source, Thrift SASL, and mainframe reader/copybook/decode packages.
   The SASL dependency graph still lists advisories in modules whose affected
   packages/symbols were not used; this is not a dependency-wide clean report.
 - Ten-second fuzz campaigns passed for mainframe framing (17,953 executions)
@@ -116,7 +116,7 @@ binaries; source changes do not patch already-deployed executables.
 
 - This pass focused on authentication, protection HTTP clients, and diagnostic
   boundaries. It is not exhaustive coverage of every connector or dependency.
-- Review of Raaga candidates found same-project downstream resolution and
+- Review of Artio Orchestra candidates found same-project downstream resolution and
   later governance-handoff cleanup; neither was changed without a valid exploit.
 - Explicit SQL authoring is a privileged capability, not a sandbox. Give source
   connections read-only, narrowly scoped database roles and restrict who can

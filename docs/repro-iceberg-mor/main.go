@@ -2,8 +2,8 @@
 // differently over files the table wrote itself versus files handed to it by
 // AddFiles?
 //
-// snook-load is not involved. If both cases fail, merge-on-read deletes are
-// broken generally; if only the AddFiles case fails, the guard in snook-load is
+// artio-load is not involved. If both cases fail, merge-on-read deletes are
+// broken generally; if only the AddFiles case fails, the guard in artio-load is
 // describing the defect accurately.
 package main
 

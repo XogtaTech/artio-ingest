@@ -7,12 +7,12 @@ Accepted, 2026-09-08.
 The platform mints identifiers in several places and had been calling all of
 them the same thing.
 
-Three schemes named a run. snooketl minted a UUIDv7, which its run-manifest
+Three schemes named a run. artio-etl minted a UUIDv7, which its run-manifest
 schema requires because both UUIDv7 and ULID sort by creation time as strings
-and let an API page runs in order without a second sort. Raaga used the
-schedule instance's own id. snook-run made `"snook-run-"` followed by twelve
+and let an API page runs in order without a second sort. Artio Orchestra used the
+schedule instance's own id. artio-run made `"artio-run-"` followed by twelve
 bytes of a SHA-256 over the contract name and the start time — not a UUID, not
-sortable, and not the shape anything else used. snook-run also minted a
+sortable, and not the shape anything else used. artio-run also minted a
 *second* id, a UUIDv4, for OpenLineage, so one execution had two names and
 neither was the one its neighbours knew it by.
 
@@ -29,8 +29,8 @@ distinguishing them.
 
 There are two kinds of identity and they are never used for each other's job.
 
-**A run id names an execution.** It is a UUIDv7 everywhere: snook-run,
-snooketl and Raaga. It is opaque, it sorts by creation time, and a retry of
+**A run id names an execution.** It is a UUIDv7 everywhere: artio-run,
+artio-etl and Artio Orchestra. It is opaque, it sorts by creation time, and a retry of
 the same work has a different one. It is what a log line, a metric label, a
 run manifest and an OpenLineage event carry, because those answer "which
 attempt was this".
@@ -46,9 +46,9 @@ cannot tell two attempts apart — that would be the bug in the other direction.
 
 ## Consequences
 
-snook-run mints one UUIDv7 per run and uses it as both its native run id and
+artio-run mints one UUIDv7 per run and uses it as both its native run id and
 its OpenLineage run id. `${run.id}` in a contract therefore changes shape, from
-`snook-run-` plus twenty-four hex characters to a thirty-six character UUID. A
+`artio-run-` plus twenty-four hex characters to a thirty-six character UUID. A
 contract that writes it into a column writes a longer value; nothing joins on
 it and no two runs ever shared one, so nothing that was comparable stops being
 comparable.
@@ -58,7 +58,7 @@ batch key, and the file digest remains the only guard. That is narrower rather
 than invented: it catches a retried step and not a rerun, and inmanifest says
 so where it computes the key.
 
-Raaga's `schedule_instance_id` is already a UUID and is the run id for work it
+Artio Orchestra's `schedule_instance_id` is already a UUID and is the run id for work it
 dispatches. Nothing is renamed there; what changes is that the shape is now
 the same one everywhere, so an incident can be followed across the three
 without a mapping table.

@@ -18,7 +18,7 @@ import (
 	"os"
 	"time"
 
-	keyring "github.com/xogtatech/keyring/client"
+	keyring "github.com/xogtatech/artio-keyring/client"
 )
 
 func main() {
@@ -33,9 +33,9 @@ func main() {
 	)
 	flag.Parse()
 
-	cap := os.Getenv("KEYRING_RESTRICTED_CAPABILITY")
+	cap := os.Getenv("ARTIO_KEYRING_RESTRICTED_CAPABILITY")
 	if cap == "" {
-		log.Fatal("KEYRING_RESTRICTED_CAPABILITY is not set; decryption is gated and will 403")
+		log.Fatal("ARTIO_KEYRING_RESTRICTED_CAPABILITY is not set; decryption is gated and will 403")
 	}
 	if *prefix == "" {
 		*prefix = fmt.Sprintf("cb%d", time.Now().UnixNano())

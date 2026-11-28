@@ -1,7 +1,7 @@
 # Scope: tokenizing inside the extract (`tokstage`)
 
-Against `Snook/design/secure-ingestion-design.md` §4.1–4.3, §7, §8.1 and
-`Snook/design/fips-posture.md` §2.
+Against `Artio Ingest/design/secure-ingestion-design.md` §4.1–4.3, §7, §8.1 and
+`Artio Ingest/design/fips-posture.md` §2.
 
 ## Where this actually stands
 
@@ -10,8 +10,8 @@ half was built.
 
 | Piece | Design | State |
 |---|---|---|
-| `tokenization` contract block, validation, downgrade enforcement | Phase 3 | **built** — `snook-run/internal/contract/tokenization.go` |
-| Classification published to the catalog and to UC tags | §6.5 | **built** — `snook.classification.*` properties |
+| `tokenization` contract block, validation, downgrade enforcement | Phase 3 | **built** — `artio-run/internal/contract/tokenization.go` |
+| Classification published to the catalog and to UC tags | §6.5 | **built** — `artio.classification.*` properties |
 | UI authoring of columns, modes, tweak scope | Phase 3 | **built** |
 | Vault batch endpoint | Phase 0 | **built** — `tokenizesvc` serves `POST /v1/batch/tokenize` |
 | `tokclient` — windowed batching, idempotency, fail-closed | Phase 0 | **not built** |
@@ -19,22 +19,22 @@ half was built.
 | FF1 implementation | §4.2, §8.1 | **not built**; `core/fpe` is referenced historically by fips-posture.md §2 and is absent |
 
 The consequence is live today: a contract declares `ssn: pii:fpe`, the catalog
-advertises `snook.classification.column.ssn = pii:fpe`, and the SSNs are in the
+advertises `artio.classification.column.ssn = pii:fpe`, and the SSNs are in the
 destination table in the clear. The metadata is what an assessor reads, so this
 is worse than declaring nothing.
 
-`snook-run/internal/contract/tokenization.go` opens by describing itself as the
-seam between "the authoring UI, which writes it, and snook-run, which executes
-it." snook-run does not execute it. That sentence should be corrected whatever
+`artio-run/internal/contract/tokenization.go` opens by describing itself as the
+seam between "the authoring UI, which writes it, and artio-run, which executes
+it." artio-run does not execute it. That sentence should be corrected whatever
 else happens here.
 
 ## What has to be built
 
 ### 1. `tokstage`, a shared module
 
-Its own Go module with a replace directive, the way `snook-dq` and
-`snook-decode` already work, because §4.1 puts it in **both** snook-decode and
-snook-extract and two copies of a cipher would be indefensible.
+Its own Go module with a replace directive, the way `artio-dq` and
+`artio-decode` already work, because §4.1 puts it in **both** artio-decode and
+artio-extract and two copies of a cipher would be indefensible.
 
 The structural cost is that this cannot follow the pattern used for data
 quality. DQ evaluates the Parquet after it is written — one place instead of
@@ -69,7 +69,7 @@ partial-batch ambiguity aborts the run.
 `vault-token` changes the target type — 16 hex characters, or `fixed(8)` binary.
 The contract schema has to carry **post-tokenization** types, and the manifest
 fingerprint has to be computed over them, which touches the fingerprint that
-snook-api, snook-extract and snook-load must agree on byte-for-byte. FPE
+artio-ingest-api, artio-extract and artio-load must agree on byte-for-byte. FPE
 preserves format, so it changes nothing here.
 
 ### 5. Manifest and evidence (§7)
@@ -96,7 +96,7 @@ with the data. FPE preserves format so those rules still behave.
 Recommendation: evaluate the column-scoped rules **in the stream, before
 tokenization**, since both are in the same pass by then. Rules stay written
 against the real values, and a batch is still rejected before anything is
-written or pushed. That is a move of the evaluator, not a rewrite — `snook-dq`
+written or pushed. That is a move of the evaluator, not a rewrite — `artio-dq`
 already takes an `Opener`, and would gain a record-batch entry point.
 
 **The push claim gets stronger.** Because tokenization happens before the writer,
@@ -115,7 +115,7 @@ the one a regulated buyer is actually buying.
    alphanumeric).
 3. **DQ ordering**: adopt the recommendation above, or keep DQ post-write and
    forbid column rules on `vault-token` columns.
-4. **snook-decode in this phase or later.** §4.1 names both binaries; the extract
+4. **artio-decode in this phase or later.** §4.1 names both binaries; the extract
    alone covers every source the platform currently runs.
 5. **Seed mode (Phase 2)** is what makes `vault-token` workable on an initial
    load. Out of scope for the first cut, but it gates the paid tier being usable.
@@ -126,7 +126,7 @@ the one a regulated buyer is actually buying.
 |---|---|
 | A | `tokstage` module, FPE for digit-and-separator columns, wired into the `sqlextract` path only, contract-driven, with the manifest stats. The zero-cleartext test written first. |
 | B | The remaining four write paths; move column DQ into the stream ahead of it. |
-| C | `tokclient` and `vault-token` mode against snook-custody. |
+| C | `tokclient` and `vault-token` mode against artio-custody. |
 | D | Post-tokenization schema types and the fingerprint change. |
 | E | Seed mode. |
 

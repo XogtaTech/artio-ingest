@@ -2,10 +2,10 @@
 # Make this host the key vault.
 #
 # What ends up running: a Postgres primary with a synchronous standby beside
-# it, and keyvaultd in front of them on the mesh address, over TLS, asking every
+# it, and artio-keyringd in front of them on the mesh address, over TLS, asking every
 # caller for a certificate.
 #
-# The pair is not optional. keyvaultd refuses to mint a key unless a standby is
+# The pair is not optional. artio-keyringd refuses to mint a key unless a standby is
 # in sync, because a key that does not survive a failover protects data that
 # does — so the database comes up as a pair or this script stops.
 set -eu
@@ -49,7 +49,7 @@ PG_PORT=${KEYRING_PG_PORT:-5432}
 PG_STANDBY_PORT=${KEYRING_PG_STANDBY_PORT:-5433}
 STATE=/var/lib/keyring
 ENVFILE=/etc/xogta/keyring.env
-# keyvaultd's Postgres pool. The rule (keyring README, "Sizing the connection
+# artio-keyringd's Postgres pool. The rule (keyring README, "Sizing the connection
 # pool"): the pool must exceed the number of concurrent callers, because each
 # key request holds one connection for its whole transaction. It was 2x until
 # keyring stopped borrowing a second connection for the replication gate; 72
@@ -58,7 +58,7 @@ ENVFILE=/etc/xogta/keyring.env
 # kept as margin, not as the rule — a binary from before the fix still needs it.
 # lib.sh's max_connections (1000) has room for it beside the exporter.
 KEYRING_POOL_MAX_CONNS=${KEYRING_POOL_MAX_CONNS:-256}
-# Measured 25 Sep: the default GOGC=100 had keyvaultd and vaultsvc spending
+# Measured 25 Sep: the default GOGC=100 had artio-keyringd and vaultsvc spending
 # most of their CPU in the collector on the mint path; 800 is what the
 # session ran with.
 XOGTA_GOGC=${XOGTA_GOGC:-800}
@@ -112,7 +112,7 @@ if [ -n "${KEYRING_STANDBY_IP:-}" ]; then
 	# actually attached — before that it would block the primary.
 	say "primary on $PG_PORT, waiting for the standby on $KEYRING_STANDBY_IP to attach"
 	pg_wait_attached "$PG_PORT" 300 ||
-		fail "the standby at $KEYRING_STANDBY_IP never attached; keyvaultd would refuse to mint"
+		fail "the standby at $KEYRING_STANDBY_IP never attached; artio-keyringd would refuse to mint"
 	pg_enable_sync keyring "$PG_PORT"
 	pg_wait_sync "$PG_PORT" 120 ||
 		fail "the standby at $KEYRING_STANDBY_IP attached but did not become synchronous"
@@ -126,7 +126,7 @@ else
 	pg_ctlcluster "$PG_VERSION" keyring_standby restart >/dev/null 2>&1 || true
 	pg_wait_attached "$PG_PORT" 120 || fail "the local standby never attached"
 	pg_enable_sync keyring "$PG_PORT"
-	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; keyvaultd would refuse to mint"
+	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; artio-keyringd would refuse to mint"
 fi
 say "postgres up: primary $PG_PORT, standby synchronous"
 
@@ -150,19 +150,19 @@ if [ ! -r "$ENVFILE" ]; then
 	[ -r /etc/xogta/secrets.env ] || fail "missing /etc/xogta/secrets.env (it carries the API token the source system uses)"
 	# shellcheck disable=SC1091
 	. /etc/xogta/secrets.env
-	: "${KEYRING_API_TOKEN:?secrets.env must set KEYRING_API_TOKEN}"
+	: "${ARTIO_KEYRING_API_TOKEN:?secrets.env must set ARTIO_KEYRING_API_TOKEN}"
 	write_secret_env "$ENVFILE" \
-		"KEYRING_DSN=postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem&pool_max_conns=$KEYRING_POOL_MAX_CONNS" \
-		"KEYRING_KEK=$(rand_hex 32)" \
-		"KEYRING_KEK_RESTRICTED=$(rand_hex 32)" \
-		"KEYRING_API_TOKEN=$KEYRING_API_TOKEN"
+		"ARTIO_KEYRING_DSN=postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem&pool_max_conns=$KEYRING_POOL_MAX_CONNS" \
+		"ARTIO_KEYRING_KEK=$(rand_hex 32)" \
+		"ARTIO_KEYRING_KEK_RESTRICTED=$(rand_hex 32)" \
+		"ARTIO_KEYRING_API_TOKEN=$ARTIO_KEYRING_API_TOKEN"
 	say "wrote $ENVFILE (two KEKs, generated here; back it up)"
 else
 	say "keeping the KEKs already in $ENVFILE"
 	# An env file written before values were quoted cannot be read by "set -a;
 	# . file": the DSN's "&" ends the assignment and the shell runs the rest as
 	# a background job, leaving the variable unset — which the migrate step
-	# reported as "KEYRING_DSN is required" while the file plainly contained it.
+	# reported as "ARTIO_KEYRING_DSN is required" while the file plainly contained it.
 	# Rewritten through write_secret_env, which quotes. The KEKs are carried
 	# across unchanged: regenerating them would turn every wrapped key in the
 	# database into scrap.
@@ -180,7 +180,7 @@ else
 			# The pool size is configuration, not a secret, and a box
 			# installed with the old default of 72 must not keep it: carry
 			# the KEKs, re-apply the pool.
-			if [ "$k" = KEYRING_DSN ]; then
+			if [ "$k" = ARTIO_KEYRING_DSN ]; then
 				case $v in
 					*pool_max_conns=* )
 						v=$(printf '%s' "$v" | sed "s/pool_max_conns=[0-9]*/pool_max_conns=$KEYRING_POOL_MAX_CONNS/") ;;
@@ -193,20 +193,20 @@ else
 		[ "$#" -gt 0 ] && write_secret_env "$ENVFILE" "$@"
 	)
 fi
-# keyvaultd reads the certificate and key as its own user.
+# artio-keyringd reads the certificate and key as its own user.
 install -o keyvault -g keyvault -m 0640 "$TLS/host.key" "$STATE/tls.key"
 install -o keyvault -g keyvault -m 0644 "$TLS/host.crt" "$STATE/tls.crt"
 install -o keyvault -g keyvault -m 0644 "$TLS/ca.pem" "$STATE/ca.pem"
 
 step "schema and index"
 # shellcheck disable=SC1090
-( set -a; . "$ENVFILE"; set +a; "$XOGTA_INSTALL_DIR/current/bin/keyvaultd" -migrate )
-( set -a; . "$ENVFILE"; set +a; "$XOGTA_INSTALL_DIR/current/bin/keyvaultd" \
+( set -a; . "$ENVFILE"; set +a; "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -migrate )
+( set -a; . "$ENVFILE"; set +a; "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" \
 	-index "$STATE/resolve.idx" -build-index )
 chown keyvault:keyvault "$STATE/resolve.idx"
 
 step "service"
-install_unit xogta-keyvaultd.service <<EOF
+install_unit xogta-artio-keyringd.service <<EOF
 [Unit]
 Description=xogtatech keyring key vault
 After=network-online.target postgresql@$PG_VERSION-keyring.service
@@ -219,7 +219,7 @@ User=keyvault
 Group=keyvault
 EnvironmentFile=$ENVFILE
 Environment=GOGC=$XOGTA_GOGC
-ExecStart=$XOGTA_INSTALL_DIR/current/bin/keyvaultd \\
+ExecStart=$XOGTA_INSTALL_DIR/current/bin/artio-keyringd \\
   -addr $THIS_BIND_IP:$KEYRING_PORT \\
   -admin-addr $THIS_BIND_IP:$KEYRING_ADMIN_PORT \\
   -index $STATE/resolve.idx \\
@@ -227,7 +227,7 @@ ExecStart=$XOGTA_INSTALL_DIR/current/bin/keyvaultd \\
   -kek-version 1
 Restart=on-failure
 RestartSec=5s
-# keyvaultd locks its heap so keys cannot reach swap or a core dump. Without
+# artio-keyringd locks its heap so keys cannot reach swap or a core dump. Without
 # these two it refuses to start, which is the behaviour we want: it is the
 # difference between a vault and a database with opinions.
 AmbientCapabilities=CAP_IPC_LOCK
@@ -248,7 +248,7 @@ LockPersonality=true
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl restart xogta-keyvaultd.service
+systemctl restart xogta-artio-keyringd.service
 
 step "metrics"
 metrics_node
@@ -261,10 +261,10 @@ step "ready"
 # The admin listener is loopback-only, so readiness is asked for here rather
 # than from another host.
 if wait_http "http://$THIS_BIND_IP:$KEYRING_ADMIN_PORT/ready" 60; then
-	say "keyvaultd ready on $THIS_BIND_IP:$KEYRING_PORT (TLS, client certificates required)"
+	say "artio-keyringd ready on $THIS_BIND_IP:$KEYRING_PORT (TLS, client certificates required)"
 else
-	journalctl -u xogta-keyvaultd.service -n 20 --no-pager || true
-	fail "keyvaultd did not become ready"
+	journalctl -u xogta-artio-keyringd.service -n 20 --no-pager || true
+	fail "artio-keyringd did not become ready"
 fi
 pg_prewarm_all "$PG_PORT" keyring
 say "done: keyring"

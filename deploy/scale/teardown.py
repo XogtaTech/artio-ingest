@@ -2,7 +2,7 @@
 
 Removes the Iceberg tables the run created, the synthetic sources, the
 warehouse files and the containers it started. Deliberately narrow: only the
-`emr` namespace and only the containers named snook-scale-*, because a teardown
+`emr` namespace and only the containers named artio-scale-*, because a teardown
 that reaches wider than the thing it set up is how somebody loses a database
 they were using.
 """
@@ -17,9 +17,9 @@ import urllib.error
 import urllib.request
 
 CATALOG = "http://localhost:8181"
-ROOT = pathlib.Path.home() / ".snook" / "scale"
-WAREHOUSE = pathlib.Path.home() / ".snook" / "warehouse" / "emr"
-CONTAINERS = ["snook-scale-mysql", "snook-scale-maria"]
+ROOT = pathlib.Path.home() / ".artio" / "scale"
+WAREHOUSE = pathlib.Path.home() / ".artio" / "warehouse" / "emr"
+CONTAINERS = ["artio-scale-mysql", "artio-scale-maria"]
 
 
 def catalog(method: str, path: str):

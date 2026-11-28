@@ -1,4 +1,4 @@
-module github.com/XogtaTech/snook-platform-demo
+module github.com/XogtaTech/artio-platform-demo
 
 go 1.26.8
 

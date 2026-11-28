@@ -32,19 +32,19 @@ offline=${OSS_GATE_OFFLINE:-0}
 [ "${1:-}" = "--offline" ] && offline=1
 
 apache="mainframego thriftsasl mainframeconv"
-busl="snook snooketl artio-dr xogtatech-site"
-private="keyring snook-custody raaga"
+busl="artio-ingest artio-etl artio-dr xogtatech-site"
+private="artio-keyring artio-custody artio-orchestra"
 
 # Modules that live inside a busl repository but ship under Apache-2.0. Named
 # by path because they are not repositories yet; the gate holds them to the
 # open rules regardless, which is what makes extracting them later a move
 # rather than a rewrite.
-apache_dirs="snook/snook-connect snook/snook-decode snook/snook-hana"
+apache_dirs="artio-ingest/artio-connect artio-ingest/artio-decode artio-ingest/artio-hana"
 
 # Module path prefixes, so a require can be traced to the tier it belongs to.
 # Case matters: these are Go module paths, not GitHub URLs.
-apache_mods="github.com/xogtatech/gomainframe github.com/xogtatech/thriftsasl github.com/xogtatech/mainframeconv github.com/XogtaTech/snook-connect github.com/XogtaTech/snook-decode github.com/XogtaTech/snook-hana"
-closed_mods="github.com/xogtatech/keyring github.com/xogtatech/snook-custody github.com/xogtatech/snook-etl github.com/xogtatech/artio-dr github.com/XogtaTech/snook-catalog github.com/XogtaTech/snook-dq github.com/XogtaTech/snook-extract github.com/XogtaTech/snook-load github.com/XogtaTech/snook-obs github.com/XogtaTech/snook-run github.com/XogtaTech/snook-secrets github.com/XogtaTech/snook-ship github.com/XogtaTech/snook-tokstage"
+apache_mods="github.com/xogtatech/gomainframe github.com/xogtatech/thriftsasl github.com/xogtatech/mainframeconv github.com/XogtaTech/artio-connect github.com/XogtaTech/artio-decode github.com/XogtaTech/artio-hana"
+closed_mods="github.com/xogtatech/artio-keyring github.com/xogtatech/artio-custody github.com/xogtatech/artio-etl github.com/xogtatech/artio-dr github.com/XogtaTech/artio-catalog github.com/XogtaTech/artio-dq github.com/XogtaTech/artio-extract github.com/XogtaTech/artio-load github.com/XogtaTech/artio-obs github.com/XogtaTech/artio-run github.com/XogtaTech/artio-secrets github.com/XogtaTech/artio-ship github.com/XogtaTech/artio-tokstage"
 
 pass=0
 fail=0

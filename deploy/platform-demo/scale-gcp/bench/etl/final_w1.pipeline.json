@@ -120,7 +120,7 @@
         }
       }
     ],
-    "description": "The customer dimension with history: each day's protected profile snapshot is merged so a move, a segment change or a closure opens a new version and closes the old one. Names and addresses arrive encrypted under the customer's own Keyring key, so the dimension is erasable per person.",
+    "description": "The customer dimension with history: each day's protected profile snapshot is merged so a move, a segment change or a closure opens a new version and closes the old one. Names and addresses arrive encrypted under the customer's own Artio Keyring key, so the dimension is erasable per person.",
     "parameters": [
       {
         "name": "business_date",

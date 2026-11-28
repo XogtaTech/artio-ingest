@@ -7,7 +7,7 @@ import json
 import pathlib
 import sys
 
-RESULTS = pathlib.Path.home() / ".snook" / "scale" / "out" / "results"
+RESULTS = pathlib.Path.home() / ".artio" / "scale" / "out" / "results"
 
 
 def load(tag: str) -> list[dict]:

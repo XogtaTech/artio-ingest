@@ -1,7 +1,7 @@
 {
   "connections": {
     "claims_pg": {
-      "urlRef": "vault:secret/snook/claims-db#dsn",
+      "urlRef": "vault:secret/artio/claims-db#dsn",
       "properties": {"sslmode": "disable"}
     }
   }

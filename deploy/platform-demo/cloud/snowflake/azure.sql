@@ -11,9 +11,9 @@
 -- path to the bucket of its own.
 
 USE ROLE ACCOUNTADMIN;
-CREATE DATABASE IF NOT EXISTS snook;
-CREATE WAREHOUSE IF NOT EXISTS snook_wh WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60;
-USE DATABASE snook; USE WAREHOUSE snook_wh;
+CREATE DATABASE IF NOT EXISTS artio;
+CREATE WAREHOUSE IF NOT EXISTS artio_wh WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60;
+USE DATABASE artio; USE WAREHOUSE artio_wh;
 
 -- 1. In Databricks, once. The estate's service principal already holds
 --    EXTERNAL_USE_SCHEMA on the catalog and the metastore already has
@@ -21,7 +21,7 @@ USE DATABASE snook; USE WAREHOUSE snook_wh;
 --    thing is a Databricks-issued OAuth secret for it:
 --
 --      Workspace, Settings, Identity and access, Service principals,
---      snook-demo-runner, Secrets, Generate secret.
+--      artio-demo-runner, Secrets, Generate secret.
 --
 --    This is a *Databricks* OAuth secret, not the Entra client secret the
 --    loader uses. Unity's own token endpoint (/oidc/v1/token) will not accept
@@ -31,12 +31,12 @@ USE DATABASE snook; USE WAREHOUSE snook_wh;
 --
 --      vault/put.sh cloud/databricks DATABRICKS_OAUTH_CLIENT_ID DATABRICKS_OAUTH_SECRET
 
-CREATE OR REPLACE CATALOG INTEGRATION snook_unity
+CREATE OR REPLACE CATALOG INTEGRATION artio_unity
   CATALOG_SOURCE = ICEBERG_REST
   TABLE_FORMAT = ICEBERG
   REST_CONFIG = (
     CATALOG_URI = 'https://adb-7405616010702955.15.azuredatabricks.net/api/2.1/unity-catalog/iceberg-rest'
-    CATALOG_NAME = 'snook_demo_dbx'
+    CATALOG_NAME = 'artio_demo_dbx'
     ACCESS_DELEGATION_MODE = VENDED_CREDENTIALS
   )
   REST_AUTHENTICATION = (
@@ -48,37 +48,37 @@ CREATE OR REPLACE CATALOG INTEGRATION snook_unity
   )
   ENABLED = TRUE;
 
-SELECT SYSTEM$VERIFY_CATALOG_INTEGRATION('snook_unity');
+SELECT SYSTEM$VERIFY_CATALOG_INTEGRATION('artio_unity');
 
 -- 2. The tables, named exactly as on AWS and GCP. No EXTERNAL_VOLUME: the
 --    credential arrives with the table.
-CREATE SCHEMA IF NOT EXISTS snook.raw;
-CREATE SCHEMA IF NOT EXISTS snook.silver;
-CREATE SCHEMA IF NOT EXISTS snook.gold;
+CREATE SCHEMA IF NOT EXISTS artio.raw;
+CREATE SCHEMA IF NOT EXISTS artio.silver;
+CREATE SCHEMA IF NOT EXISTS artio.gold;
 
-CREATE OR REPLACE ICEBERG TABLE snook.raw.customer_profile
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'raw'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.customer_profile
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'raw'
   CATALOG_TABLE_NAME = 'customer_profile' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.card_txn
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'raw'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.card_txn
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'raw'
   CATALOG_TABLE_NAME = 'card_txn' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.branch
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'raw'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.branch
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'raw'
   CATALOG_TABLE_NAME = 'branch' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.raw.customer_event
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'raw'
+CREATE OR REPLACE ICEBERG TABLE artio.raw.customer_event
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'raw'
   CATALOG_TABLE_NAME = 'customer_event' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.silver.customer_dim
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'silver'
+CREATE OR REPLACE ICEBERG TABLE artio.silver.customer_dim
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'silver'
   CATALOG_TABLE_NAME = 'customer_dim' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.customer_txn_summary
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'gold'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.customer_txn_summary
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'gold'
   CATALOG_TABLE_NAME = 'customer_txn_summary' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.branch_performance
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'gold'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.branch_performance
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'gold'
   CATALOG_TABLE_NAME = 'branch_performance' AUTO_REFRESH = TRUE;
-CREATE OR REPLACE ICEBERG TABLE snook.gold.digital_engagement
-  CATALOG = 'snook_unity' CATALOG_NAMESPACE = 'gold'
+CREATE OR REPLACE ICEBERG TABLE artio.gold.digital_engagement
+  CATALOG = 'artio_unity' CATALOG_NAMESPACE = 'gold'
   CATALOG_TABLE_NAME = 'digital_engagement' AUTO_REFRESH = TRUE;
 
 -- 3. Then run probe.sql in this account.

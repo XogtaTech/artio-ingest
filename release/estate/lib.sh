@@ -361,7 +361,7 @@ wg_configure() {
 # ----------------------------------------------------------------- postgres --
 #
 # Both vaults run a synchronous primary/standby pair. The pair is what the
-# vaults' own gates check — keyvaultd refuses to mint without a standby in
+# vaults' own gates check — artio-keyringd refuses to mint without a standby in
 # sync — so it is not optional and not a later step.
 
 PG_VERSION=${PG_VERSION:-17}
@@ -456,7 +456,7 @@ pg_tune() {
 		printf 'huge_pages = try\n'
 		# The vault services open a pool per process and the estate may hold
 		# several source systems at once; 200 was the single-host number and
-		# 500 the three-source one. Six sources size keyvaultd's pool at 256
+		# 500 the three-source one. Six sources size artio-keyringd's pool at 256
 		# and custody's vaultsvc and tokenize at 256 each (512 on one
 		# cluster), so 1000 leaves room for the exporter and an operator —
 		# on 25 Sep two pools of 600 against 1200 locked the operator out.
@@ -733,7 +733,7 @@ pg_app_role() {
 # Table privileges for an application role whose tables it does not own.
 #
 # GRANT ALL ON SCHEMA public lets a role create objects; it says nothing about
-# objects that already exist. Custody's schema is generated and applied as
+# objects that already exist. Artio Custody's schema is generated and applied as
 # postgres, so every table belongs to postgres, and the service — connecting as
 # tok_app — was refused by the first table it touched:
 #

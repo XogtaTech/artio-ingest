@@ -33,10 +33,10 @@ a setting; committing to it is the work.
 
 ## Configuring it
 
-    SNOOK_AUTH=basic|oidc            authorization applies in both
-    SNOOK_ADMIN_GROUP=...            the group whose members are administrators
+    ARTIO_AUTH=basic|oidc            authorization applies in both
+    ARTIO_ADMIN_GROUP=...            the group whose members are administrators
 
-`SNOOK_ADMIN_GROUP` is required. **With it unset, nobody is an administrator
+`ARTIO_ADMIN_GROUP` is required. **With it unset, nobody is an administrator
 and every settings route refuses**, naming the variable in the response. The
 other reading — no admin group means no restriction — would mean a deployment
 that authenticates every user still lets each of them repoint the source
@@ -45,10 +45,10 @@ costs one line of configuration; the lax one costs an incident.
 
 ### LDAP
 
-    SNOOK_AUTH=basic
-    SNOOK_LDAP_URL=ldaps://dc.corp.example
-    SNOOK_LDAP_BIND_DN_TEMPLATE=CN={username},OU=Staff,DC=corp,DC=example
-    SNOOK_ADMIN_GROUP=CN=snook-admins,OU=Groups,DC=corp,DC=example
+    ARTIO_AUTH=basic
+    ARTIO_LDAP_URL=ldaps://dc.corp.example
+    ARTIO_LDAP_BIND_DN_TEMPLATE=CN={username},OU=Staff,DC=corp,DC=example
+    ARTIO_ADMIN_GROUP=CN=artio-admins,OU=Groups,DC=corp,DC=example
 
 Group membership is read from `memberOf` on the user's **own** entry, over the
 connection they just authenticated on. There is no service account and no
@@ -70,18 +70,18 @@ exact string.
 
 ### OIDC
 
-    SNOOK_AUTH=oidc
-    SNOOK_OIDC_ISSUER=https://keycloak.example/realms/snook
-    SNOOK_OIDC_CLIENT_ID=...
-    SNOOK_OIDC_CLIENT_SECRET=...
-    SNOOK_OIDC_REDIRECT_URI=https://snook.corp.example/v1/auth/callback
-    SNOOK_OIDC_GROUPS_CLAIM=groups            # default
-    SNOOK_OIDC_SCOPE="openid profile email"   # default
-    SNOOK_ADMIN_GROUP=snook-admins
+    ARTIO_AUTH=oidc
+    ARTIO_OIDC_ISSUER=https://keycloak.example/realms/artio
+    ARTIO_OIDC_CLIENT_ID=...
+    ARTIO_OIDC_CLIENT_SECRET=...
+    ARTIO_OIDC_REDIRECT_URI=https://artio.corp.example/v1/auth/callback
+    ARTIO_OIDC_GROUPS_CLAIM=groups            # default
+    ARTIO_OIDC_SCOPE="openid profile email"   # default
+    ARTIO_ADMIN_GROUP=artio-admins
 
 Groups come from a claim in the token. Most providers do not send one unless
 asked: Keycloak needs a `groups` client scope, Entra ID emits them only when
-the app registration is configured to. `SNOOK_OIDC_SCOPE` exists because a
+the app registration is configured to. `ARTIO_OIDC_SCOPE` exists because a
 provider that does not recognise a scope may reject the whole request, so the
 scope string is yours to set rather than something guessed at.
 
@@ -96,7 +96,7 @@ and so cannot be edited by its holder. The alternative — asking the directory
 on every request — would put an LDAP round trip in front of every call and
 would demote every administrator during a directory outage.
 
-The cost is that changing `SNOOK_ADMIN_GROUP`, or changing who is in it, takes
+The cost is that changing `ARTIO_ADMIN_GROUP`, or changing who is in it, takes
 effect when the person next signs in. Sessions last twelve hours, so that is
 the bound. Removing someone's directory access still locks them out
 immediately; it is only the role that lags.
@@ -113,7 +113,7 @@ verification rather than being guessed at.
 
 In one place, on every authenticated path into the application — a live
 session and a fresh Basic bind both arrive at the same check. Routes are
-classified by template and method in `snook_api/auth.py`, exhaustively, and a
+classified by template and method in `artio_ingest_api/auth.py`, exhaustively, and a
 route in neither table requires an administrator.
 
 That default is the point. The failure it guards against is somebody adding an
@@ -154,7 +154,7 @@ every save would make the last person to touch anything the recorded
 reviewer — a worse lie than the free-text field was.
 
 `*_auth` records how the identity was established, and is the field to look at
-first. Under `SNOOK_AUTH=none` there is no directory and the local account is
+first. Under `ARTIO_AUTH=none` there is no directory and the local account is
 all there is, so it reads `local`: that is a convention, not evidence, and the
 block says so rather than dressing a workstation up as an authenticated
 deployment.
@@ -240,7 +240,7 @@ different halves.
 `POST /v1/auth/logout` clears the caller's session cookie.
 
 To end **every** session at once — which is what an incident needs — rotate
-`SNOOK_SESSION_KEY` and restart. Every existing cookie then fails its
+`ARTIO_SESSION_KEY` and restart. Every existing cookie then fails its
 signature, because the key is what signs them. This is deliberately an
 operational act rather than an endpoint: it signs out every person using the
 installation, and that is not a button anybody should have.
@@ -252,7 +252,7 @@ that is the outer bound either way.
 
 ## Single-user local mode
 
-`SNOOK_AUTH=none` serves loopback only (see the security assessment), and the
+`ARTIO_AUTH=none` serves loopback only (see the security assessment), and the
 one person at that keyboard is treated as the administrator. There is no
 directory to ask and nobody to be separated from. Roles divide a shared
 deployment; this is the un-shared one, and requiring an admin group here would

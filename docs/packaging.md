@@ -10,11 +10,11 @@ that each believed they knew the schema:
 
 | bug | the two disagreeing parties |
 |---|---|
-| Every SQL contract failed drift on run 1 | snook-api said `integer`, snook-extract said `int4` |
-| Copybook contracts failed drift on run 1 (earlier) | snook-api derived the schema, snook-extract reported another |
-| Manifest said `CUSTOMER-ID`, Parquet held `customer_id` (earlier) | snook-extract's manifest writer vs its own Parquet writer |
-| One DSN, two formats | snook-api's Python driver vs snook-extract's Go driver |
-| sqlite contracts validated and could not run | snook-run's validator vs snook-extract's driver list |
+| Every SQL contract failed drift on run 1 | artio-ingest-api said `integer`, artio-extract said `int4` |
+| Copybook contracts failed drift on run 1 (earlier) | artio-ingest-api derived the schema, artio-extract reported another |
+| Manifest said `CUSTOMER-ID`, Parquet held `customer_id` (earlier) | artio-extract's manifest writer vs its own Parquet writer |
+| One DSN, two formats | artio-ingest-api's Python driver vs artio-extract's Go driver |
+| sqlite contracts validated and could not run | artio-run's validator vs artio-extract's driver list |
 
 Five failures, one shape. None of them is a hard problem; each is two
 implementations of a question that has one answer. That is what a process
@@ -30,9 +30,9 @@ gigabytes of pointless I/O.
 
 Less than I first wrote, and the correction matters.
 
-I claimed `snook-ship` exists for the machine boundary. It mostly does not. It
-exists because **snook-extract can only write to a local filesystem** — every
-writer goes through `os.Create` — while **snook-load can already write to object
+I claimed `artio-ship` exists for the machine boundary. It mostly does not. It
+exists because **artio-extract can only write to a local filesystem** — every
+writer goes through `os.Create` — while **artio-load can already write to object
 storage**, through the Iceberg FileIO it uses for upsert. The capability is in
 the codebase; it is in the wrong component.
 
@@ -50,7 +50,7 @@ computed while streaming. Three passes over the data become one, and the local
 disk disappears. `extract-transfer-ingest` collapses into `direct-ingest`
 pointed at a remote prefix, and there is no transfer step to run.
 
-So the honest case for `snook-ship` is narrower: the extracting host **cannot or
+So the honest case for `artio-ship` is narrower: the extracting host **cannot or
 must not** reach the destination store — a genuine air gap, or a policy that
 refuses the host cloud credentials. That is real, and it is a deployment
 constraint rather than an architectural default. It is also not obviously our
@@ -71,45 +71,45 @@ the same destination anyway. In one process the schema is read once and used
 twice, which deletes the entire bug class above rather than fixing instances of
 it.
 
-**Keep `snook-run` as the orchestrator, or fold it in.** It is the largest
+**Keep `artio-run` as the orchestrator, or fold it in.** It is the largest
 component at 4,116 lines, but most of that is drift, DQ, lineage and evidence —
 work that belongs in the run, not in a wrapper around it. Folding it in is
 defensible; keeping it is also defensible if scheduling integration stays
 separate. This one is a judgement call, not an evidence call.
 
-**Give extract an object-store writer, and `snook-ship` mostly stops having a
+**Give extract an object-store writer, and `artio-ship` mostly stops having a
 reason to exist.** In a fused binary this is nearly free: load already holds the
 FileIO, so extract writing through it is a change of destination rather than new
 capability. Doing that turns two writes and a read into one write, removes the
 local staging disk, and deletes the transfer step from the common path.
 
-Keep `snook-ship` only for hosts that genuinely cannot reach the destination,
+Keep `artio-ship` only for hosts that genuinely cannot reach the destination,
 and treat it as optional rather than as a stage in the pipeline. If that case
 turns out to be rare in practice — and it should be checked before more is
 invested in it — the honest move is to retire it and document scp-plus-manifest
 as the supported answer, because the digest is what makes a handoff verifiable
 and any transport satisfies it.
 
-**Keep `snook-decode` as a library, which it already is.** snook-extract
+**Keep `artio-decode` as a library, which it already is.** artio-extract
 imports it; it is not a separate binary in the pipeline. Its dependency weight
 (mainframe formats, EBCDIC code pages) belongs behind a build tag for installs
 with no mainframe, the way Delta already is.
 
-**Keep `snook-api`/`snook-ui` separate.** Dev-phase only, never on a production
+**Keep `artio-ingest-api`/`artio-ingest-ui` separate.** Dev-phase only, never on a production
 path, and written in a different language. Consolidating it would put Python in
 the run path, which the design has always refused.
 
-**Keep `snook-custody` separate.** Different repository, different licence, and
+**Keep `artio-custody` separate.** Different repository, different licence, and
 the open-core boundary runs exactly there.
 
 ## The resulting shape
 
-    snook           extract + load + run, one binary, one schema read,
+    artio           extract + load + run, one binary, one schema read,
                     writing straight to the destination store
-    snook-ship      optional, and only for hosts that cannot reach the
+    artio-ship      optional, and only for hosts that cannot reach the
                     destination at all
-    snook-api/ui    dev-phase authoring, separate language, never in production
-    snook-custody   paid vault, separate repo
+    artio-ingest-api/ui    dev-phase authoring, separate language, never in production
+    artio-custody   paid vault, separate repo
 
 Four things instead of seven, and two properties worth stating plainly. The
 fused binary can no longer disagree with itself about what a column is called or

@@ -2,7 +2,7 @@ contract: 1
 name: customers_csv
 source:
   kind: files
-  path: /home/artio/snook-guide-data/customers.csv
+  path: /home/artio/artio-guide-data/customers.csv
   format: csv
 schema:
   fields:
@@ -39,7 +39,7 @@ destination:
   table: guide.customers_csv
   load:
     mode: append
-  landed_prefix: file:///home/artio/.snook/landed
+  landed_prefix: file:///home/artio/.artio/landed
   create_if_absent: true
 policy:
   schema_check: fingerprint

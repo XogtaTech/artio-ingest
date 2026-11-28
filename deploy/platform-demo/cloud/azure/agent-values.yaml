@@ -1,5 +1,5 @@
-# Raaga agent on AKS for the demo: the azure-aks environment, the image that
-# carries snook-etl and the pipelines re-pointed at Polaris, the service
+# Artio Orchestra agent on AKS for the demo: the azure-aks environment, the image that
+# carries artio-etl and the pipelines re-pointed at Polaris, the service
 # principal from Vault as the pod's identity for ADLS (no workload identity
 # federation in the demo), the Postgres bus on EKS reached over its public
 # address, no Airflow: a dispatch runs in this pod.
@@ -10,9 +10,9 @@ agent:
   childAirflowRef: aks
   serviceAccount:
     create: true
-    name: raaga-agent
+    name: artio-orchestra-agent
   image:
-    repository: REPLACE_ACR/raaga-agent
+    repository: REPLACE_ACR/artio-orchestra-agent
     tag: aks
     pullPolicy: Always
   targetEnvironments:
@@ -22,7 +22,7 @@ agent:
     size: 2Gi
   logs:
     enabled: true
-    path: /var/lib/raaga/logs
+    path: /var/lib/artio-orchestra/logs
   # The same room the SCD2 build over ten million rows needed on EKS and GKE;
   # the history merge spills to the pod's scratch space.
   resources:
@@ -32,11 +32,11 @@ agent:
   # deploy script makes out of Vault; nothing is baked into the image.
   extraEnvFrom:
     - secretRef:
-        name: snook-azure
+        name: artio-azure
 transport: postgres
 bus:
   postgres:
-    secretName: raaga-bus-database
+    secretName: artio-orchestra-bus-database
     secretKey: dsn
 airflow:
   enabled: false

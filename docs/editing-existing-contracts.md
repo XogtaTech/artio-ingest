@@ -118,7 +118,7 @@ backup, a merge, or a hand-edited file. The estate has spent this whole cycle
 converting exactly this pattern — a stated rule with no mechanism — into
 enforced behaviour, and the same reasoning applies here.
 
-So `snook-run` should refuse a run whose contract weakens the protection posture
+So `artio-run` should refuse a run whose contract weakens the protection posture
 of the last successful run of that contract, unless the weakening is
 acknowledged in the contract itself. The state directory already holds the
 previous run's manifest, so the comparison needs no new storage. The refusal
@@ -164,7 +164,7 @@ which argues for the runtime check in §4 being environment-aware.
 | §1 lattice and diff classifier, with tests | 1 day |
 | §2 extend the acknowledgement flow to chosen weakenings | half a day |
 | §3 draft ownership and editor trail | 2 hours |
-| §4 runtime posture comparison in snook-run | 1–2 days |
+| §4 runtime posture comparison in artio-run | 1–2 days |
 | Forcing `mode: "pr"` server-side for Tier B | 2 hours |
 
 §3 and the forced PR mode are worth doing regardless of what is decided about

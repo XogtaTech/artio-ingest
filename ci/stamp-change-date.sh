@@ -34,7 +34,7 @@ except ValueError:
 
 echo "release $from -> Change Date $change"
 
-for r in snook snooketl artio-dr xogtatech-site keyring snook-custody raaga; do
+for r in artio-ingest artio-etl artio-dr xogtatech-site artio-keyring artio-custody artio-orchestra; do
 	f="$root/$r/LICENSE"
 	[ -f "$f" ] || { echo "  skip  $r (no LICENSE)"; continue; }
 	grep -q '^Change Date:' "$f" || { echo "  skip  $r (not BUSL)"; continue; }

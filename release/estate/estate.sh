@@ -24,7 +24,7 @@
 #   PRIVATE_CIDR=10.0.0.0/24
 #   HOSTS="
 #   kr      keyring         203.0.113.11  10.0.0.11
-#   kr-sb   standby,raaga   203.0.113.12  10.0.0.12  STANDBY_OF=keyring
+#   kr-sb   standby,orchestra   203.0.113.12  10.0.0.12  STANDBY_OF=keyring
 #   cu      custody         203.0.113.13  10.0.0.13
 #   cu-sb   standby         203.0.113.14  10.0.0.14  STANDBY_OF=custody
 #   src1    source          203.0.113.15  10.0.0.15  SOURCE_KIND=ebcdic
@@ -33,13 +33,13 @@
 #   tgt     target          203.0.113.18  10.0.0.18
 #   "
 #
-# A host may carry more than one role — "standby,raaga" above — and each is
+# A host may carry more than one role — "standby,orchestra" above — and each is
 # installed in turn, into its own directory.
 #
 # Several source hosts are the point of allowing more than one: a vault that is
 # fast for one caller and slow for five is a vault nobody has measured. Source
 # is the role that repeats — estate.inventory.11box has six — and standby
-# appears once per vault. keyring, custody, target and raaga are looked up by
+# appears once per vault. keyring, custody, target and orchestra are looked up by
 # role, so each may appear once; load_inventory refuses an inventory that
 # repeats one, or a name or private address, rather than quietly using the
 # first. Lines in HOSTS starting with # are comments.
@@ -69,12 +69,14 @@ fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 # box must not get a certificate, a WireGuard peer, a scrape target, or be
 # returned by role_addr.
 hosts_lines() {
-	printf '%s\n' "$HOSTS" | awk 'NF && $1 !~ /^#/'
+	printf '%s\n' "$HOSTS" | awk 'NF && $1 !~ /^#/' |
+		# "raaga" was the orchestra role before the Artio rename; old inventories still parse.
+		awk '{ n = split($2, r, ","); s = ""; for (i = 1; i <= n; i++) s = s (i > 1 ? "," : "") (r[i] == "raaga" ? "orchestra" : r[i]); $2 = s; print }'
 }
 
 # check_inventory refuses an inventory that would be silently misread. Names
 # key the certificate directory and ONLY; private addresses key the firewall
-# and pg_hba; and keyring, custody, target and raaga are found by role_addr,
+# and pg_hba; and keyring, custody, target and orchestra are found by role_addr,
 # which takes the first match — a second one would be installed and never
 # used. source may repeat, each with its SOURCE_KIND; standby repeats once per
 # vault, each with its own STANDBY_OF.
@@ -87,10 +89,10 @@ check_inventory() {
 			n = split($2, r, ",")
 			for (i = 1; i <= n; i++) {
 				role = r[i]
-				if (role !~ /^(keyring|custody|standby|source|target|raaga)$/) {
+				if (role !~ /^(keyring|custody|standby|source|target|orchestra)$/) {
 					printf "host %s: unknown role %s\n", $1, role; bad = 1
 				}
-				if (role ~ /^(keyring|custody|target|raaga)$/ && count[role]++) {
+				if (role ~ /^(keyring|custody|target|orchestra)$/ && count[role]++) {
 					printf "role %s appears on more than one host (%s); it is looked up by role, so only the first would be used\n", role, $1; bad = 1
 				}
 				if (role == "source") {
@@ -228,10 +230,10 @@ write_host_conf() {
 		[ "$TRANSPORT" = wireguard ] && printf 'MESH_IF=%s\nMESH_PREFIX=%s\n' "${MESH_IF:-wg0}" "${MESH_PREFIX:-24}"
 		# Where the other services are. A source host needs both vaults; a
 		# vault needs to know whether its standby is elsewhere.
-		kr=$(role_addr keyring); cu=$(role_addr custody); ra=$(role_addr raaga)
+		kr=$(role_addr keyring); cu=$(role_addr custody); ra=$(role_addr orchestra)
 		[ -n "$kr" ] && printf 'KEYRING_BIND_IP=%s\n' "$kr"
 		[ -n "$cu" ] && printf 'CUSTODY_BIND_IP=%s\n' "$cu"
-		[ -n "$ra" ] && printf 'RAAGA_BIND_IP=%s\n' "$ra"
+		[ -n "$ra" ] && printf 'ARTIO_ORCHESTRA_BIND_IP=%s\n' "$ra"
 		has_role "$role" keyring && { sb=$(standby_addr_of keyring); [ -n "$sb" ] && printf 'KEYRING_STANDBY_IP=%s\n' "$sb"; }
 		has_role "$role" custody && { sb=$(standby_addr_of custody); [ -n "$sb" ] && printf 'CUSTODY_STANDBY_IP=%s\n' "$sb"; }
 		if has_role "$role" standby; then
@@ -287,7 +289,7 @@ cmd_init() {
 	else
 		{
 			printf '# Credentials shared between hosts, generated once.\n'
-			printf 'KEYRING_API_TOKEN=%s\n' "$(openssl rand -hex 32)"
+			printf 'ARTIO_KEYRING_API_TOKEN=%s\n' "$(openssl rand -hex 32)"
 			printf 'CUSTODY_SOURCE_CREDENTIAL=%s\n' "$(openssl rand -hex 24)"
 			printf 'KEYRING_REPL_PASS=%s\n' "$(openssl rand -hex 24)"
 			printf 'CUSTODY_REPL_PASS=%s\n' "$(openssl rand -hex 24)"
@@ -340,7 +342,7 @@ write_prometheus_config() {
 
 		kr=$(role_addr keyring); cu=$(role_addr custody)
 		if [ -n "$kr" ]; then
-			printf '  - job_name: keyvaultd\n    static_configs:\n'
+			printf '  - job_name: artio-keyringd\n    static_configs:\n'
 			printf '      - targets: ["%s:18091"]\n' "$kr"
 		fi
 		if [ -n "$cu" ]; then
@@ -385,7 +387,7 @@ push_host() {
 	# The control host also carries the scrape configuration, which is written
 	# from the inventory rather than by hand: a target list maintained
 	# separately from the estate it describes is a target list that goes stale.
-	[ -r "$STATE/prometheus.yml" ] && has_role "$roles" raaga &&
+	[ -r "$STATE/prometheus.yml" ] && has_role "$roles" orchestra &&
 		scp -q "$STATE/prometheus.yml" "$SSH_USER@$public:/etc/xogta/prometheus.yml"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; true"
@@ -423,12 +425,12 @@ cmd_install() {
 	# A vault primary waits for its standby to attach, and the standby waits
 	# for the primary to be listening. They are installed together, in the
 	# background, and both are given the time to find each other. A host that
-	# also carries raaga gets that role later, once its database is up.
+	# also carries orchestra gets that role later, once its database is up.
 	#
 	# The wait is inside the pipeline, in the same subshell as the jobs. The
 	# loop on the right of a pipe runs in a subshell, so jobs it starts are
 	# not children of this shell and "wait <pid>" out here returns at once:
-	# the target, raaga and source installs used to start while the vaults
+	# the target, orchestra and source installs used to start while the vaults
 	# were still coming up, and with six sources that is six installs failing
 	# their vault reachability check.
 	step "vaults and their standbys"
@@ -450,10 +452,10 @@ cmd_install() {
 		done
 
 	step "control plane"
-	hosts_lines | awk '$2 ~ /(^|,)raaga(,|$)/' |
+	hosts_lines | awk '$2 ~ /(^|,)orchestra(,|$)/' |
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
-			install_one "$name" raaga "$public" </dev/null
+			install_one "$name" orchestra "$public" </dev/null
 		done
 
 	# The source hosts check both vaults at the end of their own install, so
@@ -587,7 +589,7 @@ harvest_host() {
 
 	# The control host also carries the metric series themselves. A snapshot is
 	# consistent and small; scraping the API for every series would not be.
-	if has_role "$roles" raaga; then
+	if has_role "$roles" orchestra; then
 		snap=$(ssh "$SSH_USER@$public" \
 			"curl -s -XPOST http://$private:9090/api/v1/admin/tsdb/snapshot 2>/dev/null | sed -n 's/.*\"name\":\"\([^\"]*\)\".*/\1/p'" 2>/dev/null || true)
 		if [ -n "$snap" ]; then

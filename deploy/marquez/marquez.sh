@@ -18,10 +18,10 @@
 
 set -euo pipefail
 
-NET=snook-marquez
-DB=snook-marquez-db
-API=snook-marquez-api
-WEB=snook-marquez-web
+NET=artio-marquez
+DB=artio-marquez-db
+API=artio-marquez-api
+WEB=artio-marquez-web
 VERSION="${MARQUEZ_VERSION:-0.51.1}"
 API_PORT="${MARQUEZ_API_PORT:-5051}"   # 5000 collides with AirPlay Receiver on macOS
 ADMIN_PORT="${MARQUEZ_ADMIN_PORT:-5052}"
@@ -42,7 +42,7 @@ up() {
     -e MARQUEZ_PORT=5000 -e MARQUEZ_ADMIN_PORT=5001 \
     -e POSTGRES_HOST="$DB" -e POSTGRES_PORT=5432 \
     -e POSTGRES_DB=marquez -e POSTGRES_USER=marquez -e POSTGRES_PASSWORD=marquez \
-    -p "${API_PORT}:5000" -p "${ADMIN_PORT}:5001" \
+    -p "127.0.0.1:${API_PORT}:5000" -p "127.0.0.1:${ADMIN_PORT}:5001" \
     "marquezproject/marquez:${VERSION}" >/dev/null
   printf 'waiting for marquez api (slow under emulation on arm64)'
   until curl -sf "http://localhost:${ADMIN_PORT}/healthcheck" >/dev/null 2>&1; do printf .; sleep 3; done
@@ -50,7 +50,7 @@ up() {
 
   docker run -d --name "$WEB" --network "$NET" \
     -e MARQUEZ_HOST="$API" -e MARQUEZ_PORT=5000 -e WEB_PORT=3000 \
-    -p "${WEB_PORT}:3000" "marquezproject/marquez-web:${VERSION}" >/dev/null
+    -p "127.0.0.1:${WEB_PORT}:3000" "marquezproject/marquez-web:${VERSION}" >/dev/null
   printf 'waiting for web'
   until curl -sf -o /dev/null "http://localhost:${WEB_PORT}"; do printf .; sleep 2; done
   echo ' ready'
@@ -61,7 +61,7 @@ up() {
 }
 
 status() {
-  docker ps --filter "name=snook-marquez" --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
+  docker ps --filter "name=artio-marquez" --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
 }
 
 down() {

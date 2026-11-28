@@ -53,8 +53,8 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: snook-run
-          image: snook-qual:exercise
+        - name: artio-run
+          image: artio-qual:exercise
           imagePullPolicy: Never
           securityContext:
             allowPrivilegeEscalation: false
@@ -76,9 +76,9 @@ spec:
           args:
             - |
               set -e
-              snook-run -version
-              snook-run run /contract/customers-k8s.yaml \
-                -state /state -bin-dir /opt/snook/bin
+              artio-run -version
+              artio-run run /contract/customers-k8s.yaml \
+                -state /state -bin-dir /opt/artio/bin
           env:
             - name: AWS_REGION
               value: us-east-1
@@ -91,7 +91,7 @@ spec:
             # SDK cannot use virtual-host addressing with one, so it fell back
             # to path style and the setting was never needed. Kubernetes gave
             # the endpoint a name and the omission surfaced immediately.
-            - name: SNOOK_S3_PROPS
+            - name: ARTIO_S3_PROPS
               value: "s3.endpoint=http://qual-minio:9000,s3.path-style-access=true"
             # And the loader reads its own, under a different name. Two
             # components, two environment variables, the same three settings —

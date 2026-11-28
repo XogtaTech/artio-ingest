@@ -1,7 +1,7 @@
 {
-  "azure-unity": {
+  "bank-lake": {
     "kind": "unity",
-    "warehouse": "snook_demo_dbx",
+    "warehouse": "artio_demo_dbx",
     "access": "readwrite",
     "properties": {
       "uri": "https://adb-7405616010702955.15.azuredatabricks.net/api/2.1/unity-catalog/iceberg-rest",

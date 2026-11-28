@@ -9,12 +9,12 @@
 #
 # The roles, and what each box becomes:
 #
-#   keyring   the key vault: keyvaultd and its synchronous Postgres pair
+#   keyring   the key vault: artio-keyringd and its synchronous Postgres pair
 #   custody   the PCI vault: gateway, tokenize, vaultsvc, hmacsvc, HashiCorp
 #             Vault, and its synchronous Postgres pair
-#   source    the source system: the snook tools that read the mainframe file
+#   source    the source system: the artio tools that read the mainframe file
 #             and call both vaults
-#   raaga     the control plane: k3s, the master chart, and the metrics stack
+#   orchestra           the control plane: k3s, the master chart, and the metrics stack
 #   standby   a vault's synchronous Postgres standby, on its own host
 #   target    the destination: MinIO, an Iceberg catalog and the loader
 #
@@ -42,7 +42,7 @@ usage() {
 	cat <<'EOF'
 Install an xogtatech estate role.
 
-Usage: install.sh --role <keyring|custody|source|raaga> [options]
+Usage: install.sh --role <keyring|custody|source|orchestra> [options]
 
   --role ROLE           what this host becomes                      XOGTA_ROLE
   --version VERSION     release to install (default: latest)        XOGTA_VERSION
@@ -69,7 +69,7 @@ need_arg() { [ $# -ge 2 ] || fail "$1 needs a value"; }
 main() {
 	role=${XOGTA_ROLE:-}
 	version=${XOGTA_VERSION:-latest}
-	# Per role, so one host can carry two of them: the raaga control plane
+	# Per role, so one host can carry two of them: the orchestra control plane
 	# beside a vault's standby, say. A shared "current" symlink would have the
 	# second install quietly replace the first one's role files.
 	install_dir=${XOGTA_INSTALL_DIR:-}
@@ -104,8 +104,10 @@ main() {
 		esac
 	done
 
+	# "raaga" was the orchestra role before the Artio rename.
+	[ "$role" = raaga ] && role=orchestra
 	case $role in
-		keyring | custody | source | raaga | standby | target ) ;;
+		keyring | custody | source | orchestra | standby | target ) ;;
 		"" ) usage >&2; fail "--role is required" ;;
 		* ) fail "unknown role '$role'" ;;
 	esac

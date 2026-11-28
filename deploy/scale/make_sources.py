@@ -16,11 +16,12 @@ import random
 import struct
 import subprocess
 import sys
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import emr_schema as S
 
-ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".snook" / "scale"))
+ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".artio" / "scale"))
 DATA = ROOT / "data"
 ROWS = int(os.environ.get("SCALE_ROWS", "2000"))
 
@@ -95,7 +96,10 @@ def value(table: str, column: str, coltype: str, i: int, rnd: random.Random):
 
 
 def rows_for(table: str, seed: int = 4451) -> list[dict]:
-    rnd = random.Random(seed + hash(table) % 10000)
+    # crc32, not hash(): Python salts str hashes per process, so each run of
+    # this file (one per source kind, as platform-demo/ehr does it) drew
+    # different rows, and "the same rows land in all ten" held only within one.
+    rnd = random.Random(seed + zlib.crc32(table.encode()) % 10000)
     cols = S.TABLES[table]
     return [{c[0]: value(table, c[0], c[1], i, rnd) for c in cols} for i in range(ROWS)]
 

@@ -1,5 +1,5 @@
 {
-  "aws-glue": {
+  "bank-lake": {
     "kind": "glue",
     "warehouse": "s3://snook-demo-749771281141-260905/",
     "access": "readwrite",

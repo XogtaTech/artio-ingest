@@ -29,7 +29,7 @@ profile and the envelope are the fine print of.
 ### Why this instead of alternatives?
 
 **Answerable now, and was not before this week.** The claim that the Go engine
-and Spark agree is no longer an assertion: `snooketl/docs/CONFORMANCE.md`
+and Spark agree is no longer an assertion: `artio-etl/docs/CONFORMANCE.md`
 describes a gate that runs 177 cases through both and compares exact decimals
 and integers without float conversion, with the permitted tolerance stated and
 applied to nothing but approximate numbers.

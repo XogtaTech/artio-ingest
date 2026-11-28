@@ -59,7 +59,7 @@ done
 # detector. Skipping them there and not running them anywhere would quietly
 # drop the guarantee, so they are run here on their own.
 echo "== memory (no -race)"
-(cd snook-load && go test ./internal/ingest/ -run 'Holds|Memory|Heap' -count=1 -timeout=300s)
+(cd artio-load && go test ./internal/ingest/ -run 'Holds|Memory|Heap' -count=1 -timeout=300s)
 
 # The guide's evidence. Every screenshot it shows is a file in the repository,
 # and a guide that points at one which is no longer there is broken for the
@@ -81,13 +81,13 @@ echo "== guide evidence"
 # No credential in any contract, fixture or artifact. The same scan the
 # workflow runs, which is worth having here for the same reason as the rest.
 echo "== secrets in contracts"
-(cd snook-secrets && go run ./cmd/scan-secrets \
+(cd artio-secrets && go run ./cmd/scan-secrets \
 	../deploy/scale/artifacts/contracts \
 	../deploy/testbed/contracts \
 	../deploy/blogstack/contracts \
 	../tests/liverun-artifacts/contracts \
-	../snook-run/internal/contract/testdata \
-	../snook-run/internal/governance/testdata)
+	../artio-run/internal/contract/testdata \
+	../artio-run/internal/governance/testdata)
 
 cat <<'GAPS'
 
@@ -96,14 +96,14 @@ cat <<'GAPS'
   - The live databases and the cloud catalogs. Everything here runs against
     fixtures, or against a real Iceberg catalog in a temp warehouse. Glue,
     BigLake and Unity are reached only when one is named:
-    `SNOOK_CONFORMANCE_PROVIDER=… go test ./internal/ice -run Conformance`
-    in snook-load, which prints the providers it could not check.
+    `ARTIO_CONFORMANCE_PROVIDER=… go test ./internal/ice -run Conformance`
+    in artio-load, which prints the providers it could not check.
   - The Delta adapter, which is behind a build tag and unused: the platform
     moved to Iceberg. `go test -tags delta ./internal/delta/` runs its store
     contract, and cannot be folded in here — the tagged build panics at init,
     because delta-go pulls arrow v14 and the Iceberg path pulls v18 and both
     register Flight.proto. It is dead weight rather than an uncovered gate.
-  - snook-api and snook-ui. The workflow runs pytest and the UI build; this
+  - artio-ingest-api and artio-ingest-ui. The workflow runs pytest and the UI build; this
     does not, because neither has its dependencies installed by default.
   - Fuzzing beyond its seed corpus, and throughput. Nothing here fails when
     the platform gets slower.

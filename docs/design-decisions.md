@@ -40,11 +40,11 @@ batches strictly by number from a small reorder buffer, so the files are still
 byte for byte `RunSerial`'s. A semaphore taken before `Next` and returned after
 the write bounds the batches resident at `InFlight`, which is the memory
 budget (at 131,072 rows a batch is ~64 MB; 16 in flight is ~1 GB). Defaults:
-`SNOOK_TRANSFORM_WORKERS` / `SNOOK_IN_FLIGHT`, else min(GOMAXPROCS, 8) workers
+`ARTIO_TRANSFORM_WORKERS` / `ARTIO_IN_FLIGHT`, else min(GOMAXPROCS, 8) workers
 and twice that in flight; the CLI flags override both. Transforms must be safe
 for concurrent `Apply` (tokstage, the dq evaluator and the key collector
 already lock their own state). The earliest-stage, then earliest-batch, error
-wins. The unload path is unaffected: snook-decode owns that loop and runs one
+wins. The unload path is unaffected: artio-decode owns that loop and runs one
 chain per `-decode-workers`.
 
 premint now sizes its vault clients with the same `vaultBudget` the unload
@@ -69,7 +69,7 @@ layout" — a copybook describes V and VB files too.
 
 Now `source.record_format` is authored, defaulted to `fixed` at load, validated
 against `fixed|rdw|bdw`, passed as `-record-format`, and threaded into the
-sample path as `snook-decode -format` so a preview decodes the way the run will.
+sample path as `artio-decode -format` so a preview decodes the way the run will.
 
 `decode_workers > 1` is refused at author time on non-fixed framing. The reason
 is arithmetic, not EBCDIC: a variable-length record carries its length in its
@@ -238,7 +238,7 @@ table that will not accept it. Skipped when `create_if_absent` is set, and not
 asked at all for a files destination — a prefix that does not exist is created
 by writing to it.
 
-Exit 2 from `snook-load` means it did not understand the request, which is what
+Exit 2 from `artio-load` means it did not understand the request, which is what
 a binary older than the `catalog` verb does. Not being able to ask is not being
 told no.
 
@@ -273,7 +273,7 @@ message names both remedies.
 
 ## scd2 is refused at author time
 
-It could never run: `snook-load` has no scd2 mode, and the runner refused it in
+It could never run: `artio-load` has no scd2 mode, and the runner refused it in
 `ingestArgv` — after the extract had read the whole source.
 
 This is not a gap waiting to be closed. SCD2 needs the target's history:
@@ -358,7 +358,7 @@ before this says, so they all keep working untouched. What an environment does
 not mention it inherits, so a `prod` that only moves the data file keeps the
 authored copybook.
 
-`snook-run run c.yaml -env prod` selects it; no `-env` uses what was authored.
+`artio-run run c.yaml -env prod` selects it; no `-env` uses what was authored.
 Overrides are applied *before* validation, so they are checked exactly like
 authored values rather than slipping in behind them.
 

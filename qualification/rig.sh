@@ -8,8 +8,8 @@
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-data=${SNOOK_QUAL_DATA:-$HOME/.snook/qualification-data}
-export SNOOK_QUAL_DATA="$data"
+data=${ARTIO_QUAL_DATA:-$HOME/.artio/qualification-data}
+export ARTIO_QUAL_DATA="$data"
 
 compose() {
 	if command -v docker-compose >/dev/null 2>&1; then

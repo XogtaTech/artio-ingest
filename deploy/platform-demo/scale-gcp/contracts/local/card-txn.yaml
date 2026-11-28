@@ -2,16 +2,16 @@
 contract: 1
 name: card-txn
 description: 'Card transactions from the mainframe daily feed: one contract, a run per file that lands.
-  The PAN is tokenised by Custody before it leaves the extract; nothing downstream holds cardholder data.
+  The PAN is tokenised by Artio Custody before it leaves the extract; nothing downstream holds cardholder data.
   A full snapshot every business day, one partition per day. From day 4 the feed is on its second copybook:
   AUTH-CHANNEL added, REF-CODE-20 retired.'
 source:
   kind: unload
-  data: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/scale-gcp/.state/landing/card_txn_*.dat
-  copybook: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/scale-gcp/.state/data/card_txn_v2.cpy
+  data: /home/artio/Desktop/XogtaTech/artio/deploy/platform-demo/scale-gcp/.state/landing/card_txn_*.dat
+  copybook: /home/artio/Desktop/XogtaTech/artio/deploy/platform-demo/scale-gcp/.state/data/card_txn_v2.cpy
   encoding: ebcdic
   code_page: cp037
-  archive_to: /home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/scale-gcp/.state/archive
+  archive_to: /home/artio/Desktop/XogtaTech/artio/deploy/platform-demo/scale-gcp/.state/archive
 schema:
   fields:
   - name: txn_id

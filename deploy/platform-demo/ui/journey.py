@@ -1,4 +1,4 @@
-"""Author one ingestion contract through the snook UI, in a real browser, and
+"""Author one ingestion contract through the artio UI, in a real browser, and
 photograph every step.
 
     python3 journey.py <pipeline.json> <shots dir> <contract out path> [--edit]
@@ -13,7 +13,7 @@ The pipeline file says what a person would type: the source, the
 jurisdictions, the classification decisions (including columns the
 classifier did not propose, declared by hand), and the destination. The
 script clicks it in; the contract that results is the UI's, validated by
-snook-run inside the page, and written to disk through the API's own
+artio-run inside the page, and written to disk through the API's own
 write endpoint at the end.
 """
 import json
@@ -38,6 +38,13 @@ def api(method, path, body=None):
 
 def main():
     spec = json.load(open(sys.argv[1]))
+    # The spec names the demo's files relative to the demo, so it runs from any
+    # checkout; the UI reads them from where its API runs, so they go in whole.
+    demo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for k in ("path", "copybook", "archive_to"):
+        v = spec.get("source", {}).get(k)
+        if isinstance(v, str) and v and not os.path.isabs(v):
+            spec["source"][k] = os.path.join(demo, v)
     shots = sys.argv[2]
     out = sys.argv[3]
     edit = "--edit" in sys.argv[4:]
@@ -120,9 +127,9 @@ def main():
                 if src.get("dsn_ref"):
                     # A credential by reference — the estate's Vault — rather
                     # than an environment variable's name; never a value.
-                    pg.get_by_placeholder("vault:secret/data/snook/kyc#dsn").fill(src["dsn_ref"])
+                    pg.get_by_placeholder("vault:secret/data/artio/kyc#dsn").fill(src["dsn_ref"])
                 else:
-                    pg.get_by_placeholder("SNOOK_DSN_WAREHOUSE").fill(src["dsn_env"])
+                    pg.get_by_placeholder("ARTIO_DSN_WAREHOUSE").fill(src["dsn_env"])
                 shot(pg, "new-connection")
                 pg.get_by_role("button", name="Save connection").click(); pg.wait_for_timeout(1200)
                 shot(pg, "connection-saved")
@@ -322,7 +329,7 @@ def main():
         pg.wait_for_timeout(1000)
         shot(pg, "validated")
         t = pg.locator("body").inner_text()
-        i = t.find("SNOOK-RUN VALIDATE")
+        i = t.find("ARTIO-RUN VALIDATE")
         print(f"[{name}] validate:", t[i:i + 200].replace("\n", " | ") if i >= 0 else t[:300].replace("\n", " | "))
         b.close()
 
@@ -331,7 +338,7 @@ def main():
     if r.get("validation", {}).get("ok") is False or r.get("warnings"):
         print(f"[{name}] warnings:", r.get("warnings"))
     # Absolute, because the API resolves a relative path against its own
-    # working directory and confines writes to SNOOK_BROWSE_ROOTS.
+    # working directory and confines writes to ARTIO_BROWSE_ROOTS.
     api("POST", f"/v1/drafts/{name}/write", {"path": os.path.abspath(out)})
     print(f"[{name}] wrote {out}")
 

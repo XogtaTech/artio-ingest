@@ -17,7 +17,7 @@ import datetime
 import json
 import pathlib
 
-STATE = pathlib.Path.home() / ".snook" / "scale" / "state"
+STATE = pathlib.Path.home() / ".artio" / "scale" / "state"
 
 
 def parse(ts: str) -> datetime.datetime:

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# Replay the OpenLineage events from a snook-run governance bundle into Marquez.
+# Replay the OpenLineage events from a artio-run governance bundle into Marquez.
 #
 #   ./deploy/marquez/replay.sh path/to/governance-bundle.json
 #
-# The bundle already contains well-formed OpenLineage RunEvents — snook-run emits
+# The bundle already contains well-formed OpenLineage RunEvents — artio-run emits
 # them as part of every run — so this posts them verbatim rather than
 # transforming anything. If Marquez renders something different from what the
 # bundle says, the bug is in the bundle, which is the point of replaying rather

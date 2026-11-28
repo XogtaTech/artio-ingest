@@ -5,7 +5,7 @@ set -eu
 H=$(cd "$(dirname "$0")/.." && pwd)
 name=$1; shift
 export PATH="$HOME/.local/bin:$PATH"
-/usr/bin/time -p snook-etl run --file "$H/bench/etl/$name.pipeline.json" \
+/usr/bin/time -p artio-etl run --file "$H/bench/etl/$name.pipeline.json" \
   --connections-file "$H/../etl/connections.gke.json" --catalogs-file "$H/local/catalogs.local.json" \
   --warehouse "$H/.state/bench-warehouse" --manifest-dir "$H/.state/bench-etl/$name" \
   --param business_date=2026-09-01 "$@"

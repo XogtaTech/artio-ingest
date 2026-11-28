@@ -8,7 +8,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: polaris-db-data
-  namespace: raaga
+  namespace: artio-orchestra
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: managed-csi
@@ -18,7 +18,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: polaris-db
-  namespace: raaga
+  namespace: artio-orchestra
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -46,7 +46,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: polaris-db
-  namespace: raaga
+  namespace: artio-orchestra
 spec:
   selector: { app: polaris-db }
   ports: [{ port: 5432, targetPort: 5432 }]
@@ -58,7 +58,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: polaris-bootstrap
-  namespace: raaga
+  namespace: artio-orchestra
 spec:
   backoffLimit: 6
   template:
@@ -71,7 +71,7 @@ spec:
           env:
             - { name: POLARIS_PERSISTENCE_TYPE, value: relational-jdbc }
             - { name: POLARIS_PERSISTENCE_RELATIONAL_JDBC_DATABASE_TYPE, value: postgresql }
-            - { name: QUARKUS_DATASOURCE_JDBC_URL, value: "jdbc:postgresql://polaris-db.raaga.svc.cluster.local:5432/polaris" }
+            - { name: QUARKUS_DATASOURCE_JDBC_URL, value: "jdbc:postgresql://polaris-db.artio-orchestra.svc.cluster.local:5432/polaris" }
             - { name: QUARKUS_DATASOURCE_USERNAME, value: polaris }
             - name: QUARKUS_DATASOURCE_PASSWORD
               valueFrom: { secretKeyRef: { name: polaris-db, key: password } }
@@ -82,7 +82,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: polaris
-  namespace: raaga
+  namespace: artio-orchestra
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -99,7 +99,7 @@ spec:
           env:
             - { name: POLARIS_PERSISTENCE_TYPE, value: relational-jdbc }
             - { name: POLARIS_PERSISTENCE_RELATIONAL_JDBC_DATABASE_TYPE, value: postgresql }
-            - { name: QUARKUS_DATASOURCE_JDBC_URL, value: "jdbc:postgresql://polaris-db.raaga.svc.cluster.local:5432/polaris" }
+            - { name: QUARKUS_DATASOURCE_JDBC_URL, value: "jdbc:postgresql://polaris-db.artio-orchestra.svc.cluster.local:5432/polaris" }
             - { name: QUARKUS_DATASOURCE_USERNAME, value: polaris }
             - name: QUARKUS_DATASOURCE_PASSWORD
               valueFrom: { secretKeyRef: { name: polaris-db, key: password } }
@@ -115,11 +115,11 @@ spec:
             # The service principal, so Polaris itself can reach the container
             # where it does need to (metadata it writes on register/commit).
             - name: AZURE_TENANT_ID
-              valueFrom: { secretKeyRef: { name: snook-azure, key: AZURE_TENANT_ID } }
+              valueFrom: { secretKeyRef: { name: artio-azure, key: AZURE_TENANT_ID } }
             - name: AZURE_CLIENT_ID
-              valueFrom: { secretKeyRef: { name: snook-azure, key: AZURE_CLIENT_ID } }
+              valueFrom: { secretKeyRef: { name: artio-azure, key: AZURE_CLIENT_ID } }
             - name: AZURE_CLIENT_SECRET
-              valueFrom: { secretKeyRef: { name: snook-azure, key: AZURE_CLIENT_SECRET } }
+              valueFrom: { secretKeyRef: { name: artio-azure, key: AZURE_CLIENT_SECRET } }
           readinessProbe:
             httpGet: { path: /q/health/ready, port: 8182 }
             initialDelaySeconds: 15
@@ -130,9 +130,9 @@ apiVersion: v1
 kind: Service
 metadata:
   name: polaris
-  namespace: raaga
+  namespace: artio-orchestra
   annotations:
-    service.beta.kubernetes.io/azure-dns-label-name: snook-demo-polaris
+    service.beta.kubernetes.io/azure-dns-label-name: artio-demo-polaris
 spec:
   type: LoadBalancer
   selector: { app: polaris }

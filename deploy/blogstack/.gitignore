@@ -10,8 +10,8 @@ run.env
 # them ignored on paper. Named in full instead.
 gen
 *-bin
-snook-extract
-snook-run
+artio-extract
+artio-run
 cryptobench/cryptobench
 genhard/genhard
 loadgen/loadgen

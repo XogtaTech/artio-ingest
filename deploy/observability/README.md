@@ -1,7 +1,7 @@
 # Observability stack
 
 Prometheus, a Pushgateway, an OpenTelemetry collector, Tempo and Grafana,
-with two dashboards provisioned: `Snook platform` and `snooketl pipelines`.
+with two dashboards provisioned: `Artio Ingest platform` and `artio-etl pipelines`.
 This is the sink every service and run reports into; nothing in it is
 specific to a deployment except the scrape targets in
 `prometheus/prometheus.yml`.
@@ -13,25 +13,25 @@ specific to a deployment except the scrape targets in
 
 | Source | Metrics | Traces | Logs |
 |---|---|---|---|
-| snook-custody gateway, vaultsvc, tokenize | `/metrics` on `-admin-addr` | OTLP from `OTEL_EXPORTER_OTLP_ENDPOINT` | JSON on stderr |
+| artio-custody gateway, vaultsvc, tokenize | `/metrics` on `-admin-addr` | OTLP from `OTEL_EXPORTER_OTLP_ENDPOINT` | JSON on stderr |
 | keyring keyvault | `/metrics` on `-admin-addr` | same | JSON on stderr |
-| snook-run (each run) | `snook_run_last_*` gauges pushed to the Pushgateway with `-metrics-push`, and written to `<run dir>/metrics.prom` | one trace per run, a span per step, continued into snook-extract's vault and keyring calls | JSON on stderr |
-| snook-etl (each run) | `snook_etl_last_*` gauges pushed with `-metrics-push` | — | JSON on stderr |
-| snook-api | `/metrics` on its own port, with `/v1/live` and `/v1/ready` | — | JSON on stderr |
+| artio-run (each run) | `artio_run_last_*` gauges pushed to the Pushgateway with `-metrics-push`, and written to `<run dir>/metrics.prom` | one trace per run, a span per step, continued into artio-extract's vault and keyring calls | JSON on stderr |
+| artio-etl (each run) | `artio_etl_last_*` gauges pushed with `-metrics-push` | — | JSON on stderr |
+| artio-ingest-api | `/metrics` on its own port, with `/v1/live` and `/v1/ready` | — | JSON on stderr |
 
 Every Go service also serves `/live` and `/ready` on its admin listener
-(`snook-obs`); `/ready` names the component that is not ready.
+(`artio-obs`); `/ready` names the component that is not ready.
 
 ## Pointing a process at the stack
 
     export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-    export SNOOK_PUSHGATEWAY=http://127.0.0.1:9093
+    export ARTIO_PUSHGATEWAY=http://127.0.0.1:9093
     export ADMIN_ADDR=:9464            # or -admin-addr on the command line
 
-The custody test environment (`snook-custody/deploy/testenv/up.sh`) already
+The custody test environment (`artio-custody/deploy/testenv/up.sh`) already
 starts its services with admin listeners and publishes the gateway's on
 19464, which is what `prometheus.yml` scrapes by default. For keyring,
-start `keyvaultd -admin-addr :19465`. `prometheus.yml` scrapes snook-api on
+start `artio-keyringd -admin-addr :19465`. `prometheus.yml` scrapes artio-ingest-api on
 `host.docker.internal:8000`; the platform demo and the UI's dev proxy start
 it on 8081, so change the target to match.
 
@@ -40,7 +40,7 @@ terminal, and `LOG_LEVEL=debug` opens the throttle.
 
 ## The dashboards
 
-`grafana/dashboards/snook-platform.json` (`/d/snook-platform`), five rows:
+`grafana/dashboards/artio-platform.json` (`/d/artio-platform`), five rows:
 
 - **Runs** — the last run of every pipeline, runs per day, run and step
   durations, failed steps.
@@ -53,15 +53,15 @@ terminal, and `LOG_LEVEL=debug` opens the throttle.
 - **Services** — request rate, 5xx ratio, p95 latency by route, in-flight
   requests, scrape health, vault access latency.
 
-`grafana/dashboards/snooketl-pipelines.json` (`/d/snooketl-pipelines`),
-four rows from the `snook_etl_last_*` gauges: **Runs** (last run per
+`grafana/dashboards/artio-etl-pipelines.json` (`/d/artio-etl-pipelines`),
+four rows from the `artio_etl_last_*` gauges: **Runs** (last run per
 pipeline, succeeded, duration), **Volume** (rows read from each source and
 written to each target), **History (SCD2)** (versions closed, opened and
 unchanged by the last merge; quality violations) and **Over time**.
 
 Traces: Grafana → Explore → Tempo, search by service name, or paste a
 trace id from a log line (`trace_id`). A run's trace is named
-`snook-run <pipeline>`.
+`artio-run <pipeline>`.
 
 ## Why runs push and services are scraped
 

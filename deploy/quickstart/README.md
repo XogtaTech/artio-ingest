@@ -1,8 +1,8 @@
 # Quickstart
 
 ```sh
-cd <the directory holding snook, keyring, snooketl, mainframego>
-docker compose -f snook/deploy/quickstart/compose.yaml up --build
+cd <the directory holding artio-ingest, artio-keyring, artio-etl, mainframego>
+docker compose -f artio-ingest/deploy/quickstart/compose.yaml up --build
 ```
 
 Open <http://localhost:8081>.
@@ -14,8 +14,8 @@ Node, four sibling repositories under one parent, and a `MISSING_SIBLING` error
 if any of that was wrong. That is a fair description of how the estate is
 developed and a poor one of how it should be tried.
 
-The build context is the parent directory rather than `snook/`, because the
-estate builds as a group — `snook`'s modules reach `keyring` and `snooketl`
+The build context is the parent directory rather than `artio-ingest/`, because the
+estate builds as a group — `artio-ingest`'s modules reach `artio-keyring` and `artio-etl`
 through `go.mod` replace directives pointing at siblings. The quickstart works
 with that constraint rather than pretending otherwise.
 
@@ -23,7 +23,7 @@ with that constraint rather than pretending otherwise.
 
 | | |
 |---|---|
-| `snook` | the API, the authoring UI, and every binary, on `:8081` |
+| `artio` | the API, the authoring UI, and every binary, on `:8081` |
 | `source` | Postgres with five customers to classify |
 | `minio` | the object store the warehouse lives in |
 | `catalog` | an Iceberg REST catalog over it |
@@ -53,21 +53,21 @@ host's filesystem being shareable.
 To open your own pipelines, mount them yourself:
 
 ```sh
-docker compose -f snook/deploy/quickstart/compose.yaml   run -v /path/to/pipelines:/pipelines snook
+docker compose -f artio-ingest/deploy/quickstart/compose.yaml   run -v /path/to/pipelines:/pipelines artio
 ```
 
 ## What it is not
 
-**An unauthenticated evaluation environment.** `SNOOK_AUTH=none` normally
+**An unauthenticated evaluation environment.** `ARTIO_AUTH=none` normally
 serves loopback only; this container is reached across a bridge, so it also
-sets `SNOOK_ACCEPT_UNAUTHENTICATED_NETWORK=true` — the variable a real
+sets `ARTIO_ACCEPT_UNAUTHENTICATED_NETWORK=true` — the variable a real
 deployment must not set. Naming it here rather than hiding it is the point:
 the quickstart says what it has given up.
 
 The credentials are in the compose file in plain sight. The data is in volumes
 `down -v` removes. Nothing here should hold anything.
 
-For a deployment: `charts/` and the Helm values for Raaga, `docs/INSTALL.md`
+For a deployment: `charts/` and the Helm values for Artio Orchestra, `docs/INSTALL.md`
 for the binaries, `docs/AUTHORIZATION.md` for who may do what, and
 `qualification/REQUIREMENTS.md` for what the platform expects of a cluster and
 a vault.
@@ -75,7 +75,7 @@ a vault.
 ## Stopping
 
 ```sh
-docker compose -f snook/deploy/quickstart/compose.yaml down -v
+docker compose -f artio-ingest/deploy/quickstart/compose.yaml down -v
 ```
 
 `-v` removes the warehouse and the state directory too. Without it, the next

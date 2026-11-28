@@ -5,8 +5,8 @@ Accepted, 2026-09-08.
 ## Context
 
 Ingestion lands in three catalogs at once — Glue, BigLake and Unity — and it
-does so as three separate `snook-load` processes, run one after another by
-`snook-run`. Each commits into its own catalog against its own copy of the
+does so as three separate `artio-load` processes, run one after another by
+`artio-run`. Each commits into its own catalog against its own copy of the
 files. That is deliberate: the replay guard's state then lives in the same
 place as the effect it guards, so a rerun after a failure part way through the
 fan-out fills in the catalogs that were missed and leaves the rest alone.
@@ -30,10 +30,10 @@ find out whether day 3 had arrived, except by asking a person.
 The promise is eventual convergence per catalog, and it is published on the
 data rather than asserted in a document.
 
-Every commit carries `snook-load.business-date`: the day the batch was for.
+Every commit carries `artio-load.business-date`: the day the batch was for.
 
 A commit that made that day whole in the table also carries
-`snook-load.day-complete=true`. Only a snapshot load sets it, because only a
+`artio-load.day-complete=true`. Only a snapshot load sets it, because only a
 snapshot load knows: it replaces the day's partition entire. An append may be
 one batch of several and the loader cannot tell whether more are coming, so it
 records the date and claims nothing further.
@@ -58,5 +58,5 @@ the slowest — a promise the platform does not want to make and could not keep
 when a cloud is unreachable. What changes is that the divergence is visible to
 the people it affects.
 
-`snook-run` passes `-business-date` to every load, including the mirrors, so
+`artio-run` passes `-business-date` to every load, including the mirrors, so
 each catalog records the same day for the same batch.

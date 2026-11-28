@@ -1,6 +1,6 @@
 #!/bin/sh
-# Raaga's agent on GKE for the demo: push the agent image (the one built for
-# EKS, with snook-etl in it) to Artifact Registry, write a kubeconfig for the
+# Artio Orchestra's agent on GKE for the demo: push the agent image (the one built for
+# EKS, with artio-etl in it) to Artifact Registry, write a kubeconfig for the
 # cluster from the service account's key — no gcloud on this machine —
 # make the bus secret from the EKS bus's public address, install the agent
 # chart. Idempotent. Reads the GCP secret and the AWS one from Vault; prints
@@ -8,10 +8,10 @@
 #
 #   . vault/env.sh cloud/gcp && cloud/gcp/deploy.sh
 set -eu
-D=$(cd "$(dirname "$0")/../.." && pwd); RAAGA="$D/../../../raaga"
+D=$(cd "$(dirname "$0")/../.." && pwd); ARTIO_ORCHESTRA="$D/../../../artio-orchestra"
 : "${GCP_PROJECT:?}" "${GOOGLE_APPLICATION_CREDENTIALS:?}"
-REGION="${GCP_REGION:-us-central1}"; CLUSTER="${CLUSTER:-snook-demo}"
-REG="$REGION-docker.pkg.dev/$GCP_PROJECT/snook-demo"
+REGION="${GCP_REGION:-us-central1}"; CLUSTER="${CLUSTER:-artio-demo}"
+REG="$REGION-docker.pkg.dev/$GCP_PROJECT/artio-demo"
 SA=$(python3 -c "import json,os; print(json.load(open(os.environ['GOOGLE_APPLICATION_CREDENTIALS']))['client_email'])")
 KUBE="$D/.state/vault/gke.kubeconfig"
 # A token from the key, and the cluster's address and CA from the GKE API.
@@ -37,21 +37,21 @@ export KUBECONFIG="$KUBE"
 # The image: Artifact Registry takes the key as a password.
 if [ "${PUSH:-1}" = 1 ]; then
   cat "$GOOGLE_APPLICATION_CREDENTIALS" | docker login -u _json_key --password-stdin "https://$REGION-docker.pkg.dev" >/dev/null
-  docker tag raaga-agent-snook:gke "$REG/raaga-agent:demo"; docker push -q "$REG/raaga-agent:demo" >/dev/null && echo "pushed $REG/raaga-agent:demo"
+  docker tag artio-orchestra-agent-artio:gke "$REG/artio-orchestra-agent:demo"; docker push -q "$REG/artio-orchestra-agent:demo" >/dev/null && echo "pushed $REG/artio-orchestra-agent:demo"
 fi
-kubectl get namespace raaga >/dev/null 2>&1 || kubectl create namespace raaga
+kubectl get namespace artio-orchestra >/dev/null 2>&1 || kubectl create namespace artio-orchestra
 # The bus: the EKS bus's DSN with its public address in place of the cluster one.
-[ -n "${RAAGA_BUS_PUBLIC_HOST:-}" ] || { echo "set RAAGA_BUS_PUBLIC_HOST to the EKS bus's public address (cloud/aws/k8s/bus-public.yaml)" >&2; exit 2; }
+[ -n "${ARTIO_ORCHESTRA_BUS_PUBLIC_HOST:-}" ] || { echo "set ARTIO_ORCHESTRA_BUS_PUBLIC_HOST to the EKS bus's public address (cloud/aws/k8s/bus-public.yaml)" >&2; exit 2; }
 EKS_KUBE="$D/.state/vault/eks.kubeconfig"
-aws eks update-kubeconfig --region "${AWS_REGION:?}" --name snook-demo --kubeconfig "$EKS_KUBE" >/dev/null
-DSN=$(kubectl --kubeconfig "$EKS_KUBE" -n raaga get secret raaga-bus-database -o jsonpath='{.data.dsn}' | base64 -d)
-DSN=$(printf '%s' "$DSN" | sed "s|@raaga-bus.raaga.svc.cluster.local:5432|@$RAAGA_BUS_PUBLIC_HOST:5432|")
+aws eks update-kubeconfig --region "${AWS_REGION:?}" --name artio-demo --kubeconfig "$EKS_KUBE" >/dev/null
+DSN=$(kubectl --kubeconfig "$EKS_KUBE" -n artio-orchestra get secret artio-orchestra-bus-database -o jsonpath='{.data.dsn}' | base64 -d)
+DSN=$(printf '%s' "$DSN" | sed "s|@artio-orchestra-bus.artio-orchestra.svc.cluster.local:5432|@$ARTIO_ORCHESTRA_BUS_PUBLIC_HOST:5432|")
 # Through a load balancer the connection is dropped when idle; keepalives
 # keep it, and the agent does not find it dead an hour later (finding 71).
 case "$DSN" in *keepalives*) ;; *\?*) DSN="$DSN&keepalives=1&keepalives_idle=60&keepalives_interval=10&keepalives_count=3" ;; *) DSN="$DSN?keepalives=1&keepalives_idle=60&keepalives_interval=10&keepalives_count=3" ;; esac
-kubectl -n raaga delete secret raaga-bus-database >/dev/null 2>&1 || true
-kubectl -n raaga create secret generic raaga-bus-database --from-literal=dsn="$DSN"
+kubectl -n artio-orchestra delete secret artio-orchestra-bus-database >/dev/null 2>&1 || true
+kubectl -n artio-orchestra create secret generic artio-orchestra-bus-database --from-literal=dsn="$DSN"
 sed "s|REPLACE_SA|$SA|g; s|REPLACE_REGION|$REGION|g; s|REPLACE_PROJECT|$GCP_PROJECT|g" "$D/cloud/gcp/agent-values.yaml" > "$D/.state/vault/gke-agent-values.yaml"
-helm dependency build "$RAAGA/deploy/helm/agent" >/dev/null 2>&1 || true
-helm upgrade --install raaga-agent "$RAAGA/deploy/helm/agent" -n raaga -f "$D/.state/vault/gke-agent-values.yaml" --wait --timeout 15m
-kubectl -n raaga get pods
+helm dependency build "$ARTIO_ORCHESTRA/deploy/helm/agent" >/dev/null 2>&1 || true
+helm upgrade --install artio-orchestra-agent "$ARTIO_ORCHESTRA/deploy/helm/agent" -n artio-orchestra -f "$D/.state/vault/gke-agent-values.yaml" --wait --timeout 15m
+kubectl -n artio-orchestra get pods

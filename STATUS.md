@@ -19,15 +19,15 @@ this repository put them in.
 
 | Module | Builds | Tests | Note |
 |---|---|---|---|
-| snook-decode | yes | **pass** | 5 packages |
-| snook-extract | yes | **pass** | 3 packages |
-| snook-load | yes | **pass** | 3 packages |
-| snook-run | yes | **pass** | 4 packages |
-| snook-ship | **no** → fixed | **failing** | had never been compiled |
+| artio-decode | yes | **pass** | 5 packages |
+| artio-extract | yes | **pass** | 3 packages |
+| artio-load | yes | **pass** | 3 packages |
+| artio-run | yes | **pass** | 4 packages |
+| artio-ship | **no** → fixed | **failing** | had never been compiled |
 
 Run `make platform-build`, `make platform-test`, `make licence-boundary`.
 
-## snook-ship
+## artio-ship
 
 It had never been compiled. Its `go.sum` was not a checksum file at all — it was
 a note reading *"Run the following on a machine with Go 1.22+ installed: go mod
@@ -62,7 +62,7 @@ red build. Fixing them is its own task, not a side effect of moving files.
 
 ## A finding the co-location produced immediately
 
-`snook-load` was pinned to `golang.org/x/text v0.36.0`. Security audit finding 1
+`artio-load` was pinned to `golang.org/x/text v0.36.0`. Security audit finding 1
 raised every vault module to **v0.39.0** for **GO-2026-5970**, an infinite loop
 on invalid input. The platform tools were never in that sweep, because they were
 in a different repository that nobody scanned alongside the vault.
@@ -78,7 +78,7 @@ inspection is the weaker check.
 
 ## What was not imported
 
-- **raaga** (189 MB) and **etl-engine** (787 MB) — separate products, almost
+- **artio-orchestra** (189 MB) and **etl-engine** (787 MB) — separate products, almost
   entirely `node_modules`, `.venv` and a Spark warehouse. They consume
   manifests and lineage over interfaces; they do not need to share commits.
 - **gomainframe** — consumed as a published module,

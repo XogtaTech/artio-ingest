@@ -1,0 +1,62 @@
+#!/bin/sh
+# The EHR set: 18 EMR tables in each of 13 source kinds, run as Artio
+# Orchestra jobs into bank-lake, for whichever kinds you want to test.
+#
+#   ./ehr/ehr.sh --list                       the kinds, and the engine each needs
+#   ./ehr/ehr.sh postgres oracle csv          those kinds (18 pipelines each)
+#   ./ehr/ehr.sh all                          all 13: 234 pipelines
+#
+# Needs ./setup.sh, ./estate.sh 1 and artio-orchestra/register.py first, and,
+# for db2, ARTIO_WITH_DB2=1 ./setup.sh (IBM's Db2 driver). Each engine is
+# started as its kinds come up and stopped after, one heavy engine at a time,
+# so the set fits the 8 GB the rest of the demo needs. EHR_ROWS rows a table
+# (2,000 by default); EHR_PARALLEL pipelines at once (4).
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd); cd "$D"
+PY="$D/ehr/.venv/bin/python"
+[ -x "$PY" ] || { echo "ehr.sh: the EHR environment is missing; run ./setup.sh" >&2; exit 2; }
+if [ "${1:-}" = "--list" ] || [ "${1:-}" = "-l" ]; then exec "$PY" ehr/ehr.py list; fi
+[ $# -gt 0 ] || { sed -n 2,13p "$0" >&2; exit 2; }
+[ "$1" = all ] && set -- csv jsonl parquet avro fixed ebcdic sqlite postgres mysql mariadb oracle sqlserver db2
+"$PY" ehr/ehr.py list >/dev/null   # refuses an unknown kind before anything starts
+"$PY" ehr/ehr.py contracts "$@" >/dev/null
+. "$D/ports.sh"
+curl -sf "http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/health/ready" >/dev/null ||
+  { echo "ehr.sh: Artio Orchestra is not up; run ./estate.sh 1 and artio-orchestra/register.py first" >&2; exit 2; }
+case " $* " in *" db2 "*)
+  "$HOME/.artio/bin/artio-extract" sql -driver db2 -dsn x -from-table t -out /dev/null 2>&1 | grep -q 'db2sql' &&
+    { echo "ehr.sh: this artio-extract has no Db2 driver; run ARTIO_WITH_DB2=1 ./setup.sh" >&2; exit 2; } ;;
+esac
+log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
+
+log "EHR set: $* ($(( $# * 18 )) pipelines)"
+"$PY" ehr/ehr.py register "$@"
+# Two pipelines in every kind protect a column with an Artio Custody token.
+./estate.sh up custody >/dev/null && log "Artio Custody up"
+
+status=0
+batch() {  # <engine or -> <kind>...: start the engine, load its kinds, run them, stop it
+  engine=$1; shift
+  [ $# -gt 0 ] || return 0
+  [ "$engine" = - ] || { ./estate.sh up "$engine" >/dev/null && log "$engine up"; }
+  # A source that did not load is reported as that, not as 18 failed runs.
+  if ! "$PY" ehr/ehr.py data "$@"; then
+    log "$*: the source did not load (above); its pipelines were not run"; status=1
+  else
+    "$PY" ehr/ehr.py run "$@" || status=1
+  fi
+  # The branch Postgres is the banking day's too; the others are only ours.
+  [ "$engine" = - ] || [ "$engine" = src-pg ] || ./estate.sh down "$engine"
+}
+pick() { for k in "$@"; do case " $SELECTED " in *" $k "*) printf '%s ' "$k" ;; esac; done; }
+SELECTED=" $* "
+# shellcheck disable=SC2046
+batch - $(pick csv jsonl parquet avro fixed ebcdic sqlite)
+# shellcheck disable=SC2046
+batch src-pg $(pick postgres)
+for pair in mysql:mysql mariadb:mariadb oracle:oracle mssql:sqlserver db2:db2; do
+  # shellcheck disable=SC2046
+  batch "${pair%%:*}" $(pick "${pair#*:}")
+done
+log "EHR set done$( [ $status = 0 ] || echo ': some pipelines failed (above)')"
+exit $status

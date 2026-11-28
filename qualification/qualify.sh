@@ -14,7 +14,7 @@ set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 out=${1:-$root/qualification/evidence}
-KCTX=${SNOOK_QUAL_KUBECONTEXT:-kind-snook-qual}
+KCTX=${ARTIO_QUAL_KUBECONTEXT:-kind-artio-qual}
 mkdir -p "$out"
 report="$out/report.md"
 : > "$out/steps.tsv"
@@ -37,7 +37,7 @@ echo "qualification: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # ── the build under test ────────────────────────────────────────────
 # Recorded first and unconditionally: a report that does not say what it
 # qualified is an anecdote.
-version=$(snook-run -version 2>/dev/null || echo "unavailable")
+version=$(artio-run -version 2>/dev/null || echo "unavailable")
 echo "build: $version"
 
 # ── 1. install into a clean environment, published instructions only ──
@@ -46,10 +46,10 @@ echo "build: $version"
 # the four binaries report one version, the installation is complete rather
 # than partial.
 if command -v docker >/dev/null 2>&1; then
-	if docker build -f "$root/qualification/Dockerfile" -t snook-qual:exercise \
+	if docker build -f "$root/qualification/Dockerfile" -t artio-qual:exercise \
 		"$root/.." >"$out/step1.log" 2>&1; then
-		versions=$(docker run --rm snook-qual:exercise sh -c \
-			'for t in snook-run snook-load snook-extract snook-etl; do $t -version; done' \
+		versions=$(docker run --rm artio-qual:exercise sh -c \
+			'for t in artio-run artio-load artio-extract artio-etl; do $t -version; done' \
 			2>/dev/null | awk '{print $2}' | sort -u | wc -l | tr -d ' ')
 		if [ "$versions" = "1" ]; then
 			record 1 PASS "clean install from the published instructions" \
@@ -83,7 +83,7 @@ export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
 export AWS_REGION=us-east-1 AWS_ENDPOINT_URL_S3=http://127.0.0.1:9100
 contract="$root/qualification/fixtures/customers.yaml"
 state="$out/state"
-bindir=$(dirname "$(command -v snook-run 2>/dev/null || echo /nonexistent/x)")
+bindir=$(dirname "$(command -v artio-run 2>/dev/null || echo /nonexistent/x)")
 
 # Every value below is read out of a log or a catalog and may legitimately not
 # be there — a step that produced no rows, a table that does not exist yet. An
@@ -103,11 +103,11 @@ now_ms() {
 # A measurement that is absent is not a measurement of zero. Returning the empty
 # string lets each step tell the difference and fail rather than assume.
 count_rows() {
-	grep -o 'snook-extract: [0-9]* rows' "$1" 2>/dev/null | tail -1 | grep -o '[0-9]*' || true
+	grep -o 'artio-extract: [0-9]* rows' "$1" 2>/dev/null | tail -1 | grep -o '[0-9]*' || true
 }
 
 watermark_of() {
-	snook-load watermark -catalog-provider rest -catalog-uri "$1" -table qual.customers 2>/dev/null |
+	artio-load watermark -catalog-provider rest -catalog-uri "$1" -table qual.customers 2>/dev/null |
 		sed -n 2p
 }
 source_rows() {
@@ -135,7 +135,7 @@ else
 
 	# The full load, fanned out to the destination and the mirror, with the
 	# email column protected on the way through.
-	if snook-run run "$contract" -state "$state" -bin-dir "$bindir" >"$out/step2.log" 2>&1; then
+	if artio-run run "$contract" -state "$state" -bin-dir "$bindir" >"$out/step2.log" 2>&1; then
 		masked=$(grep -o '"values_tokenized": *[0-9]*' "$state"/qual-customers/runs/*/extract.manifest.json 2>/dev/null |
 			tail -1 | grep -o '[0-9]*$' || true)
 		primary=$(watermark_of http://127.0.0.1:8282)
@@ -154,7 +154,7 @@ else
 			# nothing about whether the ingest that followed it worked, and a
 			# run that failed after extracting would have passed this step.
 			incr_ok=yes
-			snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
+			artio-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 				>"$out/step2b.log" 2>&1 || incr_ok=no
 			window=$(count_rows "$out/step2b.log")
 			after_primary=$(watermark_of http://127.0.0.1:8282)
@@ -194,7 +194,7 @@ else
 		       timestamp '2026-09-05 00:00:00' + (i * interval '1 second')
 		FROM generate_series(3501, 3700) AS i;" >/dev/null 2>&1
 	docker stop qual-catalog-mirror >/dev/null 2>&1
-	if snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
+	if artio-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 		>"$out/step3.log" 2>&1; then
 		record 3 FAIL "interrupt a destination and verify recovery" \
 			"the run succeeded with a destination down; it should have refused"
@@ -205,7 +205,7 @@ else
 			http://127.0.0.1:8283/v1/config?warehouse=s3://warehouse-mirror/ 2>/dev/null; do
 			i=$((i + 1)); sleep 1
 		done
-		snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
+		artio-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 			>"$out/step3b.log" 2>&1 || true
 		primary=$(watermark_of http://127.0.0.1:8282)
 		mirror=$(watermark_of http://127.0.0.1:8283)
@@ -224,13 +224,13 @@ fi
 # where the contract has got to. So the test of "restore state" is to destroy
 # it and check the pipeline still knows where it was — which is the property
 # ADR 0003 claims and the only one that makes a lost state directory survivable.
-if [ -d "$state" ] && command -v snook-load >/dev/null 2>&1; then
+if [ -d "$state" ] && command -v artio-load >/dev/null 2>&1; then
 	before=$(watermark_of http://127.0.0.1:8282)
 	rm -rf "$state"
 	after_primary=$(watermark_of http://127.0.0.1:8282)
 	if [ -n "$before" ] && [ "$before" = "$after_primary" ]; then
 		# And a run from no state at all must not re-read what is already there.
-		snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
+		artio-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 			>"$out/step4.log" 2>&1 || true
 		# What this step proves is that the watermark survived on the table and
 		# the next run therefore read nothing. The run then *fails*, and that is
@@ -272,10 +272,10 @@ fi
 # one still runs afterwards, against tables the new one has written — because
 # that is what a rollback is, and a rollback that cannot read its own data is
 # not a rollback.
-oldbin=${SNOOK_PREVIOUS_BIN:-}
-if [ -n "$oldbin" ] && [ -x "$oldbin/snook-run" ]; then
-	oldver=$("$oldbin/snook-run" -version 2>/dev/null | awk '{print $2}' || true)
-	newver=$(snook-run -version 2>/dev/null | awk '{print $2}' || true)
+oldbin=${ARTIO_PREVIOUS_BIN:-}
+if [ -n "$oldbin" ] && [ -x "$oldbin/artio-run" ]; then
+	oldver=$("$oldbin/artio-run" -version 2>/dev/null | awk '{print $2}' || true)
+	newver=$(artio-run -version 2>/dev/null | awk '{print $2}' || true)
 	docker exec qual-source psql -U postgres -d source -c "
 		INSERT INTO customers (id, name, email, amount, updated_at)
 		SELECT i, 'customer ' || lpad(i::text,6,'0'),
@@ -283,7 +283,7 @@ if [ -n "$oldbin" ] && [ -x "$oldbin/snook-run" ]; then
 		       (i::numeric/100)+0.01,
 		       timestamp '2026-09-06 00:00:00' + (i * interval '1 second')
 		FROM generate_series(3701, 3800) AS i;" >/dev/null 2>&1
-	if "$oldbin/snook-run" run "$contract" -incremental -state "$state" -bin-dir "$oldbin" \
+	if "$oldbin/artio-run" run "$contract" -incremental -state "$state" -bin-dir "$oldbin" \
 		>"$out/step5.log" 2>&1; then
 		rolled=$(watermark_of http://127.0.0.1:8282)
 		mrolled=$(watermark_of http://127.0.0.1:8283)
@@ -300,14 +300,14 @@ if [ -n "$oldbin" ] && [ -x "$oldbin/snook-run" ]; then
 	fi
 else
 	record 5 "NOT RUN" "upgrade from the previous release, then roll back" \
-		"set SNOOK_PREVIOUS_BIN to a previous release's bin directory"
+		"set ARTIO_PREVIOUS_BIN to a previous release's bin directory"
 fi
 
 # ── 6. a sustained workload ─────────────────────────────────────────
 # The thresholds are in PROFILE.md and are deliberately modest: this is a
 # laptop, and a threshold nobody can meet on the machine the exercise runs on
 # gets relaxed until it means nothing.
-if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
+if command -v artio-run >/dev/null 2>&1 && [ -d "$state" ]; then
 	sustained_start=$(now_ms)
 	sustained_ok=yes
 	first_ms=0
@@ -324,7 +324,7 @@ if command -v snook-run >/dev/null 2>&1 && [ -d "$state" ]; then
 			       timestamp '2026-09-$day 00:00:00' + (i * interval '1 second')
 			FROM generate_series($from, $to) AS i;" >/dev/null 2>&1
 		run_start=$(now_ms)
-		if ! snook-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
+		if ! artio-run run "$contract" -incremental -state "$state" -bin-dir "$bindir" \
 			>>"$out/step6.log" 2>&1; then
 			sustained_ok=no
 			break
@@ -444,9 +444,9 @@ else
 		i=$((i + 1)); sleep 3
 	done
 	kubectl --context "$KCTX" -n qualification logs job/qual-ingest >"$out/step8.log" 2>&1 || true
-	kprimary=$(snook-load watermark -catalog-provider rest -catalog-uri http://127.0.0.1:8282 \
+	kprimary=$(artio-load watermark -catalog-provider rest -catalog-uri http://127.0.0.1:8282 \
 		-table qual.customers_k8s 2>/dev/null | sed -n 2p)
-	kmirror=$(snook-load watermark -catalog-provider rest -catalog-uri http://127.0.0.1:8283 \
+	kmirror=$(artio-load watermark -catalog-provider rest -catalog-uri http://127.0.0.1:8283 \
 		-table qual.customers_k8s 2>/dev/null | sed -n 2p)
 	kmasked=$(grep -o 'values_tokenized[^,]*' "$out/step8.log" | tail -1 | grep -o '[0-9]*$' || true)
 	if [ "$k8s_result" = ok ] && [ -n "$kprimary" ] && [ "$kprimary" = "$kmirror" ]; then
@@ -478,18 +478,18 @@ record 7 "NOT RUN" "another person diagnoses a blocked batch from the runbook" \
 # arriving in the warehouse as Go struct internals, with the whole suite
 # green. It was caught by constructing the driver's type by hand on
 # suspicion, and the next one of its kind will not be.
-hana_dir="$root/snook-hana"
+hana_dir="$root/artio-hana"
 if [ ! -d "$hana_dir" ]; then
 	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
-		"snook-hana is not in this checkout"
+		"artio-hana is not in this checkout"
 elif ! command -v go >/dev/null 2>&1; then
 	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
 		"go is not installed; the live tests are go tests"
-elif [ -z "${SNOOK_HANA_HOST:-}" ] || [ -z "${SNOOK_HANA_USER:-}" ] || [ -z "${SNOOK_HANA_PASSWORD:-}" ]; then
+elif [ -z "${ARTIO_HANA_HOST:-}" ] || [ -z "${ARTIO_HANA_USER:-}" ] || [ -z "${ARTIO_HANA_PASSWORD:-}" ]; then
 	# The rig can supply one, but only if somebody asked for it: the image is
 	# 6.4 GB and the instance wants 8 GB of memory.
 	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
-		"set SNOOK_HANA_HOST, SNOOK_HANA_USER and SNOOK_HANA_PASSWORD, or start one with 'docker compose --profile hana up -d hana' on an amd64 host"
+		"set ARTIO_HANA_HOST, ARTIO_HANA_USER and ARTIO_HANA_PASSWORD, or start one with 'docker compose --profile hana up -d hana' on an amd64 host"
 else
 	# -v is not for the log's benefit. Without it `go test` prints "ok" for a
 	# package whose every test skipped, and the skip check below silently
@@ -508,7 +508,7 @@ else
 		fi
 	elif grep -qiE "io_setup|Function not implemented" "$out/step8.log"; then
 		record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
-			"HANA could not start: io_setup(2) is ENOSYS under x86-64 emulation. This needs an amd64 host; see snook-hana/testdata/hana-express/README.md"
+			"HANA could not start: io_setup(2) is ENOSYS under x86-64 emulation. This needs an amd64 host; see artio-hana/testdata/hana-express/README.md"
 	else
 		record 8 FAIL "the HANA connector against a real SAP HANA" \
 			"the live tests failed; see $out/step8.log"
@@ -548,7 +548,7 @@ fi
 	echo "## Environment"
 	echo
 	echo '```'
-	sh "$root/../snooketl/ci/environment.sh" 2>/dev/null || echo "(unavailable)"
+	sh "$root/../artio-etl/ci/environment.sh" 2>/dev/null || echo "(unavailable)"
 	echo '```'
 	echo
 	echo "## Known limitations"

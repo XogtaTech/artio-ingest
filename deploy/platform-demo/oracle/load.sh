@@ -1,5 +1,5 @@
 #!/bin/sh
-# Create the KYC schema in the running snook-src-oracle and load the
+# Create the KYC schema in the running artio-src-oracle and load the
 # customer profile with SQL*Loader in direct path, one chunk at a time so
 # the container never holds more than one chunk of CSV.
 #
@@ -15,10 +15,10 @@ if [ ! -f .state/kyc.env ]; then
   printf 'KYC_PASSWORD=%s\n' "$(openssl rand -hex 12)" > .state/kyc.env
 fi
 . ./.state/kyc.env
-sql() { docker exec -i snook-src-oracle bash -c 'sqlplus -s system/$ORACLE_PASSWORD@//localhost:1521/FREEPDB1'; }
+sql() { docker exec -i artio-src-oracle bash -c 'sqlplus -s system/$ORACLE_PASSWORD@//localhost:1521/FREEPDB1'; }
 printf "whenever sqlerror continue\nDROP USER kyc CASCADE;\nwhenever sqlerror exit failure\nCREATE USER kyc IDENTIFIED BY \"%s\" DEFAULT TABLESPACE users QUOTA UNLIMITED ON users;\nGRANT CREATE SESSION, CREATE TABLE TO kyc;\nexit\n" "$KYC_PASSWORD" | sql >/dev/null
-docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" < customer_profile.sql >/dev/null
-docker cp customer_profile.ctl snook-src-oracle:/tmp/customer_profile.ctl
+docker exec -i artio-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" < customer_profile.sql >/dev/null
+docker cp customer_profile.ctl artio-src-oracle:/tmp/customer_profile.ctl
 printf 'KYC_DSN=oracle://kyc:%s@localhost:55544/FREEPDB1\n' "$KYC_PASSWORD" > .state/kyc-dsn.env
 (cd .. && go build -o oracle/.state/gen-customers ./gen-customers)
 start=$(date +%s)
@@ -27,19 +27,19 @@ while [ "$loaded" -lt "$ROWS" ]; do
   this=$CHUNK; [ $((loaded + this)) -gt "$ROWS" ] && this=$((ROWS - loaded))
   ./.state/gen-customers -rows "$this" -out .state/chunk.csv -offset "$loaded" 2>/dev/null
   chmod 644 .state/chunk.csv   # the container's oracle user must read what docker cp lands
-  docker cp -q .state/chunk.csv snook-src-oracle:/tmp/chunk.csv
+  docker cp -q .state/chunk.csv artio-src-oracle:/tmp/chunk.csv
   # sqlldr exits 0 on success and 2 on a warning (an option it ignored in
   # direct path); 1 and 3 are real failures.
   rc=0
-  docker exec snook-src-oracle bash -c "cd /tmp && sqlldr kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1 control=customer_profile.ctl data=chunk.csv log=chunk.log bad=chunk.bad silent=all" || rc=$?
-  if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then docker exec snook-src-oracle tail -20 /tmp/chunk.log; exit 1; fi
-  docker exec snook-src-oracle sh -c 'grep -q "^  0 Rows not loaded due to data errors" /tmp/chunk.log' || { docker exec snook-src-oracle grep -n "Rows" /tmp/chunk.log; exit 1; }
-  docker exec -u 0 snook-src-oracle rm -f /tmp/chunk.csv /tmp/chunk.bad
+  docker exec artio-src-oracle bash -c "cd /tmp && sqlldr kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1 control=customer_profile.ctl data=chunk.csv log=chunk.log bad=chunk.bad silent=all" || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then docker exec artio-src-oracle tail -20 /tmp/chunk.log; exit 1; fi
+  docker exec artio-src-oracle sh -c 'grep -q "^  0 Rows not loaded due to data errors" /tmp/chunk.log' || { docker exec artio-src-oracle grep -n "Rows" /tmp/chunk.log; exit 1; }
+  docker exec -u 0 artio-src-oracle rm -f /tmp/chunk.csv /tmp/chunk.bad
   loaded=$((loaded + this)); n=$((n + 1))
   printf '  %s rows loaded (%ss)\n' "$loaded" $(( $(date +%s) - start ))
 done
 rm -f .state/chunk.csv
-docker exec -i snook-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL'
+docker exec -i artio-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" <<'SQL'
 set pages 0 feed off
 select 'customer_profile rows: ' || count(*) from customer_profile;
 select 'columns: ' || count(*) from user_tab_columns where table_name = 'CUSTOMER_PROFILE';

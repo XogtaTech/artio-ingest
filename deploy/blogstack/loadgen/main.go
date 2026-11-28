@@ -6,9 +6,9 @@
 // byte-identical data and a difference downstream is a difference in the
 // platform rather than in the fixture.
 //
-//	go run ./loadgen -engine postgres -dsn "postgres://snook:snookpw@localhost:5433/sourcedb" -rows 10000000
-//	go run ./loadgen -engine sqlserver -dsn "sqlserver://sa:Snook_Passw0rd!@localhost:55543" -rows 10000000
-//	go run ./loadgen -engine oracle  -dsn "oracle://system:snook@localhost:55544/FREEPDB1"  -rows 10000000
+//	go run ./loadgen -engine postgres -dsn "postgres://artio:artiopw@localhost:5433/sourcedb" -rows 10000000
+//	go run ./loadgen -engine sqlserver -dsn "sqlserver://sa:Artio_Passw0rd!@localhost:55543" -rows 10000000
+//	go run ./loadgen -engine oracle  -dsn "oracle://system:artio@localhost:55544/FREEPDB1"  -rows 10000000
 package main
 
 import (

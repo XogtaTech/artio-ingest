@@ -9,7 +9,7 @@
       "artifact_id": "01a0b679-7df1-7b52-ac55-e33bd5720691:run-manifest",
       "tenant_id": "xogta",
       "kind": "run_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/scale-gcp/.state/runs/branch-lookup/runs/20260918T214330.545333000Z/run.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio/deploy/platform-demo/scale-gcp/.state/runs/branch-lookup/runs/20260918T214330.545333000Z/run.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
       "digest_value": "eacd9bb175e30cf11e0193b28e86e6d37eee57e8571648c53f52327db477b0c5",
@@ -24,7 +24,7 @@
       "artifact_id": "01a0b679-7df1-7b52-ac55-e33bd5720691:extract-manifest",
       "tenant_id": "xogta",
       "kind": "extract_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/scale-gcp/.state/runs/branch-lookup/runs/20260918T214330.545333000Z/extract.manifest.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio/deploy/platform-demo/scale-gcp/.state/runs/branch-lookup/runs/20260918T214330.545333000Z/extract.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
       "digest_value": "5e9e599b918a52ee21208a13be7acc256f05585acce256b05aed249bfd63f9c4",
@@ -39,7 +39,7 @@
       "artifact_id": "01a0b679-7df1-7b52-ac55-e33bd5720691:ingest-manifest",
       "tenant_id": "xogta",
       "kind": "ingest_manifest",
-      "uri": "file:///home/artio/Desktop/XogtaTech/snook/deploy/platform-demo/scale-gcp/.state/runs/branch-lookup/runs/20260918T214330.545333000Z/ingest.manifest.json",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio/deploy/platform-demo/scale-gcp/.state/runs/branch-lookup/runs/20260918T214330.545333000Z/ingest.manifest.json",
       "media_type": "application/json",
       "digest_algorithm": "SHA256",
       "digest_value": "c6f09e32e8d3a1048a7556837af0db7e2bfe2b6903982503636d9f336eb36b03",
@@ -66,8 +66,8 @@
       "event_id": "01a0b679-7df1-7b52-ac55-e33bd5720691:extract",
       "tenant_id": "xogta",
       "correlation_id": "35d37d1b-3736-4a66-ab8f-2ff040567273",
-      "component_name": "snook-extract",
-      "component_version": "snook-run/0.1.0",
+      "component_name": "artio-extract",
+      "component_version": "artio-run/0.1.0",
       "native_run_id": "01a0b679-7df1-7b52-ac55-e33bd5720691",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
@@ -87,8 +87,8 @@
       "event_id": "01a0b679-7df1-7b52-ac55-e33bd5720691:ingest",
       "tenant_id": "xogta",
       "correlation_id": "35d37d1b-3736-4a66-ab8f-2ff040567273",
-      "component_name": "snook-load",
-      "component_version": "snook-run/0.1.0",
+      "component_name": "artio-load",
+      "component_version": "artio-run/0.1.0",
       "native_run_id": "01a0b679-7df1-7b52-ac55-e33bd5720691",
       "environment_id": "platform-demo",
       "identity_audit_handle": "rajesh@xogtatech",
@@ -116,14 +116,14 @@
         "runId": "01a0b679-7df1-7b52-ac55-e33bd5720691",
         "facets": {
           "nominalTime": {
-            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
             "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
             "nominalEndTime": "2026-09-04T00:00:00Z",
             "nominalStartTime": "2026-09-03T00:00:00Z"
           },
-          "snookLineage": {
-            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
-            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+          "artioLineage": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/ArtioLineageRunFacet.json",
             "contractFingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
             "columnLineageDigest": "d237bfe7421e2f84b601d8ead35c0d35b7f3872ba13912d8f707c31db843ed20",
             "maskedColumns": [
@@ -144,7 +144,7 @@
           "name": "public.branch",
           "facets": {
             "schema": {
-              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
               "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
               "fields": [
                 {
@@ -214,7 +214,7 @@
           "name": "raw.branch",
           "facets": {
             "schema": {
-              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
               "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
               "fields": [
                 {
@@ -280,7 +280,7 @@
               ]
             },
             "columnLineage": {
-              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
               "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
               "fields": {
                 "address": {
@@ -407,13 +407,13 @@
                         {
                           "type": "DIRECT",
                           "subtype": "TRANSFORMATION",
-                          "description": "encrypted by Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                          "description": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
                           "masking": true
                         }
                       ]
                     }
                   ],
-                  "transformationDescription": "encrypted by Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                  "transformationDescription": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
                   "transformationType": "TRANSFORMATION"
                 },
                 "opened_on": {
@@ -554,7 +554,7 @@
           }
         }
       ],
-      "producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+      "producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
       "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
     },
     {
@@ -564,14 +564,14 @@
         "runId": "01a0b679-7df1-7b52-ac55-e33bd5720691",
         "facets": {
           "nominalTime": {
-            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
             "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
             "nominalEndTime": "2026-09-04T00:00:00Z",
             "nominalStartTime": "2026-09-03T00:00:00Z"
           },
-          "snookLineage": {
-            "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
-            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/SnookLineageRunFacet.json",
+          "artioLineage": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/ArtioLineageRunFacet.json",
             "contractFingerprint": "sha256:d076caa471d1d759d4d13bd0e9b414c8cceb61e7b2ddbf663180ead65932c4ed",
             "columnLineageDigest": "d237bfe7421e2f84b601d8ead35c0d35b7f3872ba13912d8f707c31db843ed20",
             "maskedColumns": [
@@ -592,7 +592,7 @@
           "name": "public.branch",
           "facets": {
             "schema": {
-              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
               "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
               "fields": [
                 {
@@ -662,7 +662,7 @@
           "name": "raw.branch",
           "facets": {
             "schema": {
-              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
               "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
               "fields": [
                 {
@@ -728,7 +728,7 @@
               ]
             },
             "columnLineage": {
-              "_producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
               "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
               "fields": {
                 "address": {
@@ -855,13 +855,13 @@
                         {
                           "type": "DIRECT",
                           "subtype": "TRANSFORMATION",
-                          "description": "encrypted by Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                          "description": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
                           "masking": true
                         }
                       ]
                     }
                   ],
-                  "transformationDescription": "encrypted by Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
+                  "transformationDescription": "encrypted by Artio Keyring under the data subject's own key: ciphertext downstream, reversible only while that person's key exists. Destroying the key erases the value in every dataset it reached.",
                   "transformationType": "TRANSFORMATION"
                 },
                 "opened_on": {
@@ -1002,7 +1002,7 @@
           }
         }
       ],
-      "producer": "https://xogtatech.com/openlineage/snook-run/snook-run/0.1.0",
+      "producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
       "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
     }
   ]

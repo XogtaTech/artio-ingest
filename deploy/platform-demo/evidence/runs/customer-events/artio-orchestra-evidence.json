@@ -1,0 +1,1003 @@
+{
+  "schema_version": "1.1.0",
+  "project_id": "retail-banking",
+  "dataset_id": "raw.customer_event",
+  "native_run_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+  "business_date": "2026-09-02",
+  "artifacts": [
+    {
+      "artifact_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:run-manifest",
+      "tenant_id": "xogta",
+      "kind": "run_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy/platform-demo/.state/runs/customer-events/runs/20261126T234138.031406000Z/run.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "da831f2a0b438e71db85919e59a159622873c9bb1afc89db8724279a0b72cd40",
+      "producer_run_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+      "retention_class": "standard",
+      "created_at": "2026-11-26T23:41:38.701500307Z",
+      "size_bytes": 5801,
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "classification": "pii"
+    },
+    {
+      "artifact_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:extract-manifest",
+      "tenant_id": "xogta",
+      "kind": "extract_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy/platform-demo/.state/runs/customer-events/runs/20261126T234138.031406000Z/extract.manifest.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "a88af3225ad5c3cd95acadb4b19b7154cc55bbb98b40c58193c57e9ad0cc0dab",
+      "producer_run_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+      "retention_class": "standard",
+      "created_at": "2026-11-26T23:41:38.583229815Z",
+      "size_bytes": 3325,
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "classification": "pii"
+    },
+    {
+      "artifact_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:ingest-manifest",
+      "tenant_id": "xogta",
+      "kind": "ingest_manifest",
+      "uri": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy/platform-demo/.state/runs/customer-events/runs/20261126T234138.031406000Z/ingest.manifest.json",
+      "media_type": "application/json",
+      "digest_algorithm": "SHA256",
+      "digest_value": "d265c4376896349fdf7d2737f2843b81fbef362ba72110be9899bff7d56e5300",
+      "producer_run_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+      "retention_class": "standard",
+      "created_at": "2026-11-26T23:41:38.695761781Z",
+      "size_bytes": 1167,
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "classification": "pii"
+    }
+  ],
+  "dataset_versions": [
+    {
+      "dataset_version_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:dataset",
+      "tenant_id": "xogta",
+      "producer_run_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+      "schema_fingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+      "definition_version": "customer-events/1",
+      "created_at": "2026-11-26T23:41:38.701500307Z"
+    }
+  ],
+  "evidence_events": [
+    {
+      "event_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:extract",
+      "tenant_id": "xogta",
+      "correlation_id": "ac18160c-65f3-482b-9ac6-a35ca36caee6",
+      "component_name": "artio-extract",
+      "component_version": "artio-run/0.1.0",
+      "native_run_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+      "environment_id": "platform-demo",
+      "identity_audit_handle": "rajesh@xogtatech",
+      "operation_type": "EXTRACT",
+      "status": "SUCCEEDED",
+      "input_artifact_ids": [],
+      "output_artifact_ids": [
+        "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:extract-manifest"
+      ],
+      "consumed_dataset_version_ids": [],
+      "produced_dataset_version_ids": [],
+      "native_manifest_artifact_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:extract-manifest",
+      "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
+      "occurred_at": "2026-11-26T23:41:38Z"
+    },
+    {
+      "event_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:ingest",
+      "tenant_id": "xogta",
+      "correlation_id": "ac18160c-65f3-482b-9ac6-a35ca36caee6",
+      "component_name": "artio-load",
+      "component_version": "artio-run/0.1.0",
+      "native_run_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+      "environment_id": "platform-demo",
+      "identity_audit_handle": "rajesh@xogtatech",
+      "operation_type": "INGEST",
+      "status": "SUCCEEDED",
+      "input_artifact_ids": [],
+      "output_artifact_ids": [
+        "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:ingest-manifest",
+        "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:run-manifest"
+      ],
+      "consumed_dataset_version_ids": [],
+      "produced_dataset_version_ids": [
+        "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:dataset"
+      ],
+      "native_manifest_artifact_id": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24:ingest-manifest",
+      "container_image_digest": "sha256:c53ca194eee229babc1a6509263b178d4849f2b72c0022cf825a78a7073c2f3f",
+      "occurred_at": "2026-11-26T23:41:38Z"
+    }
+  ],
+  "openlineage_events": [
+    {
+      "eventTime": "2026-11-26T23:41:38.031406Z",
+      "eventType": "START",
+      "run": {
+        "runId": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+        "facets": {
+          "artioLineage": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/ArtioLineageRunFacet.json",
+            "contractFingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+            "columnLineageDigest": "fa76e0da3dd6a389e0ca8f89270ea5a4ee8fee22e0f40b4cf06c96397f05827b",
+            "derivedFrom": "contract"
+          },
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-09-03T00:00:00Z",
+            "nominalStartTime": "2026-09-02T00:00:00Z"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:xogta:retail-banking",
+        "name": "customer-events",
+        "facets": {}
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+          "name": "platform-demo",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "utf8"
+                },
+                {
+                  "name": "channel",
+                  "type": "utf8"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "device",
+                  "type": "utf8"
+                },
+                {
+                  "name": "email",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_type",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "utf8"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "utf8"
+                },
+                {
+                  "name": "outcome",
+                  "type": "utf8"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "utf8"
+                },
+                {
+                  "name": "session_id",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8182",
+          "name": "raw.customer_event",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "string"
+                },
+                {
+                  "name": "channel",
+                  "type": "string"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "string"
+                },
+                {
+                  "name": "device",
+                  "type": "string"
+                },
+                {
+                  "name": "email",
+                  "type": "string"
+                },
+                {
+                  "name": "event_id",
+                  "type": "string"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "event_type",
+                  "type": "string"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "string"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "string"
+                },
+                {
+                  "name": "outcome",
+                  "type": "string"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "string"
+                },
+                {
+                  "name": "session_id",
+                  "type": "string"
+                },
+                {
+                  "name": "business_date",
+                  "type": "date"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "amount_cents": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "amount_cents",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "branch_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "channel": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "channel",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "customer_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "customer_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "device": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "device",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "email": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "email",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "event_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "event_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_type": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "event_type",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ip_address": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "ip_address",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "latency_ms": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "latency_ms",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "outcome": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "outcome",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "risk_score": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "risk_score",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "session_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "session_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    },
+    {
+      "eventTime": "2026-11-26T23:41:38Z",
+      "eventType": "COMPLETE",
+      "run": {
+        "runId": "01a21a3c-6f6f-767e-9ed0-4de8462d0d24",
+        "facets": {
+          "artioLineage": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://xogtatech.com/openlineage/facets/1-0-0/ArtioLineageRunFacet.json",
+            "contractFingerprint": "sha256:a6fc1ea20b0b8eea8f8a805ec66d067b2519694650a62b5ca48d801a1a4cf0ba",
+            "columnLineageDigest": "fa76e0da3dd6a389e0ca8f89270ea5a4ee8fee22e0f40b4cf06c96397f05827b",
+            "derivedFrom": "contract"
+          },
+          "nominalTime": {
+            "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/NominalTimeRunFacet.json",
+            "nominalEndTime": "2026-09-03T00:00:00Z",
+            "nominalStartTime": "2026-09-02T00:00:00Z"
+          }
+        }
+      },
+      "job": {
+        "namespace": "urn:xogta:job:xogta:retail-banking",
+        "name": "customer-events",
+        "facets": {}
+      },
+      "inputs": [
+        {
+          "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+          "name": "platform-demo",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "utf8"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "utf8"
+                },
+                {
+                  "name": "channel",
+                  "type": "utf8"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "device",
+                  "type": "utf8"
+                },
+                {
+                  "name": "email",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_id",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "utf8"
+                },
+                {
+                  "name": "event_type",
+                  "type": "utf8"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "utf8"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "utf8"
+                },
+                {
+                  "name": "outcome",
+                  "type": "utf8"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "utf8"
+                },
+                {
+                  "name": "session_id",
+                  "type": "utf8"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "namespace": "http://localhost:8182",
+          "name": "raw.customer_event",
+          "facets": {
+            "schema": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+              "fields": [
+                {
+                  "name": "amount_cents",
+                  "type": "string"
+                },
+                {
+                  "name": "branch_code",
+                  "type": "string"
+                },
+                {
+                  "name": "channel",
+                  "type": "string"
+                },
+                {
+                  "name": "customer_id",
+                  "type": "string"
+                },
+                {
+                  "name": "device",
+                  "type": "string"
+                },
+                {
+                  "name": "email",
+                  "type": "string"
+                },
+                {
+                  "name": "event_id",
+                  "type": "string"
+                },
+                {
+                  "name": "event_ts",
+                  "type": "string"
+                },
+                {
+                  "name": "event_type",
+                  "type": "string"
+                },
+                {
+                  "name": "ip_address",
+                  "type": "string"
+                },
+                {
+                  "name": "latency_ms",
+                  "type": "string"
+                },
+                {
+                  "name": "outcome",
+                  "type": "string"
+                },
+                {
+                  "name": "risk_score",
+                  "type": "string"
+                },
+                {
+                  "name": "session_id",
+                  "type": "string"
+                },
+                {
+                  "name": "business_date",
+                  "type": "date"
+                }
+              ]
+            },
+            "columnLineage": {
+              "_producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+              "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+              "fields": {
+                "amount_cents": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "amount_cents",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "branch_code": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "branch_code",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "channel": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "channel",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "customer_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "customer_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "classified as sensitive and carried in the clear: the value is unchanged and readable downstream. Declared deliberately, not omitted — in scope for access, retention and subject-access purposes.",
+                  "transformationType": "IDENTITY"
+                },
+                "device": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "device",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "email": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "email",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "event_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_ts": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "event_ts",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "event_type": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "event_type",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "ip_address": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "ip_address",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "latency_ms": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "latency_ms",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "outcome": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "outcome",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "risk_score": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "risk_score",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                },
+                "session_id": {
+                  "inputFields": [
+                    {
+                      "namespace": "file:///home/artio/Desktop/XogtaTech/artio-ingest/deploy",
+                      "name": "platform-demo",
+                      "field": "session_id",
+                      "transformations": [
+                        {
+                          "type": "DIRECT",
+                          "subtype": "IDENTITY",
+                          "description": "carried through unchanged",
+                          "masking": false
+                        }
+                      ]
+                    }
+                  ],
+                  "transformationDescription": "carried through unchanged",
+                  "transformationType": "IDENTITY"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "producer": "https://xogtatech.com/openlineage/artio-run/artio-run/0.1.0",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+    }
+  ]
+}
