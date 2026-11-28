@@ -78,6 +78,24 @@ port_holder() {
   { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 {print $1 ":" $2; exit}'; } | grep . ||
     netstat -anv -p tcp 2>/dev/null | awk -v p="[.:]$1\$" '$4 ~ p && /LISTEN/ {for (i = 1; i <= NF; i++) if ($i ~ /:[0-9]+$/ && $i !~ /^[0-9.]/) {print $i; exit}}'
 }
+# The EHR engines publish 55541-55545, inside Linux's ephemeral range
+# (32768-60999). In the Docker VM every connection forwarded from this Mac to
+# a published port is a loopback connection from a random port of that range,
+# so under load one now and then sat on 55544 the moment Oracle started:
+# "failed to bind host port 127.0.0.1:55544: address already in use", and the
+# failed start left the container without its network, so every later start
+# died with ORA-00600 [ksipc: no private ips avail]. Reserving the ports keeps
+# the kernel from handing them out. The VM forgets on restart, so every run
+# sets it; a privileged container on the VM's network reaches its sysctl on
+# Colima and Docker Desktop alike.
+RESERVED_PORTS=55541-55545
+reserve_ports() {
+  docker run --rm --privileged --net=host --user 0 --entrypoint sh curlimages/curl:8.10.1 -c '
+    f=/proc/sys/net/ipv4/ip_local_reserved_ports; cur=$(cat $f)
+    case ",$cur," in *",$1,"*) exit 0 ;; esac
+    echo "${cur:+$cur,}$1" > $f' sh "$RESERVED_PORTS" >/dev/null 2>&1 ||
+    echo "  warning: could not reserve ports $RESERVED_PORTS in the Docker VM; an engine may fail to start under load" >&2
+}
 check_ports() {  # <service>: refuse to start it on ports another program holds
   set -- $(service_ports "$1") ; [ $# -gt 0 ] || return 0
   owner=$1; shift
@@ -410,7 +428,7 @@ case "${1:-}" in
   purge)  purge; exit 0 ;;
   # Named services only, nothing stopped: for runs whose sources are not the
   # phases' (scale-gcp/ brings its own Postgres profile in place of Oracle).
-  up)     shift; for s in "$@"; do check_ports "$s"; "up_$(echo "$s" | tr - _)"; echo "  up $s"; done; exit 0 ;;
+  up)     shift; reserve_ports; for s in "$@"; do check_ports "$s"; "up_$(echo "$s" | tr - _)"; echo "  up $s"; done; exit 0 ;;
   down)   shift; for s in "$@"; do "down_$(echo "$s" | tr - _)"; done; exit 0 ;;
   0|1|2|3|4|5) ;;
   *) sed -n 2,20p "$0"; exit 2 ;;
@@ -421,6 +439,7 @@ say "phase $1: $( [ -n "$want" ] && echo "$want" || echo nothing )"
 for s in $ALL; do
   if ! has "$want" "$s"; then "down_$(echo "$s" | tr - _)"; fi
 done
+reserve_ports
 for s in $want; do check_ports "$s"; done
 for s in $want; do "up_$(echo "$s" | tr - _)"; echo "  up $s"; done
 status

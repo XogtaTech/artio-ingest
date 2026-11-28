@@ -38,7 +38,10 @@ status=0
 batch() {  # <engine or -> <kind>...: start the engine, load its kinds, run them, stop it
   engine=$1; shift
   [ $# -gt 0 ] || return 0
-  [ "$engine" = - ] || { ./estate.sh up "$engine" >/dev/null && log "$engine up"; }
+  if [ "$engine" != - ]; then
+    if ./estate.sh up "$engine" >/dev/null; then log "$engine up"
+    else log "$*: $engine did not start (above); its pipelines were not run"; status=1; ./estate.sh down "$engine"; return 0; fi
+  fi
   # A source that did not load is reported as that, not as 18 failed runs.
   if ! "$PY" ehr/ehr.py data "$@"; then
     log "$*: the source did not load (above); its pipelines were not run"; status=1
