@@ -536,8 +536,6 @@ def main() -> int:
     selected = kinds(args)
     if cmd == "run":
         return run(selected)
-    if cmd == "check":
-        return check(args[0], args[1], args[2])
     for k in selected:
         {"data": data, "contracts": contracts, "register": register,
          "connect": connect, "change": change, "spec": spec}[cmd](k)

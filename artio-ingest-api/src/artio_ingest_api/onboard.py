@@ -99,6 +99,11 @@ def propose_keys(keys: dict | None, nullable: dict[str, bool]) -> dict:
 _ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?(Z|[+-]\d{2}:?\d{2})?$")
 
 
+def _shape(v: str) -> str:
+    """A value's form with its digits blanked: equal forms sort as their times."""
+    return re.sub(r"\d", "9", v)
+
+
 def iso_text_columns(rows: list[dict], fields: list[dict]) -> set[str]:
     """Text columns whose every sampled value is an ISO date or date-time.
 
@@ -112,7 +117,10 @@ def iso_text_columns(rows: list[dict], fields: list[dict]) -> set[str]:
         if _TIME_TYPE.match(str(f.get("type") or "").strip()):
             continue
         vals = [str(r.get(f["name"])).strip() for r in rows if r.get(f["name"]) not in (None, "")]
-        if vals and all(_ISO_TIME.match(v) for v in vals):
+        # One form throughout: "2026-12-28 23:00" sorts before
+        # "2026-12-28T01:00" as text, so mixed separators, precisions or zones
+        # do not sort in time order even though each value is ISO.
+        if vals and all(_ISO_TIME.match(v) for v in vals) and len({_shape(v) for v in vals}) == 1:
             out.add(f["name"])
     return out
 
@@ -120,8 +128,9 @@ def iso_text_columns(rows: list[dict], fields: list[dict]) -> set[str]:
 def propose_delta(fields: list[dict], keys: dict | None, iso_text: set[str] | None = None) -> dict:
     """Candidates for the column that says a row is new or changed, best first.
 
-    Only a column named like a last-changed time, or a SQL Server rowversion, is
-    proposed outright. A created time or an increasing id is listed — it is the
+    Only a column named like a last-changed time is proposed outright. A SQL
+    Server rowversion is listed but not proposed: its value is binary, and a
+    watermark is bound as text or a timestamp, so a run on it would fail. A created time or an increasing id is listed — it is the
     right answer for a log nobody updates, and the wrong one for anything else,
     and which a table is cannot be read from its schema.
     """
@@ -136,8 +145,9 @@ def propose_delta(fields: list[dict], keys: dict | None, iso_text: set[str] | No
         if as_text:
             typ = f"{typ} holding ISO date-times (which sort in time order)"
         if name in rowversion:
-            out.append({"column": name, "score": 5,
-                        "basis": "rowversion: the database changes it on every insert and update"})
+            out.append({"column": name, "score": 0, "rowversion": True,
+                        "basis": "rowversion: changes on every insert and update, but a binary "
+                                 "watermark is not supported yet"})
         elif timeish and _CHANGED.search(name):
             out.append({"column": name, "score": 3 if as_text else 4,
                         "basis": f"a {typ} named like the time a row last changed"})
@@ -243,6 +253,8 @@ def attention(t: dict) -> list[str]:
 # Protection that keeps equal values equal still merges and still compares in
 # order for nothing; these are the modes that keep a key usable for a merge.
 _KEY_SAFE = {"none", "fpe", "pseudonymize", "vault-token"}
+_DOWNGRADE_FIELDS = ("downgraded_from", "downgrade_reason", "descoping",
+                     "acknowledged_by", "acknowledged_at")
 
 
 def blocking(t: dict) -> list[str]:
@@ -254,6 +266,10 @@ def blocking(t: dict) -> list[str]:
     if dec["load_mode"] in ("upsert", "append") and not dec["delta"]:
         out.append(f"load {dec['load_mode']} needs a delta column")
     cols = {c["name"]: c for c in dec["columns"]}
+    if dec["delta"] and any(x.get("rowversion") and x["column"] == dec["delta"]
+                            for x in (t.get("delta") or {}).get("candidates", [])):
+        out.append(f"{dec['delta']} is a rowversion: its value is binary, and a watermark on "
+                   f"it is not supported yet. Choose a last-changed time")
     if dec["delta"] and dec["load_mode"] in ("upsert", "append"):
         c = cols.get(dec["delta"])
         if c and c.get("mode") not in (None, "none"):
@@ -401,13 +417,51 @@ class OnboardingStore:
             self.put(ob)
             return ob
 
+    def update(self, oid: str, fn: Callable[[Onboarding], None]) -> Onboarding | None:
+        """Apply fn to the whole record under the lock and save. Every change
+        goes through here or update_table: a read in one call and a put in
+        another would write back over a review saved in between."""
+        with self._lock:
+            ob = self.get(oid)
+            if ob is None:
+                return None
+            fn(ob)
+            self.put(ob)
+            return ob
+
+    def recover_interrupted(self) -> int:
+        """Proposing runs in this process. At start, a record still proposing
+        was left so by a restart, and nothing will ever finish it: say so,
+        so it does not wait forever."""
+        n = 0
+        with self._lock:
+            for ob in self.all():
+                if ob.status != "proposing":
+                    continue
+                ob.status = "failed"
+                ob.detail = ("Proposing was interrupted when the API restarted. The tables "
+                             "already proposed can be reviewed; start again for the rest.")
+                ob.tables = [failed_table(t["table"], ob.defaults, "interrupted by a restart of the API")
+                             if t.get("status") == "proposing" else t for t in ob.tables]
+                self.put(ob)
+                n += 1
+        return n
+
 
 def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+PREFIX = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
 def draft_name(prefix: str, table: str) -> str:
-    """kyc.customer_profile → <prefix>customer-profile: lower, hyphens, no schema."""
+    """kyc.customer_profile → <prefix>customer-profile: lower, hyphens, no schema.
+
+    The name becomes a file name and an Orchestra job id, so the prefix is held
+    to the same alphabet as the slug."""
+    if prefix and not PREFIX.fullmatch(prefix):
+        raise ValueError(f"name prefix {prefix!r}: lower-case letters, digits and hyphens only")
     base = table.rsplit(".", 1)[-1]
     slug = re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
     return f"{prefix}{slug}" if prefix else slug
@@ -513,12 +567,22 @@ def apply_review(t: dict, keys: list[str], delta: str | None, load_mode: str | N
         for c in columns:
             if c.get("name") not in names:
                 raise ValueError(f"{t['table']}: no column {c.get('name')}")
+        stored = {c["name"]: dict(c) for c in dec["columns"]}
+        columns = [dict(c) for c in columns]   # the caller's objects are not ours to edit
         for c in columns:
-            # An acknowledgement was about the class and mode it was given for.
-            if not licence.needs_downgrade(c):
-                for k in ("downgraded_from", "downgrade_reason", "descoping",
-                          "acknowledged_by", "acknowledged_at"):
-                    c.pop(k, None)
+            # The acknowledgement is never the client's to state: whoever
+            # sends a column could name anyone as having acknowledged it. It
+            # is kept from the stored column, and only while the class and
+            # mode it was given for are unchanged; acknowledge() is the only
+            # way in, and it stamps the session's identity.
+            for k in _DOWNGRADE_FIELDS:
+                c.pop(k, None)
+            was = stored.get(c["name"])
+            if (was and licence.needs_downgrade(c)
+                    and (was.get("class"), was.get("mode")) == (c.get("class"), c.get("mode"))):
+                for k in _DOWNGRADE_FIELDS:
+                    if k in was:
+                        c[k] = was[k]
         dec["columns"] = columns
     # Encryption follows the key: a key named after the proposals were made is
     # the subject the encrypted columns were waiting for.

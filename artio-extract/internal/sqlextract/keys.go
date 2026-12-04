@@ -65,6 +65,10 @@ func Dialect(db *sql.DB) string { return dialectOf(db) }
 // Partial (filtered) and expression indexes are excluded: a unique index on
 // lower(email) or WHERE deleted = 0 does not make the columns unique, and
 // proposing one as a merge key would merge rows that are not the same row.
+// So are constraints the database does not enforce — an index a failed
+// CREATE UNIQUE INDEX CONCURRENTLY left invalid, a Db2 informational
+// (NOT ENFORCED) constraint, an Oracle constraint enabled NOVALIDATE or an
+// unusable unique index: the data may hold duplicates they would never allow.
 type keyQueries struct {
 	keys, columns, identity string
 	// identityOptional: the identity view is missing on older releases
@@ -89,7 +93,7 @@ func keysQueries(dialect string) (keyQueries, bool) {
 			       JOIN pg_class ic ON ic.oid = i.indexrelid
 			       CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
 			       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
-			       WHERE (i.indisprimary OR i.indisunique)
+			       WHERE (i.indisprimary OR i.indisunique) AND i.indisvalid
 			         AND i.indpred IS NULL AND i.indexprs IS NULL
 			         AND k.ord <= i.indnkeyatts
 			         AND n.nspname NOT IN ('pg_catalog','information_schema')
@@ -162,11 +166,13 @@ func keysQueries(dialect string) (keyQueries, bool) {
 			       JOIN user_cons_columns cc
 			         ON cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name
 			       WHERE c.constraint_type IN ('P','U') AND c.status = 'ENABLED'
+			         AND c.validated = 'VALIDATED'
 			       UNION ALL
 			       SELECT USER, i.table_name, 'U', i.index_name, ic.column_name, ic.column_position
 			       FROM user_indexes i
 			       JOIN user_ind_columns ic ON ic.index_name = i.index_name
 			       WHERE i.uniqueness = 'UNIQUE' AND i.index_type IN ('NORMAL','NORMAL/REV')
+			         AND i.status IN ('VALID','N/A')  -- N/A: partitioned, valid per partition
 			         AND NOT EXISTS (SELECT 1 FROM user_constraints uc
 			                         WHERE uc.index_name = i.index_name
 			                           AND uc.constraint_type IN ('P','U'))`,
@@ -186,7 +192,7 @@ func keysQueries(dialect string) (keyQueries, bool) {
 			       FROM syscat.tabconst t
 			       JOIN syscat.keycoluse k
 			         ON k.tabschema = t.tabschema AND k.tabname = t.tabname AND k.constname = t.constname
-			       WHERE t.type IN ('P','U') AND t.tabschema NOT LIKE 'SYS%'
+			       WHERE t.type IN ('P','U') AND t.enforced = 'Y' AND t.tabschema NOT LIKE 'SYS%'
 			       UNION ALL
 			       SELECT TRIM(i.tabschema), TRIM(i.tabname), 'U', TRIM(i.indname),
 			              c.colname, c.colseq

@@ -1197,6 +1197,7 @@ def publish_contract(name: str, payload: PublishIn, request: Request) -> dict:
 # screen polls the record and shows tables as they arrive.
 
 ONBOARDINGS = onboard.OnboardingStore(state_file().parent / "onboardings")
+ONBOARDINGS.recover_interrupted()
 
 
 class OnboardingIn(BaseModel):
@@ -1208,7 +1209,10 @@ class OnboardingIn(BaseModel):
     regions: list[str] = Field(default_factory=list)
     catalog: str | None = Field(default=None, description="The catalog every table is written through.")
     namespace: str = Field(default="raw", description="The namespace in that catalog.")
-    name_prefix: str = Field(default="", description="Prefixed to each pipeline's name.")
+    name_prefix: str = Field(
+        default="", pattern=r"^([a-z0-9][a-z0-9-]*)?$",
+        description="Prefixed to each pipeline's name: lower-case letters, digits and hyphens, "
+                    "because the name becomes a file name and an Orchestra job id.")
     landed_prefix: str | None = Field(
         default=None, description="Where each table's files land; <prefix>/<table>/ per table. "
                                   "Empty leaves it to the catalog's landing location.")
@@ -1228,10 +1232,9 @@ def _onboard_run(oid: str, payload: OnboardingIn) -> None:
     try:
         _onboard_tables(oid, payload)
     except Exception as exc:  # the record must not sit at "proposing" forever
-        cur = ONBOARDINGS.get(oid)
-        if cur is not None:
+        def failed(cur, exc=exc):
             cur.status, cur.detail = "failed", f"{type(exc).__name__}: {exc}"
-            ONBOARDINGS.put(cur)
+        ONBOARDINGS.update(oid, failed)
 
 
 def _onboard_tables(oid: str, payload: OnboardingIn) -> None:
@@ -1240,11 +1243,12 @@ def _onboard_tables(oid: str, payload: OnboardingIn) -> None:
     defaults = ob.defaults
 
     def finish(status: str, detail: str | None = None) -> None:
-        cur = ONBOARDINGS.get(oid)
-        if cur is None:
-            return
-        cur.status, cur.detail = status, detail
-        ONBOARDINGS.put(cur)
+        # Under the store's lock: reviews are saved while this thread runs.
+        def done(cur):
+            cur.status = status
+            if detail is not None:
+                cur.detail = detail
+        ONBOARDINGS.update(oid, done)
 
     try:
         listed = [t for t in list_tables(conn) if t.get("kind", "table") == "table"
@@ -1258,19 +1262,22 @@ def _onboard_tables(oid: str, payload: OnboardingIn) -> None:
         return finish("failed", f"no tables in schema {ob.schema!r} that this account can read")
 
     try:
-        keys = describe_keys(conn, ob.schema)
+        # The schema as the catalog spells it: the tables were matched to the
+        # one asked for without regard to case, and the catalog's key query
+        # matches exactly, so "Public" would find no keys on any table.
+        keys = describe_keys(conn, listed[0].get("schema") or ob.schema)
         keys_detail = None
     except SampleError as exc:
         keys, keys_detail = None, str(exc)
 
-    cur = ONBOARDINGS.get(oid)
-    cur.keys_available = keys is not None
-    cur.detail = keys_detail and f"Keys could not be read, so none are proposed: {keys_detail}"
-    cur.tables = [{"table": t["qualified"], "status": "proposing",
-                   "name": onboard.draft_name(defaults.get("name_prefix", ""), t["qualified"]),
-                   "dest_table": onboard.dest_table(defaults.get("namespace", ""), t["qualified"])}
-                  for t in listed]
-    ONBOARDINGS.put(cur)
+    def start(cur):
+        cur.keys_available = keys is not None
+        cur.detail = keys_detail and f"Keys could not be read, so none are proposed: {keys_detail}"
+        cur.tables = [{"table": t["qualified"], "status": "proposing",
+                       "name": onboard.draft_name(defaults.get("name_prefix", ""), t["qualified"]),
+                       "dest_table": onboard.dest_table(defaults.get("namespace", ""), t["qualified"])}
+                      for t in listed]
+    ONBOARDINGS.update(oid, start)
 
     clf = _classifier(",".join(sorted(r.upper() for r in ob.regions)))
     for t in listed:
@@ -1285,7 +1292,9 @@ def _onboard_tables(oid: str, payload: OnboardingIn) -> None:
                 warnings.append("The table is empty, so nothing was classified: review every column by name.")
             rec = onboard.propose_table(
                 q, [f.to_dict() for f in sample.fields], proposals,
-                None if keys is None else keys.get(q, {"primary_key": [], "unique": []}),
+                # A table the catalog did not answer for is unknown, which is
+                # not the same as declaring no key.
+                None if keys is None else keys.get(q),
                 defaults, sample.row_count, warnings, licence.state().licensed, sample.rows)
         except HTTPException as exc:
             rec = onboard.failed_table(q, defaults, str(exc.detail))
@@ -1298,7 +1307,7 @@ def _onboard_tables(oid: str, payload: OnboardingIn) -> None:
             ONBOARDINGS.update_table(oid, q, put)
         except KeyError:
             pass
-    finish("ready", ONBOARDINGS.get(oid).detail)
+    finish("ready")
 
 
 @app.post("/v1/onboardings", tags=["onboarding"], status_code=202)
@@ -1455,7 +1464,12 @@ def generate_onboarding(oid: str, payload: GenerateIn) -> dict:
             data["accepted_at"] = t.get("confirmed_at")
             data["accepted_auth"] = t.get("confirmed_auth")
         DRAFTS.put(Draft(**data))
-        rendered = render_contract(t["name"])
+        try:
+            rendered = render_contract(t["name"])
+        except HTTPException as exc:  # this table's failure, not the request's
+            results.append({"table": t["table"], "name": t["name"], "ok": False,
+                            "error": str(exc.detail)})
+            continue
         res = {"table": t["table"], "name": t["name"],
                "ok": bool(rendered["validation"].get("ok")),
                "validation": rendered["validation"], "warnings": rendered["warnings"]}
@@ -1467,6 +1481,10 @@ def generate_onboarding(oid: str, payload: GenerateIn) -> dict:
         results.append(res)
 
         def mark(t_, res=res):
+            # A review saved since this table was read reopened it: what was
+            # generated is not what is now there to confirm.
+            if t_.get("status") not in ("confirmed", "generated"):
+                return
             t_["status"] = "generated"
             t_["generated"] = {"draft": t_["name"], "at": onboard._now(), "ok": res["ok"],
                                "written": (res.get("written") or {}).get("path")}

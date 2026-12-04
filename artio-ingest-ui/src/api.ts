@@ -568,8 +568,6 @@ export const api = {
       .then(json<{ status: "pending" | "done" | "cancelled" | "unavailable";
                    path?: string; detail?: string }>),
 
-  // Writes the contract to a file — the artifact artio-run executes, and the
-  // one version control can hold. Rendering alone only put YAML on screen.
   // Onboarding a whole schema: proposed in the background, polled, reviewed
   // table by table, then generated into drafts.
   startOnboarding: (body: OnboardingStart) =>
@@ -597,6 +595,8 @@ export const api = {
   onboardingRuns: (id: string) =>
     fetch(`/v1/onboardings/${encodeURIComponent(id)}/runs`).then(json<{ configured: boolean; runs: Record<string, PipelineRun> }>),
 
+  // Writes the contract to a file — the artifact artio-run executes, and the
+  // one version control can hold. Rendering alone only put YAML on screen.
   writeContract: (name: string, path: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/write`, {
       method: "POST",
