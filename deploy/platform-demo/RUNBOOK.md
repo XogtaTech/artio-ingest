@@ -14,14 +14,19 @@ phase does not name, then starts the ones it does, then prints what is up and
 what it costs. Stopped means `docker stop` — memory freed, data kept in its
 volume — so a service comes back in seconds when a later phase needs it.
 
-| Phase | Up | Stopped | VM | Host |
+| Phase | Up | Stopped | VM (10M run) | Host |
 |---|---|---|---|---|
-| 1 | Artio Orchestra's Postgres, MinIO + Iceberg catalog, observability, Artio Orchestra (host) | everything else | 1.3 GB | 0.3 GB |
-| 2 | phase 1 + Oracle + Artio Keyring (pair + artio-keyringd, capped at 6 GB) | Artio Custody, branch Postgres | 6.8 GB | 3.0 GB (artio-extract) |
-| 3 | phase 1 + Artio Custody (8 containers) | Oracle, Artio Keyring, branch Postgres | 2.0 GB | 1.0 GB (artio-decode + extract) |
-| 4 | phase 1 + branch Postgres | Oracle, Artio Keyring, Artio Custody | 2.4 GB | 3.5 GB (artio-etl) |
-| 5 | phase 1 | everything else | 1.3 GB | — |
+| 1 | the constant plane: Artio Orchestra (host) and its Postgres, the lake (MinIO + Iceberg catalog), observability, lineage (Marquez), Vault, authoring | everything else | 1.3 GB | 0.3 GB |
+| 2 | phase 1 + Oracle + Artio Keyring (pair + artio-keyringd, capped at 6 GB) | Artio Custody, branch Postgres, Kafka | 6.8 GB | 3.0 GB (artio-extract) |
+| 3 | phase 1 + Artio Custody (8 containers) | Oracle, Artio Keyring, branch Postgres, Kafka | 2.0 GB | 1.0 GB (artio-decode + extract) |
+| 4 | phase 1 + branch Postgres + Kafka + Artio Keyring (the contracts' encryption) | Oracle, Artio Custody | — | 3.5 GB (artio-etl) |
+| 5 | Artio Orchestra and its Postgres, the lake, observability, lineage, Vault | everything else | 1.3 GB | — |
 | 0 | nothing | everything, Artio Orchestra included | 0 | 0 |
+
+The VM figures are from the 10,000,000-customer run, before Kafka and Vault
+joined the estate; phase 4 has not been measured since it gained Artio
+Keyring. At the tester's 100,000 customers the VM peaked well inside 7.7 GB
+(phase 5 at 1.9 GB on 2026-12-02).
 
 `estate.sh status` shows the same table for the live machine; `estate.sh
 purge` is the only command that deletes anything.
@@ -38,12 +43,22 @@ rig.
 `artio-orchestra/register.py` registers the estate transitions as jobs and makes the
 work depend on them:
 
-    estate-phase-2 → ingest-customer-profile → oracle-day2-changes → (ingest-customer-profile again: the watermark delta)
-                  → estate-phase-3 → ingest-card-txn (a file watch: one run per file that lands; the contract archives the file)
-                  → estate-phase-4 → ingest-branch → etl-branch-performance
-                                   → etl-customer-txn-summary
-                                   → etl-customer-dim-scd2-day1 → etl-customer-dim-scd2-day2
+    estate-phase-2 → ingest-customer-profile → etl-customer-dim-scd2
+                  → estate-phase-3 → ingest-card-txn
+                  → estate-phase-4 → ingest-branch, ingest-customer-events
+                  → etl-customer-txn-summary   (card txn + dimension)
+                    etl-branch-performance     (branch + card txn)
+                    etl-digital-engagement     (customer events + dimension)
                   → estate-phase-5
+
+    outside the chain, run by day.sh or by hand: oracle-day-changes (a day's 1%
+    of profile changes), oracle-schema-change (LOYALTY_TIER in, PREFERRED_LANG out)
+
+Every `ingest-*` job is released by its control file in `.state/landing`
+(`customer_profile_*`, `card_txn_*`, `branch_*`, `customer_events_*`, all
+`.ctl`); `day.sh` lands each one when its source is up for the day. The same
+graph runs every business day: `etl-customer-dim-scd2` dates each version
+by the ingested `business_date`, so there is no separate day-1 and day-2 job.
 
 `ingest-card-txn` has no clock: its schedule names a watch on the landing
 directory for the feed's control file (`card_txn_*.ctl`, JSON), and Artio Orchestra's
@@ -74,31 +89,30 @@ order — or one on `estate-phase-5`, which pulls the chain. The estate jobs
 run `estate.sh` through the same Agent, which is why `estate.sh` never
 stops Artio Orchestra from inside a phase: only `estate.sh 0` at a shell does that.
 
-The SCD2 day-1 job names its snapshot as `@first-append`, resolved by
-`run-job.sh` at run time to the snapshot the day-1 load wrote, because that
-id does not exist when the job is registered.
-
 ## From nothing
 
-Everything was cleared, so the sources are rebuilt first. Oracle and the
-branch Postgres are loaded by hand once; the feed files are generated once.
+The same as `GUIDE.md` section 1. `day.sh` rebuilds the sources for each day:
+the Oracle profile, the branch table, the day's Kafka window, the mainframe
+feed. Nothing is loaded by hand.
 
-    ./estate.sh 2                                   # Artio Orchestra (+console), lake, metrics, Marquez, authoring UI, Oracle, Artio Keyring
-    ./oracle/load.sh 10000000                       # the profile table (≈150 s); then ./estate.sh 2 again so the API sees KYC_DSN
-    go build -o .state/gen-txn ./gen-txn
-    ./.state/gen-txn -rows 10000000 -day 1 -data .state/data/day1.dat -copybook .state/data/card_txn.cpy
-    ./.state/gen-txn -rows 2000000  -day 2 -data .state/data/day2.dat -copybook .state/data/card_txn.cpy
-    ./setup.sh                                      # the tools, the Python environments, the consoles' packages
+    ./setup.sh                 # once: the tools, the Python environments, the consoles' packages
+    ./estate.sh purge          # the only command that deletes anything
+    ./estate.sh 1
     ../../../artio-orchestra/.venv/bin/python artio-orchestra/register.py
-    ../../artio-ingest-api/.venv/bin/python ui/journey.py ui/customer-profile-kyc.json evidence/ui/customer-profile-kyc contracts/customer-profile-kyc.yaml
-    # the card contract once estate-phase-3 has run (Artio Custody up), with a file in .state/landing to sample;
-    # the branch contract once estate-phase-4 has
-    # (docker exec -i artio-src-pg psql -U artio -d sourcedb < postgres/branches.sql first)
-    ../../artio-ingest-api/.venv/bin/python artio-orchestra/console.py evidence/artio-orchestra estate-phase-2 ingest-customer-profile oracle-day2-changes \
-        ingest-customer-profile-daily estate-phase-3 \
-        # then drop each day's feed file into .state/landing and watch ingest-card-txn run for it; archive-card-feed after
-        estate-phase-4 ingest-branch etl-customer-txn-summary etl-branch-performance \
-        etl-customer-dim-scd2-day1 etl-customer-dim-scd2-day2 estate-phase-5
+    ./day.sh 1                 # business date 2026-09-01, 100,000 customers
+    ./day.sh 2                 # 2026-09-02: 1% of the profiles change
+    ./day.sh 3                 # and so on; each day is the same graph
+    ./ehr/onboard.sh all       # the EHR databases, onboarded through Onboard schema (GUIDE.md 2.6)
+
+`register.py` also creates the `ingest-lane` resource that onboarded
+pipelines run on (`ARTIO_ORCHESTRA_INGEST_LANE`, 4 at a time); without it
+the Onboard schema page refuses to register them, because Artio Orchestra
+would hold their runs forever.
+
+For a different size, give it to day 1 (`./day.sh 1 1000000`) or set
+`ARTIO_DEMO_CUSTOMERS`. Day 1 keeps the count in `.state/scale.env`, later
+days read it from there and refuse a different one, and a purge clears it.
+"Larger runs" below says what each size needs.
 
 Then the evidence:
 
@@ -116,7 +130,46 @@ Phase 2 before 3: the two largest services, Oracle and Artio Keyring, must be go
 before Artio Custody's eight containers start, and Artio Keyring's day-2 re-encryption
 is the load that proved the heap policy. Phase 3 before 4: the feed must be
 in `raw.card_txn` before the summaries read it. Phase 4 last among the
-loads: artio-etl is the largest host process, and it runs when the VM is at
-its lightest. Peak VM use in any phase is under 7 GB, so the Docker Desktop
-memory setting can drop from 16 GB to 10 GB and hand the difference to the
-host, where artio-extract and artio-etl run.
+loads: the gold builds are artio-etl's largest runs, and they run once Oracle
+and Artio Custody are gone. The SCD2 dimension runs in phase 2, straight
+after the profile it reads, because every gold build joins to it.
+
+## Larger runs
+
+One number sizes the whole day: the customer count (`ARTIO_DEMO_CUSTOMERS`,
+100,000 unless set). Each day has a card feed of a fifth of that, an event
+stream of a tenth, and, from day 2, changes to a hundredth of the profiles.
+Branches stay at 60.
+
+Two sizes have been run end to end on this machine. Nothing in between has
+been measured.
+
+| | 100,000 (the default) | 10,000,000 (the run in GUIDE.md) |
+|---|---|---|
+| Per day | 20,000 card txns, 10,000 events, 1,000 changed profiles | 2,000,000 card txns, 1,000,000 events, 100,000 changed profiles |
+| Docker VM memory | the default 8 GB is enough (days 1–3 ran in 7.7 GB) | **at least 10 GB**: phase 2 peaks at 6.8 GB (Artio Keyring 2.9 GB, Oracle 2.2 GB) |
+| Mac memory | any Mac that runs Docker Desktop | 24 GB: artio-extract 3.0 GB and artio-etl up to 5.6 GB run on the host, beside the VM |
+| Wall clock | about 3 minutes a day (day 1 includes the Oracle load) | day 1 about 20 minutes (Oracle load ≈150 s, profile ingest 448 s, card feed 285 s, SCD2 123 s); later days less, the SCD2 on 100,000 changes 502 s |
+| Disk | after two days: Oracle's container 3.4 GB (mostly its own database files), the lake 135 MB, `.state` 150 MB, plus the images | not measured |
+
+What to change on the way up:
+
+- **Docker Desktop's memory** (Settings → Resources). This is what a
+  tester most often has to change. Phase 2 holds Oracle and Artio Keyring
+  together, and Artio Keyring holds one key per customer in its index, so
+  phase 2 grows with the customer count.
+- **`KEYRING_MEM`** (default `6g`) caps artio-keyringd's container. Its
+  memory policy kept the 10,000,000 load at 1.04 GB, but its idle index was
+  2.9 GB with 22 million keys. Keep the cap below what the VM has left once
+  Oracle is up.
+- **`DAY_TIMEOUT`** (default 7200 s) is how long `day.sh` waits for a day,
+  and each job's own timeout in `register.py` is also 7200 s. 10,000,000
+  fits comfortably. A larger count needs both raised.
+- Do not pass the extract's `-*-concurrency` flags to make it faster. They
+  override the sizing the tools do themselves.
+
+Step up one size at a time: 1,000,000 after 100,000, then 10,000,000. Each
+size needs a purge first (`./estate.sh purge`, then `./day.sh 1 <count>`),
+because the profile in Oracle and the lake is day 1's. If a day stops, the
+job that failed is named, its log is under `.state/artio-orchestra/agent-logs`,
+and `./estate.sh status` shows what each container is using.

@@ -155,6 +155,12 @@ up_authoring() {
   mkdir -p "$ST/authoring"
   if ! curl -sf http://127.0.0.1:8081/v1/health >/dev/null 2>&1 && ! curl -sf http://127.0.0.1:8081/docs >/dev/null 2>&1; then
     ( . "$D/env.sh"; cd "$ARTIO/artio-ingest-api"; export PATH="$HOME/.artio/bin:$PATH"
+      # Where an onboarding hands its confirmed pipelines: this machine's
+      # Orchestra, its agent, the demo's runner, and a directory of its own.
+      export ARTIO_ORCHESTRA_URL="http://127.0.0.1:$ARTIO_ORCHESTRA_PORT" ARTIO_ORCHESTRA_PROJECT=retail-banking \
+        ARTIO_ORCHESTRA_TENANT=xogta ARTIO_ORCHESTRA_ENVIRONMENT=platform-demo \
+        ARTIO_ORCHESTRA_RUNNER="$D/artio-orchestra/run-job.sh ingest" ARTIO_PIPELINES_DIR="$ST/pipelines" \
+        ARTIO_BIN="$HOME/.artio/bin"
       exec nohup .venv/bin/uvicorn --app-dir src artio_ingest_api.app:app --host 127.0.0.1 --port 8081 > "$ST/authoring/api.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/authoring/api.pid"
   fi

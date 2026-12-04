@@ -3,13 +3,14 @@
 # customer profile with SQL*Loader in direct path, one chunk at a time so
 # the container never holds more than one chunk of CSV.
 #
-#   ./deploy/platform-demo/oracle/load.sh [rows] [chunk]
+#   ./deploy/platform-demo/oracle/load.sh [rows] [chunk]   (rows: the demo's customer count)
 #
 # The KYC user's password is generated and written to .state/kyc.env
 # (mode 600); the contracts refer to it through dsn_ref, never by value.
 set -eu
 cd "$(dirname "$0")"
-ROWS="${1:-10000000}"; CHUNK="${2:-1000000}"
+D=$(cd .. && pwd); . "$D/scale.sh"   # ARTIO_DEMO_CUSTOMERS, 100,000 unless set
+ROWS="${1:-$ARTIO_DEMO_CUSTOMERS}"; CHUNK="${2:-1000000}"
 mkdir -p .state; chmod 700 .state; umask 077
 if [ ! -f .state/kyc.env ]; then
   printf 'KYC_PASSWORD=%s\n' "$(openssl rand -hex 12)" > .state/kyc.env

@@ -4,10 +4,11 @@
 # segment change, or a closure — each stamped updated_ts = 2026-09-02, so the
 # incremental extract's watermark picks up exactly these rows.
 #
-#   ./deploy/platform-demo/oracle/day2.sh [rows] [changed]
+#   ./deploy/platform-demo/oracle/day2.sh [rows] [changed]   (the demo's customer count and 1% of it)
 set -eu
 cd "$(dirname "$0")"
-ROWS="${1:-10000000}"; CHANGED="${2:-100000}"
+D=$(cd .. && pwd); . "$D/scale.sh"   # ARTIO_DEMO_CUSTOMERS, 100,000 unless set
+ROWS="${1:-$ARTIO_DEMO_CUSTOMERS}"; CHANGED="${2:-$((ROWS / 100))}"
 # The business day the changes are for: Artio Orchestra's run parameter, else day 2.
 BUSINESS_DATE="${ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE:-2026-09-02}"
 DAY=$((10#${BUSINESS_DATE#2026-09-}))

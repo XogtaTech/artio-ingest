@@ -81,6 +81,11 @@ WATCH = {"ingest-card-txn": watch("card_txn_*.ctl"),
 # started — so every estate job claims the same unit resource. Artio Orchestra holds
 # the second until the first has ended, whatever order requests arrive in.
 ESTATE_RESOURCE = "estate-transition"
+# The pipelines the Onboard schema page registers each claim one unit of this:
+# its capacity is how many of them run at once. A settings change, so it is
+# made here, by the administrator, and not by Artio Ingest.
+INGEST_RESOURCE = "ingest-lane"
+INGEST_LANE = int(os.environ.get("ARTIO_ORCHESTRA_INGEST_LANE", "4"))
 
 
 def schedule(job_id, deps, resource=None):
@@ -166,7 +171,7 @@ JOBS = [
     # its ingestion, each ingestion releases the ETL that depends on it, and
     # the estate moves between phases as the work that needs them completes.
     ("estate-phase-2", "Estate: phase 2 — Artio Orchestra, lake, metrics, Oracle, Artio Keyring (stops the rest)", ["estate", "2"], []),
-    ("oracle-day-changes", "Source: apply a day's changes to 100,000 KYC profiles in Oracle (business_date=YYYY-MM-DD)", ["oracle-day2"], []),
+    ("oracle-day-changes", "Source: apply a day's changes to 1% of the KYC profiles in Oracle (business_date=YYYY-MM-DD)", ["oracle-day2"], []),
     ("oracle-schema-change", "Source: the KYC table's schema changes — LOYALTY_TIER added, PREFERRED_LANG retired (day 4)", ["oracle-schema"], []),
     ("ingest-customer-profile", "Ingest: KYC customer profile — the day's full snapshot from Oracle, one partition per business_date (raw.customer_profile)",
      ["ingest", "customer-profile-kyc"], ["estate-phase-2"]),
@@ -193,6 +198,8 @@ JOBS = [
 if __name__ == "__main__":
     s, _ = call("PUT", f"/projects/{P}/resources/{ESTATE_RESOURCE}", {"capacity": 1})
     print(f"resource {ESTATE_RESOURCE}: capacity 1 ({s})")
+    s, _ = call("PUT", f"/projects/{P}/resources/{INGEST_RESOURCE}", {"capacity": INGEST_LANE})
+    print(f"resource {INGEST_RESOURCE}: capacity {INGEST_LANE} ({s})")
     for env_id in [ETL_ENVIRONMENT] + [e for e, _ in ETL_ALSO]:
         if env_id != "platform-demo":
             s, _ = call("PUT", f"/projects/{P}/resources/pod-{env_id}", {"capacity": 1})

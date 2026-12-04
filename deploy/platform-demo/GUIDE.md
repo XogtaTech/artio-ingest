@@ -157,8 +157,15 @@ being told again:
 
 Then a business day, on this machine alone:
 
-    ./day.sh 1 100000          # day 1 (2026-09-01) for 100,000 customers; the run below used 10,000,000
-    ./day.sh 2 100000          # day 2: 1% of the profiles change
+    ./day.sh 1                 # day 1 (2026-09-01) for 100,000 customers; the run below used 10,000,000
+    ./day.sh 2                 # day 2: 1% of the profiles change
+    ./day.sh 3                 # day 3, and so on: the same graph every business day
+
+The customer count is the one size setting, 100,000 unless you give day 1
+another (`./day.sh 1 1000000`) or set `ARTIO_DEMO_CUSTOMERS`. Later days
+keep day 1's count. A larger bank needs more Docker memory: 10,000,000
+customers needs at least 10 GB. `RUNBOOK.md`, "Larger runs", has the
+measured needs at each size.
 
 `day.sh` brings the sources to the day (the Oracle profile, the branch
 table, the day's Kafka window, the mainframe feed and its control file),
@@ -210,6 +217,10 @@ Db2 needs IBM's driver in artio-extract; `ARTIO_WITH_DB2=1 ./setup.sh`
 fetches it into `~/.artio/db2` (its licence is IBM's) and builds against it.
 At the end the script prints, for every kind, how many pipelines ran,
 passed and failed, and the log of any that failed.
+
+`ehr.sh` runs the contracts the scale run authored. To see the database
+kinds onboarded from nothing instead, through the Onboard schema page,
+registered in Artio Orchestra and run by it, use `ehr/onboard.sh` (2.6).
 
 ![Artio Orchestra after registration: eleven jobs, no runs](evidence/artio-orchestra/overview-day1.png)
 
@@ -287,6 +298,67 @@ destination:
     partition_by: business_date
   create_if_absent: true
 ```
+
+**2.6 A whole schema at once: Onboard schema.** The walk above is one table
+at a time, which is right for the four sources a bank cares most about and
+too slow for the rest. *Onboard schema* takes a connection and a schema and
+proposes a pipeline for every table in it, at once:
+
+- **keys** from the database's own catalog (primary key, unique constraints,
+  identity columns), never guessed from the data;
+- **the column that says a row changed**: a rowversion, then a timestamp
+  named like a change time, then an ISO timestamp kept as text, which the
+  page recognises from the sample;
+- **how to load it**: keys and a change column make a merge that reads only
+  what changed since the last run, a change column alone an append, neither
+  a daily snapshot;
+- **each column's classification and protection**, from the classifier, the
+  way the single-table walk proposes it.
+
+What is left to a person is what only the data's owner knows. They confirm
+each table's classification (a column the classifier missed is classified,
+and one it flagged that is not sensitive is cleared), check the key, and
+choose or confirm the change column. The page refuses to confirm what would
+not run: a merge with no key, an incremental load with no change column, a
+protected column as the merge key or the change column, a card column
+format-preserved without the acknowledgement that it is then not
+PCI-descoped. A table with nothing left to resolve is confirmed with the
+rest in one click.
+
+*Generate* composes and validates every confirmed table's contract, as the
+single-table page does. *Register in Orchestra* makes each one an Artio
+Orchestra job, with its run context, on the `ingest-lane` resource that
+`register.py` creates, whose capacity (`ARTIO_ORCHESTRA_INGEST_LANE`, 4) is
+how many run at once. *Run N now* runs them. A job with a change column
+runs incrementally: the first run, with nothing loaded yet, is the full
+load, and every later one reads only the rows past the watermark the
+destination records. One job is both the initial load and the daily delta.
+
+`ehr/onboard.sh` runs this for the EHR set's databases on this one machine,
+the way a person would at the page (`ui/onboard-journey.mjs` drives a real
+browser and photographs each step). For each kind it:
+
+1. starts the engine and loads the 18 tables;
+2. adds the database as a connection by reference;
+3. onboards the schema: propose, review, confirm, generate, register, run;
+4. changes 100 rows in each of the 7 tables that have a change column;
+5. runs again;
+6. checks the result.
+
+The check expects 2,000 rows read per table on the first run. On the
+second, the 7 incremental tables read exactly the 100 changed rows each and
+the 11 snapshots read 2,000 again, and the lake holds 2,000 rows in every
+table. The only input is what the owner would decide: per table, the
+change column and the sensitive columns' classes (`ehr.py spec` writes it
+down). Everything else is the page's own proposal, left as it is.
+
+    ./ehr/onboard.sh sqlite postgres      # or: all (sqlite postgres mysql mariadb oracle sqlserver db2)
+
+Screenshots and each run's results land in `evidence/onboard/<kind>/`.
+
+![Postgres: 18 tables proposed, keys from the catalog, the change column found](evidence/onboard/postgres/first/02-proposed.png)
+
+![Postgres after the change: the incremental tables read 100 rows, the snapshots 2,000](evidence/onboard/postgres/second/01-runs.png)
 
 ## 3. The pipelines, authored in the artio-etl editor
 

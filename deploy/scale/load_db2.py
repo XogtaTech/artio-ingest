@@ -57,6 +57,17 @@ def literal(v) -> str:
     return "'" + str(v).replace("'", "''") + "'"
 
 
+def count(name: str) -> int:
+    """The rows the table holds, as Db2 answers: the line under the dashes."""
+    for _ in range(3):
+        out = db2(f"SELECT COUNT(*) FROM {name};\n").stdout.splitlines()
+        lines = [l.strip() for l in out]
+        dash = next((i for i, l in enumerate(lines) if l and set(l) == {"-"}), None)
+        if dash is not None and dash + 1 < len(lines) and lines[dash + 1].isdigit():
+            return int(lines[dash + 1])
+    return -1
+
+
 def main():
     created = rows_loaded = 0
     for table in S.TABLES:
@@ -86,19 +97,32 @@ def main():
         created += 1
 
         rows = M.rows_for(table)
-        for start in range(0, len(rows), BATCH):
-            chunk = rows[start:start + BATCH]
-            stmts = "".join(
-                f"INSERT INTO {name} VALUES({', '.join(literal(r[c]) for c in cols)});\n"
-                for r in chunk)
-            out = db2(stmts)
-            if "SQLSTATE" in out.stdout and "SQL0000" not in out.stdout:
-                bad = [l for l in out.stdout.splitlines() if "SQLSTATE" in l]
-                if bad:
-                    print(f"  {name}: insert error {bad[0][:160]}")
-                    break
-        rows_loaded += len(rows)
-        print(f"  {name:<22} {len(rows)} rows", flush=True)
+        # Counted, not assumed. Emulated on Apple silicon the CLP now and then
+        # dies mid-batch (exit 139) and a batch goes missing with nothing said;
+        # the loader once reported 2,000 rows into a table that held 1,750.
+        # A short table is loaded again whole: the primary key refuses the
+        # rows already there and lets in only the ones that are missing.
+        have = 0
+        for attempt in range(4):
+            if attempt:
+                print(f"  {name}: {have} of {len(rows)} rows after attempt {attempt}; loading again", flush=True)
+            for start in range(0, len(rows), BATCH):
+                chunk = rows[start:start + BATCH]
+                stmts = "".join(
+                    f"INSERT INTO {name} VALUES({', '.join(literal(r[c]) for c in cols)});\n"
+                    for r in chunk)
+                out = db2(stmts)
+                errors = [l for l in out.stdout.splitlines()
+                          if "SQLSTATE" in l and "23505" not in l and "SQL0000" not in l]
+                if attempt == 0 and errors:
+                    print(f"  {name}: insert error {errors[0][:160]}")
+            have = count(name)
+            if have == len(rows):
+                break
+        if have != len(rows):
+            raise SystemExit(f"db2: {name} holds {have} of {len(rows)} rows after four loads")
+        rows_loaded += have
+        print(f"  {name:<22} {have} rows", flush=True)
 
     print(f"db2: {created} tables, {rows_loaded} rows")
 

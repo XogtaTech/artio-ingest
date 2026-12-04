@@ -1,0 +1,42 @@
+07:22:35 proposing public on ehr-postgres (0af4fbf27637)
+07:23:18 18 tables proposed
+07:23:19   public.pg_allergy: confirmed after substance: classified by hand, reaction: classified by hand
+07:23:19   public.pg_appointment: confirmed after provider_npi: not sensitive, reason: classified by hand
+07:23:20   public.pg_billing: confirmed as proposed
+07:23:20   public.pg_claim: confirmed after provider_npi: not sensitive
+07:23:20   public.pg_diagnosis: confirmed as proposed
+07:23:21   public.pg_encounter: confirmed after provider_npi: not sensitive, chief_complaint: classified by hand
+07:23:21   public.pg_immunization: confirmed as proposed
+07:23:21   public.pg_insurance: confirmed after payer_name: not sensitive
+07:23:22   public.pg_lab_order: confirmed after ordering_npi: not sensitive
+07:23:22   public.pg_lab_result: confirmed as proposed
+07:23:22   public.pg_medication: confirmed as proposed
+07:23:23   public.pg_note: confirmed after author_npi: not sensitive, note_text: classified by hand
+07:23:24   public.pg_patient: confirmed after member_id: classified by hand, member_id: fpe, first_name: classified by hand, dob: classified by hand, dob: fpe
+07:23:24   public.pg_prescription: confirmed after prescriber_npi: not sensitive
+07:23:25   public.pg_procedure: confirmed as proposed
+07:23:25   public.pg_provider: confirmed after npi: not sensitive
+07:23:26   public.pg_referral: confirmed after from_npi: not sensitive, to_npi: not sensitive, reason: classified by hand
+07:23:26   public.pg_vitals: confirmed as proposed
+07:23:26 generated 18 valid, 0 not
+07:23:27 registered 18 in Artio Orchestra, 0 not
+07:23:28 18 runs requested from Artio Orchestra
+07:23:44   public.pg_allergy: success, 2000 rows read
+07:23:44   public.pg_appointment: success, 2000 rows read
+07:23:44   public.pg_billing: success, 2000 rows read
+07:23:44   public.pg_claim: success, 2000 rows read
+07:23:44   public.pg_diagnosis: success, 2000 rows read
+07:23:44   public.pg_encounter: success, 2000 rows read
+07:23:44   public.pg_immunization: success, 2000 rows read
+07:23:44   public.pg_insurance: success, 2000 rows read
+07:23:44   public.pg_lab_order: success, 2000 rows read
+07:23:44   public.pg_lab_result: success, 2000 rows read
+07:23:44   public.pg_medication: success, 2000 rows read
+07:23:44   public.pg_note: success, 2000 rows read
+07:23:44   public.pg_patient: success, 2000 rows read
+07:23:44   public.pg_prescription: success, 2000 rows read
+07:23:44   public.pg_procedure: success, 2000 rows read
+07:23:44   public.pg_provider: success, 2000 rows read
+07:23:44   public.pg_referral: success, 2000 rows read
+07:23:44   public.pg_vitals: success, 2000 rows read
+{"id":"0af4fbf27637","runs":{"public.pg_allergy":{"status":"SUCCESS","started_at":"2026-12-04T12:23:29.096000Z","finished_at":"2026-12-04T12:23:29.733000Z","correlation_id":"ae7559bd-26d9-5db5-ac91-9ab20036efc4","rows":2000},"public.pg_appointment":{"status":"SUCCESS","started_at":"2026-12-04T12:23:28.874000Z","finished_at":"2026-12-04T12:23:29.519000Z","correlation_id":"7af9ded1-0a8c-58d4-bc66-92e108b61e29","rows":2000},"public.pg_billing":{"status":"SUCCESS","started_at":"2026-12-04T12:23:28.659000Z","finished_at":"2026-12-04T12:23:29.305000Z","correlation_id":"0026838e-df08-5314-95c8-2aae3f9f17f5","rows":2000},"public.pg_claim":{"status":"SUCCESS","started_at":"2026-12-04T12:23:29.963000Z","finished_at":"2026-12-04T12:23:30.589000Z","correlation_id":"e709ecc5-75c1-50ae-b5fc-5d40d3024975","rows":2000},"public.pg_diagnosis":{"status":"SUCCESS","started_at":"2026-12-04T12:23:31.437000Z","finished_at":"2026-12-04T12:23:31.853000Z","correlation_id":"e1ab9500-1501-5172-951a-c36eb24ee217","rows":2000},"public.pg_encounter":{"status":"SUCCESS","started_at":"2026-12-04T12:23:32.074000Z","finished_at":"2026-12-04T12:23:33.333000Z","correlation_id":"ecd13ab3-1394-5bf5-80ac-fc80b225c14e","rows":2000},"public.pg_immunization":{"status":"SUCCESS","started_at":"2026-12-04T12:23:31.219000Z","finished_at":"2026-12-04T12:23:31.644000Z","correlation_id":"c18125a2-e8ca-51d8-a7dd-5c993a5c8cb9","rows":2000},"public.pg_insurance":{"status":"SUCCESS","started_at":"2026-12-04T12:23:33.984000Z","finished_at":"2026-12-04T12:23:34.821000Z","correlation_id":"db7fe916-e596-5a45-8d23-02811b6117cf","rows":2000},"public.pg_lab_order":{"status":"SUCCESS","started_at":"2026-12-04T12:23:33.761000Z","finished_at":"2026-12-04T12:23:34.609000Z","correlation_id":"ae19e948-1c19-5c52-a6a4-15a00a2daa47","rows":2000},"public.pg_lab_result":{"status":"SUCCESS","started_at":"2026-12-04T12:23:37.173000Z","finished_at":"2026-12-04T12:23:37.803000Z","correlation_id":"95e69815-aa26-57c2-a901-c7ce72e0a733","rows":2000},"public.pg_medication":{"status":"SUCCESS","started_at":"2026-12-04T12:23:36.322000Z","finished_at":"2026-12-04T12:23:36.947000Z","correlation_id":"90bc2fec-dd07-5380-a4fd-829c628552d2","rows":2000},"public.pg_note":{"status":"SUCCESS","started_at":"2026-12-04T12:23:36.104000Z","finished_at":"2026-12-04T12:23:36.742000Z","correlation_id":"70c25ffa-d732-5e23-a1cf-d8c4a59a84e6","rows":2000},"public.pg_patient":{"status":"SUCCESS","started_at":"2026-12-04T12:23:35.881000Z","finished_at":"2026-12-04T12:23:36.535000Z","correlation_id":"6af96624-9bed-5619-9f72-61efa017fdd7","rows":2000},"public.pg_prescription":{"status":"SUCCESS","started_at":"2026-12-04T12:23:38.472000Z","finished_at":"2026-12-04T12:23:39.100000Z","correlation_id":"4c77d626-fff6-5b78-8478-0f59f3f5a8dc","rows":2000},"public.pg_procedure":{"status":"SUCCESS","started_at":"2026-12-04T12:23:38.245000Z","finished_at":"2026-12-04T12:23:38.891000Z","correlation_id":"204fae0b-7d93-5159-b7cb-6b02cdc55bd5","rows":2000},"public.pg_provider":{"status":"SUCCESS","started_at":"2026-12-04T12:23:32.299000Z","finished_at":"2026-12-04T12:23:33.545000Z","correlation_id":"f9328489-9201-591f-9aed-146c3fcf7d35","rows":2000},"public.pg_referral":{"status":"SUCCESS","started_at":"2026-12-04T12:23:38.029000Z","finished_at":"2026-12-04T12:23:38.679000Z","correlation_id":"0fbc3c0f-b573-5661-92dd-87dd63ac680d","rows":2000},"public.pg_vitals":{"status":"SUCCESS","started_at":"2026-12-04T12:23:40.159000Z","finished_at":"2026-12-04T12:23:40.795000Z","correlation_id":"06417928-c80a-5d32-a492-174d621bd345","rows":2000}}}

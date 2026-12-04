@@ -12,6 +12,12 @@ Artio Orchestra job, and a run of whichever source kinds a tester picks.
     ehr.py contracts <kind>...   the contracts and their Orchestra contexts
     ehr.py register  <kind>...   one Orchestra job per pipeline
     ehr.py run       <kind>...   run them all, print what each kind did
+    ehr.py connect   <kind>...   the database as an Artio Ingest connection, the
+                                 way an administrator adds one (onboard.sh)
+    ehr.py spec      <kind>...   what the data's owner knows, written down for the
+                                 onboarding journey to click in (.state/ehr/spec-<kind>.json)
+    ehr.py change    <kind>...   the source system's day: every 20th row of each
+                                 table with updated_ts changed and stamped later
 
 ehr.sh drives these in order, starting each engine as its kinds come up.
 """
@@ -70,6 +76,7 @@ def pipelines(kind: str) -> list[str]:
 
 def data(kind: str) -> None:
     prefix = S.PREFIX[kind]
+    _drop_lake(kind)
     if kind in FILES:
         d = M.DATA / kind
         d.mkdir(parents=True, exist_ok=True)
@@ -216,6 +223,206 @@ def contracts(kind: str) -> None:
     print(f"  {kind:<9} {len(S.TABLES)} contracts")
 
 
+# ------------------------------------------------------ the platform side --
+
+INGEST = os.environ.get("ARTIO_INGEST_API", "http://127.0.0.1:8081")
+# What artio-extract calls each engine, which is what a connection's kind is.
+CONNECTION_KIND = {"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "oracle": "oracle",
+                   "sqlserver": "sqlserver", "db2": "db2", "sqlite": "sqlite"}
+# Where each engine keeps the EHR tables: the schema the onboarding is pointed at.
+SCHEMA = {"postgres": "public", "mysql": "emr", "mariadb": "emr", "oracle": "SYSTEM",
+          "sqlserver": "dbo", "db2": "DB2INST1", "sqlite": ""}
+
+
+def connection_name(kind: str) -> str:
+    return f"ehr-{kind}"
+
+
+def connect(kind: str) -> None:
+    """Add the database to Artio Ingest. A credential by reference: the DSN is
+    in the environment env.sh sets, never in the API's store."""
+    if kind not in DATABASES:
+        sys.exit(f"ehr: {kind} is a file kind; only a database is onboarded by schema")
+    body = {"name": connection_name(kind), "kind": CONNECTION_KIND[kind], "environment": "dev",
+            "dsn_ref": "env:" + DSN_REF[kind]}
+    req = urllib.request.Request(f"{INGEST}/v1/connections", method="POST", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            state = json.loads(r.read()).get("credential")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode()[:300]
+        if e.code != 409:
+            sys.exit(f"ehr: {connection_name(kind)} was refused ({e.code}): {detail}")
+        # Already added, by an earlier run of this procedure: what it says now.
+        with urllib.request.urlopen(f"{INGEST}/v1/connections", timeout=30) as r:
+            state = next((c.get("credential") for c in json.loads(r.read())
+                          if c["name"] == connection_name(kind)), None)
+    if state not in ("resolved", "runtime"):
+        sys.exit(f"ehr: {connection_name(kind)} has no usable credential ({state}): is {DSN_REF[kind]} set?")
+    print(f"  {kind:<9} connection {connection_name(kind)} ({SCHEMA[kind] or 'main'})")
+
+
+def spec(kind: str) -> None:
+    """What someone who knows these tables would tell the review screen.
+
+    Each table's sensitive columns and their protection (the schema's own
+    classification), and which column says a row changed: updated_ts where a
+    table has one. Keys are not listed: every table declares its primary key,
+    and the review is expected to have proposed it.
+    """
+    prefix = S.PREFIX[kind]
+    tables = {}
+    for t, cols in S.TABLES.items():
+        tables[f"{prefix}_{t}"] = {
+            "delta": "updated_ts" if any(c[0] == "updated_ts" for c in cols) else None,
+            "key": S.primary_key(t),
+            "columns": {c[0]: list(c[3]) for c in cols if c[3]},
+        }
+    doc = {"connection": connection_name(kind), "schema": SCHEMA[kind], "pattern": f"{prefix}_*",
+           "catalog": "bank-lake", "namespace": "emr", "prefix": "onb-", "subject_type": "patient",
+           "tables": tables}
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / f"spec-{kind}.json").write_text(json.dumps(doc, indent=1))
+    print(f"  {kind:<9} spec: {len(tables)} tables, "
+          f"{sum(1 for t in tables.values() if t['delta'])} with a delta column")
+
+
+CHANGED_TS = "2027-01-01T00:00:00"   # later than anything the generator writes
+
+
+def check(kind: str, first: str, second: str) -> int:
+    """What the two runs and the lake say, against what was loaded and changed.
+
+    The first run reads every row of every table. The second, after change,
+    reads only the changed rows of a table with a delta column (an incremental
+    upsert) and every row of the rest (a daily snapshot). And the lake holds
+    each table once: a merge, not a second copy.
+    """
+    one, two = json.load(open(first))["runs"], json.load(open(second))["runs"]
+    changed = json.loads((STATE / f"changed-{kind}.json").read_text())
+    prefix, rows, problems = S.PREFIX[kind], M.ROWS, []
+    for t in S.TABLES:
+        name = f"{prefix}_{t}"
+        r1 = next((v for k, v in one.items() if k.lower().endswith(name)), None)
+        r2 = next((v for k, v in two.items() if k.lower().endswith(name)), None)
+        if not r1 or r1["status"] != "SUCCESS" or r1.get("rows") != rows:
+            problems.append(f"{name}: first run {r1 and r1['status']}, {r1 and r1.get('rows')} rows (want {rows})")
+        want2 = changed.get(t, rows)
+        if not r2 or r2["status"] != "SUCCESS" or r2.get("rows") != want2:
+            problems.append(f"{name}: second run {r2 and r2['status']}, {r2 and r2.get('rows')} rows (want {want2})")
+        total = _lake_rows(f"emr.{name}")
+        if total != rows:
+            problems.append(f"{name}: the lake holds {total} rows (want {rows})")
+    incr = sum(1 for t in S.TABLES if t in changed)
+    print(f"  {kind:<9} {len(S.TABLES)} tables: first run {rows} rows each; second run "
+          f"{incr} incremental ({sum(changed.values())} changed rows read), "
+          f"{len(S.TABLES) - incr} snapshots; lake {rows} rows each"
+          + ("" if not problems else f" -- {len(problems)} problems:"))
+    for p in problems:
+        print(f"    {p}")
+    return 1 if problems else 0
+
+
+def _drop_lake(kind: str) -> None:
+    """The kind's tables in the lake go with the source they were loaded from:
+    reloaded data starts again from an empty destination, so its first run is
+    the full load again and not an increment past the last data's watermark.
+
+    So does each onboarded pipeline's run history (where the Onboard schema
+    page's registration keeps it, ARTIO_PIPELINES_DIR, as estate.sh sets it):
+    with no watermark on the destination, artio-run continues from the last
+    run it recorded, which belonged to the data just replaced."""
+    import shutil
+    runs = DEMO / ".state" / "pipelines" / "runs"
+    for table in S.TABLES:
+        shutil.rmtree(runs / f"onb-{S.PREFIX[kind]}-{table.replace('_', '-')}", ignore_errors=True)
+    dropped = 0
+    for table in S.TABLES:
+        url = f"http://127.0.0.1:8182/v1/namespaces/emr/tables/{S.PREFIX[kind]}_{table}?purgeRequested=true"
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, method="DELETE"), timeout=30).close()
+            dropped += 1
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise SystemExit(f"ehr.py: could not drop emr.{S.PREFIX[kind]}_{table} from the lake: {e}")
+        except urllib.error.URLError:
+            return  # no lake up: nothing of this kind's is in it to drop
+    if dropped:
+        print(f"  {kind:<9} {dropped} earlier lake tables dropped")
+
+
+def _lake_rows(table: str) -> int | None:
+    """The table's row count from its current snapshot, as the catalog has it.
+
+    Snapshot tables are partitioned by business_date, and both runs of a day
+    replace that day's partition, so one day's rows is the whole table here."""
+    ns, tbl = table.split(".", 1)
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:8182/v1/namespaces/{ns}/tables/{tbl}", timeout=30) as r:
+            m = json.loads(r.read())["metadata"]
+    except (urllib.error.URLError, KeyError, ValueError):
+        return None
+    cur = m.get("current-snapshot-id")
+    snap = next((s for s in m.get("snapshots", []) if s["snapshot-id"] == cur), None)
+    return int(snap["summary"].get("total-records", -1)) if snap else None
+
+
+def change(kind: str) -> dict[str, int]:
+    """Every 20th row of each table that has updated_ts, stamped later.
+
+    What a source system's day looks like to an incremental reader: some rows
+    changed, their change time moved past everything loaded so far. Returns the
+    rows changed per table so the run that follows can be checked against it.
+    """
+    prefix = S.PREFIX[kind]
+    tables = [t for t in S.TABLES if any(c[0] == "updated_ts" for c in S.TABLES[t])]
+    mod = (lambda pk: f"{pk} % 20 = 0") if kind in ("sqlserver", "sqlite") else (lambda pk: f"MOD({pk}, 20) = 0")
+    stmts = {t: f"UPDATE {prefix}_{t} SET updated_ts = '{CHANGED_TS}' WHERE {mod(S.primary_key(t))}"
+             for t in tables}
+    counts: dict[str, int] = {}
+    if kind == "db2":
+        import load_db2 as D
+        D.CONTAINER, D.DB = "artio-src-db2", "EMR"
+        out = D.db2("\n".join(s + ";" for s in stmts.values()))
+        if out.returncode not in (0, 1, 2):
+            sys.exit(f"ehr: db2 change failed: {out.stdout[-400:]}")
+        counts = {t: len([i for i in range(M.ROWS) if i % 20 == 0]) for t in tables}
+    else:
+        conn = _connect(kind)
+        cur = conn.cursor()
+        for t, s in stmts.items():
+            cur.execute(s)
+            counts[t] = cur.rowcount
+        conn.commit()
+        conn.close()
+    print(f"  {kind:<9} {sum(counts.values())} rows changed in {len(counts)} tables "
+          f"({', '.join(f'{t} {n}' for t, n in counts.items())})")
+    (STATE / f"changed-{kind}.json").write_text(json.dumps(counts))
+    return counts
+
+
+def _connect(kind: str):
+    if kind == "sqlite":
+        import sqlite3
+        return sqlite3.connect(M.DATA / "sqlite" / "emr.db")
+    if kind == "postgres":
+        import psycopg
+        return psycopg.connect("postgresql://artio:artiopw@127.0.0.1:5433/sourcedb")
+    if kind in ("mysql", "mariadb"):
+        import pymysql
+        return pymysql.connect(host="127.0.0.1", port=55541 if kind == "mysql" else 55542,
+                               user="root", password="artio", database="emr")
+    if kind == "oracle":
+        import oracledb
+        return oracledb.connect(user="system", password="artio", dsn="localhost:55544/FREEPDB1")
+    if kind == "sqlserver":
+        import pymssql
+        return pymssql.connect(server="localhost", port=55543, user="sa",
+                               password="Artio_Passw0rd!", database="master")
+    raise SystemExit(f"ehr: no connection for {kind}")
+
+
 # ----------------------------------------------------------- orchestra --
 
 def _port() -> str:
@@ -315,9 +522,12 @@ def run(selected: list[str]) -> int:
 
 
 def main() -> int:
-    if len(sys.argv) < 2 or sys.argv[1] not in ("list", "data", "contracts", "register", "run"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("list", "data", "contracts", "register", "run",
+                                                 "connect", "change", "spec", "check"):
         sys.exit(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "check":
+        return check(args[0], args[1], args[2])
     if cmd == "list":
         for k in KINDS:
             need = ENGINE.get(k, "no engine")
@@ -326,8 +536,11 @@ def main() -> int:
     selected = kinds(args)
     if cmd == "run":
         return run(selected)
+    if cmd == "check":
+        return check(args[0], args[1], args[2])
     for k in selected:
-        {"data": data, "contracts": contracts, "register": register}[cmd](k)
+        {"data": data, "contracts": contracts, "register": register,
+         "connect": connect, "change": change, "spec": spec}[cmd](k)
     return 0
 
 

@@ -106,4 +106,9 @@ for d in "$INGEST/artio-ingest-ui" "$ESTATE/artio-orchestra/ui" "$ESTATE/artio-e
   printf '  %-30s' "$(basename "$(dirname "$d")")/$(basename "$d")"
   if [ -x "$d/node_modules/.bin/vite" ]; then echo "kept"; else ( cd "$d" && npm ci --no-audit --no-fund --loglevel=error >/dev/null ); echo "made"; fi
 done
+# The browser the UI journeys click with (ui/onboard-journey.mjs stands in for
+# a tester at the Onboard schema page). The version Playwright pins, so a
+# browser cached for another version is not mistaken for this one.
+printf '  %-30s' "playwright browser"
+if ( cd "$INGEST/artio-ingest-ui" && npx --no-install playwright install chromium >/dev/null 2>&1 ); then echo "ready"; else echo "not installed (the UI journeys will not run)"; fi
 echo "ready: ./estate.sh 1, then artio-orchestra/register.py (GUIDE.md section 1)"

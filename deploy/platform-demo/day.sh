@@ -7,7 +7,12 @@
 # the work that needs them completes. This script waits for it and prints
 # every run.
 #
-#   ./day.sh <day> [customers]        e.g. ./day.sh 1 100000, then ./day.sh 2 100000
+#   ./day.sh <day> [customers]        e.g. ./day.sh 1, ./day.sh 2, ./day.sh 3
+#
+# customers is 100,000 unless given here or as ARTIO_DEMO_CUSTOMERS (scale.sh).
+# Day 1 loads that many and keeps the count; later days take it from there, and
+# refuse a different one, since the bank in Oracle and the lake is day 1's.
+# RUNBOOK.md, "Larger runs", says what each size needs.
 #
 # Run setup.sh, estate.sh 1 and artio-orchestra/register.py first (GUIDE.md
 # section 1). The business date is 2026-09-0<day>. Day 1 loads the customer
@@ -17,7 +22,16 @@
 # the profile with LOYALTY_TIER, the feed on its second copybook.
 set -eu
 D=$(cd "$(dirname "$0")" && pwd); cd "$D"
-DAY=${1:?usage: day.sh <day> [customers]}; ROWS=${2:-100000}
+DAY=${1:?usage: day.sh <day> [customers]}
+case $DAY in ''|*[!0-9]*|0) echo "day.sh: the day is a number from 1, not '$DAY'" >&2; exit 2 ;; esac
+if [ -n "${2:-}" ]; then ARTIO_DEMO_CUSTOMERS=$2; fi
+. "$D/scale.sh"; ROWS=$ARTIO_DEMO_CUSTOMERS
+if [ "$DAY" != 1 ] && [ -n "$ARTIO_DEMO_LOADED" ] && [ "$ROWS" != "$ARTIO_DEMO_LOADED" ]; then
+  echo "day.sh: day 1 loaded $ARTIO_DEMO_LOADED customers, so day $DAY is for $ARTIO_DEMO_LOADED too; to change the size, ./estate.sh purge and start again from day 1 with the new count" >&2; exit 2
+fi
+if [ "$DAY" != 1 ] && [ -z "$ARTIO_DEMO_LOADED" ]; then
+  echo "day.sh: no day 1 since the last purge; run ./day.sh 1 first" >&2; exit 2
+fi
 BD=$(printf '2026-09-%02d' "$DAY"); stamp=$(echo "$BD" | tr -d -)
 TXN=$((ROWS / 5)); EVENTS=$((ROWS / 10)); CHANGED=$((ROWS / 100))
 LAND="$D/.state/landing"; DATA="$D/.state/data"; BIN="$D/.state/bin"
@@ -35,6 +49,7 @@ log "day $DAY ($BD): $ROWS customers, $TXN card transactions, $EVENTS events"
 log "estate at phase 2 (Oracle, Artio Keyring)"
 if [ "$DAY" = 1 ]; then
   ./oracle/load.sh "$ROWS" | tail -2
+  scale_keep "$ROWS"
   # Today's contract reads the table after its schema change.
   if ! docker exec artio-src-oracle sh -c "echo \"select column_name from all_tab_columns where owner='KYC' and table_name='CUSTOMER_PROFILE' and column_name='LOYALTY_TIER';\" | sqlplus -s system/artio@localhost/FREEPDB1" | grep -q LOYALTY_TIER; then
     ./oracle/day4-schema.sh | tail -1

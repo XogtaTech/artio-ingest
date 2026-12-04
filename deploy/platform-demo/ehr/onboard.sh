@@ -1,0 +1,71 @@
+#!/bin/sh
+# The EHR set's databases onboarded the way the product means them to be:
+# each schema through the Onboard schema page, confirmed by someone who knows
+# the data, registered in Artio Orchestra and run by it — once in full, then,
+# after the source has changed, incrementally. No contract, context or job is
+# written by hand; ui/onboard-journey.mjs is the person at the page.
+#
+#   ./ehr/onboard.sh <kind>...      sqlite postgres mysql mariadb oracle sqlserver db2
+#   ./ehr/onboard.sh all
+#
+# For each kind, in order:
+#   1. its engine up, and its 18 tables loaded            (the source system)
+#   2. the database added as an Artio Ingest connection   (the administrator)
+#   3. Onboard schema: propose, review, confirm, generate,
+#      Register in Orchestra, Run now                     (the data's owner)
+#   4. a day of changes in the source                     (the source system)
+#   5. Run now again: the incremental run                 (the data's owner)
+#   6. the runs and the lake checked against 1 and 4
+# then the engine stopped, so the next one has the memory.
+#
+# Needs setup.sh, estate.sh 1 and artio-orchestra/register.py first; starts
+# the authoring plane and Artio Custody (two columns per kind are card numbers).
+# Screenshots and each run's results land in evidence/onboard/<kind>/.
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd); cd "$D"
+PY="$D/ehr/.venv/bin/python"
+[ -x "$PY" ] || { echo "onboard.sh: the EHR environment is missing; run ./setup.sh" >&2; exit 2; }
+[ $# -gt 0 ] || { sed -n 2,24p "$0" >&2; exit 2; }
+[ "$1" = all ] && set -- sqlite postgres mysql mariadb oracle sqlserver db2
+for k in "$@"; do case $k in sqlite|postgres|mysql|mariadb|oracle|sqlserver|db2) ;;
+  *) echo "onboard.sh: $k is not a database kind (files are not onboarded by schema)" >&2; exit 2 ;; esac; done
+. "$D/ports.sh"
+curl -sf "http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/health/ready" >/dev/null ||
+  { echo "onboard.sh: Artio Orchestra is not up; run ./estate.sh 1 and artio-orchestra/register.py first" >&2; exit 2; }
+log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
+journey() {  # <onboard|rerun> <kind> <name>: the UI journey, its log shown, its result kept
+  rc=0
+  node ui/onboard-journey.mjs "$1" ".state/ehr/spec-$2.json" "$out/$3" > "$out/$3.log" 2>&1 || rc=$?
+  grep -v '^{' "$out/$3.log" || true
+  tail -1 "$out/$3.log" > "$out/$3.json"
+  return $rc
+}
+
+./estate.sh up authoring custody >/dev/null && log "authoring plane and Artio Custody up"
+EV="$D/evidence/onboard"; mkdir -p "$EV"
+status=0; summary=""
+for kind in "$@"; do
+  case $kind in postgres) engine=src-pg ;; sqlserver) engine=mssql ;; sqlite) engine=- ;; *) engine=$kind ;; esac
+  out="$EV/$kind"; rm -rf "$out"; mkdir -p "$out"
+  log "== $kind"
+  if [ "$engine" != - ]; then ./estate.sh up "$engine" >/dev/null && log "$engine up"; fi
+  ok=1
+  "$PY" ehr/ehr.py data "$kind" && "$PY" ehr/ehr.py connect "$kind" && "$PY" ehr/ehr.py spec "$kind" || ok=0
+  if [ $ok = 1 ]; then
+    log "onboarding $kind through the UI"
+    # Each step's own exit status decides: a pipe into tee would report tee's.
+    if journey onboard "$kind" first; then
+      "$PY" ehr/ehr.py change "$kind"
+      log "running $kind again after the change"
+      if journey rerun "$kind" second; then
+        "$PY" ehr/ehr.py check "$kind" "$out/first.json" "$out/second.json" > "$out/check.txt" 2>&1 || ok=0
+        cat "$out/check.txt"
+      else ok=0; fi
+    else ok=0; fi
+  fi
+  [ $ok = 1 ] && summary="$summary $kind:passed" || { summary="$summary $kind:FAILED"; status=1; }
+  # The branch Postgres is the banking day's too; the others are only ours.
+  if [ "$engine" != - ] && [ "$engine" != src-pg ]; then ./estate.sh down "$engine"; fi
+done
+log "onboarded:$summary"
+exit $status
