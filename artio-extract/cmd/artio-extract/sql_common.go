@@ -72,6 +72,10 @@ func runSQL(args []string) int {
 	sampleRows := fs.Int("sample", 0, "print N rows as JSON and exit, for the authoring UI")
 	listTables := fs.Bool("list-tables", false,
 		"print the readable tables as JSON and exit, for the authoring UI")
+	describeKeys := fs.Bool("describe-keys", false,
+		"print each table's primary key, unique keys, identity, rowversion and NOT NULL "+
+			"columns as JSON and exit, for the authoring UI (narrow with -schema / -from-table)")
+	keysSchema := fs.String("schema", "", "with -describe-keys: only this schema")
 	shardBytes := fs.Int64("shard-bytes", 0,
 		"roll to a new output file at about this many bytes (default 128MB). "+
 			"With a remote -out each shard leaves as it completes, so nothing "+
@@ -116,16 +120,16 @@ func runSQL(args []string) int {
 		}
 	}
 
-	if *schemaOnly || *sampleRows > 0 || *listTables {
+	if *schemaOnly || *sampleRows > 0 || *listTables || *describeKeys {
 		if *driver == "" || *dsn == "" {
-			fmt.Fprintln(os.Stderr, "sql -schema-only/-sample/-list-tables requires -driver and -dsn")
+			fmt.Fprintln(os.Stderr, "sql -schema-only/-sample/-list-tables/-describe-keys requires -driver and -dsn")
 			return 2
 		}
 	} else if *driver == "" || *dsn == "" || *out == "" {
 		fmt.Fprintln(os.Stderr, "sql requires -driver, -dsn and -out")
 		return 2
 	}
-	if !*listTables && (*query == "") == (*tableFlag == "") {
+	if !*listTables && !*describeKeys && (*query == "") == (*tableFlag == "") {
 		fmt.Fprintln(os.Stderr, "sql requires exactly one of -query or -from-table")
 		return 2
 	}
@@ -151,6 +155,9 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	}
 	if *listTables {
 		return sqlListTables(drv, os.ExpandEnv(*dsn))
+	}
+	if *describeKeys {
+		return sqlDescribeKeys(drv, os.ExpandEnv(*dsn), *keysSchema, *tableFlag)
 	}
 	if *schemaOnly {
 		return sqlSchemaOnly(drv, os.ExpandEnv(*dsn), *query, *tableFlag)
@@ -186,7 +193,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	// (exclusive); upper bound is this run's MAX, computed BEFORE the
 	// extract so rows arriving mid-run fall into the NEXT window.
 	var lower, upper string
-	var haveLower, haveUpper bool
+	var haveLower, haveUpper, asText bool
 	effCol := *wmCol
 	if *since != "" && *sinceColumn != "" {
 		fmt.Fprintln(os.Stderr, "give -since-manifest or -since-watermark-column, not both")
@@ -221,7 +228,8 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		lower, haveLower = pm.Watermark.Value, true
 	}
 	if effCol != "" {
-		v, valid, err := sqlextract.MaxValue(db, q, sqlextract.QuoteIdent(drv, effCol))
+		v, valid, text, err := sqlextract.MaxValue(db, q, sqlextract.QuoteIdent(drv, effCol))
+		asText = text
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "watermark max: %v\n", err)
 			return 1
@@ -236,7 +244,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	if haveLower || haveUpper {
 		var conds []string
 		if haveLower {
-			lit, err := boundLiteral(drv, lower)
+			lit, err := columnBound(drv, lower, asText)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 2
@@ -244,7 +252,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 			conds = append(conds, fmt.Sprintf("%s > %s", sqlextract.QuoteIdent(drv, effCol), lit))
 		}
 		if haveUpper {
-			lit, err := boundLiteral(drv, upper)
+			lit, err := columnBound(drv, upper, asText)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 2
@@ -654,6 +662,37 @@ func sqlListTables(driver, dsn string) int {
 	return 0
 }
 
+// sqlDescribeKeys prints what each table declares about its own identity —
+// primary and unique keys, identity and rowversion columns, NOT NULL columns —
+// so the authoring API can propose a key and a delta column rather than ask
+// for them. Like -list-tables it reads only the catalog, and a failure (often
+// a missing catalog privilege) is reported plainly for the caller to fall back
+// on asking.
+func sqlDescribeKeys(driver, dsn, schema, table string) int {
+	db, err := openSQL(driver, dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open: %v\n", err)
+		return 1
+	}
+	defer db.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	keys, err := sqlextract.Keys(ctx, db, schema, table)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"tables": keys, "dialect": sqlextract.Dialect(db),
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "encode keys: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 // openSQL opens and pings, falling back to the previous credential across
 // a rotation.
 //
@@ -827,6 +866,22 @@ func boundLiteral(drv, v string) (string, error) {
 		// into the query except the instant it denoted.
 		return lit, nil
 	}
+	return quotedLiteral(v)
+}
+
+// columnBound is the bound for a column the database returns as text, which
+// is compared as text and so keeps its own form (see sqlextract.MaxValue);
+// for any other column, boundLiteral.
+func columnBound(drv, v string, text bool) (string, error) {
+	if text {
+		return quotedLiteral(v)
+	}
+	return boundLiteral(drv, v)
+}
+
+// quotedLiteral is v as a string literal, refused when it could change the
+// query it is placed in.
+func quotedLiteral(v string) (string, error) {
 	// A quote is allowed and doubled, which every engine understands and which
 	// keeps a legitimate value like O'Neil working. A backslash is not: it is
 	// the character that makes doubling insufficient, and no watermark needs

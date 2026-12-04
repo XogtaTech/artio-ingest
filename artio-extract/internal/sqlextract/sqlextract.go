@@ -307,10 +307,17 @@ func driverName(db *sql.DB) string {
 
 func isOracle(db *sql.DB) bool    { return strings.Contains(driverName(db), "go_ora") }
 func isSQLServer(db *sql.DB) bool { return strings.Contains(driverName(db), "mssql") }
-func isDB2(db *sql.DB) bool       { return strings.Contains(driverName(db), "DB2") }
-func isSQLite(db *sql.DB) bool    { return strings.Contains(driverName(db), "sqlite") }
-func isMySQL(db *sql.DB) bool     { return strings.Contains(driverName(db), "mysql") }
-func isSybase(db *sql.DB) bool    { return strings.Contains(driverName(db), "tds") }
+
+// IBM's driver is *go_ibm_db.Driver: matching "DB2" never matched it, and
+// every Db2 connection was taken for Postgres (listing asked for
+// INFORMATION_SCHEMA, which Db2 does not have).
+func isDB2(db *sql.DB) bool {
+	n := driverName(db)
+	return strings.Contains(n, "go_ibm_db") || strings.Contains(n, "DB2")
+}
+func isSQLite(db *sql.DB) bool { return strings.Contains(driverName(db), "sqlite") }
+func isMySQL(db *sql.DB) bool  { return strings.Contains(driverName(db), "mysql") }
+func isSybase(db *sql.DB) bool { return strings.Contains(driverName(db), "tds") }
 
 // dialectOf names the engine behind a connection, for the places SQL is not
 // portable — row limits, pagination and catalog listing. The first two fail as

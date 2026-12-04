@@ -51,8 +51,29 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   password. A DSN the parser will not take is one whose password cannot be
   located, so the manifest records that it was withheld rather than a
   partially masked version of it. Exactly one of `-query` or `-from-table`.
-  `-schema-only`, `-sample N` and `-list-tables` serve the authoring UI and
-  read no data.
+  `-schema-only`, `-sample N`, `-list-tables` and `-describe-keys` serve the
+  authoring UI and read no data.
+
+  `-describe-keys [-schema S] [-from-table T]` prints, for every table
+  `-list-tables` would return (views excluded), what the catalog declares
+  about its identity, so the authoring API can propose a primary key and a
+  delta column without opening a connection of its own:
+
+  ```
+  {"dialect":"oracle","tables":[{"schema":"KYC","name":"CUSTOMER_PROFILE",
+    "qualified":"KYC.CUSTOMER_PROFILE","primary_key":["CUSTOMER_ID"],
+    "unique":[["EMAIL"]],"identity":[],"rowversion":[],"not_null":["CUSTOMER_ID"]}]}
+  ```
+
+  Key columns are in key position order; each unique constraint or unique
+  index other than the primary key is listed separately, deduplicated by
+  column set; partial and expression indexes are left out because they do
+  not make the columns unique. `identity` is identity / auto-increment /
+  `nextval` serial columns (and SQLite's INTEGER PRIMARY KEY rowid alias);
+  `rowversion` is SQL Server only. Every list is `[]`, never null. `-schema`
+  and the table match case-insensitively on Oracle and DB2. Supported on
+  postgres, mysql/mariadb, sqlserver, oracle, db2 and sqlite; anything else
+  exits 1 with `describe-keys is not supported for <dialect>`.
 
   **Credential rotation**: when artio-run resolves the contract's `dsn_ref`
   it exports the value as `PARQ_DSN` and, if the secrets backend still holds

@@ -22,3 +22,17 @@ func TestBoundLiteralRendersTimestampsPerEngine(t *testing.T) {
 		t.Fatalf("escaping: %s", got)
 	}
 }
+
+// A text column's bound is compared as text, so it keeps the 'T' the column
+// holds; rewritten as a timestamp, every later row of that day sorted after it.
+func TestColumnBoundKeepsTextForm(t *testing.T) {
+	if got, err := columnBound("sqlite", "2026-12-28T21:12:00", true); err != nil || got != "'2026-12-28T21:12:00'" {
+		t.Fatalf("text: %q %v", got, err)
+	}
+	if got, err := columnBound("postgres", "2026-12-28T21:12:00Z", false); err != nil || got != "'2026-12-28 21:12:00'" {
+		t.Fatalf("timestamp: %q %v", got, err)
+	}
+	if _, err := columnBound("mysql", `x\' OR 1=1`, true); err == nil {
+		t.Fatal("a backslash in a text bound was accepted")
+	}
+}

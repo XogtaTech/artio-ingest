@@ -39,6 +39,8 @@ Usage:
   artio-extract unload (-loadcard <file.ctl> | -copybook <file.cpy>) -data <file.dat> -out <file.parquet> [options]
   artio-extract premint -copybook <file.cpy> -data <file.dat> -tokenize <json> [options]
   artio-extract sql    -driver <postgres|mysql|sqlserver|oracle|db2> -dsn <dsn> -out <path> (-query <sql> | -from-table <t>) [-bulk]
+  artio-extract sql    -driver <d> -dsn <dsn> -list-tables
+  artio-extract sql    -driver <d> -dsn <dsn> -describe-keys [-schema <s>] [-from-table <t>]
   artio-extract kafka -brokers <b1,b2> -topic <t> -columns <a,b,c> -out <f.parquet>
   artio-extract verify -manifest <file.manifest.json> [-prev-manifest <file>]
 

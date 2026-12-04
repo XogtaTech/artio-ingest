@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/XogtaTech/artio-extract/internal/manifest"
 	"github.com/XogtaTech/artio-extract/internal/pipeline"
@@ -186,11 +187,30 @@ func rangePredicates(col string, lo, hi int64, n int) ([]string, error) {
 // MaxValue returns MAX(col) over the query's result as its exact textual
 // form (valid=false when the result is empty or all-NULL). Used to pin the
 // watermark upper bound BEFORE extraction begins.
-func MaxValue(db *sql.DB, query, col string) (string, bool, error) {
+//
+// text reports that the database handed the value back as a string rather
+// than a time or a number: the column holds text, and a bound on it must be
+// compared as that text. An ISO timestamp kept in a VARCHAR ("…T21:12:00")
+// is ordered by its characters, so rewriting it as a timestamp literal
+// ("… 21:12:00") moves the bound: every row later on the same day sorts
+// after it.
+func MaxValue(db *sql.DB, query, col string) (v string, valid, text bool, err error) {
 	q := fmt.Sprintf("SELECT MAX(%s) FROM (%s) artio_extract_w", col, query)
-	var v sql.NullString
-	if err := db.QueryRow(q).Scan(&v); err != nil {
-		return "", false, fmt.Errorf("max(%s): %w", col, err)
+	var raw any
+	if err := db.QueryRow(q).Scan(&raw); err != nil {
+		return "", false, false, fmt.Errorf("max(%s): %w", col, err)
 	}
-	return v.String, v.Valid, nil
+	switch x := raw.(type) {
+	case nil:
+		return "", false, false, nil
+	case string:
+		return x, true, true, nil
+	case []byte:
+		return string(x), true, true, nil
+	case time.Time:
+		// What scanning into a string gave before: the same instant, RFC 3339.
+		return x.Format(time.RFC3339Nano), true, false, nil
+	default:
+		return fmt.Sprint(x), true, false, nil
+	}
 }
