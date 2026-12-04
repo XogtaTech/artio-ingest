@@ -1,6 +1,11 @@
 # Scale run — 234 pipelines
 
-_2026-08-13 09:10. EMR schema, 18 tables, 13 source types, 2,000 rows each._
+_2026-08-13 09:10. EMR schema, 18 tables, 13 source types. 2,000 rows a table
+for postgres, mysql, mariadb, sqlserver, oracle, ebcdic and fixed; 500 rows a
+table for db2, sqlite, csv, jsonl and avro, which were run later the same day
+to close the matrix (commits 8feff95 and 2a0ca24), each verified by querying
+the table. Db2 there ran emulated on Apple silicon; its throughput at
+10,000,000 rows, on x86, is in `estate-lab/solo/SESSION-PLAN-9BOX.md`._
 
 Every pipeline went through the platform the way a person would use it: register the connection, read the schema with the platform's own reader, classify with Presidio, accept the proposals, render and validate the contract, then run it. No contract here was hand-written — that would have tested the YAML parser and nothing else.
 

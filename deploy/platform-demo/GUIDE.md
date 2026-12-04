@@ -356,6 +356,14 @@ down). Everything else is the page's own proposal, left as it is.
 
 Screenshots and each run's results land in `evidence/onboard/<kind>/`.
 
+Db2 is the slow one on a Mac, and only there: IBM publishes its image for
+amd64 alone, so on Apple silicon every statement is emulated. Loading its 18
+tables takes 10 to 15 minutes and proposing a few more, and much longer while
+anything else is busy (a Spotlight reindex tripled both). That is the
+emulator, not the ingestion: on x86 the same container read 10,000,000 rows
+in 67 s while minting tokens and 5 s resolving them
+(`estate-lab/solo/SESSION-PLAN-9BOX.md`).
+
 ![Postgres: 18 tables proposed, keys from the catalog, the change column found](evidence/onboard/postgres/first/02-proposed.png)
 
 ![Postgres after the change: the incremental tables read 100 rows, the snapshots 2,000](evidence/onboard/postgres/second/01-runs.png)

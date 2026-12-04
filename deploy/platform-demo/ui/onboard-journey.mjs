@@ -37,6 +37,10 @@ fs.mkdirSync(shots, { recursive: true });
 const log = (m) => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 const api = async (p) => (await fetch(API + p)).json();
 const base = (q) => q.split(".").pop().toLowerCase();
+// How long reading the schema and proposing may take, in seconds. An engine
+// emulated on this machine (Db2 on Apple silicon) needs far longer than one
+// running natively; onboard.sh sets it per kind.
+const PROPOSE_S = Number(process.env.JOURNEY_PROPOSE_TIMEOUT ?? 600);
 
 /** A form field by its label's leading words. A select's accessible name
  *  carries the option it shows, so an exact name match never finds it. */
@@ -174,7 +178,7 @@ try {
   if (mode === "onboard") {
     await field(page, "Connection").selectOption(spec.connection);
     // The schema list arrives once the connection's tables have been read.
-    await page.locator(`label:has-text("Schema") option[value="${spec.schema}"]`).first().waitFor({ state: "attached", timeout: 120_000 });
+    await page.locator(`label:has-text("Schema") option[value="${spec.schema}"]`).first().waitFor({ state: "attached", timeout: PROPOSE_S * 1000 });
     await field(page, "Schema").selectOption(spec.schema);
     await field(page, "Tables matching").fill(spec.pattern);
     await field(page, "Catalog").selectOption(spec.catalog);
@@ -186,7 +190,7 @@ try {
     await page.locator(".topbar-actions .primary-button").click();
     id = (await (await started).json()).id;
     log(`proposing ${spec.schema} on ${spec.connection} (${id})`);
-    await page.getByText(/ready to confirm/).waitFor({ timeout: 600_000 });
+    await page.getByText(/ready to confirm/).waitFor({ timeout: PROPOSE_S * 1000 });
     const ob = await api(`/v1/onboardings/${id}`);
     const failedTables = ob.tables.filter((t) => t.status === "failed");
     if (failedTables.length) throw new Error(`could not read: ${failedTables.map((t) => `${t.table}: ${t.error}`).join("; ")}`);

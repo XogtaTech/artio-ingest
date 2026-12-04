@@ -35,7 +35,10 @@ curl -sf "http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/health/ready" >/dev/null ||
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 journey() {  # <onboard|rerun> <kind> <name>: the UI journey, its log shown, its result kept
   rc=0
-  node ui/onboard-journey.mjs "$1" ".state/ehr/spec-$2.json" "$out/$3" > "$out/$3.log" 2>&1 || rc=$?
+  # Db2's image is amd64 only: on Apple silicon it is emulated, and reading
+  # its catalog and sampling 18 tables can take most of an hour on a busy Mac.
+  case $2 in db2) t=${JOURNEY_PROPOSE_TIMEOUT:-3600} ;; *) t=${JOURNEY_PROPOSE_TIMEOUT:-600} ;; esac
+  JOURNEY_PROPOSE_TIMEOUT=$t node ui/onboard-journey.mjs "$1" ".state/ehr/spec-$2.json" "$out/$3" > "$out/$3.log" 2>&1 || rc=$?
   grep -v '^{' "$out/$3.log" || true
   tail -1 "$out/$3.log" > "$out/$3.json"
   return $rc
