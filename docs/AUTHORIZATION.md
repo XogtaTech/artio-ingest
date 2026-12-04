@@ -136,10 +136,10 @@ authenticated session and ignored if a client sends one:
     provenance:
       accepted_by: alice@corp.example      # vetted the classification
       accepted_at: 2026-09-09T21:14:02+00:00
-      accepted_auth: basic                 # how that identity was established
+      accepted_via: basic                  # how that identity was established
       committed_by: bob@corp.example       # put this version in the repository
       committed_at: 2026-09-09T21:31:55+00:00
-      committed_auth: oidc
+      committed_via: oidc
 
 `accepted_by` already existed and carried a real claim — §4.3's position is
 that *a person* declared these columns, and "a classifier output nobody vetted
@@ -153,7 +153,9 @@ Somebody fixing a description did not vet the classification, and stamping
 every save would make the last person to touch anything the recorded
 reviewer — a worse lie than the free-text field was.
 
-`*_auth` records how the identity was established, and is the field to look at
+`*_via` records how the identity was established (`*_auth` on the draft; the
+contract spells it `via` because the secrets scanner reads any field with an
+`auth` segment as a credential), and is the field to look at
 first. Under `ARTIO_AUTH=none` there is no directory and the local account is
 all there is, so it reads `local`: that is a convention, not evidence, and the
 block says so rather than dressing a workstation up as an authenticated
@@ -166,7 +168,7 @@ commit is attributed to the same identity and git's own authorship says
 nothing about who did the work. These fields do.
 
 That makes them useful for something git cannot answer: two names that never
-vary together, an `accepted_auth: local` on a deployment that is meant to be
+vary together, an `accepted_via: local` on a deployment that is meant to be
 behind a directory, or one identity accepting classifications at a rate no
 person works at, are the shape of a shared credential. The platform records
 the facts; reading them for that pattern is a reporting job, not a control.

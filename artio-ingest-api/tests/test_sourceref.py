@@ -115,3 +115,16 @@ def test_only_databases_need_a_connection():
 def test_unknown_kind_is_refused_rather_than_assumed():
     with pytest.raises(SourceError, match="does not say what it reads"):
         resolve({})
+
+
+def test_as_connection_keeps_a_credential_reference():
+    """Listing a database's tables read the stored connection; sampling one
+    read this copy, which had dropped dsn_ref — so a vault: or env: credential
+    listed fine and then could not be sampled."""
+    from artio_ingest_api import sourceref
+    from artio_ingest_api.sources import Connection
+
+    base = Connection(name="pg", kind="postgres", environment="dev",
+                      dsn_ref="vault:secret/data/x#dsn")
+    ref = sourceref.resolve({"source_table": "public.t"}, base)
+    assert sourceref.as_connection(ref, base).dsn_ref == "vault:secret/data/x#dsn"

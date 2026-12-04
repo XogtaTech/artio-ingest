@@ -8,6 +8,7 @@ import { SourcesPage } from "./pages/Sources";
 import { ClassifyPage, needsAttention, type Decision } from "./pages/Classify";
 import { ContractPage } from "./pages/Contract";
 import { PipelinesPage } from "./pages/Pipelines";
+import { OnboardPage } from "./pages/Onboard";
 import { FilePicker } from "./pages/FilePicker";
 import { BrandMark } from "./brand/BrandMark";
 import { AutoIcon, InfoIcon, MoonIcon, SunIcon } from "./brand/Icons";
@@ -33,22 +34,24 @@ const ETL_URL =
  * Explanation lives in <details class="disclosure">, which is what the design
  * system provides for exactly this: there when someone wants to know why, folded
  * away when they already do. */
-type Page = "pipelines" | "sources" | "classify" | "contract"
+type Page = "pipelines" | "onboard" | "sources" | "classify" | "contract"
   | "remote" | "about" | "help";
 
 const PAGES: { id: Page; label: string; icon: string }[] = [
   { id: "pipelines", label: "Pipelines", icon: "⎘" },
+  { id: "onboard", label: "Onboard schema", icon: "⊞" },
   { id: "sources", label: "Sources", icon: "⛁" },
   { id: "classify", label: "Classify", icon: "◈" },
   { id: "contract", label: "Contract", icon: "◫" },
 ];
 
 const PAGE_LABELS: Record<Page, string> = {
-  pipelines: "Pipelines", sources: "Sources", classify: "Classify", contract: "Contract",
+  pipelines: "Pipelines", onboard: "Onboard schema", sources: "Sources", classify: "Classify", contract: "Contract",
   remote: "Git remote", about: "About", help: "Help",
 };
 const PAGE_DETAILS: Record<Page, string> = {
-  pipelines: "Find saved drafts and contract files", sources: "Configure inputs and discover schemas",
+  pipelines: "Find saved drafts and contract files",
+  onboard: "Propose every table in a schema, confirm keys, deltas and classification", sources: "Configure inputs and discover schemas",
   classify: "Review column proposals and protection", contract: "Edit mappings, destinations and quality rules",
   remote: "Repository settings", about: "Product information and version", help: "Authoring reference and guidance",
 };
@@ -142,6 +145,9 @@ export default function App() {
   const [published, setPublished] =
     useState<import("./api").Published | null>(null);
   const [kinds, setKinds] = useState<import("./api").SourceKind[]>([]);
+  // The onboarding page owns its own flow; it hands the topbar its one action.
+  const [onboardPrimary, setOnboardPrimary] =
+    useState<{ label: string; run: () => void; off: boolean } | null>(null);
   const [kindsError, setKindsError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   // Edits live in the draft until Save. Whether there are any is the
@@ -768,7 +774,10 @@ export default function App() {
 
 
   const primary: { label: string; run: () => void; off: boolean; why: string } =
-    page === "sources"
+    page === "onboard"
+      ? (onboardPrimary ? { ...onboardPrimary, why: "" }
+        : { label: "Propose tables", run: () => {}, off: true, why: "" })
+    : page === "sources"
       ? { label: busy ? "Reading…" : "Read schema", run: readSchema, off: busy,
           why: sourceMissing
             ? `This needs ${sourceMissing} before its schema can be read.`
@@ -1103,6 +1112,15 @@ export default function App() {
           {page === "about" && <AboutPage version={__APP_VERSION__} />}
           {page === "help" && <HelpPage />}
 
+          {page === "onboard" && (
+            <OnboardPage
+              connections={connections}
+              kinds={kinds}
+              regions={regions}
+              onGenerated={loadDrafts}
+              onPrimary={setOnboardPrimary}
+            />
+          )}
           {page === "pipelines" && (
             <PipelinesPage
               drafts={drafts}

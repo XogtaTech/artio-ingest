@@ -31,7 +31,9 @@ from .regions import ENTITY_CLASS, catalogue
 from . import nativepick
 from . import sourceref
 from . import auth as artio_auth
-from .sources import Connection, SampleError, fetch_sample, list_tables
+from .sources import Connection, SampleError, describe_keys, fetch_sample, list_tables
+from . import onboard
+from . import orchestra
 from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
                         import_contract, render, source_kind, to_yaml, validate)
 from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_rules
@@ -1184,6 +1186,396 @@ def publish_contract(name: str, payload: PublishIn, request: Request) -> dict:
     except remotes.RemoteError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"name": name, "repo": r.repo, "provider": r.provider, **out}
+
+
+# ── onboarding a schema ───────────────────────────────────────────────────────
+#
+# Every table in a schema proposed at once — columns, classification, keys,
+# delta and load — and then confirmed table by table. See onboard.py for what
+# is proposed from what. The proposing runs in a thread because a schema of a
+# hundred tables is a hundred samples and a hundred classifier passes; the
+# screen polls the record and shows tables as they arrive.
+
+ONBOARDINGS = onboard.OnboardingStore(state_file().parent / "onboardings")
+
+
+class OnboardingIn(BaseModel):
+    connection: str
+    schema_: str = Field(alias="schema", description="The schema whose tables to onboard.")
+    tables: list[str] = Field(
+        default_factory=list,
+        description="Qualified names to onboard. Empty means every table in the schema.")
+    regions: list[str] = Field(default_factory=list)
+    catalog: str | None = Field(default=None, description="The catalog every table is written through.")
+    namespace: str = Field(default="raw", description="The namespace in that catalog.")
+    name_prefix: str = Field(default="", description="Prefixed to each pipeline's name.")
+    landed_prefix: str | None = Field(
+        default=None, description="Where each table's files land; <prefix>/<table>/ per table. "
+                                  "Empty leaves it to the catalog's landing location.")
+    vault: str = "vault-prod"
+    subject_type: str = Field(
+        default="subject", description="What an encrypted column's subject is: customer, patient …")
+    schedule: str | None = Field(
+        default=None, description="A cron for every job this registers in Orchestra, in UTC. "
+                                  "Empty: run on request only.")
+    max_rows: int = Field(default=200, ge=1, le=5000)
+    threshold: float = Field(default=0.4, ge=0.0, le=1.0)
+
+    model_config = {"populate_by_name": True}
+
+
+def _onboard_run(oid: str, payload: OnboardingIn) -> None:
+    try:
+        _onboard_tables(oid, payload)
+    except Exception as exc:  # the record must not sit at "proposing" forever
+        cur = ONBOARDINGS.get(oid)
+        if cur is not None:
+            cur.status, cur.detail = "failed", f"{type(exc).__name__}: {exc}"
+            ONBOARDINGS.put(cur)
+
+
+def _onboard_tables(oid: str, payload: OnboardingIn) -> None:
+    ob = ONBOARDINGS.get(oid)
+    conn = CONNECTIONS.get(ob.connection)
+    defaults = ob.defaults
+
+    def finish(status: str, detail: str | None = None) -> None:
+        cur = ONBOARDINGS.get(oid)
+        if cur is None:
+            return
+        cur.status, cur.detail = status, detail
+        ONBOARDINGS.put(cur)
+
+    try:
+        listed = [t for t in list_tables(conn) if t.get("kind", "table") == "table"
+                  and (t.get("schema") or "").lower() == ob.schema.lower()]
+    except SampleError as exc:
+        return finish("failed", str(exc))
+    wanted = {w.lower() for w in payload.tables}
+    if wanted:
+        listed = [t for t in listed if t["qualified"].lower() in wanted]
+    if not listed:
+        return finish("failed", f"no tables in schema {ob.schema!r} that this account can read")
+
+    try:
+        keys = describe_keys(conn, ob.schema)
+        keys_detail = None
+    except SampleError as exc:
+        keys, keys_detail = None, str(exc)
+
+    cur = ONBOARDINGS.get(oid)
+    cur.keys_available = keys is not None
+    cur.detail = keys_detail and f"Keys could not be read, so none are proposed: {keys_detail}"
+    cur.tables = [{"table": t["qualified"], "status": "proposing",
+                   "name": onboard.draft_name(defaults.get("name_prefix", ""), t["qualified"]),
+                   "dest_table": onboard.dest_table(defaults.get("namespace", ""), t["qualified"])}
+                  for t in listed]
+    ONBOARDINGS.put(cur)
+
+    clf = _classifier(",".join(sorted(r.upper() for r in ob.regions)))
+    for t in listed:
+        q = t["qualified"]
+        try:
+            src = _resolve_job_source(JobSource(connection=ob.connection, source_table=q))
+            sample = fetch_sample(src, payload.max_rows)
+            proposals = ([p.to_dict() for p in clf.classify_table(sample.rows, threshold=payload.threshold)]
+                         if sample.rows else [])
+            warnings = list(sample.warnings)
+            if not sample.rows:
+                warnings.append("The table is empty, so nothing was classified: review every column by name.")
+            rec = onboard.propose_table(
+                q, [f.to_dict() for f in sample.fields], proposals,
+                None if keys is None else keys.get(q, {"primary_key": [], "unique": []}),
+                defaults, sample.row_count, warnings, licence.state().licensed, sample.rows)
+        except HTTPException as exc:
+            rec = onboard.failed_table(q, defaults, str(exc.detail))
+        except Exception as exc:  # one table's failure is that table's, not the schema's
+            rec = onboard.failed_table(q, defaults, f"{type(exc).__name__}: {exc}")
+
+        def put(t_, rec=rec):
+            t_.clear(); t_.update(rec)
+        try:
+            ONBOARDINGS.update_table(oid, q, put)
+        except KeyError:
+            pass
+    finish("ready", ONBOARDINGS.get(oid).detail)
+
+
+@app.post("/v1/onboardings", tags=["onboarding"], status_code=202)
+def start_onboarding(payload: OnboardingIn, request: Request) -> dict:
+    """Propose every table in a schema. Returns at once; poll the record."""
+    conn = CONNECTIONS.get(payload.connection)
+    if conn is None:
+        raise HTTPException(404, f"no connection {payload.connection!r}")
+    if not sourceref.is_database(conn.kind):
+        raise HTTPException(400, f"{payload.connection!r} is a {conn.kind} source; it has files, not a schema")
+    who, _ = artio_auth.acting_identity(request)
+    ob = onboard.Onboarding(
+        id=onboard.new_id(), connection=payload.connection, schema=payload.schema_,
+        regions=payload.regions, created_at=onboard._now(), created_by=who or None,
+        defaults={"catalog": payload.catalog, "namespace": payload.namespace,
+                  "name_prefix": payload.name_prefix, "landed_prefix": payload.landed_prefix,
+                  "vault": payload.vault, "subject_type": payload.subject_type,
+                  "schedule": payload.schedule})
+    ONBOARDINGS.put(ob)
+    import threading
+    threading.Thread(target=_onboard_run, args=(ob.id, payload), daemon=True,
+                     name=f"onboard-{ob.id}").start()
+    return ob.summary()
+
+
+@app.get("/v1/onboardings", tags=["onboarding"])
+def list_onboardings() -> list[dict]:
+    return [o.summary() for o in ONBOARDINGS.all()]
+
+
+@app.get("/v1/onboardings/{oid}", tags=["onboarding"])
+def get_onboarding(oid: str) -> dict:
+    ob = ONBOARDINGS.get(oid)
+    if ob is None:
+        raise HTTPException(404, f"no onboarding {oid!r}")
+    from dataclasses import asdict as _asdict
+    out = _asdict(ob)
+    out["summary"] = ob.summary()
+    for t in out["tables"]:
+        if t.get("status") not in (None, "proposing", "failed"):
+            t["blocking"] = onboard.blocking(t)
+    return out
+
+
+@app.delete("/v1/onboardings/{oid}", tags=["onboarding"], status_code=204)
+def delete_onboarding(oid: str) -> None:
+    """Forget the review. Drafts it generated stay; they are drafts like any other."""
+    if not ONBOARDINGS.delete(oid):
+        raise HTTPException(404, f"no onboarding {oid!r}")
+
+
+class TableReviewIn(BaseModel):
+    keys: list[str] = Field(default_factory=list)
+    delta: str | None = None
+    load_mode: Literal["upsert", "append", "snapshot"] | None = None
+    columns: list[dict] | None = Field(
+        default=None, description="The table's tokenization columns as the reviewer "
+                                  "decided them; omitted keeps the current ones.")
+    acknowledge_downgrade: list[str] = Field(
+        default_factory=list,
+        description="PCI columns protected by FPE whose downgrade the caller acknowledges, "
+                    "recorded in the session's name.")
+    confirm: bool = Field(
+        default=False, description="Confirm the table as it stands after this edit.")
+
+
+@app.put("/v1/onboardings/{oid}/tables/{table}", tags=["onboarding"])
+def review_table(oid: str, table: str, payload: TableReviewIn, request: Request) -> dict:
+    """Record a reviewer's keys, delta, load and classification, and confirm.
+
+    Who confirmed is the session's identity, never a field: the claim a
+    generated contract carries is that a person looked at this table.
+    """
+    who, how = artio_auth.acting_identity(request)
+    problems: list[str] = []
+
+    def edit(t: dict) -> None:
+        if t.get("status") in (None, "proposing"):
+            raise ValueError(f"{table} is still being proposed")
+        if t.get("status") == "failed":
+            raise ValueError(f"{table} could not be read: {t.get('error')}")
+        onboard.apply_review(t, payload.keys, payload.delta, payload.load_mode, payload.columns)
+        if payload.acknowledge_downgrade:
+            if not who:
+                raise ValueError("an acknowledgement needs an identity, and this session has none")
+            onboard.acknowledge(t, payload.acknowledge_downgrade, who)
+        if payload.confirm:
+            problems.extend(onboard.blocking(t))
+            if problems:
+                return
+            t["status"] = "confirmed"
+            t["confirmed_by"], t["confirmed_at"], t["confirmed_auth"] = who or None, onboard._now(), how
+
+    try:
+        ob = ONBOARDINGS.update_table(oid, table, edit)
+    except KeyError:
+        raise HTTPException(404, f"no table {table!r} in onboarding {oid!r}")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if ob is None:
+        raise HTTPException(404, f"no onboarding {oid!r}")
+    if problems:
+        raise HTTPException(400, f"{table} cannot be confirmed yet: {'; '.join(problems)}")
+    t = next(x for x in ob.tables if x["table"] == table)
+    t["blocking"] = onboard.blocking(t)
+    return t
+
+
+class GenerateIn(BaseModel):
+    tables: list[str] = Field(
+        default_factory=list, description="Which confirmed tables. Empty means all of them.")
+    write_to: str | None = Field(
+        default=None, description="A directory to write every valid contract into as <name>.yaml.")
+
+
+@app.post("/v1/onboardings/{oid}/generate", tags=["onboarding"])
+def generate_onboarding(oid: str, payload: GenerateIn) -> dict:
+    """Turn confirmed tables into drafts, render and validate each, and
+    optionally write the valid ones. An unconfirmed table is never generated."""
+    ob = ONBOARDINGS.get(oid)
+    if ob is None:
+        raise HTTPException(404, f"no onboarding {oid!r}")
+    wanted = set(payload.tables)
+    results = []
+    for t in ob.tables:
+        if wanted and t["table"] not in wanted:
+            continue
+        if t.get("status") not in ("confirmed", "generated"):
+            if wanted:
+                results.append({"table": t["table"], "ok": False,
+                                "error": "not confirmed"})
+            continue
+        existing = DRAFTS.get(t["name"])
+        # The same table onboarded again (a new review of the same source)
+        # replaces its own pipeline's draft; a different pipeline's is never
+        # overwritten by a name that happens to match.
+        same_source = (existing is not None and existing.connection == ob.connection
+                       and (existing.source_table or "").lower() == t["table"].lower())
+        if existing is not None and not same_source and not (t.get("generated") or {}).get("draft") == t["name"]:
+            results.append({"table": t["table"], "name": t["name"], "ok": False,
+                            "error": f"a draft named {t['name']!r} already exists and was not "
+                                     f"made by this onboarding; set a name prefix"})
+            continue
+        try:
+            data = DraftIn(**onboard.draft_fields(t, ob.defaults, ob.connection)).model_dump()
+        except Exception as exc:
+            results.append({"table": t["table"], "name": t["name"], "ok": False, "error": str(exc)})
+            continue
+        data["updated_at"] = onboard._now()
+        # The classification was accepted when the table was confirmed, by the
+        # person who confirmed it — not by whoever pressed Generate.
+        if data["tokenization_columns"]:
+            data["accepted_by"] = t.get("confirmed_by")
+            data["accepted_at"] = t.get("confirmed_at")
+            data["accepted_auth"] = t.get("confirmed_auth")
+        DRAFTS.put(Draft(**data))
+        rendered = render_contract(t["name"])
+        res = {"table": t["table"], "name": t["name"],
+               "ok": bool(rendered["validation"].get("ok")),
+               "validation": rendered["validation"], "warnings": rendered["warnings"]}
+        if payload.write_to and res["ok"]:
+            try:
+                res["written"] = write_contract(t["name"], WriteContractIn(path=payload.write_to))
+            except HTTPException as exc:
+                res["ok"], res["error"] = False, str(exc.detail)
+        results.append(res)
+
+        def mark(t_, res=res):
+            t_["status"] = "generated"
+            t_["generated"] = {"draft": t_["name"], "at": onboard._now(), "ok": res["ok"],
+                               "written": (res.get("written") or {}).get("path")}
+        ONBOARDINGS.update_table(oid, t["table"], mark)
+    return {"id": oid, "results": results,
+            "generated": sum(1 for r in results if r.get("ok")),
+            "failed": sum(1 for r in results if not r.get("ok"))}
+
+
+class TablesIn(BaseModel):
+    tables: list[str] = Field(default_factory=list, description="Which tables. Empty means all that qualify.")
+
+
+@app.get("/v1/orchestra", tags=["onboarding"])
+def orchestra_state() -> dict:
+    """Whether generated pipelines can be handed to Artio Orchestra here."""
+    c = orchestra.config()
+    return {"configured": not c["missing"], "missing": c["missing"], "url": c["url"] or None,
+            "project": c["project"] or None, "environment": c["environment"] or None}
+
+
+@app.post("/v1/onboardings/{oid}/register", tags=["onboarding"])
+def register_onboarding(oid: str, payload: TablesIn, request: Request) -> dict:
+    """Make each generated, valid pipeline an Orchestra job.
+
+    The contract registered is rendered again from the draft at this moment and
+    validated, so what Orchestra runs is what was confirmed — not a file some
+    earlier generate left behind.
+    """
+    cfg = orchestra.config()
+    if cfg["missing"]:
+        raise HTTPException(400, f"Artio Orchestra is not configured for this API: set {', '.join(cfg['missing'])}")
+    ob = ONBOARDINGS.get(oid)
+    if ob is None:
+        raise HTTPException(404, f"no onboarding {oid!r}")
+    wanted = set(payload.tables)
+    results = []
+    for t in ob.tables:
+        if wanted and t["table"] not in wanted:
+            continue
+        if t.get("status") != "generated" or not (t.get("generated") or {}).get("ok"):
+            if wanted:
+                results.append({"table": t["table"], "ok": False, "error": "not generated, or not valid"})
+            continue
+        try:
+            rendered = render_contract(t["name"])
+            if not rendered["validation"].get("ok"):
+                raise orchestra.OrchestraError(f"the contract no longer validates: {rendered['validation']}")
+            dec = t["decision"]
+            reg = orchestra.register(
+                cfg, t["name"], rendered["yaml"], dataset=t["dest_table"], columns=dec["columns"],
+                incremental=dec["load_mode"] in ("upsert", "append") and bool(dec["delta"]),
+                confirmed_by=t.get("confirmed_by"),
+                description=f"Ingest: {t['table']} -> {t['dest_table']} ({dec['load_mode']})",
+                cron=ob.defaults.get("schedule"))
+            res = {"table": t["table"], "ok": True, **reg}
+        except (orchestra.OrchestraError, HTTPException) as exc:
+            res = {"table": t["table"], "ok": False,
+                   "error": str(getattr(exc, "detail", exc))}
+        results.append(res)
+        if res["ok"]:
+            def mark(t_, res=res):
+                t_["registered"] = {"job_id": res["job_id"], "at": onboard._now(),
+                                    "incremental": res["incremental"], "schedule": res["schedule"],
+                                    "contract": res["contract"]}
+            ONBOARDINGS.update_table(oid, t["table"], mark)
+    return {"id": oid, "results": results,
+            "registered": sum(1 for r in results if r["ok"]),
+            "failed": sum(1 for r in results if not r["ok"])}
+
+
+@app.post("/v1/onboardings/{oid}/run", tags=["onboarding"])
+def run_onboarding(oid: str, payload: TablesIn, request: Request) -> dict:
+    """Ask Orchestra to run each registered pipeline now."""
+    cfg = orchestra.config()
+    if cfg["missing"]:
+        raise HTTPException(400, f"Artio Orchestra is not configured for this API: set {', '.join(cfg['missing'])}")
+    ob = ONBOARDINGS.get(oid)
+    if ob is None:
+        raise HTTPException(404, f"no onboarding {oid!r}")
+    who, _ = artio_auth.acting_identity(request)
+    wanted = set(payload.tables)
+    results = []
+    for t in ob.tables:
+        if (wanted and t["table"] not in wanted) or not t.get("registered"):
+            continue
+        try:
+            results.append({"table": t["table"], "ok": True, **orchestra.run(cfg, t["name"], who)})
+        except orchestra.OrchestraError as exc:
+            results.append({"table": t["table"], "ok": False, "error": str(exc)})
+    return {"id": oid, "results": results, "requested": sum(1 for r in results if r["ok"])}
+
+
+@app.get("/v1/onboardings/{oid}/runs", tags=["onboarding"])
+def onboarding_runs(oid: str) -> dict:
+    """Each registered pipeline's latest Orchestra run and the rows it read."""
+    cfg = orchestra.config()
+    ob = ONBOARDINGS.get(oid)
+    if ob is None:
+        raise HTTPException(404, f"no onboarding {oid!r}")
+    if cfg["missing"]:
+        return {"id": oid, "configured": False, "runs": {}}
+    names = {t["name"]: t["table"] for t in ob.tables if t.get("registered")}
+    try:
+        latest = orchestra.latest_runs(cfg, list(names))
+    except orchestra.OrchestraError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return {"id": oid, "configured": True,
+            "runs": {names[n]: r for n, r in latest.items()}}
 
 
 @app.get("/v1/licence", tags=["classification"])

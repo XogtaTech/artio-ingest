@@ -570,6 +570,33 @@ export const api = {
 
   // Writes the contract to a file — the artifact artio-run executes, and the
   // one version control can hold. Rendering alone only put YAML on screen.
+  // Onboarding a whole schema: proposed in the background, polled, reviewed
+  // table by table, then generated into drafts.
+  startOnboarding: (body: OnboardingStart) =>
+    post("/v1/onboardings", body).then(json<OnboardingSummary>),
+  onboardings: () => fetch("/v1/onboardings").then(json<OnboardingSummary[]>),
+  onboarding: (id: string) =>
+    fetch(`/v1/onboardings/${encodeURIComponent(id)}`).then(json<Onboarding>),
+  deleteOnboarding: (id: string) =>
+    fetch(`/v1/onboardings/${encodeURIComponent(id)}`, { method: "DELETE" }).then(noContent),
+  reviewTable: (id: string, table: string, body: TableReview) =>
+    fetch(`/v1/onboardings/${encodeURIComponent(id)}/tables/${encodeURIComponent(table)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(json<OnboardTable>),
+  generateOnboarding: (id: string, body: { tables?: string[]; write_to?: string | null }) =>
+    post(`/v1/onboardings/${encodeURIComponent(id)}/generate`, body).then(json<GenerateResult>),
+  orchestra: () => fetch("/v1/orchestra").then(json<OrchestraState>),
+  registerOnboarding: (id: string, tables: string[] = []) =>
+    post(`/v1/onboardings/${encodeURIComponent(id)}/register`, { tables })
+      .then(json<{ registered: number; failed: number; results: { table: string; ok: boolean; error?: string; job_id?: string; incremental?: boolean }[] }>),
+  runOnboarding: (id: string, tables: string[] = []) =>
+    post(`/v1/onboardings/${encodeURIComponent(id)}/run`, { tables })
+      .then(json<{ requested: number; results: { table: string; ok: boolean; error?: string }[] }>),
+  onboardingRuns: (id: string) =>
+    fetch(`/v1/onboardings/${encodeURIComponent(id)}/runs`).then(json<{ configured: boolean; runs: Record<string, PipelineRun> }>),
+
   writeContract: (name: string, path: string) =>
     fetch(`/v1/drafts/${encodeURIComponent(name)}/write`, {
       method: "POST",
@@ -584,4 +611,116 @@ export type WriteResult = {
   bytes: number;
   sha256: string;
   replaced: boolean;
+};
+
+export type OrchestraState = {
+  configured: boolean; missing: string[]; url: string | null;
+  project: string | null; environment: string | null;
+};
+
+export type PipelineRun = {
+  status: string; started_at: string; finished_at?: string | null;
+  correlation_id?: string | null; rows: number | null;
+};
+
+export type OnboardingStart = {
+  connection: string;
+  schema: string;
+  tables?: string[];
+  regions: string[];
+  catalog: string | null;
+  namespace: string;
+  name_prefix: string;
+  landed_prefix: string | null;
+  subject_type: string;
+  schedule?: string | null;
+};
+
+export type OnboardingSummary = {
+  id: string;
+  connection: string;
+  schema: string;
+  status: "proposing" | "ready" | "failed";
+  detail: string | null;
+  created_at: string;
+  created_by: string | null;
+  tables: number;
+  counts: Record<string, number>;
+};
+
+/** A tokenization column as the contract carries it. */
+export type OnboardColumn = {
+  name: string;
+  class: string;
+  mode: string;
+  classified_by?: string | null;
+  tweak_scope?: string;
+  mask_keep_last?: number;
+  subject_column?: string;
+  subject_type?: string;
+  determinism?: string;
+  acknowledged_by?: string;
+  acknowledged_at?: string;
+};
+
+export type DeltaCandidate = { column: string; score: number; basis: string };
+
+export type OnboardTable = {
+  table: string;
+  name: string;
+  dest_table: string;
+  status: "proposing" | "proposed" | "failed" | "confirmed" | "generated";
+  error?: string | null;
+  fields?: Field[];
+  rows_sampled?: number;
+  warnings?: string[];
+  classification?: Proposal[];
+  keys?: { proposed: string[]; basis: string; note: string; alternatives: string[][] };
+  delta?: { proposed: string | null; basis: string; candidates: DeltaCandidate[] };
+  load?: { proposed: string; explained: string };
+  decision?: { keys: string[]; delta: string | null; load_mode: LoadMode; columns: OnboardColumn[] };
+  attention?: string[];
+  blocking?: string[];
+  confirmed_by?: string | null;
+  confirmed_at?: string | null;
+  generated?: { draft: string; at: string; ok: boolean; written: string | null } | null;
+  registered?: { job_id: string; at: string; incremental: boolean; schedule: string; contract: string } | null;
+};
+
+export type LoadMode = "upsert" | "append" | "snapshot";
+
+export type Onboarding = {
+  id: string;
+  connection: string;
+  schema: string;
+  regions: string[];
+  defaults: Record<string, string | null>;
+  created_at: string;
+  created_by: string | null;
+  status: "proposing" | "ready" | "failed";
+  detail: string | null;
+  keys_available: boolean;
+  tables: OnboardTable[];
+  summary: OnboardingSummary;
+};
+
+export type TableReview = {
+  keys: string[];
+  delta: string | null;
+  load_mode: LoadMode | null;
+  columns?: OnboardColumn[];
+  acknowledge_downgrade?: string[];
+  confirm?: boolean;
+};
+
+export type GenerateResult = {
+  id: string;
+  generated: number;
+  failed: number;
+  results: {
+    table: string; name?: string; ok: boolean; error?: string;
+    validation?: { ok: boolean; errors?: string[]; [k: string]: unknown };
+    warnings?: string[];
+    written?: WriteResult;
+  }[];
 };

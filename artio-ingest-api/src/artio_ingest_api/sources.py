@@ -598,6 +598,44 @@ def list_tables(conn: Connection) -> list[dict]:
     return payload.get("tables", [])
 
 
+def describe_keys(conn: Connection, schema: str | None = None,
+                  table: str | None = None) -> dict[str, dict]:
+    """Each table's declared keys, from the source's own catalog.
+
+    Primary key, unique constraints, identity and rowversion columns, keyed by
+    the qualified name -list-tables reports. Asked of artio-extract for the
+    reason list_tables is: one component decides what a source contains.
+
+    Raises SampleError when the catalog cannot be read for keys — a dialect
+    artio-extract does not describe, or an account that may read tables but not
+    their constraints. Callers treat that as "keys unknown", never as "no keys":
+    a table proposed for a full snapshot because nobody could see its primary
+    key is a proposal resting on nothing.
+    """
+    from .store import resolve_dsn
+
+    dsn = resolve_dsn(conn)
+    if not dsn:
+        raise SampleError(f"{conn.name}: no credential resolved, so its keys cannot be read")
+    driver = "postgres" if conn.kind == "postgres" else conn.kind
+    cmd = [_extract_binary(), "sql", "-describe-keys", "-driver", driver, "-dsn", "${PARQ_DSN}"]
+    if schema:
+        cmd += ["-schema", schema]
+    if table:
+        cmd += ["-from-table", table]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True,
+                             env=_dsn_env(dsn))
+        payload = json.loads(out.stdout or "{}")
+    except subprocess.CalledProcessError as exc:
+        raise SampleError(f"could not read keys: {exc.stderr.strip()[:300]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise SampleError("reading keys timed out") from exc
+    except json.JSONDecodeError as exc:
+        raise SampleError(f"unparseable keys: {exc}") from exc
+    return {t.get("qualified") or t.get("name"): t for t in payload.get("tables", [])}
+
+
 def _file_schema(conn: Connection) -> list[Field]:
     """Schema for a convertible file source, as the converter will produce it.
 

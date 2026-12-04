@@ -698,3 +698,19 @@ td .inline-actions select {
 .brand-mark { min-width: 0; }
 .brand-mark svg,
 .brand-mark img { max-width: 100%; height: auto; }
+
+/* Onboarding a schema: one row per table, its three decisions side by side. */
+.onboard-table { width: 100%; border-collapse: collapse; }
+.onboard-table > thead th { text-align: left; font-size: var(--label-size); color: var(--text-tertiary); padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+.onboard-table > tbody > tr > td { vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+.onboard-table td > small { display: block; margin-top: 4px; max-width: 32ch; }
+.onboard-table .pills { gap: 6px; align-items: center; }
+.onboard-table .pill { padding: 2px 8px; }
+.onboard-table .pill .link-button { margin-left: 4px; padding: 0; }
+.onboard-table select { max-width: 22ch; }
+.attention-list { margin: 6px 0 0; padding-left: 16px; max-width: 34ch; }
+.onboard-detail > td { background: var(--rail); }
+.onboard-detail table { width: 100%; border-collapse: collapse; }
+.onboard-detail th { text-align: left; font-size: var(--label-size); color: var(--text-tertiary); padding: 4px 8px; }
+.onboard-detail td { padding: 4px 8px; border-top: 1px solid var(--hairline); }
+.onboard-table .status-text, .attention-list .status-text { white-space: normal; font-weight: 500; }

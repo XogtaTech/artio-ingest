@@ -122,8 +122,8 @@ def test_provenance_travels_in_the_rendered_contract(monkeypatch, tmp_path):
 
     assert doc["provenance"] == {
         "accepted_by": "alice", "accepted_at": "2026-09-09T21:00:00+00:00",
-        "accepted_auth": "basic", "committed_by": "bob",
-        "committed_at": "2026-09-09T21:30:00+00:00", "committed_auth": "oidc",
+        "accepted_via": "basic", "committed_by": "bob",
+        "committed_at": "2026-09-09T21:30:00+00:00", "committed_via": "oidc",
     }
 
 

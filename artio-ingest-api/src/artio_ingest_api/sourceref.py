@@ -186,6 +186,10 @@ def as_connection(ref: SourceRef, base=None):
         environment=getattr(base, "environment", "dev"),
         dsn=getattr(base, "dsn", None),
         dsn_env=getattr(base, "dsn_env", None),
+        # A credential by reference (vault:, env:, awssm: …). Dropped here, a
+        # connection whose tables could be listed could not be sampled: listing
+        # reads the stored connection, sampling reads this copy of it.
+        dsn_ref=getattr(base, "dsn_ref", None),
         table=ref.table,
         query=ref.query,
         path=ref.path,

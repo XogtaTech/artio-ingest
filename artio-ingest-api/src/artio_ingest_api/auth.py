@@ -546,6 +546,19 @@ AUTHORING_ROUTES = frozenset({
     ("POST", "/v1/drafts/{name}/write"),
     ("POST", "/v1/drafts/{name}/publish"),
     ("POST", "/v1/drafts/{name}/acknowledge-downgrade"),
+    # Onboarding a schema is authoring many pipelines at once: the same role.
+    ("POST", "/v1/onboardings"),
+    ("GET", "/v1/onboardings"),
+    ("GET", "/v1/onboardings/{oid}"),
+    ("DELETE", "/v1/onboardings/{oid}"),
+    ("PUT", "/v1/onboardings/{oid}/tables/{table}"),
+    ("POST", "/v1/onboardings/{oid}/generate"),
+    # Handing confirmed pipelines to Orchestra and running them is part of
+    # onboarding them; where Orchestra is stays a deployment setting (env).
+    ("GET", "/v1/orchestra"),
+    ("POST", "/v1/onboardings/{oid}/register"),
+    ("POST", "/v1/onboardings/{oid}/run"),
+    ("GET", "/v1/onboardings/{oid}/runs"),
     ("GET", "/v1/contracts/discover"),
     ("POST", "/v1/discoveries"),
     ("POST", "/v1/classifications"),
