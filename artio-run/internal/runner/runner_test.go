@@ -291,7 +291,9 @@ func TestToolProcess(t *testing.T) {
 		// What each catalog says its watermark is. TEST_WATERMARKS is
 		// uri=value pairs; a catalog not named there has none.
 		if len(args) > 0 && args[0] == "watermark" {
-			if value := fakeWatermark(flagValue(args, "-catalog-uri")); value != "" {
+			if value := fakeWatermark(flagValue(args, "-catalog-uri")); value == "ABSENT" {
+				fmt.Println("absent") // no such table, as artio-load says it
+			} else if value != "" {
 				fmt.Println("updated_at")
 				fmt.Println(value)
 			}

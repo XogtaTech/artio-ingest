@@ -116,6 +116,80 @@ func TestASingleDestinationStillReadsItsTable(t *testing.T) {
 	}
 }
 
+// A destination table that is not there holds nothing, so the run reads from
+// the beginning — even with local history from an earlier load. Continuing
+// from that history after the table was dropped loaded only the rows past an
+// old watermark into a new, empty table, and reported success.
+func TestADroppedDestinationIsAFirstRunNotAContinuation(t *testing.T) {
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installFakeTools(t, binDir)
+
+	const primary = "https://primary.example/catalog"
+	t.Setenv("TEST_WATERMARKS", primary+"=ABSENT")
+	t.Setenv("TEST_PARQ_BINARY", os.Args[0])
+
+	c := watermarkContract(t, dir, primary)
+	state := filepath.Join(dir, "state", c.Name)
+	old := filepath.Join(state, "runs", "old")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "extract.manifest.json"), []byte(`{}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("runs", "old"), filepath.Join(state, "latest")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := sinceArgs(Options{BinDir: binDir}, c, filepath.Join(state, "runs", "now"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("with no destination table the run continued from local history: %q", got)
+	}
+}
+
+// A table that exists but records no watermark — loaded by a release that did
+// not write one — still continues from the local history, as before.
+func TestATableWithoutAWatermarkStillContinuesFromHistory(t *testing.T) {
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installFakeTools(t, binDir)
+
+	const primary = "https://primary.example/catalog"
+	t.Setenv("TEST_WATERMARKS", "")
+	t.Setenv("TEST_PARQ_BINARY", os.Args[0])
+
+	c := watermarkContract(t, dir, primary)
+	state := filepath.Join(dir, "state", c.Name)
+	old := filepath.Join(state, "runs", "old")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "extract.manifest.json"), []byte(`{}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("runs", "old"), filepath.Join(state, "latest")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := sinceArgs(Options{BinDir: binDir}, c, filepath.Join(state, "runs", "now"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flagValue(got, "-since-manifest") == "" {
+		t.Fatalf("a table with no recorded watermark no longer continues from history: %q", got)
+	}
+}
+
 // watermarkContract is an incremental contract writing to the primary and to
 // every further catalog named.
 func watermarkContract(t *testing.T, dir, primary string, mirrors ...string) *contract.Contract {

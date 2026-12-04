@@ -1510,6 +1510,13 @@ func sinceArgs(opts Options, c *contract.Contract, runDir string) ([]string, err
 	case watermarkAgreed:
 		return []string{"-since-watermark-column", column, "-since-watermark-value", value}, nil
 
+	case watermarkNoTable:
+		// No destination has the table: never created, or dropped since. It
+		// holds nothing, so this is a first run whatever the local history
+		// says. Continuing from that history loaded only the rows past the
+		// watermark of a table that no longer exists, and reported success.
+		return nil, nil
+
 	case watermarkUnreachable:
 		// value carries the catalog that could not be reached.
 		return nil, fmt.Errorf(
@@ -1564,6 +1571,9 @@ const (
 	// watermarkUnreachable: one of them could not be asked, so where the
 	// contract has got to is unknown rather than disputed.
 	watermarkUnreachable
+	// watermarkNoTable: no destination has the table at all, so there is
+	// nothing to continue from.
+	watermarkNoTable
 )
 
 // watermarkFromDestination asks the destination table how far the source had
@@ -1739,9 +1749,12 @@ func unfinishedBatch(contractStateDir string) (readyForDelivery, string, bool) {
 // destination is at the same place.
 func watermarkAcrossDestinations(opts Options, c *contract.Contract) (column, value string, state watermarkState) {
 	catalogs := destinationCatalogs(c)
-	seen := 0
+	seen, missing := 0, 0
 	for _, catalog := range catalogs {
-		gotColumn, gotValue, asked := watermarkFromCatalog(opts, c, catalog)
+		gotColumn, gotValue, asked, noTable := watermarkFromCatalog(opts, c, catalog)
+		if noTable {
+			missing++
+		}
 		if !asked {
 			// The question could not be put. Nothing can be concluded about
 			// where this destination has got to, so nothing can be concluded
@@ -1765,6 +1778,8 @@ func watermarkAcrossDestinations(opts Options, c *contract.Contract) (column, va
 		}
 	}
 	switch {
+	case missing == len(catalogs):
+		return "", "", watermarkNoTable
 	case seen == 0:
 		return "", "", watermarkAbsent
 	case seen < len(catalogs):
@@ -1798,23 +1813,30 @@ func destinationCatalogs(c *contract.Contract) []contract.Catalog {
 // read as disagreement, and the run stopped saying "the destinations are not
 // at the same watermark and replaying the last batch did not put that right" —
 // which sends an operator looking for a data problem when a container is down.
-func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.Catalog) (column, value string, asked bool) {
+//
+// noTable reports that the catalog answered that the table is not there,
+// which artio-load says as the single line "absent".
+func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.Catalog) (column, value string, asked, noTable bool) {
 	argv, env, err := watermarkArgv(c, catalog)
 	if err != nil {
-		return "", "", false
+		return "", "", false, false
 	}
 	cmd := exec.Command(bin(opts, "artio-load"), argv...)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.Output()
 	if err != nil {
-		return "", "", false
+		return "", "", false, false
 	}
-	lines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
+	text := strings.TrimRight(string(out), "\n")
+	if text == "absent" {
+		return "", "", true, true
+	}
+	lines := strings.SplitN(text, "\n", 2)
 	if len(lines) != 2 || lines[0] == "" {
-		return "", "", true // answered, and has none
+		return "", "", true, false // answered, and has none
 	}
 
-	return lines[0], lines[1], true
+	return lines[0], lines[1], true, false
 }
 
 func latestExtractManifest(contractStateDir string) (string, error) {

@@ -1639,6 +1639,14 @@ func watermarkValue(m *inmanifest.Manifest) string {
 // either the contract is not incremental, or nothing has been loaded yet.
 // That is not an error, and exiting non-zero for it would make a first run
 // look like a failure.
+//
+// One line, "absent", means there is no table at all. That is a different
+// answer from a table with no watermark, and the caller needs it: a table
+// loaded by a release that recorded no watermark is continued from the local
+// run history, but a table that is not there — never created, or dropped —
+// holds nothing, and continuing from history would load only the rows past
+// a watermark of data that is gone. A caller that predates this reads one
+// line as no watermark, as before.
 func runWatermark(args []string) int {
 	fs := flag.NewFlagSet("watermark", flag.ExitOnError)
 	c := addCommon(fs)
@@ -1659,6 +1667,7 @@ func runWatermark(args []string) int {
 		// answer as a table that has one and has never been loaded: nothing.
 		// The next run reads from the beginning either way.
 		if errors.Is(err, catalog.ErrNoSuchTable) {
+			fmt.Println("absent")
 			return 0
 		}
 
