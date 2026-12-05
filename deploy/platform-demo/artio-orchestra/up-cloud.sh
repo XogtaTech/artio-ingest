@@ -31,7 +31,7 @@ DSN=$(kubectl -n artio-orchestra get secret artio-orchestra-bus-database -o json
     ARTIO_ORCHESTRA_TRANSPORT=postgres ARTIO_ORCHESTRA_BUS_DATABASE="$DSN" ARTIO_ORCHESTRA_BUS_LABEL=PostgreSQL \
     ARTIO_ORCHESTRA_AUTH_MODE=header ARTIO_ORCHESTRA_JSON_LOGGING=true \
     ARTIO_ORCHESTRA_AGENT_ID=mac-host-agent ARTIO_ORCHESTRA_PROJECT_ID=retail-banking ARTIO_ORCHESTRA_CHILD_AIRFLOW_REF=none \
-    ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_STATE_DATABASE="$ST/agent-cloud.db" \
+    ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE="$DSN" \
     ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES=
   nohup "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 & echo $! > "$ST/agent.pid" )
 curl -s http://127.0.0.1:${ARTIO_ORCHESTRA_PORT:-8080}/health/ready; echo
