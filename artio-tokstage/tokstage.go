@@ -58,6 +58,9 @@ type KeyVault interface {
 }
 
 // Modes, matching the contract's tokenization block.
+// FPEKeyLen is the only FF1 key length tokstage accepts: AES-256.
+const FPEKeyLen = 32
+
 const (
 	ModeFPE          = "fpe"
 	ModeVaultToken   = "vault-token"
@@ -406,6 +409,15 @@ func New(o Options) (*Stage, error) {
 		if len(key) == 0 {
 			return nil, fmt.Errorf(
 				"tokstage: column %q asks for fpe but no key was supplied", spec.Name)
+		}
+		// AES-256 only. A token is meant to outlive the pipeline that made it,
+		// and against a quantum search a 128-bit key keeps about 64 bits of
+		// strength where a 256-bit key keeps 128. The FF1 primitive still takes
+		// 16 and 24 bytes, for the NIST vectors.
+		if len(key) != FPEKeyLen {
+			return nil, fmt.Errorf(
+				"tokstage: column %q: the fpe key is %d bytes; it must be %d (AES-256)",
+				spec.Name, len(key), FPEKeyLen)
 		}
 		scopeName := spec.TweakScope
 		if scopeName == "" {

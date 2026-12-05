@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-var key = []byte("0123456789abcdef") // 16 bytes, AES-128
+var key = []byte("0123456789abcdef0123456789abcdef") // 32 bytes, AES-256
 
 func stage(t *testing.T, cols ...Column) *Stage {
 	t.Helper()
@@ -302,5 +302,21 @@ func TestUnknownModeRefusedLoudly(t *testing.T) {
 		Columns: []Column{{Name: "x", Class: "pii", Mode: "tokenify"}}})
 	if err == nil || !strings.Contains(err.Error(), "unknown mode") {
 		t.Fatalf("unknown mode not refused loudly: %v", err)
+	}
+}
+
+// FPE takes an AES-256 key only. A 128- or 192-bit key would leave long-lived
+// tokens with half the strength against a quantum search.
+func TestFPEKeyMustBeAES256(t *testing.T) {
+	for _, n := range []int{16, 24} {
+		_, err := New(Options{Dataset: "patients", Key: make([]byte, n),
+			Columns: []Column{{Name: "ssn", Mode: ModeFPE}}})
+		if err == nil {
+			t.Errorf("a %d-byte fpe key was accepted", n)
+		}
+	}
+	if _, err := New(Options{Dataset: "patients", Key: make([]byte, FPEKeyLen),
+		Columns: []Column{{Name: "ssn", Mode: ModeFPE}}}); err != nil {
+		t.Errorf("a %d-byte fpe key was refused: %v", FPEKeyLen, err)
 	}
 }

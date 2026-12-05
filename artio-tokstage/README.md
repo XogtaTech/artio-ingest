@@ -12,7 +12,8 @@ recorded in the run manifest as `Stats`.
 
 - **fpe**: FF1 format-preserving encryption (NIST SP 800-38G), embedded and
   stateless, keyed from the environment (artio-extract reads
-  `ARTIO_FPE_KEY`). Digits stay digits, letters stay letters, separators stay
+  `ARTIO_FPE_KEY`, a 256-bit AES key as 64 hex characters; shorter keys are
+  refused). Digits stay digits, letters stay letters, separators stay
   put, so downstream format validation keeps passing. The tweak is derived
   from `tweak_scope` (`column` by default; wider scopes opt in to linkage).
   Optional `luhn` keeps the check digit valid across encryption (recomputed,

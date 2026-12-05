@@ -17,7 +17,7 @@ import (
 func TestEachVaultGetsItsOwnBudget(t *testing.T) {
 	t.Setenv(VaultURIEnv, "http://custody.example.test")
 	t.Setenv(KeyringURIEnv, "http://keyring.example.test")
-	t.Setenv(FPEKeyEnv, "00112233445566778899aabbccddeeff")
+	t.Setenv(FPEKeyEnv, "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
 
 	spec := `[
 		{"name":"card_number","class":"pci","mode":"vault-token"},

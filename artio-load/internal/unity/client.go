@@ -158,7 +158,7 @@ func NewClient(cfg Config) *Client {
 		http: &http.Client{
 			Timeout: requestTimeout,
 			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+				TLSClientConfig: &tls.Config{MinVersion: tlsMinVersion()},
 			},
 		},
 		now: time.Now,
@@ -449,4 +449,14 @@ func (c *Client) SetColumnTags(ctx context.Context, table string, cols []Column,
 		}
 	}
 	return tagged, nil
+}
+
+// tlsMinVersion is TLS 1.3 unless ARTIO_TLS_MIN=1.2. TLS 1.3 is where Go
+// negotiates the hybrid post-quantum key exchange (X25519MLKEM768);
+// ARTIO_TLS_MIN=1.2 is the path for an older server that cannot speak 1.3.
+func tlsMinVersion() uint16 {
+	if strings.TrimSpace(os.Getenv("ARTIO_TLS_MIN")) == "1.2" {
+		return tls.VersionTLS12
+	}
+	return tls.VersionTLS13
 }

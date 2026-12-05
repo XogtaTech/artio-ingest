@@ -91,7 +91,7 @@ func (v *Vault) httpClient() (*http.Client, error) {
 			"token this client sends can be collected by anything on the path. "+
 			"Never do this outside a development machine.", v.Address)
 	}
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: v.InsecureSkipVerify} //nolint:gosec
+	tlsCfg := &tls.Config{MinVersion: tlsMinVersion(), InsecureSkipVerify: v.InsecureSkipVerify} //nolint:gosec
 	if v.CACertFile != "" {
 		pem, err := os.ReadFile(v.CACertFile)
 		if err != nil {
@@ -274,4 +274,14 @@ func (v *Vault) read(ctx context.Context, token, path string, version int, ref R
 		return "", 0, err
 	}
 	return val, resp.Data.Metadata.Version, nil
+}
+
+// tlsMinVersion is TLS 1.3 unless ARTIO_TLS_MIN=1.2. TLS 1.3 is where Go
+// negotiates the hybrid post-quantum key exchange (X25519MLKEM768);
+// ARTIO_TLS_MIN=1.2 is the path for an older server that cannot speak 1.3.
+func tlsMinVersion() uint16 {
+	if strings.TrimSpace(os.Getenv("ARTIO_TLS_MIN")) == "1.2" {
+		return tls.VersionTLS12
+	}
+	return tls.VersionTLS13
 }

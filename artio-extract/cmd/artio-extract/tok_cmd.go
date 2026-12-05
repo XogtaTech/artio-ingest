@@ -253,11 +253,10 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 		if err != nil {
 			return nil, fmt.Errorf("%s is not hex: %w", FPEKeyEnv, err)
 		}
-		switch len(k) {
-		case 16, 24, 32:
-		default:
+		if len(k) != tokstage.FPEKeyLen {
 			return nil, fmt.Errorf(
-				"%s decodes to %d bytes; AES needs 16, 24 or 32", FPEKeyEnv, len(k))
+				"%s decodes to %d bytes; it must be %d (AES-256, 64 hex characters)",
+				FPEKeyEnv, len(k), tokstage.FPEKeyLen)
 		}
 		key = k
 	}
@@ -439,7 +438,9 @@ func estateTLS(endpoint, caEnv, certEnv, keyEnv string) (*tls.Config, error) {
 	if !pool.AppendCertsFromPEM(pem) {
 		return nil, fmt.Errorf("%s: %s contains no usable certificates", caEnv, ca)
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
+	// TLS 1.3, which Custody and Keyring require: it carries the hybrid
+	// post-quantum key exchange.
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}
 	switch {
 	case cert == "" && key == "":
 	case cert == "" || key == "":

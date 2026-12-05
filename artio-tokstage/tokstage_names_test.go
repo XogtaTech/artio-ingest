@@ -18,7 +18,7 @@ func TestNamesCoversEveryMode(t *testing.T) {
 	}
 	s, err := New(Options{
 		Dataset: "d", Columns: cols,
-		Key:   make([]byte, 16),
+		Key:   make([]byte, 32),
 		Vault: stubVault{},
 	})
 	if err != nil {

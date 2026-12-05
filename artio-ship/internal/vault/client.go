@@ -30,10 +30,10 @@ type Client struct {
 	clientToken []byte
 }
 
-// NewClient creates a Vault client with TLS 1.2+ enforced.
+// NewClient creates a Vault client with TLS 1.3 enforced (ARTIO_TLS_MIN=1.2 lowers it).
 func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
 	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
+		MinVersion: tlsMinVersion(),
 		//nolint:gosec // InsecureSkipVerify is only set when explicitly requested for local dev
 		InsecureSkipVerify: cfg.VaultSkipVerify,
 	}
@@ -397,4 +397,14 @@ func extractStringPath(m map[string]any, keys ...string) (string, error) {
 		return "", fmt.Errorf("path %v: not a non-empty string", keys)
 	}
 	return s, nil
+}
+
+// tlsMinVersion is TLS 1.3 unless ARTIO_TLS_MIN=1.2. TLS 1.3 is where Go
+// negotiates the hybrid post-quantum key exchange (X25519MLKEM768);
+// ARTIO_TLS_MIN=1.2 is the path for an older server that cannot speak 1.3.
+func tlsMinVersion() uint16 {
+	if strings.TrimSpace(os.Getenv("ARTIO_TLS_MIN")) == "1.2" {
+		return tls.VersionTLS12
+	}
+	return tls.VersionTLS13
 }
