@@ -103,6 +103,7 @@ feed. Nothing is loaded by hand.
     ./day.sh 2                 # 2026-09-02: 1% of the profiles change
     ./day.sh 3                 # and so on; each day is the same graph
     ./ehr/onboard.sh all       # the EHR databases, onboarded through Onboard schema (GUIDE.md 2.6)
+    ./bank/onboard.sh all      # the bank's debit databases, the same way
 
 `register.py` also creates the `ingest-lane` resource that onboarded
 pipelines run on (`ARTIO_ORCHESTRA_INGEST_LANE`, 4 at a time); without it

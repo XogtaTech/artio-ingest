@@ -19,10 +19,15 @@
 # then the engine stopped, so the next one has the memory.
 #
 # Needs setup.sh, estate.sh 1 and artio-orchestra/register.py first; starts
-# the authoring plane and Artio Custody (two columns per kind are card numbers).
+# the authoring plane, Artio Custody (card numbers) and Artio Keyring (SSNs,
+# each sealed under its person's own key).
 # Screenshots and each run's results land in evidence/onboard/<kind>/.
+#
+# ARTIO_DATASET=bank does the same for the bank set (bank/onboard.sh): 16
+# debit-bank tables a kind, evidence in evidence/onboard-bank/<kind>/.
 set -eu
 D=$(cd "$(dirname "$0")/.." && pwd); cd "$D"
+SET=${ARTIO_DATASET:-ehr}; export ARTIO_DATASET=$SET
 PY="$D/ehr/.venv/bin/python"
 [ -x "$PY" ] || { echo "onboard.sh: the EHR environment is missing; run ./setup.sh" >&2; exit 2; }
 [ $# -gt 0 ] || { sed -n 2,24p "$0" >&2; exit 2; }
@@ -38,19 +43,19 @@ journey() {  # <onboard|rerun> <kind> <name>: the UI journey, its log shown, its
   # Db2's image is amd64 only: on Apple silicon it is emulated, and reading
   # its catalog and sampling 18 tables can take most of an hour on a busy Mac.
   case $2 in db2) t=${JOURNEY_PROPOSE_TIMEOUT:-3600} ;; *) t=${JOURNEY_PROPOSE_TIMEOUT:-600} ;; esac
-  JOURNEY_PROPOSE_TIMEOUT=$t node ui/onboard-journey.mjs "$1" ".state/ehr/spec-$2.json" "$out/$3" > "$out/$3.log" 2>&1 || rc=$?
+  JOURNEY_PROPOSE_TIMEOUT=$t node ui/onboard-journey.mjs "$1" ".state/$SET/spec-$2.json" "$out/$3" > "$out/$3.log" 2>&1 || rc=$?
   grep -v '^{' "$out/$3.log" || true
   tail -1 "$out/$3.log" > "$out/$3.json"
   return $rc
 }
 
-./estate.sh up authoring custody >/dev/null && log "authoring plane and Artio Custody up"
-EV="$D/evidence/onboard"; mkdir -p "$EV"
+./estate.sh up authoring custody keyring >/dev/null && log "authoring plane, Artio Custody and Artio Keyring up"
+if [ "$SET" = ehr ]; then EV="$D/evidence/onboard"; else EV="$D/evidence/onboard-$SET"; fi; mkdir -p "$EV"
 status=0; summary=""
 for kind in "$@"; do
   case $kind in postgres) engine=src-pg ;; sqlserver) engine=mssql ;; sqlite) engine=- ;; *) engine=$kind ;; esac
   out="$EV/$kind"; rm -rf "$out"; mkdir -p "$out"
-  log "== $kind"
+  log "== $SET $kind"
   if [ "$engine" != - ]; then ./estate.sh up "$engine" >/dev/null && log "$engine up"; fi
   ok=1
   "$PY" ehr/ehr.py data "$kind" && "$PY" ehr/ehr.py connect "$kind" && "$PY" ehr/ehr.py spec "$kind" || ok=0
@@ -70,5 +75,5 @@ for kind in "$@"; do
   # The branch Postgres is the banking day's too; the others are only ours.
   if [ "$engine" != - ] && [ "$engine" != src-pg ]; then ./estate.sh down "$engine"; fi
 done
-log "onboarded:$summary"
+log "$SET onboarded:$summary"
 exit $status

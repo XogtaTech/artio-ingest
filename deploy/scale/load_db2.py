@@ -18,12 +18,15 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import emr_schema as S
+import importlib
+import os
+
+S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 import make_sources as M
 
 CONTAINER = "artio-db2"
 DB = "EMRDB"
-PREFIX = "db2"
+PREFIX = S.PREFIX["db2"]
 BATCH = 250
 
 

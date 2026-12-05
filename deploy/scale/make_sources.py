@@ -19,7 +19,11 @@ import sys
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import emr_schema as S
+import importlib
+
+# The schema to materialise: the EMR set's by default, the bank's with
+# SCALE_SCHEMA=bank_schema. Both have the same shape.
+S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 
 ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".artio" / "scale"))
 DATA = ROOT / "data"
@@ -44,6 +48,12 @@ def value(table: str, column: str, coltype: str, i: int, rnd: random.Random):
         return 100001 + i
     if column.endswith("_id"):
         return 100001 + rnd.randrange(ROWS)
+    # A schema may name values of its own; the EMR schema has none.
+    hook = getattr(S, "value", None)
+    if hook is not None:
+        v = hook(table, column, coltype, i, rnd, ROWS)
+        if v is not S.UNHANDLED:
+            return v
     if column == "member_id":
         return f"M{100001 + i:09d}"
     if column in ("first_name",):
@@ -236,6 +246,12 @@ def load_via_dsn(dsn: str, prefix: str, engine: str):
         user, password = creds.split(":", 1)
         hostport, db = hostpart.split("/", 1)
         host, port = hostport.split(":")
+        # The database is made if this engine has not got it yet: the bank
+        # set keeps its tables in a database of its own beside the EHR set's.
+        boot = pymysql.connect(host=host, port=int(port), user=user, password=password)
+        with boot.cursor() as c:
+            c.execute(f"CREATE DATABASE IF NOT EXISTS `{db}`")
+        boot.close()
         conn = pymysql.connect(host=host, port=int(port), user=user,
                                password=password, database=db, autocommit=False)
     cur = conn.cursor()

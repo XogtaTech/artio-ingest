@@ -1,5 +1,10 @@
 """The EHR set: eighteen EMR tables in every source kind the platform reads.
 
+ARTIO_DATASET=bank runs the same procedure for the bank set instead: sixteen
+debit-bank tables (deploy/scale/bank_schema.py) in the seven database kinds,
+onboarded through the UI by bank/onboard.sh. The scale run's authored
+contracts (contracts, register, run) are the EHR set's alone.
+
 The schema, the generator and the contracts are the scale run's
 (deploy/scale: emr_schema.py, make_sources.py, artifacts/contracts/, every
 contract authored through the UI, none by hand). This is the demo's side of
@@ -36,24 +41,37 @@ import uuid
 HERE = pathlib.Path(__file__).resolve().parent
 DEMO = HERE.parent
 SCALE = DEMO.parent / "scale"
-STATE = DEMO / ".state" / "ehr"
+# Which set: the schema, the lake namespace its tables land in, the database
+# the engines that take a database name keep it in, and its environment names.
+DATASETS = {
+    "ehr": {"schema": "emr_schema", "namespace": "emr", "database": "emr", "subject": "patient",
+            "rows": "EHR_ROWS", "dsn": "EHR_DSN"},
+    "bank": {"schema": "bank_schema", "namespace": "bank", "database": "bank", "subject": "customer",
+             "rows": "BANK_ROWS", "dsn": "BANK_DSN"},
+}
+SET = os.environ.get("ARTIO_DATASET", "ehr")
+if SET not in DATASETS:
+    sys.exit(f"ehr.py: ARTIO_DATASET={SET} is not a set; choose from {', '.join(DATASETS)}")
+DS = DATASETS[SET]
+STATE = DEMO / ".state" / SET
 CONTRACTS, CONTEXTS = STATE / "contracts", STATE / "contexts"
-# The generator reads its output root and row count when imported.
+# The generator reads its schema, output root and row count when imported.
+os.environ.setdefault("SCALE_SCHEMA", DS["schema"])
 os.environ.setdefault("SCALE_ROOT", str(STATE))
-os.environ.setdefault("SCALE_ROWS", os.environ.get("EHR_ROWS", "2000"))
+os.environ.setdefault("SCALE_ROWS", os.environ.get(DS["rows"], "2000"))
 sys.path.insert(0, str(SCALE))
-import emr_schema as S  # noqa: E402
 import make_sources as M  # noqa: E402
+S = M.S
 
-FILES = ["csv", "jsonl", "parquet", "avro", "fixed", "ebcdic"]
+FILES = [f for f in ["csv", "jsonl", "parquet", "avro", "fixed", "ebcdic"] if f in S.FILE_TYPES]
 DATABASES = ["sqlite", "postgres", "mysql", "mariadb", "oracle", "sqlserver", "db2"]
 KINDS = FILES + DATABASES
 # The engine each database kind needs up, as estate.sh names it.
 ENGINE = {"postgres": "src-pg", "mysql": "mysql", "mariadb": "mariadb",
           "oracle": "oracle", "sqlserver": "mssql", "db2": "db2"}
-DSN_REF = {"postgres": "EHR_DSN_PG", "mysql": "EHR_DSN_MYSQL", "mariadb": "EHR_DSN_MARIA",
-           "sqlserver": "EHR_DSN_MSSQL", "oracle": "EHR_DSN_ORACLE", "db2": "EHR_DSN_DB2",
-           "sqlite": "EHR_DSN_SQLITE"}
+DSN_REF = {k: f"{DS['dsn']}_{v}" for k, v in {
+    "postgres": "PG", "mysql": "MYSQL", "mariadb": "MARIA", "sqlserver": "MSSQL",
+    "oracle": "ORACLE", "db2": "DB2", "sqlite": "SQLITE"}.items()}
 
 PROJECT = "retail-banking"   # the project this machine's agent serves
 LANE = "ehr-lane"            # how many EHR pipelines run at once
@@ -94,14 +112,14 @@ def data(kind: str) -> None:
                 (d / f"{stem}.cpy").write_text(M.copybook_text(table))
                 M.write_fixed(table, rows, d / f"{stem}.dat", ebcdic=(kind == "ebcdic"))
     elif kind == "sqlite":
-        db = M.DATA / "sqlite" / "emr.db"
+        db = M.DATA / "sqlite" / f"{DS['database']}.db"
         db.parent.mkdir(parents=True, exist_ok=True)
         M.load_sqlite(db, prefix)
     elif kind == "postgres":
         M.load_via_dsn("postgresql://artio:artiopw@127.0.0.1:5433/sourcedb", prefix, "postgres")
     elif kind in ("mysql", "mariadb"):
         port = 55541 if kind == "mysql" else 55542
-        M.load_via_dsn(f"mysql://root:artio@127.0.0.1:{port}/emr", prefix, "mysql")
+        M.load_via_dsn(f"mysql://root:artio@127.0.0.1:{port}/{DS['database']}", prefix, "mysql")
     elif kind == "oracle":
         import load_enterprise_dbs as E
         E.load_oracle()
@@ -123,7 +141,8 @@ def data(kind: str) -> None:
             return result
         D.db2 = db2
         D.main()
-        made = D.db2("SELECT COUNT(*) FROM SYSCAT.TABLES WHERE TABSCHEMA = 'DB2INST1' AND TABNAME LIKE 'DB2\\_%' ESCAPE '\\';")
+        made = D.db2("SELECT COUNT(*) FROM SYSCAT.TABLES WHERE TABSCHEMA = 'DB2INST1' "
+                     f"AND TABNAME LIKE '{prefix.upper()}\\_%' ESCAPE '\\';")
         # The count is the line under the column's dashes; "1 record(s)
         # selected" comes after it and is not the answer.
         lines = [l.strip() for l in made.stdout.splitlines()]
@@ -196,7 +215,14 @@ def _toolchain_digest() -> str:
     return "sha256:" + h.hexdigest()
 
 
+def _ehr_only(what: str) -> None:
+    if SET != "ehr":
+        sys.exit(f"ehr.py: {what} uses the scale run's authored contracts, which only the EHR set has; "
+                 f"onboard the {SET} set through the UI ({SET}/onboard.sh)")
+
+
 def contracts(kind: str) -> None:
+    _ehr_only("contracts")
     import yaml
     CONTRACTS.mkdir(parents=True, exist_ok=True)
     CONTEXTS.mkdir(parents=True, exist_ok=True)
@@ -230,12 +256,12 @@ INGEST = os.environ.get("ARTIO_INGEST_API", "http://127.0.0.1:8081")
 CONNECTION_KIND = {"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "oracle": "oracle",
                    "sqlserver": "sqlserver", "db2": "db2", "sqlite": "sqlite"}
 # Where each engine keeps the EHR tables: the schema the onboarding is pointed at.
-SCHEMA = {"postgres": "public", "mysql": "emr", "mariadb": "emr", "oracle": "SYSTEM",
+SCHEMA = {"postgres": "public", "mysql": DS["database"], "mariadb": DS["database"], "oracle": "SYSTEM",
           "sqlserver": "dbo", "db2": "DB2INST1", "sqlite": ""}
 
 
 def connection_name(kind: str) -> str:
-    return f"ehr-{kind}"
+    return f"{SET}-{kind}"
 
 
 def connect(kind: str) -> None:
@@ -280,7 +306,7 @@ def spec(kind: str) -> None:
             "columns": {c[0]: list(c[3]) for c in cols if c[3]},
         }
     doc = {"connection": connection_name(kind), "schema": SCHEMA[kind], "pattern": f"{prefix}_*",
-           "catalog": "bank-lake", "namespace": "emr", "prefix": "onb-", "subject_type": "patient",
+           "catalog": "bank-lake", "namespace": DS["namespace"], "prefix": "onb-", "subject_type": DS["subject"],
            "tables": tables}
     STATE.mkdir(parents=True, exist_ok=True)
     (STATE / f"spec-{kind}.json").write_text(json.dumps(doc, indent=1))
@@ -311,7 +337,7 @@ def check(kind: str, first: str, second: str) -> int:
         want2 = changed.get(t, rows)
         if not r2 or r2["status"] != "SUCCESS" or r2.get("rows") != want2:
             problems.append(f"{name}: second run {r2 and r2['status']}, {r2 and r2.get('rows')} rows (want {want2})")
-        total = _lake_rows(f"emr.{name}")
+        total = _lake_rows(f"{DS['namespace']}.{name}")
         if total != rows:
             problems.append(f"{name}: the lake holds {total} rows (want {rows})")
     incr = sum(1 for t in S.TABLES if t in changed)
@@ -339,13 +365,15 @@ def _drop_lake(kind: str) -> None:
         shutil.rmtree(runs / f"onb-{S.PREFIX[kind]}-{table.replace('_', '-')}", ignore_errors=True)
     dropped = 0
     for table in S.TABLES:
-        url = f"http://127.0.0.1:8182/v1/namespaces/emr/tables/{S.PREFIX[kind]}_{table}?purgeRequested=true"
+        url = (f"http://127.0.0.1:8182/v1/namespaces/{DS['namespace']}/tables/"
+               f"{S.PREFIX[kind]}_{table}?purgeRequested=true")
         try:
             urllib.request.urlopen(urllib.request.Request(url, method="DELETE"), timeout=30).close()
             dropped += 1
         except urllib.error.HTTPError as e:
             if e.code != 404:
-                raise SystemExit(f"ehr.py: could not drop emr.{S.PREFIX[kind]}_{table} from the lake: {e}")
+                raise SystemExit(f"ehr.py: could not drop {DS['namespace']}.{S.PREFIX[kind]}_{table} "
+                                 f"from the lake: {e}")
         except urllib.error.URLError:
             return  # no lake up: nothing of this kind's is in it to drop
     if dropped:
@@ -405,14 +433,14 @@ def change(kind: str) -> dict[str, int]:
 def _connect(kind: str):
     if kind == "sqlite":
         import sqlite3
-        return sqlite3.connect(M.DATA / "sqlite" / "emr.db")
+        return sqlite3.connect(M.DATA / "sqlite" / f"{DS['database']}.db")
     if kind == "postgres":
         import psycopg
         return psycopg.connect("postgresql://artio:artiopw@127.0.0.1:5433/sourcedb")
     if kind in ("mysql", "mariadb"):
         import pymysql
         return pymysql.connect(host="127.0.0.1", port=55541 if kind == "mysql" else 55542,
-                               user="root", password="artio", database="emr")
+                               user="root", password="artio", database=DS["database"])
     if kind == "oracle":
         import oracledb
         return oracledb.connect(user="system", password="artio", dsn="localhost:55544/FREEPDB1")
@@ -455,6 +483,7 @@ def job_id(name: str) -> str:
 
 
 def register(kind: str) -> None:
+    _ehr_only("register")
     lane = int(os.environ.get("EHR_PARALLEL", "4"))
     call("PUT", f"/resources/{LANE}", {"capacity": lane})
     binary = os.environ.get("ARTIO_BIN") or str(pathlib.Path.home() / ".artio" / "bin")
@@ -488,6 +517,7 @@ def register(kind: str) -> None:
 
 
 def run(selected: list[str]) -> int:
+    _ehr_only("run")
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
     wanted = {job_id(n): k for k in selected for n in pipelines(k)}
     for jid in wanted:

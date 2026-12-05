@@ -28,7 +28,10 @@ TABLES: dict[str, list[tuple]] = {
         ("last_name", "VARCHAR(30)", "X(30)", ("pii", "none")),
         ("dob", "VARCHAR(10)", "X(10)", ("pii", "fpe")),
         ("gender", "VARCHAR(1)", "X(01)", None),
-        ("ssn", "VARCHAR(11)", "X(11)", ("pii", "fpe")),
+        # Sealed under the patient's own Artio Keyring key, not format-preserving
+        # encryption: one shared key would expose every patient's SSN, and
+        # nobody's could be erased alone.
+        ("ssn", "VARCHAR(11)", "X(11)", ("pii", "encrypt")),
         ("email", "VARCHAR(60)", "X(60)", ("pii", "fpe")),
         ("phone", "VARCHAR(20)", "X(20)", ("pii", "fpe")),
         ("plan_code", "VARCHAR(10)", "X(10)", None),

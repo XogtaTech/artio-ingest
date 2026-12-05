@@ -27,6 +27,15 @@ export EHR_DSN_MSSQL='sqlserver://sa:Artio_Passw0rd!@127.0.0.1:55543?database=ma
 export EHR_DSN_ORACLE='oracle://system:artio@127.0.0.1:55544/FREEPDB1'
 export EHR_DSN_DB2='HOSTNAME=127.0.0.1;DATABASE=emr;PORT=55545;PROTOCOL=TCPIP;UID=db2inst1;PWD=artiopass'
 export EHR_DSN_SQLITE="$D/.state/ehr/data/sqlite/emr.db"
+# The bank set's (bank/onboard.sh): the same engines; MySQL and MariaDB keep
+# it in a database of its own, SQLite in a file of its own.
+export BANK_DSN_PG="$EHR_DSN_PG"
+export BANK_DSN_MYSQL='root:artio@tcp(127.0.0.1:55541)/bank'
+export BANK_DSN_MARIA='root:artio@tcp(127.0.0.1:55542)/bank'
+export BANK_DSN_MSSQL="$EHR_DSN_MSSQL"
+export BANK_DSN_ORACLE="$EHR_DSN_ORACLE"
+export BANK_DSN_DB2="$EHR_DSN_DB2"
+export BANK_DSN_SQLITE="$D/.state/bank/data/sqlite/bank.db"
 export BRANCH_DSN='postgres://artio:artiopw@127.0.0.1:5433/sourcedb?sslmode=disable'
 # The lake's S3 port and Artio Orchestra's, as this machine has them (ports.sh).
 . "$D/ports.sh"

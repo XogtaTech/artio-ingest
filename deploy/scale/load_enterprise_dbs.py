@@ -14,7 +14,10 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import emr_schema as S
+import importlib
+import os
+
+S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 import make_sources as M
 
 # Type mapping per engine. Written out rather than derived: each of these
@@ -53,7 +56,7 @@ def load_oracle():
     conn = oracledb.connect(user="system", password="artio",
                             dsn="localhost:55544/FREEPDB1")
     cur = conn.cursor()
-    prefix = "orc"
+    prefix = S.PREFIX["oracle"]
     for table in S.TABLES:
         try:
             cur.execute(f"DROP TABLE {prefix}_{table} CASCADE CONSTRAINTS")
@@ -74,7 +77,7 @@ def load_sqlserver():
     conn = pymssql.connect(server="localhost", port=55543, user="sa",
                            password="Artio_Passw0rd!", database="master")
     cur = conn.cursor()
-    prefix = "mss"
+    prefix = S.PREFIX["sqlserver"]
     for table in S.TABLES:
         cur.execute(f"IF OBJECT_ID('{prefix}_{table}','U') IS NOT NULL "
                     f"DROP TABLE {prefix}_{table}")
@@ -94,7 +97,7 @@ def load_db2():
         "DATABASE=emr;HOSTNAME=localhost;PORT=55545;PROTOCOL=TCPIP;"
         "UID=db2inst1;PWD=artiopass;", "", "")
     cur = conn.cursor()
-    prefix = "db2"
+    prefix = S.PREFIX["db2"]
     for table in S.TABLES:
         try:
             cur.execute(f"DROP TABLE {prefix}_{table}")

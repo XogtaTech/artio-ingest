@@ -188,7 +188,7 @@ down_authoring() {
   for p in api ui control-plane etl-ui; do
     if [ -f "$ST/authoring/$p.pid" ]; then kill "$(cat "$ST/authoring/$p.pid")" 2>/dev/null && echo "  stopped $p"; rm -f "$ST/authoring/$p.pid"; fi
   done
-  pkill -f "uvicorn artio_ingest_api.app:app" 2>/dev/null || true
+  pkill -f "artio_ingest_api.app:app" 2>/dev/null || true
   pkill -f "artio-ingest-ui/node_modules/.bin/vite" 2>/dev/null || true
 }
 

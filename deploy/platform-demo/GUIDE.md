@@ -356,6 +356,21 @@ down). Everything else is the page's own proposal, left as it is.
 
 Screenshots and each run's results land in `evidence/onboard/<kind>/`.
 
+`bank/onboard.sh` does the same for a bank: a retail bank's debit business in
+16 tables (`deploy/scale/bank_schema.py`): customers, accounts, debit cards
+and every card transaction, ATM withdrawals, direct debits and their
+mandates, payees, disputes, fraud alerts, fees, statements and products.
+Card numbers go to Artio Custody for a token; account, identity and contact
+numbers are enciphered with format-preserving encryption; names are
+classified and carried in the clear. 12 tables have a change column and run
+incrementally; the 4 without one (ATMs, fees, statements, products) are
+daily snapshots. The tables sit beside the EHR set's in the same engines,
+under prefixes of their own, and land in the lake's `bank` namespace.
+
+    ./bank/onboard.sh postgres oracle     # or: all
+
+Its evidence lands in `evidence/onboard-bank/<kind>/`.
+
 Db2 is the slow one on a Mac, and only there: IBM publishes its image for
 amd64 alone, so on Apple silicon every statement is emulated. Loading its 18
 tables takes 10 to 15 minutes and proposing a few more, and much longer while
