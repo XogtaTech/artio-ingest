@@ -25,9 +25,9 @@ USE DATABASE artio; USE WAREHOUSE artio_wh;
 --        {"Effect":"Allow","Action":["glue:GetCatalog","glue:GetDatabase","glue:GetDatabases",
 --          "glue:GetTable","glue:GetTables"],"Resource":"*"},
 --        {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"],
---         "Resource":"arn:aws:s3:::snook-demo-749771281141-260905/*"},
+--         "Resource":"arn:aws:s3:::artio-demo-749771281141-260905/*"},
 --        {"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],
---         "Resource":"arn:aws:s3:::snook-demo-749771281141-260905"}]}'
+--         "Resource":"arn:aws:s3:::artio-demo-749771281141-260905"}]}'
 
 -- 2. The catalog integration. CATALOG_NAME is the AWS account id: Glue's
 --    REST surface treats the account as the catalog.
@@ -56,7 +56,7 @@ CREATE OR REPLACE EXTERNAL VOLUME artio_s3
   STORAGE_LOCATIONS = ((
     NAME = 'artio-us-east-1'
     STORAGE_PROVIDER = 'S3'
-    STORAGE_BASE_URL = 's3://snook-demo-749771281141-260905/'
+    STORAGE_BASE_URL = 's3://artio-demo-749771281141-260905/'
     STORAGE_AWS_ROLE_ARN = 'arn:aws:iam::749771281141:role/snowflake-reader'
   ))
   ALLOW_WRITES = FALSE;

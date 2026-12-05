@@ -39,8 +39,8 @@ the same thing in any repository.
 
 **Avoid** a component name — `targets:`, `sources:`, `icebergrepl:`, `avrow:`,
 `master:`. They read as meaningful inside a monorepo and as noise once the
-module is its own repository, which is exactly the direction `snook-connect`
-and `snook-decode` are going.
+module is its own repository, which is exactly the direction `artio-connect`
+and `artio-decode` are going.
 
 No prefix at all is the majority and is fine. A subject that needs a prefix to
 be comprehensible usually needs rewriting instead.

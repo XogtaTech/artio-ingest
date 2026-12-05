@@ -1,5 +1,7 @@
 # Fifty million records, wide EBCDIC, FF1 and snook-custody
 
+*Recorded before the 25 November 2026 rename to Artio: snook is now artio-ingest (snook-extract is artio-extract, and so on), snooketl is artio-etl, raaga is artio-orchestra and keyvaultd is artio-keyringd. The files are kept as they were produced.*
+
 What a mainframe extract costs when both protections are applied, and what
 happened when the decode was allowed to use more than one core.
 

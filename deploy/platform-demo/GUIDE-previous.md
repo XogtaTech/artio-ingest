@@ -3,7 +3,7 @@
 Two complete runs precede the one in `GUIDE.md`. They are kept because what
 they claim was measured, and they are archive rather than instruction: the
 commands, the cloud names and the day numbering are those of the run they
-describe, and the estate they used has since been torn down.
+describe, the product names (Snook, Raaga) are those from before the 25 November 2026 rename to Artio, and the estate they used has since been torn down.
 
 ---
 

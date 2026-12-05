@@ -1,7 +1,7 @@
 {
   "lake": {
     "kind": "glue",
-    "warehouse": "s3://snook-demo-749771281141-260905/",
+    "warehouse": "s3://artio-demo-749771281141-260905/",
     "access": "readwrite",
     "propertiesRef": {
       "glue.region": "vault:secret/data/artio/cloud/aws#AWS_REGION",

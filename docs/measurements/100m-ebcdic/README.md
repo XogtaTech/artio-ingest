@@ -1,5 +1,7 @@
 # One hundred million records, wide EBCDIC, FF1
 
+*Recorded before the 25 November 2026 rename to Artio: snook is now artio-ingest (snook-extract is artio-extract, and so on), snooketl is artio-etl, raaga is artio-orchestra and keyvaultd is artio-keyringd. The files are kept as they were produced.*
+
 What a mainframe extract costs at 100M rows on one machine, and whether the
 50M measurement predicted it.
 

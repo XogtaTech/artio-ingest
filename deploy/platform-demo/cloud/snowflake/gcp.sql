@@ -18,7 +18,7 @@ SELECT SYSTEM$GET_WORKLOAD_IDENTITY_ISSUER_URL();
 -- 2. In Cloud Shell, once. The audience the integration names is the provider's
 --    full resource name; the principal that gets the roles comes from step 4.
 --
---    export P=snook-demo-260905
+--    export P=artio-demo-260905
 --    export N=$(gcloud projects describe $P --format='value(projectNumber)')
 --    gcloud iam workload-identity-pools create snowflake --location=global \
 --      --project=$P --display-name=snowflake
@@ -35,8 +35,8 @@ CREATE OR REPLACE CATALOG INTEGRATION artio_biglake
     CATALOG_URI = 'https://biglake.googleapis.com/iceberg/v1/restcatalog'
     -- The warehouse the loader names. BigLake also accepts a bare GCS prefix
     -- here for its older shape; this estate uses a named catalog.
-    CATALOG_NAME = 'bl://projects/snook-demo-260905/catalogs/artio_demo'
-    ADDITIONAL_HEADERS = ( 'x-goog-user-project' = 'snook-demo-260905' )
+    CATALOG_NAME = 'bl://projects/artio-demo-260905/catalogs/artio_demo'
+    ADDITIONAL_HEADERS = ( 'x-goog-user-project' = 'artio-demo-260905' )
   )
   REST_AUTHENTICATION = (
     TYPE = OAUTH
@@ -55,14 +55,14 @@ DESCRIBE CATALOG INTEGRATION artio_biglake;
 --    gcloud projects add-iam-policy-binding $P --member="$S" --role=roles/biglake.viewer
 --    gcloud projects add-iam-policy-binding $P --member="$S" --role=roles/serviceusage.serviceUsageConsumer
 --    gcloud storage buckets add-iam-policy-binding \
---      gs://snook-demo-snook-demo-260905-260905 --member="$S" --role=roles/storage.objectViewer
+--      gs://artio-demo-artio-demo-260905-260905 --member="$S" --role=roles/storage.objectViewer
 
 -- 5. The external volume, for the Parquet itself.
 CREATE OR REPLACE EXTERNAL VOLUME artio_gcs
   STORAGE_LOCATIONS = ((
     NAME = 'artio-gcs'
     STORAGE_PROVIDER = 'GCS'
-    STORAGE_BASE_URL = 'gcs://snook-demo-snook-demo-260905-260905/'
+    STORAGE_BASE_URL = 'gcs://artio-demo-artio-demo-260905-260905/'
   ))
   ALLOW_WRITES = FALSE;
 

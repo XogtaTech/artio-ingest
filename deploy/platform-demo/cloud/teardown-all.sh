@@ -33,7 +33,7 @@ esac
 
 AWS_REGION=${AWS_REGION:-us-east-1}
 AWS_CLUSTER=${AWS_CLUSTER:-artio-demo}
-GCP_PROJECT=${GCP_PROJECT:-snook-demo-260905}
+GCP_PROJECT=${GCP_PROJECT:-}
 GCP_REGION=${GCP_REGION:-us-central1}
 GCP_CLUSTER=${GCP_CLUSTER:-artio-demo}
 AZ_GROUP=${AZ_GROUP:-artio-demo}
@@ -132,7 +132,10 @@ fi
 
 # ── GCP ─────────────────────────────────────────────────────────────
 say "GCP ($GCP_PROJECT, $GCP_REGION)"
-if ! command -v gcloud >/dev/null 2>&1; then
+if [ -z "$GCP_PROJECT" ]; then
+	# No default: --nuke deletes the whole project, so it is never guessed.
+	echo "  GCP_PROJECT not set; skipped"
+elif ! command -v gcloud >/dev/null 2>&1; then
 	echo "  gcloud not installed"
 else
 	if gcloud container clusters describe "$GCP_CLUSTER" --region "$GCP_REGION" \
