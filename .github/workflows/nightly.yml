@@ -29,7 +29,21 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25.x"
+          go-version-file: artio-run/go.mod
+
+      # artio-extract needs artio-keyring beside this repository (ci.yml says
+      # why); without ARTIO_KEYRING_DEPLOY_KEY it is left out of the run below.
+      - name: Sibling repositories
+        env:
+          KEY: ${{ secrets.ARTIO_KEYRING_DEPLOY_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/artio_keyring && chmod 600 ~/.ssh/artio_keyring
+          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/artio_keyring -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone --depth 1 git@github.com:XogtaTech/artio-keyring.git ../artio-keyring
+          else
+            echo "::warning::artio-extract left out: the ARTIO_KEYRING_DEPLOY_KEY secret is not set"
+          fi
 
       - uses: actions/setup-python@v5
         with:
@@ -47,6 +61,7 @@ jobs:
         run: |
           set -e
           for m in artio-decode artio-extract artio-load artio-run artio-dq artio-ship artio-tokstage; do
+            if [ "$m" = artio-extract ] && [ ! -d ../artio-keyring ]; then continue; fi
             echo "── $m ──────────────────────────"
             (cd "$m" && go test ./... -race -count=1 -timeout=1200s)
           done

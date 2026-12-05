@@ -1,8 +1,5 @@
-# NOTE: this workflow has never run. There is no remote for this repository,
-# so nothing dispatches it, and when ci/check.sh was first written two modules
-# in the matrix below carried files the formatting step would have failed on.
-# It describes the intended gate; ci/check.sh is the one that holds today, and
-# it covers every module rather than the nine named here.
+# Runs on GitHub (XogtaTech/artio-ingest) on every push. ci/check.sh is the
+# local equivalent, and it covers every module rather than the nine named here.
 #
 # CI for the ingestion platform: one job per module, gate on every push.
 #
@@ -51,16 +48,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # artio-extract builds against artio-keyring checked out beside this
+      # repository (its go.mod replaces ../../artio-keyring). That repository
+      # is private, so the clone uses ARTIO_KEYRING_DEPLOY_KEY: the private half
+      # of a read-only deploy key on artio-keyring, used by CI and nothing else.
+      # Without it the module is reported as not checked.
+      - name: Sibling repositories
+        if: matrix.module == 'artio-extract'
+        working-directory: .
+        env:
+          KEY: ${{ secrets.ARTIO_KEYRING_DEPLOY_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::artio-extract not checked: it needs artio-keyring beside it, and the ARTIO_KEYRING_DEPLOY_KEY secret is not set"
+            echo "SKIP=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/artio_keyring && chmod 600 ~/.ssh/artio_keyring
+          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/artio_keyring -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone --depth 1 git@github.com:XogtaTech/artio-keyring.git ../artio-keyring
+
       - uses: actions/setup-go@v5
+        if: env.SKIP != '1'
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache-dependency-path: ${{ matrix.module }}/go.sum
 
       - name: Verify modules
+        if: env.SKIP != '1'
         run: go mod verify
 
       # A file gofmt would rewrite is a diff waiting to be misread.
       - name: Formatting
+        if: env.SKIP != '1'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -69,27 +89,39 @@ jobs:
           fi
 
       - name: Vet
+        if: env.SKIP != '1'
         run: go vet ./...
 
+      # Fails on a reachable vulnerability that has a fixed release: upgrade
+      # it. One with no fixed release yet (Fixed in: N/A) is a warning, so it
+      # stays visible without failing every run until upstream ships a fix.
       - name: Vulnerability scan
-        uses: golang/govulncheck-action@v1
-        with:
-          go-version-file: ${{ matrix.module }}/go.mod
-          workdir: ${{ matrix.module }}
+        if: env.SKIP != '1'
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          out=$("$(go env GOPATH)/bin/govulncheck" ./... 2>&1) || true
+          echo "$out"
+          if echo "$out" | grep -q '^govulncheck:'; then echo "::error::govulncheck could not run"; exit 1; fi
+          if echo "$out" | grep -qE 'Fixed in: [^N]'; then echo "::error::a reachable vulnerability has a fixed release; upgrade it"; exit 1; fi
+          if echo "$out" | grep -q '^Vulnerability #'; then echo "::warning::reachable vulnerabilities with no fixed release yet (listed above)"; fi
 
       - name: Test
+        if: env.SKIP != '1'
         run: go test ./... -race -count=1 -timeout=600s -coverprofile=coverage.out
 
       - name: Coverage summary
+        if: env.SKIP != '1'
         run: go tool cover -func=coverage.out | tail -1
 
       - uses: actions/upload-artifact@v4
+        if: env.SKIP != '1'
         with:
           name: coverage-${{ matrix.module }}
           path: ${{ matrix.module }}/coverage.out
           retention-days: 14
 
       - name: Build (delta disabled)
+        if: env.SKIP != '1'
         run: go build ./...
 
   # No credential in any contract, fixture or artifact. The scanner reports

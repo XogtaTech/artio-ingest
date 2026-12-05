@@ -1,6 +1,6 @@
 module github.com/XogtaTech/artio-run
 
-go 1.26.8
+go 1.26.11
 
 require (
 	github.com/XogtaTech/artio-obs v0.0.0

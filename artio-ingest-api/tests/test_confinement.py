@@ -9,6 +9,7 @@ listing would refuse — same roots, symlinks resolved first.
 from __future__ import annotations
 
 import pathlib
+import shutil
 import tempfile
 
 import pytest
@@ -42,6 +43,8 @@ def test_sample_refuses_path_outside_roots(jail):
         fetch_sample(conn, 10)
 
 
+@pytest.mark.skipif(shutil.which("artio-extract") is None,
+                    reason="sampling a file runs artio-extract, which is not on PATH here")
 def test_sample_allows_path_inside_roots(jail):
     inside = jail / "data.csv"
     inside.write_text("a,b\n1,2\n")
