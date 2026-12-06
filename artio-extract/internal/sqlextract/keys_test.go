@@ -148,16 +148,16 @@ func TestKeysSortedLikeTables(t *testing.T) {
 }
 
 func TestEveryKeysDialectHasQueries(t *testing.T) {
-	for _, d := range []string{"postgres", "mysql", "sqlserver", "oracle", "db2"} {
+	for _, d := range []string{"postgres", "mysql", "sqlserver", "oracle", "db2", "sybase"} {
 		q, ok := keysQueries(d)
 		if !ok || q.keys == "" || q.columns == "" {
 			t.Errorf("%s: no key queries", d)
 		}
 	}
-	if _, ok := keysQueries("sybase"); ok {
-		t.Error("sybase must be refused, not guessed at")
+	if _, ok := keysQueries("informix"); ok {
+		t.Error("an engine with no mapped catalog must be refused, not guessed at")
 	}
-	if got := (ErrKeysUnsupported{"sybase"}).Error(); got != "describe-keys is not supported for sybase" {
+	if got := (ErrKeysUnsupported{"informix"}).Error(); got != "describe-keys is not supported for informix" {
 		t.Errorf("message = %q", got)
 	}
 }

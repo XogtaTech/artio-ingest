@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"sync"
@@ -24,6 +25,30 @@ type Registration struct {
 	// Describe is one line for an operator choosing a source. It is shown
 	// in the authoring UI beside the kind.
 	Describe string
+
+	// Tables and Keys are optional, and only for authoring: what the source
+	// holds, so a person onboarding it picks tables from a list instead of
+	// typing SAPABAP1.BSEG into a box and learning whether it was right when
+	// the run fails, and which columns identify a row, so the load can merge
+	// on them. A connector that cannot answer leaves them nil; reading is
+	// unaffected, and the platform asks for a table by name instead.
+	Tables func(ctx context.Context, cfg Config) ([]Table, error)
+	Keys   func(ctx context.Context, cfg Config, schema string) ([]TableKeys, error)
+}
+
+// A Table is one readable object a source holds.
+type Table struct {
+	Schema string // empty where the source has no schemas
+	Name   string
+	Kind   string // "table" or "view"
+}
+
+// TableKeys is what identifies a row of one table, as the source declares it.
+type TableKeys struct {
+	Schema     string
+	Name       string
+	PrimaryKey []string // in key order; empty when there is none
+	NotNull    []string
 }
 
 var (

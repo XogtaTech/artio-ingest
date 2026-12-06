@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -102,6 +103,41 @@ func TestDecimalKeepsTheScaleTheColumnDeclares(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := "SELECT * FROM DEC_" + tc.name
+			setScript(q, script{cols: []string{"V"}, kinds: []string{"DECIMAL"},
+				scales: []int64{tc.scale}, rows: [][]driver.Value{{tc.in}}})
+			if got := firstValue(t, q); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// dec is a decimal the way go-hdb hands DECIMAL over when built with Go 1.26
+// or later: database/sql's Decompose interface, not *big.Rat.
+type dec struct {
+	neg  bool
+	coef int64
+	exp  int32
+}
+
+func (d dec) Decompose(buf []byte) (byte, bool, []byte, int32) {
+	return 0, d.neg, big.NewInt(d.coef).Bytes(), d.exp
+}
+
+func TestADecomposedDecimalKeepsTheScaleTheColumnDeclares(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		in    dec
+		scale int64
+		want  string
+	}{
+		{"two places", dec{coef: 123456, exp: -2}, 2, "1234.56"},
+		{"a trailing zero is not dropped", dec{coef: 12345, exp: -1}, 2, "1234.50"},
+		{"negative", dec{neg: true, coef: 99, exp: -2}, 2, "-0.99"},
+		{"a positive exponent", dec{coef: 12, exp: 3}, 0, "12000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := "SELECT * FROM DECOMPOSED_" + tc.name
 			setScript(q, script{cols: []string{"V"}, kinds: []string{"DECIMAL"},
 				scales: []int64{tc.scale}, rows: [][]driver.Value{{tc.in}}})
 			if got := firstValue(t, q); got != tc.want {
@@ -298,6 +334,37 @@ func TestAPasswordWithUrlCharactersDoesNotMoveTheHost(t *testing.T) {
 	}
 	if strings.Contains(got, "p@ss/word") {
 		t.Errorf("the password was not escaped: %s", got)
+	}
+}
+
+// go-hdb uses TLS only when the DSN carries a TLS parameter. Unset, tls is
+// documented as keeping TLS, and it must: without a parameter the password
+// crossed the network in the clear.
+func TestTLSIsOnUnlessTurnedOffAndOffOnlySkipsVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts map[string]string
+		want []string
+		not  []string
+	}{
+		{"unset", map[string]string{}, []string{"TLSServerName=hana.example"}, []string{"TLSInsecureSkipVerify"}},
+		{"on", map[string]string{"tls": "on"}, []string{"TLSServerName=hana.example"}, []string{"TLSInsecureSkipVerify"}},
+		{"off", map[string]string{"tls": "off"}, []string{"TLSInsecureSkipVerify=true"}, nil},
+		{"a named server", map[string]string{"tls_server_name": "db.internal"}, []string{"TLSServerName=db.internal"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := dsn("hana.example:30015", "ARTIO", "pw", tc.opts)
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("%s: want %s in %s", tc.name, w, got)
+				}
+			}
+			for _, n := range tc.not {
+				if strings.Contains(got, n) {
+					t.Errorf("%s: %s should not be in %s", tc.name, n, got)
+				}
+			}
+		})
 	}
 }
 

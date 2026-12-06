@@ -261,7 +261,8 @@ func Sample(ctx context.Context, db *sql.DB, query string, limit int) (cols []st
 	switch {
 	case isOracle(db):
 		bounded = fmt.Sprintf("%s WHERE ROWNUM <= %d", bounded, limit)
-	case isSQLServer(db):
+	case isSQLServer(db), isSybase(db):
+		// Adaptive Server spells it as SQL Server does; LIMIT is a syntax error there.
 		bounded = fmt.Sprintf("SELECT TOP %d * FROM (%s) artio_sample", limit, query)
 	case isDB2(db):
 		bounded = fmt.Sprintf("%s FETCH FIRST %d ROWS ONLY", bounded, limit)
@@ -279,19 +280,30 @@ func Sample(ctx context.Context, db *sql.DB, query string, limit int) (cols []st
 	if err != nil {
 		return nil, nil, err
 	}
+	// Each value as the extract reads it (reader.go's text): a driver's own
+	// decimal type, which a RawBytes refuses, at its column's scale.
+	scales := make([]int, len(cols))
+	for i := range scales {
+		scales[i] = -1
+	}
+	if cts, err := result.ColumnTypes(); err == nil && len(cts) == len(cols) {
+		for i, ct := range cts {
+			if _, s, ok := ct.DecimalSize(); ok {
+				scales[i] = int(s)
+			}
+		}
+	}
 	for result.Next() {
 		holders := make([]any, len(cols))
 		for i := range holders {
-			holders[i] = new(sql.RawBytes)
+			holders[i] = &text{scale: scales[i]}
 		}
 		if err := result.Scan(holders...); err != nil {
 			return nil, nil, fmt.Errorf("scan sample: %w", err)
 		}
 		row := make(map[string]string, len(cols))
 		for i, name := range cols {
-			if rb := holders[i].(*sql.RawBytes); rb != nil {
-				row[name] = string(*rb)
-			}
+			row[name] = holders[i].(*text).String
 		}
 		rows = append(rows, row)
 	}

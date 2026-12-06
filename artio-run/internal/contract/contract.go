@@ -93,13 +93,17 @@ type LineageRef struct {
 }
 
 type Source struct {
-	Kind     string `yaml:"kind"`   // sql | unload | files | kafka
-	Engine   string `yaml:"engine"` // sql kind
-	DSNRef   string `yaml:"dsn_ref"`
-	Table    string `yaml:"table"`
-	Query    string `yaml:"query"`
-	Loadcard string `yaml:"loadcard"` // unload kind: DB2 LOAD control card
-	Copybook string `yaml:"copybook"` // unload kind: COBOL copybook (alternative)
+	Kind   string `yaml:"kind"`   // sql | unload | files | kafka, or a connector's kind
+	Engine string `yaml:"engine"` // sql kind
+	DSNRef string `yaml:"dsn_ref"`
+	Table  string `yaml:"table"`
+	Query  string `yaml:"query"`
+	// Options are a connector's own settings (host, user, tls, ...), for a
+	// source read through the published connector contract (artio-connect).
+	// Never a credential: that is dsn_ref, resolved by the platform.
+	Options  map[string]string `yaml:"options,omitempty"`
+	Loadcard string            `yaml:"loadcard"` // unload kind: DB2 LOAD control card
+	Copybook string            `yaml:"copybook"` // unload kind: COBOL copybook (alternative)
 
 	// Layout describes a positional ASCII file by column positions, for a flat
 	// file that is not from a mainframe. The person who has such a file has the
@@ -896,8 +900,16 @@ func (c *Contract) validate(caps Capabilities) error {
 				"source.format %q invalid (csv|jsonl|avro|parquet)", c.Source.Format)
 		}
 	default:
-		return fmt.Errorf(
-			"source.kind %q invalid (sql|unload|files|kafka)", c.Source.Kind)
+		if !IsConnector(c.Source.Kind) {
+			return fmt.Errorf(
+				"source.kind %q invalid (sql|unload|files|kafka, or a connector's kind: lowercase letters, digits, - and _)", c.Source.Kind)
+		}
+		if err := c.validateConnector(); err != nil {
+			return err
+		}
+	}
+	if len(c.Source.Options) > 0 && !IsConnector(c.Source.Kind) {
+		return fmt.Errorf("source.options is for a connector source, not kind %s", c.Source.Kind)
 	}
 	if len(c.Schema.Fields) == 0 {
 		return fmt.Errorf("schema.fields is required (scaffold generates it)")
@@ -1661,5 +1673,48 @@ func (c *Contract) validateDirect() error {
 	// the sources that "extract" left file sources with no append path at all.
 	// Load modes are checked in one place, for every flow. A second check here
 	// only ever produced an earlier refusal that said less.
+	return nil
+}
+
+// builtinKinds are read by artio-extract's own paths; every other kind names
+// a connector compiled into artio-extract (artio-extract connect -kinds).
+var builtinKinds = map[string]bool{"sql": true, "unload": true, "files": true, "kafka": true}
+
+var connectorKind = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// IsConnector reports whether kind names a connector rather than one of the
+// built-in source kinds. Whether that connector is in the build is
+// artio-extract's to say, when the run starts: this side only knows its name.
+func IsConnector(kind string) bool {
+	return !builtinKinds[kind] && connectorKind.MatchString(kind)
+}
+
+// validateConnector holds a connector source to what a connector can do. It
+// reads a table or a query, whole, through one Source: it has no partitions
+// to read in parallel and no predicate to push down, so a watermark would be
+// a promise of incremental reads the run could not keep.
+func (c *Contract) validateConnector() error {
+	if (c.Source.Table == "") == (c.Source.Query == "") {
+		return fmt.Errorf("source kind %s requires exactly one of table or query", c.Source.Kind)
+	}
+	if c.Source.Engine != "" {
+		return fmt.Errorf("source.engine is for kind sql; a %s source is read by its connector", c.Source.Kind)
+	}
+	if c.Extract.WatermarkColumn != "" {
+		return fmt.Errorf("extract.watermark_column on a %s source: a connector reads its table or query whole "+
+			"(the connector contract has no predicate to push down), so each run merges a full read; "+
+			"for an incremental read put the predicate in source.query with ${run.*} values", c.Source.Kind)
+	}
+	if c.Extract.Parallel > 1 {
+		return fmt.Errorf("extract.parallel on a %s source: a connector is read through one source, in order", c.Source.Kind)
+	}
+	if len(c.Destination.Mirrors) > 0 {
+		return fmt.Errorf("destination.mirrors on a %s source is not supported yet", c.Source.Kind)
+	}
+	for k := range c.Source.Options {
+		if strings.EqualFold(k, "password") || strings.EqualFold(k, "secret") || strings.EqualFold(k, "token") {
+			return fmt.Errorf("source.options.%s: a credential belongs in dsn_ref (vault:, env:, file:), never in the contract", k)
+		}
+	}
 	return nil
 }

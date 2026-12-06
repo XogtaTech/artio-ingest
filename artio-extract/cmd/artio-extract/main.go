@@ -42,6 +42,8 @@ Usage:
   artio-extract sql    -driver <d> -dsn <dsn> -list-tables
   artio-extract sql    -driver <d> -dsn <dsn> -describe-keys [-schema <s>] [-from-table <t>]
   artio-extract kafka -brokers <b1,b2> -topic <t> -columns <a,b,c> -out <f.parquet>
+  artio-extract connect -kind <k> (-location <l> | -query <q>) [-options <json>] -out <f.parquet>
+  artio-extract connect -kinds | -kind <k> -options <json> (-list-tables | -describe-keys -schema <s> | -sample <n> ...)
   artio-extract verify -manifest <file.manifest.json> [-prev-manifest <file>]
 
 unload options:
@@ -158,6 +160,8 @@ func main() {
 		exit(runKafka(os.Args[2:]))
 	case "files":
 		exit(runFiles(os.Args[2:]))
+	case "connect":
+		exit(runConnect(os.Args[2:]))
 	case "verify":
 		exit(runVerify(os.Args[2:]))
 	case "resync":

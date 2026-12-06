@@ -1,7 +1,7 @@
 """The EHR set: eighteen EMR tables in every source kind the platform reads.
 
 ARTIO_DATASET=bank runs the same procedure for the bank set instead: sixteen
-debit-bank tables (deploy/scale/bank_schema.py) in the seven database kinds,
+debit-bank tables (deploy/scale/bank_schema.py) in the nine database kinds,
 onboarded through the UI by bank/onboard.sh. The scale run's authored
 contracts (contracts, register, run) are the EHR set's alone.
 
@@ -64,14 +64,22 @@ import make_sources as M  # noqa: E402
 S = M.S
 
 FILES = [f for f in ["csv", "jsonl", "parquet", "avro", "fixed", "ebcdic"] if f in S.FILE_TYPES]
-DATABASES = ["sqlite", "postgres", "mysql", "mariadb", "oracle", "sqlserver", "db2"]
+DATABASES = ["sqlite", "postgres", "mysql", "mariadb", "oracle", "sqlserver", "db2", "sybase", "hana"]
 KINDS = FILES + DATABASES
 # The engine each database kind needs up, as estate.sh names it.
 ENGINE = {"postgres": "src-pg", "mysql": "mysql", "mariadb": "mariadb",
-          "oracle": "oracle", "sqlserver": "mssql", "db2": "db2"}
+          "oracle": "oracle", "sqlserver": "mssql", "db2": "db2", "sybase": "sybase", "hana": "hana"}
 DSN_REF = {k: f"{DS['dsn']}_{v}" for k, v in {
     "postgres": "PG", "mysql": "MYSQL", "mariadb": "MARIA", "sqlserver": "MSSQL",
-    "oracle": "ORACLE", "db2": "DB2", "sqlite": "SQLITE"}.items()}
+    "oracle": "ORACLE", "db2": "DB2", "sybase": "SYBASE", "hana": "HANA", "sqlite": "SQLITE"}.items()}
+# HANA is read through its connector (artio-hana, in artio-extract): the
+# credential is its password alone, and where it is and who signs in are the
+# connection's options. tls off: the demo's HANA is on this machine.
+HANA_OPTIONS = {"host": "127.0.0.1:55547", "user": "SYSTEM", "tls": "off"}
+# A database kind whose tables are read whole on every run: a connector has
+# no predicate to push down, so there is no watermark. A table with a change
+# column is merged on its keys each run, the rest are the day's snapshot.
+FULL_READ = {"hana"}
 
 PROJECT = "retail-banking"   # the project this machine's agent serves
 LANE = "ehr-lane"            # how many EHR pipelines run at once
@@ -150,18 +158,50 @@ def data(kind: str) -> None:
         n = int(lines[dash + 1]) if dash is not None and dash + 1 < len(lines) and lines[dash + 1].isdigit() else -1
         if n != len(S.TABLES):
             raise SystemExit(f"db2: {n} of {len(S.TABLES)} tables exist after the load")
+    elif kind == "sybase":
+        import load_sybase as Y
+        Y.DB = DS["database"]   # a database a set, as MySQL has them
+        Y.main()
+    elif kind == "hana":
+        import load_hana as H
+        H.SCHEMA = DS["database"].upper()   # a schema a set
+        H.main()
     print(f"  {kind:<9} {len(S.TABLES)} tables x {M.ROWS} rows")
 
 
 # ------------------------------------------------------------- contracts --
+
+# Sybase and HANA came after the scale run, so nothing was authored for them.
+# Each takes the decisions made for an engine authored like it (SQL Server's
+# for Sybase: the same dialect, the same lower-case names; Db2's for HANA:
+# upper-case names), with the source, and the schema, as its own engine has them.
+BORROWED = {"sybase": "sqlserver", "hana": "db2"}
+
+
+def _borrowed(c: dict, kind: str, table: str) -> dict:
+    c["name"] = S.pipeline_name(kind, table)
+    c["destination"]["table"] = S.target_table(kind, table)
+    name = f"{S.PREFIX[kind]}_{table}"
+    if kind == "sybase":
+        c["source"] = {"kind": "sql", "engine": "sybase", "table": name}
+    else:
+        c["source"] = {"kind": "hana", "table": f"{DS['database'].upper()}.{name.upper()}",
+                       "options": dict(HANA_OPTIONS)}
+        # A connector's values are text, and land as text, as a file's do.
+        for f in c["schema"]["fields"]:
+            f.update(type="string", nullable=True, physical_type="utf8", iceberg_type="string")
+    return c
+
 
 def contract_doc(kind: str, table: str) -> dict:
     """The authored contract, made this demo's: bank-lake, this checkout's
     files, this demo's credentials. Everything a person decided in the UI
     (classification, protection, keys, rules) is kept as it was."""
     import yaml
-    name = S.pipeline_name(kind, table)
-    c = yaml.safe_load((SCALE / "artifacts" / "contracts" / f"{name}.yaml").read_text())
+    authored = S.pipeline_name(BORROWED.get(kind, kind), table)
+    c = yaml.safe_load((SCALE / "artifacts" / "contracts" / f"{authored}.yaml").read_text())
+    if kind in BORROWED:
+        c = _borrowed(c, kind, table)
     src = c["source"]
     for key in ("path", "data", "copybook"):
         if isinstance(src.get(key), str):
@@ -230,7 +270,8 @@ def contracts(kind: str) -> None:
         name = S.pipeline_name(kind, table)
         doc = contract_doc(kind, table)
         (CONTRACTS / f"{name}.yaml").write_text(
-            f"# From deploy/scale/artifacts/contracts/{name}.yaml by ehr/ehr.py; do not edit.\n"
+            f"# From deploy/scale/artifacts/contracts/{S.pipeline_name(BORROWED.get(kind, kind), table)}.yaml"
+            " by ehr/ehr.py; do not edit.\n"
             + yaml.safe_dump(doc, sort_keys=False, width=100))
         (CONTEXTS / f"context-{name}.json").write_text(json.dumps({
             "tenant_id": "xogta", "project_id": PROJECT,
@@ -254,10 +295,12 @@ def contracts(kind: str) -> None:
 INGEST = os.environ.get("ARTIO_INGEST_API", "http://127.0.0.1:8081")
 # What artio-extract calls each engine, which is what a connection's kind is.
 CONNECTION_KIND = {"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "oracle": "oracle",
-                   "sqlserver": "sqlserver", "db2": "db2", "sqlite": "sqlite"}
+                   "sqlserver": "sqlserver", "db2": "db2", "sybase": "sybase", "hana": "hana",
+                   "sqlite": "sqlite"}
 # Where each engine keeps the EHR tables: the schema the onboarding is pointed at.
 SCHEMA = {"postgres": "public", "mysql": DS["database"], "mariadb": DS["database"], "oracle": "SYSTEM",
-          "sqlserver": "dbo", "db2": "DB2INST1", "sqlite": ""}
+          "sqlserver": "dbo", "db2": "DB2INST1", "sybase": "dbo", "hana": DS["database"].upper(),
+          "sqlite": ""}
 
 
 def connection_name(kind: str) -> str:
@@ -271,6 +314,8 @@ def connect(kind: str) -> None:
         sys.exit(f"ehr: {kind} is a file kind; only a database is onboarded by schema")
     body = {"name": connection_name(kind), "kind": CONNECTION_KIND[kind], "environment": "dev",
             "dsn_ref": "env:" + DSN_REF[kind]}
+    if kind == "hana":
+        body["options"] = dict(HANA_OPTIONS)
     req = urllib.request.Request(f"{INGEST}/v1/connections", method="POST", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
@@ -322,7 +367,8 @@ def check(kind: str, first: str, second: str) -> int:
 
     The first run reads every row of every table. The second, after change,
     reads only the changed rows of a table with a delta column (an incremental
-    upsert) and every row of the rest (a daily snapshot). And the lake holds
+    upsert) and every row of the rest (a daily snapshot); a kind read whole
+    (FULL_READ) reads every row of every table again. And the lake holds
     each table once: a merge, not a second copy.
     """
     one, two = json.load(open(first))["runs"], json.load(open(second))["runs"]
@@ -334,17 +380,21 @@ def check(kind: str, first: str, second: str) -> int:
         r2 = next((v for k, v in two.items() if k.lower().endswith(name)), None)
         if not r1 or r1["status"] != "SUCCESS" or r1.get("rows") != rows:
             problems.append(f"{name}: first run {r1 and r1['status']}, {r1 and r1.get('rows')} rows (want {rows})")
-        want2 = changed.get(t, rows)
+        want2 = rows if kind in FULL_READ else changed.get(t, rows)
         if not r2 or r2["status"] != "SUCCESS" or r2.get("rows") != want2:
             problems.append(f"{name}: second run {r2 and r2['status']}, {r2 and r2.get('rows')} rows (want {want2})")
         total = _lake_rows(f"{DS['namespace']}.{name}")
         if total != rows:
             problems.append(f"{name}: the lake holds {total} rows (want {rows})")
     incr = sum(1 for t in S.TABLES if t in changed)
-    print(f"  {kind:<9} {len(S.TABLES)} tables: first run {rows} rows each; second run "
-          f"{incr} incremental ({sum(changed.values())} changed rows read), "
-          f"{len(S.TABLES) - incr} snapshots; lake {rows} rows each"
-          + ("" if not problems else f" -- {len(problems)} problems:"))
+    if kind in FULL_READ:
+        second = (f"{len(S.TABLES)} full reads ({incr} merged on keys, {len(S.TABLES) - incr} snapshots; "
+                  f"{sum(changed.values())} rows had changed)")
+    else:
+        second = (f"{incr} incremental ({sum(changed.values())} changed rows read), "
+                  f"{len(S.TABLES) - incr} snapshots")
+    print(f"  {kind:<9} {len(S.TABLES)} tables: first run {rows} rows each; second run {second}; "
+          f"lake {rows} rows each" + ("" if not problems else f" -- {len(problems)} problems:"))
     for p in problems:
         print(f"    {p}")
     return 1 if problems else 0
@@ -405,11 +455,26 @@ def change(kind: str) -> dict[str, int]:
     """
     prefix = S.PREFIX[kind]
     tables = [t for t in S.TABLES if any(c[0] == "updated_ts" for c in S.TABLES[t])]
-    mod = (lambda pk: f"{pk} % 20 = 0") if kind in ("sqlserver", "sqlite") else (lambda pk: f"MOD({pk}, 20) = 0")
+    mod = (lambda pk: f"{pk} % 20 = 0") if kind in ("sqlserver", "sybase", "sqlite") else (lambda pk: f"MOD({pk}, 20) = 0")
     stmts = {t: f"UPDATE {prefix}_{t} SET updated_ts = '{CHANGED_TS}' WHERE {mod(S.primary_key(t))}"
              for t in tables}
     counts: dict[str, int] = {}
-    if kind == "db2":
+    # The rows the WHERE above picks: keys run from 100001 up.
+    picked = sum(1 for i in range(M.ROWS) if (100001 + i) % 20 == 0)
+    if kind == "sybase":
+        import load_sybase as Y
+        out = Y.isql("".join(s + "\ngo\n" for s in stmts.values()), DS["database"])
+        if Y.errors(out):
+            sys.exit(f"ehr: sybase change failed: {Y.errors(out)[:3]}")
+        counts = {t: picked for t in tables}
+    elif kind == "hana":
+        import load_hana as H
+        schema = DS["database"].upper()
+        out = H.hdbsql("".join(f"{s.replace('UPDATE ', f'UPDATE {schema}.', 1)};\n" for s in stmts.values()))
+        if out.returncode:
+            sys.exit(f"ehr: hana change failed: {(out.stdout + out.stderr)[-400:]}")
+        counts = {t: picked for t in tables}
+    elif kind == "db2":
         import load_db2 as D
         D.CONTAINER, D.DB = "artio-src-db2", "EMR"
         out = D.db2("\n".join(s + ";" for s in stmts.values()))

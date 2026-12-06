@@ -70,6 +70,19 @@ export function SourcesPage({
     () => connections.filter((c) => connectable.some((k) => k.kind === c.kind)),
     [connections, connectable]);
   const newConnIsStream = streams.some((k) => k.kind === newConn.kind);
+  // A connector takes its own settings as options; they are written one
+  // key=value per line and stored as they are (never a credential).
+  const newConnKind = connectable.find((k) => k.kind === newConn.kind);
+  const newConnIsConnector = !!newConnKind?.connector;
+  const optionsText = Object.entries(newConn.options ?? {}).map(([k, v]) => `${k}=${v}`).join("\n");
+  const setOptionsText = (text: string) => {
+    const options: Record<string, string> = {};
+    for (const line of text.split("\n")) {
+      const i = line.indexOf("=");
+      if (i > 0) options[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+    setNewConn({ ...newConn, options });
+  };
 
   const chosen = connections.find((c) => c.name === selected);
   const readingAFile = !!draft.source_format &&
@@ -645,7 +658,9 @@ export function SourcesPage({
                   onChange={(e) => setNewConn({ ...newConn, kind: e.target.value })}
                 >
                   {connectable.map((k) => (
-                    <option key={k.kind} value={k.kind}>{k.kind}</option>
+                    <option key={k.kind} value={k.kind}>
+                      {k.connector && k.describe ? `${k.kind} — ${k.describe}` : k.kind}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -661,6 +676,22 @@ export function SourcesPage({
               </label>
               {newConnIsStream
                 ? connField("brokers", "Brokers", "localhost:9092")
+                : newConnIsConnector
+                ? (
+                  <>
+                    <label>
+                      Options
+                      <textarea
+                        rows={4}
+                        value={optionsText}
+                        placeholder={"host=hana.example:39041\nuser=ARTIO_READER\nschema=SAPABAP1"}
+                        onChange={(e) => setOptionsText(e.target.value)}
+                      />
+                    </label>
+                    {connField("dsn_ref", "Credential reference", "vault:secret/data/artio/hana#password")}
+                    {connField("dsn_env", "Credential env var", "ARTIO_HANA_PASSWORD")}
+                  </>
+                )
                 : (
                   <>
                     {connField("dsn_ref", "Credential reference", "vault:secret/data/artio/kyc#dsn")}

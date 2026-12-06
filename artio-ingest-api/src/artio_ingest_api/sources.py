@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .browse import BrowseError, ensure_within_roots
+from .sourceref import is_connector
 
 # Row cap. Column classification needs ~10^3 rows, not 10^6, and §5.3's whole
 # argument for keeping the sample small is that a small one cannot spill.
@@ -77,6 +78,10 @@ class Connection:
     # credential, so it is stored as it is — the same call catalogs.py makes
     # about a catalog URI.
     brokers: str | None = None
+    # A connector's own settings (host, user, schema, tls ...), for a source
+    # read through the connector contract. Addresses and switches, never a
+    # credential: that is dsn_ref, as for a database.
+    options: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d = {"name": self.name, "kind": self.kind, "environment": self.environment}
@@ -95,6 +100,8 @@ class Connection:
             d["dsn_env"] = self.dsn_env
         if self.dsn_ref:
             d["dsn_ref"] = self.dsn_ref
+        if self.options:
+            d["options"] = dict(self.options)
         return d
 
 
@@ -195,7 +202,7 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
     if not target:
         raise SampleError(f"{conn.name}: needs a table or a query")
 
-    if conn.kind in RELATIONAL_KINDS:
+    if conn.kind in RELATIONAL_KINDS or is_connector(conn.kind):
         return _sql_sample(conn, dsn, limit)
 
     # Everything relational is handled above, by the engine. The postgres,
@@ -466,6 +473,26 @@ def _dsn_env(dsn: str) -> dict:
     return {**os.environ, "PARQ_DSN": dsn}
 
 
+def _extract_cmd(conn: Connection, *mode: str, target: bool = True) -> list[str]:
+    """artio-extract's command line for reading conn, before the mode flags.
+
+    A database is `sql -driver`; a connector is `connect -kind` with its
+    options. Either way the credential travels as PARQ_DSN, never in argv, and
+    with target the table or query to read is named the way that path names it.
+    """
+    if is_connector(conn.kind):
+        cmd = [_extract_binary(), "connect", "-kind", conn.kind, *mode]
+        if conn.options:
+            cmd += ["-options", json.dumps(conn.options, sort_keys=True)]
+        if target:
+            cmd += ["-query", conn.query] if conn.query else ["-location", conn.table or ""]
+        return cmd
+    cmd = [_extract_binary(), "sql", *mode, "-driver", _driver_for(conn.kind), "-dsn", "${PARQ_DSN}"]
+    if target:
+        cmd += ["-query", conn.query] if conn.query else ["-from-table", conn.table or ""]
+    return cmd
+
+
 def _driver_for(kind: str) -> str:
     # mariadb speaks the MySQL wire protocol and uses the same driver.
     return "mysql" if kind == "mariadb" else kind
@@ -484,13 +511,7 @@ def _sql_sample(conn: Connection, dsn: str, limit: int) -> Sample:
     its first run; the sample had stayed behind, which meant the rows a person
     classified came from one reader and the rows that landed came from another.
     """
-    binary = _extract_binary()
-    cmd = [binary, "sql", "-sample", str(int(limit)),
-           "-driver", _driver_for(conn.kind), "-dsn", "${PARQ_DSN}"]
-    if conn.query:
-        cmd += ["-query", conn.query]
-    else:
-        cmd += ["-from-table", conn.table or ""]
+    cmd = _extract_cmd(conn, "-sample", str(int(limit)))
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True,
                              env=_dsn_env(dsn))
@@ -533,12 +554,7 @@ def _sql_schema(conn: Connection, dsn: str) -> list[Field]:
             "detection on the first run. Build it: cd artio-extract && go build "
             "-o ~/.artio/bin/artio-extract ./cmd/artio-extract")
 
-    driver = "postgres" if conn.kind == "postgres" else conn.kind
-    cmd = [binary, "sql", "-schema-only", "-driver", driver, "-dsn", "${PARQ_DSN}"]
-    if conn.query:
-        cmd += ["-query", conn.query]
-    else:
-        cmd += ["-from-table", conn.table or ""]
+    cmd = _extract_cmd(conn, "-schema-only")
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True,
                              env=_dsn_env(dsn))
@@ -580,8 +596,7 @@ def list_tables(conn: Connection) -> list[dict]:
     if not dsn:
         raise SampleError(
             f"{conn.name}: no credential resolved, so its tables cannot be listed")
-    driver = "postgres" if conn.kind == "postgres" else conn.kind
-    cmd = [_extract_binary(), "sql", "-list-tables", "-driver", driver, "-dsn", "${PARQ_DSN}"]
+    cmd = _extract_cmd(conn, "-list-tables", target=False)
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True,
                              env=_dsn_env(dsn))
@@ -617,11 +632,10 @@ def describe_keys(conn: Connection, schema: str | None = None,
     dsn = resolve_dsn(conn)
     if not dsn:
         raise SampleError(f"{conn.name}: no credential resolved, so its keys cannot be read")
-    driver = "postgres" if conn.kind == "postgres" else conn.kind
-    cmd = [_extract_binary(), "sql", "-describe-keys", "-driver", driver, "-dsn", "${PARQ_DSN}"]
+    cmd = _extract_cmd(conn, "-describe-keys", target=False)
     if schema:
         cmd += ["-schema", schema]
-    if table:
+    if table and not is_connector(conn.kind):
         cmd += ["-from-table", table]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True,
@@ -766,7 +780,7 @@ def fetch_sample(conn: Connection, limit: int = 200) -> Sample:
             ensure_within_roots(p)
         except BrowseError as exc:
             raise SampleError(f"{conn.name}: {exc}") from exc
-    if conn.kind in RELATIONAL_KINDS or conn.kind == "sqlite":
+    if conn.kind in RELATIONAL_KINDS or conn.kind == "sqlite" or is_connector(conn.kind):
         sample = _sample_relational(conn, limit)
     elif conn.kind in ("csv", "jsonl", "parquet", "avro"):
         sample = _sample_file(conn, limit)

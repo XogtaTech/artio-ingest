@@ -34,7 +34,7 @@ import pathlib
 import tempfile
 from dataclasses import asdict
 
-from . import secretref
+from . import secretref, sourceref
 from .sources import Connection
 
 # Fields that may be written. `dsn` is absent from this list on purpose, and the
@@ -46,6 +46,9 @@ PERSISTED_FIELDS = (
     # catalog URI. Leaving it out meant a stream connection came back from disk
     # without the one thing it carries.
     "brokers",
+    # A connector's settings: host, user, schema, tls. Addresses and
+    # switches, never a credential (create_connection refuses one).
+    "options",
 )
 
 
@@ -159,7 +162,7 @@ def resolve_dsn(conn: Connection) -> str | None:
 def credential_state(conn: Connection) -> str:
     """What a UI should tell the operator about this connection's credential."""
     if conn.kind not in ("postgres", "mysql", "mariadb", "sqlserver", "oracle",
-                         "db2", "sybase", "sqlite"):
+                         "db2", "sybase", "sqlite") and not sourceref.is_connector(conn.kind):
         return "not-required"
     if conn.dsn:
         return "runtime"          # in memory, will not survive a restart

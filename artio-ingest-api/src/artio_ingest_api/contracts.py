@@ -36,7 +36,7 @@ run it.
 
 from __future__ import annotations
 
-from . import secretref
+from . import secretref, sourceref
 
 import json
 import os
@@ -107,6 +107,10 @@ FLOWS_FOR_STREAM = ("direct-ingest",)
 
 def source_kind(conn_kind: str) -> str:
     kind = SOURCE_KIND.get(conn_kind)
+    if kind is None and sourceref.is_connector(conn_kind):
+        # A connector is its own source kind: the contract names it, and
+        # artio-extract reads it through the connector compiled in.
+        return conn_kind
     if kind is None:
         # Defaulting to "files" is how an Oracle connection produced a contract
         # declaring a file source, which then failed validation complaining
@@ -473,6 +477,22 @@ def render(draft: Draft) -> dict[str, Any]:
             # A code page is an EBCDIC notion; stating one for an ASCII file
             # asserts something untrue about it.
             source["code_page"] = ref.code_page or "cp037"
+    elif sourceref.is_connector(kind):
+        # Read through a connector. Its options come from the connection (they
+        # are addresses and switches, never a credential), the credential by
+        # reference as for a database, and what to read from the job.
+        source = {"kind": kind}
+        if conn and conn.dsn_ref:
+            secretref.require_ref(conn.dsn_ref, "dsn_ref")
+            source["dsn_ref"] = conn.dsn_ref
+        elif conn and conn.dsn_env:
+            source["dsn_ref"] = f"env:{conn.dsn_env}"
+        if ref.table:
+            source["table"] = ref.table
+        if ref.query:
+            source["query"] = ref.query
+        if conn and getattr(conn, "options", None):
+            source["options"] = dict(conn.options)
     else:
         source = {"kind": "files", "path": ref.path}
     if getattr(ref, "archive_to", None):
@@ -519,7 +539,10 @@ def render(draft: Draft) -> dict[str, Any]:
 
     # --- extract --------------------------------------------------------
     extract = {}
-    if draft.watermark_column:
+    # A connector reads its table or query whole (the connector contract has
+    # no predicate to push down), so it has no watermark: each run merges a
+    # full read on the keys, and the engine refuses a watermark it could not keep.
+    if draft.watermark_column and not sourceref.is_connector(kind):
         extract["watermark_column"] = draft.watermark_column
     if draft.partition_column:
         extract["partition_column"] = draft.partition_column

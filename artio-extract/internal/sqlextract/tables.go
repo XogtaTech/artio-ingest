@@ -67,7 +67,14 @@ func listQuery(dialect string) string {
 		        FROM information_schema.tables
 		        WHERE table_schema NOT IN
 		              ('mysql','information_schema','performance_schema','sys')`
-	default: // postgres, sybase and anything else with a usable information_schema
+	case "sybase":
+		// Adaptive Server has no information_schema: the current database's
+		// own user tables and views, by owner.
+		return `SELECT user_name(uid), name,
+		               CASE type WHEN 'V' THEN 'view' ELSE 'table' END
+		        FROM sysobjects
+		        WHERE type = 'U' OR (type = 'V' AND name NOT LIKE 'sys%')`
+	default: // postgres and anything else with a usable information_schema
 		return `SELECT table_schema, table_name,
 		               CASE table_type WHEN 'VIEW' THEN 'view' ELSE 'table' END
 		        FROM information_schema.tables

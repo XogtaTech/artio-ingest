@@ -189,12 +189,12 @@ walk through.
 
 Beside the bank's four sources, `ehr/ehr.sh` runs an ambulatory EMR: 18
 tables (patient, encounter, claim, prescription, lab results and the rest)
-in each of 13 source kinds, 234 pipelines in all, each one an Artio
+in each of 15 source kinds, 270 pipelines in all, each one an Artio
 Orchestra job into `bank-lake`. Pick the kinds you would use:
 
     ./ehr/ehr.sh --list                 # the kinds, and the engine each needs
     ./ehr/ehr.sh postgres oracle csv    # 54 pipelines
-    ./ehr/ehr.sh all                    # all 234
+    ./ehr/ehr.sh all                    # all 270
 
 | Kind | Source | Engine started for it |
 |---|---|---|
@@ -204,6 +204,8 @@ Orchestra job into `bank-lake`. Pick the kinds you would use:
 | postgres, mysql, mariadb | open-source databases | the branch Postgres, MySQL 8.4, MariaDB 11.4 |
 | oracle, sqlserver | enterprise databases | Oracle Free, Azure SQL Edge (SQL Server's wire protocol, native on Apple silicon) |
 | db2 | IBM Db2 | Db2 Community (amd64 only: emulated on Apple silicon, several minutes to start the first time) |
+| sybase | SAP ASE 16 | `datagrip/sybase:16.0` (amd64 only; a database each for the EHR and bank sets) |
+| hana | SAP HANA, read through its connector (artio-hana) | HANA, express edition (amd64 only, about 8 GB of memory, several minutes to start; SAP's developer licence) |
 
 `ehr.sh` starts each engine when its kinds come up, loads the 18 tables,
 runs their pipelines four at a time (`EHR_PARALLEL`) and stops it again, so
@@ -215,6 +217,13 @@ Artio Ingest UI in the scale run (`deploy/scale/artifacts/contracts/`), made
 this demo's by `ehr/ehr.py`: `bank-lake`, this checkout's files and engines.
 Db2 needs IBM's driver in artio-extract; `ARTIO_WITH_DB2=1 ./setup.sh`
 fetches it into `~/.artio/db2` (its licence is IBM's) and builds against it.
+HANA is the one source here read through a connector rather than a driver:
+its contracts name `kind: hana` with the host and user as options and the
+password by reference (generated once into `.state/hana.env`). A connector
+reads its table whole, so a HANA pipeline has no watermark and every run
+merges a full read on the keys. HANA wants about 8 GB to itself: a Linux box
+with 12 GB runs it with the other engines stopped, as `ehr.sh` arranges; on
+a Mac the Docker VM would need 16 GB, and the image is amd64 only.
 At the end the script prints, for every kind, how many pipelines ran,
 passed and failed, and the log of any that failed.
 
@@ -352,7 +361,12 @@ table. The only input is what the owner would decide: per table, the
 change column and the sensitive columns' classes (`ehr.py spec` writes it
 down). Everything else is the page's own proposal, left as it is.
 
-    ./ehr/onboard.sh sqlite postgres      # or: all (sqlite postgres mysql mariadb oracle sqlserver db2)
+    ./ehr/onboard.sh sqlite postgres      # or: all (sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana)
+
+HANA's second run is not incremental: read through its connector, it has no
+watermark, so the check expects 2,000 rows read again in every table (merged
+on the keys where a table has a change column, the day's snapshot where it
+has none), and still 2,000 in the lake.
 
 Screenshots and each run's results land in `evidence/onboard/<kind>/`.
 

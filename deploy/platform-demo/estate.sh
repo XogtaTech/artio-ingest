@@ -44,7 +44,7 @@ phase_services() {
     *) echo "estate.sh: no phase $1" >&2; exit 2 ;;
   esac
 }
-ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody src-pg kafka mysql mariadb mssql db2"
+ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody src-pg kafka mysql mariadb mssql db2 sybase hana"
 has() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
@@ -71,6 +71,8 @@ service_ports() {
     mariadb)    echo "artio-src-mariadb 55542" ;;
     mssql)      echo "artio-src-mssql 55543" ;;
     db2)        echo "artio-src-db2 55545" ;;
+    sybase)     echo "artio-src-sybase 55546" ;;
+    hana)       echo "artio-src-hana 55547" ;;
   esac
 }
 port_free() { python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null; }
@@ -78,7 +80,7 @@ port_holder() {
   { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 {print $1 ":" $2; exit}'; } | grep . ||
     netstat -anv -p tcp 2>/dev/null | awk -v p="[.:]$1\$" '$4 ~ p && /LISTEN/ {for (i = 1; i <= NF; i++) if ($i ~ /:[0-9]+$/ && $i !~ /^[0-9.]/) {print $i; exit}}'
 }
-# The EHR engines publish 55541-55545, inside Linux's ephemeral range
+# The EHR engines publish 55541-55547, inside Linux's ephemeral range
 # (32768-60999). In the Docker VM every connection forwarded from this Mac to
 # a published port is a loopback connection from a random port of that range,
 # so under load one now and then sat on 55544 the moment Oracle started:
@@ -88,7 +90,7 @@ port_holder() {
 # the kernel from handing them out. The VM forgets on restart, so every run
 # sets it; a privileged container on the VM's network reaches its sysctl on
 # Colima and Docker Desktop alike.
-RESERVED_PORTS=55541-55545
+RESERVED_PORTS=55541-55547
 reserve_ports() {
   docker run --rm --privileged --net=host --user 0 --entrypoint sh curlimages/curl:8.10.1 -c '
     f=/proc/sys/net/ipv4/ip_local_reserved_ports; cur=$(cat $f)
@@ -282,6 +284,65 @@ down_mysql()   { stop_if artio-src-mysql; }
 down_mariadb() { stop_if artio-src-mariadb; }
 down_mssql()   { stop_if artio-src-mssql; }
 down_db2()     { stop_if artio-src-db2; }
+up_sybase() {
+  $COMPOSE -f "$COMPOSE_SRC" up -d source-sybase >/dev/null 2>&1
+  # Ready is its entrypoint done (it makes testdb and a login after the
+  # server is up, on every start) and the server answering. This start's
+  # log only: the line is there from every earlier start too.
+  started=$(docker inspect -f '{{.State.StartedAt}}' artio-src-sybase)
+  for _ in $(seq 1 200); do
+    docker logs --since "$started" artio-src-sybase 2>&1 | grep -q 'SYBASE INITIALIZED' &&
+      docker exec artio-src-sybase bash -c '. /opt/sybase/SYBASE.sh; printf "select 1\ngo\n" | isql -Usa -PmyPassword -SMYSYBASE -b' 2>/dev/null | grep -qx '[[:space:]]*1[[:space:]]*' && return 0
+    sleep 3
+  done
+  echo "  sybase not ready" >&2; return 1
+}
+# SAP HANA, express edition: about 8 GB of memory, so it runs only with the
+# other heavy engines stopped (ehr/ehr.sh and ehr/onboard.sh take one engine
+# at a time). Its data and its password file are in .state/hana: the
+# password, generated once into .state/hana.env (env.sh does the same), is
+# written as the file the container reads at start; HANA deletes it once
+# read, so it is written again every time.
+up_hana() {
+  if [ ! -f "$ST/hana.env" ]; then
+    (umask 077; echo "ARTIO_HANA_PASSWORD=Hx$(openssl rand -hex 12)7" > "$ST/hana.env")
+  fi
+  pw=$(sed -n 's/^ARTIO_HANA_PASSWORD=//p' "$ST/hana.env")
+  M="$ST/hana"; mkdir -p "$M"
+  (umask 077; printf '{"master_password":"%s"}\n' "$pw" > "$M/password.json")
+  # HANA runs as hxeadm (12000:79) and writes its volumes here. Where this
+  # user cannot hand the directory over (a Mac without sudo), it is opened
+  # instead; .state above it is this user's alone either way.
+  if ! chown -R 12000:79 "$M" 2>/dev/null; then chmod 777 "$M"; chmod 644 "$M/password.json"; fi
+  ARTIO_HANA_MOUNTS="$M" $COMPOSE -f "$COMPOSE_SRC" up -d source-hana >/dev/null 2>&1
+  # Every statement goes through the key ARTIO in hxeadm's secure store, so
+  # no password is on this host's command lines or in a loader's script; it
+  # reaches the container on stdin.
+  for _ in $(seq 1 60); do
+    printf '%s\n' "$pw" | docker exec -i artio-src-hana bash -c 'read -r pw; /usr/sap/HXE/HDB90/exe/hdbuserstore SET ARTIO localhost:39041 SYSTEM "$pw"' >/dev/null 2>&1 && break
+    sleep 2
+  done
+  # The first start sets the instance up, which takes several minutes;
+  # ready is the tenant database answering a query.
+  for _ in $(seq 1 600); do
+    docker exec artio-src-hana /usr/sap/HXE/HDB90/exe/hdbsql -U ARTIO -a -x "SELECT 1 FROM DUMMY" 2>/dev/null | grep -qx '[[:space:]]*1[[:space:]]*' && return 0
+    if ! running artio-src-hana; then
+      # HANA writes through Linux's asynchronous I/O. An amd64 image emulated
+      # by QEMU (Colima on Apple silicon without Rosetta) has no such system
+      # call, and HANA stops with a stack trace that does not say so.
+      if docker logs artio-src-hana 2>&1 | grep -q "Error calling io_setup"; then
+        echo "  hana stopped: its emulation has no asynchronous I/O (io_setup); on Apple silicon start Colima with Rosetta: colima stop && colima start --vm-type vz --vz-rosetta" >&2
+      else
+        echo "  hana stopped while starting: docker logs artio-src-hana" >&2
+      fi
+      return 1
+    fi
+    sleep 3
+  done
+  echo "  hana not ready" >&2; return 1
+}
+down_sybase() { stop_if artio-src-sybase; }
+down_hana()   { stop_if artio-src-hana; }
 
 # ----------------------------------------------------------------- keyring --
 # The replicated pair from keyring's own test environment, and artio-keyringd on

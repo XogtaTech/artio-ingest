@@ -70,16 +70,62 @@ KINDS: dict[str, dict] = {
 }
 
 
+# Connectors: sources read through the published connector contract
+# (artio-connect), compiled into artio-extract. The catalogue is asked of it
+# rather than kept here, so a connector added to the engine appears in the
+# picker as a new driver does: without anyone editing this file. Each is
+# authored like a database (a credential and options on the connection, a
+# table or query on the job), which is what they are.
+_connectors: dict[str, dict] | None = None
+
+
+def connectors() -> dict[str, dict]:
+    """The connectors artio-extract has, by kind: {describe, listable, keys}."""
+    global _connectors
+    if _connectors is None:
+        import json
+        import pathlib
+        import shutil
+        import subprocess
+
+        found: dict[str, dict] = {}
+        binary = shutil.which("artio-extract") or str(pathlib.Path.home() / ".artio" / "bin" / "artio-extract")
+        try:
+            out = subprocess.run([binary, "connect", "-kinds"], capture_output=True, text=True,
+                                 timeout=20, check=True)
+            for c in json.loads(out.stdout or "{}").get("connectors", []):
+                if c.get("kind") and c["kind"] not in KINDS:
+                    found[c["kind"]] = c
+        except (OSError, subprocess.SubprocessError, ValueError):
+            # An engine without connectors (or none at all, which every
+            # sampler reports in its own words): the built-in kinds stand.
+            pass
+        _connectors = found
+    return _connectors
+
+
+def is_connector(kind: str) -> bool:
+    return kind in connectors()
+
+
+def _spec(kind: str) -> dict:
+    if kind in KINDS:
+        return KINDS[kind]
+    if is_connector(kind):
+        return {"category": DATABASE, "source_kind": kind, "connector": True}
+    return {}
+
+
 def is_database(kind: str) -> bool:
-    return KINDS.get(kind, {}).get("category") == DATABASE
+    return _spec(kind).get("category") == DATABASE
 
 
 def is_file(kind: str) -> bool:
-    return KINDS.get(kind, {}).get("category") == FILE
+    return _spec(kind).get("category") == FILE
 
 
 def is_stream(kind: str) -> bool:
-    return KINDS.get(kind, {}).get("category") == STREAM
+    return _spec(kind).get("category") == STREAM
 
 
 def needs_copybook(kind: str) -> bool:
@@ -103,6 +149,17 @@ def default_encoding(kind: str) -> str:
 def describe_kinds() -> list[dict]:
     """The catalogue, for a UI that should not be keeping its own copy."""
     out = []
+    for kind, c in connectors().items():
+        out.append({
+            "kind": kind, "category": DATABASE, "source_kind": kind,
+            "connector": True, "describe": c.get("describe", ""),
+            "listable": bool(c.get("listable")),
+            # A connector's settings are its own (host, user, tls ...), so the
+            # connection carries them as options beside the credential.
+            "connection_fields": ["options", "dsn_ref"],
+            "job_fields": ["source_table_or_query"],
+            "needs_connection": True,
+        })
     for kind, spec in KINDS.items():
         out.append({
             "kind": kind,
@@ -156,11 +213,11 @@ class SourceRef:
 
     @property
     def category(self) -> str:
-        return KINDS.get(self.kind, {}).get("category", FILE)
+        return _spec(self.kind).get("category", FILE)
 
     @property
     def source_kind(self) -> str:
-        return KINDS.get(self.kind, {}).get("source_kind", "files")
+        return _spec(self.kind).get("source_kind", "files")
 
     def select(self) -> str:
         """The query to run against a database source."""
@@ -202,6 +259,7 @@ def as_connection(ref: SourceRef, base=None):
         # A stream's brokers live on the connection, as a DSN does; without
         # them the sampler had a topic and nowhere to read it from.
         brokers=getattr(base, "brokers", None),
+        options=dict(getattr(base, "options", None) or {}),
     )
 
 

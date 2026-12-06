@@ -32,6 +32,7 @@ require (
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.33.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.55.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.55.0 // indirect
+	github.com/SAP/go-hdb v1.18.4 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.41.9 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.11 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.32.20 // indirect
@@ -86,7 +87,9 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.21.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.13.1 // indirect
+	github.com/XogtaTech/artio-connect v0.0.0
 	github.com/XogtaTech/artio-dq v0.0.0
+	github.com/XogtaTech/artio-hana v0.0.0
 	github.com/XogtaTech/artio-obs v0.0.0
 	github.com/XogtaTech/artio-tokstage v0.0.0
 	github.com/andybalholm/brotli v1.2.7 // indirect
@@ -153,3 +156,7 @@ replace github.com/XogtaTech/artio-tokstage => ../artio-tokstage
 replace github.com/xogtatech/artio-keyring/client => ../../artio-keyring/client
 
 replace github.com/xogtatech/artio-keyring/core => ../../artio-keyring/core
+
+replace github.com/XogtaTech/artio-connect => ../artio-connect
+
+replace github.com/XogtaTech/artio-hana => ../artio-hana

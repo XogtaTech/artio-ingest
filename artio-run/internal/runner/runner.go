@@ -797,7 +797,29 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 			argv = append(argv, "-format", c.Source.Format)
 		}
 	default:
-		return nil, nil, fmt.Errorf("flow requires extract but source.kind is %s", c.Source.Kind)
+		if !contract.IsConnector(c.Source.Kind) {
+			return nil, nil, fmt.Errorf("flow requires extract but source.kind is %s", c.Source.Kind)
+		}
+		// A source read through a connector (artio-connect). The credential
+		// travels as PARQ_DSN like the sql path's DSN; the options, which
+		// never hold one, go as JSON.
+		argv = []string{"connect", "-kind", c.Source.Kind, "-out", out}
+		if c.Source.Query != "" {
+			query, err := opts.RunValues.Resolve(c.Source.Query)
+			if err != nil {
+				return nil, nil, fmt.Errorf("source.query: %w", err)
+			}
+			argv = append(argv, "-query", query)
+		} else {
+			argv = append(argv, "-location", c.Source.Table)
+		}
+		if len(c.Source.Options) > 0 {
+			raw, err := json.Marshal(c.Source.Options)
+			if err != nil {
+				return nil, nil, fmt.Errorf("source.options: %w", err)
+			}
+			argv = append(argv, "-options", string(raw))
+		}
 	}
 	if spec := renameSpec(c); spec != "" {
 		argv = append(argv, "-rename", spec)
@@ -1957,9 +1979,28 @@ func sourceLineageRef(c *contract.Contract) contract.LineageRef {
 		}
 	case "unload":
 		return fileLineageRef(c.Source.Data)
-	default:
+	case "files", "kafka":
 		return fileLineageRef(c.Source.Path)
 	}
+	if contract.IsConnector(c.Source.Kind) {
+		// The source is the connector's host (or, with none, its credential's
+		// reference), never a value from it; the dataset is its table or query.
+		name := c.Source.Table
+		if name == "" {
+			sum := sha256.Sum256([]byte(c.Source.Query))
+			name = "query/" + hex.EncodeToString(sum[:12])
+		}
+		where := c.Source.Options["host"]
+		if where == "" {
+			where = c.Source.DSNRef
+		}
+		sourceID := sha256.Sum256([]byte(where))
+		return contract.LineageRef{
+			Namespace: "urn:xogta:source:" + c.Source.Kind + ":" + hex.EncodeToString(sourceID[:12]),
+			Name:      name,
+		}
+	}
+	return fileLineageRef(c.Source.Path)
 }
 
 func destinationLineageRef(c *contract.Contract) contract.LineageRef {

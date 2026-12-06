@@ -22,6 +22,8 @@ export type Connection = {
   dsn_ref?: string;
   /** Bootstrap brokers for a stream. An address, not a credential. */
   brokers?: string;
+  /** A connector's own settings (host, user, schema, tls ...). Never a credential. */
+  options?: Record<string, string>;
   credential?: "resolved" | "env-missing" | "runtime" | "missing" | "not-required";
 };
 
@@ -207,6 +209,10 @@ export type SourceKind = {
   connection_fields: string[];
   job_fields: string[];
   needs_connection: boolean;
+  /** Read through a connector compiled into the engine (artio-connect). */
+  connector?: boolean;
+  describe?: string;
+  listable?: boolean;
 };
 
 export type CatalogRef = {

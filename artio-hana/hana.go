@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -36,6 +37,8 @@ func init() {
 		Contract: connect.Version,
 		Describe: "SAP HANA table or query, over the native protocol",
 		Open:     Open,
+		Tables:   Tables,
+		Keys:     Keys,
 	})
 }
 
@@ -65,8 +68,9 @@ var identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_#$]*(\.[A-Za-z_][A-Za-
 //	Options["user"]     database user, required.
 //	Options["query"]    a SELECT to run instead of reading a table whole.
 //	Options["schema"]   default schema for an unqualified query.
-//	Options["tls"]      "off" to disable; anything else, including unset,
-//	                    means TLS is used.
+//	Options["tls"]      "off" for TLS without verifying the server's
+//	                    certificate; anything else, including unset, means
+//	                    TLS with the certificate verified.
 //	Options["tls_server_name"]  when the certificate names something other
 //	                    than the host that was dialled.
 //	Options["fetch_size"]  rows per round trip; go-hdb's default otherwise.
@@ -87,32 +91,10 @@ func Open(ctx context.Context, cfg connect.Config) (connect.Source, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	password := ""
-	if cfg.Credential != nil {
-		password, err = cfg.Credential()
-		if err != nil && !errors.Is(err, connect.ErrNoCredential) {
-			// The platform's own message, not the driver's. Nothing from a
-			// credential path is put in an error under any circumstances.
-			return nil, fmt.Errorf("hana: resolving the password: %w", err)
-		}
-	}
-	if password == "" {
-		return nil, errors.New("hana: no password; the contract needs a credential " +
-			"reference for this source (vault:, env: or file:)")
-	}
-
-	db, err := sql.Open(driverName, dsn(host, user, password, cfg.Options))
+	db, password, err := connectDB(cfg, host, user)
 	if err != nil {
-		// scrub, because a DSN carries the password and a driver that
-		// echoes what it was given turns a config error into a disclosure
-		// in whatever log this lands in.
-		return nil, fmt.Errorf("hana: connecting to %s: %w", host, scrub(err, password))
+		return nil, err
 	}
-	// One connection. A source is read by one goroutine in order, and a pool
-	// that opens five costs five HANA sessions per pipeline for no gain.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
 
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
@@ -169,6 +151,153 @@ func Open(ctx context.Context, cfg connect.Config) (connect.Source, error) {
 	return s, nil
 }
 
+// connectDB resolves the password and opens one HANA session. The password
+// is returned only so errors can be scrubbed of it.
+func connectDB(cfg connect.Config, host, user string) (*sql.DB, string, error) {
+	password := ""
+	if cfg.Credential != nil {
+		var err error
+		password, err = cfg.Credential()
+		if err != nil && !errors.Is(err, connect.ErrNoCredential) {
+			// The platform's own message, not the driver's. Nothing from a
+			// credential path is put in an error under any circumstances.
+			return nil, "", fmt.Errorf("hana: resolving the password: %w", err)
+		}
+	}
+	if password == "" {
+		return nil, "", errors.New("hana: no password; the contract needs a credential " +
+			"reference for this source (vault:, env: or file:)")
+	}
+
+	db, err := sql.Open(driverName, dsn(host, user, password, cfg.Options))
+	if err != nil {
+		// scrub, because a DSN carries the password and a driver that
+		// echoes what it was given turns a config error into a disclosure
+		// in whatever log this lands in.
+		return nil, "", fmt.Errorf("hana: connecting to %s: %w", host, scrub(err, password))
+	}
+	// One connection. A source is read by one goroutine in order, and a pool
+	// that opens five costs five HANA sessions per pipeline for no gain.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	return db, password, nil
+}
+
+// discoveryDB is connectDB for the authoring calls, which need no table.
+func discoveryDB(ctx context.Context, cfg connect.Config) (*sql.DB, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	host := strings.TrimSpace(cfg.Options["host"])
+	if host == "" {
+		return nil, "", errors.New("hana: options.host is required, as host:port of the index server")
+	}
+	user := strings.TrimSpace(cfg.Options["user"])
+	if user == "" {
+		return nil, "", errors.New("hana: options.user is required")
+	}
+
+	return connectDB(cfg, host, user)
+}
+
+// systemSchema is a schema HANA keeps for itself: never a source of
+// business data, and hundreds of tables a person would have to scroll past.
+func systemSchema(name string) bool {
+	return name == "SYS" || strings.HasPrefix(name, "_SYS") || strings.HasPrefix(name, "SAP_") ||
+		name == "UIS" || name == "HANA_XS_BASE" || strings.HasPrefix(name, "XSSQLCC_")
+}
+
+// Tables lists the tables and views a person could onboard: those of
+// options.schema when it is set, otherwise of every schema but HANA's own.
+func Tables(ctx context.Context, cfg connect.Config) ([]connect.Table, error) {
+	db, password, err := discoveryDB(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	schema := strings.TrimSpace(cfg.Options["schema"])
+	var out []connect.Table
+	for _, q := range []struct{ sql, kind string }{
+		{"SELECT SCHEMA_NAME, TABLE_NAME FROM SYS.TABLES WHERE IS_SYSTEM_TABLE = 'FALSE' ORDER BY SCHEMA_NAME, TABLE_NAME", "table"},
+		{"SELECT SCHEMA_NAME, VIEW_NAME FROM SYS.VIEWS ORDER BY SCHEMA_NAME, VIEW_NAME", "view"},
+	} {
+		rows, err := db.QueryContext(ctx, q.sql)
+		if err != nil {
+			return nil, fmt.Errorf("hana: listing %ss: %w", q.kind, scrub(err, password))
+		}
+		for rows.Next() {
+			var sch, name string
+			if err := rows.Scan(&sch, &name); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("hana: listing %ss: %w", q.kind, scrub(err, password))
+			}
+			if (schema != "" && sch != schema) || (schema == "" && systemSchema(sch)) {
+				continue
+			}
+			out = append(out, connect.Table{Schema: sch, Name: name, Kind: q.kind})
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, fmt.Errorf("hana: listing %ss: %w", q.kind, scrub(err, password))
+		}
+	}
+
+	return out, nil
+}
+
+// Keys reports each table's primary key, in key order, and its NOT NULL
+// columns, for one schema.
+func Keys(ctx context.Context, cfg connect.Config, schema string) ([]connect.TableKeys, error) {
+	if !identifier.MatchString(schema) || strings.Contains(schema, ".") {
+		return nil, fmt.Errorf("hana: %q is not a schema name", schema)
+	}
+	db, password, err := discoveryDB(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	byTable := map[string]*connect.TableKeys{}
+	var order []string
+	collect := func(q string, add func(k *connect.TableKeys, col string)) error {
+		rows, err := db.QueryContext(ctx, q, schema)
+		if err != nil {
+			return fmt.Errorf("hana: reading keys of %s: %w", schema, scrub(err, password))
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var table, col string
+			if err := rows.Scan(&table, &col); err != nil {
+				return fmt.Errorf("hana: reading keys of %s: %w", schema, scrub(err, password))
+			}
+			k, ok := byTable[table]
+			if !ok {
+				k = &connect.TableKeys{Schema: schema, Name: table}
+				byTable[table] = k
+				order = append(order, table)
+			}
+			add(k, col)
+		}
+
+		return rows.Err()
+	}
+	if err := collect("SELECT TABLE_NAME, COLUMN_NAME FROM SYS.CONSTRAINTS WHERE SCHEMA_NAME = ? AND IS_PRIMARY_KEY = 'TRUE' ORDER BY TABLE_NAME, POSITION",
+		func(k *connect.TableKeys, col string) { k.PrimaryKey = append(k.PrimaryKey, col) }); err != nil {
+		return nil, err
+	}
+	if err := collect("SELECT TABLE_NAME, COLUMN_NAME FROM SYS.TABLE_COLUMNS WHERE SCHEMA_NAME = ? AND IS_NULLABLE = 'FALSE' ORDER BY TABLE_NAME, POSITION",
+		func(k *connect.TableKeys, col string) { k.NotNull = append(k.NotNull, col) }); err != nil {
+		return nil, err
+	}
+	out := make([]connect.TableKeys, 0, len(order))
+	for _, t := range order {
+		out = append(out, *byTable[t])
+	}
+
+	return out, nil
+}
+
 // statement is the SQL that will actually run.
 //
 // A raw query is taken as given: whoever wrote the contract is trusted with
@@ -208,9 +337,19 @@ func dsn(host, user, password string, opts map[string]string) string {
 	if strings.EqualFold(strings.TrimSpace(opts["tls"]), "off") {
 		q.Set("TLSInsecureSkipVerify", "true")
 	}
-	if name := strings.TrimSpace(opts["tls_server_name"]); name != "" {
-		q.Set("TLSServerName", name)
+	// go-hdb speaks TLS only when a TLS parameter is present, so an unset
+	// tls, documented as keeping TLS, connected in the clear and sent the
+	// password with it. The server name turns it on, verified against the
+	// host dialled unless tls_server_name says otherwise.
+	name := strings.TrimSpace(opts["tls_server_name"])
+	if name == "" {
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			name = h
+		} else {
+			name = host
+		}
 	}
+	q.Set("TLSServerName", name)
 	if s := strings.TrimSpace(opts["schema"]); s != "" {
 		q.Set("defaultSchema", s)
 	}
@@ -398,6 +537,15 @@ func text(v any, kind string, scale int) (string, error) {
 		return ratString(t, scale), nil
 	case big.Rat:
 		return ratString(&t, scale), nil
+	case decimalDecomposer:
+		// Built with Go 1.26 or later, go-hdb hands DECIMAL over as its own
+		// decimal (database/sql's Decompose interface) rather than *big.Rat,
+		// and every table with a money column failed on its first row.
+		r, err := decomposedRat(t)
+		if err != nil {
+			return "", fmt.Errorf("a %s value: %w", kind, err)
+		}
+		return ratString(r, scale), nil
 	case fmt.Stringer:
 		return t.String(), nil
 	default:
@@ -437,6 +585,28 @@ func ratString(r *big.Rat, scale int) string {
 	}
 
 	return r.FloatString(derived)
+}
+
+// decimalDecomposer is database/sql's interface for a decimal value: its
+// form, sign, coefficient (big-endian) and base-10 exponent.
+type decimalDecomposer interface {
+	Decompose(buf []byte) (form byte, negative bool, coefficient []byte, exponent int32)
+}
+
+func decomposedRat(d decimalDecomposer) (*big.Rat, error) {
+	form, negative, coefficient, exponent := d.Decompose(nil)
+	if form != 0 { // 1 infinite, 2 NaN: neither has a decimal text form
+		return nil, fmt.Errorf("not a finite decimal (form %d)", form)
+	}
+	m := new(big.Int).SetBytes(coefficient)
+	if negative {
+		m.Neg(m)
+	}
+	ten := big.NewInt(10)
+	if exponent >= 0 {
+		return new(big.Rat).SetInt(m.Mul(m, new(big.Int).Exp(ten, big.NewInt(int64(exponent)), nil))), nil
+	}
+	return new(big.Rat).SetFrac(m, new(big.Int).Exp(ten, big.NewInt(int64(-exponent)), nil)), nil
 }
 
 func isBinary(kind string) bool {
