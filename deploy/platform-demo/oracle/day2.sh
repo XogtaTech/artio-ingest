@@ -11,7 +11,7 @@ D=$(cd .. && pwd); . "$D/scale.sh"   # ARTIO_DEMO_CUSTOMERS, 100,000 unless set
 ROWS="${1:-$ARTIO_DEMO_CUSTOMERS}"; CHANGED="${2:-$((ROWS / 100))}"
 # The business day the changes are for: Artio Orchestra's run parameter, else day 2.
 BUSINESS_DATE="${ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE:-2026-09-02}"
-DAY=$((10#${BUSINESS_DATE#2026-09-}))
+DAY=${BUSINESS_DATE#2026-09-}; DAY=${DAY#0}   # "02" -> 2 (sh has no 10# base prefix)
 echo "oracle: applying the day-$DAY changes ($BUSINESS_DATE) to $CHANGED of $ROWS profiles"
 . ./.state/kyc.env
 ./.state/gen-customers -rows "$ROWS" -day2 -day "$DAY" -changed "$CHANGED" -only-changed -out .state/day2.csv 2>/dev/null

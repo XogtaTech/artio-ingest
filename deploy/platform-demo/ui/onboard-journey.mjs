@@ -167,7 +167,12 @@ async function runAndWait(page, id) {
   }
 }
 
-const browser = await chromium.launch();
+// On Linux the browser starts without a GPU process. Under WSL its GPU
+// process reaches the Windows host's GPU through /dev/dxg, and on a headless
+// host that stalls the first frame for a minute and a half: every click then
+// waits out its 30s for the page to settle, and the journey stops at its
+// first. A headless journey draws nothing a GPU is needed for.
+const browser = await chromium.launch(process.platform === "linux" ? { args: ["--disable-gpu", "--disable-software-rasterizer"] } : {});
 const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
 page.on("pageerror", (e) => log(`page error: ${e}`));
 let failed = false;

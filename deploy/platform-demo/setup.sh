@@ -61,22 +61,28 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
   # into ~/.artio/db2 (accepting IBM's licence for it is yours to do).
   if [ "${ARTIO_WITH_DB2:-0}" = 1 ]; then
     H="$HOME/.artio/db2/clidriver"
-    if [ ! -f "$H/lib/libdb2.dylib" ]; then
+    if [ ! -f "$H/lib/libdb2.dylib" ] && [ ! -f "$H/lib/libdb2.so" ]; then
       echo "  IBM Db2 clidriver, into $HOME/.artio/db2"
       mkdir -p "$HOME/.artio/db2"
-      ( cd "$ESTATE/artio-ingest/artio-extract" && setup=$(go list -m -f '{{.Dir}}' github.com/ibmdb/go_ibm_db)/installer/setup.go &&
+      # go list names a module's directory only once it is downloaded, which
+      # on a fresh machine it is not yet.
+      ( cd "$ESTATE/artio-ingest/artio-extract" && go mod download github.com/ibmdb/go_ibm_db &&
+        setup=$(go list -m -f '{{.Dir}}' github.com/ibmdb/go_ibm_db)/installer/setup.go &&
         cp "$setup" "$HOME/.artio/db2/setup.go" && chmod u+w "$HOME/.artio/db2/setup.go" &&
         cd "$HOME/.artio/db2" && go run setup.go "$HOME/.artio/db2" >/dev/null )
     fi
     printf '  %-30s' "artio-extract (with Db2)"
     ( cd "$ESTATE/artio-ingest/artio-extract" &&
-      CGO_ENABLED=1 CGO_CFLAGS="-I$H/include" CGO_LDFLAGS="-L$H/lib" \
+      CGO_ENABLED=1 CGO_CFLAGS="-I$H/include" CGO_LDFLAGS="-L$H/lib -Wl,-rpath,$H/lib" \
         go build -tags db2sql -trimpath -o "$BIN/artio-extract" ./cmd/artio-extract 2>/dev/null )
-    # IBM's library names itself bare (libdb2.dylib), and macOS drops
-    # DYLD_LIBRARY_PATH for the shells the jobs run in, so the binary is told
-    # where it is, and signed again after the edit.
-    install_name_tool -change libdb2.dylib "$H/lib/libdb2.dylib" "$BIN/artio-extract" 2>/dev/null
-    codesign -s - -f "$BIN/artio-extract" 2>/dev/null
+    # On Linux the rpath above finds libdb2.so. On a Mac IBM's library names
+    # itself bare (libdb2.dylib), and macOS drops DYLD_LIBRARY_PATH for the
+    # shells the jobs run in, so the binary is told where it is, and signed
+    # again after the edit.
+    if [ "$(uname -s)" = Darwin ]; then
+      install_name_tool -change libdb2.dylib "$H/lib/libdb2.dylib" "$BIN/artio-extract" 2>/dev/null
+      codesign -s - -f "$BIN/artio-extract" 2>/dev/null
+    fi
     echo ok
   fi
 fi
@@ -108,7 +114,13 @@ for d in "$INGEST/artio-ingest-ui" "$ESTATE/artio-orchestra/ui" "$ESTATE/artio-e
 done
 # The browser the UI journeys click with (ui/onboard-journey.mjs stands in for
 # a tester at the Onboard schema page). The version Playwright pins, so a
-# browser cached for another version is not mistaken for this one.
+# browser cached for another version is not mistaken for this one. On Linux
+# the browser also needs system libraries (libnspr4, libnss3 and the like) that
+# a server install lacks; Playwright installs them with the package manager,
+# which needs root. A Mac has them already.
 printf '  %-30s' "playwright browser"
-if ( cd "$INGEST/artio-ingest-ui" && npx --no-install playwright install chromium >/dev/null 2>&1 ); then echo "ready"; else echo "not installed (the UI journeys will not run)"; fi
+deps=""; [ "$(uname -s)" = Linux ] && deps="--with-deps"
+if ( cd "$INGEST/artio-ingest-ui" && npx --no-install playwright install $deps chromium >/dev/null 2>&1 ); then echo "ready"
+elif [ -n "$deps" ]; then echo "not installed; as root: cd $INGEST/artio-ingest-ui && npx playwright install --with-deps chromium (the UI journeys need it)"
+else echo "not installed (the UI journeys will not run)"; fi
 echo "ready: ./estate.sh 1, then artio-orchestra/register.py (GUIDE.md section 1)"

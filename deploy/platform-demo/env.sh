@@ -1,6 +1,14 @@
 # Source this before running anything in the platform demo. Secrets come
 # from .state/*.env (mode 600, git-ignored); nothing here is a value.
-D="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
+# Where this file is: bash and zsh say so, but a POSIX sh (dash on Linux)
+# gives the sourcing script's $0, so a guess that does not hold env.sh falls
+# back to the D its caller already set to this directory.
+_env_dir="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
+if [ -f "$_env_dir/env.sh" ] && [ -f "$_env_dir/ports.sh" ]; then D=$_env_dir
+elif [ -z "${D:-}" ] || [ ! -f "$D/env.sh" ]; then
+  echo "env.sh: cannot tell where the demo is; set D to its directory, or source it from bash or zsh" >&2; return 1 2>/dev/null || exit 1
+fi
+unset _env_dir
 mkdir -p "$D/.state"
 if [ ! -f "$D/.state/fpe.env" ]; then     # generated once, never printed
   (umask 077; echo "ARTIO_FPE_KEY=$(openssl rand -hex 32)" > "$D/.state/fpe.env")

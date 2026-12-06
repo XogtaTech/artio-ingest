@@ -142,7 +142,7 @@ down_obs() { stop_if observability-grafana-1 observability-prometheus-1 observab
 # on :3001 because Grafana holds :3000. The images are amd64 and run under
 # emulation on this Mac, so the first healthcheck takes a couple of minutes.
 up_lineage() {
-  if ! exists artio-marquez-api; then (cd "$ARTIO" && MARQUEZ_WEB_PORT=3001 sh deploy/marquez/marquez.sh up >/dev/null)
+  if ! exists artio-marquez-api; then (cd "$ARTIO" && MARQUEZ_WEB_PORT=3001 bash deploy/marquez/marquez.sh up >/dev/null)
   else start_if artio-marquez-db artio-marquez-api artio-marquez-web; fi
   wait_http http://localhost:5052/healthcheck marquez 90 || true
 }
@@ -222,7 +222,9 @@ up_artio_orchestra() {
 }
 down_artio_orchestra() {
   "$D/artio-orchestra/down.sh" >/dev/null 2>&1 || true
-  [ -f "$ST/artio-orchestra/console.pid" ] && kill "$(cat "$ST/artio-orchestra/console.pid")" 2>/dev/null; rm -f "$ST/artio-orchestra/console.pid"
+  # A console that already died leaves its pid behind: the kill then fails,
+  # and as the last of an && list that would end the script under set -e.
+  [ -f "$ST/artio-orchestra/console.pid" ] && { kill "$(cat "$ST/artio-orchestra/console.pid")" 2>/dev/null || true; }; rm -f "$ST/artio-orchestra/console.pid"
   pkill -f "artio-orchestra/ui/node_modules/.bin/vite" 2>/dev/null || true
   echo "  stopped artio-orchestra"
 }
@@ -289,20 +291,22 @@ down_db2()     { stop_if artio-src-db2; }
 # printed; the restricted capability lives only in that file.
 up_keyring() {
   if ! exists artio-keyring-pg-primary; then
-    (cd "$KEYRING" && zsh deploy/testenv/up.sh >/dev/null)
+    (cd "$KEYRING" && sh deploy/testenv/up.sh >/dev/null)
     # A new database: an index or daemon from the last one would refuse it
     # ("built from a different database"), so they start over with it.
     docker rm -f artio-keyringd >/dev/null 2>&1 || true
     docker volume rm artio-keyring-index >/dev/null 2>&1 || true
   else start_if artio-keyring-pg-primary artio-keyring-pg-standby; fi
   if [ ! -f "$ST/keyring.env" ]; then
-    umask 077
+    # In a subshell: a bare umask would make every later file private too,
+    # and containers that run as their own user could not read them.
+    (umask 077
     {
       echo "ARTIO_KEYRING_DSN=postgres://postgres:dev@artio-keyring-pg-primary:5432/artio_keyring?sslmode=disable"
       echo "ARTIO_KEYRING_KEK=$(openssl rand -hex 32)"
       echo "ARTIO_KEYRING_KEK_RESTRICTED=$(openssl rand -hex 32)"
       echo "ARTIO_KEYRING_RESTRICTED_CAPABILITY=$(openssl rand -hex 24)"
-    } > "$ST/keyring.env"
+    } > "$ST/keyring.env")
   fi
   # An env file from before the rename names the old variables, host and
   # database: bring it to the new ones, keys kept, and recreate the daemon.
@@ -399,12 +403,12 @@ purge() {
   # Phase 0 stops what is up; a stop that fails is no reason to keep the
   # data it was protecting, and set -e would have left everything below undone.
   "$0" 0 || true
-  (cd "$ARTIO" && sh deploy/marquez/marquez.sh down >/dev/null 2>&1) || true
+  (cd "$ARTIO" && bash deploy/marquez/marquez.sh down >/dev/null 2>&1) || true
   # -v: a container started with `docker run` keeps its data in an anonymous
   # volume, and `rm -f` alone leaves that behind — which is how a purge once
   # kept Artio Orchestra's whole run history.
   docker rm -f -v artio-orchestra-pg artio-keyringd tok-batch-fwd >/dev/null 2>&1 || true
-  (cd "$KEYRING" && zsh deploy/testenv/down.sh >/dev/null 2>&1) || true
+  (cd "$KEYRING" && sh deploy/testenv/down.sh >/dev/null 2>&1) || true
   (cd "$CUSTODY" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
   docker volume rm -f artio-keyring-index >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
@@ -418,8 +422,11 @@ purge() {
   # demo's, and survive too.
   [ -f "$ST/ports.env" ] && ports=$(cat "$ST/ports.env") || ports=""
   if [ -d "$ST/vault" ]; then
-    keep=$(mktemp -d); cp -R "$ST/vault" "$keep/vault"
-    rm -rf "$ST"; mkdir -p "$ST"; cp -R "$keep/vault" "$ST/vault"; rm -rf "$keep"
+    # Moved aside, not copied: a copy makes this user the owner of the
+    # store's files, and the Vault, which runs as its own user and wrote
+    # them, could no longer read them (Docker on Linux enforces that).
+    keep="$ST.vault-kept"; rm -rf "$keep"; mv "$ST/vault" "$keep"
+    rm -rf "$ST"; mkdir -p "$ST"; mv "$keep" "$ST/vault"
     [ -n "$ports" ] && printf '%s\n' "$ports" > "$ST/ports.env"
     echo "purged: every container, volume and .state of the demo — the Vault's store kept"
   else
