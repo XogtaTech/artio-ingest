@@ -1,6 +1,6 @@
 module github.com/XogtaTech/artio-hana
 
-go 1.26.8
+go 1.26.11
 
 require (
 	github.com/SAP/go-hdb v1.18.4

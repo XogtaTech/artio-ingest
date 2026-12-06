@@ -551,9 +551,79 @@ def run(selected: list[str]) -> int:
     return 1 if failed or missing else 0
 
 
+def written(table: str, row: dict) -> dict:
+    """A row as its fixed-width record holds it: text cut to its PIC and
+    right-trimmed, a number as its last digits, scaled by any V."""
+    import decimal
+    out = {}
+    for name, _, pic, _ in S.TABLES[table]:
+        width, raw = M.field_width(pic), str(row[name])
+        if pic.startswith("X("):
+            out[name] = raw[:width].rstrip()
+            continue
+        right = pic.split("V", 1)[1] if "V" in pic else ""
+        scale = int(right[right.index("(") + 1:right.index(")")]) if "(" in right else len(right)
+        digits = "".join(ch for ch in raw if ch.isdigit())[-width:] or "0"
+        out[name] = decimal.Decimal(int(digits)).scaleb(-scale)
+    return out
+
+
+def same(got, expect) -> bool:
+    import decimal
+    if isinstance(expect, str):
+        return got == expect
+    return got is not None and not isinstance(got, bool) and decimal.Decimal(str(got)) == expect
+
+
+def mainframeconv(kind: str) -> None:
+    """The kind's files read again by mainframeconv, and every value checked.
+
+    artio-decode reads the EBCDIC files into the lake; mainframeconv, the
+    standalone converter on the same gomainframe, reads them here with only
+    the copybook, and what it gives must be the rows the files were written
+    from: every row, every column, text trimmed, numbers as numbers.
+    """
+    if kind != "ebcdic":
+        return
+    import subprocess
+    import tempfile
+    tool = pathlib.Path(os.environ.get("ARTIO_BIN", pathlib.Path.home() / ".artio" / "bin")) / "mainframeconv"
+    if not tool.exists():
+        sys.exit(f"ehr.py: {tool} is missing; run ./setup.sh")
+    d, prefix, bad, total = M.DATA / kind, S.PREFIX[kind], [], 0
+    for table in S.TABLES:
+        stem = d / f"{prefix}_{table}"
+        with tempfile.NamedTemporaryFile(suffix=".jsonl") as out:
+            r = subprocess.run([str(tool), "-copybook", f"{stem}.cpy", "-data", f"{stem}.dat",
+                                "-codepage", "cp037", "-output-format", "jsonl", "-out", out.name, "-stats=false"],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                bad.append(f"{table}: mainframeconv failed: {r.stderr.strip()[-300:]}")
+                continue
+            got = [json.loads(line) for line in pathlib.Path(out.name).read_text().splitlines() if line]
+        want = M.rows_for(table)
+        if len(got) != len(want):
+            bad.append(f"{table}: {len(got)} rows, the file was written with {len(want)}")
+            continue
+        for i, (g, w) in enumerate(zip(got, want)):
+            wrong = next((f"{name}: {g.get(name)!r}, written as {expect!r}"
+                          for name, expect in written(table, w).items()
+                          if not same(g.get(name), expect)), None)
+            if wrong:
+                bad.append(f"{table} row {i + 1} {wrong}")
+                break
+        total += len(got)
+        print(f"  {prefix}_{table:<16} {len(got):>6} rows: {'DIFFERENT' if bad and bad[-1].startswith(table) else 'same'}")
+    for b in bad:
+        print(f"  {b}", file=sys.stderr)
+    if bad:
+        sys.exit(f"mainframeconv: {len(bad)} tables differ from the rows their files were written from")
+    print(f"mainframeconv: {len(S.TABLES)} {kind} files, {total:,} rows, every value as written")
+
+
 def main() -> int:
     if len(sys.argv) < 2 or sys.argv[1] not in ("list", "data", "contracts", "register", "run",
-                                                 "connect", "change", "spec", "check"):
+                                                 "connect", "change", "spec", "check", "mainframeconv"):
         sys.exit(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "check":
@@ -568,7 +638,7 @@ def main() -> int:
         return run(selected)
     for k in selected:
         {"data": data, "contracts": contracts, "register": register,
-         "connect": connect, "change": change, "spec": spec}[cmd](k)
+         "connect": connect, "change": change, "spec": spec, "mainframeconv": mainframeconv}[cmd](k)
     return 0
 
 

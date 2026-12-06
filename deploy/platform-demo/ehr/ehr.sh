@@ -47,6 +47,9 @@ batch() {  # <engine or -> <kind>...: start the engine, load its kinds, run them
     log "$*: the source did not load (above); its pipelines were not run"; status=1
   else
     "$PY" ehr/ehr.py run "$@" || status=1
+    # The EBCDIC files read a second way: mainframeconv, from the copybook
+    # alone, must give back every row they were written from.
+    case " $* " in *" ebcdic "*) "$PY" ehr/ehr.py mainframeconv ebcdic || status=1 ;; esac
   fi
   # The branch Postgres is the banking day's too; the others are only ours.
   [ "$engine" = - ] || [ "$engine" = src-pg ] || ./estate.sh down "$engine"
