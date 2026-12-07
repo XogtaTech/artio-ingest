@@ -100,3 +100,39 @@ func TestRemoteReferenceIsRefused(t *testing.T) {
 		t.Fatalf("err = %v, output %s; want the refusal", err, b)
 	}
 }
+
+// -O strict_sign_overpunch=true is honoured by every output format this
+// command writes, with one error: it used to reach only the canon-backed text
+// formats, while Parquet and Avro decoded the overpunch leniently.
+func TestStrictOverpunchEveryFormat(t *testing.T) {
+	bin := buildCLI(t)
+	dir := t.TempDir()
+	cpy := filepath.Join(dir, "s.cpy")
+	dat := filepath.Join(dir, "s.dat")
+	if err := os.WriteFile(cpy, []byte("       01  R.\n           05  ID  PIC 9(2).\n           05  U   PIC 9(3).\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Record 2's unsigned U ends in a positive overpunch (zone C).
+	if err := os.WriteFile(dat, []byte{0xF0, 0xF1, 0xF1, 0xF2, 0xF3, 0xF0, 0xF2, 0xF1, 0xF2, 0xC3}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const want = `writing record 2: canon: field "U" (offset 2, 3 bytes): decode: unexpected sign overpunch (zone 0xC) on unsigned field`
+	for _, format := range []string{"parquet", "avro", "csv", "jsonl"} {
+		for _, fast := range []string{"true", "false"} {
+			for _, strict := range []string{"false", "true"} {
+				cmd := exec.Command(bin, "-copybook", cpy, "-data", dat, "-out", filepath.Join(dir, "o."+format),
+					"-O", "output_format="+format, "-O", "fast_path="+fast, "-O", "strict_sign_overpunch="+strict)
+				b, err := cmd.CombinedOutput()
+				if strict == "false" {
+					if err != nil {
+						t.Errorf("%s fast=%s lenient: %v\n%s", format, fast, err, b)
+					}
+					continue
+				}
+				if err == nil || !strings.Contains(string(b), want) {
+					t.Errorf("%s fast=%s strict: err=%v\n%s\nwant %s", format, fast, err, b, want)
+				}
+			}
+		}
+	}
+}

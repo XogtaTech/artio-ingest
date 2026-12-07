@@ -21,8 +21,7 @@ converter was folded into mainframeconv, and artio-decode became
    Parquet through the command and compare the values with the oracle, so the
    writers are gated here and not only in mainframeconv (see BACKLOG).
 2. **Follow mainframeconv.** Each fix there reaches this command when the
-   `go.mod` pin is updated. Two open ones matter here:
-   `strict_sign_overpunch` on the Parquet and Avro writers, and DBCS host
+   `go.mod` pin is updated. The open one that matters here: DBCS host
    pages generated from ICU tables in gomainframe.
 3. **Keep the binary small.** It links no remote storage backend. A feature
    that would add a heavy dependency here belongs in mainframeconv's own

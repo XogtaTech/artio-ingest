@@ -23,15 +23,10 @@ built, and it is mainframeconv's and gomainframe's now.
 | `nest_children` silently dropped `AddColumns` and `IcebergFieldIDs` (library fields; the CLI sets neither) | mainframeconv `b3a2c0f`: both apply to nested output. Field IDs on nested columns need arrow-go v18.6.0 or later, which this module requires |
 | The binary grew from 46 MB to 68 MB (unstripped) when it moved onto mainframeconv, from the S3, Azure and HDFS clients it never used | mainframeconv `9d41fb5`: backends link only when imported. artio-decode imports none: 46.6 MB unstripped, 31.0 MB stripped |
 | `-codepage` help listed four pages | lists the built-in set |
+| `strict_sign_overpunch` reached only the text formats and `-emit json`; Parquet (both paths) and Avro decoded zoned fields leniently | mainframeconv `bea98b7`: every format rejects the same records with canon's error and applies `on_record_error` / `on_field_error` alike. `cmd/artio-decode/cli_test.go` checks parquet, avro, csv and jsonl on both decode paths |
 
 ## Open
 
-- **`strict_sign_overpunch` is not applied to Parquet or Avro output.** The
-  text formats and `-emit json` decode through gomainframe's `canon`, which
-  honours it. mainframeconv's Parquet and Avro writers call the lenient zoned
-  decoder and never read the option. A run with the option set gets strict
-  checking for `-emit json` and none for the Parquet it writes. Fix in
-  mainframeconv (`parquetw`, `avrow`, and the column path's zoned kernel).
 - **Parquet-level conformance.** `conformance/` compares gomainframe's
   canonical decode with the oracle and never builds Parquet. The Parquet
   writers are tested in mainframeconv, and here only through the `pscale` CLI
