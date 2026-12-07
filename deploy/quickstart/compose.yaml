@@ -1,15 +1,14 @@
 # The whole platform, one command, nothing installed.
 #
-#   cd <the directory holding artio-ingest, artio-keyring, artio-etl, mainframego>
+#   cd <the directory holding artio-ingest and artio-etl>
 #   docker compose -f artio-ingest/deploy/quickstart/compose.yaml up --build
 #
 # then open http://localhost:8081.
 #
-# The build context is the parent directory rather than artio-ingest/, because the
-# estate builds as a group — artio-ingest's modules reach artio-keyring and artio-etl
-# through go.mod replace directives pointing at siblings. That is a real
-# constraint of the layout, and the quickstart works with it rather than
-# pretending otherwise.
+# The build context is the parent directory rather than artio-ingest/ because
+# the image also carries artio-etl, built from its checkout beside this one.
+# artio-ingest itself needs no sibling: its modules require artio-keyring,
+# gomainframe and each other by version.
 #
 # This is an EVALUATION environment. It authenticates nobody, its credentials
 # are in this file in plain sight, and its data lives in volumes that `down -v`

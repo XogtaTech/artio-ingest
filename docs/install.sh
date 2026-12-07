@@ -9,34 +9,17 @@
 #
 # Usage:  sh docs/install.sh [prefix]     (default /usr/local)
 #
-# What it needs: a Go toolchain, and the estate checked out as sibling
-# directories — artio-ingest, artio-keyring and artio-etl under one parent. The modules reach
-# each other through go.mod replace lines pointing at those siblings, so a
-# single repository will not build on its own. That is a real constraint of the
-# layout and not an accident of this script.
+# What it needs: a Go toolchain and this checkout. The modules require each
+# other, artio-keyring and gomainframe by version (no go.mod has a replace
+# directive), so this repository builds on its own. artio-etl is another
+# repository: it is built from a checkout beside this one when there is one,
+# and otherwise installed by module path at ARTIO_ETL_VERSION (default latest).
 set -eu
 
 prefix=${1:-/usr/local}
 bin="$prefix/bin"
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 estate=$(CDPATH= cd -- "$here/.." && pwd)
-
-# The full set, derived once from the replace directives rather than
-# remembered. A clean-environment build found mainframego missing from an
-# earlier version of this list: on a development machine every sibling is
-# already there, so an undocumented dependency costs nothing until somebody
-# installs from scratch.
-#
-#   grep -h '=> \.\./\.\./' artio-ingest/*/go.mod artio-etl/go.mod
-#
-for sibling in artio-keyring artio-etl mainframego; do
-	if [ ! -d "$estate/$sibling" ]; then
-		echo "MISSING_SIBLING: $estate/$sibling is not there." >&2
-		echo "The modules reach each other through go.mod replace directives, so artio," >&2
-		echo "artio-keyring, artio-etl and mainframego have to sit under one parent directory." >&2
-		exit 1
-	fi
-done
 
 mkdir -p "$bin"
 
@@ -78,7 +61,12 @@ etlstamp="-X github.com/xogtatech/artio-etl/internal/version.Version=$version"
 if [ -n "$revision" ]; then
 	etlstamp="$etlstamp -X github.com/xogtatech/artio-etl/internal/version.Revision=$revision"
 fi
-( cd "$estate/artio-etl" && go build -ldflags "$etlstamp" -o "$bin/artio-etl" ./cmd/artio-etl )
+if [ -f "$estate/artio-etl/go.mod" ]; then
+	( cd "$estate/artio-etl" && go build -ldflags "$etlstamp" -o "$bin/artio-etl" ./cmd/artio-etl )
+else
+	echo "artio-etl: no checkout at $estate/artio-etl; installing github.com/xogtatech/artio-etl@${ARTIO_ETL_VERSION:-latest}"
+	GOBIN="$bin" go install -ldflags "$etlstamp" "github.com/xogtatech/artio-etl/cmd/artio-etl@${ARTIO_ETL_VERSION:-latest}"
+fi
 
 # The variants that need a C library are deliberately not built here. They fail
 # on a machine without the vendor's driver, and a failure at install time for

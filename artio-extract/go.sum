@@ -245,6 +245,14 @@ github.com/xogtatech/artio-connect v1.0.0 h1:mLFnY0gGQQ7NQ81YpMQ9/E+4vINHa/xE1i7
 github.com/xogtatech/artio-connect v1.0.0/go.mod h1:8Jbp6C/SOEFwQxK+m17iUjXAtBrH3sthTl/zeEeO84c=
 github.com/xogtatech/artio-hana v0.1.0 h1:7cFnn+cAtl3tIFnSzyLKIIbtJPHEKU3FiBVSW8XIUmE=
 github.com/xogtatech/artio-hana v0.1.0/go.mod h1:MlN1zyeNV1hoHSyFXhG4mv4YGbaNJXquavzzTK4MTtw=
+github.com/xogtatech/artio-ingest/artio-decode v0.0.0-20261207135843-f4800a2f7082 h1:lD+HPf5vSYCnkE+5Yv2uBiwSMjO27nkXKZZdktthWkY=
+github.com/xogtatech/artio-ingest/artio-decode v0.0.0-20261207135843-f4800a2f7082/go.mod h1:X3Bbh+T753vqgFWHMqyJt/k2ZnN518vV/Vws53MX/Qs=
+github.com/xogtatech/artio-ingest/artio-dq v0.0.0-20261207135843-f4800a2f7082 h1:jNU4a6GG9MKT/J4zk/XD0rv4L38JvSAtZ+D0G0KR9fg=
+github.com/xogtatech/artio-ingest/artio-dq v0.0.0-20261207135843-f4800a2f7082/go.mod h1:w1Kq7L7xaHkdjdeVXg3doeLuSENXcJ5rT/voxBUWp8k=
+github.com/xogtatech/artio-ingest/artio-obs v0.0.0-20261207135843-f4800a2f7082 h1:2ulD/puLVumUcoeXjquJ9diiIDOodElOY5LCFcd1p3g=
+github.com/xogtatech/artio-ingest/artio-obs v0.0.0-20261207135843-f4800a2f7082/go.mod h1:CRgPn92cqbaeE9Mit9HgENqhKgB1tTJx1gYNR3CTUDI=
+github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0-20261207135843-f4800a2f7082 h1:RjX/4+31xVCRAYbiuAPx1RMvQ7V9z8ikelIN9Ie7wUs=
+github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0-20261207135843-f4800a2f7082/go.mod h1:huZr4C8h25lwDTedk03COPhLEzzeuT9yWIJnWON7MjA=
 github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094 h1:ei5DxnUAv6WiIe5VTCEvIHXdmIwFonfIj4/WymGUQ3c=
 github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094/go.mod h1:EikRgbRIaW2/wWXH3YOtV3elVTMk2fposA7i7UK2PA8=
 github.com/xogtatech/gomainframe v1.1.0 h1:BQBqS24colmRLIsV6tLtkG41fOydcVgr9MPSclLEApk=

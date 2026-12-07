@@ -21,7 +21,7 @@ be exposed to the cloud.
 | artio-secrets | Credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with current and previous versions for rotation, and the scanner that keeps values out of contracts | Code complete; tests included; CI-gated |
 | artio-ingest-api / artio-ingest-ui | Contract authoring control plane (dev-phase; meant to bind loopback, path-confined, capability-aware); sessions via LDAP bind and OIDC authorization-code flow; publishes contracts to GitHub or Bitbucket | Code complete |
 | artio-custody | The licensed vault that mints irreversible surrogate tokens | **Not in this repository.** Separate repo, the same licence terms; the packaging boundary runs exactly there (docs/packaging.md). Its client half ships here as `artio-tokstage/tokclient` |
-| keyring | Per-subject data encryption keys and their destruction (crypto-shredding), for the `encrypt` mode | **Not in this repository.** A sibling checkout at `../artio-keyring` is needed to build artio-extract and artio-tokstage, whose `go.mod` files replace `artio-keyring/client` and `artio-keyring/core` with it |
+| keyring | Per-subject data encryption keys and their destruction (crypto-shredding), for the `encrypt` mode | **Not in this repository.** artio-extract requires `github.com/xogtatech/artio-keyring/client` by version; no checkout of it is needed |
 
 The DB2 and ODBC source types need a native driver installed on the host that
 runs the extract; it is the operator's prerequisite and is deliberately not
@@ -58,12 +58,21 @@ assignment under retry, which early vault prototypes did not guarantee.
     cd artio-load     && go build ./cmd/artio-load      # -tags delta for the Delta adapter
     cd artio-run      && go build ./cmd/artio-run && go test ./...
 
-The libraries (artio-dq, artio-tokstage, artio-obs, artio-secrets) are
-reached through `go.mod` `replace` lines pointing at siblings in this
-layout: artio-extract's at ../artio-decode, ../artio-dq, ../artio-obs and
-../artio-tokstage (and ../../artio-keyring); artio-load's at ../artio-dq;
-artio-run's at ../artio-obs and ../artio-secrets. artio-ingest-api locates the
-built binaries on PATH or in `~/.artio/bin`.
+Every module's path is where it lives (`github.com/xogtatech/artio-ingest/<dir>`)
+and no `go.mod` has a `replace` directive, so each builds from this checkout
+alone and installs from its path:
+
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@<commit>
+
+The libraries (artio-decode, artio-dq, artio-tokstage, artio-obs,
+artio-secrets, artio-catalog, and the iceberg-go fork in third_party) are
+required by the commands at pseudo-versions of pushed commits, so a command
+builds against the library as of its pin, not as of the working tree. To
+change a library and a command together, work in a local `go.work`
+(`go work init ./artio-decode ./artio-extract`, ignored by git); to ship it,
+push the library, then `go get github.com/xogtatech/artio-ingest/artio-decode@<commit>`
+in the command's module. `ci/check.sh` says which pins are behind the tree.
+artio-ingest-api locates the built binaries on PATH or in `~/.artio/bin`.
 
 ## Seams
 

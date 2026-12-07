@@ -13,14 +13,12 @@
 # step added quietly here.
 FROM golang:1.26 AS build
 
-# The estate builds as a group: artio's modules reach keyring and each other
-# through go.mod replace directives pointing at sibling directories, so the
-# build context is the directory that holds them all rather than one repository.
+# artio-ingest builds on its own: its modules require artio-keyring, gomainframe
+# and each other by version. artio-etl is another repository the installer
+# builds from beside it, so the build context is the directory holding both.
 WORKDIR /src
 COPY artio-ingest /src/artio-ingest
-COPY artio-keyring /src/artio-keyring
 COPY artio-etl /src/artio-etl
-COPY mainframego /src/mainframego
 
 # Follow docs/INSTALL.md. It is copied in and run rather than transcribed, so
 # the image cannot drift from the document: if the document is wrong, this

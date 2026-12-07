@@ -19,9 +19,7 @@
 FROM golang:1.26 AS binaries
 WORKDIR /src
 COPY artio-ingest /src/artio-ingest
-COPY artio-keyring /src/artio-keyring
 COPY artio-etl /src/artio-etl
-COPY mainframego /src/mainframego
 RUN sh /src/artio-ingest/docs/install.sh /opt/artio
 
 # ── the authoring UI ─────────────────────────────────────────────────────────

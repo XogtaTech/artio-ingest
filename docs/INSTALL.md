@@ -58,27 +58,19 @@ deployment needs is below, in `docs/AUTHORIZATION.md`, and in
 
 ## What it needs
 
-A Go toolchain at or above the version `go.mod` declares, and **four
-repositories checked out as siblings under one parent**:
+A Go toolchain at or above the version `go.mod` declares, and this
+repository. Nothing else needs to be checked out: no `go.mod` has a `replace`
+directive, and the modules require each other, `artio-keyring` and
+`gomainframe` by version, which the module proxy serves.
 
-    <parent>/
-      artio/          this repository
-      artio-keyring/        envelope encryption; artio-extract's tokenizer uses it
-      artio-etl/       the transformation engine
-      mainframego/    record framing; artio-decode reads copybook data with it
+`artio-etl` is a separate repository. When it is checked out beside this one
+(`<parent>/artio-etl`) the installer builds it from there; otherwise it
+installs `github.com/xogtatech/artio-etl/cmd/artio-etl` at `ARTIO_ETL_VERSION`
+(default `latest`).
 
-The modules find each other through `go.mod` `replace` directives pointing at
-those paths, so no single repository builds on its own. That is a real property
-of the layout rather than an accident of the installer, and the installer says
-so with `MISSING_SIBLING` rather than letting the Go toolchain report it as a
-missing package fifty lines later.
+Each command can also be installed on its own, without a checkout:
 
-The list came out of a clean-environment build. `mainframego` was absent from
-the first version of it: on a development machine every sibling is already
-there, so an undocumented dependency costs nothing until the day somebody
-installs from scratch. If a new `replace` is added, this list changes:
-
-    grep -h '=> \.\./\.\./' artio-ingest/*/go.mod artio-etl/go.mod
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@<commit>
 
 ## What it installs
 

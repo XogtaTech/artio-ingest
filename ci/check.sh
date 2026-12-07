@@ -101,6 +101,26 @@ echo "== secrets in contracts"
 	../artio-run/internal/contract/testdata \
 	../artio-run/internal/governance/testdata)
 
+# Pins behind the tree. A command requires this repository's libraries at
+# pseudo-versions of pushed commits (no replace, so that `go install` of it
+# works), and is built and tested above against those pins, not against the
+# library in this checkout. A library changed since its pin is therefore not
+# yet in the command: that is a fact worth seeing, not a failure — it is how
+# every library change looks between its push and the re-pin.
+echo "== pins behind the tree"
+for m in $modules; do
+	grep -oE 'github\.com/xogtatech/artio-ingest/[A-Za-z0-9_./-]+ v0\.0\.0-[0-9]{14}-[0-9a-f]{12}' "$m/go.mod" |
+		while read -r path version; do
+			dir=${path#github.com/xogtatech/artio-ingest/}
+			sha=${version##*-}
+			if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+				echo "   $m: $dir pinned at $sha, which is not in this clone's history"
+			elif ! git diff --quiet "$sha" HEAD -- "$dir" ":(exclude)$dir/*.md"; then
+				echo "   $m: $dir pinned at $sha; it has changed since (go get $path@<commit> after pushing)"
+			fi
+		done
+done
+
 cat <<'GAPS'
 
 == passed. what this gate does not cover:

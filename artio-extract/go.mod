@@ -12,7 +12,7 @@ require (
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
-	github.com/xogtatech/artio-ingest/artio-decode v0.0.0
+	github.com/xogtatech/artio-ingest/artio-decode v0.0.0-20261207135843-f4800a2f7082
 	github.com/xogtatech/gomainframe v1.1.0
 	gocloud.dev v0.46.0
 )
@@ -116,9 +116,9 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/xogtatech/artio-connect v1.0.0
 	github.com/xogtatech/artio-hana v0.1.0
-	github.com/xogtatech/artio-ingest/artio-dq v0.0.0
-	github.com/xogtatech/artio-ingest/artio-obs v0.0.0
-	github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0
+	github.com/xogtatech/artio-ingest/artio-dq v0.0.0-20261207135843-f4800a2f7082
+	github.com/xogtatech/artio-ingest/artio-obs v0.0.0-20261207135843-f4800a2f7082
+	github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0-20261207135843-f4800a2f7082
 	github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
@@ -139,16 +139,7 @@ require (
 	modernc.org/sqlite v1.56.0
 )
 
-// Until copyparq is tagged, point at your local checkout (adjust path):
-replace github.com/xogtatech/artio-ingest/artio-decode => ../artio-decode
-
 // alexbrainman/odbc is only needed for -tags odbcsql builds; add it when
 // building that variant:
 //   go get github.com/alexbrainman/odbc@latest
 // go mod tidy fills the indirect block (pgpassfile, edwards25519, etc).
-
-replace github.com/xogtatech/artio-ingest/artio-dq => ../artio-dq
-
-replace github.com/xogtatech/artio-ingest/artio-obs => ../artio-obs
-
-replace github.com/xogtatech/artio-ingest/artio-tokstage => ../artio-tokstage

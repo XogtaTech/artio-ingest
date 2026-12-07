@@ -21,3 +21,8 @@ qualification/evidence/
 dist-estate/
 deploy/platform-demo/scale-gcp/.release/
 deploy/platform-demo/scale-gcp/.state/
+
+# A local workspace for changing a library and its command together. Not
+# committed: CI builds each module against its pinned requirements.
+/go.work
+/go.work.sum

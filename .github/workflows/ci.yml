@@ -47,28 +47,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # artio-extract builds against artio-keyring checked out beside this
-      # repository: artio-extract/go.mod has
-      #   replace github.com/xogtatech/artio-keyring/client => ../../artio-keyring/client
-      #   replace github.com/xogtatech/artio-keyring/core => ../../artio-keyring/core
-      # and cmd/artio-extract imports the client. That repository is private,
-      # so the clone uses ARTIO_KEYRING_DEPLOY_KEY: the private half of a
-      # read-only deploy key on artio-keyring, used by CI and nothing else.
-      # Without it the job fails: a module that was not built is not green.
-      - name: Sibling repositories
-        if: matrix.module == 'artio-extract'
-        working-directory: .
-        env:
-          KEY: ${{ secrets.ARTIO_KEYRING_DEPLOY_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::error::artio-extract needs XogtaTech/artio-keyring checked out beside this repository (artio-extract/go.mod replaces ../../artio-keyring/client and /core), and the ARTIO_KEYRING_DEPLOY_KEY secret is not set. Add a read-only deploy key to XogtaTech/artio-keyring and its private half to this repository as ARTIO_KEYRING_DEPLOY_KEY."
-            exit 1
-          fi
-          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/artio_keyring && chmod 600 ~/.ssh/artio_keyring
-          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/artio_keyring -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-            git clone --depth 1 --branch main git@github.com:XogtaTech/artio-keyring.git ../artio-keyring
-
+      # No sibling checkout: every module builds from this repository alone.
+      # artio-keyring and this repository's own libraries are required at
+      # pseudo-versions of pushed commits, so each module is built and tested
+      # against exactly what `go install` of it would use.
       - uses: actions/setup-go@v5
         with:
           go-version-file: ${{ matrix.module }}/go.mod
