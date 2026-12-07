@@ -44,8 +44,8 @@ budget (at 131,072 rows a batch is ~64 MB; 16 in flight is ~1 GB). Defaults:
 and twice that in flight; the CLI flags override both. Transforms must be safe
 for concurrent `Apply` (tokstage, the dq evaluator and the key collector
 already lock their own state). The earliest-stage, then earliest-batch, error
-wins. The unload path is unaffected: artio-decode owns that loop and runs one
-chain per `-decode-workers`.
+wins. The unload path is unaffected: the decode loop (mainframeconv's, formerly
+artio-decode's) owns it and runs one chain per `-decode-workers`.
 
 premint now sizes its vault clients with the same `vaultBudget` the unload
 uses; at the library default of 2 the keyring paced minting at 15.9k/s on a

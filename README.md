@@ -10,7 +10,7 @@ be exposed to the cloud.
 | Tool | Role | Status |
 |---|---|---|
 | gomainframe | Published Apache-2.0 Go module for copybooks, EBCDIC, mainframe numeric formats, framing, and DB2 LOAD cards | Consumed as `github.com/xogtatech/gomainframe` v1.0.3, pinned in artio-decode and artio-extract (strict packed-decimal sign validation: a digit in the sign position is a framing error, not a positive number). Upgrading from v1.0.2 makes decoding stricter: mis-framed records that used to decode into plausible values now fail |
-| artio-decode | gomainframe records to Arrow/Parquet (pure Go; `make dist-aix-ppc64` builds `cmd/artio-decode` for AIX); owns the decode loop, its Parquet writer, and shard rolling | Built and conformance-tested |
+| artio-decode | The mainframe-to-Parquet command (pure Go; `make dist-aix-ppc64` builds `cmd/artio-decode` for AIX), over [mainframeconv](https://github.com/xogtatech/mainframeconv) (Apache-2.0), which owns the decode loop, the Parquet writers and shard rolling. Its own library packages were folded into mainframeconv; artio-extract and artio-etl import mainframeconv directly | Built and conformance-tested |
 | artio-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase/SQLite pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `sql -bulk` (PG COPY binary), `files` (csv/jsonl/avro/parquet), `kafka` (bounded topic windows), `verify`, `resync` (delivers shards a run had to hold locally); parallel, watermark incremental, manifests; `-shard-bytes` on every extractor including `unload`; column DQ and tokenization in the stream; does not build for AIX (its pure-Go SQLite driver, `modernc.org/sqlite`, has no AIX port) | Code complete; tests included |
 | artio-ship | Any-cloud transfer: azcopy / rclone / native SDK backends (native = the only backend on AIX; `make dist-aix-ppc64` in artio-ship builds `cmd/artio-ship` for aix/ppc64) | Code complete incl. native backend; platform-ci also cross-compiles it for every release target |
 | artio-load | Iceberg read/write: `append` (zero-rewrite AddFiles), `snapshot` (replace one partition), atomic `upsert` (copy-on-write), `catalog` (browse namespaces, tables, columns); catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; `-create-if-absent` and gated schema evolution; replay guard (input-manifest SHA), commit-conflict retry, orphan cleanup; an append-only Delta adapter behind `-tags delta`; merge-on-read declined loudly (docs/repro-iceberg-mor) | Code complete; iceberg-go v0.6.0 seams isolated in internal/ice/ice.go |
@@ -64,13 +64,13 @@ alone and installs from its path:
 
     go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@<commit>
 
-The libraries (artio-decode, artio-dq, artio-tokstage, artio-obs,
+The libraries (artio-dq, artio-tokstage, artio-obs,
 artio-secrets, artio-catalog, and the iceberg-go fork in third_party) are
 required by the commands at pseudo-versions of pushed commits, so a command
 builds against the library as of its pin, not as of the working tree. To
 change a library and a command together, work in a local `go.work`
-(`go work init ./artio-decode ./artio-extract`, ignored by git); to ship it,
-push the library, then `go get github.com/xogtatech/artio-ingest/artio-decode@<commit>`
+(`go work init ./artio-dq ./artio-extract`, ignored by git); to ship it,
+push the library, then `go get github.com/xogtatech/artio-ingest/artio-dq@<commit>`
 in the command's module. `ci/check.sh` says which pins are behind the tree.
 artio-ingest-api locates the built binaries on PATH or in `~/.artio/bin`.
 

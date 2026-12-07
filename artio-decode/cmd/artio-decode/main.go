@@ -10,6 +10,12 @@
 // -O key=value option pairs (repeatable). -O values win on conflict. Recognized
 // options that are not yet implemented cause a clear error unless
 // -allow-unimplemented is set (they are then skipped with a warning).
+//
+// The conversion itself is mainframeconv's (github.com/xogtatech/mainframeconv,
+// Apache-2.0). This command keeps artio-decode's own defaults on top of it:
+// the column-at-a-time path (ARTIO_DECODE_FAST=off turns it off),
+// on_record_error=skip allowed for Parquet, a failed run's valid partial file
+// kept, and the fast Snappy encoder. Each is an option -O can override.
 package main
 
 import (
@@ -20,12 +26,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
-	"github.com/xogtatech/artio-ingest/artio-decode/config"
-	"github.com/xogtatech/artio-ingest/artio-decode/convert"
 	"github.com/xogtatech/gomainframe/canon"
 	"github.com/xogtatech/gomainframe/copybook"
+	"github.com/xogtatech/mainframeconv/config"
+	"github.com/xogtatech/mainframeconv/convert"
+	_ "github.com/xogtatech/mainframeconv/parquetw/fastsnappy"
 
 	// SNOOK_* variables are still honoured; see the package.
 	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
@@ -43,8 +51,43 @@ func (o optionFlags) Set(kv string) error {
 	if i < 0 {
 		return fmt.Errorf("expected key=value, got %q", kv)
 	}
-	o[strings.TrimSpace(kv[:i])] = kv[i+1:]
+	key, val := strings.TrimSpace(kv[:i]), kv[i+1:]
+
+	// One map, several -O flags: a redefine map needs an entry per view, and
+	// storing them under the same key means a plain overwrite keeps only the
+	// last one — leaving every other view unselected and silently decoded over
+	// every record. Accumulate instead; config splits the lines apart again.
+	if accumulates(key) {
+		if old, dup := o[key]; dup {
+			o[key] = old + "\n" + val
+			return nil
+		}
+	}
+	o[key] = val
 	return nil
+}
+
+// accumulates reports whether repeated -O flags for a key describe one
+// collection rather than overriding each other.
+func accumulates(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	k = strings.ReplaceAll(k, "-", "_")
+	return k == "redefine_segment_id_map"
+}
+
+// artioDefaults are the options artio-decode has always behaved as if set,
+// on top of mainframeconv's defaults. They seed the option map, so -O wins.
+func artioDefaults(merged map[string]string) {
+	merged["fast_path"] = fmt.Sprintf("%t", os.Getenv("ARTIO_DECODE_FAST") != "off")
+	if v, err := strconv.Atoi(os.Getenv("ARTIO_DECODE_BLOCK_ROWS")); err == nil && v > 0 {
+		merged["fast_path_block_rows"] = strconv.Itoa(v)
+	}
+	switch d := strings.ToLower(strings.TrimSpace(os.Getenv("ARTIO_PARQUET_DICTIONARY"))); d {
+	case "off", "text":
+		merged["parquet_dictionary"] = d
+	}
+	merged["parquet_skip"] = "true"
+	merged["failed_output"] = "keep"
 }
 
 func main() {
@@ -98,6 +141,7 @@ func main() {
 	if *reclen > 0 {
 		merged["record_length"] = fmt.Sprintf("%d", *reclen)
 	}
+	artioDefaults(merged)
 	for k, v := range opts {
 		merged[k] = v
 	}

@@ -1,14 +1,31 @@
 # artio-decode
 
-A pure-Go library and CLI that writes mainframe records to Apache Parquet.
-Parsing, framing, EBCDIC, COBOL, and DB2 decoding come from the published
-Apache-2.0 module `github.com/XogtaTech/gomainframe`; artio-decode owns the
-Arrow/Parquet schema and batch-writing layer. A single static binary emits
-Parquet directly: no Spark, no JVM, runs anywhere.
+A pure-Go CLI that writes mainframe records to Apache Parquet. A single
+static binary emits Parquet directly: no Spark, no JVM, runs anywhere.
+
+It is a thin command over [mainframeconv](https://github.com/xogtatech/mainframeconv)
+(Apache-2.0), which owns the conversion — the option surface, the Arrow schema,
+the Parquet writers, sharding and the column-at-a-time path. Parsing, framing,
+EBCDIC, COBOL and DB2 decoding come from
+[gomainframe](https://github.com/xogtatech/gomainframe) (Apache-2.0) beneath it.
+artio-decode used to carry its own copy of those packages; they were folded
+into mainframeconv, and the Go library that used to live here is
+mainframeconv's `config`, `convert`, `parquetw` and `index`.
+
+What the command adds on top of mainframeconv's defaults, each overridable
+with `-O`:
+
+| artio-decode default | mainframeconv option | Why |
+| --- | --- | --- |
+| column-at-a-time decode on (`ARTIO_DECODE_FAST=off` turns it off) | `fast_path=true` | several times faster on flat fixed-width layouts; same values |
+| `ARTIO_DECODE_BLOCK_ROWS` | `fast_path_block_rows` | block / row-group size of that path |
+| `ARTIO_PARQUET_DICTIONARY=off\|text` | `parquet_dictionary` | dictionary encoding for high- or low-cardinality text |
+| `on_record_error=skip` allowed with Parquet | `parquet_skip=true` | the bad record is taken back out and the rows around it kept |
+| a failed run keeps its valid partial file | `failed_output=keep` | the rows before the failure, in a readable file |
+| the fast Snappy encoder | `parquetw/fastsnappy` | standard Snappy, about twice as fast to write |
 
 Part of the xogtatech open-core tooling. Apache-2.0 licensed. The module
-path is `github.com/xogtatech/artio-ingest/artio-decode`; the pinned decoder is
-`github.com/xogtatech/gomainframe` v1.0.3.
+path is `github.com/xogtatech/artio-ingest/artio-decode`.
 
 ---
 
@@ -24,11 +41,11 @@ path is `github.com/xogtatech/artio-ingest/artio-decode`; the pinned decoder is
 ## Install
 
 ```bash
-go mod tidy                 # resolves arrow-go/v18 and gomainframe
+go mod tidy                 # resolves mainframeconv, gomainframe and arrow-go/v18
 CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X main.version=<v>' ./cmd/artio-decode
 ```
 
-Requires Go 1.25 (per `go.mod`). The result is a single static binary with no
+Requires the Go version in `go.mod`. The result is a single static binary with no
 runtime dependencies. Cross-compiling: see [releases](#building--cross-platform-releases).
 
 ## Quick start
@@ -85,49 +102,14 @@ friendly flags on conflict. `-shards`, `-target-part-mb`, `-byte-range` and
 
 ## Guide: the Go library
 
-Two option styles: a small typed `Options` for common cases, or a full
-`config.Config` (built from a `-O`-style map) for everything.
+The library is mainframeconv's: import `github.com/xogtatech/mainframeconv/convert`
+and `.../config`. Its README covers the entry points, including the ones
+artio-extract uses — `RunShardedWithConfig` / `RunDB2Sharded` with a
+`ShardOpener`, and the `Transform`, `Rename`, `Drop`, `AddColumns` and
+`IcebergFieldIDs` fields of `config.Config`. To get this command's behaviour,
+set the options in the table at the top of this README.
 
-```go
-import "github.com/xogtatech/artio-ingest/artio-decode/convert"
-
-// Simple: typed options.
-opt := convert.Default()
-opt.CodePage = "cp273"
-opt.RecordFormat = "rdw"                       // fixed | rdw | bdw
-n, err := convert.RunFiles("cust.cpy", "cust.dat", "cust.parquet", opt)
-
-// Streaming (wire into an ingestion pipeline; no temp files):
-n, err = convert.Run(copybookText, reader, writer, opt)
-// Same, with a full config.Config: convert.RunWithConfig(copybookText, r, w, cfg).
-// Rolling output across several writers: convert.RunShardedWithConfig / RunDB2Sharded
-// take a ShardOpener and a target byte size instead of one writer.
-```
-
-For the full option surface, build a `config.Config` and use the `*WithConfig`
-entry points:
-
-```go
-import "github.com/xogtatech/artio-ingest/artio-decode/config"
-
-cfg, err := config.FromOptions(map[string]string{
-    "ebcdic_code_page":         "cp500",
-    "record_format":            "V",
-    "improved_null_detection":  "true",
-    "on_short":                 "null",
-    "nest_children":            "true",
-})
-n, err := convert.RunFilesWithConfig("f.cpy", "f.dat", "f.parquet", cfg)
-```
-
-Large-file entry points (all take a `config.Config`):
-
-```go
-convert.RunFilesSharded(cpy, dat, outDir, cfg, 8)     // 8 parallel in-process shards
-convert.RunFilesParted(cpy, dat, outDir, cfg, 128)    // ~128 MB part files
-convert.RunFilesRange(cpy, dat, out, cfg, start, end) // one record-aligned byte range
-convert.RunFilesIndexSlice(cpy, dat, out, cfg, 3, 8)  // slice 3 of 8
-```
+---
 
 ## Guide: cookbook
 
@@ -209,8 +191,8 @@ range and slice flags do not apply to it. Library entry points:
 
 ## gomainframe decode support
 
-The following decode capabilities are supplied by gomainframe v1.0.3 and
-mapped by artio-decode into Arrow/Parquet types.
+The following decode capabilities are supplied by gomainframe and mapped into
+Arrow/Parquet types by mainframeconv.
 
 | COBOL construct | Handling |
 | --- | --- |
@@ -237,6 +219,19 @@ mapped by artio-decode into Arrow/Parquet types.
 - numeric, scale >0 → `decimal128(digits, scale)`
 - `COMP-1` / `COMP-2` → `float32` / `float64`
 - COBOL `NAME-LIKE-THIS` → `name_like_this` (snake_case) column names
+
+Column names are made distinct within each struct, because Iceberg (and most
+engines reading Parquet) cannot tell two same-named columns apart, and COBOL
+allows them: two `FILLER`s in a group, the same data name twice, or `CUST-ID`
+beside `CUST_ID` once hyphens become underscores. The second and later take a
+numeric suffix in copybook order — `cust_id`, `cust_id2`, `cust_id3` — on both
+decode paths. Generated columns (`record_id`, `record_bytes`, `seg_id0`/`1`,
+`*_debug`, `*_raw`, `children`) yield to copybook columns: a copybook with a
+`RECORD-ID` keeps `record_id` and `generate_record_id` writes `record_id2`.
+A name reused in a different group is left alone. This is mainframeconv's
+rule, so the two tools always name a column the same way. Before artio-decode
+used mainframeconv, such a copybook produced two `cust_id` columns, which the
+Iceberg load then rejected.
 
 ### Record formats
 
@@ -266,8 +261,8 @@ toolchains. The release matrix in the Makefile is `linux/{amd64,arm64,ppc64le,pp
 `aix/ppc64`, `windows/{amd64,arm64}`, `darwin/{amd64,arm64}`; `make release`
 packages Windows as `.zip` and everything else as `.tar.gz` with README,
 LICENSE and NOTICE, plus `SHA256SUMS`. `make build` builds `./cmd/artio-decode`
-for the host; `make test` runs the tests that do not need Arrow and
-`make test-all` runs them all.
+for the host; `make test` runs the conformance suite and `make test-all`
+runs every test.
 
 ## Adding code pages
 
@@ -291,7 +286,7 @@ decoder through the Arrow/Parquet integration.
 
 ```bash
 go test ./conformance/...   # copybook and DB2 UNLOAD fixtures vs the oracle, no Parquet
-go test ./...               # everything: config, convert, index, parquetw, CLI sampling
+go test ./...               # the conformance suite and the CLI's sampling; the converter's own tests are mainframeconv's
 ```
 
 The bundled `examples/customer.dat` is a real CP037 EBCDIC file; decoding it
@@ -319,15 +314,11 @@ See [HARNESS.md](HARNESS.md) for the conformance harness design.
 ## Project layout
 
 ```
-parquetw/   copybook AST → Arrow schema, record-batch writer (flat/nest/multiseg/ODO, added columns, Iceberg field ids)
-index/      one-pass record-offset index + shard planning
-convert/    orchestration + options (single, sharded, ranged, parted, DB2 load card)
-config/     option map → typed config, honest gating
+cmd/artio-decode/  CLI over mainframeconv (config, convert, parquetw, index live there)
 conformance/ gomainframe-to-Parquet integration harness (copybook + DB2 fixtures)
 testdata/   fixtures and oracles; testdata/db2/ for the UNLOAD card
 tools/      fixture/oracle generators, compare_oracle.py, ucm2go.py
 examples/   customer.cpy and customer.dat
-cmd/artio-decode/  CLI
 ```
 
 The parser, decoder, encoding, framing, and canonical-value packages live in

@@ -27,7 +27,7 @@ data rather than left to whoever last edited a `LICENSE` file.
 | `thriftsasl` | Thrift's SASL transport with Kerberos, no cgo. | It exists because Go's Thrift runtime lacks it. Nobody buys a SASL transport; people do notice who wrote the one they use. |
 | `mainframeconv` | The conversion CLI on top of `mainframego`. | The tool that makes the library obviously useful. Drives adoption of the decoder hard. |
 | `artio-connect` | The `Source` contract a connector implements, and the conformance suite that decides whether it has. | The extension point. A plugin API nobody can read is not an extension point, and a connector somebody writes for us is a customer we did not have to build for. |
-| `artio-decode` | Mainframe records to Arrow. | Most connector authors need decoding before they need anything else. Open here is what makes `artio-connect` useful on day one. |
+| `artio-decode` | The mainframe-to-Parquet command over `mainframeconv`, whose packages (records to Arrow) it used to fork and now imports. | Most connector authors need decoding before they need anything else. Open here is what makes `artio-connect` useful on day one. |
 
 ## Source-available — BUSL-1.1
 

@@ -90,8 +90,10 @@ invested in it — the honest move is to retire it and document scp-plus-manifes
 as the supported answer, because the digest is what makes a handoff verifiable
 and any transport satisfies it.
 
-**Keep `artio-decode` as a library, which it already is.** artio-extract
-imports it; it is not a separate binary in the pipeline. Its dependency weight
+**The decode library is mainframeconv's.** artio-decode's packages were folded
+into mainframeconv (Apache-2.0) on 2026-12-07; artio-extract imports
+mainframeconv, and artio-decode remains only as the sampling and conversion
+command, not a stage in the pipeline. Its dependency weight
 (mainframe formats, EBCDIC code pages) belongs behind a build tag for installs
 with no mainframe, the way Delta already is.
 

@@ -3,7 +3,12 @@ Copyright 2026 Xogta Technologies Limited
 
 This product includes software developed at Xogta Technologies Limited.
 
-artio-decode turns mainframe records into Arrow. The decoding itself —
+artio-decode is a command over mainframeconv
+(github.com/xogtatech/mainframeconv), Apache-2.0, also developed by Xogta
+Technologies Limited, which performs the conversion to Arrow and Parquet. The
+code artio-decode used to carry for that was folded into mainframeconv.
+
+The decoding beneath it —
 copybook parsing, EBCDIC and DBCS code pages, packed/zoned/binary numerics,
 DB2 LOAD-card parsing and record framing — is performed by gomainframe
 (github.com/xogtatech/gomainframe), Apache-2.0, which is an independent

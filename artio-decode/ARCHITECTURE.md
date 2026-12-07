@@ -3,6 +3,15 @@
 **Component:** artio-decode — EBCDIC mainframe files → Apache Parquet
 **Umbrella:** Artio Ingest (xogtatech)
 **Module:** `github.com/xogtatech/artio-ingest/artio-decode`
+
+> **Since 2026-12-07 the packages this document describes — `config`,
+> `convert`, `index`, `parquetw` — live in
+> [mainframeconv](https://github.com/xogtatech/mainframeconv)**, which
+> artio-decode had forked. The fork's additions (the column-at-a-time path,
+> row rollback, `Transform`, `Rename`/`Drop`, `AddColumns`, Iceberg field IDs,
+> sharding by size through a `ShardOpener`) were folded into it, and
+> artio-decode is now the command in `cmd/artio-decode` over those packages.
+> The design below holds; read the package paths as mainframeconv's.
 **License:** Apache-2.0
 **Status:** Full option-surface coverage in the decode path; Parquet writer covers all options.
 

@@ -26,9 +26,9 @@ PLATFORMS ?= \
 build:
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(BINARY) $(PKG)
 
-## test: fast offline tests (no Arrow needed)
+## test: fast offline tests (the conformance suite)
 test:
-	go test ./conformance/... ./index/...
+	go test ./conformance/...
 
 conformance:
 	go test ./conformance/... -v

@@ -54,10 +54,10 @@ jobs:
       # Short fuzz bursts against the parsers of untrusted input. Ten minutes
       # a night is not a corpus-building campaign, but it regularly finds what
       # example-based tests never imagine — it found one on its first run.
+      # The option-map fuzzer moved to mainframeconv with artio-decode's config.
       - name: Fuzz parsers
         run: |
           set -e
-          (cd artio-decode && go test ./config/ -run xxx -fuzz FuzzFromOptions -fuzztime 3m)
           (cd artio-load && go test ./cmd/artio-load/ -run xxx -fuzz FuzzParseProps -fuzztime 3m)
           (cd artio-run && go test ./internal/contract/ -run xxx -fuzz FuzzLoadWithCapabilities -fuzztime 3m)
 
