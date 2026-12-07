@@ -51,6 +51,18 @@ for m in $modules; do
 	)
 done
 
+# artio-ship's release targets. The loop above builds for this host only, and
+# artio-ship ships static binaries for every platform its Makefile names, AIX
+# among them, so each is compiled here as the workflow compiles them.
+echo "== artio-ship cross-compile"
+(
+	cd artio-ship
+	for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 aix/ppc64; do
+		echo "   $target"
+		CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -o /dev/null ./cmd/artio-ship
+	done
+)
+
 # The heap measurements, uninstrumented.
 #
 # They skip themselves under -race, and for a good reason: the detector

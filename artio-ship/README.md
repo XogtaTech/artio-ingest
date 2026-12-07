@@ -375,9 +375,12 @@ export AWS_SECRET_ACCESS_KEY=SECRET
 
 ## Build from source
 
-`go.mod` declares Go 1.25; `scripts/bootstrap.sh` and the module's own CI
-workflow still check for 1.22, and the Go toolchain resolves the difference
-by downloading 1.25 when `GOTOOLCHAIN` allows it.
+`go.mod` declares Go 1.26; `scripts/bootstrap.sh` still checks for 1.22, and
+the Go toolchain resolves the difference by downloading the newer one when
+`GOTOOLCHAIN` allows it. CI is the repository's `platform-ci` workflow
+(`.github/workflows/ci.yml` at the repository root): gofmt, vet, govulncheck,
+race-detected tests, and a static build of `cmd/artio-ship` for every
+platform the Makefile names.
 
 ```bash
 # First-time setup: download and verify modules, build, test
@@ -470,7 +473,6 @@ artio-ship/
 │   ├── deploy_edlr.sh                 EDLR edge node deployment
 │   ├── vault/adls-copy.hcl            Vault policy HCL
 │   └── systemd/                       adls-copy@.service + profiles/*.env.example
-├── .github/workflows/ci.yml           Module CI (test matrix, lint, govulncheck, build, SBOM)
 ├── .golangci.yml
 ├── CONTRIBUTING.md
 ├── go.mod                             cobra, azblob/azidentity and aws-sdk-go-v2 (native backend)

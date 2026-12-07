@@ -8,9 +8,6 @@
 # user report, but by a review that ran tests nobody had run recently — and
 # some of them failed in-tree. Green here is the mechanical substitute for a
 # second pair of eyes.
-#
-# artio-ship keeps its own workflow (it predates this one and carries its
-# release pipeline); this file covers everything else.
 
 name: platform-ci
 
@@ -118,6 +115,22 @@ jobs:
 
       - name: Build (delta disabled)
         run: go build ./...
+
+      # artio-ship is shipped as a static binary for every platform its
+      # Makefile names, AIX among them (the native backend is the only one
+      # there). This job runs on Linux, so without this only linux/amd64 is
+      # ever compiled. Its old module workflow under artio-ship/.github did
+      # this, but GitHub runs only the repository root's workflows, so it
+      # never ran.
+      - name: Cross-compile release targets
+        if: matrix.module == 'artio-ship'
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 aix/ppc64; do
+            echo "== $target"
+            GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -o /dev/null ./cmd/artio-ship
+          done
 
   # No credential in any contract, fixture or artifact. The scanner reports
   # a literal in a credential field, a password in a connection URL, or a
