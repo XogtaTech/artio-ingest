@@ -1,16 +1,10 @@
-Drop the logo here as `artio-logo.png`.
+`artio-logo.png` is the Artio mark (the tower with the bear and cub), cropped
+to the mark with a transparent surround, 192px square. The rail shows it
+(`src/brand/BrandMark.tsx` tries `/brand/artio-logo.png` first) and falls back
+to the drawn mark in `src/brand/ArtioMark.tsx` if the image fails to load.
 
-The rail shows it the moment it exists (`src/brand/BrandMark.tsx` tries
-`/brand/artio-logo.png` first) and falls back to the drawn mark in
-`src/brand/ArtioMark.tsx` when the image fails to load, so a checkout without
-the artwork still has a logo rather than a broken image. The PNG is not
-committed; this directory holds only this note.
+The same mark is the favicon of every Artio console and of the platform page
+(`favicon.ico`, `favicon-32.png` and `apple-touch-icon.png` in `public/`).
 
-Two things the file has to survive, because the rail is 224px wide and the app
-has a dark theme:
-
-- it renders at 46px tall (`<BrandMark height={46} />` in `App.tsx`), so a
-  full lockup with the wordmark will not read at that width; crop to the mark,
-  or change the height there
-- black ink disappears on `#111113`, the dark canvas in `tokens.css`; the blue
-  mark works on both grounds
+It renders at 46px tall (`<BrandMark height={46} />` in `App.tsx`); the navy
+field with the white bears reads on both the light and the dark canvas.

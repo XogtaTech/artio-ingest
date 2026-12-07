@@ -298,7 +298,14 @@ func Create(ctx context.Context, cat catalog.Catalog, ident string, schema *iceb
 		if err := cat.CreateNamespace(ctx, ns, iceberg.Properties{}); err != nil {
 			low := strings.ToLower(err.Error())
 			if !strings.Contains(low, "exists") && !strings.Contains(low, "409") {
-				return fmt.Errorf("create namespace %s: %w", strings.Join(ns, "."), err)
+				// Pipelines that start together on a new namespace all find
+				// it missing and all create it; the losers' refusals are not
+				// always "exists" (the Iceberg REST fixture answers with the
+				// SQL error of its duplicate insert). What matters is whether
+				// the namespace is there now: if it is, another run made it.
+				if again, cerr := cat.CheckNamespaceExists(ctx, ns); cerr != nil || !again {
+					return fmt.Errorf("create namespace %s: %w", strings.Join(ns, "."), err)
+				}
 			}
 		}
 	}

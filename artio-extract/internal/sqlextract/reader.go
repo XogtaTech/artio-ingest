@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"math/big"
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
@@ -65,7 +66,11 @@ func NewReader(rows *sql.Rows, batchSize int) (*Reader, error) {
 		case kindFloat32, kindFloat64:
 			targets[i] = new(sql.NullFloat64)
 		default: // strings, decimals, temporals, binary — textual/byte fidelity
-			targets[i] = new(sql.NullString)
+			t := &text{scale: -1}
+			if _, s, ok := cts[i].DecimalSize(); ok {
+				t.scale = int(s)
+			}
+			targets[i] = t
 		}
 	}
 
@@ -150,14 +155,14 @@ func (r *Reader) appendRow() {
 				b.(*array.Float64Builder).Append(v.Float64)
 			}
 		case kindBinary:
-			v := r.targets[i].(*sql.NullString)
+			v := r.targets[i].(*text)
 			if !v.Valid {
 				b.AppendNull()
 			} else {
 				b.(*array.BinaryBuilder).Append([]byte(v.String))
 			}
 		default: // kindString
-			v := r.targets[i].(*sql.NullString)
+			v := r.targets[i].(*text)
 			if !v.Valid {
 				b.AppendNull()
 			} else {
@@ -165,4 +170,37 @@ func (r *Reader) appendRow() {
 			}
 		}
 	}
+}
+
+// text is the scan target for every column read as text. database/sql turns
+// strings, bytes, numbers and times into a string and refuses anything else,
+// and Sybase's driver (thda/tds) hands DECIMAL and NUMERIC over as its own
+// tds.Num: every ASE table with a decimal column failed on its first row. A
+// value that is an exact rational (tds.Num has Rat) is written at its
+// column's scale, so 1234.50 keeps its cent; anything else that can say what
+// it is, as its String.
+type text struct {
+	sql.NullString
+	scale int // the column's decimal scale; -1 when it has none
+}
+
+func (t *text) Scan(src any) error {
+	err := t.NullString.Scan(src)
+	if err == nil {
+		return nil
+	}
+	switch v := src.(type) {
+	case interface{ Rat() big.Rat }:
+		r := v.Rat()
+		if t.scale >= 0 {
+			t.String, t.Valid = r.FloatString(t.scale), true
+		} else {
+			t.String, t.Valid = r.RatString(), true
+		}
+		return nil
+	case fmt.Stringer:
+		t.String, t.Valid = v.String(), true
+		return nil
+	}
+	return err
 }

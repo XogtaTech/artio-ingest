@@ -18,6 +18,9 @@ disable_mlock = true
 listener "tcp" { address = "0.0.0.0:8200"  tls_disable = 1 }
 storage "file" { path = "/vault/file" }
 CFG
+# The image runs as user vault, which must read this; it holds no secret.
+# (Colima's file sharing hides the owner; Docker on Linux does not.)
+chmod 644 "$ST/config.hcl"
 if ! docker ps --format '{{.Names}}' | grep -q '^artio-vault$'; then
   docker rm -f artio-vault >/dev/null 2>&1 || true
   # The image runs as user vault; the bind-mounted store must be writable by

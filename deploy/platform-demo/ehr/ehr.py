@@ -1,7 +1,7 @@
 """The EHR set: eighteen EMR tables in every source kind the platform reads.
 
 ARTIO_DATASET=bank runs the same procedure for the bank set instead: sixteen
-debit-bank tables (deploy/scale/bank_schema.py) in the seven database kinds,
+debit-bank tables (deploy/scale/bank_schema.py) in the ten database kinds,
 onboarded through the UI by bank/onboard.sh. The scale run's authored
 contracts (contracts, register, run) are the EHR set's alone.
 
@@ -64,14 +64,31 @@ import make_sources as M  # noqa: E402
 S = M.S
 
 FILES = [f for f in ["csv", "jsonl", "parquet", "avro", "fixed", "ebcdic"] if f in S.FILE_TYPES]
-DATABASES = ["sqlite", "postgres", "mysql", "mariadb", "oracle", "sqlserver", "db2"]
+DATABASES = ["sqlite", "postgres", "mysql", "mariadb", "oracle", "sqlserver", "db2", "sybase", "hana", "mongodb"]
 KINDS = FILES + DATABASES
 # The engine each database kind needs up, as estate.sh names it.
 ENGINE = {"postgres": "src-pg", "mysql": "mysql", "mariadb": "mariadb",
-          "oracle": "oracle", "sqlserver": "mssql", "db2": "db2"}
+          "oracle": "oracle", "sqlserver": "mssql", "db2": "db2", "sybase": "sybase", "hana": "hana",
+          "mongodb": "mongodb"}
 DSN_REF = {k: f"{DS['dsn']}_{v}" for k, v in {
     "postgres": "PG", "mysql": "MYSQL", "mariadb": "MARIA", "sqlserver": "MSSQL",
-    "oracle": "ORACLE", "db2": "DB2", "sqlite": "SQLITE"}.items()}
+    "oracle": "ORACLE", "db2": "DB2", "sybase": "SYBASE", "hana": "HANA", "mongodb": "MONGODB", "sqlite": "SQLITE"}.items()}
+# HANA is read through its connector (artio-hana, in artio-extract): the
+# credential is its password alone, and where it is and who signs in are the
+# connection's options. TLS without verifying the certificate: the demo's
+# HANA is on this machine, with the self-signed one HANA express makes.
+HANA_OPTIONS = {"host": "127.0.0.1:55547", "user": "SYSTEM", "tls_skip_verify": "true"}
+# MongoDB the same way, through an out-of-process connector (installed into
+# ~/.artio/connectors by setup.sh, not compiled into artio-extract): the
+# password alone as the credential, the address and user as options. The
+# database root signs in to rides in the URI as MongoDB's own authSource
+# (admin is the connector's default too; said here so a reader need not know
+# that). The URI never carries a password: the connector refuses one.
+MONGODB_OPTIONS = {"uri": "mongodb://127.0.0.1:55548/?authSource=admin", "user": "root"}
+# A database kind whose tables are read whole on every run: a connector has
+# no predicate to push down, so there is no watermark. A table with a change
+# column is merged on its keys each run, the rest are the day's snapshot.
+FULL_READ = {"hana", "mongodb"}
 
 PROJECT = "retail-banking"   # the project this machine's agent serves
 LANE = "ehr-lane"            # how many EHR pipelines run at once
@@ -150,18 +167,66 @@ def data(kind: str) -> None:
         n = int(lines[dash + 1]) if dash is not None and dash + 1 < len(lines) and lines[dash + 1].isdigit() else -1
         if n != len(S.TABLES):
             raise SystemExit(f"db2: {n} of {len(S.TABLES)} tables exist after the load")
+    elif kind == "sybase":
+        import load_sybase as Y
+        Y.DB = DS["database"]   # a database a set, as MySQL has them
+        Y.main()
+    elif kind == "hana":
+        import load_hana as H
+        H.SCHEMA = DS["database"].upper()   # a schema a set
+        H.main()
+    elif kind == "mongodb":
+        L = _mongodb()
+        L.main()
     print(f"  {kind:<9} {len(S.TABLES)} tables x {M.ROWS} rows")
 
 
 # ------------------------------------------------------------- contracts --
+
+# Sybase, HANA and MongoDB came after the scale run, so nothing was authored
+# for them. Each takes the decisions made for an engine authored like it (SQL
+# Server's for Sybase: the same dialect, the same lower-case names; Db2's for
+# HANA: upper-case names; Postgres's for MongoDB: lower-case names), with the
+# source, and the schema, as its own engine has them.
+BORROWED = {"sybase": "sqlserver", "hana": "db2", "mongodb": "postgres"}
+
+
+def _borrowed(c: dict, kind: str, table: str) -> dict:
+    c["name"] = S.pipeline_name(kind, table)
+    c["destination"]["table"] = S.target_table(kind, table)
+    name = f"{S.PREFIX[kind]}_{table}"
+    if kind == "sybase":
+        c["source"] = {"kind": "sql", "engine": "sybase", "table": name}
+        return c
+    if kind == "hana":
+        c["source"] = {"kind": "hana", "table": f"{DS['database'].upper()}.{name.upper()}",
+                       "options": dict(HANA_OPTIONS)}
+    else:
+        c["source"] = {"kind": "mongodb", "table": f"{DS['database']}.{name}",
+                       "options": dict(MONGODB_OPTIONS)}
+    # A connector's values are text, and land as text, as a file's do.
+    for f in c["schema"]["fields"]:
+        f.update(type="string", nullable=True, physical_type="utf8", iceberg_type="string")
+    if kind == "mongodb":
+        # The connector reports each document's _id as a column of its own,
+        # and the fingerprint covers every column the source has, so the
+        # schema names it. It is the table's key again (load_mongodb.py), so
+        # it is left out of the destination: the lake's table has the columns
+        # every other kind's has, merged on the authored key.
+        c["schema"]["fields"].insert(0, {"name": "_id", "type": "string", "nullable": True,
+                                         "physical_type": "utf8", "iceberg_type": "string", "skip": True})
+    return c
+
 
 def contract_doc(kind: str, table: str) -> dict:
     """The authored contract, made this demo's: bank-lake, this checkout's
     files, this demo's credentials. Everything a person decided in the UI
     (classification, protection, keys, rules) is kept as it was."""
     import yaml
-    name = S.pipeline_name(kind, table)
-    c = yaml.safe_load((SCALE / "artifacts" / "contracts" / f"{name}.yaml").read_text())
+    authored = S.pipeline_name(BORROWED.get(kind, kind), table)
+    c = yaml.safe_load((SCALE / "artifacts" / "contracts" / f"{authored}.yaml").read_text())
+    if kind in BORROWED:
+        c = _borrowed(c, kind, table)
     src = c["source"]
     for key in ("path", "data", "copybook"):
         if isinstance(src.get(key), str):
@@ -230,7 +295,8 @@ def contracts(kind: str) -> None:
         name = S.pipeline_name(kind, table)
         doc = contract_doc(kind, table)
         (CONTRACTS / f"{name}.yaml").write_text(
-            f"# From deploy/scale/artifacts/contracts/{name}.yaml by ehr/ehr.py; do not edit.\n"
+            f"# From deploy/scale/artifacts/contracts/{S.pipeline_name(BORROWED.get(kind, kind), table)}.yaml"
+            " by ehr/ehr.py; do not edit.\n"
             + yaml.safe_dump(doc, sort_keys=False, width=100))
         (CONTEXTS / f"context-{name}.json").write_text(json.dumps({
             "tenant_id": "xogta", "project_id": PROJECT,
@@ -254,10 +320,12 @@ def contracts(kind: str) -> None:
 INGEST = os.environ.get("ARTIO_INGEST_API", "http://127.0.0.1:8081")
 # What artio-extract calls each engine, which is what a connection's kind is.
 CONNECTION_KIND = {"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "oracle": "oracle",
-                   "sqlserver": "sqlserver", "db2": "db2", "sqlite": "sqlite"}
+                   "sqlserver": "sqlserver", "db2": "db2", "sybase": "sybase", "hana": "hana",
+                   "mongodb": "mongodb", "sqlite": "sqlite"}
 # Where each engine keeps the EHR tables: the schema the onboarding is pointed at.
 SCHEMA = {"postgres": "public", "mysql": DS["database"], "mariadb": DS["database"], "oracle": "SYSTEM",
-          "sqlserver": "dbo", "db2": "DB2INST1", "sqlite": ""}
+          "sqlserver": "dbo", "db2": "DB2INST1", "sybase": "dbo", "hana": DS["database"].upper(),
+          "mongodb": DS["database"], "sqlite": ""}
 
 
 def connection_name(kind: str) -> str:
@@ -271,6 +339,10 @@ def connect(kind: str) -> None:
         sys.exit(f"ehr: {kind} is a file kind; only a database is onboarded by schema")
     body = {"name": connection_name(kind), "kind": CONNECTION_KIND[kind], "environment": "dev",
             "dsn_ref": "env:" + DSN_REF[kind]}
+    if kind == "hana":
+        body["options"] = dict(HANA_OPTIONS)
+    elif kind == "mongodb":
+        body["options"] = dict(MONGODB_OPTIONS)
     req = urllib.request.Request(f"{INGEST}/v1/connections", method="POST", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
@@ -302,7 +374,10 @@ def spec(kind: str) -> None:
     for t, cols in S.TABLES.items():
         tables[f"{prefix}_{t}"] = {
             "delta": "updated_ts" if any(c[0] == "updated_ts" for c in cols) else None,
-            "key": S.primary_key(t),
+            # A collection's key is _id, whatever the relational schema
+            # called it: the loader stores the table's key there, and the
+            # connector reports _id, as MongoDB itself declares.
+            "key": "_id" if kind == "mongodb" else S.primary_key(t),
             "columns": {c[0]: list(c[3]) for c in cols if c[3]},
         }
     doc = {"connection": connection_name(kind), "schema": SCHEMA[kind], "pattern": f"{prefix}_*",
@@ -322,7 +397,8 @@ def check(kind: str, first: str, second: str) -> int:
 
     The first run reads every row of every table. The second, after change,
     reads only the changed rows of a table with a delta column (an incremental
-    upsert) and every row of the rest (a daily snapshot). And the lake holds
+    upsert) and every row of the rest (a daily snapshot); a kind read whole
+    (FULL_READ) reads every row of every table again. And the lake holds
     each table once: a merge, not a second copy.
     """
     one, two = json.load(open(first))["runs"], json.load(open(second))["runs"]
@@ -334,17 +410,21 @@ def check(kind: str, first: str, second: str) -> int:
         r2 = next((v for k, v in two.items() if k.lower().endswith(name)), None)
         if not r1 or r1["status"] != "SUCCESS" or r1.get("rows") != rows:
             problems.append(f"{name}: first run {r1 and r1['status']}, {r1 and r1.get('rows')} rows (want {rows})")
-        want2 = changed.get(t, rows)
+        want2 = rows if kind in FULL_READ else changed.get(t, rows)
         if not r2 or r2["status"] != "SUCCESS" or r2.get("rows") != want2:
             problems.append(f"{name}: second run {r2 and r2['status']}, {r2 and r2.get('rows')} rows (want {want2})")
         total = _lake_rows(f"{DS['namespace']}.{name}")
         if total != rows:
             problems.append(f"{name}: the lake holds {total} rows (want {rows})")
     incr = sum(1 for t in S.TABLES if t in changed)
-    print(f"  {kind:<9} {len(S.TABLES)} tables: first run {rows} rows each; second run "
-          f"{incr} incremental ({sum(changed.values())} changed rows read), "
-          f"{len(S.TABLES) - incr} snapshots; lake {rows} rows each"
-          + ("" if not problems else f" -- {len(problems)} problems:"))
+    if kind in FULL_READ:
+        second = (f"{len(S.TABLES)} full reads ({incr} merged on keys, {len(S.TABLES) - incr} snapshots; "
+                  f"{sum(changed.values())} rows had changed)")
+    else:
+        second = (f"{incr} incremental ({sum(changed.values())} changed rows read), "
+                  f"{len(S.TABLES) - incr} snapshots")
+    print(f"  {kind:<9} {len(S.TABLES)} tables: first run {rows} rows each; second run {second}; "
+          f"lake {rows} rows each" + ("" if not problems else f" -- {len(problems)} problems:"))
     for p in problems:
         print(f"    {p}")
     return 1 if problems else 0
@@ -405,11 +485,29 @@ def change(kind: str) -> dict[str, int]:
     """
     prefix = S.PREFIX[kind]
     tables = [t for t in S.TABLES if any(c[0] == "updated_ts" for c in S.TABLES[t])]
-    mod = (lambda pk: f"{pk} % 20 = 0") if kind in ("sqlserver", "sqlite") else (lambda pk: f"MOD({pk}, 20) = 0")
+    mod = (lambda pk: f"{pk} % 20 = 0") if kind in ("sqlserver", "sybase", "sqlite") else (lambda pk: f"MOD({pk}, 20) = 0")
     stmts = {t: f"UPDATE {prefix}_{t} SET updated_ts = '{CHANGED_TS}' WHERE {mod(S.primary_key(t))}"
              for t in tables}
     counts: dict[str, int] = {}
-    if kind == "db2":
+    # The rows the WHERE above picks: keys run from 100001 up.
+    picked = sum(1 for i in range(M.ROWS) if (100001 + i) % 20 == 0)
+    if kind == "sybase":
+        import load_sybase as Y
+        out = Y.isql("".join(s + "\ngo\n" for s in stmts.values()), DS["database"])
+        if Y.errors(out):
+            sys.exit(f"ehr: sybase change failed: {Y.errors(out)[:3]}")
+        counts = {t: picked for t in tables}
+    elif kind == "hana":
+        import load_hana as H
+        schema = DS["database"].upper()
+        out = H.hdbsql("".join(f"{s.replace('UPDATE ', f'UPDATE {schema}.', 1)};\n" for s in stmts.values()))
+        if out.returncode:
+            sys.exit(f"ehr: hana change failed: {(out.stdout + out.stderr)[-400:]}")
+        counts = {t: picked for t in tables}
+    elif kind == "mongodb":
+        # No SQL: the same rows (key a multiple of 20), the same new stamp.
+        counts = _mongodb().change(tables, CHANGED_TS)
+    elif kind == "db2":
         import load_db2 as D
         D.CONTAINER, D.DB = "artio-src-db2", "EMR"
         out = D.db2("\n".join(s + ";" for s in stmts.values()))
@@ -428,6 +526,21 @@ def change(kind: str) -> dict[str, int]:
           f"({', '.join(f'{t} {n}' for t, n in counts.items())})")
     (STATE / f"changed-{kind}.json").write_text(json.dumps(counts))
     return counts
+
+
+def _mongodb():
+    """deploy/scale/load_mongodb.py, pointed at this set's database and
+    signed in with the password env.sh exports (or, run without it, the one
+    estate.sh and env.sh generated into .state/mongodb.env)."""
+    import load_mongodb as L
+    L.DB = DS["database"]   # a database a set, as MySQL has them
+    pw = os.environ.get(DSN_REF["mongodb"], "")
+    kept = DEMO / ".state" / "mongodb.env"
+    if not pw and kept.exists():
+        pw = next((l.split("=", 1)[1].strip() for l in kept.read_text().splitlines()
+                   if l.startswith("ARTIO_MONGODB_PASSWORD=")), "")
+    L.PASSWORD = pw
+    return L
 
 
 def _connect(kind: str):
@@ -551,9 +664,79 @@ def run(selected: list[str]) -> int:
     return 1 if failed or missing else 0
 
 
+def written(table: str, row: dict) -> dict:
+    """A row as its fixed-width record holds it: text cut to its PIC and
+    right-trimmed, a number as its last digits, scaled by any V."""
+    import decimal
+    out = {}
+    for name, _, pic, _ in S.TABLES[table]:
+        width, raw = M.field_width(pic), str(row[name])
+        if pic.startswith("X("):
+            out[name] = raw[:width].rstrip()
+            continue
+        right = pic.split("V", 1)[1] if "V" in pic else ""
+        scale = int(right[right.index("(") + 1:right.index(")")]) if "(" in right else len(right)
+        digits = "".join(ch for ch in raw if ch.isdigit())[-width:] or "0"
+        out[name] = decimal.Decimal(int(digits)).scaleb(-scale)
+    return out
+
+
+def same(got, expect) -> bool:
+    import decimal
+    if isinstance(expect, str):
+        return got == expect
+    return got is not None and not isinstance(got, bool) and decimal.Decimal(str(got)) == expect
+
+
+def mainframeconv(kind: str) -> None:
+    """The kind's files read again by mainframeconv, and every value checked.
+
+    artio-decode reads the EBCDIC files into the lake; mainframeconv, the
+    standalone converter on the same gomainframe, reads them here with only
+    the copybook, and what it gives must be the rows the files were written
+    from: every row, every column, text trimmed, numbers as numbers.
+    """
+    if kind != "ebcdic":
+        return
+    import subprocess
+    import tempfile
+    tool = pathlib.Path(os.environ.get("ARTIO_BIN", pathlib.Path.home() / ".artio" / "bin")) / "mainframeconv"
+    if not tool.exists():
+        sys.exit(f"ehr.py: {tool} is missing; run ./setup.sh")
+    d, prefix, bad, total = M.DATA / kind, S.PREFIX[kind], [], 0
+    for table in S.TABLES:
+        stem = d / f"{prefix}_{table}"
+        with tempfile.NamedTemporaryFile(suffix=".jsonl") as out:
+            r = subprocess.run([str(tool), "-copybook", f"{stem}.cpy", "-data", f"{stem}.dat",
+                                "-codepage", "cp037", "-output-format", "jsonl", "-out", out.name, "-stats=false"],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                bad.append(f"{table}: mainframeconv failed: {r.stderr.strip()[-300:]}")
+                continue
+            got = [json.loads(line) for line in pathlib.Path(out.name).read_text().splitlines() if line]
+        want = M.rows_for(table)
+        if len(got) != len(want):
+            bad.append(f"{table}: {len(got)} rows, the file was written with {len(want)}")
+            continue
+        for i, (g, w) in enumerate(zip(got, want)):
+            wrong = next((f"{name}: {g.get(name)!r}, written as {expect!r}"
+                          for name, expect in written(table, w).items()
+                          if not same(g.get(name), expect)), None)
+            if wrong:
+                bad.append(f"{table} row {i + 1} {wrong}")
+                break
+        total += len(got)
+        print(f"  {prefix}_{table:<16} {len(got):>6} rows: {'DIFFERENT' if bad and bad[-1].startswith(table) else 'same'}")
+    for b in bad:
+        print(f"  {b}", file=sys.stderr)
+    if bad:
+        sys.exit(f"mainframeconv: {len(bad)} tables differ from the rows their files were written from")
+    print(f"mainframeconv: {len(S.TABLES)} {kind} files, {total:,} rows, every value as written")
+
+
 def main() -> int:
     if len(sys.argv) < 2 or sys.argv[1] not in ("list", "data", "contracts", "register", "run",
-                                                 "connect", "change", "spec", "check"):
+                                                 "connect", "change", "spec", "check", "mainframeconv"):
         sys.exit(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "check":
@@ -568,7 +751,7 @@ def main() -> int:
         return run(selected)
     for k in selected:
         {"data": data, "contracts": contracts, "register": register,
-         "connect": connect, "change": change, "spec": spec}[cmd](k)
+         "connect": connect, "change": change, "spec": spec, "mainframeconv": mainframeconv}[cmd](k)
     return 0
 
 

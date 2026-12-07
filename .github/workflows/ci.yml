@@ -1,5 +1,6 @@
 # Runs on GitHub (XogtaTech/artio-ingest) on every push. ci/check.sh is the
-# local equivalent, and it covers every module rather than the nine named here.
+# local equivalent, and it also covers the deploy/ tools (the platform demo and
+# estate), which are deliberately not part of this repository's CI.
 #
 # CI for the ingestion platform: one job per module, gate on every push.
 #
@@ -33,6 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         module:
+          - artio-catalog
           - artio-decode
           - artio-extract
           - artio-load
@@ -49,10 +51,13 @@ jobs:
       - uses: actions/checkout@v4
 
       # artio-extract builds against artio-keyring checked out beside this
-      # repository (its go.mod replaces ../../artio-keyring). That repository
-      # is private, so the clone uses ARTIO_KEYRING_DEPLOY_KEY: the private half
-      # of a read-only deploy key on artio-keyring, used by CI and nothing else.
-      # Without it the module is reported as not checked.
+      # repository: artio-extract/go.mod has
+      #   replace github.com/xogtatech/artio-keyring/client => ../../artio-keyring/client
+      #   replace github.com/xogtatech/artio-keyring/core => ../../artio-keyring/core
+      # and cmd/artio-extract imports the client. That repository is private,
+      # so the clone uses ARTIO_KEYRING_DEPLOY_KEY: the private half of a
+      # read-only deploy key on artio-keyring, used by CI and nothing else.
+      # Without it the job fails: a module that was not built is not green.
       - name: Sibling repositories
         if: matrix.module == 'artio-extract'
         working-directory: .
@@ -60,27 +65,23 @@ jobs:
           KEY: ${{ secrets.ARTIO_KEYRING_DEPLOY_KEY }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "::warning::artio-extract not checked: it needs artio-keyring beside it, and the ARTIO_KEYRING_DEPLOY_KEY secret is not set"
-            echo "SKIP=1" >> "$GITHUB_ENV"
-            exit 0
+            echo "::error::artio-extract needs XogtaTech/artio-keyring checked out beside this repository (artio-extract/go.mod replaces ../../artio-keyring/client and /core), and the ARTIO_KEYRING_DEPLOY_KEY secret is not set. Add a read-only deploy key to XogtaTech/artio-keyring and its private half to this repository as ARTIO_KEYRING_DEPLOY_KEY."
+            exit 1
           fi
           mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/artio_keyring && chmod 600 ~/.ssh/artio_keyring
           GIT_SSH_COMMAND="ssh -i $HOME/.ssh/artio_keyring -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-            git clone --depth 1 git@github.com:XogtaTech/artio-keyring.git ../artio-keyring
+            git clone --depth 1 --branch main git@github.com:XogtaTech/artio-keyring.git ../artio-keyring
 
       - uses: actions/setup-go@v5
-        if: env.SKIP != '1'
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache-dependency-path: ${{ matrix.module }}/go.sum
 
       - name: Verify modules
-        if: env.SKIP != '1'
         run: go mod verify
 
       # A file gofmt would rewrite is a diff waiting to be misread.
       - name: Formatting
-        if: env.SKIP != '1'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -89,14 +90,12 @@ jobs:
           fi
 
       - name: Vet
-        if: env.SKIP != '1'
         run: go vet ./...
 
       # Fails on a reachable vulnerability that has a fixed release: upgrade
       # it. One with no fixed release yet (Fixed in: N/A) is a warning, so it
       # stays visible without failing every run until upstream ships a fix.
       - name: Vulnerability scan
-        if: env.SKIP != '1'
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           out=$("$(go env GOPATH)/bin/govulncheck" ./... 2>&1) || true
@@ -106,22 +105,18 @@ jobs:
           if echo "$out" | grep -q '^Vulnerability #'; then echo "::warning::reachable vulnerabilities with no fixed release yet (listed above)"; fi
 
       - name: Test
-        if: env.SKIP != '1'
         run: go test ./... -race -count=1 -timeout=600s -coverprofile=coverage.out
 
       - name: Coverage summary
-        if: env.SKIP != '1'
         run: go tool cover -func=coverage.out | tail -1
 
       - uses: actions/upload-artifact@v4
-        if: env.SKIP != '1'
         with:
           name: coverage-${{ matrix.module }}
           path: ${{ matrix.module }}/coverage.out
           retention-days: 14
 
       - name: Build (delta disabled)
-        if: env.SKIP != '1'
         run: go build ./...
 
   # No credential in any contract, fixture or artifact. The scanner reports

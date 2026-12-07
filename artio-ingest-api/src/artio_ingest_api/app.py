@@ -191,6 +191,14 @@ class ConnectionIn(BaseModel):
         default=None,
         description="Bootstrap brokers for a stream source. An address, not a "
                     "credential, so it is stored as it is.")
+    options: dict[str, str] = Field(
+        default_factory=dict,
+        description="A connector's own settings (host, user, schema, tls ...), "
+                    "for a source read through a connector. Never a credential: "
+                    "that is dsn_ref.")
+
+
+_CREDENTIAL_OPTION_NAMES = ("password", "secret", "token", "pwd", "passwd")
 
 
 def _with_state(conn: Connection) -> dict:
@@ -215,6 +223,13 @@ def create_connection(payload: ConnectionIn) -> dict:
         secretref.require_ref(payload.dsn_ref, "dsn_ref")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # Options are stored as they are, so one that is a credential would land on
+    # disk; the engine refuses such a contract too, but here is before it is kept.
+    bad = [k for k in payload.options if k.lower() in _CREDENTIAL_OPTION_NAMES]
+    if bad:
+        raise HTTPException(status_code=400, detail=(
+            f"options {bad} look like credentials; a credential is a dsn_ref "
+            f"(vault:, env:, file:), never an option"))
     conn = Connection(**payload.model_dump())
     CONNECTIONS.put(conn)
     return _with_state(conn)

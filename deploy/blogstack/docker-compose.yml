@@ -192,3 +192,54 @@ services:
       DBNAME: emr
       SAMPLEDB: "false"
     ports: ["127.0.0.1:55545:50000"]
+
+  source-sybase:
+    # SAP ASE 16 (sa / myPassword, server MYSYBASE). Its entrypoint makes
+    # testdb and a login on every start; the demo's databases (emr, bank)
+    # are made by deploy/scale/load_sybase.py, on a device of their own.
+    image: datagrip/sybase:16.0
+    container_name: artio-src-sybase
+    platform: linux/amd64          # amd64 only
+    ports: ["127.0.0.1:55546:5000"]
+
+  source-hana:
+    # SAP HANA, express edition: the tenant database HXE's SQL port. Its
+    # data and the master password file live in ARTIO_HANA_MOUNTS, which
+    # platform-demo/estate.sh sets to its .state; started any other way it
+    # has nowhere to keep them. Needs about 8 GB of memory to itself.
+    image: saplabs/hanaexpress:latest
+    container_name: artio-src-hana
+    platform: linux/amd64          # amd64 only
+    hostname: hxehost
+    ulimits:
+      nofile: {soft: 1048576, hard: 1048576}
+    sysctls:
+      kernel.shmmax: 1073741824
+      net.ipv4.ip_local_port_range: "40000 60999"
+      # SAP's run line says 524288; a kernel without ipcmni_extend (WSL's,
+      # Docker Desktop's) refuses anything over 32768, which is plenty here.
+      kernel.shmmni: 32768
+      kernel.shmall: 8388608
+    volumes: ["${ARTIO_HANA_MOUNTS:-/nonexistent/artio-hana}:/hana/mounts"]
+    # SAP's developer licence, accepted for local development and testing.
+    command: ["--passwords-url", "file:///hana/mounts/password.json", "--agree-to-sap-license"]
+    ports: ["127.0.0.1:55547:39041"]
+
+  source-mongodb:
+    # MongoDB, read through the out-of-process mongodb connector. The root
+    # password is ARTIO_MONGODB_PASSWORD, which platform-demo/estate.sh sets
+    # from its .state; started any other way it has none, and the image
+    # refuses to start with a root user and no password. The entrypoint makes
+    # the root user only on an empty data directory, so the volume goes with
+    # the password that made it (estate.sh drops both together).
+    image: mongo:8.0
+    container_name: artio-src-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${ARTIO_MONGODB_PASSWORD:-}
+    volumes: ["artio-src-mongodb-data:/data/db"]
+    ports: ["127.0.0.1:55548:27017"]
+
+volumes:
+  artio-src-mongodb-data:
+    name: artio-src-mongodb-data

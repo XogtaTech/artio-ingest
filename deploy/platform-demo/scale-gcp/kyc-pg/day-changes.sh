@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")"
 ROWS=${1:?rows}; CHANGED=${2:?changed}; BD=${3:?business_date}
-DAY=$(( 10#${BD#2026-09-} ))
+DAY=${BD#2026-09-}; DAY=${DAY#0}   # "02" -> 2 (sh has no 10# base prefix)
 psql() { docker exec -i artio-src-kyc psql -v ON_ERROR_STOP=1 -q -U kyc -d kyc "$@"; }
 psql <<'SQL'
 DROP TABLE IF EXISTS kyc.day_changes;

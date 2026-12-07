@@ -44,7 +44,7 @@ phase_services() {
     *) echo "estate.sh: no phase $1" >&2; exit 2 ;;
   esac
 }
-ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody src-pg kafka mysql mariadb mssql db2"
+ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody src-pg kafka mysql mariadb mssql db2 sybase hana mongodb"
 has() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
@@ -71,6 +71,9 @@ service_ports() {
     mariadb)    echo "artio-src-mariadb 55542" ;;
     mssql)      echo "artio-src-mssql 55543" ;;
     db2)        echo "artio-src-db2 55545" ;;
+    sybase)     echo "artio-src-sybase 55546" ;;
+    hana)       echo "artio-src-hana 55547" ;;
+    mongodb)    echo "artio-src-mongodb 55548" ;;
   esac
 }
 port_free() { python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null; }
@@ -78,7 +81,7 @@ port_holder() {
   { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 {print $1 ":" $2; exit}'; } | grep . ||
     netstat -anv -p tcp 2>/dev/null | awk -v p="[.:]$1\$" '$4 ~ p && /LISTEN/ {for (i = 1; i <= NF; i++) if ($i ~ /:[0-9]+$/ && $i !~ /^[0-9.]/) {print $i; exit}}'
 }
-# The EHR engines publish 55541-55545, inside Linux's ephemeral range
+# The EHR engines publish 55541-55548, inside Linux's ephemeral range
 # (32768-60999). In the Docker VM every connection forwarded from this Mac to
 # a published port is a loopback connection from a random port of that range,
 # so under load one now and then sat on 55544 the moment Oracle started:
@@ -88,7 +91,7 @@ port_holder() {
 # the kernel from handing them out. The VM forgets on restart, so every run
 # sets it; a privileged container on the VM's network reaches its sysctl on
 # Colima and Docker Desktop alike.
-RESERVED_PORTS=55541-55545
+RESERVED_PORTS=55541-55548
 reserve_ports() {
   docker run --rm --privileged --net=host --user 0 --entrypoint sh curlimages/curl:8.10.1 -c '
     f=/proc/sys/net/ipv4/ip_local_reserved_ports; cur=$(cat $f)
@@ -142,7 +145,7 @@ down_obs() { stop_if observability-grafana-1 observability-prometheus-1 observab
 # on :3001 because Grafana holds :3000. The images are amd64 and run under
 # emulation on this Mac, so the first healthcheck takes a couple of minutes.
 up_lineage() {
-  if ! exists artio-marquez-api; then (cd "$ARTIO" && MARQUEZ_WEB_PORT=3001 sh deploy/marquez/marquez.sh up >/dev/null)
+  if ! exists artio-marquez-api; then (cd "$ARTIO" && MARQUEZ_WEB_PORT=3001 bash deploy/marquez/marquez.sh up >/dev/null)
   else start_if artio-marquez-db artio-marquez-api artio-marquez-web; fi
   wait_http http://localhost:5052/healthcheck marquez 90 || true
 }
@@ -222,7 +225,9 @@ up_artio_orchestra() {
 }
 down_artio_orchestra() {
   "$D/artio-orchestra/down.sh" >/dev/null 2>&1 || true
-  [ -f "$ST/artio-orchestra/console.pid" ] && kill "$(cat "$ST/artio-orchestra/console.pid")" 2>/dev/null; rm -f "$ST/artio-orchestra/console.pid"
+  # A console that already died leaves its pid behind: the kill then fails,
+  # and as the last of an && list that would end the script under set -e.
+  [ -f "$ST/artio-orchestra/console.pid" ] && { kill "$(cat "$ST/artio-orchestra/console.pid")" 2>/dev/null || true; }; rm -f "$ST/artio-orchestra/console.pid"
   pkill -f "artio-orchestra/ui/node_modules/.bin/vite" 2>/dev/null || true
   echo "  stopped artio-orchestra"
 }
@@ -268,11 +273,14 @@ up_db2() {
   # amd64 only, so emulated on Apple silicon: the first start creates the
   # instance and the emr database, which takes several minutes there.
   $COMPOSE -f "$COMPOSE_SRC" up -d source-db2 >/dev/null 2>&1
+  # db2profile is sourced, not left to the login shell: under Rosetta (Colima
+  # on Apple silicon) argv[0] is not preserved, bash does not know it is a
+  # login shell, and db2 was "not found" while the database was up.
   # Ready is the database taking a connection. The setup line in the log is
   # there from the first start onwards, so on a restart it matched at once,
   # while the instance was still coming up and refused every statement.
   for _ in $(seq 1 300); do
-    docker exec artio-src-db2 su - db2inst1 -c 'db2 connect to emr' >/dev/null 2>&1 && return 0; sleep 3
+    docker exec artio-src-db2 su - db2inst1 -c '. ~/sqllib/db2profile; db2 connect to emr' >/dev/null 2>&1 && return 0; sleep 3
   done
   echo "  db2 not ready" >&2; return 1
 }
@@ -280,6 +288,105 @@ down_mysql()   { stop_if artio-src-mysql; }
 down_mariadb() { stop_if artio-src-mariadb; }
 down_mssql()   { stop_if artio-src-mssql; }
 down_db2()     { stop_if artio-src-db2; }
+up_sybase() {
+  $COMPOSE -f "$COMPOSE_SRC" up -d source-sybase >/dev/null 2>&1
+  # Ready is its entrypoint done (it makes testdb and a login after the
+  # server is up, on every start) and the server answering. This start's
+  # log only: the line is there from every earlier start too.
+  started=$(docker inspect -f '{{.State.StartedAt}}' artio-src-sybase)
+  for _ in $(seq 1 200); do
+    docker logs --since "$started" artio-src-sybase 2>&1 | grep -q 'SYBASE INITIALIZED' &&
+      docker exec artio-src-sybase bash -c '. /opt/sybase/SYBASE.sh; printf "select 1\ngo\n" | isql -Usa -PmyPassword -SMYSYBASE -b' 2>/dev/null | grep -qx '[[:space:]]*1[[:space:]]*' && return 0
+    sleep 3
+  done
+  echo "  sybase not ready" >&2; return 1
+}
+# SAP HANA, express edition: about 8 GB of memory, so it runs only with the
+# other heavy engines stopped (ehr/ehr.sh and ehr/onboard.sh take one engine
+# at a time). Its data and its password file are in .state/hana: the
+# password, generated once into .state/hana.env (env.sh does the same), is
+# written as the file the container reads at start; HANA deletes it once
+# read, so it is written again every time.
+up_hana() {
+  # SAP ships HANA express for x86_64 Linux only. On Apple silicon it does not
+  # come up: under QEMU it has no asynchronous I/O (io_setup), and under
+  # Rosetta the system database starts but the tenant never does, with no
+  # trace saying why (tried 2026-12-06). Said here rather than after ten
+  # minutes of starting; ARTIO_HANA_ON_ARM=1 tries anyway.
+  if [ "$(docker info --format '{{.Architecture}}' 2>/dev/null)" = aarch64 ] && [ "${ARTIO_HANA_ON_ARM:-0}" != 1 ]; then
+    echo "  hana: SAP HANA express runs on x86_64 Linux only, not on this Apple-silicon Docker (ARTIO_HANA_ON_ARM=1 to try anyway)" >&2
+    return 1
+  fi
+  if [ ! -f "$ST/hana.env" ]; then
+    (umask 077; echo "ARTIO_HANA_PASSWORD=Hx$(openssl rand -hex 12)7" > "$ST/hana.env")
+  fi
+  pw=$(sed -n 's/^ARTIO_HANA_PASSWORD=//p' "$ST/hana.env")
+  M="$ST/hana"; mkdir -p "$M"
+  (umask 077; printf '{"master_password":"%s"}\n' "$pw" > "$M/password.json")
+  # HANA runs as hxeadm (12000:79) and writes its volumes here. Where this
+  # user cannot hand the directory over (a Mac without sudo), it is opened
+  # instead; .state above it is this user's alone either way.
+  if ! chown -R 12000:79 "$M" 2>/dev/null; then chmod 777 "$M"; chmod 644 "$M/password.json"; fi
+  ARTIO_HANA_MOUNTS="$M" $COMPOSE -f "$COMPOSE_SRC" up -d source-hana >/dev/null 2>&1
+  # Every statement goes through the key ARTIO in hxeadm's secure store, so
+  # no password is on this host's command lines or in a loader's script; it
+  # reaches the container on stdin.
+  for _ in $(seq 1 60); do
+    printf '%s\n' "$pw" | docker exec -i artio-src-hana bash -c 'read -r pw; /usr/sap/HXE/HDB90/exe/hdbuserstore SET ARTIO localhost:39041 SYSTEM "$pw"' >/dev/null 2>&1 && break
+    sleep 2
+  done
+  # The first start sets the instance up, which takes several minutes;
+  # ready is the tenant database answering a query.
+  for _ in $(seq 1 600); do
+    docker exec artio-src-hana /usr/sap/HXE/HDB90/exe/hdbsql -U ARTIO -a -x "SELECT 1 FROM DUMMY" 2>/dev/null | grep -qx '[[:space:]]*1[[:space:]]*' && return 0
+    if ! running artio-src-hana; then
+      # HANA writes through Linux's asynchronous I/O. An amd64 image emulated
+      # by QEMU (Colima on Apple silicon without Rosetta) has no such system
+      # call, and HANA stops with a stack trace that does not say so.
+      if docker logs artio-src-hana 2>&1 | grep -q "Error calling io_setup"; then
+        echo "  hana stopped: its emulation has no asynchronous I/O (io_setup); on Apple silicon start Colima with Rosetta: colima stop && colima start --vm-type vz --vz-rosetta" >&2
+      else
+        echo "  hana stopped while starting: docker logs artio-src-hana" >&2
+      fi
+      return 1
+    fi
+    sleep 3
+  done
+  echo "  hana not ready" >&2; return 1
+}
+# MongoDB, read through its out-of-process connector. The root password is
+# generated once into .state/mongodb.env (env.sh does the same) and reaches
+# the container as its environment; the image makes the root user only on an
+# empty data directory, so the volume is kept only while it was made with
+# this password. A digest of it, not the password, is kept beside it to say
+# so: a new password (a purged .state) starts the database again, which the
+# next data step reloads.
+up_mongodb() {
+  if [ ! -f "$ST/mongodb.env" ]; then
+    (umask 077; echo "ARTIO_MONGODB_PASSWORD=Mx$(openssl rand -hex 12)7" > "$ST/mongodb.env")
+  fi
+  ARTIO_MONGODB_PASSWORD=$(sed -n 's/^ARTIO_MONGODB_PASSWORD=//p' "$ST/mongodb.env"); export ARTIO_MONGODB_PASSWORD
+  made=$(printf '%s' "$ARTIO_MONGODB_PASSWORD" | openssl dgst -sha256 | sed 's/^.* //')
+  if [ "$(cat "$ST/mongodb.volume" 2>/dev/null)" != "$made" ]; then
+    docker rm -f -v artio-src-mongodb >/dev/null 2>&1 || true
+    docker volume rm -f artio-src-mongodb-data >/dev/null 2>&1 || true
+    (umask 077; echo "$made" > "$ST/mongodb.volume")
+  fi
+  $COMPOSE -f "$COMPOSE_SRC" up -d source-mongodb >/dev/null 2>&1
+  # Ready is the root user signing in, which on a first start is after the
+  # entrypoint has made it. The password is read inside the container from
+  # its own environment, so it is on no command line, here or there.
+  for _ in $(seq 1 90); do
+    docker exec artio-src-mongodb mongosh --quiet --norc --eval \
+      'db.getSiblingDB("admin").auth("root", process.env.MONGO_INITDB_ROOT_PASSWORD).ok && db.getSiblingDB("admin").runCommand({ping: 1}).ok' \
+      2>/dev/null | grep -qx '1' && return 0
+    sleep 2
+  done
+  echo "  mongodb not ready" >&2; return 1
+}
+down_sybase() { stop_if artio-src-sybase; }
+down_hana()   { stop_if artio-src-hana; }
+down_mongodb() { stop_if artio-src-mongodb; }
 
 # ----------------------------------------------------------------- keyring --
 # The replicated pair from keyring's own test environment, and artio-keyringd on
@@ -289,20 +396,22 @@ down_db2()     { stop_if artio-src-db2; }
 # printed; the restricted capability lives only in that file.
 up_keyring() {
   if ! exists artio-keyring-pg-primary; then
-    (cd "$KEYRING" && zsh deploy/testenv/up.sh >/dev/null)
+    (cd "$KEYRING" && sh deploy/testenv/up.sh >/dev/null)
     # A new database: an index or daemon from the last one would refuse it
     # ("built from a different database"), so they start over with it.
     docker rm -f artio-keyringd >/dev/null 2>&1 || true
     docker volume rm artio-keyring-index >/dev/null 2>&1 || true
   else start_if artio-keyring-pg-primary artio-keyring-pg-standby; fi
   if [ ! -f "$ST/keyring.env" ]; then
-    umask 077
+    # In a subshell: a bare umask would make every later file private too,
+    # and containers that run as their own user could not read them.
+    (umask 077
     {
       echo "ARTIO_KEYRING_DSN=postgres://postgres:dev@artio-keyring-pg-primary:5432/artio_keyring?sslmode=disable"
       echo "ARTIO_KEYRING_KEK=$(openssl rand -hex 32)"
       echo "ARTIO_KEYRING_KEK_RESTRICTED=$(openssl rand -hex 32)"
       echo "ARTIO_KEYRING_RESTRICTED_CAPABILITY=$(openssl rand -hex 24)"
-    } > "$ST/keyring.env"
+    } > "$ST/keyring.env")
   fi
   # An env file from before the rename names the old variables, host and
   # database: bring it to the new ones, keys kept, and recreate the daemon.
@@ -399,12 +508,12 @@ purge() {
   # Phase 0 stops what is up; a stop that fails is no reason to keep the
   # data it was protecting, and set -e would have left everything below undone.
   "$0" 0 || true
-  (cd "$ARTIO" && sh deploy/marquez/marquez.sh down >/dev/null 2>&1) || true
+  (cd "$ARTIO" && bash deploy/marquez/marquez.sh down >/dev/null 2>&1) || true
   # -v: a container started with `docker run` keeps its data in an anonymous
   # volume, and `rm -f` alone leaves that behind — which is how a purge once
   # kept Artio Orchestra's whole run history.
   docker rm -f -v artio-orchestra-pg artio-keyringd tok-batch-fwd >/dev/null 2>&1 || true
-  (cd "$KEYRING" && zsh deploy/testenv/down.sh >/dev/null 2>&1) || true
+  (cd "$KEYRING" && sh deploy/testenv/down.sh >/dev/null 2>&1) || true
   (cd "$CUSTODY" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
   docker volume rm -f artio-keyring-index >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
@@ -418,8 +527,11 @@ purge() {
   # demo's, and survive too.
   [ -f "$ST/ports.env" ] && ports=$(cat "$ST/ports.env") || ports=""
   if [ -d "$ST/vault" ]; then
-    keep=$(mktemp -d); cp -R "$ST/vault" "$keep/vault"
-    rm -rf "$ST"; mkdir -p "$ST"; cp -R "$keep/vault" "$ST/vault"; rm -rf "$keep"
+    # Moved aside, not copied: a copy makes this user the owner of the
+    # store's files, and the Vault, which runs as its own user and wrote
+    # them, could no longer read them (Docker on Linux enforces that).
+    keep="$ST.vault-kept"; rm -rf "$keep"; mv "$ST/vault" "$keep"
+    rm -rf "$ST"; mkdir -p "$ST"; mv "$keep" "$ST/vault"
     [ -n "$ports" ] && printf '%s\n' "$ports" > "$ST/ports.env"
     echo "purged: every container, volume and .state of the demo — the Vault's store kept"
   else

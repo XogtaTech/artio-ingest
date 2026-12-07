@@ -5,7 +5,7 @@
 # after the source has changed, incrementally. No contract, context or job is
 # written by hand; ui/onboard-journey.mjs is the person at the page.
 #
-#   ./ehr/onboard.sh <kind>...      sqlite postgres mysql mariadb oracle sqlserver db2
+#   ./ehr/onboard.sh <kind>...      sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana mongodb
 #   ./ehr/onboard.sh all
 #
 # For each kind, in order:
@@ -15,6 +15,9 @@
 #      Register in Orchestra, Run now                     (the data's owner)
 #   4. a day of changes in the source                     (the source system)
 #   5. Run now again: the incremental run                 (the data's owner)
+#      (HANA and MongoDB, read through connectors, have no watermark: the
+#      second run reads every row again, merged on the keys where a table has a
+#      change column, the day's snapshot where it has none)
 #   6. the runs and the lake checked against 1 and 4
 # then the engine stopped, so the next one has the memory.
 #
@@ -30,9 +33,9 @@ D=$(cd "$(dirname "$0")/.." && pwd); cd "$D"
 SET=${ARTIO_DATASET:-ehr}; export ARTIO_DATASET=$SET
 PY="$D/ehr/.venv/bin/python"
 [ -x "$PY" ] || { echo "onboard.sh: the EHR environment is missing; run ./setup.sh" >&2; exit 2; }
-[ $# -gt 0 ] || { sed -n 2,24p "$0" >&2; exit 2; }
-[ "$1" = all ] && set -- sqlite postgres mysql mariadb oracle sqlserver db2
-for k in "$@"; do case $k in sqlite|postgres|mysql|mariadb|oracle|sqlserver|db2) ;;
+[ $# -gt 0 ] || { sed -n 2,26p "$0" >&2; exit 2; }
+[ "$1" = all ] && set -- sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana mongodb
+for k in "$@"; do case $k in sqlite|postgres|mysql|mariadb|oracle|sqlserver|db2|sybase|hana|mongodb) ;;
   *) echo "onboard.sh: $k is not a database kind (files are not onboarded by schema)" >&2; exit 2 ;; esac; done
 . "$D/ports.sh"
 curl -sf "http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/health/ready" >/dev/null ||

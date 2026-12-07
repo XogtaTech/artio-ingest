@@ -1,12 +1,31 @@
 # Source this before running anything in the platform demo. Secrets come
 # from .state/*.env (mode 600, git-ignored); nothing here is a value.
-D="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
+# Where this file is: bash and zsh say so, but a POSIX sh (dash on Linux)
+# gives the sourcing script's $0, so a guess that does not hold env.sh falls
+# back to the D its caller already set to this directory.
+_env_dir="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
+if [ -f "$_env_dir/env.sh" ] && [ -f "$_env_dir/ports.sh" ]; then D=$_env_dir
+elif [ -z "${D:-}" ] || [ ! -f "$D/env.sh" ]; then
+  echo "env.sh: cannot tell where the demo is; set D to its directory, or source it from bash or zsh" >&2; return 1 2>/dev/null || exit 1
+fi
+unset _env_dir
 mkdir -p "$D/.state"
 if [ ! -f "$D/.state/fpe.env" ]; then     # generated once, never printed
   (umask 077; echo "ARTIO_FPE_KEY=$(openssl rand -hex 32)" > "$D/.state/fpe.env")
 fi
 # A key file from before the rename names the old variable: same key, new name.
 grep -q '^SNOOK_FPE_KEY=' "$D/.state/fpe.env" && sed -i.bak 's/^SNOOK_FPE_KEY=/ARTIO_FPE_KEY=/' "$D/.state/fpe.env" && rm -f "$D/.state/fpe.env.bak"
+# SAP HANA's master password (the SYSTEM user's), for the EHR and bank sets'
+# hana kind: generated once, never printed. HANA wants upper and lower case
+# and a digit; estate.sh hands it to the container as its password file.
+if [ ! -f "$D/.state/hana.env" ]; then
+  (umask 077; echo "ARTIO_HANA_PASSWORD=Hx$(openssl rand -hex 12)7" > "$D/.state/hana.env")
+fi
+# MongoDB's root password, for the EHR and bank sets' mongodb kind: generated
+# once, never printed; estate.sh hands it to the container.
+if [ ! -f "$D/.state/mongodb.env" ]; then
+  (umask 077; echo "ARTIO_MONGODB_PASSWORD=Mx$(openssl rand -hex 12)7" > "$D/.state/mongodb.env")
+fi
 set -a
 . "$D/.state/fpe.env"                                                   # ARTIO_FPE_KEY: fpe and pseudonymize
 [ -f "$D/oracle/.state/kyc-dsn.env" ] && . "$D/oracle/.state/kyc-dsn.env"  # KYC_DSN: written by oracle/load.sh
@@ -26,15 +45,26 @@ export EHR_DSN_MARIA='root:artio@tcp(127.0.0.1:55542)/emr'
 export EHR_DSN_MSSQL='sqlserver://sa:Artio_Passw0rd!@127.0.0.1:55543?database=master'
 export EHR_DSN_ORACLE='oracle://system:artio@127.0.0.1:55544/FREEPDB1'
 export EHR_DSN_DB2='HOSTNAME=127.0.0.1;DATABASE=emr;PORT=55545;PROTOCOL=TCPIP;UID=db2inst1;PWD=artiopass'
+export EHR_DSN_SYBASE='tds://sa:myPassword@127.0.0.1:55546/emr?charset=utf8'
+# HANA is read through its connector, which takes the password alone as its
+# credential; the host and user are the connection's options (ehr/ehr.py).
+export EHR_DSN_HANA="$(sed -n 's/^ARTIO_HANA_PASSWORD=//p' "$D/.state/hana.env")"
+# MongoDB too, through its out-of-process connector: the password alone;
+# the address, user and auth database are the connection's options.
+export EHR_DSN_MONGODB="$(sed -n 's/^ARTIO_MONGODB_PASSWORD=//p' "$D/.state/mongodb.env")"
 export EHR_DSN_SQLITE="$D/.state/ehr/data/sqlite/emr.db"
 # The bank set's (bank/onboard.sh): the same engines; MySQL and MariaDB keep
-# it in a database of its own, SQLite in a file of its own.
+# it in a database of its own (Sybase and MongoDB too), HANA in a schema of its own,
+# SQLite in a file of its own.
 export BANK_DSN_PG="$EHR_DSN_PG"
 export BANK_DSN_MYSQL='root:artio@tcp(127.0.0.1:55541)/bank'
 export BANK_DSN_MARIA='root:artio@tcp(127.0.0.1:55542)/bank'
 export BANK_DSN_MSSQL="$EHR_DSN_MSSQL"
 export BANK_DSN_ORACLE="$EHR_DSN_ORACLE"
 export BANK_DSN_DB2="$EHR_DSN_DB2"
+export BANK_DSN_SYBASE='tds://sa:myPassword@127.0.0.1:55546/bank?charset=utf8'
+export BANK_DSN_HANA="$EHR_DSN_HANA"
+export BANK_DSN_MONGODB="$EHR_DSN_MONGODB"
 export BANK_DSN_SQLITE="$D/.state/bank/data/sqlite/bank.db"
 export BRANCH_DSN='postgres://artio:artiopw@127.0.0.1:5433/sourcedb?sslmode=disable'
 # The lake's S3 port and Artio Orchestra's, as this machine has them (ports.sh).

@@ -113,6 +113,32 @@ func keysQueries(dialect string) (keyQueries, bool) {
 			            AND n.nspname NOT IN ('pg_catalog','information_schema')
 			            AND n.nspname NOT LIKE 'pg_toast%'`,
 		}, true
+	case "sybase":
+		// Adaptive Server has no information_schema. sysindexes marks a unique
+		// index with status bit 2 and the one behind a primary key with 2048;
+		// index_col names a key's columns by position, NULL past the last, so
+		// a small numbers table walks them (no generate_series here). A
+		// column's status bit 8 is "allows NULL" and 128 is identity.
+		return keyQueries{
+			keys: `SELECT user_name(o.uid), o.name,
+			              CASE WHEN i.status & 2048 = 2048 THEN 'P' ELSE 'U' END,
+			              i.name, index_col(o.name, i.indid, k.n, o.uid), k.n
+			       FROM sysindexes i
+			       JOIN sysobjects o ON o.id = i.id
+			       JOIN (SELECT 1 n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+			             UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
+			             UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
+			             UNION ALL SELECT 13 UNION ALL SELECT 14 UNION ALL SELECT 15 UNION ALL SELECT 16) k
+			         ON k.n <= i.keycnt
+			       WHERE o.type = 'U' AND i.indid > 0 AND i.indid < 255 AND i.status & 2 = 2
+			         AND index_col(o.name, i.indid, k.n, o.uid) IS NOT NULL`,
+			columns: `SELECT user_name(o.uid), o.name, c.name, c.colid,
+			                 CASE WHEN c.status & 8 = 8 THEN 0 ELSE 1 END,
+			                 CASE WHEN c.status & 128 = 128 THEN 1 ELSE 0 END,
+			                 0
+			          FROM syscolumns c JOIN sysobjects o ON o.id = c.id
+			          WHERE o.type = 'U'`,
+		}, true
 	case "mysql":
 		// MySQL 8 functional index parts have a NULL column_name; the group
 		// is dropped in Go.

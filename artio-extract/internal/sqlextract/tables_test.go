@@ -30,10 +30,14 @@ func TestEveryDialectExcludesItsOwnCatalogs(t *testing.T) {
 }
 
 func TestUnknownDialectStillProducesAQuery(t *testing.T) {
-	// Sybase and anything else lands on information_schema, which is a better
-	// guess than refusing to list at all.
-	if q := listQuery("sybase"); !strings.Contains(q, "information_schema") {
+	// An engine with no mapped catalog lands on information_schema, which is a
+	// better guess than refusing to list at all. Sybase has its own (it has no
+	// information_schema), proven against a live Adaptive Server.
+	if q := listQuery("informix"); !strings.Contains(q, "information_schema") {
 		t.Errorf("fallback listing is not an information_schema query: %q", q)
+	}
+	if q := listQuery("sybase"); !strings.Contains(q, "sysobjects") {
+		t.Errorf("sybase listing is not its own catalog: %q", q)
 	}
 }
 

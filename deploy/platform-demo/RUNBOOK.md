@@ -35,8 +35,8 @@ Footprints are the measured idle figures from this run: artio-keyringd 2.9 GB
 with its 22M-key index, Oracle 2.2 GB, the branch Postgres 1.1 GB, MinIO
 and the catalog 0.8 GB, Artio Custody 0.6 GB, Artio Keyring's Postgres pair 0.35 GB,
 observability 0.3 GB, Artio Orchestra's Postgres 0.15 GB. Not part of the demo and
-never started by the reconciler: the artio-test stack, DB2, MSSQL, the Vault
-rig.
+never started by the reconciler: the artio-test stack, DB2, MSSQL, Sybase,
+HANA (about 8 GB on its own), MongoDB, the Vault rig.
 
 ## The DAG carries the lifecycle
 
@@ -104,6 +104,16 @@ feed. Nothing is loaded by hand.
     ./day.sh 3                 # and so on; each day is the same graph
     ./ehr/onboard.sh all       # the EHR databases, onboarded through Onboard schema (GUIDE.md 2.6)
     ./bank/onboard.sh all      # the bank's debit databases, the same way
+    ./dr/dr.sh all             # Artio DR: bank-lake to the second catalog, and a Kerberized Hadoop and Hive
+
+Every component of the platform runs in that sequence: artio-ingest,
+artio-etl, Artio Orchestra, Artio Keyring and Artio Custody through the days
+and the two sets; mainframego under artio-decode, and mainframeconv reading
+the EHR set's EBCDIC files a second way (`ehr.sh` checks every value it gives
+against the rows the files were written from); Artio DR replicating every
+bank-lake table to the second catalog and proving the replica, then, in a
+container of its own, a Kerberized HDFS and Hive Metastore reached by
+artio-drd, with thriftsasl taking the metastore by delegation token.
 
 `register.py` also creates the `ingest-lane` resource that onboarded
 pipelines run on (`ARTIO_ORCHESTRA_INGEST_LANE`, 4 at a time); without it

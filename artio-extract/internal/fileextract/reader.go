@@ -65,7 +65,13 @@ func NewReader(src string, format Format, batchSize int, csvOpts CSVOptions) (*R
 	if err != nil {
 		return nil, err
 	}
+	return newReaderFrom(rs, batchSize)
+}
 
+func newReaderFrom(rs rowSource, batchSize int) (*Reader, error) {
+	if batchSize <= 0 {
+		batchSize = BatchSize
+	}
 	cols := rs.columns()
 	afields := make([]arrow.Field, len(cols))
 	mfields := make([]manifest.Field, len(cols))
