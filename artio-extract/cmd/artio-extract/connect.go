@@ -17,10 +17,10 @@ import (
 	connect "github.com/xogtatech/artio-connect"
 	"github.com/xogtatech/artio-connect/process"
 
-	"github.com/XogtaTech/artio-extract/internal/fileextract"
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
-	"github.com/XogtaTech/artio-extract/internal/sqlextract"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/fileextract"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/sqlextract"
 )
 
 // runConnect reads a source through a connector written against the

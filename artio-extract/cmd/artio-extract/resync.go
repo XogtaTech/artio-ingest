@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 // runResync pushes shards a previous run had to hold locally.

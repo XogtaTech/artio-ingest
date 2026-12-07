@@ -11,7 +11,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/parquet/file"
-	iceio "github.com/apache/iceberg-go/io"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // A landed file is read for its schema wherever it landed: a local prefix

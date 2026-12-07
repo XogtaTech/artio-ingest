@@ -21,8 +21,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/table/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/internal"
 )
 
 const (

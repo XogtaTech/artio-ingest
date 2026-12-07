@@ -23,9 +23,9 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/apache/iceberg-go/catalog"
-	"github.com/apache/iceberg-go/table"
 	"github.com/pterm/pterm"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 func runPartitionStats(ctx context.Context, output Output, cat catalog.Catalog, cmd *PartitionStatsCmd) {

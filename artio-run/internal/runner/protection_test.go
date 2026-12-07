@@ -2,7 +2,7 @@ package runner
 
 import "testing"
 
-import "github.com/XogtaTech/artio-run/internal/contract"
+import "github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 
 // §4.4 point 5: a downgraded PCI column and a chosen-FPE PII column look
 // identical to a naive `mode: fpe` check and mean entirely different things.

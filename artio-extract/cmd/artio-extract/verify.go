@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
 func runVerify(args []string) int {

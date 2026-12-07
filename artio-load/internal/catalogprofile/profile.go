@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/XogtaTech/artio-catalog"
+	"github.com/xogtatech/artio-ingest/artio-catalog"
 )
 
 // ProviderProp is the catalog property carrying the provider the operator

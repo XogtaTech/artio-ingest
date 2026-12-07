@@ -7,7 +7,7 @@ Arrow/Parquet schema and batch-writing layer. A single static binary emits
 Parquet directly: no Spark, no JVM, runs anywhere.
 
 Part of the xogtatech open-core tooling. Apache-2.0 licensed. The module
-path is `github.com/XogtaTech/artio-decode`; the pinned decoder is
+path is `github.com/xogtatech/artio-ingest/artio-decode`; the pinned decoder is
 `github.com/xogtatech/gomainframe` v1.0.3.
 
 ---
@@ -89,7 +89,7 @@ Two option styles: a small typed `Options` for common cases, or a full
 `config.Config` (built from a `-O`-style map) for everything.
 
 ```go
-import "github.com/XogtaTech/artio-decode/convert"
+import "github.com/xogtatech/artio-ingest/artio-decode/convert"
 
 // Simple: typed options.
 opt := convert.Default()
@@ -108,7 +108,7 @@ For the full option surface, build a `config.Config` and use the `*WithConfig`
 entry points:
 
 ```go
-import "github.com/XogtaTech/artio-decode/config"
+import "github.com/xogtatech/artio-ingest/artio-decode/config"
 
 cfg, err := config.FromOptions(map[string]string{
     "ebcdic_code_page":         "cp500",

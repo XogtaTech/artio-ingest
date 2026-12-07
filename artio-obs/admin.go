@@ -9,8 +9,8 @@ import (
 	"net/http/pprof"
 	"time"
 
-	"github.com/XogtaTech/artio-obs/health"
-	"github.com/XogtaTech/artio-obs/metrics"
+	"github.com/xogtatech/artio-ingest/artio-obs/health"
+	"github.com/xogtatech/artio-ingest/artio-obs/metrics"
 )
 
 // Admin returns the handler for an operations listener: /metrics for

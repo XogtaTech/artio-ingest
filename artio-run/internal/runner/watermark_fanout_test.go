@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // A window committed to the destination and missed by a mirror has to be

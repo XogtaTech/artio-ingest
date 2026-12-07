@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // A control file — the marker a sender writes after the data file, whose

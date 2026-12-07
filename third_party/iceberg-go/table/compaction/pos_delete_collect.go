@@ -20,9 +20,9 @@ package compaction
 import (
 	"context"
 
-	"github.com/apache/iceberg-go"
-	iceio "github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/table"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 // CollectDeadPositionDeletes walks the given snapshot's manifests and returns

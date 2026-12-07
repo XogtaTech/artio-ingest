@@ -127,7 +127,7 @@ mkdir -p "$stage"
 # build of this one.
 stamp_for() {
 	rev=$(git_head "$estate/$1")
-	printf '%s' "-s -w -X github.com/XogtaTech/artio-obs/version.Version=$version -X main.version=$version${rev:+ -X github.com/XogtaTech/artio-obs/version.Revision=$rev -X main.revision=$rev}"
+	printf '%s' "-s -w -X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$version -X main.version=$version${rev:+ -X github.com/xogtatech/artio-ingest/artio-obs/version.Revision=$rev -X main.revision=$rev}"
 }
 
 

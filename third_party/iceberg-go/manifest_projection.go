@@ -23,9 +23,9 @@ import (
 	"iter"
 	"slices"
 
-	iceio "github.com/apache/iceberg-go/io"
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/twmb/avro"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // ManifestEntryProjection selects the optional data-file fields decoded while

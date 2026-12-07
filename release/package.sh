@@ -84,10 +84,10 @@ etlrevision=${ARTIO_ETL_REVISION:-$(git_head "$estate/artio-etl")}
 # -X on a symbol a binary does not have is ignored, so every tool gets every
 # stamp: artio-obs's for extract, load and run, and main.version for decode and
 # ship (which docs/install.sh never set, so both installed as "dev").
-stamp="-s -w -X github.com/XogtaTech/artio-obs/version.Version=$version -X main.version=$version"
+stamp="-s -w -X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$version -X main.version=$version"
 etlstamp="-s -w -X github.com/xogtatech/artio-etl/internal/version.Version=$version"
 if [ -n "$revision" ]; then
-	stamp="$stamp -X github.com/XogtaTech/artio-obs/version.Revision=$revision"
+	stamp="$stamp -X github.com/xogtatech/artio-ingest/artio-obs/version.Revision=$revision"
 fi
 if [ -n "$etlrevision" ]; then
 	etlstamp="$etlstamp -X github.com/xogtatech/artio-etl/internal/version.Revision=$etlrevision"

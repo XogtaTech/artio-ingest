@@ -21,7 +21,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/apache/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // UpdateSpec implements a builder for evolving a table's partition specification.

@@ -1,4 +1,4 @@
-module paracmp
+module github.com/xogtatech/artio-ingest/deploy/blogstack/paracmp
 
 go 1.26.8
 

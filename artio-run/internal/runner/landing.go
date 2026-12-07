@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // A daily feed is one contract and many files. The contract names where

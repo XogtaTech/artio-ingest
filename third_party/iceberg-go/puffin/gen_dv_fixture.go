@@ -35,7 +35,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/apache/iceberg-go/puffin"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/puffin"
 )
 
 const (

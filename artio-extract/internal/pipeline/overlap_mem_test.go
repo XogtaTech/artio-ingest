@@ -9,7 +9,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 // What running stages at once costs in memory. Peak HeapInuse is sampled

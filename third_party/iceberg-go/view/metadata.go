@@ -29,10 +29,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/apache/iceberg-go"
-	iceinternal "github.com/apache/iceberg-go/internal"
-	"github.com/apache/iceberg-go/table"
-	"github.com/apache/iceberg-go/view/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceinternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/view/internal"
 
 	"github.com/google/uuid"
 )

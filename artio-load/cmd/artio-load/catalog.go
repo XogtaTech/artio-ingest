@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/XogtaTech/artio-load/internal/catalogprofile"
-	"github.com/XogtaTech/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/catalogprofile"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
 )
 
 // Reading a catalog, for whoever is choosing where a pipeline should land.

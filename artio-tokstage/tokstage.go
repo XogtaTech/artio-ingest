@@ -45,7 +45,7 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/XogtaTech/artio-tokstage/fpe"
+	"github.com/xogtatech/artio-ingest/artio-tokstage/fpe"
 )
 
 // Vault mints tokens for card numbers. tokclient implements it; the interface

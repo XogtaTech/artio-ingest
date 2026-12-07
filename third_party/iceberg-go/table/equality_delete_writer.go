@@ -24,10 +24,10 @@ import (
 	"iter"
 
 	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/config"
-	"github.com/apache/iceberg-go/internal"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/config"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 var ErrEmptyEqualityFieldIDs = errors.New("equality field IDs must not be empty")

@@ -1,10 +1,10 @@
-module github.com/XogtaTech/artio-run
+module github.com/xogtatech/artio-ingest/artio-run
 
 go 1.26.11
 
 require (
-	github.com/XogtaTech/artio-obs v0.0.0
-	github.com/XogtaTech/artio-secrets v0.0.0
+	github.com/xogtatech/artio-ingest/artio-obs v0.0.0
+	github.com/xogtatech/artio-ingest/artio-secrets v0.0.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -14,6 +14,6 @@ require (
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 )
 
-replace github.com/XogtaTech/artio-obs => ../artio-obs
+replace github.com/xogtatech/artio-ingest/artio-obs => ../artio-obs
 
-replace github.com/XogtaTech/artio-secrets => ../artio-secrets
+replace github.com/xogtatech/artio-ingest/artio-secrets => ../artio-secrets

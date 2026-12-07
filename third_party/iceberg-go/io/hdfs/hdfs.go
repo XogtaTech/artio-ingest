@@ -20,7 +20,7 @@
 // ARTIO PATCH: this package does not exist upstream. Import it for its side
 // effect, the way io/gocloud is imported for object storage:
 //
-//	import _ "github.com/apache/iceberg-go/io/hdfs"
+//	import _ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/hdfs"
 //
 // It is here because a Hive Metastore is usually a Hive Metastore *on HDFS*.
 // Every other catalog this engine speaks keeps its warehouse in an object
@@ -43,7 +43,7 @@ import (
 
 	hdfsclient "github.com/colinmarc/hdfs/v2"
 
-	icebergio "github.com/apache/iceberg-go/io"
+	icebergio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // Properties this FileIO reads.

@@ -25,9 +25,9 @@ import (
 	"strconv"
 
 	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/internal"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 // WriteRecordOption configures the behavior of WriteRecords.

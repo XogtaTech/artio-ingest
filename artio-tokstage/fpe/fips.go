@@ -30,7 +30,7 @@ func ModuleEnabled() bool { return fips140.Enabled() }
 //
 // Set it at link time for a validated build:
 //
-//	go build -ldflags "-X github.com/XogtaTech/artio-tokstage/fpe.validatedBuild=true"
+//	go build -ldflags "-X github.com/xogtatech/artio-ingest/artio-tokstage/fpe.validatedBuild=true"
 //
 // # Why this is here at all
 //

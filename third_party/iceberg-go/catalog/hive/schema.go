@@ -23,9 +23,9 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/table"
 	"github.com/beltran/gohive/hive_metastore"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 func schemaToHiveColumns(schema *iceberg.Schema) []*hive_metastore.FieldSchema {

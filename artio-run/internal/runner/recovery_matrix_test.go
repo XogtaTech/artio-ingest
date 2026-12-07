@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // Where a run can fail, and what each failure is allowed to leave behind.

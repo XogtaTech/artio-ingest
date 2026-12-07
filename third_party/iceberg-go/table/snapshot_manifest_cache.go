@@ -24,9 +24,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/apache/iceberg-go"
-	iceio "github.com/apache/iceberg-go/io"
 	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // snapshotManifestCacheSize bounds the number of decoded manifest lists held

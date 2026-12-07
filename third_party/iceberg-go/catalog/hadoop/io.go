@@ -18,8 +18,8 @@
 package hadoop
 
 import (
-	icebergio "github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/io/gocloud/blobfs"
+	icebergio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/gocloud/blobfs"
 )
 
 // HadoopCatalogFS represents all the interfaces that a filesystem implementation

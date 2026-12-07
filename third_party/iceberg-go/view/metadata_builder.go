@@ -25,8 +25,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/view/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/view/internal"
 
 	"github.com/google/uuid"
 )

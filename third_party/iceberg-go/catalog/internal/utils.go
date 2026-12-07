@@ -31,13 +31,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/catalog"
-	"github.com/apache/iceberg-go/internal"
-	icebergio "github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/table"
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	icebergio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 func WriteTableMetadata(metadata table.Metadata, fs icebergio.WriteFileIO, loc string, compression string) (err error) {

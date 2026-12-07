@@ -10,8 +10,8 @@ import (
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/reader"
 
-	"github.com/XogtaTech/artio-decode/config"
-	"github.com/XogtaTech/artio-decode/index"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/index"
 )
 
 // RunFilesSharded converts a data file into a directory of Parquet part-files,

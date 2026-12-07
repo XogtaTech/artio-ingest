@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/catalog"
-	"github.com/apache/iceberg-go/table"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 // raceCatalog is a catalog where another run creates the namespace between

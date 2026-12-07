@@ -12,7 +12,7 @@ import (
 	"os/exec"
 	"runtime"
 
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 // Name identifies a transfer backend binary.

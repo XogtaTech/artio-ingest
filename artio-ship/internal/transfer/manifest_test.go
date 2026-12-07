@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/transfer"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/transfer"
 )
 
 func newManifestConfig(t *testing.T) *config.Config {

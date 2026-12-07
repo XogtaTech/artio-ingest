@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/XogtaTech/artio-tokstage"
+	"github.com/xogtatech/artio-ingest/artio-tokstage"
 	"github.com/xogtatech/gomainframe/copybook"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 // runPremint is the first pass of a two-pass unload: it mints every key the

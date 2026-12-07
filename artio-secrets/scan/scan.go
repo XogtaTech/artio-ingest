@@ -24,7 +24,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/XogtaTech/artio-secrets"
+	"github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
 // Finding is one credential-shaped value.

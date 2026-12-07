@@ -19,7 +19,7 @@ import (
 
 // Version is set at link time:
 //
-//	-ldflags "-X github.com/XogtaTech/artio-obs/version.Version=v1.2.3"
+//	-ldflags "-X github.com/xogtatech/artio-ingest/artio-obs/version.Version=v1.2.3"
 var Version = "dev"
 
 // Revision is the source revision, stamped the same way. Empty falls back to

@@ -19,9 +19,9 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
-	"github.com/XogtaTech/artio-extract/internal/sqlextract"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/sqlextract"
 )
 
 // friendly name -> database/sql driver name.

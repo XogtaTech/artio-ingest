@@ -32,13 +32,6 @@ import (
 	"time"
 	_ "unsafe"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/catalog"
-	"github.com/apache/iceberg-go/catalog/internal"
-	"github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/metrics"
-	"github.com/apache/iceberg-go/table"
-	"github.com/apache/iceberg-go/view"
 	mysql "github.com/go-sql-driver/mysql"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect"
@@ -50,6 +43,13 @@ import (
 	"github.com/uptrace/bun/dialect/sqlitedialect"
 	"github.com/uptrace/bun/extra/bundebug"
 	"github.com/uptrace/bun/schema"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/metrics"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/view"
 )
 
 type SupportedDialect string
@@ -1521,7 +1521,7 @@ func (c *Catalog) ListNamespaces(ctx context.Context, parent table.Identifier) (
 // avoid circular dependency while still avoiding having to export the getUpdatedPropsAndUpdateSummary function
 // so that we can re-use it in the catalog implementations without duplicating the code.
 
-//go:linkname getUpdatedPropsAndUpdateSummary github.com/apache/iceberg-go/catalog.getUpdatedPropsAndUpdateSummary
+//go:linkname getUpdatedPropsAndUpdateSummary github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog.getUpdatedPropsAndUpdateSummary
 func getUpdatedPropsAndUpdateSummary(currentProps iceberg.Properties, removals []string, updates iceberg.Properties) (iceberg.Properties, catalog.PropertiesUpdateSummary, error)
 
 func (c *Catalog) UpdateNamespaceProperties(ctx context.Context, namespace table.Identifier, removals []string, updates iceberg.Properties) (catalog.PropertiesUpdateSummary, error) {

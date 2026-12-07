@@ -23,8 +23,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/apache/iceberg-go/internal"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 const (

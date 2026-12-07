@@ -30,10 +30,10 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/apache/arrow-go/v18/arrow/scalar"
-	"github.com/apache/iceberg-go"
-	iceinternal "github.com/apache/iceberg-go/internal"
-	iceio "github.com/apache/iceberg-go/io"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceinternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // DataFiles returns the live data files in the current snapshot. Deleted

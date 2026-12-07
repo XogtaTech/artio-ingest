@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/XogtaTech/artio-obs/version"
+	"github.com/xogtatech/artio-ingest/artio-obs/version"
 	"io"
 	"os"
 	"sort"

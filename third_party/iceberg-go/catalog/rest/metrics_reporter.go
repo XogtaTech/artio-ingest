@@ -27,8 +27,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	iceberg "github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/metrics"
+	iceberg "github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/metrics"
 )
 
 const (

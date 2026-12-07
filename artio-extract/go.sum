@@ -245,6 +245,8 @@ github.com/xogtatech/artio-connect v1.0.0 h1:mLFnY0gGQQ7NQ81YpMQ9/E+4vINHa/xE1i7
 github.com/xogtatech/artio-connect v1.0.0/go.mod h1:8Jbp6C/SOEFwQxK+m17iUjXAtBrH3sthTl/zeEeO84c=
 github.com/xogtatech/artio-hana v0.1.0 h1:7cFnn+cAtl3tIFnSzyLKIIbtJPHEKU3FiBVSW8XIUmE=
 github.com/xogtatech/artio-hana v0.1.0/go.mod h1:MlN1zyeNV1hoHSyFXhG4mv4YGbaNJXquavzzTK4MTtw=
+github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094 h1:ei5DxnUAv6WiIe5VTCEvIHXdmIwFonfIj4/WymGUQ3c=
+github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094/go.mod h1:EikRgbRIaW2/wWXH3YOtV3elVTMk2fposA7i7UK2PA8=
 github.com/xogtatech/gomainframe v1.1.0 h1:BQBqS24colmRLIsV6tLtkG41fOydcVgr9MPSclLEApk=
 github.com/xogtatech/gomainframe v1.1.0/go.mod h1:xjNrB396tMF+PtSITKpdwrh/HtgPE2l5IRWqNbTwQ4s=
 github.com/xyproto/randomstring v1.0.5 h1:YtlWPoRdgMu3NZtP45drfy1GKoojuR7hmRcnhZqKjWU=

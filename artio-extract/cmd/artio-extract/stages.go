@@ -9,10 +9,10 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/XogtaTech/artio-dq"
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
-	"github.com/XogtaTech/artio-tokstage"
+	"github.com/xogtatech/artio-ingest/artio-dq"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-tokstage"
 )
 
 // addDQFlag registers -dq: the contract's dq.rules, verbatim JSON, so the rule

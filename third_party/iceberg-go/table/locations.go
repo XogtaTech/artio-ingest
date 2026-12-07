@@ -22,9 +22,9 @@ import (
 	"net/url"
 	"path"
 
-	"github.com/apache/iceberg-go"
 	"github.com/google/uuid"
 	"github.com/twmb/murmur3"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 const (

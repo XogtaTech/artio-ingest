@@ -57,9 +57,9 @@ if [ -z "$version" ] && command -v git >/dev/null 2>&1 && [ -d "$here/.git" ]; t
 	revision=$(cd "$here" && git rev-parse HEAD 2>/dev/null || echo "")
 fi
 version=${version:-dev}
-stamp="-X github.com/XogtaTech/artio-obs/version.Version=$version"
+stamp="-X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$version"
 if [ -n "$revision" ]; then
-	stamp="$stamp -X github.com/XogtaTech/artio-obs/version.Revision=$revision"
+	stamp="$stamp -X github.com/xogtatech/artio-ingest/artio-obs/version.Revision=$revision"
 fi
 echo "version $version"
 

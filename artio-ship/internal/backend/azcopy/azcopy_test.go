@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-ship/internal/backend"
-	goazcopy "github.com/XogtaTech/artio-ship/internal/backend/azcopy"
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/backend"
+	goazcopy "github.com/xogtatech/artio-ingest/artio-ship/internal/backend/azcopy"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 // TestHelperProcess is the subprocess used by mock command factory.

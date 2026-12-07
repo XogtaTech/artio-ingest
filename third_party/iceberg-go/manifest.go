@@ -33,12 +33,12 @@ import (
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow/decimal128"
-	"github.com/apache/iceberg-go/internal"
-	iceio "github.com/apache/iceberg-go/io"
 	"github.com/google/uuid"
 	"github.com/twmb/avro"
 	"github.com/twmb/avro/atype"
 	"github.com/twmb/avro/ocf"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // ManifestContent indicates the type of data inside of the files

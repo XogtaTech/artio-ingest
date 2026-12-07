@@ -6,21 +6,21 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/XogtaTech/artio-obs/version"
+	"github.com/xogtatech/artio-ingest/artio-obs/version"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/artio-obs/logx"
-	"github.com/XogtaTech/artio-obs/trace"
-	"github.com/XogtaTech/artio-secrets/scan"
+	"github.com/xogtatech/artio-ingest/artio-obs/logx"
+	"github.com/xogtatech/artio-ingest/artio-obs/trace"
+	"github.com/xogtatech/artio-ingest/artio-secrets/scan"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
-	"github.com/XogtaTech/artio-run/internal/governance"
-	"github.com/XogtaTech/artio-run/internal/runner"
-	"github.com/XogtaTech/artio-run/internal/scaffold"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/runner"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/scaffold"
 )
 
 func usage() {

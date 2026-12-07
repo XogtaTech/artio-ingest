@@ -9,8 +9,8 @@ import (
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/db2"
 
-	"github.com/XogtaTech/artio-decode/config"
-	"github.com/XogtaTech/artio-decode/convert"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/convert"
 )
 
 // Parallel decode of fixed-length mainframe records, wired through the sink,

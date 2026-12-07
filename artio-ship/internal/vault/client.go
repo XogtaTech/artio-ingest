@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
 )
 
 const (

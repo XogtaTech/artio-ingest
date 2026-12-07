@@ -27,7 +27,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/apache/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // Writer writes blobs and metadata to a Puffin file.

@@ -13,8 +13,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/XogtaTech/artio-obs/reqid"
-	"github.com/XogtaTech/artio-obs/trace"
+	"github.com/xogtatech/artio-ingest/artio-obs/reqid"
+	"github.com/xogtatech/artio-ingest/artio-obs/trace"
 )
 
 // Format selects the line encoding.

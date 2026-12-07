@@ -3,7 +3,7 @@
 #  https://github.com/xogtatech/artio-ingest (artio-ship/)
 # =============================================================================
 
-PKG     := github.com/XogtaTech/artio-ship
+PKG     := github.com/xogtatech/artio-ingest/artio-ship
 CMD     := ./cmd/artio-ship
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "2.0.0")
 LDFLAGS := -s -w -X main.version=$(VERSION)

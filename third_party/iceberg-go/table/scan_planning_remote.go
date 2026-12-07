@@ -20,8 +20,8 @@ package table
 import (
 	"slices"
 
-	"github.com/apache/iceberg-go"
-	iceberginternal "github.com/apache/iceberg-go/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceberginternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 // supportsAutomaticRemotePlanning is deliberately more conservative than

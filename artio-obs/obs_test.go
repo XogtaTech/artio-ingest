@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/XogtaTech/artio-obs/metrics"
-	"github.com/XogtaTech/artio-obs/reqid"
-	"github.com/XogtaTech/artio-obs/trace"
+	"github.com/xogtatech/artio-ingest/artio-obs/metrics"
+	"github.com/xogtatech/artio-ingest/artio-obs/reqid"
+	"github.com/xogtatech/artio-ingest/artio-obs/trace"
 )
 
 type memExporter struct {

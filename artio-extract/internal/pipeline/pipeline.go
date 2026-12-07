@@ -31,7 +31,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
 // Reader produces record batches from one source. Implementations are the only

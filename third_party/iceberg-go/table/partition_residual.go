@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/apache/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // partitionResidualEvaluator partially evaluates a bound row filter using a

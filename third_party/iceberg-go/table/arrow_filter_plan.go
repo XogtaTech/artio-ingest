@@ -27,11 +27,11 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow/compute/exprs"
 	"github.com/apache/arrow-go/v18/parquet/metadata"
-	"github.com/apache/iceberg-go"
-	iceinternal "github.com/apache/iceberg-go/internal"
-	tblutils "github.com/apache/iceberg-go/table/internal"
-	"github.com/apache/iceberg-go/table/substrait"
 	"github.com/substrait-io/substrait-go/v8/expr"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceinternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	tblutils "github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/substrait"
 )
 
 // compiledFileFilterPlan contains immutable work derived from one Iceberg

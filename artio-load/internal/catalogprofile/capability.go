@@ -1,6 +1,6 @@
 package catalogprofile
 
-import "github.com/XogtaTech/artio-catalog"
+import "github.com/xogtatech/artio-ingest/artio-catalog"
 
 // The capability vocabulary lives in artio-catalog, because the ETL engine
 // needs the same answers and had been keeping its own copy of one of them.

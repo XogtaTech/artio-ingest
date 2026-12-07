@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apache/iceberg-go"
-	icecatalog "github.com/apache/iceberg-go/catalog"
-	_ "github.com/apache/iceberg-go/catalog/hadoop"
-	"github.com/apache/iceberg-go/table"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	icecatalog "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/hadoop"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 
-	"github.com/XogtaTech/artio-load/internal/catalogprofile"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/catalogprofile"
 )
 
 // Re-running the experiments the capability table was written from.

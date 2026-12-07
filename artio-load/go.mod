@@ -1,17 +1,17 @@
-module github.com/XogtaTech/artio-load
+module github.com/xogtatech/artio-ingest/artio-load
 
 go 1.26.11
 
 require (
 	github.com/apache/arrow-go/v18 v18.8.0
 	github.com/apache/arrow/go/v14 v14.0.2
-	github.com/apache/iceberg-go v0.6.0
 	github.com/aws/aws-sdk-go-v2 v1.45.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.1
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.56.2
 	github.com/aws/aws-sdk-go-v2/service/glue v1.155.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.109.1
 	github.com/rivian/delta-go v0.0.0-20250505155909-2bc9f0a2fdda
+	github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.0.0
 	modernc.org/sqlite v1.57.0
 )
 
@@ -53,9 +53,6 @@ require (
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.57.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.57.0 // indirect
 	github.com/JohnCGriffin/overflow v0.0.0-20211019200055-46fa312c352c // indirect
-	github.com/XogtaTech/artio-catalog v0.0.0
-	github.com/XogtaTech/artio-dq v0.0.0
-	github.com/XogtaTech/artio-obs v0.0.0-00010101000000-000000000000
 	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/apache/thrift v0.24.0 // indirect
@@ -139,6 +136,9 @@ require (
 	github.com/uptrace/bun/extra/bundebug v1.2.18 // indirect
 	github.com/vmihailenco/msgpack/v5 v5.4.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
+	github.com/xogtatech/artio-ingest/artio-catalog v0.0.0
+	github.com/xogtatech/artio-ingest/artio-dq v0.0.0
+	github.com/xogtatech/artio-ingest/artio-obs v0.0.0-00010101000000-000000000000
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/detectors/gcp v1.44.0 // indirect
@@ -174,10 +174,10 @@ require (
 // go mod tidy fills indirects. NOTE: iceberg-go pins its own arrow-go
 // version; let tidy resolve the pair (it may bump arrow-go past v18.0.0).
 
-replace github.com/XogtaTech/artio-dq => ../artio-dq
+replace github.com/xogtatech/artio-ingest/artio-dq => ../artio-dq
 
-replace github.com/apache/iceberg-go => ../third_party/iceberg-go
+replace github.com/xogtatech/artio-ingest/third_party/iceberg-go => ../third_party/iceberg-go
 
-replace github.com/XogtaTech/artio-catalog => ../artio-catalog
+replace github.com/xogtatech/artio-ingest/artio-catalog => ../artio-catalog
 
-replace github.com/XogtaTech/artio-obs => ../artio-obs
+replace github.com/xogtatech/artio-ingest/artio-obs => ../artio-obs

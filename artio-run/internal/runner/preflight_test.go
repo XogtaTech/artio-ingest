@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // fakeLoad answers the catalog question without a live catalog.

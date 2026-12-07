@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/XogtaTech/artio-ship/internal/backend"
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/backend"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 // VaultAuthMethod selects how artio-ship authenticates to Vault.

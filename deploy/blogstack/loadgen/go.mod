@@ -1,4 +1,4 @@
-module loadgen
+module github.com/xogtatech/artio-ingest/deploy/blogstack/loadgen
 
 go 1.26.8
 

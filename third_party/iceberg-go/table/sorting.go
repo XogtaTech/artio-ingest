@@ -26,7 +26,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/apache/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 type SortDirection string

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 // GCSProvider implements provider.Provider for Google Cloud Storage.

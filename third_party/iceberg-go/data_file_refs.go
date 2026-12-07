@@ -17,7 +17,7 @@
 
 package iceberg
 
-import "github.com/apache/iceberg-go/internal"
+import "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 
 // DataFileStatsRef returns statistics maps owned by the data file. The token
 // restricts this zero-copy accessor to trusted in-module callers; the public

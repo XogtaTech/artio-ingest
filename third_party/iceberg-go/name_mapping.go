@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/apache/iceberg-go/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 type MappedField struct {

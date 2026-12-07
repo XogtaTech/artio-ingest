@@ -3,7 +3,7 @@ package pipeline
 import (
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/XogtaTech/artio-dq"
+	"github.com/xogtatech/artio-ingest/artio-dq"
 )
 
 // Validate is the validate stage: the contract's column-scoped rules, applied

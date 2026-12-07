@@ -23,8 +23,8 @@ import (
 	sio "io"
 	"io/fs"
 
-	"github.com/apache/iceberg-go/io"
 	"github.com/stretchr/testify/mock"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 type MockFS struct {

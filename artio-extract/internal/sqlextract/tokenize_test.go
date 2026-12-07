@@ -12,8 +12,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/XogtaTech/artio-dq"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-dq"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 // These exercise the whole read → validate → tokenize → write chain against a

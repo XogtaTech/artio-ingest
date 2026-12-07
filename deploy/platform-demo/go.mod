@@ -1,4 +1,4 @@
-module github.com/XogtaTech/artio-platform-demo
+module github.com/xogtatech/artio-ingest/deploy/platform-demo
 
 go 1.26.8
 

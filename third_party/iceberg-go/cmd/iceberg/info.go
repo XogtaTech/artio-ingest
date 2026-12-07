@@ -25,8 +25,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/apache/iceberg-go/table"
 	"github.com/pterm/pterm"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 type InfoCmd struct {

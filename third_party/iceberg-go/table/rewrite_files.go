@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/apache/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // RewriteFiles is the snapshot-operation builder for rewrite

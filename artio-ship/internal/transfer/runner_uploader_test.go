@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/logging"
-	"github.com/XogtaTech/artio-ship/internal/transfer"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/transfer"
 )
 
 // ── Mock exec helpers ─────────────────────────────────────────────────────────

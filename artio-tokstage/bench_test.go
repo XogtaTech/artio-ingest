@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/XogtaTech/artio-tokstage/fpe"
+	"github.com/xogtatech/artio-ingest/artio-tokstage/fpe"
 )
 
 // Where the time in a tokenized extract actually goes.

@@ -1,9 +1,8 @@
-module github.com/XogtaTech/artio-extract
+module github.com/xogtatech/artio-ingest/artio-extract
 
 go 1.26.11
 
 require (
-	github.com/XogtaTech/artio-decode v0.0.0
 	github.com/alexbrainman/odbc v0.0.0-20250601004241-49e6b2bc0cf0
 	github.com/apache/arrow-go/v18 v18.6.0
 	github.com/go-sql-driver/mysql v1.9.3
@@ -13,6 +12,7 @@ require (
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
+	github.com/xogtatech/artio-ingest/artio-decode v0.0.0
 	github.com/xogtatech/gomainframe v1.1.0
 	gocloud.dev v0.46.0
 )
@@ -87,9 +87,6 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.21.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.13.1 // indirect
-	github.com/XogtaTech/artio-dq v0.0.0
-	github.com/XogtaTech/artio-obs v0.0.0
-	github.com/XogtaTech/artio-tokstage v0.0.0
 	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/apache/thrift v0.23.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -119,7 +116,10 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/xogtatech/artio-connect v1.0.0
 	github.com/xogtatech/artio-hana v0.1.0
-	github.com/xogtatech/artio-keyring/client v0.0.0
+	github.com/xogtatech/artio-ingest/artio-dq v0.0.0
+	github.com/xogtatech/artio-ingest/artio-obs v0.0.0
+	github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0
+	github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
@@ -140,19 +140,15 @@ require (
 )
 
 // Until copyparq is tagged, point at your local checkout (adjust path):
-replace github.com/XogtaTech/artio-decode => ../artio-decode
+replace github.com/xogtatech/artio-ingest/artio-decode => ../artio-decode
 
 // alexbrainman/odbc is only needed for -tags odbcsql builds; add it when
 // building that variant:
 //   go get github.com/alexbrainman/odbc@latest
 // go mod tidy fills the indirect block (pgpassfile, edwards25519, etc).
 
-replace github.com/XogtaTech/artio-dq => ../artio-dq
+replace github.com/xogtatech/artio-ingest/artio-dq => ../artio-dq
 
-replace github.com/XogtaTech/artio-obs => ../artio-obs
+replace github.com/xogtatech/artio-ingest/artio-obs => ../artio-obs
 
-replace github.com/XogtaTech/artio-tokstage => ../artio-tokstage
-
-replace github.com/xogtatech/artio-keyring/client => ../../artio-keyring/client
-
-replace github.com/xogtatech/artio-keyring/core => ../../artio-keyring/core
+replace github.com/xogtatech/artio-ingest/artio-tokstage => ../artio-tokstage

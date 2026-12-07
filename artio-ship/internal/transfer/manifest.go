@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
 )
 
 // JobStatus represents the outcome written to the manifest.

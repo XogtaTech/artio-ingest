@@ -20,9 +20,9 @@ package iceberg
 import (
 	"fmt"
 
-	"github.com/apache/iceberg-go/internal"
 	"github.com/twmb/avro"
 	"github.com/twmb/avro/atype"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 func partitionTypeToAvroSchema(t *StructType) (*avro.Schema, error) {

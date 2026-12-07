@@ -18,8 +18,8 @@
 package table
 
 import (
-	iceberg "github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/internal"
+	iceberg "github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 // dataFileStats returns borrowed metadata for the concrete manifest data file

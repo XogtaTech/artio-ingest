@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 // S3CompatProvider implements provider.Provider for S3-compatible stores.

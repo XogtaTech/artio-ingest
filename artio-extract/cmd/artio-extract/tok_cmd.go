@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/XogtaTech/artio-obs/trace"
-	"github.com/XogtaTech/artio-tokstage"
-	"github.com/XogtaTech/artio-tokstage/tokclient"
+	"github.com/xogtatech/artio-ingest/artio-obs/trace"
+	"github.com/xogtatech/artio-ingest/artio-tokstage"
+	"github.com/xogtatech/artio-ingest/artio-tokstage/tokclient"
 	keyringclient "github.com/xogtatech/artio-keyring/client"
 )
 

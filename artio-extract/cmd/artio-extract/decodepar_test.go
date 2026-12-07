@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/XogtaTech/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
 	"github.com/xogtatech/gomainframe/copybook"
 )
 

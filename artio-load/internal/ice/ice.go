@@ -26,9 +26,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/artio-load/internal/catalogprofile"
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/catalog"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/catalogprofile"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
 
 	// iceberg-go's catalog implementations register themselves in init(), so a
 	// catalog type is only usable if its package is linked. Importing only the
@@ -39,10 +39,10 @@ import (
 	// catalogprofile advertises rest, glue, sql and hive, so all four are
 	// registered here. Advertising a provider that cannot be constructed is the
 	// same bug with a different message.
-	_ "github.com/apache/iceberg-go/catalog/glue"
-	_ "github.com/apache/iceberg-go/catalog/hive"
-	_ "github.com/apache/iceberg-go/catalog/rest"
-	_ "github.com/apache/iceberg-go/catalog/sql"
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/glue"
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/hive"
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/rest"
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/sql"
 
 	// The driver that makes the sql catalog reachable.
 	//
@@ -56,7 +56,7 @@ import (
 	// modernc.org/sqlite is pure Go — it was already in the module graph as an
 	// indirect dependency — so this costs a blank import and no CGO, and the
 	// binary stays a static one.
-	iceio "github.com/apache/iceberg-go/io"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 	_ "modernc.org/sqlite"
 	// Object-store schemes register themselves by import. Without this, every
 	// catalog above loads and every table resolves, and then the first read of
@@ -66,8 +66,8 @@ import (
 	//
 	// Found by running the loader against MinIO rather than a local warehouse,
 	// which is the only difference that would have shown it.
-	_ "github.com/apache/iceberg-go/io/gocloud"
-	"github.com/apache/iceberg-go/table"
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/gocloud"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 // Handle wraps an open catalog + table.

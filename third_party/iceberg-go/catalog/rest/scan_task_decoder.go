@@ -27,9 +27,9 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/table"
 	"github.com/twmb/avro/atype"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 // The exported REST wire types below are intentional: the low-level planning

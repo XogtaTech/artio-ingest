@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/XogtaTech/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
 )
 
 // The push is the product. A regulated site cannot hand its database

@@ -22,7 +22,7 @@ mkdir -p "$W/bin" "$W/res"
 cp stub-load.sh "$W/bin/artio-load"; chmod 700 "$W/bin/artio-load"
 
 echo "== 1. resolver over AppRole"
-printf 'module res\n\ngo 1.23\n\nrequire github.com/XogtaTech/artio-secrets v0.0.0\n\nreplace github.com/XogtaTech/artio-secrets => %s/artio-secrets\n' "$ROOT" > "$W/res/go.mod"
+printf 'module res\n\ngo 1.23\n\nrequire github.com/xogtatech/artio-ingest/artio-secrets v0.0.0\n\nreplace github.com/xogtatech/artio-ingest/artio-secrets => %s/artio-secrets\n' "$ROOT" > "$W/res/go.mod"
 cp resolve.go.txt "$W/res/main.go"
 (cd "$W/res" && go run .)
 

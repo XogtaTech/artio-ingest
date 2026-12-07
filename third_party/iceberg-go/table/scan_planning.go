@@ -25,8 +25,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/apache/iceberg-go"
-	icebergio "github.com/apache/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	icebergio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // ScanPlanningMode is the user-facing scan option: three values

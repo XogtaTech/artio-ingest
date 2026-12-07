@@ -6,10 +6,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/logging"
-	"github.com/XogtaTech/artio-ship/internal/provider"
-	"github.com/XogtaTech/artio-ship/internal/vault"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/vault"
 )
 
 const (

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/XogtaTech/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
 )
 
 // How much of a table a copy-on-write upsert has to rewrite.

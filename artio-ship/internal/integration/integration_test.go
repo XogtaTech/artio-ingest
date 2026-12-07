@@ -32,10 +32,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/logging"
-	"github.com/XogtaTech/artio-ship/internal/transfer"
-	"github.com/XogtaTech/artio-ship/internal/vault"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/transfer"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/vault"
 )
 
 func skipIfNotIntegration(t *testing.T) {

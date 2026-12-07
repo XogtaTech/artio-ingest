@@ -1,4 +1,4 @@
-module github.com/XogtaTech/artio-dq
+module github.com/xogtatech/artio-ingest/artio-dq
 
 go 1.26.11
 

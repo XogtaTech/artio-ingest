@@ -8,8 +8,8 @@ import (
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/encoding"
 
-	"github.com/XogtaTech/artio-decode/config"
-	"github.com/XogtaTech/artio-decode/parquetw"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/parquetw"
 )
 
 // The 5M-record benchmark file and its copybook; the benchmarks skip when they

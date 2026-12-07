@@ -13,7 +13,7 @@
 // Licensed under the Apache License, Version 2.0
 //
 // Part of the xogtatech open source ecosystem.
-// Source: https://github.com/XogtaTech/artio-ship
+// Source: https://github.com/xogtatech/artio-ingest/tree/main/artio-ship
 package main
 
 import (
@@ -27,20 +27,20 @@ import (
 	"github.com/spf13/cobra"
 
 	// Register all providers and backends via init()
-	_ "github.com/XogtaTech/artio-ship/internal/backend/azcopy"
-	_ "github.com/XogtaTech/artio-ship/internal/backend/native"
-	_ "github.com/XogtaTech/artio-ship/internal/backend/rclone"
-	_ "github.com/XogtaTech/artio-ship/internal/provider/aws"
-	_ "github.com/XogtaTech/artio-ship/internal/provider/azure"
-	_ "github.com/XogtaTech/artio-ship/internal/provider/gcs"
-	_ "github.com/XogtaTech/artio-ship/internal/provider/s3compat"
+	_ "github.com/xogtatech/artio-ingest/artio-ship/internal/backend/azcopy"
+	_ "github.com/xogtatech/artio-ingest/artio-ship/internal/backend/native"
+	_ "github.com/xogtatech/artio-ingest/artio-ship/internal/backend/rclone"
+	_ "github.com/xogtatech/artio-ingest/artio-ship/internal/provider/aws"
+	_ "github.com/xogtatech/artio-ingest/artio-ship/internal/provider/azure"
+	_ "github.com/xogtatech/artio-ingest/artio-ship/internal/provider/gcs"
+	_ "github.com/xogtatech/artio-ingest/artio-ship/internal/provider/s3compat"
 
-	"github.com/XogtaTech/artio-ship/internal/backend"
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/logging"
-	"github.com/XogtaTech/artio-ship/internal/provider"
-	"github.com/XogtaTech/artio-ship/internal/transfer"
-	"github.com/XogtaTech/artio-ship/internal/vault"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/backend"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/transfer"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/vault"
 )
 
 // version is set at build time via -ldflags="-X main.version=x.y.z"

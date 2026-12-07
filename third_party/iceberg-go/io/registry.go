@@ -25,7 +25,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/apache/iceberg-go/internal/schemes"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal/schemes"
 )
 
 type registry map[string]SchemeFactory
@@ -79,7 +79,7 @@ func init() {
 
 func schemeImportHint(backend string) string {
 	return "hint: import the matching IO module for side-effect registration: " +
-		`_ "github.com/apache/iceberg-go/io/gocloud/` + backend + `"`
+		`_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/gocloud/` + backend + `"`
 }
 
 func schemeRegistrationHint(scheme string) string {

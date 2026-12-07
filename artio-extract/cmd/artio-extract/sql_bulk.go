@@ -9,10 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pgcopy"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
-	"github.com/XogtaTech/artio-extract/internal/sqlextract"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pgcopy"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/sqlextract"
 )
 
 // bulkRead is a faster way to read the same table, not a different kind of job.

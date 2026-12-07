@@ -1,7 +1,7 @@
 package fileextract
 
 import (
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 // RowSource is a source of text rows from outside this package: an

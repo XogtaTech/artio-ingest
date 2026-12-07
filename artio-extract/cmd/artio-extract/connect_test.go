@@ -14,7 +14,7 @@ import (
 
 	connect "github.com/xogtatech/artio-connect"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
 // memSource is a connector written against nothing but artio-connect: three

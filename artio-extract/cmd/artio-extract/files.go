@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/XogtaTech/artio-extract/internal/fileextract"
-	"github.com/XogtaTech/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/fileextract"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
 // runFiles converts a file already at rest into Parquet, with a manifest.

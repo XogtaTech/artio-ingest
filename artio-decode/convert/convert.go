@@ -17,8 +17,8 @@ import (
 	"github.com/xogtatech/gomainframe/lenfield"
 	"github.com/xogtatech/gomainframe/reader"
 
-	"github.com/XogtaTech/artio-decode/config"
-	"github.com/XogtaTech/artio-decode/parquetw"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/parquetw"
 )
 
 // createOutput creates (or truncates) an output file with 0640 permissions:

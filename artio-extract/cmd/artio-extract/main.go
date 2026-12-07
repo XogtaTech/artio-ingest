@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/XogtaTech/artio-obs/version"
+	"github.com/xogtatech/artio-ingest/artio-obs/version"
 	"hash"
 	"io"
 	"net/url"
@@ -20,16 +20,16 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/XogtaTech/artio-decode/config"
-	"github.com/XogtaTech/artio-decode/convert"
-	"github.com/XogtaTech/artio-decode/parquetw"
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/convert"
+	"github.com/xogtatech/artio-ingest/artio-decode/parquetw"
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/db2"
 
-	"github.com/XogtaTech/artio-extract/internal/layout"
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/layout"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 func usage() {

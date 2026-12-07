@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/apache/iceberg-go/catalog"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
 )
 
 // Where a run's files land, when the answer is "wherever the table lives".

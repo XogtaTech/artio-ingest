@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 type artioExtractManifest struct {

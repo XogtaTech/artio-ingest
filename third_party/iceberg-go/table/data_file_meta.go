@@ -23,9 +23,9 @@ import (
 	"maps"
 
 	"github.com/apache/arrow-go/v18/parquet/metadata"
-	"github.com/apache/iceberg-go"
-	iceberginternal "github.com/apache/iceberg-go/internal"
-	tblutils "github.com/apache/iceberg-go/table/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceberginternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	tblutils "github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/internal"
 )
 
 const referencedDataFilePathFieldID = 2147483546

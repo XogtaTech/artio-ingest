@@ -35,9 +35,9 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow/decimal"
 	"github.com/apache/arrow-go/v18/arrow/decimal128"
-	"github.com/apache/iceberg-go"
-	iceberginternal "github.com/apache/iceberg-go/internal"
 	"github.com/twmb/avro/atype"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceberginternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 	"golang.org/x/sync/errgroup"
 )
 

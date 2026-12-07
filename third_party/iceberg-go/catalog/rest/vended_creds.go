@@ -29,8 +29,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/apache/iceberg-go"
-	iceio "github.com/apache/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 	"golang.org/x/sync/semaphore"
 )
 

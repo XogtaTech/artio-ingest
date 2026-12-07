@@ -7,7 +7,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow/array"
 
-	"github.com/XogtaTech/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
 )
 
 // policyKinds are the invalid-data kinds, as the byte to damage in a fastData

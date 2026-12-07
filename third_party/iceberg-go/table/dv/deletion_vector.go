@@ -29,10 +29,10 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/apache/iceberg-go"
-	iceberginternal "github.com/apache/iceberg-go/internal"
-	iceio "github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/puffin"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceberginternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/puffin"
 )
 
 // dvCardinalityProperty is the spec-mandated blob property name carrying the

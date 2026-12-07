@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apache/iceberg-go/catalog"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
 )
 
 // Resolution without a catalog: what @table decides is a decision about a

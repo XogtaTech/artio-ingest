@@ -24,9 +24,9 @@ import (
 	"maps"
 	"strconv"
 
-	"github.com/apache/iceberg-go"
-	iceio "github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/puffin"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/puffin"
 )
 
 // SpecResolver looks up a PartitionSpec by its id, mirroring

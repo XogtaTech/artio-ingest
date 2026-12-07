@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 // AWSProvider implements provider.Provider for Amazon S3.

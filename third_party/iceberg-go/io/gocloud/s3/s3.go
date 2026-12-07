@@ -28,9 +28,6 @@ import (
 	"strconv"
 	"time"
 
-	internalaws "github.com/apache/iceberg-go/internal/awsconfig"
-	"github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/utils"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -39,6 +36,9 @@ import (
 	"github.com/aws/smithy-go/auth/bearer"
 	smithymiddleware "github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
+	internalaws "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal/awsconfig"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/utils"
 	"gocloud.dev/blob"
 	"gocloud.dev/blob/s3blob"
 )

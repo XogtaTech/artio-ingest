@@ -21,8 +21,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/apache/iceberg-go"
-	iceio "github.com/apache/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
 // CollectDeadPositionDeletes walks the given snapshot's manifests and returns

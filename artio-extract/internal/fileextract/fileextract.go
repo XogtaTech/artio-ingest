@@ -30,7 +30,7 @@ import (
 
 	"github.com/apache/arrow-go/v18/parquet/file"
 
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 // BatchSize is how many rows are held before a row group is written. Bounded

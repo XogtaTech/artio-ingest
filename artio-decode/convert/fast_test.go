@@ -15,7 +15,7 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 
-	"github.com/XogtaTech/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
 )
 
 const fastCopybook = `

@@ -24,8 +24,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/apache/iceberg-go"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // BuildPartitionMatchPredicate constructs a BooleanExpression matching all rows

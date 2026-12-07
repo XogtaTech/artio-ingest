@@ -1,6 +1,6 @@
 package runner
 
-import "github.com/XogtaTech/artio-obs/trace"
+import "github.com/xogtatech/artio-ingest/artio-obs/trace"
 
 // Accessors for span internals the tests assert on.
 func spanName(s *trace.Span) string         { return trace.NameOf(s) }

@@ -40,7 +40,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/segmentio/kafka-go"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
 // Bound is where one partition's read starts and stops.

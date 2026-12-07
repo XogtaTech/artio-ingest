@@ -1,7 +1,7 @@
 package logging_test
 
 import (
-	"github.com/XogtaTech/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
 	"testing"
 )
 

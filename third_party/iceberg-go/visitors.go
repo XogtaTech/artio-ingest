@@ -25,8 +25,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/apache/iceberg-go/internal"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 // BooleanExprVisitor is an interface for recursively visiting the nodes of a

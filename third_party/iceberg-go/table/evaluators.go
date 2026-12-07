@@ -27,10 +27,10 @@ import (
 	"github.com/apache/arrow-go/v18/parquet"
 	"github.com/apache/arrow-go/v18/parquet/metadata"
 	parquetschema "github.com/apache/arrow-go/v18/parquet/schema"
-	"github.com/apache/iceberg-go"
-	iceberginternal "github.com/apache/iceberg-go/internal"
-	"github.com/apache/iceberg-go/table/internal"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceberginternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/internal"
 )
 
 const (

@@ -12,7 +12,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/XogtaTech/artio-secrets/scan"
+	"github.com/xogtatech/artio-ingest/artio-secrets/scan"
 )
 
 func main() {

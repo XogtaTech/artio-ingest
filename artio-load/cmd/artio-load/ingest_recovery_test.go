@@ -14,13 +14,13 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/apache/arrow-go/v18/parquet"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
-	"github.com/apache/iceberg-go"
-	icecatalog "github.com/apache/iceberg-go/catalog"
-	_ "github.com/apache/iceberg-go/catalog/hadoop"
-	"github.com/apache/iceberg-go/table"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	icecatalog "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/hadoop"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 
-	"github.com/XogtaTech/artio-load/internal/ice"
-	"github.com/XogtaTech/artio-load/internal/inmanifest"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 )
 
 // The states of an ingest run, and what a rerun does from each of them.

@@ -24,7 +24,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/apache/iceberg-go/internal/fileuri"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal/fileuri"
 )
 
 // LocalFS is an implementation of IO that implements interaction with

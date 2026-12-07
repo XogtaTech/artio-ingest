@@ -3,8 +3,8 @@ package runner
 import (
 	"testing"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
-	"github.com/XogtaTech/artio-run/internal/governance"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
 )
 
 // A renamed column is the case where column lineage earns its keep: nobody

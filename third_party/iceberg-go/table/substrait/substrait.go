@@ -26,10 +26,10 @@ import (
 	"unsafe"
 
 	"github.com/apache/arrow-go/v18/arrow/compute/exprs"
-	"github.com/apache/iceberg-go"
 	"github.com/substrait-io/substrait-go/v8/expr"
 	"github.com/substrait-io/substrait-go/v8/extensions"
 	"github.com/substrait-io/substrait-go/v8/types"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 //go:embed functions_set.yaml

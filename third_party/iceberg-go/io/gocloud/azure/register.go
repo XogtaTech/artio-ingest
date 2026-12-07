@@ -19,16 +19,16 @@
 // Import it for its side effects to register the abfs, abfss, wasb and wasbs schemes without linking the other clouds'
 // SDKs:
 //
-//	import _ "github.com/apache/iceberg-go/io/gocloud/azure"
+//	import _ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/gocloud/azure"
 package azure
 
 import (
 	"context"
 	"net/url"
 
-	"github.com/apache/iceberg-go/internal/schemes"
-	"github.com/apache/iceberg-go/io"
-	"github.com/apache/iceberg-go/io/gocloud/blobfs"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal/schemes"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/gocloud/blobfs"
 )
 
 func init() {

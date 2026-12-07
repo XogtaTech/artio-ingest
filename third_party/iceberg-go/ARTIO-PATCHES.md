@@ -59,7 +59,7 @@ would be support in name only.
 `github.com/colinmarc/hdfs/v2`, and registers the `hdfs` scheme from an
 `init`. Import it for the side effect, as `io/gocloud` is imported:
 
-    import _ "github.com/apache/iceberg-go/io/hdfs"
+    import _ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/hdfs"
 
 Three things in it are worth knowing.
 

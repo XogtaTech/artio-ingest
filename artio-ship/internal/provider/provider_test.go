@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-ship/internal/provider"
-	"github.com/XogtaTech/artio-ship/internal/provider/aws"
-	"github.com/XogtaTech/artio-ship/internal/provider/azure"
-	"github.com/XogtaTech/artio-ship/internal/provider/gcs"
-	"github.com/XogtaTech/artio-ship/internal/provider/s3compat"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider/aws"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider/azure"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider/gcs"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider/s3compat"
 )
 
 // ── Factory ───────────────────────────────────────────────────────────────────

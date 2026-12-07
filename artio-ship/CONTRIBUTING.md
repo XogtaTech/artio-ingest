@@ -5,8 +5,8 @@ Thank you for contributing to the xogtatech open source ecosystem.
 ## Development setup
 
 ```bash
-git clone https://github.com/XogtaTech/artio-ship
-cd artio-ship
+git clone https://github.com/xogtatech/artio-ingest
+cd artio-ingest/artio-ship
 ./scripts/bootstrap.sh   # downloads deps, runs tests, builds native binary
 ```
 

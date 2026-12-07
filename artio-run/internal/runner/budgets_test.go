@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // A budget the author set in the contract has to reach the process that spends

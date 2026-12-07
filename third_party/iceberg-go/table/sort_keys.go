@@ -21,7 +21,7 @@ import (
 	"fmt"
 
 	"github.com/apache/arrow-go/v18/arrow/compute"
-	"github.com/apache/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // resolveSortKeys converts an Iceberg SortOrder into Arrow compute sort keys

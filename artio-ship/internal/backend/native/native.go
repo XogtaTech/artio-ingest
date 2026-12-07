@@ -40,8 +40,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/XogtaTech/artio-ship/internal/backend"
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/backend"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 func init() {

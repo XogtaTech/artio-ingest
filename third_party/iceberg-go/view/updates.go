@@ -23,8 +23,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/apache/iceberg-go"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // These are the various update actions defined in the iceberg spec

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/artio-extract/internal/kafkaread"
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
-	"github.com/XogtaTech/artio-extract/internal/sqlextract"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/kafkaread"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/sqlextract"
 )
 
 // The kafka command: a bounded window of a topic, through the same stages as

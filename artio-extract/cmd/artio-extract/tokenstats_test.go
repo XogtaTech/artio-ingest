@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-tokstage"
+	"github.com/xogtatech/artio-ingest/artio-tokstage"
 )
 
 // Every count the stage keeps has to reach the manifest.

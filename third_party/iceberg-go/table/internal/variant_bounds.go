@@ -27,8 +27,8 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/decimal"
 	"github.com/apache/arrow-go/v18/parquet/variant"
-	"github.com/apache/iceberg-go"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // isNaNLiteral reports whether a float literal is NaN (bounds are skipped for it, per Java).

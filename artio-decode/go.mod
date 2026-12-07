@@ -1,4 +1,4 @@
-module github.com/XogtaTech/artio-decode
+module github.com/xogtatech/artio-ingest/artio-decode
 
 go 1.26.11
 

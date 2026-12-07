@@ -23,8 +23,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/apache/iceberg-go"
 	"github.com/pterm/pterm"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 func runSchemaWithDefaults(output Output, schema *iceberg.Schema) {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // preflightDestination refuses before the extract runs if the destination table

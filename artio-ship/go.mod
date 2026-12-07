@@ -1,4 +1,4 @@
-module github.com/XogtaTech/artio-ship
+module github.com/xogtatech/artio-ingest/artio-ship
 
 go 1.26.11
 

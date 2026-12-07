@@ -24,11 +24,11 @@ import (
 	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/config"
-	"github.com/apache/iceberg-go/io"
-	tblutils "github.com/apache/iceberg-go/table/internal"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/config"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
+	tblutils "github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/internal"
 )
 
 // WriteTask writes all its Batches into one file. The rolling writer bypasses

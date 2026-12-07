@@ -3,8 +3,8 @@ package ice
 import (
 	"testing"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/table"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 // fakeTable is a minimal snapshotSource: snapshots keyed by ID, one head.

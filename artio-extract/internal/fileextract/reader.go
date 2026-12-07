@@ -17,8 +17,8 @@ import (
 	"github.com/hamba/avro/v2/ocf"
 
 	"errors"
-	"github.com/XogtaTech/artio-extract/internal/manifest"
 	"github.com/hamba/avro/v2"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
 // rowSource yields one row at a time as text, which is all a text file has.

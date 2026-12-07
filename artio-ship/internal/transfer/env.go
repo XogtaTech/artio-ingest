@@ -3,7 +3,7 @@ package transfer
 import (
 	"os"
 
-	"github.com/XogtaTech/artio-ship/internal/vault"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/vault"
 )
 
 // minimalEnv builds the minimum environment passed to azcopy subprocesses.

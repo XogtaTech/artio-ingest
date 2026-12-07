@@ -22,8 +22,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/apache/iceberg-go"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 type Option func(*options)

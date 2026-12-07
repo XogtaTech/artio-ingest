@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/XogtaTech/artio-dq"
-	"github.com/XogtaTech/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-dq"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
 
 	"github.com/apache/arrow-go/v18/parquet"
 )

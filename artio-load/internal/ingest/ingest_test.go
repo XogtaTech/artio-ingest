@@ -4,8 +4,8 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/XogtaTech/artio-load/internal/ice"
-	"github.com/XogtaTech/artio-load/internal/inmanifest"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 )
 
 func le64(v int64) []byte {

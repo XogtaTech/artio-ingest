@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/XogtaTech/artio-load/internal/ice"
-	"github.com/XogtaTech/artio-load/internal/inmanifest"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 )
 
 // The loader has to put the consumer's facts on the commit.

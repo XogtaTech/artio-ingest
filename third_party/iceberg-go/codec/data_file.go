@@ -37,8 +37,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/internal/datafileavro"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal/datafileavro"
 )
 
 // EncodeDataFile encodes a single DataFile for cross-process transport

@@ -21,8 +21,8 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/XogtaTech/artio-extract/internal/manifest"
-	"github.com/XogtaTech/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
 // colKind routes scanning and appending per column.

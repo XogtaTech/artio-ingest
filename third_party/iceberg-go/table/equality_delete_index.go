@@ -25,9 +25,9 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/apache/iceberg-go"
-	iceberginternal "github.com/apache/iceberg-go/internal"
 	"github.com/google/uuid"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	iceberginternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 // equalityDeleteIndex groups equality deletes by partition and sequence number.

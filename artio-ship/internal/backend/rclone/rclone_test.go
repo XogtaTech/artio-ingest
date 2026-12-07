@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	gorclone "github.com/XogtaTech/artio-ship/internal/backend/rclone"
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	gorclone "github.com/xogtatech/artio-ingest/artio-ship/internal/backend/rclone"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 func TestHelperProcess(t *testing.T) {

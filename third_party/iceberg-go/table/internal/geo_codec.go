@@ -22,11 +22,11 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/apache/iceberg-go"
 	"github.com/twpayne/go-geom"
 	"github.com/twpayne/go-geom/encoding/ewkb"
 	"github.com/twpayne/go-geom/encoding/wkb"
 	"github.com/twpayne/go-geom/encoding/wkbcommon"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // Geo bounding box dimension indices. X is longitude/easting, Y is

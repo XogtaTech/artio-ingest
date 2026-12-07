@@ -23,8 +23,8 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 
-	"github.com/XogtaTech/artio-load/internal/ice"
-	"github.com/XogtaTech/artio-load/internal/inmanifest"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 )
 
 // ── Schema check ──────────────────────────────────────────────────────

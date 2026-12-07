@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-ship/internal/backend"
-	"github.com/XogtaTech/artio-ship/internal/config"
-	"github.com/XogtaTech/artio-ship/internal/provider"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/backend"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 func validAzureConfig() *config.Config {

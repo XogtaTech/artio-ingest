@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/XogtaTech/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
 )
 
 // Framing sniffed from the head of the file, used only to contradict a

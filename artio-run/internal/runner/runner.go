@@ -20,11 +20,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XogtaTech/artio-obs/metrics"
-	"github.com/XogtaTech/artio-obs/trace"
-	"github.com/XogtaTech/artio-run/internal/contract"
-	"github.com/XogtaTech/artio-run/internal/governance"
-	"github.com/XogtaTech/artio-secrets"
+	"github.com/xogtatech/artio-ingest/artio-obs/metrics"
+	"github.com/xogtatech/artio-ingest/artio-obs/trace"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
+	"github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
 // Options for one run.

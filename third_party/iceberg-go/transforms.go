@@ -31,9 +31,9 @@ import (
 	"unsafe"
 
 	"github.com/apache/arrow-go/v18/arrow/decimal128"
-	"github.com/apache/iceberg-go/internal"
 	"github.com/google/uuid"
 	"github.com/twmb/murmur3"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 )
 
 // ParseTransform takes the string representation of a transform as

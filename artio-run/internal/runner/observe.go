@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/XogtaTech/artio-obs/metrics"
-	"github.com/XogtaTech/artio-obs/trace"
-	"github.com/XogtaTech/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-obs/metrics"
+	"github.com/xogtatech/artio-ingest/artio-obs/trace"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 )
 
 // Observability for a single run.

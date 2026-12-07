@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/XogtaTech/artio-tokstage"
+	"github.com/xogtatech/artio-ingest/artio-tokstage"
 )
 
 // Artio Custody and Artio Keyring get their own concurrency, because they are two services

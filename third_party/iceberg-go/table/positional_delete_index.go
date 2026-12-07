@@ -24,7 +24,7 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/apache/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 )
 
 // positionalDeleteIndex groups file-scoped deletes by referenced data path

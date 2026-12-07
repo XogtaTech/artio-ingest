@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XogtaTech/artio-decode/config"
+	"github.com/xogtatech/artio-ingest/artio-decode/config"
 )
 
 func frame(payload []byte) []byte {

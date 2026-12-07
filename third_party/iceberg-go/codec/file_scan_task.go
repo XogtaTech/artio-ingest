@@ -25,9 +25,9 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/apache/iceberg-go"
-	"github.com/apache/iceberg-go/table"
 	"github.com/twmb/avro"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 // EncodeFileScanTask encodes a FileScanTask for cross-process transport.
