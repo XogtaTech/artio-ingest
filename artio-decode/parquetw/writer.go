@@ -82,6 +82,7 @@ type Writer struct {
 	dyn             bool // dynamic OCCURS DEPENDING ON layout per record
 	multiseg        bool
 	segField        *copybook.Node
+	segFieldAt      int // record offset of segField (Node.Offset is parent-relative)
 	targets         map[string]bool
 	added           []addedField
 	recordCount     int64
@@ -233,6 +234,7 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 			bhv.fieldDec[field] = fd
 		}
 	}
+	segField, segFieldAt := findFieldW(root, bhv.SegmentField)
 	return &Writer{
 		schema:       schema,
 		root:         root,
@@ -245,7 +247,8 @@ func NewWriter(w io.Writer, root *copybook.Node, dec *encoding.Decoder, codec co
 		bhv:          bhv,
 		dyn:          copybook.HasODO(root) && !bhv.ODOUseMaxSize,
 		multiseg:     bhv.SegmentField != "",
-		segField:     findChildW(root, bhv.SegmentField),
+		segField:     segField,
+		segFieldAt:   segFieldAt,
 		targets:      redefineTargetsW(root),
 		dataCols:     dataColSpan(bhv.SchemaKeepOriginal, root.Children),
 		hier:         bhv.SegmentIdLevel0 != "",
