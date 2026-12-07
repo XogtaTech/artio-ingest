@@ -11,10 +11,10 @@
 All are Apache-2.0, the same licence as this package.
 
 mainframeconv brings Apache Arrow for Go (`github.com/apache/arrow-go/v18`,
-Apache-2.0, held at v18.6.0 here), goavro (Apache-2.0), klauspost/compress
-(BSD-3-Clause), and the clients its storage layer reads and writes remote
-inputs and outputs with: the AWS SDK for Go v2 (Apache-2.0), the Azure SDK
-for Go and MSAL (MIT), colinmarc/hdfs (MIT) and gokrb5 (Apache-2.0).
+Apache-2.0, held at v18.6.0 here), goavro (Apache-2.0) and klauspost/compress
+(BSD-3-Clause). Its remote storage backends (the AWS and Azure SDKs, HDFS and
+gokrb5) are separate packages that this command does not import, so they are
+not linked into the binary.
 
 ## Reference data
 
@@ -27,6 +27,6 @@ taken.
 
 ## What this file is not
 
-A transitive audit. `arrow-go` and the storage SDKs bring substantial trees
-of their own — compression codecs, flatbuffers, gRPC, JWT — all permissive at
+A transitive audit. `arrow-go` brings a substantial tree
+of its own — compression codecs (brotli, lz4, snappy, zstd) and flatbuffers — all permissive at
 the versions pinned in `go.mod` today. `go mod graph` is the authority on the full set.

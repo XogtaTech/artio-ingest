@@ -24,6 +24,11 @@ with `-O`:
 | a failed run keeps its valid partial file | `failed_output=keep` | the rows before the failure, in a readable file |
 | the fast Snappy encoder | `parquetw/fastsnappy` | standard Snappy, about twice as fast to write |
 
+It reads local files and stdin. It does not link mainframeconv's S3, Azure and
+HDFS backends, so a bucket URL is refused with an error naming the missing
+backend, and the binary stays at about 31 MB stripped. [PARAMETERS.md](PARAMETERS.md)
+lists its flags and how they differ from the `mainframeconv` command.
+
 Part of the xogtatech open-core tooling. Apache-2.0 licensed. The module
 path is `github.com/xogtatech/artio-ingest/artio-decode`.
 
@@ -216,7 +221,12 @@ Arrow/Parquet types by mainframeconv.
 
 - alphanumeric / DBCS / report-edited → `string`
 - numeric, scale 0, ≤9 digits → `int32`; ≤18 → `int64`; wider → `decimal128`
-- numeric, scale >0 → `decimal128(digits, scale)`
+  (`strict_integral_precision=true` makes every one a decimal)
+- numeric, scale >0 → `decimal128(precision, scale)`, precision the digit count
+  but never less than the scale
+- `P` scaling: trailing `P` widens the integer (`PIC 9(2)PPP` holds 42000, an
+  `int32`); leading `P` adds to the scale (`PIC PPP9(2)` is `decimal(5,5)` and
+  holds 0.00042)
 - `COMP-1` / `COMP-2` → `float32` / `float64`
 - COBOL `NAME-LIKE-THIS` → `name_like_this` (snake_case) column names
 
@@ -245,7 +255,10 @@ Iceberg load then rejected.
 
 The full `-O key=value` surface (~60 options: trimming, null detection, ODO
 mapping, segment handling, per-field code pages, framing adjustments, …) is
-documented in [PARAMETERS.md](PARAMETERS.md).
+mainframeconv's, documented in
+[its PARAMETERS.md](https://github.com/xogtatech/mainframeconv/blob/main/PARAMETERS.md).
+What artio-decode sets on top, and its own flags, are in
+[PARAMETERS.md](PARAMETERS.md).
 
 ---
 
@@ -281,13 +294,16 @@ Full instructions and the common CCSIDs are in [tools/README.md](tools/README.md
 ## Testing & validation
 
 Decode correctness is tested in gomainframe against an independent,
-hand-computed oracle. artio-decode's conformance suite exercises the published
-decoder through the Arrow/Parquet integration.
+hand-computed oracle. artio-decode runs the same fixtures against the
+published decoder, through gomainframe's canonical decode, and builds the
+command to check it end to end.
 
 ```bash
 go test ./conformance/...   # copybook and DB2 UNLOAD fixtures vs the oracle, no Parquet
-go test ./...               # the conformance suite and the CLI's sampling; the converter's own tests are mainframeconv's
+go test ./...               # that, plus the CLI: sampling, the pscale fixture to Parquet, remote refs refused
 ```
+
+The Parquet writers' own tests are mainframeconv's.
 
 The bundled `examples/customer.dat` is a real CP037 EBCDIC file; decoding it
 yields:
@@ -315,7 +331,7 @@ See [HARNESS.md](HARNESS.md) for the conformance harness design.
 
 ```
 cmd/artio-decode/  CLI over mainframeconv (config, convert, parquetw, index live there)
-conformance/ gomainframe-to-Parquet integration harness (copybook + DB2 fixtures)
+conformance/ gomainframe's canonical decode vs the oracle (copybook + DB2 fixtures)
 testdata/   fixtures and oracles; testdata/db2/ for the UNLOAD card
 tools/      fixture/oracle generators, compare_oracle.py, ucm2go.py
 examples/   customer.cpy and customer.dat
@@ -325,5 +341,5 @@ The parser, decoder, encoding, framing, and canonical-value packages live in
 `github.com/XogtaTech/gomainframe`; they are not duplicated here.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and decision records,
-[ROADMAP.md](ROADMAP.md) for what's next, and [BACKLOG.md](BACKLOG.md) for the
-reconciled feature status.
+[ROADMAP.md](ROADMAP.md) for what's next, [BACKLOG.md](BACKLOG.md) for what is
+closed and open, and [GAP-ANALYSIS.md](GAP-ANALYSIS.md) for scope.

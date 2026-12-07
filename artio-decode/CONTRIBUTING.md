@@ -18,8 +18,13 @@ go test ./...
 
 ## What a good change looks like here
 
-This package turns bytes that came off a mainframe into Arrow arrays that
-something downstream will trust. The defect that matters most is a wrong value
+This directory is the `artio-decode` command and its tests. The decoding is
+gomainframe's and the conversion to Arrow and Parquet is mainframeconv's: a
+change to either belongs in that repository, and reaches this command when the
+pin in `go.mod` is updated.
+
+The command turns bytes that came off a mainframe into files that something
+downstream will trust. The defect that matters most is a wrong value
 delivered without an error: a packed-decimal sign read backwards is a credit
 where there was a debit, and nothing after this point can detect it. Changes
 to numeric decoding want a fixture with the expected bytes written down, not

@@ -29,5 +29,6 @@ In scope:
 - **Anything that turns declared data into execution.** There is none of that
   here, and a report that some has appeared is one we want.
 
-Out of scope: vulnerabilities in `gomainframe` (report at that repository,
-same address) or in `arrow-go` (report upstream).
+Out of scope: vulnerabilities in `gomainframe` or `mainframeconv`, which do the
+decoding and the conversion (report at that repository, same address), or in
+`arrow-go` (report upstream).

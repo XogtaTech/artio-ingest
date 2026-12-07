@@ -4,16 +4,20 @@
 **Umbrella:** Artio Ingest (xogtatech)
 **Module:** `github.com/xogtatech/artio-ingest/artio-decode`
 
-> **Since 2026-12-07 the packages this document describes — `config`,
-> `convert`, `index`, `parquetw` — live in
-> [mainframeconv](https://github.com/xogtatech/mainframeconv)**, which
-> artio-decode had forked. The fork's additions (the column-at-a-time path,
-> row rollback, `Transform`, `Rename`/`Drop`, `AddColumns`, Iceberg field IDs,
-> sharding by size through a `ShardOpener`) were folded into it, and
-> artio-decode is now the command in `cmd/artio-decode` over those packages.
-> The design below holds; read the package paths as mainframeconv's.
+> **None of the packages this document describes live in this directory.**
+> `copybook`, `decode`, `encoding`, `reader` and `canon` are
+> [gomainframe](https://github.com/xogtatech/gomainframe)'s. `config`,
+> `convert`, `index` and `parquetw` are
+> [mainframeconv](https://github.com/xogtatech/mainframeconv)'s, which
+> artio-decode had forked until 2026-12-07. The fork's additions (the
+> column-at-a-time path, row rollback, `Transform`, `Rename`/`Drop`,
+> `AddColumns`, Iceberg field IDs, sharding by size through a `ShardOpener`)
+> were folded into mainframeconv, and artio-decode is now the command in
+> `cmd/artio-decode` over it. The design below holds; read each package path as
+> its owner's.
+
 **License:** Apache-2.0
-**Status:** Full option-surface coverage in the decode path; Parquet writer covers all options.
+**Status:** a command over mainframeconv. Option status: [mainframeconv's PARAMETERS.md](https://github.com/xogtatech/mainframeconv/blob/main/PARAMETERS.md); open items: [BACKLOG.md](BACKLOG.md).
 
 ---
 
@@ -96,8 +100,9 @@ but produce different outputs:
 - **reader** — deblock the byte stream into records by framing: Fixed (FB),
   Variable (RDW), Variable-Blocked (BDW), record-length-field, and ASCII text
   (newline-delimited). Handles offsets, min/max lengths, gzip input.
-- **encoding** — EBCDIC→UTF-8 code-page decoding (cp037, cp500, cp1047, cp1140; others via Register; custom
-  registrable pages, ASCII/latin1/windows-1252 passthrough for text files).
+- **encoding** — EBCDIC→UTF-8 code-page decoding (cp037, cp1047, cp273, cp277,
+  cp278, cp280, cp284, cp285, cp297, cp500, cp871, cp1140–cp1149; others via
+  Register; ASCII/latin1/windows-1252 for text files).
 - **decode** — the numeric/byte primitives (zoned, packed, binary, floats, null
   detection). Pure stdlib + `math/big`.
 - **canon / parquetw** — record assembly into maps or Arrow.
@@ -111,16 +116,19 @@ but produce different outputs:
 
 | Package | Responsibility |
 |---|---|
+| | *gomainframe:* |
 | `copybook` | AST, PICTURE parsing (incl. `P` scaling), layout/offsets, larger-redefiner sizing, FILLER resolution, ODO detection |
 | `decode` | Field primitives: zoned (+strict overpunch), packed (+unsigned), binary (BE/LE), IEEE & IBM-HFP float, null detection |
 | `encoding` | Code-page decoders; custom page registration; ASCII/latin1/1252 |
 | `reader` | Record framing/deblocking; RDW/BDW; record-length-field; ASCII lines; gzip |
 | `canon` | Arrow-free canonical decode → maps; ODO dynamic walk; multiseg selection; hierarchy; the validated path |
+| | *mainframeconv:* |
 | `parquetw` | Arrow schema build + record builders; ODO/multiseg/nesting/extra-column writers; part byte-counting |
 | `index` | One-pass record-offset index (fixed/RDW/BDW) + shard planning |
 | `convert` | Orchestration: single-file, sharded, byte-range/index-slice, size-parted; gzip; corrupt-record policy |
 | `config` | Standard ingestion option names → typed config; honest gating of recognized-but-unimplemented |
-| `conformance` | Oracle harness: fixtures + deep-equal validation |
+| | *this directory:* |
+| `conformance` | Oracle harness: fixtures + deep-equal validation of `canon` |
 | `cmd/artio-decode` | CLI |
 
 ---
