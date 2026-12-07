@@ -109,7 +109,7 @@ the open-core boundary runs exactly there.
     artio-ship      optional, and only for hosts that cannot reach the
                     destination at all
     artio-ingest-api/ui    dev-phase authoring, separate language, never in production
-    artio-custody   paid vault, separate repo
+    artio-custody   token vault, separate repo
 
 Four things instead of seven, and two properties worth stating plainly. The
 fused binary can no longer disagree with itself about what a column is called or

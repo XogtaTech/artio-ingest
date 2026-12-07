@@ -1,9 +1,9 @@
 // Package tokclient talks to artio-custody's batch tokenize endpoint.
 //
-// It ships in the OSS core (§8.1) even though the vault it calls is the paid
-// add-on: the client is how `vault-token` mode activates when a licensed
-// endpoint is configured, and putting it behind the licence would mean the free
-// binaries could not be the same binaries.
+// It ships in every build even though the vault it calls is a separate
+// product (§8.1): the client is how `vault-token` mode activates when a Custody
+// endpoint is configured, and leaving it out would mean the builds without
+// Custody could not be the same binaries.
 //
 // Everything here is shaped by one rule from §4.1 — "vault unreachable, batch
 // timeout, or partial-batch ambiguity ⇒ abort the run (fail closed)". A

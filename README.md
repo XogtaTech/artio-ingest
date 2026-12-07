@@ -37,8 +37,9 @@ the whole toolchain uncached, fuzz bursts).
 
 `vault-token` mode calls artio-custody, which is not in this tree and is not
 required to build or test anything here. What is here is `tokclient`, and it
-ships in the OSS core deliberately: putting the client behind the licence would
-mean the free binaries could not be the same binaries.
+ships here deliberately: putting the client in a separately licensed product
+would mean the binaries everyone builds from this repository could not be the
+same binaries.
 
 The client fails closed by rule: vault unreachable, batch timeout, or
 partial-batch ambiguity aborts the run. A tokenization client that degrades

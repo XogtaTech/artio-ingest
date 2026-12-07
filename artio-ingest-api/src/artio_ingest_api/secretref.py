@@ -192,12 +192,27 @@ def resolve(raw: str) -> str | None:
 
 # ------------------------------------------------------------------ vault --
 
+def _skip_verify() -> bool:
+    """VAULT_SKIP_VERIFY parsed as Vault's own client parses it (Go's
+    strconv.ParseBool). It used to be "any non-empty value", so
+    VAULT_SKIP_VERIFY=false turned verification off; a value that is not a
+    boolean is refused rather than guessed at."""
+    raw = (os.environ.get("VAULT_SKIP_VERIFY") or "").strip()
+    if not raw:
+        return False
+    if raw in ("1", "t", "T", "true", "TRUE", "True"):
+        return True
+    if raw in ("0", "f", "F", "false", "FALSE", "False"):
+        return False
+    raise ValueError(f"VAULT_SKIP_VERIFY={raw!r} is not a boolean (use true or false)")
+
+
 def _vault(ref: Ref) -> str | None:
     addr = (os.environ.get("VAULT_ADDR") or "").rstrip("/")
     if not addr:
         return None
     ctx = None
-    if os.environ.get("VAULT_SKIP_VERIFY"):
+    if _skip_verify():
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE

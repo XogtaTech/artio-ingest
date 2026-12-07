@@ -134,3 +134,21 @@ def test_a_remote_reads_its_token_through_a_reference(tmp_path, monkeypatch):
     assert r.token() == "ghp_from_a_reference"
     bad = Remote(repo="xogta/contracts", token_ref="ghp_pasted_here")
     assert any("token_ref" in p for p in bad.problems())
+
+
+@pytest.mark.parametrize(
+    "val,want",
+    [("", False), ("false", False), ("0", False), ("FALSE", False),
+     ("true", True), ("1", True), (" True ", True)],
+)
+def test_vault_skip_verify_is_a_boolean(monkeypatch, val, want):
+    from artio_ingest_api import secretref
+    monkeypatch.setenv("VAULT_SKIP_VERIFY", val)
+    assert secretref._skip_verify() is want
+
+
+def test_vault_skip_verify_refuses_a_non_boolean(monkeypatch):
+    from artio_ingest_api import secretref
+    monkeypatch.setenv("VAULT_SKIP_VERIFY", "yes")
+    with pytest.raises(ValueError, match="not a boolean"):
+        secretref._skip_verify()

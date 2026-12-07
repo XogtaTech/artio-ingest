@@ -46,6 +46,10 @@ type Vault struct {
 	mu     sync.Mutex
 	token  string
 	expiry time.Time
+
+	// envErr is a VAULT_* value VaultFromEnv could not use; every request
+	// fails with it rather than run with a guessed setting.
+	envErr error
 }
 
 // VaultFromEnv reads the standard VAULT_* variables: VAULT_ADDR, VAULT_TOKEN,
@@ -53,14 +57,22 @@ type Vault struct {
 // VAULT_NAMESPACE, VAULT_CACERT, VAULT_SKIP_VERIFY.
 func VaultFromEnv() *Vault {
 	v := &Vault{
-		Address:            os.Getenv("VAULT_ADDR"),
-		Token:              os.Getenv("VAULT_TOKEN"),
-		RoleID:             os.Getenv("VAULT_ROLE_ID"),
-		SecretID:           os.Getenv("VAULT_SECRET_ID"),
-		K8sRole:            os.Getenv("VAULT_K8S_ROLE"),
-		Namespace:          os.Getenv("VAULT_NAMESPACE"),
-		CACertFile:         os.Getenv("VAULT_CACERT"),
-		InsecureSkipVerify: os.Getenv("VAULT_SKIP_VERIFY") != "",
+		Address:    os.Getenv("VAULT_ADDR"),
+		Token:      os.Getenv("VAULT_TOKEN"),
+		RoleID:     os.Getenv("VAULT_ROLE_ID"),
+		SecretID:   os.Getenv("VAULT_SECRET_ID"),
+		K8sRole:    os.Getenv("VAULT_K8S_ROLE"),
+		Namespace:  os.Getenv("VAULT_NAMESPACE"),
+		CACertFile: os.Getenv("VAULT_CACERT"),
+	}
+	// Parsed as Vault's own client parses it. It used to be "any non-empty
+	// value", so VAULT_SKIP_VERIFY=false turned verification off.
+	if sv := strings.TrimSpace(os.Getenv("VAULT_SKIP_VERIFY")); sv != "" {
+		b, err := strconv.ParseBool(sv)
+		if err != nil {
+			v.envErr = fmt.Errorf("vault: VAULT_SKIP_VERIFY=%q is not a boolean (use true or false)", sv)
+		}
+		v.InsecureSkipVerify = b
 	}
 	if f := os.Getenv("VAULT_SECRET_ID_FILE"); f != "" && v.SecretID == "" {
 		if b, err := os.ReadFile(f); err == nil {
@@ -73,6 +85,9 @@ func VaultFromEnv() *Vault {
 func (v *Vault) httpClient() (*http.Client, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.envErr != nil {
+		return nil, v.envErr
+	}
 	if v.client != nil {
 		return v.client, nil
 	}

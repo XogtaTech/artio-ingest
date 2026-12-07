@@ -13,8 +13,8 @@
 // objective is format preservation and statelessness rather than descoping.
 // High-cardinality PII would grow the vault without bound, deterministic output
 // is what preserves join keys, and downstream format validation has to keep
-// passing. That is what FF1 is for, and why it ships in the OSS core while the
-// vault does not.
+// passing. That is what FF1 is for, and why it ships inside the ingest tool,
+// where it needs no other service, while the vault is a service of its own.
 //
 // The distinction to hold on to: a vault token is a *pointer* and reveals
 // nothing; an FF1 ciphertext is a *ciphertext* and is reversible with the key.
@@ -22,7 +22,7 @@
 //
 // # Why this is written rather than imported
 //
-// It ships in the OSS core and is given away, so a dependency whose licence
+// It ships in every build of the ingest tool, so a dependency whose licence
 // could complicate that is a liability. FF1 is also small enough to own: a
 // CBC-MAC PRF and a ten-round Feistel network over AES, which is less code than
 // the machinery required to vendor and track someone else's.
