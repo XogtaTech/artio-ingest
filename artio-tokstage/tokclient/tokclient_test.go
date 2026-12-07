@@ -95,8 +95,8 @@ func serveConc(t *testing.T, r *recorder, conc int) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The shipped ladder waits about thirty seconds before giving up, which is
-	// the whole point of it: an engine restart takes eight. A test that walks
+	// The shipped ladder waits 15.5 seconds before giving up, which is the
+	// whole point of it: an engine restart takes eight. A test that walks
 	// the ladder should still finish in milliseconds, so the waits are the only
 	// thing shortened here — the number of attempts is not.
 	c.retryBase, c.retryMax = time.Millisecond, 2*time.Millisecond
@@ -154,6 +154,42 @@ func TestASuspendedVaultIsRetriedThenFails(t *testing.T) {
 	c2 := serve(t, r2)
 	if _, err := c2.Tokenize(context.Background(), []string{"4111111111111111"}); err == nil {
 		t.Fatal("a vault that never recovers was survived")
+	}
+}
+
+// Six attempts have five gaps between them. The loop used to wait once more
+// after the sixth had failed, which delayed the failure by the longest step
+// of the ladder (8s as shipped) and bought nothing.
+func TestNoWaitAfterTheLastAttempt(t *testing.T) {
+	r := &recorder{failures: MaxAttempts + 1}
+	c := serve(t, r)
+	var waits []time.Duration
+	c.after = func(d time.Duration) <-chan time.Time {
+		waits = append(waits, d)
+		ch := make(chan time.Time, 1)
+		ch <- time.Time{}
+		return ch
+	}
+	c.retryBase, c.retryMax = RetryBase, RetryMax
+	if _, err := c.Tokenize(context.Background(), []string{"4111111111111111"}); err == nil {
+		t.Fatal("a vault that never recovers was survived")
+	}
+	r.mu.Lock()
+	attempts := len(r.requests)
+	r.mu.Unlock()
+	if attempts != MaxAttempts {
+		t.Fatalf("%d attempts, want %d", attempts, MaxAttempts)
+	}
+	if len(waits) != MaxAttempts-1 {
+		t.Fatalf("%d waits for %d attempts (%v); want %d, none after the last",
+			len(waits), attempts, waits, MaxAttempts-1)
+	}
+	var total time.Duration
+	for _, w := range waits {
+		total += w
+	}
+	if total != 15500*time.Millisecond {
+		t.Fatalf("the shipped ladder waits %v in all; the comments say 15.5s", total)
 	}
 }
 

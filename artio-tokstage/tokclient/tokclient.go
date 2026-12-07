@@ -34,8 +34,7 @@ const MinPerRequest = 1024
 
 // DefaultConcurrency is how many requests are in flight at once.
 //
-// Four rather than more for the same reason the tokenizer defaults to four
-// workers: this runs on the source system, and the vault is a shared service
+// Two rather than more: this runs on the source system, and the vault is a shared service
 // that other callers are also using. It is a default to raise deliberately, not
 // a number to maximise.
 const DefaultConcurrency = 2
@@ -46,8 +45,9 @@ const DefaultConcurrency = 2
 // closed. See docs/design-decisions.md.
 const MaxAttempts = 6
 
-// RetryBase and RetryMax bound the wait between attempts. Doubling from 500ms
-// to 8s is ~30s of waiting across six attempts.
+// RetryBase and RetryMax bound the wait between attempts. Six attempts have
+// five waits between them, doubling from 500ms and capped at 8s: 0.5+1+2+4+8,
+// 15.5s of waiting in all. There is no wait after the last attempt.
 const (
 	RetryBase = 500 * time.Millisecond
 	RetryMax  = 8 * time.Second
@@ -57,7 +57,7 @@ const (
 //
 // The waits alone were taken for the patience, and they are not it. A vault
 // that is gone refuses the connection and each attempt fails at once, so six
-// attempts cost the ~30s of backoff and the reasoning held. A vault that is
+// attempts cost the 15.5s of backoff and the reasoning held. A vault that is
 // *hung* — listening, accepting, not answering — is the commoner failure of an
 // overloaded service, and there each attempt costs the full request timeout.
 // Six of those is six minutes, not the "inside a minute" this file claimed,
@@ -102,6 +102,9 @@ type Client struct {
 	sem chan struct{}
 	// Fields rather than the constants, so a test can walk the ladder fast.
 	retryBase, retryMax time.Duration
+	// after is the wait between attempts; nil means time.After. A test
+	// replaces it to count the waits without taking them.
+	after func(time.Duration) <-chan time.Time
 	// maxElapsed bounds a whole batch. Zero means MaxElapsed.
 	maxElapsed time.Duration
 
@@ -442,10 +445,19 @@ func (c *Client) batch(ctx context.Context, values []string, id int64) ([]string
 		if !retryable {
 			return nil, err
 		}
+		if attempt == MaxAttempts {
+			// Nothing follows the last attempt, so there is nothing to wait
+			// for: waiting here only delays the failure.
+			break
+		}
+		after := c.after
+		if after == nil {
+			after = time.After
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(wait):
+		case <-after(wait):
 		}
 		if wait *= 2; wait > ceiling {
 			wait = ceiling

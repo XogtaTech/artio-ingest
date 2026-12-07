@@ -222,7 +222,8 @@ Because the stage fails closed rather than writing cleartext, exhausting the
 attempts aborts the run — hours of work for an eight-second blip. Retrying is
 safe: the engine assigns a token once per value for life.
 
-Six attempts doubling to an 8s ceiling, ~30s. The ceiling matters as much as the
+Six attempts, five waits doubling from 500ms to an 8s ceiling: 15.5s, inside
+a 90s budget for the whole batch (`MaxElapsed`). The ceiling matters as much as the
 count: doubling forever turns a dead vault into a run that never finishes.
 
 ---

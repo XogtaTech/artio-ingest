@@ -13,7 +13,7 @@ import (
 //
 // The waits between attempts were taken for the patience of this client, and
 // they are not it. A vault that is *gone* refuses the connection, every
-// attempt fails at once, and six attempts cost only the ~30s of backoff — the
+// attempt fails at once, and six attempts cost only the 15.5s of backoff — the
 // reasoning that was written here. A vault that is *hung* — listening,
 // accepting, never answering — is the commoner failure of an overloaded
 // service, and there each attempt costs the whole request timeout. Six of

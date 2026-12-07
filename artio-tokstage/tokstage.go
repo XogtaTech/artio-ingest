@@ -7,16 +7,28 @@
 // spill file". Applying it after the file is written would protect the copy
 // that leaves and leave the copy that stays.
 //
-// Two modes, and the split is the commercial one (§8.1):
+// A column's mode (Column.Mode) is one of five protections, or none:
 //
-//   - fpe — FF1 format-preserving encryption, embedded, stateless, keyed from
-//     the environment or OpenBao. Ships in the OSS core with no dependency on
-//     any paid component, which is why the cipher lives in this repository
-//     rather than in the vault's.
-//   - vault-token — a random token minted by artio-custody, the paid add-on.
-//     Not implemented here yet; a contract asking for it fails the run rather
-//     than quietly passing the value through, because a column the contract
-//     says is protected must never reach the destination unprotected.
+//   - fpe — FF1 format-preserving encryption, embedded and stateless, under a
+//     key the caller supplies. It has no dependency on any other component,
+//     which is why the cipher lives in this repository rather than the vault's.
+//     Luhn optionally keeps a card number's check digit valid.
+//   - vault-token — a random token minted by artio-custody, through the Vault
+//     interface (tokclient implements it). Without a vault a column asking for
+//     it fails the run rather than passing the value through in the clear.
+//   - encrypt — sealed under the record's subject's key by Artio Keyring,
+//     through the KeyVault interface, so erasing a subject's key erases the
+//     value. It names its subject column and type and states its determinism;
+//     with no keyring it fails the run unless on_unavailable is skip.
+//   - pseudonymize — a keyed HMAC surrogate, its key derived from the master
+//     key under the column's tweak scope.
+//   - mask — the value with all but MaskKeepLast trailing characters masked;
+//     a pci column keeps at most the last four.
+//   - none — classified and deliberately left as it is.
+//
+// A column that asks for a mode this stage cannot apply fails the run; no
+// mode is ever replaced by another, because a column the contract says is
+// protected must never reach the destination unprotected.
 package tokstage
 
 import (
