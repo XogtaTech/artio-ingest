@@ -12,7 +12,7 @@ require (
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
-	github.com/xogtatech/artio-ingest/artio-decode v0.0.0-20261207135843-f4800a2f7082
+	github.com/xogtatech/artio-ingest/artio-decode v0.0.0-20261207151813-27dfc6526067
 	github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a
 	github.com/xogtatech/gomainframe v1.1.0
 	gocloud.dev v0.46.0
