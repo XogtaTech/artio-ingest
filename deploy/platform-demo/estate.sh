@@ -272,11 +272,14 @@ up_db2() {
   # amd64 only, so emulated on Apple silicon: the first start creates the
   # instance and the emr database, which takes several minutes there.
   $COMPOSE -f "$COMPOSE_SRC" up -d source-db2 >/dev/null 2>&1
+  # db2profile is sourced, not left to the login shell: under Rosetta (Colima
+  # on Apple silicon) argv[0] is not preserved, bash does not know it is a
+  # login shell, and db2 was "not found" while the database was up.
   # Ready is the database taking a connection. The setup line in the log is
   # there from the first start onwards, so on a restart it matched at once,
   # while the instance was still coming up and refused every statement.
   for _ in $(seq 1 300); do
-    docker exec artio-src-db2 su - db2inst1 -c 'db2 connect to emr' >/dev/null 2>&1 && return 0; sleep 3
+    docker exec artio-src-db2 su - db2inst1 -c '. ~/sqllib/db2profile; db2 connect to emr' >/dev/null 2>&1 && return 0; sleep 3
   done
   echo "  db2 not ready" >&2; return 1
 }
@@ -304,6 +307,15 @@ up_sybase() {
 # written as the file the container reads at start; HANA deletes it once
 # read, so it is written again every time.
 up_hana() {
+  # SAP ships HANA express for x86_64 Linux only. On Apple silicon it does not
+  # come up: under QEMU it has no asynchronous I/O (io_setup), and under
+  # Rosetta the system database starts but the tenant never does, with no
+  # trace saying why (tried 2026-12-06). Said here rather than after ten
+  # minutes of starting; ARTIO_HANA_ON_ARM=1 tries anyway.
+  if [ "$(docker info --format '{{.Architecture}}' 2>/dev/null)" = aarch64 ] && [ "${ARTIO_HANA_ON_ARM:-0}" != 1 ]; then
+    echo "  hana: SAP HANA express runs on x86_64 Linux only, not on this Apple-silicon Docker (ARTIO_HANA_ON_ARM=1 to try anyway)" >&2
+    return 1
+  fi
   if [ ! -f "$ST/hana.env" ]; then
     (umask 077; echo "ARTIO_HANA_PASSWORD=Hx$(openssl rand -hex 12)7" > "$ST/hana.env")
   fi

@@ -222,8 +222,13 @@ its contracts name `kind: hana` with the host and user as options and the
 password by reference (generated once into `.state/hana.env`). A connector
 reads its table whole, so a HANA pipeline has no watermark and every run
 merges a full read on the keys. HANA wants about 8 GB to itself: a Linux box
-with 12 GB runs it with the other engines stopped, as `ehr.sh` arranges; on
-a Mac the Docker VM would need 16 GB, and the image is amd64 only.
+with 12 GB runs it with the other engines stopped, as `ehr.sh` arranges.
+SAP ships HANA express for x86_64 Linux only, and on Apple silicon it does
+not come up: under QEMU it has no asynchronous I/O, and under Rosetta the
+system database starts but the tenant never does. On a Mac, run every other
+kind and HANA on a Linux box; `estate.sh` says so rather than trying.
+Db2 and Sybase, amd64 only too, run on a Mac under either, faster under
+Rosetta (`colima start --vm-type vz --vz-rosetta`, with Rosetta 2 installed).
 At the end the script prints, for every kind, how many pipelines ran,
 passed and failed, and the log of any that failed.
 

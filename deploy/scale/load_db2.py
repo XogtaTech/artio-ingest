@@ -44,7 +44,9 @@ def db2(script: str) -> subprocess.CompletedProcess:
                    capture_output=True, check=True)
     return subprocess.run(
         ["docker", "exec", CONTAINER, "su", "-", "db2inst1", "-c",
-         f"db2 connect to {DB} > /dev/null && db2 -tvf {remote}"],
+         # db2profile by hand: a login shell is not one under Rosetta, where
+         # argv[0] is not preserved, and db2 is then not on the PATH.
+         f". ~/sqllib/db2profile; db2 connect to {DB} > /dev/null && db2 -tvf {remote}"],
         capture_output=True, text=True)
 
 

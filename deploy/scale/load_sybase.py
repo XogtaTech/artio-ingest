@@ -54,7 +54,11 @@ def errors(out: subprocess.CompletedProcess) -> list[str]:
     only sign. A duplicate key (2601) is a row already loaded, not a failure."""
     lines = (out.stdout + out.stderr).splitlines()
     return [l for i, l in enumerate(lines)
-            if l.startswith("Msg ") and "Msg 2601," not in l] + ([out.stderr.strip()] if out.returncode else [])
+            if l.startswith("Msg ") and "Msg 2601," not in l] + (
+        # isql dying says nothing on stderr (under emulation it can be
+        # killed outright): the exit status and its last words, at least.
+        [f"isql exited {out.returncode}: {(out.stderr.strip() or out.stdout.strip())[-200:] or 'no output'}"]
+        if out.returncode else [])
 
 
 def scalar(sql: str, db: str | None = None) -> int:
@@ -118,6 +122,12 @@ def main():
                        for r in rows[start:start + BATCH]]
             script.append("go")
         out = isql("\n".join(script) + "\n", DB)
+        if out.returncode and not any(l.startswith("Msg ") for l in out.stdout.splitlines()):
+            # isql died with no word from the server: under amd64 emulation
+            # (Apple silicon without Rosetta) the client crashes now and then.
+            # Again is safe: a row already in is a duplicate key, which
+            # errors() does not count.
+            out = isql("\n".join(script) + "\n", DB)
         if errors(out):
             print(f"  {name}: insert error {errors(out)[0][:200]}")
         have = count(name)
