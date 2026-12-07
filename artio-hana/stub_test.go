@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package hana
 
 // A scripted database/sql driver, so the conformance suite can run against
@@ -6,7 +8,7 @@ package hana
 // It is not a HANA emulator and does not pretend to be. What it exercises is
 // everything between database/sql and the contract: NULL becoming absent,
 // value formatting, sticky EOF, double Close, cancellation. The part it
-// cannot reach — the wire protocol, the DSN, HANA's own type names — is
+// cannot reach — the wire protocol, go-hdb's own connector, HANA's type names — is
 // covered by the live test in live_test.go, which needs a server.
 //
 // It hands back go-hdb's OWN types rather than the ones the documentation
@@ -20,11 +22,11 @@ package hana
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"io"
 	"math/big"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -43,9 +45,18 @@ type script struct {
 var (
 	scriptsMu sync.Mutex
 	scripts   = map[string]script{}
+	lastArgs  = map[string][]any{}
 	opened    int
 	closed    int
 )
+
+// argsOf is what the last run of query was bound to.
+func argsOf(query string) []any {
+	scriptsMu.Lock()
+	defer scriptsMu.Unlock()
+
+	return lastArgs[query]
+}
 
 func setScript(query string, s script) {
 	scriptsMu.Lock()
@@ -60,20 +71,37 @@ func connCounts() (int, int) {
 	return opened, closed
 }
 
-type stubDriver struct{}
+// stubConnector is what newConnector returns under test: the seam is a
+// driver.Connector, as go-hdb's is, so the password reaches it the same way.
+type stubConnector struct {
+	o        options
+	password string
+}
 
-func (stubDriver) Open(dsn string) (driver.Conn, error) {
+func (c stubConnector) Driver() driver.Driver { return stubDriver{} }
+
+func (c stubConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	scriptsMu.Lock()
 	opened++
 	scriptsMu.Unlock()
-	// The DSN is kept so a test can assert the password never leaves here.
-	if strings.Contains(dsn, "refuse-me") {
-		// Deliberately echoes the DSN, which is what a careless driver does
-		// and what scrub exists to survive.
-		return nil, errors.New("stub: refusing to connect with " + dsn)
+	if strings.Contains(c.o.host, "refuse-me") {
+		// Deliberately echoes the password, as written and as a URL carries
+		// it, which is what a careless driver does and what scrub exists to
+		// survive.
+		u := url.URL{Scheme: "hdb", User: url.UserPassword(c.o.user, c.password), Host: c.o.host}
+		return nil, errors.New("stub: refusing " + c.password + " via " + u.String())
 	}
 
 	return &stubConn{}, nil
+}
+
+type stubDriver struct{}
+
+func (stubDriver) Open(string) (driver.Conn, error) {
+	return nil, errors.New("stub: use the connector")
 }
 
 type stubConn struct{}
@@ -88,12 +116,17 @@ func (c *stubConn) Close() error {
 	return nil
 }
 
-func (c *stubConn) QueryContext(ctx context.Context, q string, _ []driver.NamedValue) (driver.Rows, error) {
+func (c *stubConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	scriptsMu.Lock()
 	s, ok := scripts[q]
+	bound := make([]any, len(args))
+	for i, a := range args {
+		bound[i] = a.Value
+	}
+	lastArgs[q] = bound
 	scriptsMu.Unlock()
 	if !ok {
 		return nil, errors.New("stub: no script for " + q)
@@ -148,8 +181,9 @@ func (r *stubRows) ColumnTypePrecisionScale(i int) (int64, int64, bool) {
 }
 
 func init() {
-	sql.Register("hana-stub", stubDriver{})
-	driverName = "hana-stub"
+	newConnector = func(o options, password string) (driver.Connector, error) {
+		return stubConnector{o: o, password: password}, nil
+	}
 }
 
 // Values the stub can hand back, matching what go-hdb produces.

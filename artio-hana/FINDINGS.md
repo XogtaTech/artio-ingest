@@ -5,10 +5,20 @@ important source be written against the published connector contract without
 changing it? A contract that has only ever been implemented by its own authors,
 for a tab-separated file, has not been tested.
 
-**Short answer: yes.** The contract expressed SAP HANA without a single change
-to artio-connect. That is the result worth leading with, because the failure
-mode being checked for was "the interface only fits the sources it was
-extracted from".
+**Short answer: yes, for reading — and it changed the contract around the
+reading.** The three methods of `Source` expressed SAP HANA as they were. That
+is the result worth leading with, because the failure mode being checked for
+was "the interface only fits the sources it was extracted from".
+
+It was not "without a single change to artio-connect", which an earlier
+version of this file said. Building and then releasing this connector
+changed the contract in ways recorded below and in artio-connect's
+CHANGELOG for v1.0.0: discovery (`Tables`, `Keys`) was added because of gap 4;
+the credential sentinel joined the suite because of gap 5; and a release
+review found that the contract had never said what the context given to
+`Open` bounds, whether an error is final, what `Next` returns after `Close`,
+or which text form a timestamp takes — and that this connector had answered
+each of those differently from what v1 now requires.
 
 Below is what fitted, what did not, and what the port changed about this
 connector rather than about the contract.
@@ -35,15 +45,22 @@ fields, every one of those would have been a change to the SDK — which is to
 say, a new version of the platform before anybody could read a HANA table with
 a non-default certificate name.
 
-**`Credential` as a func is the right shape.** It is called once, the value
-never leaves `Open`, and nothing retains it. A connector that does not need one
-never causes a vault round trip.
+**`Credential` as a func is the right shape.** It is called once, and a
+connector that does not need one never causes a vault round trip. "Nothing
+retains it" was not true of the first version: database/sql keeps the
+password inside the driver's connector until the pool is closed, which for a
+source is `Close`. The README now says so rather than claiming otherwise.
 
 **The conformance suite is not ceremony.** Sticky EOF, Close-twice,
 Close-after-EOF and cancellation were all constraints this connector had to be
 written to satisfy rather than things it satisfied by accident. Sticky EOF in
 particular: without it a platform retry after a mid-stream network error would
 silently re-read from the start and double a load.
+
+It was also not strict enough. This connector returned `io.EOF` after a
+mid-stream error — a failed read that, asked once more, looked complete — and
+its own test asserted that it should. v1 makes errors final and the suite
+checks it, by cancelling a read and asking three times.
 
 ## What the contract cannot express
 
@@ -58,7 +75,9 @@ the contract throws all of it away so the platform can re-infer downstream what
 the source already knew.
 
 This is not theoretical. It produced the one real defect found while writing
-this connector. go-hdb returns DECIMAL as `*big.Rat`, which normalises:
+this connector. go-hdb returns DECIMAL as an exact rational (its own
+`Decimal`, `type Decimal big.Rat`, or with Go 1.26 a value with database/sql's
+`Decompose`), and either way it normalises:
 `DECIMAL(10,2)` holding `1234.50` arrives as `12345/10`, and a reader that
 renders from the value alone writes `"1234.5"`. Every row then disagrees with
 the next about how many places the column has — from a type that exists to fix
@@ -97,12 +116,24 @@ re-extraction.
 
 This is the gap that will hurt first in production.
 
-### 4. No metadata discovery
+### 4. No metadata discovery — closed in v1
 
-A connector cannot answer "what tables exist here". The authoring UI can offer
-a file picker because the platform knows about files; it cannot offer a table
-picker for HANA, so somebody types `SAPABAP1.BSEG` into a box and finds out
-whether it was right when the run fails.
+A connector could not answer "what tables exist here". The authoring UI could
+offer a file picker because the platform knows about files; it could not offer
+a table picker for HANA, so somebody typed `SAPABAP1.BSEG` into a box and found
+out whether it was right when the run failed.
+
+**Closed.** `Registration.Tables` and `Registration.Keys` are optional
+discovery functions, taking request structs so they can grow within v1. This
+connector implements both from `SYS.TABLES`, `SYS.VIEWS`, `SYS.CONSTRAINTS`
+and `SYS.TABLE_COLUMNS`, with the schema filter and the exclusion of HANA's
+own schemas in the SQL.
+
+It immediately found a mismatch: `Tables` listed names that `Open` refused,
+because a table name was checked against a pattern of plain identifier
+characters and SAP's namespaced tables (`/BIC/AZSALES00`) and any mixed-case
+name failed it. Names are now quoted rather than pattern-checked, so whatever
+`Tables` lists, `Open` reads.
 
 ### 5. The contract states obligations about credentials but not about errors
 
@@ -115,9 +146,17 @@ typo in a hostname into a disclosure in whatever log catches it.
 This connector scrubs, and has a test that fails if it stops. That should be a
 conformance check rather than something each connector author remembers.
 
-**Suggested for the suite:** a fixture whose credential is a known sentinel,
-and an assertion that the sentinel appears in no error returned by `Open` or
-`Next`.
+**Done in v1:** `Verify` opens every fixture with a sentinel credential and
+fails if it appears in any error from `Open`, `Next` or `Close` — as written,
+or in any form URL escaping gives it.
+
+That last clause is from this connector. A release review found that a
+password with a space in it (`my pass+1`) reached an error as `my%20pass+1`:
+the DSN escaped it as URL userinfo, and the scrubber searched for the password
+as written and as a query string escapes it, which is a different form. The
+fix was not a better scrubber but no DSN: the password now goes straight to
+go-hdb's `NewBasicAuthConnector`, and there is no string to leak. The
+scrubber stays as a backstop and knows every form.
 
 ## The bug a stub cannot find
 
@@ -172,39 +211,52 @@ modelled on what the dependency does.
 ## What this connector had to get right that the contract does not mention
 
 - **A table name is not a bind parameter.** No SQL dialect has a placeholder
-  for an identifier, so `Location` interpolated into a SELECT is either
-  validated or it is an injection — and `Location` is a field somebody fills in
-  from a form. It is validated against a HANA identifier pattern; anything else
-  is refused and pointed at `options.query`.
-- **Passwords contain `@` and `/`.** Routinely, in SAP estates. A DSN built by
-  concatenation points at a different host when one arrives.
+  for an identifier, so `Location` in a SELECT is either quoted or it is an
+  injection — and `Location` is a field somebody fills in from a form. Each
+  part is sent as a quoted identifier; an earlier pattern of allowed
+  characters was safe but refused real SAP names.
+- **Passwords contain `@`, `/` and spaces.** Routinely, in SAP estates. A DSN
+  built by concatenation points at a different host when one arrives, and one
+  built properly escapes the password into a form an error-scrubber has to
+  know about. Not building one at all is the fix.
 - **Sessions are what a HANA administrator counts.** The pool is pinned to one
   connection: a source is read by one goroutine in order, and a pool that opens
   five costs five sessions per pipeline for nothing.
 - **BLOBs are hex.** A binary column pasted raw into a text pipeline is not
-  recoverable and may not be valid UTF-8.
+  recoverable and may not be valid UTF-8. (Lowercase since v1, which fixed
+  one form for every connector.)
+- **A timestamp is not UTC because a driver says so.** go-hdb hands a HANA
+  TIMESTAMP over as a `time.Time` in UTC, and the first version wrote it with a
+  `Z`. HANA's timestamps have no zone; v1's text forms say a zone-less value
+  carries no designator, and this connector now writes none.
+- **NULL can arrive wrapped.** go-hdb's `NullDecimal` and friends hold a NULL
+  inside a struct; unwrapped, it became a present empty string rather than an
+  absent field — and the test written for it asserted the wrong answer.
 
-## What is not proven
+## What is proven, and what is not
 
-The conformance suite and every test here run against a scripted
-`database/sql` driver, not against HANA. That covers everything between
-`database/sql` and the contract — NULL handling, value formatting, EOF, Close,
-cancellation — and covers none of the wire protocol, the DSN as go-hdb parses
-it, or HANA's own type names as they actually arrive.
+The conformance suite and every unit test run against a scripted
+`database/sql` driver, which covers everything between `database/sql` and the
+contract — NULL handling, value formatting, EOF, errors, Close, cancellation —
+and none of the wire protocol.
 
-`live_test.go` runs the same fixtures against a real instance and is skipped
-unless `ARTIO_HANA_HOST` is set; `testdata/hana-express/` starts one on Docker.
-Until that has been run, this connector is contract-conformant and not yet
-field-proven, and the README says so.
+For a long time that was all. SAP HANA Express is amd64 only and its
+persistence layer requires Linux kernel AIO; under Docker Desktop's x86-64
+emulation on Apple Silicon `io_setup(2)` returns `ENOSYS` and the nameserver
+dies during persistence initialisation, whatever the configuration.
+`testdata/hana-express/up.sh` detects this in two seconds and says so.
 
-**It has not been run, and not for want of trying.** SAP HANA Express is amd64
-only and its persistence layer requires Linux kernel AIO. Under Docker
-Desktop's x86-64 emulation on Apple Silicon, `io_setup(2)` returns `ENOSYS`,
-so the nameserver dies during persistence initialisation regardless of
-configuration — proven by the same syscall succeeding natively on arm64 in the
-same VM. `testdata/hana-express/up.sh` now detects this in two seconds and
-says so. The live run needs an amd64 host.
+On an amd64 host it runs. `live_test.go` — the conformance suite with
+discovery, every type's text form, a mixed-case namespaced table, and a failed
+login — passed against HANA express 2.0 on 2026-12-06, and the Artio platform
+demo read 36,000 rows through this connector and compared each value with the
+row it loaded.
 
-The decimal bug above is the argument for doing it. It was caught without a
-server, but only because the driver's type was constructed by hand on
-suspicion. The next one of its kind will not be found that way.
+What is still not proven is a production SAP system: S/4HANA's own schemas,
+NCLOB-heavy tables, billions of rows in BSEG, and the privileges a real
+reader account holds. That is why this is v0.1.0.
+
+The decimal bug above is the argument for running the live tests on every
+change. It was caught without a server, but only because the driver's type
+was constructed by hand on suspicion. The next one of its kind will not be
+found that way.

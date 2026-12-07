@@ -1,12 +1,14 @@
-module github.com/XogtaTech/artio-hana
+module github.com/xogtatech/artio-hana
 
-go 1.26.11
+go 1.26.0
 
 require (
 	github.com/SAP/go-hdb v1.18.4
-	github.com/XogtaTech/artio-connect v0.0.0
+	github.com/xogtatech/artio-connect v1.0.0
 )
 
 require golang.org/x/text v0.42.0 // indirect
 
-replace github.com/XogtaTech/artio-connect => ../artio-connect
+// Development only: the in-tree copy of the contract. RELEASE.md says when
+// this goes — after artio-connect v1.0.0 is tagged, and before this module is.
+replace github.com/xogtatech/artio-connect => ../artio-connect

@@ -65,8 +65,8 @@ Then, once it reports ready — several minutes the first time:
 ```sh
 export ARTIO_HANA_HOST=localhost:39041
 export ARTIO_HANA_USER=SYSTEM
-export ARTIO_HANA_PASSWORD=HXEHana1
-export ARTIO_HANA_TLS=off
+export ARTIO_HANA_PASSWORD="$(cat ~/.artio-hana-express/password)"
+export ARTIO_HANA_TLS_SKIP_VERIFY=true   # its certificate is self-signed
 go test -run TestLive -v ./...
 ```
 
@@ -79,5 +79,5 @@ container, not from an environment variable, which is the one thing about this
 setup that is better than the alternative: an environment variable is visible
 in `docker inspect` and in the process table for the life of the container.
 
-The password below is the SAP documentation's own example and this instance
-holds nothing. Do not reuse it anywhere that matters.
+`up.sh` makes a new random password each time and writes it, readable only by
+you, to `~/.artio-hana-express/`. None is kept in this repository.

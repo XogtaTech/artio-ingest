@@ -74,8 +74,9 @@ DSN_REF = {k: f"{DS['dsn']}_{v}" for k, v in {
     "oracle": "ORACLE", "db2": "DB2", "sybase": "SYBASE", "hana": "HANA", "sqlite": "SQLITE"}.items()}
 # HANA is read through its connector (artio-hana, in artio-extract): the
 # credential is its password alone, and where it is and who signs in are the
-# connection's options. tls off: the demo's HANA is on this machine.
-HANA_OPTIONS = {"host": "127.0.0.1:55547", "user": "SYSTEM", "tls": "off"}
+# connection's options. TLS without verifying the certificate: the demo's
+# HANA is on this machine, with the self-signed one HANA express makes.
+HANA_OPTIONS = {"host": "127.0.0.1:55547", "user": "SYSTEM", "tls_skip_verify": "true"}
 # A database kind whose tables are read whole on every run: a connector has
 # no predicate to push down, so there is no watermark. A table with a change
 # column is merged on its keys each run, the rest are the day's snapshot.

@@ -87,9 +87,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.21.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.13.1 // indirect
-	github.com/XogtaTech/artio-connect v0.0.0
 	github.com/XogtaTech/artio-dq v0.0.0
-	github.com/XogtaTech/artio-hana v0.0.0
 	github.com/XogtaTech/artio-obs v0.0.0
 	github.com/XogtaTech/artio-tokstage v0.0.0
 	github.com/andybalholm/brotli v1.2.7 // indirect
@@ -119,6 +117,8 @@ require (
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/xogtatech/artio-connect v1.0.0
+	github.com/xogtatech/artio-hana v0.1.0
 	github.com/xogtatech/artio-keyring/client v0.0.0
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
@@ -157,6 +157,6 @@ replace github.com/xogtatech/artio-keyring/client => ../../artio-keyring/client
 
 replace github.com/xogtatech/artio-keyring/core => ../../artio-keyring/core
 
-replace github.com/XogtaTech/artio-connect => ../artio-connect
+replace github.com/xogtatech/artio-connect => ../artio-connect
 
-replace github.com/XogtaTech/artio-hana => ../artio-hana
+replace github.com/xogtatech/artio-hana => ../artio-hana

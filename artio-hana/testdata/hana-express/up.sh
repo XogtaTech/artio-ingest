@@ -7,7 +7,6 @@
 # README.md in this directory.
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 name=artio-hana-express
 
 # Preflight: kernel AIO, which HANA's persistence layer requires.
@@ -73,8 +72,13 @@ fi
 # with a password file it cannot read rather than with a mount error.
 mount="$HOME/.artio-hana-express"
 mkdir -p "$mount"
-cp "$here/password.json" "$mount/password.json"
-chmod 600 "$mount/password.json"
+# A password made for this container, not one written in the repository:
+# HANA's policy wants upper and lower case and a digit, which the fixed
+# prefix and suffix supply around the random part.
+password="Hxe$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')Q7"
+umask 077
+printf '{"master_password": "%s"}\n' "$password" > "$mount/password.json"
+printf '%s\n' "$password" > "$mount/password"
 
 # SAP's documented run command sets kernel.shmmax, shmall and shmmni. None of
 # them is passed here, and that is deliberate rather than an omission:
@@ -109,8 +113,8 @@ while [ $i -lt 180 ]; do
 		echo
 		echo "  export ARTIO_HANA_HOST=localhost:39041"
 		echo "  export ARTIO_HANA_USER=SYSTEM"
-		echo "  export ARTIO_HANA_PASSWORD=HXEHana1"
-		echo "  export ARTIO_HANA_TLS=off"
+		echo "  export ARTIO_HANA_PASSWORD=\"\$(cat $mount/password)\""
+		echo "  export ARTIO_HANA_TLS_SKIP_VERIFY=true   # its certificate is self-signed"
 		echo "  go test -run TestLive -v ./..."
 		exit 0
 	fi

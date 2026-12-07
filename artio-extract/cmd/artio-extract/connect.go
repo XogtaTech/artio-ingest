@@ -3,15 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
-	connect "github.com/XogtaTech/artio-connect"
+	connect "github.com/xogtatech/artio-connect"
 
 	"github.com/XogtaTech/artio-extract/internal/fileextract"
 	"github.com/XogtaTech/artio-extract/internal/manifest"
@@ -20,7 +21,7 @@ import (
 )
 
 // runConnect reads a source through a connector written against the
-// published contract (github.com/XogtaTech/artio-connect), as the sql, files
+// published contract (github.com/xogtatech/artio-connect), as the sql, files
 // and kafka paths read theirs, and lands it the same way: through the
 // tokenize and validate stages, into Parquet, with a manifest.
 //
@@ -47,7 +48,8 @@ func runConnect(args []string) int {
 	sample := fs.Int("sample", 0, "print up to N rows and the schema as JSON and exit")
 	listTables := fs.Bool("list-tables", false, "print the tables the source holds as JSON and exit")
 	describeKeys := fs.Bool("describe-keys", false, "print each table's key and NOT NULL columns as JSON and exit")
-	schema := fs.String("schema", "", "with -describe-keys: the schema to describe")
+	schema := fs.String("schema", "", "with -describe-keys: the schema to describe; with -list-tables: list only this schema")
+	keyTables := fs.String("tables", "", "with -describe-keys: only these tables of -schema, comma separated")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...]")
 	dropSpec := fs.String("drop", "", "columns to leave out, comma separated")
 	addSpec := fs.String("add", "", "constant columns as name:type=value[,...] (contract schema.added): the business day a snapshot is read for, stamped on every row")
@@ -64,6 +66,14 @@ func runConnect(args []string) int {
 	_ = fs.Parse(args)
 	applyPipelineFlags()
 
+	// A connector may not take a built-in source kind: a contract naming
+	// "sql" means the sql path, and a connector registered as sql would be
+	// unreachable at best and read instead of it at worst. Refused before
+	// anything else, so a build with one fails on its first use.
+	if err := reservedKinds(connect.Registered()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
 	if *kinds {
 		return printKinds()
 	}
@@ -87,14 +97,19 @@ func runConnect(args []string) int {
 		options["query"] = *query
 	}
 	cfg := connect.Config{Kind: *kind, Location: *location, Options: options, Credential: credentialFromEnv}
-	ctx, stop := context.WithCancel(context.Background())
+	// The context a source is opened with lives until it is closed: the
+	// contract makes it the source's lifetime, not a bound on opening, so no
+	// timeout is put on it here. A signal cancels it, which is how a read is
+	// stopped — the connector returns an error from Next and the run fails
+	// rather than landing a truncated table as whole.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	switch {
 	case *listTables:
-		return connectListTables(ctx, reg, cfg)
+		return connectListTables(ctx, reg, cfg, *schema)
 	case *describeKeys:
-		return connectDescribeKeys(ctx, reg, cfg, *schema)
+		return connectDescribeKeys(ctx, reg, cfg, connect.KeysRequest{Schema: *schema, Tables: parseList(*keyTables)})
 	case *schemaOnly || *sample > 0:
 		return connectSample(ctx, reg, cfg, *sample)
 	}
@@ -199,11 +214,27 @@ func runConnect(args []string) int {
 
 // credentialFromEnv hands a connector the credential artio-run resolved,
 // only when the connector asks for it.
-func credentialFromEnv() (string, error) {
+func credentialFromEnv(context.Context) (string, error) {
 	if v := os.Getenv("PARQ_DSN"); v != "" {
 		return v, nil
 	}
 	return "", connect.ErrNoCredential
+}
+
+// builtinKinds are the source kinds artio-extract reads itself, which a
+// connector may not register as. artio-run's contract keeps the same list.
+var builtinKinds = []string{"sql", "unload", "files", "kafka"}
+
+func reservedKinds(regs []connect.Registration) error {
+	for _, r := range regs {
+		for _, b := range builtinKinds {
+			if r.Kind == b {
+				return fmt.Errorf("connect: a connector is registered as %q, which is a built-in "+
+					"source kind; rename the connector (the built-ins are %s)", r.Kind, strings.Join(builtinKinds, ", "))
+			}
+		}
+	}
+	return nil
 }
 
 // describeRead is what the manifest records as having been read: the query,
@@ -228,7 +259,9 @@ func printKinds() int {
 		r, _ := connect.Lookup(k)
 		out = append(out, kind{Kind: k, Describe: r.Describe, Listable: r.Tables != nil, Keys: r.Keys != nil})
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"connectors": out, "contract": connect.Version}); err != nil {
+	// The contract's version is the artio-connect module's, fixed when this
+	// binary was built; there is no separate number to report.
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"connectors": out}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -237,14 +270,14 @@ func printKinds() int {
 
 // connectListTables prints what the source holds, in -list-tables' shape for
 // the sql path, so the authoring API reads both the same way.
-func connectListTables(ctx context.Context, reg connect.Registration, cfg connect.Config) int {
+func connectListTables(ctx context.Context, reg connect.Registration, cfg connect.Config, schema string) int {
 	if reg.Tables == nil {
 		fmt.Fprintf(os.Stderr, "connect: the %s connector cannot list its tables; name one\n", reg.Kind)
 		return 1
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	tables, err := reg.Tables(ctx, cfg)
+	tables, err := reg.Tables(ctx, cfg, connect.TablesRequest{Schema: schema})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -263,14 +296,14 @@ func connectListTables(ctx context.Context, reg connect.Registration, cfg connec
 // connectDescribeKeys prints -describe-keys' shape: a connector declares a
 // primary key and NOT NULL columns; uniques, identities and rowversions are
 // sql-catalog notions it has no way to report, and are left empty.
-func connectDescribeKeys(ctx context.Context, reg connect.Registration, cfg connect.Config, schema string) int {
+func connectDescribeKeys(ctx context.Context, reg connect.Registration, cfg connect.Config, req connect.KeysRequest) int {
 	if reg.Keys == nil {
 		fmt.Fprintf(os.Stderr, "connect: the %s connector cannot describe keys\n", reg.Kind)
 		return 1
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	keys, err := reg.Keys(ctx, cfg, schema)
+	keys, err := reg.Keys(ctx, cfg, req)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -311,7 +344,7 @@ func connectSample(ctx context.Context, reg connect.Registration, cfg connect.Co
 	rows := []map[string]any{}
 	for len(rows) < limit {
 		values, present, err := src.Next()
-		if errors.Is(err, io.EOF) {
+		if err == io.EOF {
 			break
 		}
 		if err != nil {

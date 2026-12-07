@@ -7,7 +7,8 @@ import (
 // RowSource is a source of text rows from outside this package: an
 // artio-connect connector, whose Source has exactly this shape. Every value
 // is text and present[i] false means absent (a NULL downstream), the same two
-// rules the file readers follow.
+// rules the file readers follow. The end is io.EOF itself, unwrapped, which
+// the contract guarantees and Reader.Next relies on (err == io.EOF).
 type RowSource interface {
 	Columns() []string
 	Next() (values []string, present []bool, err error)

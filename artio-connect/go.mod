@@ -1,3 +1,3 @@
-module github.com/XogtaTech/artio-connect
+module github.com/xogtatech/artio-connect
 
-go 1.26.11
+go 1.22
