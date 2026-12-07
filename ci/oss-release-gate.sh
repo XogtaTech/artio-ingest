@@ -39,7 +39,9 @@ private="artio-keyring artio-custody artio-orchestra"
 # by path because they are not repositories yet; the gate holds them to the
 # open rules regardless, which is what makes extracting them later a move
 # rather than a rewrite.
-apache_dirs="artio-ingest/artio-connect artio-ingest/artio-decode artio-ingest/artio-hana"
+# artio-connect, artio-hana and artio-connector-mongodb were extracted to their
+# own public repositories (each with its own CI) and are required here by tag.
+apache_dirs="artio-ingest/artio-decode"
 
 # Module path prefixes, so a require can be traced to the tier it belongs to.
 # Case matters: these are Go module paths, not GitHub URLs.

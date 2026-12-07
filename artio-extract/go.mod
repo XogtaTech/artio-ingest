@@ -156,7 +156,3 @@ replace github.com/XogtaTech/artio-tokstage => ../artio-tokstage
 replace github.com/xogtatech/artio-keyring/client => ../../artio-keyring/client
 
 replace github.com/xogtatech/artio-keyring/core => ../../artio-keyring/core
-
-replace github.com/xogtatech/artio-connect => ../artio-connect
-
-replace github.com/xogtatech/artio-hana => ../artio-hana

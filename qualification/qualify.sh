@@ -478,10 +478,13 @@ record 7 "NOT RUN" "another person diagnoses a blocked batch from the runbook" \
 # arriving in the warehouse as Go struct internals, with the whole suite
 # green. It was caught by constructing the driver's type by hand on
 # suspicion, and the next one of its kind will not be.
-hana_dir="$root/artio-hana"
-if [ ! -d "$hana_dir" ]; then
+# artio-hana is its own public repository now; its live tests are run from
+# the release artio-extract requires, so this checks the connector that ships.
+hana_ver=$(sed -n 's/^[[:space:]]*github.com\/xogtatech\/artio-hana \(v[^ ]*\).*/\1/p' "$root/artio-extract/go.mod")
+hana_dir="$out/artio-hana"
+if [ -z "$hana_ver" ] || ! git clone -q --depth 1 --branch "$hana_ver" https://github.com/xogtatech/artio-hana "$hana_dir" 2>/dev/null; then
 	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
-		"artio-hana is not in this checkout"
+		"could not fetch artio-hana ${hana_ver:-(not in artio-extract/go.mod)} from github.com/xogtatech/artio-hana"
 elif ! command -v go >/dev/null 2>&1; then
 	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
 		"go is not installed; the live tests are go tests"
@@ -508,7 +511,7 @@ else
 		fi
 	elif grep -qiE "io_setup|Function not implemented" "$out/step8.log"; then
 		record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
-			"HANA could not start: io_setup(2) is ENOSYS under x86-64 emulation. This needs an amd64 host; see artio-hana/testdata/hana-express/README.md"
+			"HANA could not start: io_setup(2) is ENOSYS under x86-64 emulation. This needs an amd64 host; see testdata/hana-express/README.md in github.com/xogtatech/artio-hana"
 	else
 		record 8 FAIL "the HANA connector against a real SAP HANA" \
 			"the live tests failed; see $out/step8.log"

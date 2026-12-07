@@ -35,13 +35,11 @@ jobs:
       matrix:
         module:
           - artio-catalog
-          - artio-connect
           - artio-decode
           - artio-extract
           - artio-load
           - artio-run
           - artio-dq
-          - artio-hana
           - artio-ship
           - artio-tokstage
           - artio-obs
@@ -74,14 +72,8 @@ jobs:
           GIT_SSH_COMMAND="ssh -i $HOME/.ssh/artio_keyring -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
             git clone --depth 1 --branch main git@github.com:XogtaTech/artio-keyring.git ../artio-keyring
 
-      # The connector SDK and the HANA connector are libraries: their go.mod
-      # says the oldest Go they build with (1.22, 1.26.0), not the one to
-      # test and scan with. Installing that minimum made govulncheck report
-      # the standard library's own fixed vulnerabilities as theirs. They run
-      # on current Go here; their own CI also builds them at the minimum.
       - uses: actions/setup-go@v5
         with:
-          go-version: ${{ (matrix.module == 'artio-connect' || matrix.module == 'artio-hana') && 'stable' || '' }}
           go-version-file: ${{ matrix.module }}/go.mod
           cache-dependency-path: ${{ matrix.module }}/go.sum
 

@@ -61,12 +61,13 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
   done
   # The out-of-process connectors: artio-extract finds them in
   # ARTIO_CONNECTORS_DIR (~/.artio/connectors), not compiled into it, so each
-  # is its own program, built from its own module.
+  # is its own program. Installed from its published release, the way a user
+  # adds one to a released platform.
   CONN=${ARTIO_CONNECTORS_DIR:-$HOME/.artio/connectors}
   mkdir -p "$CONN"
-  for c in mongodb; do
-    printf '  %-30s' "artio-connector-$c"
-    ( cd "$INGEST/connectors/$c" && go build -trimpath -o "$CONN/artio-connector-$c" . )
+  for c in github.com/xogtatech/artio-connector-mongodb@v0.1.0; do
+    printf '  %-30s' "$(basename "${c%@*}")"
+    GOBIN="$CONN" go install -trimpath "$c"
     echo ok
   done
   # Db2, for the EHR set's db2 kind: artio-extract built against IBM's CLI
