@@ -1,10 +1,10 @@
-# copyparq build & release
+# artio-decode build & release
 #
 # Binaries are pure-Go and statically linked (CGO disabled), so cross-compiling
 # is just a matter of GOOS/GOARCH — no cross toolchains needed.
 
-BINARY  := copyparq
-PKG     := ./cmd/copyparq
+BINARY  := artio-decode
+PKG     := ./cmd/artio-decode
 DIST    := dist
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -28,7 +28,7 @@ build:
 
 ## test: fast offline tests (no Arrow needed)
 test:
-	go test ./decode/... ./copybook/... ./config/... ./index/... ./encoding/... ./reader/... ./conformance/...
+	go test ./conformance/... ./index/...
 
 conformance:
 	go test ./conformance/... -v
@@ -47,7 +47,7 @@ test-all:
 #   make dist-aix-ppc64         # just that one archive
 #   make dist-linux-ppc64le     # just that one
 #   make release PLATFORMS=...   # all of a custom subset
-# windows -> .zip (copyparq.exe); others -> .tar.gz (copyparq). Each archive
+# windows -> .zip (artio-decode.exe); others -> .tar.gz (artio-decode). Each archive
 # bundles README.md, LICENSE, NOTICE.
 
 define gen_target

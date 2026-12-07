@@ -3,14 +3,14 @@
 #
 #   ci/check.sh
 #
-# There is a GitHub workflow beside this file and no remote to run it on. It
-# describes the same checks and has never executed: when this script was first
-# run, two of the modules in that workflow's matrix carried files gofmt would
+# There is a GitHub workflow beside this file, which runs the same checks on
+# every push. When this script was first written that workflow had no remote to
+# run on, and two of the modules in its matrix carried files gofmt would
 # rewrite, which its own formatting step would have failed on. A gate that
 # cannot fire does not hold anything — it records an intention.
 #
-# So this is what gates, and it covers more than the workflow does: the
-# workflow names nine modules and the repository has fourteen. The five it
+# This script covers more than the workflow does: the
+# workflow names ten modules and the repository has fifteen. The five it
 # leaves out are the deploy/ tools, and two of them were among the unformatted.
 # Modules are found here rather than listed, so the next one cannot be missed
 # the same way.

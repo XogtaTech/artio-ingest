@@ -265,10 +265,9 @@ Binaries are pure-Go and statically linked, so cross-compiling needs no
 toolchains. The release matrix in the Makefile is `linux/{amd64,arm64,ppc64le,ppc64}`,
 `aix/ppc64`, `windows/{amd64,arm64}`, `darwin/{amd64,arm64}`; `make release`
 packages Windows as `.zip` and everything else as `.tar.gz` with README,
-LICENSE and NOTICE, plus `SHA256SUMS`. Note that the Makefile still names the
-binary and package `copyparq` (`./cmd/copyparq`, which no longer exists), so
-`make build`, `make release` and `make test` fail until it is updated; the `go`
-commands above are what works today.
+LICENSE and NOTICE, plus `SHA256SUMS`. `make build` builds `./cmd/artio-decode`
+for the host; `make test` runs the tests that do not need Arrow and
+`make test-all` runs them all.
 
 ## Adding code pages
 

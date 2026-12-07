@@ -148,8 +148,13 @@ Protection is fail-closed. If a contract requires Artio Custody and Artio Custod
 unavailable, the run stops. It does not land cleartext or silently substitute a
 weaker mode.
 
-Most of the platform is open source. **Artio Custody is the licensed component
-and is not planned for open-source release.** An open-source-only deployment can
+Most of the platform is open source. **Artio Custody is source-available under
+the Business Source License 1.1, at
+[github.com/xogtatech/artio-custody](https://github.com/xogtatech/artio-custody).**
+Non-production use is open to everyone, and production use is free for an
+organization with fewer than 50 employees and under US$50 million in revenue;
+other production use needs a commercial licence. Each version becomes Apache 2.0
+four years after it is published. A deployment without Artio Custody can
 choose FF1 for a PCI field, but the contract records the choice and requires an
 explicit acknowledgement of the different security boundary.
 

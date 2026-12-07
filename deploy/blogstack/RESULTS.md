@@ -22,11 +22,11 @@ every person mints a key. It happens once.
 **Warm** is every night after that — the steady state, where the vaults already
 know these people and resolve rather than assign.
 
-| source | cold | warm | rows/s (warm) | peak RSS |
+| source | cold | warm | rows/s (warm) | peak RSS (cold / warm) |
 |---|---|---|---|---|
-| EBCDIC, fixed-format, 4.89 GB | 280.3s | **173.4s** | 57,656 | 368 MB |
-| EBCDIC, RDW + OCCURS DEPENDING ON, 1.58 GB | 234.8s | **144.5s** | 69,199 | 93 MB |
-| Postgres, 10M rows | 101.3s | **45.4s** | 220,312 | 107 MB |
+| EBCDIC, fixed-format, 4.89 GB | 280.3s | **173.4s** | 57,656 | 383 / 368 MB |
+| EBCDIC, RDW + OCCURS DEPENDING ON, 1.58 GB | 234.8s | **144.5s** | 69,199 | 99 / 93 MB |
+| Postgres, 10M rows | 101.3s | **45.4s** | 220,312 | 107 / 107 MB |
 
 ## What that is in absolute terms
 
@@ -80,7 +80,7 @@ vault stacks, two replicated Postgres pairs, and four source databases
 The small core budget is deliberate. This process runs on the customer's
 database server or mainframe LPAR, not on infrastructure anyone provisioned for
 it, so taking two cores rather than eight is the point rather than a limitation.
-Peak memory is 88–372 MB.
+Peak memory is 93–383 MB (`bench.tsv`, all six runs).
 
 ## Reproducing
 

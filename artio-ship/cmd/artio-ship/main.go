@@ -88,7 +88,8 @@ downstream trigger signal.
 Single static binary. No runtime dependencies. Zero JVM. Zero Python.
 
 Providers:   azure | aws | gcs | s3compat
-Backends:    azcopy (azure) | rclone (aws, gcs, s3compat)
+Backends:    azcopy (azure) | rclone (aws, gcs, s3compat) | native (cloud SDKs
+             compiled in, any provider; the only backend, and the default, on AIX)
 
 Examples:
   # Azure ADLS Gen2
@@ -155,9 +156,10 @@ Examples:
 	f.StringVar(&authMethodStr, "auth-method", "sas",
 		"Credential type in Vault: sas | service_principal | access_key | iam_role | hmac | service_account")
 	f.StringVar(&backendStr, "backend", "",
-		"Transfer binary: azcopy | rclone (auto-selected by provider if empty)")
+		"Transfer backend: azcopy | rclone | native (SDKs compiled in, no external binary); "+
+			"if empty, azcopy for azure and rclone otherwise, and native on AIX")
 	f.StringVar(&cfg.BackendBin, "backend-bin", "",
-		"Path to backend binary (default: azcopy or rclone on PATH)")
+		"Path to backend binary (default: azcopy or rclone on PATH; unused by native)")
 
 	// ── Destination ─────────────────────────────────────────────────────────
 	f.StringVar(&cfg.Bucket, "bucket", "", "Azure: <account>/<container> | Others: bucket name (required)")

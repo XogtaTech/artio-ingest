@@ -397,10 +397,9 @@ go test ./... -race -count=1
 go vet ./... && golangci-lint run ./...   # .golangci.yml
 ```
 
-The `Makefile` still names the retired `cloudcopy` command path
-(`./cmd/cloudcopy`), so its `all`, `linux-amd64`, `verify-static`, `ci` and
-`dist-aix-ppc64` targets do not build until it is updated; use the commands
-above. Integration tests in `internal/integration/` run only with
+The `Makefile` builds `./cmd/artio-ship`: `make all` for the five desktop and
+server targets, `make dist-aix-ppc64` for AIX (the native backend is the only
+one there). Integration tests in `internal/integration/` run only with
 `ADLS_INTEGRATION=true` against a dev Vault and Azurite.
 
 ---
@@ -475,7 +474,7 @@ artio-ship/
 ├── .golangci.yml
 ├── CONTRIBUTING.md
 ├── go.mod                             cobra, azblob/azidentity and aws-sdk-go-v2 (native backend)
-├── Makefile                           Stale: still targets cmd/cloudcopy
+├── Makefile                           Platform builds of cmd/artio-ship, incl. dist-aix-ppc64
 ├── LICENSE                            Apache 2.0
 └── README.md
 ```

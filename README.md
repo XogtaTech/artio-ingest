@@ -10,9 +10,9 @@ be exposed to the cloud.
 | Tool | Role | Status |
 |---|---|---|
 | gomainframe | Published Apache-2.0 Go module for copybooks, EBCDIC, mainframe numeric formats, framing, and DB2 LOAD cards | Consumed as `github.com/xogtatech/gomainframe` v1.0.3, pinned in artio-decode and artio-extract (strict packed-decimal sign validation: a digit in the sign position is a framing error, not a positive number). Upgrading from v1.0.2 makes decoding stricter: mis-framed records that used to decode into plausible values now fail |
-| artio-decode | gomainframe records to Arrow/Parquet (pure Go, AIX); owns the decode loop, its Parquet writer, and shard rolling | Built and conformance-tested |
-| artio-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase/SQLite pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `sql -bulk` (PG COPY binary), `files` (csv/jsonl/avro/parquet), `kafka` (bounded topic windows), `verify`, `resync` (delivers shards a run had to hold locally); parallel, watermark incremental, manifests; `-shard-bytes` on every extractor including `unload`; column DQ and tokenization in the stream | Code complete; tests included |
-| artio-ship | Any-cloud transfer: azcopy / rclone / native SDK backends (native = the only backend on AIX; `make dist-aix-ppc64`) | Code complete incl. native backend; keeps its own CI workflow |
+| artio-decode | gomainframe records to Arrow/Parquet (pure Go; `make dist-aix-ppc64` builds `cmd/artio-decode` for AIX); owns the decode loop, its Parquet writer, and shard rolling | Built and conformance-tested |
+| artio-extract | Extraction: `unload` (mainframe files), `sql` (PG/MySQL/MSSQL/Oracle/Sybase/SQLite pure-Go; DB2 `-tags db2sql`; any ODBC `-tags odbcsql`), `sql -bulk` (PG COPY binary), `files` (csv/jsonl/avro/parquet), `kafka` (bounded topic windows), `verify`, `resync` (delivers shards a run had to hold locally); parallel, watermark incremental, manifests; `-shard-bytes` on every extractor including `unload`; column DQ and tokenization in the stream; does not build for AIX (its pure-Go SQLite driver, `modernc.org/sqlite`, has no AIX port) | Code complete; tests included |
+| artio-ship | Any-cloud transfer: azcopy / rclone / native SDK backends (native = the only backend on AIX; `make dist-aix-ppc64` in artio-ship builds `cmd/artio-ship` for aix/ppc64) | Code complete incl. native backend; keeps its own CI workflow |
 | artio-load | Iceberg read/write: `append` (zero-rewrite AddFiles), `snapshot` (replace one partition), atomic `upsert` (copy-on-write), `catalog` (browse namespaces, tables, columns); catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; `-create-if-absent` and gated schema evolution; replay guard (input-manifest SHA), commit-conflict retry, orphan cleanup; an append-only Delta adapter behind `-tags delta`; merge-on-read declined loudly (docs/repro-iceberg-mor) | Code complete; iceberg-go v0.6.0 seams isolated in internal/ice/ice.go |
 | artio-run | Single-run contracts: `scaffold`, `validate`, `scan-secrets`, `run`, `status`, `archive`; capability-gated validation, drift and history DQ pre-commit, Artio Orchestra governance bundles, OpenLineage run events, metrics and a trace per run | Code complete; `validate` refuses features the toolchain cannot honour |
 | artio-tokstage | In-stream protection: FF1 format-preserving encryption (NIST-vector tested), the artio-custody batch client, `encrypt` under a per-subject key from Artio Keyring, and the text operators `pseudonymize` (keyed HMAC) and `mask`; optional Luhn check-digit preservation on fpe columns | Code complete |
@@ -81,12 +81,11 @@ ci/check.sh          # this repository: every module, gofmt + vet + build + race
 ci/check-estate.sh   # every repository beside it, each with its own gate
 ```
 
-The workflow in `.github/workflows/` describes the same checks and has never
-run — there is no remote to dispatch it, and when `ci/check.sh` was first
-written two modules in its matrix carried files its own formatting step would
-have failed on. The script is what gates, and it covers all fourteen modules
-rather than the nine the workflow names. Each gate prints what it does not
-cover.
+The workflow in `.github/workflows/ci.yml` runs the same checks on GitHub on
+every push, for the ten library modules in its matrix. `ci/check.sh` finds
+modules rather than listing them, so it covers all fifteen: those ten and the
+five deploy/ tools (the platform demo and four blogstack benchmarks). Each gate
+prints what it does not cover.
 
 - Go: `go test ./...` in every module; healthcare fixtures and golden
   fingerprints pin cross-implementation parity.

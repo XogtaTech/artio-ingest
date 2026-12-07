@@ -3,6 +3,11 @@
 Against `Artio Ingest/design/secure-ingestion-design.md` §4.1–4.3, §7, §8.1 and
 `Artio Ingest/design/fips-posture.md` §2.
 
+> This scope was written before the stage existed, and the table below is the
+> state as it was then. `tokstage`, `tokclient` and the FF1 cipher have since
+> been built, in `artio-tokstage/`; where this page and that code differ, the
+> code is the authority. §4 and §5 below say what the code does.
+
 ## Where this actually stands
 
 The design splits declaring protection from applying it, and only the declaring
@@ -66,17 +71,28 @@ partial-batch ambiguity aborts the run.
 
 ### 4. Schema consequence (§4.3)
 
-`vault-token` changes the target type — 16 hex characters, or `fixed(8)` binary.
-The contract schema has to carry **post-tokenization** types, and the manifest
+`vault-token` changes the value: a token is 8 random bytes (artio-custody's
+`core/token`), carried on the wire and written to the column as 16 lowercase
+hex characters, a string. There is no binary `fixed(8)` form; `tokstage`
+writes only the hex string. The contract schema has to carry **post-tokenization** types, and the manifest
 fingerprint has to be computed over them, which touches the fingerprint that
 artio-ingest-api, artio-extract and artio-load must agree on byte-for-byte. FPE
 preserves format, so it changes nothing here.
 
 ### 5. Manifest and evidence (§7)
 
-Token stats (lookups, hits, mints, misses, batch count, elapsed), `fpe`-mode
-column flags, and the vault segment watermark as a reproducibility anchor. Plus
-the drift rule: a type or nullability change on a tokenized column always
+What the manifest records is its `tokenization` block
+(`artio-extract/internal/manifest/manifest.go`, `TokenStats`): the `mode`; the
+protected columns per mode (`columns` for fpe, pseudonymize and mask together,
+and `vault_columns`, `pseudonymize_columns`, `mask_columns`, `encrypt_columns`);
+`values_tokenized`, `values_empty` and `values_encrypted`; and `values_sent`,
+which counts every non-empty value the stage handed to the vault client
+(`ApplyColumnCtx` in `artio-tokstage/tokstage.go`) — the client sends each
+distinct value once, so it is not a count of what went on the wire. The vault's
+own split, `values_minted` and `values_looked_up`, appears only when the
+endpoint reported it; there is no `vault_reported` field in the manifest, the
+two keys' presence is the signal. There is no batch count, elapsed time or
+vault segment watermark. Plus the drift rule: a type or nullability change on a tokenized column always
 escalates to contract review and is never auto-applied.
 
 ### 6. The zero-cleartext proof
@@ -89,7 +105,7 @@ product claim; it should be written before the stage, not after.
 
 **Data quality would see tokens, not values.** DQ currently evaluates the
 written Parquet. With tokenization ahead of the writer, an `accepted_values` or
-`max_length` rule on a `vault-token` column would be describing an 8-byte token
+`max_length` rule on a `vault-token` column would be describing a 16-character token
 rather than the source value, and would fail for reasons that have nothing to do
 with the data. FPE preserves format so those rules still behave.
 

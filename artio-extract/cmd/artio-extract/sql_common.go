@@ -41,7 +41,7 @@ var driverMap = map[string]string{
 
 func runSQL(args []string) int {
 	fs := flag.NewFlagSet("sql", flag.ExitOnError)
-	driver := fs.String("driver", "", "postgres | mysql | sqlserver | oracle | db2")
+	driver := fs.String("driver", "", "postgres | mysql | mariadb | sqlserver | oracle | sybase | sqlite | db2 (-tags db2sql) | odbc (-tags odbcsql)")
 	dsn := fs.String("dsn", "", "connection string; ${ENV_VARS} are expanded, so keep passwords in the environment")
 	query := fs.String("query", "", "extraction SQL (source-side predicates welcome)")
 	tableFlag := fs.String("from-table", "", "shorthand: SELECT * FROM <table>")
