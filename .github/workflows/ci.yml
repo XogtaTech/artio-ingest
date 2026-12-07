@@ -41,6 +41,7 @@ jobs:
           - artio-tokstage
           - artio-obs
           - artio-secrets
+          - artio-legacyenv
     defaults:
       run:
         working-directory: ${{ matrix.module }}
