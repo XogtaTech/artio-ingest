@@ -326,6 +326,14 @@ func typeDesc(n *copybook.Node) string {
 		if p.Digits > 0 {
 			fmt.Fprintf(&b, ":d%d.s%d", p.Digits, p.Scale)
 		}
+		// Trailing P (9(2)PPP: the value is the digits times 10^3). Leading P
+		// is already in the scale above. Written only when present, so every
+		// layout without trailing P keeps the descriptor — and the fingerprint
+		// — it always had; changing 9(2) to 9(2)PPP, which multiplies every
+		// value by 1000, is now a layout change.
+		if p.ScaleUp > 0 {
+			fmt.Fprintf(&b, ":p%d", p.ScaleUp)
+		}
 		if p.Signed {
 			b.WriteString(":signed")
 		}

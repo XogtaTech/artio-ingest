@@ -1,0 +1,453 @@
+{
+  "artio-decode/examples/customer.cpy": {
+    "fingerprint": "sha256:7e914269eb380c84c9895612f28675d73d0f16c0d51467fbfbea5ab44e8f4952",
+    "types": [
+      "cust_id display:cat1:d5.s0",
+      "cust_name display:cat0:x20",
+      "balance usage2:cat1:d9.s2:signed",
+      "txn_count usage1:cat1:d4.s0",
+      "status_flag display:cat0:x1"
+    ]
+  },
+  "artio-decode/testdata/ascii.cpy": {
+    "fingerprint": "sha256:efa166df665aaca7d1658fb8dc40009accf54babc277db2fa1a4ed3325d2492e",
+    "types": [
+      "as_name display:cat0:x5",
+      "as_num display:cat1:d3.s0"
+    ]
+  },
+  "artio-decode/testdata/bdw_blocked.cpy": {
+    "fingerprint": "sha256:4ab92affc8821bd304d2d33c90edac8fd83906f29c66708acbd57ebb1059cb07",
+    "types": [
+      "fr_id display:cat1:d4.s0",
+      "fr_name display:cat0:x6"
+    ]
+  },
+  "artio-decode/testdata/corruptf.cpy": {
+    "fingerprint": "sha256:bc17b71f7d5f80c2fec4947c583171690c1b227746f6e09973184581595c60b0",
+    "types": [
+      "cf_a display:cat1:d2.s0",
+      "cf_b usage2:cat1:d2.s0"
+    ]
+  },
+  "artio-decode/testdata/db2/customer.ctl": {
+    "fingerprint": "sha256:99213777626cbb728ddd7cd072d5ae78135803d5e0e66e9e673154114efc8000",
+    "types": [
+      "acct_id usage1:cat1:d9.s0:signed",
+      "region usage1:cat1:d4.s0:signed",
+      "cust_name display:cat0:x20",
+      "balance usage2:cat1:d13.s2:signed",
+      "rate float64",
+      "fee usage5",
+      "bignum usage5",
+      "open_date display:cat0:x10",
+      "last_ts display:cat0:x26",
+      "status display:cat0:x1",
+      "note display:cat0:x22:var2"
+    ]
+  },
+  "artio-decode/testdata/debug.cpy": {
+    "fingerprint": "sha256:4330032f01041b055b2213a1735a31fa646e6fdf831e3d3a4c6d525e37d09d50",
+    "types": [
+      "db_a display:cat1:d2.s0"
+    ]
+  },
+  "artio-decode/testdata/dispstr.cpy": {
+    "fingerprint": "sha256:062736ecdf97075b43ad81ff07004f31b13fa208907d7ee5d3dca9276617b473",
+    "types": [
+      "ds_num display:cat1:d4.s0:signed"
+    ]
+  },
+  "artio-decode/testdata/fielderr.cpy": {
+    "fingerprint": "sha256:ed4dfa6be559e8063b6a3cb7d1f505c9226c75c12feca6d829f10b8d6fa9adc7",
+    "types": [
+      "fe_a display:cat1:d2.s0",
+      "fe_b usage2:cat1:d2.s0"
+    ]
+  },
+  "artio-decode/testdata/filler.cpy": {
+    "fingerprint": "sha256:d488de8fdf5ab4e56fc13e6d67ec9d91583d39ac8779c39d4e6a50bfbc364c8a",
+    "types": [
+      "fl_a display:cat0:x2",
+      "filler_1 display:cat0:x3",
+      "fl_b display:cat1:d2.s0"
+    ]
+  },
+  "artio-decode/testdata/hier.cpy": {
+    "fingerprint": "sha256:830a1e1f2b7f69f5acc75bff6a561b503b390c6577021cc15ec3dfc1a86eec0c",
+    "types": [
+      "hi_type display:cat0:x1",
+      "hi_val display:cat0:x3"
+    ]
+  },
+  "artio-decode/testdata/keepog.cpy": {
+    "fingerprint": "sha256:058610a079e0619b4de15ae03f3fa4ffb01d170a9a20338ca07a019b2125c572",
+    "types": [
+      "ko_a display:cat1:d2.s0",
+      "ko_b display:cat0:x3"
+    ]
+  },
+  "artio-decode/testdata/latin1.cpy": {
+    "fingerprint": "sha256:d72ae4f6c81ad5bb7150b97524712ab732d802527e0895076a166464bc98b535",
+    "types": [
+      "ac_name display:cat0:x2"
+    ]
+  },
+  "artio-decode/testdata/ms.cpy": {
+    "fingerprint": "sha256:ba738f1050d6860a8c5a7f02bd874dc63066ab2a79268edf45cef0aac1fd9f63",
+    "types": [
+      "ms_type display:cat0:x1",
+      "ms_cname display:cat0:x6",
+      "ms_cid display:cat1:d4.s0",
+      "ms_pname display:cat0:x4",
+      "ms_page display:cat1:d2.s0"
+    ]
+  },
+  "artio-decode/testdata/nest.cpy": {
+    "fingerprint": "sha256:a556f354328b9b3ee419d36c347d03b3b4645b210c680688f8f4cf936d8ae343",
+    "types": [
+      "ns_type display:cat0:x1",
+      "ns_val display:cat0:x3"
+    ]
+  },
+  "artio-decode/testdata/nonterm.cpy": {
+    "fingerprint": "sha256:d399852015f2c9f156dcc077d68cf10a58c4fbde2f855c351582043d47b8a992",
+    "types": [
+      "nt_a display:cat0:x2",
+      "nt_b display:cat0:x2",
+      "nt_c display:cat1:d1.s0"
+    ]
+  },
+  "artio-decode/testdata/nulls.cpy": {
+    "fingerprint": "sha256:0305b5c73019b9e0da2df1c30d39711e1e1a9d912069402cbd62c9827b2cef31",
+    "types": [
+      "nl_id display:cat1:d3.s0",
+      "nl_amt usage2:cat1:d7.s2:signed",
+      "nl_name display:cat0:x5"
+    ]
+  },
+  "artio-decode/testdata/occurs_group.cpy": {
+    "fingerprint": "sha256:488257ff455b2557fa14a1f8750560a46fbdd2a3478f0683c3a8edb3703daa31",
+    "types": [
+      "og_id display:cat1:d4.s0",
+      "og_street display:cat0:x12",
+      "og_zip display:cat1:d5.s0",
+      "og_codes display:cat0:x3:occurs4",
+      "og_amts usage2:cat1:d7.s2:signed:occurs3"
+    ]
+  },
+  "artio-decode/testdata/odo.cpy": {
+    "fingerprint": "sha256:c7e37b04ab9551fec2408d2a4c2141f15deec0c68d617283949b0838a497e79b",
+    "types": [
+      "odo_count display:cat1:d2.s0",
+      "odo_code display:cat0:x3",
+      "odo_qty usage2:cat1:d4.s0"
+    ]
+  },
+  "artio-decode/testdata/pscale.cpy": {
+    "fingerprint": "sha256:1b757bc495da05e04de74a2c2212e40abed6bdaa02ba3136e4550b23819a84b6",
+    "types": [
+      "ps_up display:cat1:d2.s0",
+      "ps_down display:cat1:d2.s5",
+      "ps_norm display:cat1:d5.s2"
+    ]
+  },
+  "artio-decode/testdata/rdw_be.cpy": {
+    "fingerprint": "sha256:4ab92affc8821bd304d2d33c90edac8fd83906f29c66708acbd57ebb1059cb07",
+    "types": [
+      "fr_id display:cat1:d4.s0",
+      "fr_name display:cat0:x6"
+    ]
+  },
+  "artio-decode/testdata/rdw_le_adj.cpy": {
+    "fingerprint": "sha256:4ab92affc8821bd304d2d33c90edac8fd83906f29c66708acbd57ebb1059cb07",
+    "types": [
+      "fr_id display:cat1:d4.s0",
+      "fr_name display:cat0:x6"
+    ]
+  },
+  "artio-decode/testdata/rec_offsets.cpy": {
+    "fingerprint": "sha256:4ab92affc8821bd304d2d33c90edac8fd83906f29c66708acbd57ebb1059cb07",
+    "types": [
+      "fr_id display:cat1:d4.s0",
+      "fr_name display:cat0:x6"
+    ]
+  },
+  "artio-decode/testdata/redefines.cpy": {
+    "fingerprint": "sha256:506500f9e4a732fd20f0b6a1a29c02486527ba27e68e6ab746ed34d90d9d2b39",
+    "types": [
+      "rd_kind display:cat0:x1",
+      "rd_body display:cat0:x8",
+      "rd_num usage1:cat1:d15.s0"
+    ]
+  },
+  "artio-decode/testdata/redefines_big.cpy": {
+    "fingerprint": "sha256:d3b15c7ef39058de92c27e62029f1ed13d7414ae43d0c9c515299cb3a85d9647",
+    "types": [
+      "rd2_kind display:cat0:x1",
+      "rd2_small display:cat0:x4",
+      "rd2_big display:cat0:x10",
+      "rd2_tail display:cat1:d2.s0"
+    ]
+  },
+  "artio-decode/testdata/rlfield.cpy": {
+    "fingerprint": "sha256:6d1d03213e671053152072118077208f397f3195c37390f57a4a421c8cecf234",
+    "types": [
+      "rl_len display:cat1:d2.s0",
+      "rl_code display:cat0:x3"
+    ]
+  },
+  "artio-decode/testdata/rlmap.cpy": {
+    "fingerprint": "sha256:6d38f998376d5c942d220bcb0b4cc394e9d1170162c114560a9d1292649fdc2f",
+    "types": [
+      "rm_type display:cat0:x1",
+      "rm_code display:cat0:x3"
+    ]
+  },
+  "artio-decode/testdata/segprefix.cpy": {
+    "fingerprint": "sha256:5cd0464ae955d7545294d9b731965cd3b88d93c6b41fa626c3d9590d9f915569",
+    "types": [
+      "pf_type display:cat0:x1",
+      "pf_val display:cat0:x3"
+    ]
+  },
+  "artio-decode/testdata/strict_decimal.cpy": {
+    "fingerprint": "sha256:4b70e5fa67791f825b1471e4f5151af7bee57a5b6cfd0f3010caff3e6e1f12f3",
+    "types": [
+      "sd_a display:cat1:d4.s0",
+      "sd_b usage1:cat1:d6.s0:signed"
+    ]
+  },
+  "artio-decode/testdata/types.cpy": {
+    "fingerprint": "sha256:0efbfbdcb8d68d1bd0794837ad90c41b130af7f7a648e2a3f3fb0c93b437abe1",
+    "types": [
+      "f_zoned_u display:cat1:d5.s0",
+      "f_zoned_s display:cat1:d4.s0:signed",
+      "f_text display:cat0:x10",
+      "f_packed_s usage2:cat1:d9.s2:signed",
+      "f_packed_u usage2:cat1:d5.s0",
+      "f_bin_h usage1:cat1:d4.s0:signed",
+      "f_bin_f usage1:cat1:d9.s0",
+      "f_bin_d usage1:cat1:d15.s0:signed"
+    ]
+  },
+  "artio-decode/testdata/types3.cpy": {
+    "fingerprint": "sha256:2900afffe84104400411981bd431d8de322769aedd273bc29d02a2e1f8484885",
+    "types": [
+      "t3_comp9 usage1:cat1:d4.s0:signed",
+      "t3_comp3u usage2:cat1:d5.s0",
+      "t3_hfp1 float32",
+      "t3_plain display:cat1:d3.s0"
+    ]
+  },
+  "docs/measurements/100m-ebcdic/harness/cust100.cpy": {
+    "fingerprint": "sha256:1b73decc02e0e61623f2ebd1a683cf4c5884f7f7e4693983e4dc8e64e3d785a5",
+    "types": [
+      "cust_id display:cat1:d10.s0",
+      "card_number display:cat0:x16",
+      "ssn display:cat0:x9",
+      "phone display:cat0:x10",
+      "txt_01 display:cat0:x6",
+      "txt_02 display:cat0:x6",
+      "txt_03 display:cat0:x6",
+      "txt_04 display:cat0:x6",
+      "txt_05 display:cat0:x6",
+      "txt_06 display:cat0:x6",
+      "txt_07 display:cat0:x6",
+      "txt_08 display:cat0:x6",
+      "txt_09 display:cat0:x6",
+      "txt_10 display:cat0:x6",
+      "txt_11 display:cat0:x6",
+      "txt_12 display:cat0:x6",
+      "txt_13 display:cat0:x6",
+      "txt_14 display:cat0:x6",
+      "txt_15 display:cat0:x6",
+      "txt_16 display:cat0:x6",
+      "txt_17 display:cat0:x6",
+      "txt_18 display:cat0:x6",
+      "txt_19 display:cat0:x6",
+      "txt_20 display:cat0:x6",
+      "txt_21 display:cat0:x6",
+      "txt_22 display:cat0:x6",
+      "txt_23 display:cat0:x6",
+      "txt_24 display:cat0:x6",
+      "txt_25 display:cat0:x6",
+      "txt_26 display:cat0:x6",
+      "txt_27 display:cat0:x6",
+      "txt_28 display:cat0:x6",
+      "txt_29 display:cat0:x6",
+      "txt_30 display:cat0:x6",
+      "num_01 display:cat1:d4.s0",
+      "num_02 display:cat1:d4.s0",
+      "num_03 display:cat1:d4.s0",
+      "num_04 display:cat1:d4.s0",
+      "num_05 display:cat1:d4.s0",
+      "num_06 display:cat1:d4.s0",
+      "num_07 display:cat1:d4.s0",
+      "num_08 display:cat1:d4.s0",
+      "num_09 display:cat1:d4.s0",
+      "num_10 display:cat1:d4.s0",
+      "num_11 display:cat1:d4.s0",
+      "num_12 display:cat1:d4.s0",
+      "num_13 display:cat1:d4.s0",
+      "num_14 display:cat1:d4.s0",
+      "num_15 display:cat1:d4.s0",
+      "num_16 display:cat1:d4.s0",
+      "num_17 display:cat1:d4.s0",
+      "num_18 display:cat1:d4.s0",
+      "num_19 display:cat1:d4.s0",
+      "num_20 display:cat1:d4.s0",
+      "num_21 display:cat1:d4.s0",
+      "num_22 display:cat1:d4.s0",
+      "num_23 display:cat1:d4.s0",
+      "num_24 display:cat1:d4.s0",
+      "num_25 display:cat1:d4.s0",
+      "num_26 display:cat1:d4.s0",
+      "num_27 display:cat1:d4.s0",
+      "num_28 display:cat1:d4.s0",
+      "num_29 display:cat1:d4.s0",
+      "num_30 display:cat1:d4.s0",
+      "num_31 display:cat1:d4.s0",
+      "num_32 display:cat1:d4.s0",
+      "num_33 display:cat1:d4.s0",
+      "num_34 display:cat1:d4.s0",
+      "num_35 display:cat1:d4.s0",
+      "num_36 display:cat1:d4.s0",
+      "num_37 display:cat1:d4.s0",
+      "num_38 display:cat1:d4.s0",
+      "num_39 display:cat1:d4.s0",
+      "num_40 display:cat1:d4.s0",
+      "amt_01 usage2:cat1:d7.s2:signed",
+      "amt_02 usage2:cat1:d7.s2:signed",
+      "amt_03 usage2:cat1:d7.s2:signed",
+      "amt_04 usage2:cat1:d7.s2:signed",
+      "amt_05 usage2:cat1:d7.s2:signed",
+      "amt_06 usage2:cat1:d7.s2:signed",
+      "amt_07 usage2:cat1:d7.s2:signed",
+      "amt_08 usage2:cat1:d7.s2:signed",
+      "amt_09 usage2:cat1:d7.s2:signed",
+      "amt_10 usage2:cat1:d7.s2:signed",
+      "amt_11 usage2:cat1:d7.s2:signed",
+      "amt_12 usage2:cat1:d7.s2:signed",
+      "amt_13 usage2:cat1:d7.s2:signed",
+      "amt_14 usage2:cat1:d7.s2:signed",
+      "amt_15 usage2:cat1:d7.s2:signed",
+      "amt_16 usage2:cat1:d7.s2:signed",
+      "amt_17 usage2:cat1:d7.s2:signed",
+      "amt_18 usage2:cat1:d7.s2:signed",
+      "amt_19 usage2:cat1:d7.s2:signed",
+      "amt_20 usage2:cat1:d7.s2:signed",
+      "amt_21 usage2:cat1:d7.s2:signed",
+      "amt_22 usage2:cat1:d7.s2:signed",
+      "amt_23 usage2:cat1:d7.s2:signed",
+      "amt_24 usage2:cat1:d7.s2:signed",
+      "amt_25 usage2:cat1:d7.s2:signed",
+      "amt_26 usage2:cat1:d7.s2:signed"
+    ]
+  },
+  "docs/measurements/50m-ebcdic/harness/cust.cpy": {
+    "fingerprint": "sha256:1b73decc02e0e61623f2ebd1a683cf4c5884f7f7e4693983e4dc8e64e3d785a5",
+    "types": [
+      "cust_id display:cat1:d10.s0",
+      "card_number display:cat0:x16",
+      "ssn display:cat0:x9",
+      "phone display:cat0:x10",
+      "txt_01 display:cat0:x6",
+      "txt_02 display:cat0:x6",
+      "txt_03 display:cat0:x6",
+      "txt_04 display:cat0:x6",
+      "txt_05 display:cat0:x6",
+      "txt_06 display:cat0:x6",
+      "txt_07 display:cat0:x6",
+      "txt_08 display:cat0:x6",
+      "txt_09 display:cat0:x6",
+      "txt_10 display:cat0:x6",
+      "txt_11 display:cat0:x6",
+      "txt_12 display:cat0:x6",
+      "txt_13 display:cat0:x6",
+      "txt_14 display:cat0:x6",
+      "txt_15 display:cat0:x6",
+      "txt_16 display:cat0:x6",
+      "txt_17 display:cat0:x6",
+      "txt_18 display:cat0:x6",
+      "txt_19 display:cat0:x6",
+      "txt_20 display:cat0:x6",
+      "txt_21 display:cat0:x6",
+      "txt_22 display:cat0:x6",
+      "txt_23 display:cat0:x6",
+      "txt_24 display:cat0:x6",
+      "txt_25 display:cat0:x6",
+      "txt_26 display:cat0:x6",
+      "txt_27 display:cat0:x6",
+      "txt_28 display:cat0:x6",
+      "txt_29 display:cat0:x6",
+      "txt_30 display:cat0:x6",
+      "num_01 display:cat1:d4.s0",
+      "num_02 display:cat1:d4.s0",
+      "num_03 display:cat1:d4.s0",
+      "num_04 display:cat1:d4.s0",
+      "num_05 display:cat1:d4.s0",
+      "num_06 display:cat1:d4.s0",
+      "num_07 display:cat1:d4.s0",
+      "num_08 display:cat1:d4.s0",
+      "num_09 display:cat1:d4.s0",
+      "num_10 display:cat1:d4.s0",
+      "num_11 display:cat1:d4.s0",
+      "num_12 display:cat1:d4.s0",
+      "num_13 display:cat1:d4.s0",
+      "num_14 display:cat1:d4.s0",
+      "num_15 display:cat1:d4.s0",
+      "num_16 display:cat1:d4.s0",
+      "num_17 display:cat1:d4.s0",
+      "num_18 display:cat1:d4.s0",
+      "num_19 display:cat1:d4.s0",
+      "num_20 display:cat1:d4.s0",
+      "num_21 display:cat1:d4.s0",
+      "num_22 display:cat1:d4.s0",
+      "num_23 display:cat1:d4.s0",
+      "num_24 display:cat1:d4.s0",
+      "num_25 display:cat1:d4.s0",
+      "num_26 display:cat1:d4.s0",
+      "num_27 display:cat1:d4.s0",
+      "num_28 display:cat1:d4.s0",
+      "num_29 display:cat1:d4.s0",
+      "num_30 display:cat1:d4.s0",
+      "num_31 display:cat1:d4.s0",
+      "num_32 display:cat1:d4.s0",
+      "num_33 display:cat1:d4.s0",
+      "num_34 display:cat1:d4.s0",
+      "num_35 display:cat1:d4.s0",
+      "num_36 display:cat1:d4.s0",
+      "num_37 display:cat1:d4.s0",
+      "num_38 display:cat1:d4.s0",
+      "num_39 display:cat1:d4.s0",
+      "num_40 display:cat1:d4.s0",
+      "amt_01 usage2:cat1:d7.s2:signed",
+      "amt_02 usage2:cat1:d7.s2:signed",
+      "amt_03 usage2:cat1:d7.s2:signed",
+      "amt_04 usage2:cat1:d7.s2:signed",
+      "amt_05 usage2:cat1:d7.s2:signed",
+      "amt_06 usage2:cat1:d7.s2:signed",
+      "amt_07 usage2:cat1:d7.s2:signed",
+      "amt_08 usage2:cat1:d7.s2:signed",
+      "amt_09 usage2:cat1:d7.s2:signed",
+      "amt_10 usage2:cat1:d7.s2:signed",
+      "amt_11 usage2:cat1:d7.s2:signed",
+      "amt_12 usage2:cat1:d7.s2:signed",
+      "amt_13 usage2:cat1:d7.s2:signed",
+      "amt_14 usage2:cat1:d7.s2:signed",
+      "amt_15 usage2:cat1:d7.s2:signed",
+      "amt_16 usage2:cat1:d7.s2:signed",
+      "amt_17 usage2:cat1:d7.s2:signed",
+      "amt_18 usage2:cat1:d7.s2:signed",
+      "amt_19 usage2:cat1:d7.s2:signed",
+      "amt_20 usage2:cat1:d7.s2:signed",
+      "amt_21 usage2:cat1:d7.s2:signed",
+      "amt_22 usage2:cat1:d7.s2:signed",
+      "amt_23 usage2:cat1:d7.s2:signed",
+      "amt_24 usage2:cat1:d7.s2:signed",
+      "amt_25 usage2:cat1:d7.s2:signed",
+      "amt_26 usage2:cat1:d7.s2:signed"
+    ]
+  }
+}
