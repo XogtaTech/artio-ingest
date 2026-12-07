@@ -24,15 +24,6 @@ func NewRetryPolicy(maxRetries int, initialDelaySec int64) *RetryPolicy {
 	}
 }
 
-// withSleep returns a copy of the policy with a custom sleep function (tests).
-func (p *RetryPolicy) withSleep(fn SleepFn) *RetryPolicy {
-	return &RetryPolicy{
-		maxAttempts: p.maxAttempts,
-		initialWait: p.initialWait,
-		sleep:       fn,
-	}
-}
-
 // Execute calls op repeatedly until it succeeds or attempts are exhausted.
 // op receives the current attempt number (1-based).
 func (p *RetryPolicy) Execute(op func(attempt int) error) error {

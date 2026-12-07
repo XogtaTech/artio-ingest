@@ -6,10 +6,7 @@ import (
 	"strings"
 )
 
-var (
-	abfssRe = regexp.MustCompile(`(?i)^abfss://([^@]+)@([^/]+)(/.+)?$`)
-	abfsRe  = regexp.MustCompile(`(?i)^abfs://([^@]+)@([^/]+)(/.+)?$`)
-)
+var abfssRe = regexp.MustCompile(`(?i)^abfss://([^@]+)@([^/]+)(/.+)?$`)
 
 // ConvertABFSS converts ABFSS/ABFS URLs to HTTPS.
 // Local paths and existing HTTPS URLs pass through unchanged.
