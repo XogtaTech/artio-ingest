@@ -27,11 +27,12 @@ OTLP collector need from a process is small enough to write: a text format
 on a GET, and a JSON document on a POST. Everything emitted is standard, so
 any Prometheus and any OTLP receiver accept it.
 
-The same code is copied into `artio-custody/core/obs` and `artio-keyring/core/obs`
-(with `reqid` beside them as `core/reqid`) because those modules cannot
-depend on this one. Keep the three identical; `git diff --no-index` between
-them should be empty apart from import paths and the provenance line, and
-as of this writing it is.
+Artio Custody's and Artio Keyring's services require this module by version
+and import it. They used to carry copies (`core/obs`, `core/reqid`) on the
+reasoning that their cores could not depend on anything; since this module
+depends on nothing itself, a requirement on it costs their import graph no
+third-party code, and there is one copy to keep correct instead of three.
+A change here reaches them when they re-pin (`go get …/artio-obs@<commit>`).
 
 ## One middleware, not three
 
