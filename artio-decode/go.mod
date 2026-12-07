@@ -5,6 +5,7 @@ go 1.26.11
 require (
 	github.com/apache/arrow-go/v18 v18.6.0
 	github.com/klauspost/compress v1.20.2
+	github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a
 	github.com/xogtatech/gomainframe v1.1.0
 )
 

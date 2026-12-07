@@ -297,6 +297,8 @@ github.com/xogtatech/artio-ingest/artio-catalog v0.0.0-20261207135843-f4800a2f70
 github.com/xogtatech/artio-ingest/artio-catalog v0.0.0-20261207135843-f4800a2f7082/go.mod h1:VceIxh82uXWIWTJHjAP1ZvWK/BBZ3NMYSOPqhI0labo=
 github.com/xogtatech/artio-ingest/artio-dq v0.0.0-20261207135843-f4800a2f7082 h1:jNU4a6GG9MKT/J4zk/XD0rv4L38JvSAtZ+D0G0KR9fg=
 github.com/xogtatech/artio-ingest/artio-dq v0.0.0-20261207135843-f4800a2f7082/go.mod h1:w1Kq7L7xaHkdjdeVXg3doeLuSENXcJ5rT/voxBUWp8k=
+github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a h1:bPXxyF5gnmpQHrcBp2Etg4tnV8w4nK75FKtIrpEMd78=
+github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a/go.mod h1:xEhpn2eWThEaHquQLm7zcRvtPyfD96uclWjggnQSdhc=
 github.com/xogtatech/artio-ingest/artio-obs v0.0.0-20261207135843-f4800a2f7082 h1:2ulD/puLVumUcoeXjquJ9diiIDOodElOY5LCFcd1p3g=
 github.com/xogtatech/artio-ingest/artio-obs v0.0.0-20261207135843-f4800a2f7082/go.mod h1:CRgPn92cqbaeE9Mit9HgENqhKgB1tTJx1gYNR3CTUDI=
 github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.0.0-20261207135843-f4800a2f7082 h1:jd54BenCvwuydrBM670w9vx331dTWd5CsTqrNU/Hu5k=

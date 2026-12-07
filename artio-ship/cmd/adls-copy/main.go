@@ -14,6 +14,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	// SNOOK_* variables are still honoured; see the package.
+	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
 )
 
 func main() {

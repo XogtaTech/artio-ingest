@@ -26,6 +26,9 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-decode/convert"
 	"github.com/xogtatech/gomainframe/canon"
 	"github.com/xogtatech/gomainframe/copybook"
+
+	// SNOOK_* variables are still honoured; see the package.
+	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
 )
 
 type optionFlags map[string]string

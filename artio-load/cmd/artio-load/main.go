@@ -26,6 +26,9 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-load/internal/ingest"
 	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 	"github.com/xogtatech/artio-ingest/artio-load/internal/unity"
+
+	// SNOOK_* variables are still honoured; see the package.
+	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
 )
 
 func usage() {

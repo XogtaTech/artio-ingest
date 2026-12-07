@@ -41,6 +41,9 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/transfer"
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/vault"
+
+	// SNOOK_* variables are still honoured; see the package.
+	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
 )
 
 // version is set at build time via -ldflags="-X main.version=x.y.z"
