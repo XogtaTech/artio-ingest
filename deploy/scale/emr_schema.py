@@ -204,7 +204,7 @@ PREFIX = {
     "sqlserver": "mss", "oracle": "orc", "db2": "db2",
     # The platform demo's kinds only (platform-demo/ehr): the scale run's
     # matrix above, and its authored contracts, predate them.
-    "sybase": "syb", "hana": "han",
+    "sybase": "syb", "hana": "han", "mongodb": "mgo",
 }
 
 

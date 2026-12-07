@@ -6,7 +6,8 @@ makes the conformance suite stricter names the rule it now enforces.
 ## v1.0.0
 
 The first public release, and the start of the v1 compatibility promise. The
-module path is `github.com/xogtatech/artio-connect`. Requires Go 1.22.
+module path is `github.com/xogtatech/artio-connect`. Requires Go 1.22. Process
+protocol 1 is part of the promise (`STABILITY.md`).
 
 Compared with the pre-release that lived inside Artio Ingest, connectors need
 these changes:
@@ -70,6 +71,30 @@ unstated:
   and looks for every escaped form;
 - panics when `Credential` is nil;
 - returns different rows when two sources are read at once.
+
+### Connectors as programs of their own
+
+New package `github.com/xogtatech/artio-connect/process`, so that a connector
+can be added to a released platform without rebuilding it:
+
+- **`Serve()`** makes a program a connector executable: it serves every kind
+  registered in it over the process protocol, version 1 (`PROTOCOL.md`).
+- **`RegisterDir(dir)`** finds the `artio-connector-*` executables in a
+  directory, asks each what it provides, and registers each kind with
+  `connect.Register`, all or nothing; a kind already registered is an error
+  naming both. **`Load(dir)`** does the same without registering.
+  **`Connector`** is what each returns: the `Registration` and the
+  executable's path. **`Protocol`**, **`ExecutablePrefix`** and **`EnvPrefix`**
+  name the protocol's version, the executables' prefix and the prefix of the
+  environment variables passed on.
+- An external Source keeps the contract whatever the executable does: only an
+  explicit end line followed by a clean exit is `io.EOF`; a crash, a kill, a
+  malformed line or a non-zero exit is an error. Stopping is SIGTERM, then a
+  kill after five seconds. The credential travels only on stdin; the
+  executable gets a short fixed environment and an empty working directory;
+  its log is forwarded with the credential removed, and a log that carried it
+  fails the read.
+- `Verify` and `VerifyRegistration` run unchanged against an external kind.
 
 `VerifyRegistration(t, kind, fixtures...)` is new: it checks the
 registration, runs `Verify` against the registered `Open`, and exercises

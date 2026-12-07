@@ -59,6 +59,16 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
     ( cd "$ESTATE/$dir" && go build -trimpath -o "$BIN/$tool" "./cmd/$tool" )
     echo ok
   done
+  # The out-of-process connectors: artio-extract finds them in
+  # ARTIO_CONNECTORS_DIR (~/.artio/connectors), not compiled into it, so each
+  # is its own program, built from its own module.
+  CONN=${ARTIO_CONNECTORS_DIR:-$HOME/.artio/connectors}
+  mkdir -p "$CONN"
+  for c in mongodb; do
+    printf '  %-30s' "artio-connector-$c"
+    ( cd "$INGEST/connectors/$c" && go build -trimpath -o "$CONN/artio-connector-$c" . )
+    echo ok
+  done
   # Db2, for the EHR set's db2 kind: artio-extract built against IBM's CLI
   # driver, which IBM publishes for both Mac architectures and this fetches
   # into ~/.artio/db2 (accepting IBM's licence for it is yours to do).
@@ -108,7 +118,7 @@ venv() {  # <dir> <check: a launcher, or python -c '<imports>'> <pip arguments..
 echo "python environments"
 venv "$ESTATE/artio-orchestra/.venv" uvicorn -e "$ESTATE/artio-orchestra"
 venv "$INGEST/artio-ingest-api/.venv" uvicorn -r "$INGEST/artio-ingest-api/requirements.txt"
-venv "$INGEST/deploy/platform-demo/ehr/.venv" "python -c import yaml, pyarrow, fastavro, psycopg, pymysql, oracledb, pymssql" -r "$INGEST/deploy/platform-demo/ehr/requirements.txt"
+venv "$INGEST/deploy/platform-demo/ehr/.venv" "python -c import yaml, pyarrow, fastavro, psycopg, pymysql, oracledb, pymssql, pymongo" -r "$INGEST/deploy/platform-demo/ehr/requirements.txt"
 
 echo "console packages"
 for d in "$INGEST/artio-ingest-ui" "$ESTATE/artio-orchestra/ui" "$ESTATE/artio-etl/ui"; do

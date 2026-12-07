@@ -224,3 +224,22 @@ services:
     # SAP's developer licence, accepted for local development and testing.
     command: ["--passwords-url", "file:///hana/mounts/password.json", "--agree-to-sap-license"]
     ports: ["127.0.0.1:55547:39041"]
+
+  source-mongodb:
+    # MongoDB, read through the out-of-process mongodb connector. The root
+    # password is ARTIO_MONGODB_PASSWORD, which platform-demo/estate.sh sets
+    # from its .state; started any other way it has none, and the image
+    # refuses to start with a root user and no password. The entrypoint makes
+    # the root user only on an empty data directory, so the volume goes with
+    # the password that made it (estate.sh drops both together).
+    image: mongo:8.0
+    container_name: artio-src-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${ARTIO_MONGODB_PASSWORD:-}
+    volumes: ["artio-src-mongodb-data:/data/db"]
+    ports: ["127.0.0.1:55548:27017"]
+
+volumes:
+  artio-src-mongodb-data:
+    name: artio-src-mongodb-data

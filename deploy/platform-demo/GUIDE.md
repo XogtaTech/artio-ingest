@@ -189,12 +189,12 @@ walk through.
 
 Beside the bank's four sources, `ehr/ehr.sh` runs an ambulatory EMR: 18
 tables (patient, encounter, claim, prescription, lab results and the rest)
-in each of 15 source kinds, 270 pipelines in all, each one an Artio
+in each of 16 source kinds, 288 pipelines in all, each one an Artio
 Orchestra job into `bank-lake`. Pick the kinds you would use:
 
     ./ehr/ehr.sh --list                 # the kinds, and the engine each needs
     ./ehr/ehr.sh postgres oracle csv    # 54 pipelines
-    ./ehr/ehr.sh all                    # all 270
+    ./ehr/ehr.sh all                    # all 288
 
 | Kind | Source | Engine started for it |
 |---|---|---|
@@ -206,6 +206,7 @@ Orchestra job into `bank-lake`. Pick the kinds you would use:
 | db2 | IBM Db2 | Db2 Community (amd64 only: emulated on Apple silicon, several minutes to start the first time) |
 | sybase | SAP ASE 16 | `datagrip/sybase:16.0` (amd64 only; a database each for the EHR and bank sets) |
 | hana | SAP HANA, read through its connector (artio-hana) | HANA, express edition (amd64 only, about 8 GB of memory, several minutes to start; SAP's developer licence) |
+| mongodb | MongoDB, read through an out-of-process connector (`~/.artio/connectors/artio-connector-mongodb`) | `mongo:8.0` (native on Apple silicon; a database each for the EHR and bank sets) |
 
 `ehr.sh` starts each engine when its kinds come up, loads the 18 tables,
 runs their pipelines four at a time (`EHR_PARALLEL`) and stops it again, so
@@ -217,7 +218,7 @@ Artio Ingest UI in the scale run (`deploy/scale/artifacts/contracts/`), made
 this demo's by `ehr/ehr.py`: `bank-lake`, this checkout's files and engines.
 Db2 needs IBM's driver in artio-extract; `ARTIO_WITH_DB2=1 ./setup.sh`
 fetches it into `~/.artio/db2` (its licence is IBM's) and builds against it.
-HANA is the one source here read through a connector rather than a driver:
+HANA is read through a connector (artio-hana, in artio-extract) rather than a driver:
 its contracts name `kind: hana` with the host and user as options and the
 password by reference (generated once into `.state/hana.env`). A connector
 reads its table whole, so a HANA pipeline has no watermark and every run
@@ -229,6 +230,17 @@ system database starts but the tenant never does. On a Mac, run every other
 kind and HANA on a Linux box; `estate.sh` says so rather than trying.
 Db2 and Sybase, amd64 only too, run on a Mac under either, faster under
 Rosetta (`colima start --vm-type vz --vz-rosetta`, with Rosetta 2 installed).
+MongoDB is read through a connector too, but one that is a program of its
+own: `setup.sh` builds `artio-connector-mongodb` into `~/.artio/connectors`,
+where artio-extract finds it (`ARTIO_CONNECTORS_DIR` names another place);
+it is not compiled into artio-extract. Its contracts name `kind: mongodb`,
+the table as `<database>.<collection>` (`emr.mgo_patient`), the URI
+(`mongodb://127.0.0.1:55548/?authSource=admin`, never with a password in it)
+and user as options and the password by reference, generated once
+into `.state/mongodb.env`. Each table is a collection whose documents carry
+the row's key as `_id`; every field reads as text. Like HANA it has no
+watermark: every run reads the collection whole and merges it on the keys.
+Unlike HANA it runs natively on Apple silicon, in well under a GB.
 At the end the script prints, for every kind, how many pipelines ran,
 passed and failed, and the log of any that failed.
 
@@ -366,10 +378,10 @@ table. The only input is what the owner would decide: per table, the
 change column and the sensitive columns' classes (`ehr.py spec` writes it
 down). Everything else is the page's own proposal, left as it is.
 
-    ./ehr/onboard.sh sqlite postgres      # or: all (sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana)
+    ./ehr/onboard.sh sqlite postgres      # or: all (sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana mongodb)
 
-HANA's second run is not incremental: read through its connector, it has no
-watermark, so the check expects 2,000 rows read again in every table (merged
+HANA's and MongoDB's second runs are not incremental: read through
+connectors, they have no watermark, so the check expects 2,000 rows read again in every table (merged
 on the keys where a table has a change column, the day's snapshot where it
 has none), and still 2,000 in the lake.
 

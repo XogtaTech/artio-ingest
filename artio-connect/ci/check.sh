@@ -34,6 +34,10 @@ cat <<'GAPS'
   - Connectors other than the example. The suite's strength is measured
     against connectors broken on purpose in conformance_test.go; a way of
     breaking one that nobody has thought of yet passes until it is added.
+  - Windows. The process package builds and vets for it, but CI runs on
+    Linux only and the protocol tests written as shell scripts are Unix
+    only; on Windows stopping a connector is a kill, so a connector that
+    ignores cancellation is not caught there.
   - The Go versions between the go.mod floor and the toolchain CI runs.
     CI builds with the newest; a change that needs a newer language
     version than go.mod states is caught only by `go vet` refusing it.

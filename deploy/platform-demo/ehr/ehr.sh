@@ -1,10 +1,10 @@
 #!/bin/sh
-# The EHR set: 18 EMR tables in each of 15 source kinds, run as Artio
+# The EHR set: 18 EMR tables in each of 16 source kinds, run as Artio
 # Orchestra jobs into bank-lake, for whichever kinds you want to test.
 #
 #   ./ehr/ehr.sh --list                       the kinds, and the engine each needs
 #   ./ehr/ehr.sh postgres oracle csv          those kinds (18 pipelines each)
-#   ./ehr/ehr.sh all                          all 15: 270 pipelines
+#   ./ehr/ehr.sh all                          all 16: 288 pipelines
 #
 # Needs ./setup.sh, ./estate.sh 1 and artio-orchestra/register.py first, and,
 # for db2, ARTIO_WITH_DB2=1 ./setup.sh (IBM's Db2 driver). Each engine is
@@ -18,7 +18,7 @@ PY="$D/ehr/.venv/bin/python"
 [ -x "$PY" ] || { echo "ehr.sh: the EHR environment is missing; run ./setup.sh" >&2; exit 2; }
 if [ "${1:-}" = "--list" ] || [ "${1:-}" = "-l" ]; then exec "$PY" ehr/ehr.py list; fi
 [ $# -gt 0 ] || { sed -n 2,14p "$0" >&2; exit 2; }
-[ "$1" = all ] && set -- csv jsonl parquet avro fixed ebcdic sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana
+[ "$1" = all ] && set -- csv jsonl parquet avro fixed ebcdic sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana mongodb
 "$PY" ehr/ehr.py list >/dev/null   # refuses an unknown kind before anything starts
 "$PY" ehr/ehr.py contracts "$@" >/dev/null
 . "$D/ports.sh"
@@ -31,6 +31,12 @@ esac
 case " $* " in *" hana "*)
   "$HOME/.artio/bin/artio-extract" connect -kinds 2>/dev/null | grep -q '"kind":"hana"' ||
     { echo "ehr.sh: this artio-extract has no HANA connector; run ./setup.sh" >&2; exit 2; } ;;
+esac
+# MongoDB's connector is a program of its own in ~/.artio/connectors, which
+# artio-extract lists only when it is there.
+case " $* " in *" mongodb "*)
+  "$HOME/.artio/bin/artio-extract" connect -kinds 2>/dev/null | grep -q '"kind":"mongodb"' ||
+    { echo "ehr.sh: artio-extract finds no MongoDB connector; run ./setup.sh to install the connector into ~/.artio/connectors" >&2; exit 2; } ;;
 esac
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 
@@ -65,7 +71,7 @@ SELECTED=" $* "
 batch - $(pick csv jsonl parquet avro fixed ebcdic sqlite)
 # shellcheck disable=SC2046
 batch src-pg $(pick postgres)
-for pair in mysql:mysql mariadb:mariadb oracle:oracle mssql:sqlserver db2:db2 sybase:sybase hana:hana; do
+for pair in mysql:mysql mariadb:mariadb oracle:oracle mssql:sqlserver db2:db2 sybase:sybase hana:hana mongodb:mongodb; do
   # shellcheck disable=SC2046
   batch "${pair%%:*}" $(pick "${pair#*:}")
 done

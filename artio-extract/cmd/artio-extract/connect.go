@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	connect "github.com/xogtatech/artio-connect"
+	"github.com/xogtatech/artio-connect/process"
 
 	"github.com/XogtaTech/artio-extract/internal/fileextract"
 	"github.com/XogtaTech/artio-extract/internal/manifest"
@@ -25,7 +28,10 @@ import (
 // and kafka paths read theirs, and lands it the same way: through the
 // tokenize and validate stages, into Parquet, with a manifest.
 //
-// The connectors are compiled in (connectors.go); -kinds lists them. A
+// The connectors are compiled in (connectors.go) or installed beside a
+// released build as executables in the connectors directory
+// (ARTIO_CONNECTORS_DIR, by default ~/.artio/connectors), which artio-connect's
+// process package runs; -kinds lists both. A
 // connector's values are all text, and are landed as text, as a file's are:
 // the contract says what they mean.
 //
@@ -66,6 +72,17 @@ func runConnect(args []string) int {
 	_ = fs.Parse(args)
 	applyPipelineFlags()
 
+	// The installed connectors first, so that everything below — the
+	// reserved-kind check included — sees them as it sees the compiled-in
+	// ones. A broken executable, or one claiming a kind this build already
+	// has, fails every connect command rather than only the reads that name
+	// it: a platform that half-loaded its connectors would answer -kinds
+	// with a list that is wrong.
+	external, err := loadExternalConnectors()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "connect:", err)
+		return 2
+	}
 	// A connector may not take a built-in source kind: a contract naming
 	// "sql" means the sql path, and a connector registered as sql would be
 	// unreachable at best and read instead of it at worst. Refused before
@@ -75,7 +92,7 @@ func runConnect(args []string) int {
 		return 2
 	}
 	if *kinds {
-		return printKinds()
+		return printKinds(external)
 	}
 	if *kind == "" {
 		fmt.Fprintln(os.Stderr, "connect requires -kind (artio-extract connect -kinds lists them)")
@@ -247,17 +264,86 @@ func describeRead(cfg connect.Config) string {
 	return cfg.Location
 }
 
-func printKinds() int {
+// connectorsDir is where installed connector executables live.
+func connectorsDir() (dir string, explicit bool) {
+	if d := os.Getenv("ARTIO_CONNECTORS_DIR"); d != "" {
+		return d, true
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false
+	}
+	return filepath.Join(home, ".artio", "connectors"), false
+}
+
+// loadExternalConnectors registers the executables in the connectors
+// directory and returns each one's path by kind. The default directory not
+// existing means none are installed; one named explicitly that does not
+// exist is a mistake worth saying so about.
+func loadExternalConnectors() (map[string]string, error) {
+	dir, explicit := connectorsDir()
+	externalMu.Lock()
+	defer externalMu.Unlock()
+	// A process registers a directory once: a kind cannot be registered
+	// twice, and the tests run connect many times in one process.
+	if r, ok := externalLoaded[dir]; ok {
+		return r.paths, r.err
+	}
+	paths, err := registerExternal(dir, explicit)
+	externalLoaded[dir] = externalResult{paths, err}
+	return paths, err
+}
+
+type externalResult struct {
+	paths map[string]string
+	err   error
+}
+
+var (
+	externalMu     sync.Mutex
+	externalLoaded = map[string]externalResult{}
+)
+
+func registerExternal(dir string, explicit bool) (map[string]string, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	if explicit {
+		if _, err := os.Stat(dir); err != nil {
+			return nil, fmt.Errorf("ARTIO_CONNECTORS_DIR: %w", err)
+		}
+	}
+	found, err := process.RegisterDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	paths := make(map[string]string, len(found))
+	for _, c := range found {
+		paths[c.Kind] = c.Path
+	}
+	return paths, nil
+}
+
+func printKinds(external map[string]string) int {
 	type kind struct {
 		Kind     string `json:"kind"`
 		Describe string `json:"describe"`
 		Listable bool   `json:"listable"`
 		Keys     bool   `json:"keys"`
+		// Where the connector comes from: "compiled-in", or "external" with
+		// the executable's path.
+		Source string `json:"source"`
+		Path   string `json:"path,omitempty"`
 	}
 	out := []kind{}
 	for _, k := range connect.Kinds() {
 		r, _ := connect.Lookup(k)
-		out = append(out, kind{Kind: k, Describe: r.Describe, Listable: r.Tables != nil, Keys: r.Keys != nil})
+		source, path := "compiled-in", ""
+		if p, ok := external[k]; ok {
+			source, path = "external", p
+		}
+		out = append(out, kind{Kind: k, Describe: r.Describe, Listable: r.Tables != nil, Keys: r.Keys != nil,
+			Source: source, Path: path})
 	}
 	// The contract's version is the artio-connect module's, fixed when this
 	// binary was built; there is no separate number to report.

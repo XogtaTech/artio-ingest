@@ -109,7 +109,7 @@ def source_kind(conn_kind: str) -> str:
     kind = SOURCE_KIND.get(conn_kind)
     if kind is None and sourceref.is_connector(conn_kind):
         # A connector is its own source kind: the contract names it, and
-        # artio-extract reads it through the connector compiled in.
+        # artio-extract reads it through the connector, compiled in or installed.
         return conn_kind
     if kind is None:
         # Defaulting to "files" is how an Oracle connection produced a contract

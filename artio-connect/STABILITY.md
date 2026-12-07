@@ -41,6 +41,28 @@ Semantic import versioning, and in particular:
   `VerifyRegistration` keep their signatures.** `ErrNoCredential` and
   `Config.ResolveCredential` keep their meaning.
 
+## The process protocol
+
+The `process` package (`Serve`, `RegisterDir`, `Load`, `Connector`,
+`Protocol`, `ExecutablePrefix`, `EnvPrefix`) keeps its signatures for the life
+of v1, like the rest of the module. The wire between a platform and a
+connector executable is a promise of its own, because the two sides are built
+separately — often by different people, from different releases:
+
+- **Protocol 1, as `PROTOCOL.md` describes it, is fixed for the life of v1.**
+  A connector executable built with any v1 release works with a platform built
+  with any other v1 release, in either direction.
+- **It grows only as `PROTOCOL.md` section 9 allows**: new members that
+  receivers ignore, new stream lines that cannot end a stream, new verbs a
+  platform uses only when `describe` offers them.
+- **A change beyond that is protocol 2.** It would be negotiated per
+  executable through `describe`, and a v1 platform refuses an executable that
+  speaks only protocol 2 with an error naming it — never by misreading it.
+- **What the platform passes** — the environment list, the empty working
+  directory, the credential only on stdin — may be narrowed for security in a
+  minor release, with a `CHANGELOG.md` note; it is never widened to include
+  the platform's own environment.
+
 ## What may change in a minor or patch release
 
 - **The conformance suite may get stricter**, when it was passing a connector
@@ -50,6 +72,8 @@ Semantic import versioning, and in particular:
   so a connector author whose test starts failing knows why.
 - Error message wording, and documentation that clarifies without changing
   meaning.
+- The process package's limits — the grace period before a kill, the
+  `describe` timeout, the longest line — may be raised, never lowered.
 
 The suite never gets stricter about something the documentation does not
 say. A new rule is a change to the contract and needs a /v2.

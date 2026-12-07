@@ -36,7 +36,7 @@ with its 22M-key index, Oracle 2.2 GB, the branch Postgres 1.1 GB, MinIO
 and the catalog 0.8 GB, Artio Custody 0.6 GB, Artio Keyring's Postgres pair 0.35 GB,
 observability 0.3 GB, Artio Orchestra's Postgres 0.15 GB. Not part of the demo and
 never started by the reconciler: the artio-test stack, DB2, MSSQL, Sybase,
-HANA (about 8 GB on its own), the Vault rig.
+HANA (about 8 GB on its own), MongoDB, the Vault rig.
 
 ## The DAG carries the lifecycle
 

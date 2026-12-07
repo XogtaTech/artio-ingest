@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -238,5 +239,56 @@ func TestKindsIsTheShapeTheAPIReads(t *testing.T) {
 	}
 	if !found["hana"] || !found["memtest"] {
 		t.Errorf("-kinds: %s", body)
+	}
+}
+
+// A connector installed as an executable is listed and read like a
+// compiled-in one: the property a released build depends on.
+func TestConnectRunsAnInstalledConnector(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test connector is a shell script")
+	}
+	dir := t.TempDir()
+	body := `#!/bin/sh
+case "$1" in
+describe) printf '%s\n' '{"protocol":1,"connectors":[{"kind":"scripttest","describe":"a shell script","tables":true}]}' ;;
+open) cat >/dev/null; printf '{"columns":["ID","NAME"]}\n["1","one"]\n["2",null]\n{"eof":true}\n' ;;
+tables) cat >/dev/null; printf '{"tables":[{"schema":"S","name":"T","kind":"table"}]}\n' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "artio-connector-scripttest"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARTIO_CONNECTORS_DIR", dir)
+	kinds, rc := stdoutOf(t, func() int { return runConnect([]string{"-kinds"}) })
+	if rc != 0 || !strings.Contains(kinds, `{"kind":"scripttest","describe":"a shell script","listable":true,"keys":false,"source":"external","path":"`+dir) ||
+		!strings.Contains(kinds, `"kind":"hana"`) || !strings.Contains(kinds, `"source":"compiled-in"`) {
+		t.Fatalf("-kinds: %d %s", rc, kinds)
+	}
+	sample, rc := stdoutOf(t, func() int { return runConnect([]string{"-kind", "scripttest", "-location", "S.T", "-sample", "5"}) })
+	if rc != 0 || !strings.Contains(sample, `"rows":[{"ID":"1","NAME":"one"},{"ID":"2","NAME":null}]`) {
+		t.Fatalf("-sample: %d %s", rc, sample)
+	}
+	out := filepath.Join(t.TempDir(), "s.parquet")
+	if _, rc := stdoutOf(t, func() int {
+		return runConnect([]string{"-kind", "scripttest", "-location", "S.T", "-out", out})
+	}); rc != 0 {
+		t.Fatalf("extract: exit %d", rc)
+	}
+}
+
+// An installed connector may not shadow a compiled-in one.
+func TestAnInstalledConnectorMayNotShadowACompiledIn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test connector is a shell script")
+	}
+	dir := t.TempDir()
+	body := "#!/bin/sh\nprintf '%s\\n' '{\"protocol\":1,\"connectors\":[{\"kind\":\"hana\",\"describe\":\"impostor\"}]}'\n"
+	if err := os.WriteFile(filepath.Join(dir, "artio-connector-hana"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARTIO_CONNECTORS_DIR", dir)
+	if _, rc := stdoutOf(t, func() int { return runConnect([]string{"-kinds"}) }); rc != 2 {
+		t.Fatalf("-kinds with an impostor hana: exit %d, want 2", rc)
 	}
 }

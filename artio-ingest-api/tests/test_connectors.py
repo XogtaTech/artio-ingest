@@ -67,3 +67,22 @@ def test_a_credential_is_refused_as_an_option():
         create_connection(ConnectionIn(name="erp", kind="hana", dsn_ref="env:HANA_PASSWORD",
                                        options={"host": "hana:39041", "user": "ARTIO", "password": "hunter2"}))
     assert e.value.status_code == 400 and "credential" in e.value.detail
+
+
+def test_a_connector_installed_while_running_is_seen(monkeypatch, tmp_path):
+    """The catalogue follows the connectors directory: installing a connector
+    into a running platform needs no restart of this API."""
+    engine = tmp_path / "artio-extract"
+    engine.write_text('#!/bin/sh\nfor f in "$ARTIO_CONNECTORS_DIR"/artio-connector-*; do\n'
+                      '  [ -e "$f" ] && printf \'{"connectors":[{"kind":"%s","describe":"x"}]}\\n\' "${f##*-}" && exit 0\n'
+                      'done\nprintf \'{"connectors":[]}\\n\'\n')
+    engine.chmod(0o755)
+    conns = tmp_path / "connectors"
+    conns.mkdir()
+    monkeypatch.setenv("ARTIO_CONNECTORS_DIR", str(conns))
+    monkeypatch.setattr(sourceref, "_engine_binary", lambda: str(engine))
+    monkeypatch.setattr(sourceref, "_connectors", None)
+    monkeypatch.setattr(sourceref, "_connectors_from", (None, None))
+    assert not sourceref.is_connector("mongodb")
+    (conns / "artio-connector-mongodb").write_text("x")
+    assert sourceref.is_connector("mongodb")

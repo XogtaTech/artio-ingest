@@ -21,6 +21,11 @@ grep -q '^SNOOK_FPE_KEY=' "$D/.state/fpe.env" && sed -i.bak 's/^SNOOK_FPE_KEY=/A
 if [ ! -f "$D/.state/hana.env" ]; then
   (umask 077; echo "ARTIO_HANA_PASSWORD=Hx$(openssl rand -hex 12)7" > "$D/.state/hana.env")
 fi
+# MongoDB's root password, for the EHR and bank sets' mongodb kind: generated
+# once, never printed; estate.sh hands it to the container.
+if [ ! -f "$D/.state/mongodb.env" ]; then
+  (umask 077; echo "ARTIO_MONGODB_PASSWORD=Mx$(openssl rand -hex 12)7" > "$D/.state/mongodb.env")
+fi
 set -a
 . "$D/.state/fpe.env"                                                   # ARTIO_FPE_KEY: fpe and pseudonymize
 [ -f "$D/oracle/.state/kyc-dsn.env" ] && . "$D/oracle/.state/kyc-dsn.env"  # KYC_DSN: written by oracle/load.sh
@@ -44,9 +49,12 @@ export EHR_DSN_SYBASE='tds://sa:myPassword@127.0.0.1:55546/emr?charset=utf8'
 # HANA is read through its connector, which takes the password alone as its
 # credential; the host and user are the connection's options (ehr/ehr.py).
 export EHR_DSN_HANA="$(sed -n 's/^ARTIO_HANA_PASSWORD=//p' "$D/.state/hana.env")"
+# MongoDB too, through its out-of-process connector: the password alone;
+# the address, user and auth database are the connection's options.
+export EHR_DSN_MONGODB="$(sed -n 's/^ARTIO_MONGODB_PASSWORD=//p' "$D/.state/mongodb.env")"
 export EHR_DSN_SQLITE="$D/.state/ehr/data/sqlite/emr.db"
 # The bank set's (bank/onboard.sh): the same engines; MySQL and MariaDB keep
-# it in a database of its own (Sybase too), HANA in a schema of its own,
+# it in a database of its own (Sybase and MongoDB too), HANA in a schema of its own,
 # SQLite in a file of its own.
 export BANK_DSN_PG="$EHR_DSN_PG"
 export BANK_DSN_MYSQL='root:artio@tcp(127.0.0.1:55541)/bank'
@@ -56,6 +64,7 @@ export BANK_DSN_ORACLE="$EHR_DSN_ORACLE"
 export BANK_DSN_DB2="$EHR_DSN_DB2"
 export BANK_DSN_SYBASE='tds://sa:myPassword@127.0.0.1:55546/bank?charset=utf8'
 export BANK_DSN_HANA="$EHR_DSN_HANA"
+export BANK_DSN_MONGODB="$EHR_DSN_MONGODB"
 export BANK_DSN_SQLITE="$D/.state/bank/data/sqlite/bank.db"
 export BRANCH_DSN='postgres://artio:artiopw@127.0.0.1:5433/sourcedb?sslmode=disable'
 # The lake's S3 port and Artio Orchestra's, as this machine has them (ports.sh).

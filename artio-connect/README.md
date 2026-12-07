@@ -228,11 +228,80 @@ never causes one to be fetched. A nil `Credential`, or one that returns
 the secret, put it in an error, or keep it after `Close` — and the suite
 checks the error half with a sentinel.
 
+## Running a connector as its own program
+
+A connector compiled into a platform is chosen when the platform is built. To
+add one to a platform that is already released — without rebuilding it — make
+the connector a program of its own. The connector's code does not change: it
+is the same package that calls `connect.Register`. Its program is four lines:
+
+```go
+package main
+
+import (
+    "github.com/xogtatech/artio-connect/process"
+
+    _ "example.com/yourorg/yourconnector" // registers "yourkind"
+)
+
+func main() { process.Serve() }
+```
+
+**Name** the executable `artio-connector-<name>` — for example
+`artio-connector-mongodb`; a module whose path ends in that name gives it
+from `go install` — and **put it in the platform's connectors directory**. On
+Artio that is `$ARTIO_CONNECTORS_DIR`, by default `~/.artio/connectors`; the
+platform never looks on `PATH`. One executable may provide several kinds:
+every kind registered in it is served.
+
+**What the platform passes.** Each `Open`, `Tables` and `Keys` runs the
+program once, with one argument (`open`, `tables`, `keys`, or `describe` when
+the platform starts). The kind, location, options and credential arrive as one
+JSON request on stdin — never in the arguments or the environment. The
+environment is a short list (`PATH`, `HOME`, `TMPDIR`, `TZ`, the locale, the
+system certificate and proxy variables) plus every variable starting with
+`ARTIO_CONNECTOR_`; the platform's own environment, which holds its other
+credentials, is not passed on. The working directory is an empty temporary
+one, so give the connector absolute paths.
+
+**What it sends back.** `Serve` writes the rows to stdout as JSON Lines and
+ends the stream with an explicit end line, which the platform requires: a
+program that crashes, is killed or is cut off produces a failed read, never a
+short one. Anything the connector writes to **stderr** is its log; the
+platform forwards it with the kind in front and the credential removed — and
+fails the read if the credential was there, since logging it breaks the
+contract. Do not write to stdout yourself.
+
+**Stopping.** The platform stops a read with SIGTERM, which `Serve` turns into
+the cancellation of the connector's context, and kills the program five
+seconds later if it is still running. On Windows the stop is the kill.
+
+**The platform side** is one call at startup:
+
+```go
+if _, err := process.RegisterDir(dir); err != nil {
+    return err // a broken executable, or a kind registered twice
+}
+```
+
+after which `connect.Lookup` finds the external kinds beside the compiled-in
+ones, and their Sources keep the contract whatever the program does.
+
+**Testing.** `Verify` and `VerifyRegistration` work unchanged on a kind
+`RegisterDir` registered. Build the program into a temporary directory in
+your test, register that directory, and run the suite: it catches a program
+that dies part way, hangs when stopped, corrupts its output or logs its
+credential, as well as everything it checks in process.
+
+[`PROTOCOL.md`](PROTOCOL.md) is the protocol, written for implementing either
+side in another language.
+
 ## Versioning
 
 The module version is the contract version. Within v1, `Source` is frozen and
 every exported signature stays; new capability arrives only as optional
-interfaces and optional fields. See [STABILITY.md](STABILITY.md) and
+interfaces and optional fields. The process protocol has its own version,
+1, which changes only when the wire does. See [STABILITY.md](STABILITY.md) and
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence

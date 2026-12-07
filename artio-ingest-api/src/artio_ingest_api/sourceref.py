@@ -71,25 +71,60 @@ KINDS: dict[str, dict] = {
 
 
 # Connectors: sources read through the published connector contract
-# (artio-connect), compiled into artio-extract. The catalogue is asked of it
-# rather than kept here, so a connector added to the engine appears in the
-# picker as a new driver does: without anyone editing this file. Each is
-# authored like a database (a credential and options on the connection, a
-# table or query on the job), which is what they are.
+# (artio-connect), compiled into artio-extract or installed beside it as
+# executables in the connectors directory. The catalogue is asked of
+# artio-extract rather than kept here, so a connector added to the engine
+# appears in the picker as a new driver does: without anyone editing this
+# file. Each is authored like a database (a credential and options on the
+# connection, a table or query on the job), which is what they are.
 _connectors: dict[str, dict] | None = None
+# What the catalogue was read from, and the dict it produced: asked again only
+# when the engine binary or the connectors directory changes. Installing a
+# connector into a running platform is the point of the directory, and a
+# catalogue fixed at this process's start hid it until a restart.
+_connectors_from: tuple[object, dict | None] = (None, None)
+
+
+def _engine_binary() -> str:
+    import pathlib
+    import shutil
+    return shutil.which("artio-extract") or str(pathlib.Path.home() / ".artio" / "bin" / "artio-extract")
+
+
+def _connectors_stamp(binary: str) -> tuple:
+    """What, changed, means the catalogue may have: the engine binary, and
+    every connector executable's name, size and time (artio-extract's rule
+    for the directory: ARTIO_CONNECTORS_DIR, else ~/.artio/connectors)."""
+    import os
+    import pathlib
+
+    def stat(p) -> tuple:
+        try:
+            st = os.stat(p)
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return ()
+
+    d = pathlib.Path(os.environ.get("ARTIO_CONNECTORS_DIR") or pathlib.Path.home() / ".artio" / "connectors")
+    try:
+        entries = tuple(sorted((e.name, stat(e.path)) for e in os.scandir(d) if e.name.startswith("artio-connector-")))
+    except OSError:
+        entries = ()
+    return (binary, stat(binary), str(d), entries)
 
 
 def connectors() -> dict[str, dict]:
     """The connectors artio-extract has, by kind: {describe, listable, keys}."""
-    global _connectors
-    if _connectors is None:
+    global _connectors, _connectors_from
+    if _connectors is not None and _connectors is not _connectors_from[1]:
+        return _connectors  # set from outside (the tests' stand-in): kept as given
+    binary = _engine_binary()
+    stamp = _connectors_stamp(binary)
+    if _connectors is None or stamp != _connectors_from[0]:
         import json
-        import pathlib
-        import shutil
         import subprocess
 
         found: dict[str, dict] = {}
-        binary = shutil.which("artio-extract") or str(pathlib.Path.home() / ".artio" / "bin" / "artio-extract")
         try:
             out = subprocess.run([binary, "connect", "-kinds"], capture_output=True, text=True,
                                  timeout=20, check=True)
@@ -101,6 +136,7 @@ def connectors() -> dict[str, dict]:
             # sampler reports in its own words): the built-in kinds stand.
             pass
         _connectors = found
+        _connectors_from = (stamp, found)
     return _connectors
 
 

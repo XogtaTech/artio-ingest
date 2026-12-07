@@ -44,7 +44,7 @@ phase_services() {
     *) echo "estate.sh: no phase $1" >&2; exit 2 ;;
   esac
 }
-ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody src-pg kafka mysql mariadb mssql db2 sybase hana"
+ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody src-pg kafka mysql mariadb mssql db2 sybase hana mongodb"
 has() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
@@ -73,6 +73,7 @@ service_ports() {
     db2)        echo "artio-src-db2 55545" ;;
     sybase)     echo "artio-src-sybase 55546" ;;
     hana)       echo "artio-src-hana 55547" ;;
+    mongodb)    echo "artio-src-mongodb 55548" ;;
   esac
 }
 port_free() { python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null; }
@@ -80,7 +81,7 @@ port_holder() {
   { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 {print $1 ":" $2; exit}'; } | grep . ||
     netstat -anv -p tcp 2>/dev/null | awk -v p="[.:]$1\$" '$4 ~ p && /LISTEN/ {for (i = 1; i <= NF; i++) if ($i ~ /:[0-9]+$/ && $i !~ /^[0-9.]/) {print $i; exit}}'
 }
-# The EHR engines publish 55541-55547, inside Linux's ephemeral range
+# The EHR engines publish 55541-55548, inside Linux's ephemeral range
 # (32768-60999). In the Docker VM every connection forwarded from this Mac to
 # a published port is a loopback connection from a random port of that range,
 # so under load one now and then sat on 55544 the moment Oracle started:
@@ -90,7 +91,7 @@ port_holder() {
 # the kernel from handing them out. The VM forgets on restart, so every run
 # sets it; a privileged container on the VM's network reaches its sysctl on
 # Colima and Docker Desktop alike.
-RESERVED_PORTS=55541-55547
+RESERVED_PORTS=55541-55548
 reserve_ports() {
   docker run --rm --privileged --net=host --user 0 --entrypoint sh curlimages/curl:8.10.1 -c '
     f=/proc/sys/net/ipv4/ip_local_reserved_ports; cur=$(cat $f)
@@ -353,8 +354,39 @@ up_hana() {
   done
   echo "  hana not ready" >&2; return 1
 }
+# MongoDB, read through its out-of-process connector. The root password is
+# generated once into .state/mongodb.env (env.sh does the same) and reaches
+# the container as its environment; the image makes the root user only on an
+# empty data directory, so the volume is kept only while it was made with
+# this password. A digest of it, not the password, is kept beside it to say
+# so: a new password (a purged .state) starts the database again, which the
+# next data step reloads.
+up_mongodb() {
+  if [ ! -f "$ST/mongodb.env" ]; then
+    (umask 077; echo "ARTIO_MONGODB_PASSWORD=Mx$(openssl rand -hex 12)7" > "$ST/mongodb.env")
+  fi
+  ARTIO_MONGODB_PASSWORD=$(sed -n 's/^ARTIO_MONGODB_PASSWORD=//p' "$ST/mongodb.env"); export ARTIO_MONGODB_PASSWORD
+  made=$(printf '%s' "$ARTIO_MONGODB_PASSWORD" | openssl dgst -sha256 | sed 's/^.* //')
+  if [ "$(cat "$ST/mongodb.volume" 2>/dev/null)" != "$made" ]; then
+    docker rm -f -v artio-src-mongodb >/dev/null 2>&1 || true
+    docker volume rm -f artio-src-mongodb-data >/dev/null 2>&1 || true
+    (umask 077; echo "$made" > "$ST/mongodb.volume")
+  fi
+  $COMPOSE -f "$COMPOSE_SRC" up -d source-mongodb >/dev/null 2>&1
+  # Ready is the root user signing in, which on a first start is after the
+  # entrypoint has made it. The password is read inside the container from
+  # its own environment, so it is on no command line, here or there.
+  for _ in $(seq 1 90); do
+    docker exec artio-src-mongodb mongosh --quiet --norc --eval \
+      'db.getSiblingDB("admin").auth("root", process.env.MONGO_INITDB_ROOT_PASSWORD).ok && db.getSiblingDB("admin").runCommand({ping: 1}).ok' \
+      2>/dev/null | grep -qx '1' && return 0
+    sleep 2
+  done
+  echo "  mongodb not ready" >&2; return 1
+}
 down_sybase() { stop_if artio-src-sybase; }
 down_hana()   { stop_if artio-src-hana; }
+down_mongodb() { stop_if artio-src-mongodb; }
 
 # ----------------------------------------------------------------- keyring --
 # The replicated pair from keyring's own test environment, and artio-keyringd on

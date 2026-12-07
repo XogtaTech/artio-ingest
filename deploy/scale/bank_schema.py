@@ -186,13 +186,14 @@ TABLES: dict[str, list[tuple]] = {
 }
 
 FILE_TYPES: list[str] = []   # the bank set is onboarded from databases only
-DB_TYPES = ["postgres", "mysql", "mariadb", "sqlite", "sqlserver", "oracle", "db2", "sybase", "hana"]
+DB_TYPES = ["postgres", "mysql", "mariadb", "sqlite", "sqlserver", "oracle", "db2", "sybase", "hana", "mongodb"]
 
 # Distinct from emr_schema's, so the bank's tables sit beside the EHR set's in
 # the same engines without either load dropping the other's.
 PREFIX = {
     "postgres": "bpg", "mysql": "bmy", "mariadb": "bmd", "sqlite": "bsl",
     "sqlserver": "bms", "oracle": "bor", "db2": "bdb", "sybase": "bsy", "hana": "bhn",
+    "mongodb": "bmg",
 }
 
 
