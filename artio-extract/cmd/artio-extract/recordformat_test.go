@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/xogtatech/artio-ingest/artio-decode/config"
-	"github.com/xogtatech/artio-ingest/artio-decode/convert"
+	"github.com/xogtatech/mainframeconv/config"
+	"github.com/xogtatech/mainframeconv/convert"
 )
 
 const varCopybook = `      01  CARD-TXN.

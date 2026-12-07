@@ -88,9 +88,9 @@ func assembleStages(v *pipeline.Validate, t *tokstage.Stage) []pipeline.Transfor
 	return stages
 }
 
-// asTransform turns the stage list into the single hook artio-decode takes.
+// asTransform turns the stage list into the single hook the decoder takes.
 //
-// The unload path cannot use pipeline.Run: artio-decode owns the read loop and
+// The unload path cannot use pipeline.Run: the decoder owns the read loop and
 // the writer, and decoding EBCDIC to a temp file so it could be re-read through
 // the stages would put cleartext on disk — the one thing §4.1 forbids. So the
 // stages run inside its flush instead, on the batch, before it is written.

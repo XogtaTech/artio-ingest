@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/xogtatech/artio-ingest/artio-decode/config"
 	"github.com/xogtatech/gomainframe/copybook"
+	"github.com/xogtatech/mainframeconv/config"
 )
 
 // A wrong division does not fail: a gap drops records, an overlap duplicates

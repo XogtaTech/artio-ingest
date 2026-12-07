@@ -1,8 +1,8 @@
 # artio-extract
 
 Raw extraction to Parquet with chain-of-custody manifests. Part of the
-xogtatech data tooling family: artio-decode (a sibling module in this
-repository, wired in through a `go.mod` replace) supplies the Parquet sink,
+xogtatech data tooling family: mainframeconv (github.com/xogtatech/mainframeconv,
+Apache-2.0, required at a pseudo-version) supplies the Parquet sink,
 artio-dq the column rules and artio-tokstage the in-stream protection.
 
 Mainframe parsing and decoding use

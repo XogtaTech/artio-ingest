@@ -21,11 +21,13 @@ import (
 	"sync"
 
 	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/xogtatech/artio-ingest/artio-decode/config"
-	"github.com/xogtatech/artio-ingest/artio-decode/convert"
-	"github.com/xogtatech/artio-ingest/artio-decode/parquetw"
+	"github.com/xogtatech/mainframeconv/config"
+	"github.com/xogtatech/mainframeconv/convert"
+	"github.com/xogtatech/mainframeconv/parquetw"
+	// The fast Snappy encoder artio-decode's writer always registered.
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/gomainframe/db2"
+	_ "github.com/xogtatech/mainframeconv/parquetw/fastsnappy"
 
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/layout"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
@@ -427,7 +429,7 @@ func runUnload(args []string) int {
 	dataHash := manifest.FileSHA256Async(*data)
 	m.Source.DataPath = *data
 
-	// Decode via the artio-decode engine.
+	// Decode via mainframeconv (the engine artio-decode was a fork of).
 	added, err := parseAdded(*addSpec)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "add: %v\n", err)
@@ -441,7 +443,7 @@ func runUnload(args []string) int {
 		})
 	}
 
-	// The stages run inside artio-decode's flush, on each decoded batch, so a
+	// The stages run inside the Parquet writer's flush, on each decoded batch, so a
 	// protected column is never written in the clear — not even to the file
 	// that stays on this machine.
 	// Sized against the decode fan-out: this path runs -decode-workers
@@ -846,6 +848,7 @@ func cfgFor(codePage, encoding, charset, recordFormat string) (config.Config, er
 	// big-endian and count themselves, and a zero-valued struct says the
 	// opposite of both. Harmless while fixed was the only reachable framing.
 	cfg := config.Default()
+	artioDecodeDefaults(&cfg)
 	if codePage != "" {
 		cfg.EBCDICCodePage = codePage
 	}
@@ -888,6 +891,24 @@ func cfgFor(codePage, encoding, charset, recordFormat string) (config.Config, er
 		return cfg, fmt.Errorf("encoding %q is not ebcdic or ascii", encoding)
 	}
 	return cfg, nil
+}
+
+// artioDecodeDefaults sets what artio-decode always did on top of
+// mainframeconv's defaults, now that its packages are mainframeconv's: the
+// column-at-a-time path (ARTIO_DECODE_FAST=off turns it off, and
+// ARTIO_DECODE_BLOCK_ROWS sizes it), ARTIO_PARQUET_DICTIONARY, skip allowed
+// for Parquet, and a failed run's partial output kept.
+func artioDecodeDefaults(cfg *config.Config) {
+	cfg.FastPath = os.Getenv("ARTIO_DECODE_FAST") != "off"
+	if v, err := strconv.Atoi(os.Getenv("ARTIO_DECODE_BLOCK_ROWS")); err == nil && v > 0 {
+		cfg.FastPathBlockRows = v
+	}
+	switch d := strings.ToLower(strings.TrimSpace(os.Getenv("ARTIO_PARQUET_DICTIONARY"))); d {
+	case "off", "text":
+		cfg.ParquetDictionary = d
+	}
+	cfg.ParquetSkip = true
+	cfg.KeepFailedOutput = true
 }
 
 // annotateWrittenTypes fills in the physical and Iceberg types from the schema
