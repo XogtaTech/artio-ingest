@@ -1,5 +1,7 @@
-`artio-logo.png` is the Artio mark (the tower with the bear and cub), cropped
-to the mark with a transparent surround, 192px square. The rail shows it
+`artio-logo.png` is the Artio mark, named for the Celtic bear goddess: a
+bear protecting its cub even inside a fortress, which is what the platform
+does for data already behind the walls. Cropped to the mark with a
+transparent surround, 192px square. The rail shows it
 (`src/brand/BrandMark.tsx` tries `/brand/artio-logo.png` first) and falls back
 to the drawn mark in `src/brand/ArtioMark.tsx` if the image fails to load.
 
