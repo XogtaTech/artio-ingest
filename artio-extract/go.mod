@@ -13,8 +13,8 @@ require (
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
 	github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a
-	github.com/xogtatech/gomainframe v1.1.0
-	github.com/xogtatech/mainframeconv v0.0.0-20261207223624-bea98b70015f
+	github.com/xogtatech/gomainframe v1.1.1-0.20261207235503-44aa820a860b
+	github.com/xogtatech/mainframeconv v0.0.0-20261207235822-d0991e8c6d10
 	gocloud.dev v0.46.0
 )
 

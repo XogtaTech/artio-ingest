@@ -24,6 +24,7 @@ built, and it is mainframeconv's and gomainframe's now.
 | The binary grew from 46 MB to 68 MB (unstripped) when it moved onto mainframeconv, from the S3, Azure and HDFS clients it never used | mainframeconv `9d41fb5`: backends link only when imported. artio-decode imports none: 46.6 MB unstripped, 31.0 MB stripped |
 | `-codepage` help listed four pages | lists the built-in set |
 | `strict_sign_overpunch` reached only the text formats and `-emit json`; Parquet (both paths) and Avro decoded zoned fields leniently | mainframeconv `bea98b7`: every format rejects the same records with canon's error and applies `on_record_error` / `on_field_error` alike. `cmd/artio-decode/cli_test.go` checks parquet, avro, csv and jsonl on both decode paths |
+| `strict_sign_overpunch` with `encoding=ascii` rejected every unsigned DISPLAY numeric in every format (it expected EBCDIC's `0xF` zone; ASCII digits have `0x3`) | gomainframe `44aa820` / mainframeconv `d0991e8`: ASCII-family files are checked against ASCII digits — `'0'`-`'9'`, plus the positive overpunch `'A'`-`'I'` on a signed field's sign position; EBCDIC unchanged |
 
 ## Open
 
