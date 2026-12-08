@@ -25,6 +25,7 @@ built, and it is mainframeconv's and gomainframe's now.
 | `-codepage` help listed four pages | lists the built-in set |
 | `strict_sign_overpunch` reached only the text formats and `-emit json`; Parquet (both paths) and Avro decoded zoned fields leniently | mainframeconv `bea98b7`: every format rejects the same records with canon's error and applies `on_record_error` / `on_field_error` alike. `cmd/artio-decode/cli_test.go` checks parquet, avro, csv and jsonl on both decode paths |
 | `strict_sign_overpunch` with `encoding=ascii` rejected every unsigned DISPLAY numeric in every format (it expected EBCDIC's `0xF` zone; ASCII digits have `0x3`) | gomainframe `44aa820` / mainframeconv `d0991e8`: ASCII-family files are checked against ASCII digits — `'0'`-`'9'`, plus the positive overpunch `'A'`-`'I'` on a signed field's sign position; EBCDIC unchanged |
+| `encoding=ascii` read overpunched signs with the EBCDIC zone rule (`45R` gave +452, not -459; `'}'` and `'J'`-`'O'` failed), rejected every ASCII `SIGN SEPARATE` `'+'`/`'-'`, strict skipped `SIGN SEPARATE` digit bytes, and Parquet/Avro routed an unsigned `SIGN SEPARATE` node to the zoned decoder | gomainframe `8ac6860` / mainframeconv `e55f589`: the ASCII overpunch table (`'{'` `'A'`-`'I'` positive; `'}'` `'J'`-`'R'` and Micro Focus/GnuCOBOL `'p'`-`'y'` negative), the file's own `'+'`/`'-'`, strict digit checks on separate fields, and every format routes `SIGN SEPARATE` as canon does. EBCDIC default output byte-identical |
 
 ## Open
 
