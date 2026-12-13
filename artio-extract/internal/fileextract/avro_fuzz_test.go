@@ -15,8 +15,8 @@ import (
 // The three advisories against hamba/avro v2.31.0 are all unfixed upstream —
 // unbounded map allocation, an integer overflow in the decoder, CPU
 // exhaustion — and the source of the bytes is a customer's feed directory, so
-// the input is untrusted by definition. avroLimits and refuseUnboundedTypes
-// bound the paths we know about. This is for the ones we do not: the same
+// the input is untrusted by definition. avroguard (with avroLimits) and
+// refuseUnboundedTypes bound the paths we know about. This is for the ones we do not: the same
 // approach #57 took to the mainframe framing, where fuzzing found real bugs
 // that reading the code had not.
 //

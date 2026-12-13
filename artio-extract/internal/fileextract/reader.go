@@ -14,10 +14,10 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
-	"github.com/hamba/avro/v2/ocf"
 
 	"errors"
 	"github.com/hamba/avro/v2"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/avroguard"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
@@ -268,33 +268,37 @@ func (j *jsonlSource) next() ([]string, []bool, error) {
 
 type avroSource struct {
 	f     *os.File
-	dec   *ocf.Decoder
+	dec   *avroguard.Decoder
 	cols  []string
 	first map[string]any
 }
 
-// avroLimits bounds what one record may allocate. The library's array and
-// bytes decoders honour these; its map decoder does not, which is why
-// refuseUnboundedTypes exists beside them.
+// avroLimits bounds what one feed file may make the reader do.
 //
-// GO-2026-5048 and GO-2026-5047, unfixed upstream as of v2.31.0: a block
-// header carries a count the decoder trusts. codec_array.go checks that count
-// against MaxSliceAllocSize; the map decoder reads the same header and loops
-// on it unchecked, and ReadBlockHeader negates a negative length, so a
-// crafted header becomes an enormous positive count. A feed file that
-// declares a map can therefore drive allocation until the process dies.
-var avroLimits = avro.Config{
-	MaxByteSliceSize:  8 << 20,
-	MaxSliceAllocSize: 64 << 20,
-}.Freeze()
+// hamba/avro v2.31.0 has three unfixed advisories (GO-2026-5046 CPU
+// exhaustion, GO-2026-5047 integer overflow, GO-2026-5048 unbounded map
+// allocation), and its container reader allocates whatever block size a file
+// declares. avroguard owns the container framing and walks every datum
+// against the schema, within these bounds, before hamba decodes it. See
+// internal/avroguard for which check answers which advisory.
+//
+// A value is capped at 8 MiB (a feed column, not a blob store) and a block at
+// 64 MiB decompressed; Avro writers cut blocks at 16 KiB to 1 MiB. The file
+// as a whole is unbounded: it is streamed a block at a time.
+var avroLimits = avroguard.Limits{
+	MaxValueBytes: 8 << 20,
+	MaxBlockBytes: 64 << 20,
+	MaxItems:      1 << 22,
+}
 
 // refuseUnboundedTypes rejects a schema that reaches the unbounded decoder.
 //
 // The extracts this reads are tabular: records of scalars, sometimes a union
 // with null, occasionally an array. A map is not something a column of a bank
-// feed is, so refusing one costs nothing here and takes the vulnerable path
-// out of reach — which is a better answer than waiting for a fix, because the
-// file arrives from outside and the process runs beside the sources.
+// feed is, so refusing one costs nothing here. avroguard bounds maps too; this
+// keeps the vulnerable decoder out of reach even if that bound were wrong,
+// because the file arrives from outside and the process runs beside the
+// sources.
 func refuseUnboundedTypes(s avro.Schema, depth int) error {
 	if depth > 64 {
 		return errors.New("avro schema nests deeper than 64 levels")
@@ -326,7 +330,7 @@ func newAvroSource(path string) (*avroSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec, err := ocf.NewDecoder(f, ocf.WithDecoderConfig(avroLimits))
+	dec, err := avroguard.NewDecoder(f, avroLimits)
 	if err != nil {
 		f.Close()
 		return nil, fmt.Errorf("open avro: %w", err)
@@ -334,6 +338,7 @@ func newAvroSource(path string) (*avroSource, error) {
 	// The header's schema is parsed before any record is read, so this is
 	// decided before the first byte of data reaches a decoder.
 	if err := refuseUnboundedTypes(dec.Schema(), 0); err != nil {
+		dec.Close()
 		f.Close()
 		return nil, fmt.Errorf("open avro: %w", err)
 	}
@@ -344,6 +349,7 @@ func newAvroSource(path string) (*avroSource, error) {
 	if dec.HasNext() {
 		var rec map[string]any
 		if err := dec.Decode(&rec); err != nil {
+			dec.Close()
 			f.Close()
 			return nil, fmt.Errorf("decode avro: %w", err)
 		}
@@ -357,7 +363,10 @@ func newAvroSource(path string) (*avroSource, error) {
 }
 
 func (a *avroSource) columns() []string { return a.cols }
-func (a *avroSource) close() error      { return a.f.Close() }
+func (a *avroSource) close() error {
+	a.dec.Close()
+	return a.f.Close()
+}
 
 func (a *avroSource) next() ([]string, []bool, error) {
 	var rec map[string]any

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hamba/avro/v2"
 	"github.com/hamba/avro/v2/ocf"
@@ -84,10 +85,82 @@ func TestAvroMapNestedInsideOtherTypesIsRefused(t *testing.T) {
 	}
 }
 
-// The bounds the library does honour are set rather than left at their
-// defaults, so an array or a byte slice cannot be declared arbitrarily large.
+// The decoder is the guarded one with explicit limits, not the library's
+// container reader on its defaults.
 func TestAvroAllocationBoundsAreSet(t *testing.T) {
-	if avroLimits == nil {
-		t.Fatal("no decoder configuration is applied")
+	if avroLimits.MaxValueBytes == 0 || avroLimits.MaxBlockBytes == 0 || avroLimits.MaxItems == 0 {
+		t.Fatalf("limits left to defaults: %+v", avroLimits)
+	}
+}
+
+// hostileOCF is a valid header for schema followed by one block whose
+// contents are payload, built by hand because no encoder will write these.
+func hostileOCF(t *testing.T, schema string, count int64, payload []byte) string {
+	t.Helper()
+	zz := func(v int64) []byte {
+		u := uint64(v<<1) ^ uint64(v>>63)
+		var out []byte
+		for u >= 0x80 {
+			out = append(out, byte(u)|0x80)
+			u >>= 7
+		}
+		return append(out, byte(u))
+	}
+	sync := make([]byte, 16)
+	var b []byte
+	b = append(b, "Obj\x01"...)
+	b = append(b, zz(1)...)
+	b = append(b, zz(11)...)
+	b = append(b, "avro.schema"...)
+	b = append(b, zz(int64(len(schema)))...)
+	b = append(b, schema...)
+	b = append(b, zz(0)...)
+	b = append(b, sync...)
+	b = append(b, zz(count)...)
+	b = append(b, zz(int64(len(payload)))...)
+	b = append(b, payload...)
+	b = append(b, sync...)
+	path := filepath.Join(t.TempDir(), "hostile.avro")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The shapes the advisories describe, plus a block that declares 2^62
+// records. Each is a prompt error here, decided before hamba decodes a byte.
+func TestAvroHostileFilesAreRefusedPromptly(t *testing.T) {
+	const rec = `{"type":"record","name":"r","fields":[{"name":"a","type":{"type":"array","items":"long"}}]}`
+	const str = `{"type":"record","name":"r","fields":[{"name":"s","type":"string"}]}`
+	cases := map[string]string{
+		// GO-2026-5046: an array block count of 2^62, then nothing.
+		"huge array count": hostileOCF(t, rec, 1, []byte{0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01}),
+		// GO-2026-5047: MinInt64 as an array block count.
+		"MinInt64 array count": hostileOCF(t, rec, 1, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01}),
+		// A string length prefix of 2^62.
+		"huge string length": hostileOCF(t, str, 1, []byte{0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01}),
+		// A block that promises 2^62 records.
+		"huge record count": hostileOCF(t, str, 1<<62, []byte{0}),
+	}
+	for name, path := range cases {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() {
+				src, err := newAvroSource(path)
+				if err == nil {
+					_, _, err = src.next()
+					src.close()
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("a hostile file was read")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("a hostile file hung the reader")
+			}
+		})
 	}
 }

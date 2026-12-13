@@ -48,6 +48,29 @@ it should not.
 - Findings that need an attacker who already controls the host or the account
   that runs the platform.
 
+## Known advisories without a fixed release
+
+`govulncheck` lists three advisories against `github.com/hamba/avro/v2`
+v2.31.0, the newest release, which has no fix: GO-2026-5046 (CPU exhaustion
+when an array or map block count is huge), GO-2026-5047 (integer overflow:
+MinInt64 counts, overflowing cumulative counts, negative block sizes) and
+GO-2026-5048 (unbounded map allocation). CI reports them as a warning rather
+than a failure because no upgrade exists.
+
+The only place untrusted Avro is decoded is the Avro feed reader in
+`artio-extract/internal/fileextract`, and it does not hand the library raw
+bytes. `artio-extract/internal/avroguard` parses the container header and
+every block itself, refusing a block over 64 MiB stored or decompressed, more
+than 4,194,304 records in a block, a string or bytes value over 8 MiB, more
+than 4,194,304 items in one array or map (summed across its blocks), nesting
+deeper than 128 levels and schema text nested deeper than 512. It then walks
+every datum in the block against the schema, so each count the library will
+loop over has been checked (MinInt64 refused, sums bounded, items present in
+the block's bytes, zero-width items capped at 1,048,576 per block) before the
+library decodes it under a dedicated `avro.Config` behind a `recover`. The
+feed reader additionally refuses map-typed schemas. Crafted inputs for each
+advisory are in `avroguard_test.go` and `fileextract/avro_bounds_test.go`.
+
 ## Audits so far
 
 All security testing of this code so far has been internal: our own reviews,
