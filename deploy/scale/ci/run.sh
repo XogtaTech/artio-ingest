@@ -56,13 +56,11 @@ KEYRING_PORT=${SCALE_CI_KEYRING_PORT:-18090}
 CUSTODY_BATCH_PORT=18081; CUSTODY_GATEWAY_PORT=18500
 
 # Container and network names: all scale-ci-*, so a machine running the
-# platform demo keeps its own. Keyring's test environment takes its names from
-# the environment; Custody's fixes them (tok-*), as the header says.
+# platform demo keeps its own; only Custody's test environment fixes its own
+# (tok-*), as the header says.
 NET=scale-ci
 LAKE=scale-ci-lake; CATALOG=scale-ci-catalog; SOURCE=scale-ci-source
 KEYRINGD=scale-ci-keyringd; FWD=scale-ci-custody-batch
-KEYRING_ENV=(NET=scale-ci-keyring PRIMARY=scale-ci-keyring-primary STANDBY=scale-ci-keyring-standby
-             VOLUME=scale-ci-keyring-standby-data PORT=25456 PORT_STANDBY=25457)
 KEYRING_NET=scale-ci-keyring
 
 # SCALE_CI_TMPFS=1 keeps the lake's and the source's data in memory: for a
@@ -163,12 +161,49 @@ up_source() {
   ok "on :$SOURCE_PORT"
 }
 
+# Keyring's database: a primary with a synchronous standby, the only shape in
+# which Keyring will mint a key. The steps and settings of Keyring's own
+# deploy/testenv/up.sh at v1.2.0, with one difference: ready means the primary
+# answers over TCP. That script asks pg_isready over the socket, which the
+# image's temporary init server answers too, so on a fast machine (a CI
+# runner) its pg_basebackup reached the primary mid-restart and was refused.
+up_keyring_db() {
+  local net=scale-ci-keyring pri=scale-ci-keyring-primary sby=scale-ci-keyring-standby vol=scale-ci-keyring-standby-data
+  local img=postgres:17-alpine
+  docker rm -f "$sby" "$pri" >/dev/null 2>&1 || true
+  docker volume rm -f "$vol" >/dev/null 2>&1 || true
+  docker network inspect "$net" >/dev/null 2>&1 || docker network create "$net" >/dev/null
+  docker run -d --name "$pri" --network "$net" -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=artio_keyring \
+    "$img" -c wal_level=replica -c max_wal_senders=8 -c hot_standby=on -c synchronous_commit=on >/dev/null
+  pg_tcp() { docker exec "$1" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null; }
+  for _ in $(seq 1 90); do pg_tcp "$pri" && break; sleep 1; done
+  pg_tcp "$pri" || die "Keyring's primary did not come up"
+  docker exec "$pri" sh -c "echo 'host replication all all scram-sha-256' >> /var/lib/postgresql/data/pg_hba.conf"
+  docker exec "$pri" psql -U postgres -q -c "SELECT pg_reload_conf();" >/dev/null
+  docker volume create "$vol" >/dev/null
+  docker run --rm --network "$net" -e PGPASSWORD=dev -v "$vol":/data "$img" sh -c "rm -rf /data/* &&
+    pg_basebackup -h $pri -U postgres -D /data -Fp -Xs -R -S standby1 -C >/dev/null &&
+    echo \"primary_conninfo = 'host=$pri user=postgres password=dev application_name=standby1'\" >> /data/postgresql.auto.conf" ||
+    die "Keyring's standby could not be cloned"
+  docker run --rm -v "$vol":/d "$img" sh -c 'chown -R postgres:postgres /d && chmod 0700 /d'
+  docker run -d --name "$sby" --network "$net" --user postgres -v "$vol":/var/lib/postgresql/data "$img" >/dev/null
+  for _ in $(seq 1 60); do pg_tcp "$sby" && break; sleep 1; done
+  # Synchronous only now that a standby streams: set earlier, every commit blocks.
+  docker exec "$pri" psql -U postgres -q -c "ALTER SYSTEM SET synchronous_standby_names = 'standby1';" >/dev/null
+  docker exec "$pri" psql -U postgres -q -c "SELECT pg_reload_conf();" >/dev/null
+  local state=""
+  for _ in $(seq 1 30); do
+    state=$(docker exec "$pri" psql -U postgres -tA -c \
+      "SELECT sync_state FROM pg_stat_replication WHERE application_name='standby1'" 2>/dev/null || true)
+    [ "$state" = sync ] && break; sleep 1
+  done
+  [ "$state" = sync ] || die "Keyring's standby is not synchronous (${state:-none})"
+  ok "database: primary with a synchronous standby"
+}
+
 up_keyring() {
   say "Artio Keyring ($(git -C "${KEYRING_SRC:?set KEYRING_SRC}" describe --tags --always 2>/dev/null))"
-  # The replicated pair from Keyring's own test environment: a primary with a
-  # synchronous standby, the only shape in which Keyring will mint a key.
-  env "${KEYRING_ENV[@]}" sh "$KEYRING_SRC/deploy/testenv/up.sh" >"$WORK/keyring-up.log" 2>&1 ||
-    { tail -30 "$WORK/keyring-up.log" >&2; die "Artio Keyring's test environment did not come up"; }
+  up_keyring_db
   docker build -q -f "$KEYRING_SRC/deploy/Dockerfile" -t scale-ci/artio-keyringd "$KEYRING_SRC" >/dev/null
   # The scratch image runs as 65532 and reads its secrets as that user.
   sudo_or() { if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then sudo "$@"; else "$@"; fi; }
@@ -200,8 +235,19 @@ up_custody() {
   # Custody's own test environment: Vault, a replicated Postgres, every
   # service in its own container on segmented networks, every credential a
   # file (-require-secret-files). It builds its images from this checkout.
-  (cd "$CUSTODY_SRC" && bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1) ||
-    { tail -40 "$WORK/custody-up.log" >&2; die "Artio Custody's test environment did not come up"; }
+  #
+  # Its readiness check has the race described at up_keyring_db: pg_isready
+  # over the socket, then pg_basebackup over TCP. The script starts by tearing
+  # down what it made, and its image builds are cached after the first try,
+  # so a refused base backup is met by running it again.
+  local try
+  for try in 1 2 3; do
+    if (cd "$CUSTODY_SRC" && bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1); then break; fi
+    if [ "$try" = 3 ] || ! grep -q 'pg_basebackup: error' "$WORK/custody-up.log"; then
+      tail -40 "$WORK/custody-up.log" >&2; die "Artio Custody's test environment did not come up"
+    fi
+    ok "base backup refused (the primary was restarting); again"
+  done
   # The batch door, tokenizesvc's /v1/batch/tokenize, inside the CDE network;
   # forwarded to the host, where the extract runs, as the demo does.
   docker run -d --name "$FWD" --network tok-app -p "127.0.0.1:$CUSTODY_BATCH_PORT:8081" \
@@ -287,7 +333,9 @@ check() {
 down() {
   say "down"
   docker rm -f -v "$FWD" "$KEYRINGD" "$SOURCE" "$CATALOG" "$LAKE" >/dev/null 2>&1 || true
-  [ -n "${KEYRING_SRC:-}" ] && env "${KEYRING_ENV[@]}" sh "$KEYRING_SRC/deploy/testenv/down.sh" >/dev/null 2>&1 || true
+  docker rm -f -v scale-ci-keyring-standby scale-ci-keyring-primary >/dev/null 2>&1 || true
+  docker volume rm -f scale-ci-keyring-standby-data >/dev/null 2>&1 || true
+  docker network rm scale-ci-keyring >/dev/null 2>&1 || true
   [ -n "${CUSTODY_SRC:-}" ] && (cd "$CUSTODY_SRC" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker image rm scale-ci/artio-keyringd >/dev/null 2>&1 || true
