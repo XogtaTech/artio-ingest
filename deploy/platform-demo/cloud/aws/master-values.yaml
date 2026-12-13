@@ -28,6 +28,8 @@ master:
     # means here. A shared or exposed deployment uses jwks instead.
     adminRole: admin
     headerRolesTrusted: true
+    # port-forward connections arrive from loopback inside the pod.
+    trustedProxies: ["127.0.0.1/32", "::1/128"]
   image:
     repository: REPLACE_ACCOUNT.dkr.ecr.REPLACE_REGION.amazonaws.com/artio-orchestra-master
     tag: demo

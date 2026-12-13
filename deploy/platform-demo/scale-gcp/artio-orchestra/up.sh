@@ -51,11 +51,11 @@ common() {
 	# header mode a role header counts only where it is declared trusted. The
 	# API binds 127.0.0.1 and has one operator, the person at this machine,
 	# which is the condition that declaration stands for.
-	export ARTIO_ORCHESTRA_ADMIN_ROLE=admin ARTIO_ORCHESTRA_HEADER_TRUST=true
+	export ARTIO_ORCHESTRA_ADMIN_ROLE=admin ARTIO_ORCHESTRA_HEADER_TRUST=true ARTIO_ORCHESTRA_TRUSTED_PROXIES=127.0.0.1/32,::1/128
 }
 (
 	common
-	nohup "$VENV/bin/uvicorn" artio_orchestra_master.api:app --host 127.0.0.1 --port 8080 >"$ST/logs/master-api.log" 2>&1 &
+	nohup "$VENV/bin/uvicorn" artio_orchestra_master.api:app --no-proxy-headers --host 127.0.0.1 --port 8080 >"$ST/logs/master-api.log" 2>&1 &
 	echo $! >"$ST/master-api.pid"
 	for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8080/health/ready >/dev/null 2>&1 && break; sleep 1; done
 	nohup "$VENV/bin/python" -m artio_orchestra_master scheduler >"$ST/logs/scheduler.log" 2>&1 &

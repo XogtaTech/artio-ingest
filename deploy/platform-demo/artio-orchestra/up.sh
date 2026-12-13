@@ -27,7 +27,7 @@ common() {
   # API binds 127.0.0.1 and has one operator, the person at this machine,
   # which is the condition that declaration stands for. Without these two,
   # register.py's first call is refused with 403.
-  export ARTIO_ORCHESTRA_ADMIN_ROLE=admin ARTIO_ORCHESTRA_HEADER_TRUST=true
+  export ARTIO_ORCHESTRA_ADMIN_ROLE=admin ARTIO_ORCHESTRA_HEADER_TRUST=true ARTIO_ORCHESTRA_TRUSTED_PROXIES=127.0.0.1/32,::1/128
 }
 # The health checks below cannot tell this master from anything else on its
 # port, so a port someone else holds would pass them while the master dies
@@ -39,7 +39,7 @@ if ! "$VENV/bin/python" -c 'import socket, sys; s = socket.socket(); s.setsockop
   exit 1
 fi
 common
-"$VENV/bin/uvicorn" artio_orchestra_master.api:app --host 127.0.0.1 --port "$PORT" > "$ST/logs/master-api.log" 2>&1 & echo $! > "$ST/master-api.pid"
+"$VENV/bin/uvicorn" artio_orchestra_master.api:app --no-proxy-headers --host 127.0.0.1 --port "$PORT" > "$ST/logs/master-api.log" 2>&1 & echo $! > "$ST/master-api.pid"
 # The API creates the registry and bus tables; the others must not race it
 # for CREATE TABLE, so each waits for the one before.
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:$PORT/health/ready >/dev/null 2>&1 && break; sleep 1; done
