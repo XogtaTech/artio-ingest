@@ -4,7 +4,7 @@
  "dataset_id": "raw.branch_lookup",
  "correlation_id": "35d37d1b-3736-4a66-ab8f-2ff040567273",
  "environment_id": "platform-demo",
- "identity_audit_handle": "rajesh@xogtatech",
+ "identity_audit_handle": "demo-operator@xogtatech",
  "component_version": "artio-run/0.1.0",
  "definition_version": "branch-lookup/1",
  "retention_class": "standard",

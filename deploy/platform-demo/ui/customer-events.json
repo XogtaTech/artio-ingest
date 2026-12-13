@@ -1,7 +1,7 @@
 {
   "name": "customer-events",
   "description": "Digital-banking customer events from the channels' Kafka topic. Owner: digital channels. Read once a day as a bounded window of the topic, one partition per business day; the day's window replaces the day's partition.",
-  "accepted_by": "rajesh (platform demo)",
+  "accepted_by": "demo operator (platform demo)",
   "source": {
     "kind": "kafka",
     "connection": "channels-kafka",

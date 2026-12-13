@@ -63,7 +63,8 @@ func TestAlgorithmsCoversWhatWeActuallyUse(t *testing.T) {
 // TestNoGCMSIVClaimed documents a platform-level finding in the place it would
 // most easily be violated. AES-GCM-SIV is not on the FIPS approved list — it was
 // submitted to NIST in 2019 and remains unapproved — so it must never appear in
-// an approved-algorithm report. See ~/Desktop/Artio Ingest/fips-posture.md §1.
+// an approved-algorithm report. See the platform FIPS posture document
+// (fips-posture.md) §1.
 func TestNoGCMSIVClaimed(t *testing.T) {
 	for _, a := range Algorithms() {
 		if strings.Contains(strings.ToUpper(a.Name), "SIV") && a.Approved {

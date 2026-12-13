@@ -9,7 +9,7 @@
 > have since moved far past.
 
 Recorded 2026-08-12, when the five ingestion tools were brought into this
-repository from `~/Desktop/xogtatech-platform` (which was not under version
+repository from a local `xogtatech-platform` working copy (which was not under version
 control, so there is no history behind them).
 
 This file exists so the state they arrived in is not mistaken for the state

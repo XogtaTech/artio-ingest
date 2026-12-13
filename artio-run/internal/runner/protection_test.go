@@ -17,7 +17,7 @@ func TestProtectionSeparatesDowngradedPCIFromChosenFPE(t *testing.T) {
 			{Name: "card_number", Class: "pci", Mode: contract.ModeFPE,
 				DowngradedFrom:  contract.ModeVaultToken,
 				DowngradeReason: "no_licensed_vault", Descoping: "none",
-				AcknowledgedBy: "rajesh", AcknowledgedAt: "2026-08-15T00:00:00Z"},
+				AcknowledgedBy: "data-owner", AcknowledgedAt: "2026-08-15T00:00:00Z"},
 			{Name: "last_name", Class: "pii", Mode: contract.ModeNone},
 		},
 	}
@@ -36,7 +36,7 @@ func TestProtectionSeparatesDowngradedPCIFromChosenFPE(t *testing.T) {
 		t.Error("a downgraded PCI column means this run is not PCI-descoped")
 	}
 	got := p.DowngradedPCI[0]
-	if got.AcknowledgedBy != "rajesh" || got.AcknowledgedAt == "" {
+	if got.AcknowledgedBy != "data-owner" || got.AcknowledgedAt == "" {
 		t.Errorf("the acknowledgement is the evidence and must be carried: %+v", got)
 	}
 	if len(p.InTheClear) != 1 || p.InTheClear[0] != "last_name" {

@@ -62,7 +62,7 @@ func TestAcknowledgedDowngradeIsAccepted(t *testing.T) {
 		Columns: []TokenColumn{{
 			Name: "card_number", Class: ClassPCI, Mode: ModeFPE, TweakScope: ScopeColumn,
 			DowngradedFrom: ModeVaultToken, DowngradeReason: "no_licensed_vault",
-			Descoping: "none", AcknowledgedBy: "rajesh@xogtatech.com",
+			Descoping: "none", AcknowledgedBy: "data-owner@example.com",
 			AcknowledgedAt: "2026-08-12T14:22:00Z",
 		}},
 	}

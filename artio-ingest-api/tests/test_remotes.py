@@ -203,7 +203,7 @@ def test_missing_base_branch_is_named(host):
 def test_bitbucket_publishes_through_its_own_shape(host):
     r = remotes.Remote(provider="bitbucket", repo="acme/pipes",
                        token_env="ARTIO_TEST_TOKEN", api_base=host,
-                       username="rajesh")
+                       username="operator")
     out = remotes.publish(r, "orders.yaml", "run: {}", mode="pr", message="m")
     assert out["pull_request"] == "https://example.test/bb/pr/1"
     src = [c for c in Host.calls if c[1].endswith("/src")][0]

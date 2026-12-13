@@ -1,7 +1,7 @@
 {
   "name": "branch-lookup",
   "description": "Branch reference data for reporting. Owner: retail-banking data office. A full snapshot every business day, one partition per day. Every shard is also written to a second bucket, and the second catalog is told: one load, two lakes.",
-  "accepted_by": "rajesh (platform demo)",
+  "accepted_by": "demo operator (platform demo)",
   "source": {
     "kind": "postgres",
     "connection": "branch-vault",

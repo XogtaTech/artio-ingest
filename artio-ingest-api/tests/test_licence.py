@@ -74,7 +74,7 @@ def test_an_incomplete_acknowledgement_does_not_count():
     assert not licence.downgrade_complete(col)
     assert "acknowledged_by" in licence.missing_downgrade_fields(col)
 
-    col["acknowledged_by"] = "rajesh"
+    col["acknowledged_by"] = "data-owner"
     assert licence.downgrade_complete(col)
     assert licence.missing_downgrade_fields(col) == []
 
@@ -85,7 +85,7 @@ def test_descoping_must_say_none_explicitly():
         "class": "pci", "mode": "fpe",
         "downgraded_from": "vault-token",
         "downgrade_reason": "no_licensed_vault",
-        "acknowledged_by": "rajesh",
+        "acknowledged_by": "data-owner",
         "acknowledged_at": "2026-08-15T00:00:00Z",
     }
     assert not licence.downgrade_complete(col)

@@ -4,7 +4,7 @@
   "dataset_id": "raw.card_txn",
   "correlation_id": "367189d2-59c8-4283-800e-9b157e7c1307",
   "environment_id": "platform-demo",
-  "identity_audit_handle": "rajesh@xogtatech",
+  "identity_audit_handle": "demo-operator@xogtatech",
   "component_version": "artio-run/0.1.0",
   "definition_version": "card-txn/1",
   "retention_class": "standard",

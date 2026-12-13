@@ -44,7 +44,8 @@
 // What this package does not do is decide whether the running build is
 // validated. That is a property of the build and its operational environment,
 // not of this source, and FIPSValidated exists so nothing has to guess. See
-// ~/Desktop/Artio Ingest/fips-posture.md.
+// the platform FIPS posture document (fips-posture.md, kept with the design
+// documents outside this repository).
 //
 // # What this is not
 //

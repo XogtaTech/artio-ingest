@@ -1,7 +1,7 @@
 {
   "name": "card-txn",
   "description": "Card transactions from the mainframe daily feed: one contract, a run per file that lands. The PAN is tokenised by Artio Custody before it leaves the extract; nothing downstream holds cardholder data. A full snapshot every business day, one partition per day. From day 4 the feed is on its second copybook: AUTH-CHANNEL added, REF-CODE-20 retired.",
-  "accepted_by": "rajesh (platform demo)",
+  "accepted_by": "demo operator (platform demo)",
   "source": {
     "kind": "copybook",
     "path": ".state/landing/card_txn_*.dat",

@@ -1,7 +1,7 @@
 {
   "name": "customer-profile-kyc",
   "description": "KYC customer profile from the core banking Oracle. Owner: retail-banking data office. Names and addresses encrypted per customer with Artio Keyring; SSN and ID document number format-preserved; email pseudonymised for joins; phones masked. A full snapshot every business day, one partition per day. From day 4 the table carries LOYALTY_TIER and no longer PREFERRED_LANG.",
-  "accepted_by": "rajesh (platform demo)",
+  "accepted_by": "demo operator (platform demo)",
   "source": {
     "kind": "oracle",
     "connection": "oracle-kyc",

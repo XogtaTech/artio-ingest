@@ -11,7 +11,7 @@
       "downgraded_from": "vault-token",
       "downgrade_reason": "no_licensed_vault",
       "descoping": "none",
-      "acknowledged_by": "rajesh@xogtatech.com",
+      "acknowledged_by": "data-owner@example.com",
       "acknowledged_at": "2026-08-12T14:22:00Z"
     }
   ],

@@ -4,7 +4,7 @@
  "dataset_id": "raw.customer_profile_kyc",
  "correlation_id": "91c7ae60-d408-4804-9443-ab607a3e2019",
  "environment_id": "platform-demo",
- "identity_audit_handle": "rajesh@xogtatech",
+ "identity_audit_handle": "demo-operator@xogtatech",
  "component_version": "artio-run/0.1.0",
  "definition_version": "customer-profile-kyc/1",
  "retention_class": "standard",
