@@ -142,67 +142,142 @@ pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"
 
 ensure_user keyvault
 install -d -o keyvault -g keyvault -m 0750 "$STATE"
+# Every secret artio-keyringd reads is a file of its own under $SECRETS, mode
+# 0400 and owned by keyvault, and $ENVFILE holds only the *_FILE variables
+# naming them (and any non-secret setting an operator added). The daemon runs
+# with -require-secret-files, so a secret in a plain variable is refused at
+# startup rather than read; a variable can be read back from
+# /proc/<pid>/environ for the life of the process, a file cannot.
+#
 # The two KEKs are generated on this host and never leave it. That is the
 # property worth having and the one worth writing down: restore this box from
-# an image without /etc/xogta/keyring.env and every wrapped key in the database
-# is scrap. Back this file up the way an HSM partition would be backed up.
-if [ ! -r "$ENVFILE" ]; then
-	[ -r /etc/xogta/secrets.env ] || fail "missing /etc/xogta/secrets.env (it carries the API token the source system uses)"
-	# shellcheck disable=SC1091
-	. /etc/xogta/secrets.env
-	: "${ARTIO_KEYRING_API_TOKEN:?secrets.env must set ARTIO_KEYRING_API_TOKEN}"
-	write_secret_env "$ENVFILE" \
-		"ARTIO_KEYRING_DSN=postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem&pool_max_conns=$KEYRING_POOL_MAX_CONNS" \
-		"ARTIO_KEYRING_KEK=$(rand_hex 32)" \
-		"ARTIO_KEYRING_KEK_RESTRICTED=$(rand_hex 32)" \
-		"ARTIO_KEYRING_API_TOKEN=$ARTIO_KEYRING_API_TOKEN"
-	say "wrote $ENVFILE (two KEKs, generated here; back it up)"
-else
-	say "keeping the KEKs already in $ENVFILE"
-	# An env file written before values were quoted cannot be read by "set -a;
-	# . file": the DSN's "&" ends the assignment and the shell runs the rest as
-	# a background job, leaving the variable unset — which the migrate step
-	# reported as "ARTIO_KEYRING_DSN is required" while the file plainly contained it.
-	# Rewritten through write_secret_env, which quotes. The KEKs are carried
-	# across unchanged: regenerating them would turn every wrapped key in the
-	# database into scrap.
+# an image without $SECRETS and every wrapped key in the database is scrap.
+# Back that directory up the way an HSM partition would be backed up.
+#
+# A host installed before the files existed has every secret in $ENVFILE. Each
+# is split out into its file unchanged — never regenerated: a new KEK would
+# turn every wrapped key in the database into scrap — and only then is
+# $ENVFILE rewritten without them. A re-run finds the files and keeps them; a
+# file and a leftover variable that disagree stop the install rather than pick
+# one.
+SECRETS=/etc/xogta/keyring
+install -d -o keyvault -g keyvault -m 0700 "$SECRETS"
+
+# file:VARIABLE for every secret artio-keyringd reads.
+KEYRING_SECRETS="dsn:ARTIO_KEYRING_DSN
+kek:ARTIO_KEYRING_KEK
+kek-restricted:ARTIO_KEYRING_KEK_RESTRICTED
+kek-prior:ARTIO_KEYRING_KEK_PRIOR
+kek-restricted-prior:ARTIO_KEYRING_KEK_RESTRICTED_PRIOR
+restricted-capability:ARTIO_KEYRING_RESTRICTED_CAPABILITY
+api-token:ARTIO_KEYRING_API_TOKEN"
+
+# envfile_get FILE KEY prints KEY's value as write_secret_env writes it
+# (single-quoted, a quote inside as '\'') or as installs before that did
+# (bare); nothing when FILE or KEY is absent. The file is read, not sourced:
+# an old, unquoted DSN's "&" would run the rest of the line as a command.
+envfile_get() {
+	[ -r "$1" ] || return 0
+	sed -n "s/^$2=//p" "$1" | tail -n 1 | sed -e "s/^'\\(.*\\)'\$/\\1/" -e "s/'\\\\''/'/g"
+}
+
+# keyring_put NAME VALUE writes $SECRETS/NAME, 0400, owned by keyvault, through
+# a temporary file and a rename so a reader never sees half of it. printf is a
+# builtin: the value is never on a command line.
+keyring_put() {
 	(
-		set --
-		while IFS= read -r line; do
-			case $line in '' | \#* ) continue ;; esac
-			k=${line%%=*}
-			v=${line#*=}
-			# Strip one layer of surrounding single quotes if this file has
-			# already been normalised, so that re-running changes nothing.
-			case $v in
-				"'"*"'" ) v=${v#\'}; v=${v%\'} ;;
-			esac
-			# The pool size is configuration, not a secret, and a box
-			# installed with the old default of 72 must not keep it: carry
-			# the KEKs, re-apply the pool.
-			if [ "$k" = ARTIO_KEYRING_DSN ]; then
-				case $v in
-					*pool_max_conns=* )
-						v=$(printf '%s' "$v" | sed "s/pool_max_conns=[0-9]*/pool_max_conns=$KEYRING_POOL_MAX_CONNS/") ;;
-					*'?'* ) v="$v&pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
-					* ) v="$v?pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
-				esac
-			fi
-			set -- "$@" "$k=$v"
-		done <"$ENVFILE"
-		[ "$#" -gt 0 ] && write_secret_env "$ENVFILE" "$@"
+		umask 077
+		printf '%s\n' "$2" >"$SECRETS/.$1.new"
 	)
+	chown keyvault:keyvault "$SECRETS/.$1.new"
+	chmod 0400 "$SECRETS/.$1.new"
+	mv -f "$SECRETS/.$1.new" "$SECRETS/$1"
+}
+
+# 1. Split out whatever the old env file still holds.
+printf '%s\n' "$KEYRING_SECRETS" | while IFS=: read -r name var; do
+	old=$(envfile_get "$ENVFILE" "$var")
+	[ -n "$old" ] || continue
+	if [ -s "$SECRETS/$name" ]; then
+		[ "$old" = "$(cat "$SECRETS/$name")" ] ||
+			fail "$ENVFILE and $SECRETS/$name hold different $var. Decide which is right by hand; a KEK must never be replaced by guesswork."
+	else
+		keyring_put "$name" "$old"
+		say "moved $var out of $ENVFILE into $SECRETS/$name"
+	fi
+done
+
+# 2. What a new host does not have yet. The KEKs only on a host that has never
+# had any: an env file without them, or one KEK without the other, means
+# something was lost, and generating would hide it.
+if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
+	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
+		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
+	keyring_put kek "$(rand_hex 32)"
+	keyring_put kek-restricted "$(rand_hex 32)"
+	say "generated the two KEKs in $SECRETS (back the directory up)"
 fi
+if [ ! -s "$SECRETS/api-token" ]; then
+	: "${ARTIO_KEYRING_API_TOKEN:?secrets.env must set ARTIO_KEYRING_API_TOKEN}"
+	keyring_put api-token "$ARTIO_KEYRING_API_TOKEN"
+fi
+# The pool size is configuration, not a secret, and a box installed with the
+# old default of 72 must not keep it: the DSN is carried, the pool re-applied.
+if [ -s "$SECRETS/dsn" ]; then
+	dsn=$(cat "$SECRETS/dsn")
+else
+	dsn="postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
+fi
+case $dsn in
+	*pool_max_conns=* ) newdsn=$(printf '%s' "$dsn" | sed "s/pool_max_conns=[0-9]*/pool_max_conns=$KEYRING_POOL_MAX_CONNS/") ;;
+	*'?'* ) newdsn="$dsn&pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
+	* ) newdsn="$dsn?pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
+esac
+[ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$dsn" ] || keyring_put dsn "$newdsn"
+unset dsn newdsn
+
+# 3. The env file: a *_FILE for each secret file there is, and every other
+# setting carried as it was. Written last, so an install stopped part-way
+# still has each secret in one place or the other.
+(
+	set --
+	for pair in $KEYRING_SECRETS; do
+		name=${pair%%:*} var=${pair#*:}
+		[ -s "$SECRETS/$name" ] && set -- "$@" "${var}_FILE=$SECRETS/$name"
+	done
+	if [ -r "$ENVFILE" ]; then
+		for k in $(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$ENVFILE" | sort -u); do
+			secret=no
+			for pair in $KEYRING_SECRETS; do
+				case $k in "${pair#*:}" | "${pair#*:}_FILE" ) secret=yes ;; esac
+			done
+			[ "$secret" = yes ] || set -- "$@" "$k=$(envfile_get "$ENVFILE" "$k")"
+		done
+	fi
+	write_secret_env "$ENVFILE" "$@"
+)
+say "secrets in $SECRETS (0400, keyvault); $ENVFILE names them"
 # artio-keyringd reads the certificate and key as its own user.
 install -o keyvault -g keyvault -m 0640 "$TLS/host.key" "$STATE/tls.key"
 install -o keyvault -g keyvault -m 0644 "$TLS/host.crt" "$STATE/tls.crt"
 install -o keyvault -g keyvault -m 0644 "$TLS/ca.pem" "$STATE/ca.pem"
 
 step "schema and index"
-# shellcheck disable=SC1090
-( set -a; . "$ENVFILE"; set +a; "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -migrate )
-( set -a; . "$ENVFILE"; set +a; "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" \
-	-index "$STATE/resolve.idx" -build-index )
+# The same files and the same strict mode the service runs with. Any secret
+# variable this shell holds (secrets.env sets the API token) is dropped first:
+# beside its _FILE it would be refused as given twice.
+keyringd_once() {
+	(
+		for pair in $KEYRING_SECRETS; do unset "${pair#*:}"; done
+		set -a
+		# shellcheck disable=SC1090
+		. "$ENVFILE"
+		set +a
+		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files "$@"
+	)
+}
+keyringd_once -migrate
+keyringd_once -index "$STATE/resolve.idx" -build-index
 chown keyvault:keyvault "$STATE/resolve.idx"
 
 step "service"
@@ -224,7 +299,7 @@ ExecStart=$XOGTA_INSTALL_DIR/current/bin/artio-keyringd \\
   -admin-addr $THIS_BIND_IP:$KEYRING_ADMIN_PORT \\
   -index $STATE/resolve.idx \\
   -tls-cert $STATE/tls.crt -tls-key $STATE/tls.key -client-ca $STATE/ca.pem \\
-  -kek-version 1
+  -kek-version 1 -require-secret-files
 Restart=on-failure
 RestartSec=5s
 # artio-keyringd locks its heap so keys cannot reach swap or a core dump. Without

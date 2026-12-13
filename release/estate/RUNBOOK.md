@@ -259,7 +259,7 @@ Before any phase below, A1 and A3 record these and the orchestrator does not
 open P-A until they are as stated:
 
     # A1: the pool exceeds every caller at once (6 x XOGTA_KEYRING_CONC)
-    ssh kr "grep -o 'pool_max_conns=[0-9]*' /etc/xogta/keyring.env"          # 256
+    ssh kr "grep -o 'pool_max_conns=[0-9]*' /etc/xogta/keyring/dsn"         # 256
     ssh kr "journalctl -u xogta-artio-keyringd --no-pager | grep -c pool_max_conns" # 0 warnings
     # A1, A3: the measured Postgres settings are live, on primary and standby
     ssh <box> "su postgres -c \"psql -p 5432 -qAtc \\\"SELECT name, setting FROM pg_settings

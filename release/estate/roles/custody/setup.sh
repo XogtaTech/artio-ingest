@@ -327,6 +327,15 @@ step "principals"
 # Credentials are generated here and the one a source system uses comes from
 # estate.sh, so the same string is installed on the source box and nowhere else.
 GATEWAY_VAULT_CRED=${GATEWAY_VAULT_CRED:-$(rand_hex 16)}
+# The tokenize service's credential is kept once issued: from its file, or
+# from the environment file a host installed before the files existed.
+if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -s "$CONF/tokenize-vault-credential" ]; then
+	TOKENIZE_STORE_CRED=$(cat "$CONF/tokenize-vault-credential")
+fi
+if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -r /etc/xogta/custody-runtime.env ]; then
+	TOKENIZE_STORE_CRED=$(sed -n "s/^VAULT_CREDENTIAL=//p" /etc/xogta/custody-runtime.env |
+		tail -n 1 | sed -e "s/^'\\(.*\\)'\$/\\1/")
+fi
 TOKENIZE_STORE_CRED=${TOKENIZE_STORE_CRED:-$(rand_hex 16)}
 cat >"$CONF/vault-principals.json" <<EOF
 {
@@ -361,12 +370,34 @@ chown tok:tok "$CONF"/*.json
 chmod 0600 "$CONF"/*.json
 
 step "services"
+# Every credential a service reads is a file of its own in $CONF, mode 0400 and
+# owned by tok, and each service is started with -require-secret-files, so a
+# credential in a variable or on its command line is refused rather than
+# read: a variable can be read back from /proc/<pid>/environ, and a command
+# line by anyone who can list processes. The runtime environment file names
+# the DSN files and holds nothing secret. A host installed before this had
+# the DSN, the secret_ids and the store credential in that file; rewriting it
+# here drops them. Nothing is lost: the DSN is rebuilt from custody-pg.env,
+# the secret_ids were issued afresh above, and the store credential was
+# carried into its file in "principals".
+custody_put() {
+	(
+		umask 077
+		printf '%s\n' "$2" >"$CONF/.$1.new"
+	)
+	chown tok:tok "$CONF/.$1.new"
+	chmod 0400 "$CONF/.$1.new"
+	mv -f "$CONF/.$1.new" "$CONF/$1"
+}
+custody_put hmac-secret-id "$HMAC_SID"
+custody_put vaultsvc-secret-id "$VAULT_SID"
+custody_put tokenize-vault-credential "$TOKENIZE_STORE_CRED"
+custody_put tokenize-dsn "$DSN"
+custody_put vaultsvc-dsn "$DSN"
 write_secret_env /etc/xogta/custody-runtime.env \
-	"TOKENIZE_DSN=$DSN" "VAULT_DSN=$DSN" \
+	"TOKENIZE_DSN_FILE=$CONF/tokenize-dsn" "VAULT_DSN_FILE=$CONF/vaultsvc-dsn" \
 	"VAULT_ADDR=https://127.0.0.1:$VAULT_PORT" "VAULT_CACERT=$TLS/ca.pem" \
-	"VAULT_CREDENTIAL=$TOKENIZE_STORE_CRED" \
-	"HMAC_RID=$HMAC_RID" "HMAC_SID=$HMAC_SID" \
-	"VAULT_RID=$VAULT_RID" "VAULT_SID=$VAULT_SID"
+	"HMAC_RID=$HMAC_RID" "VAULT_RID=$VAULT_RID"
 
 install_unit xogta-tok-hmacsvc.service <<EOF
 [Unit]
@@ -383,7 +414,7 @@ RuntimeDirectory=tokenization
 RuntimeDirectoryMode=0750
 ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock \\
   -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
-  -vault-role-id \${HMAC_RID} -vault-secret-id \${HMAC_SID}
+  -vault-role-id \${HMAC_RID} -vault-secret-id-file $CONF/hmac-secret-id -require-secret-files
 Restart=on-failure
 RestartSec=5s
 AmbientCapabilities=CAP_IPC_LOCK
@@ -416,7 +447,7 @@ ExecStart=$BIN/tok-vaultsvc -addr 127.0.0.1:$VAULTSVC_PORT -admin-addr $THIS_BIN
   -principals $CONF/vault-principals.json \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
   -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
-  -vault-role-id \${VAULT_RID} -vault-secret-id \${VAULT_SID}
+  -vault-role-id \${VAULT_RID} -vault-secret-id-file $CONF/vaultsvc-secret-id -require-secret-files
 Restart=on-failure
 RestartSec=5s
 AmbientCapabilities=CAP_IPC_LOCK
@@ -448,7 +479,8 @@ ExecStart=$BIN/tok-tokenize -addr 127.0.0.1:$TOKENIZE_PORT -admin-addr $THIS_BIN
   -hmac-socket $RUN/hmac.sock -shard-dir $STATE/shards -partitions $PARTITIONS \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
   -vault-endpoint https://127.0.0.1:$VAULTSVC_PORT \\
-  -vault-ca $CONF/ca.pem -vault-client-cert $CONF/tls.crt -vault-client-key $CONF/tls.key
+  -vault-ca $CONF/ca.pem -vault-client-cert $CONF/tls.crt -vault-client-key $CONF/tls.key \\
+  -vault-credential-file $CONF/tokenize-vault-credential -require-secret-files
 Restart=on-failure
 RestartSec=5s
 LimitCORE=0
