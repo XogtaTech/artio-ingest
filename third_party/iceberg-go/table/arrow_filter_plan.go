@@ -31,7 +31,7 @@ import (
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 	iceinternal "github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal"
 	tblutils "github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/internal"
-	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/substrait"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/internal/substrait"
 )
 
 // compiledFileFilterPlan contains immutable work derived from one Iceberg
@@ -40,6 +40,7 @@ import (
 // per-row-group maps.
 type compiledFileFilterPlan struct {
 	statsFilter     iceberg.BooleanExpression
+	statsFieldIDs   []int
 	bloomPreds      []tblutils.RowGroupBloomPred
 	dictionaryPreds []tblutils.RowGroupDictionaryPred
 
@@ -212,7 +213,7 @@ func writePhysicalTypeKey(builder *strings.Builder, typ iceberg.Type) {
 		}
 		builder.WriteByte('s')
 		builder.WriteByte('{')
-		for _, field := range t.FieldList {
+		for _, field := range t.Fields() {
 			writePhysicalFieldKey(builder, field)
 		}
 		builder.WriteByte('}')
@@ -370,8 +371,13 @@ func compileFileFilterPlan(
 		if err != nil {
 			return nil, err
 		}
+		statsFieldIDs, err := iceberg.ExtractFieldIDs(statsFilter)
+		if err != nil {
+			return nil, err
+		}
 
 		plan.statsFilter = statsFilter
+		plan.statsFieldIDs = statsFieldIDs
 		plan.bloomPreds = bloomPreds
 		plan.dictionaryPreds = dictionaryPreds
 	}
@@ -387,7 +393,7 @@ func compileFileFilterPlan(
 		return plan, nil
 	}
 
-	extSet, recordFilter, err := substrait.ConvertExpr(recordSchema, boundFilter, caseSensitive)
+	extSet, recordFilter, err := substrait.ConvertExpr(recordSchema, boundFilter)
 	if err != nil {
 		return nil, err
 	}

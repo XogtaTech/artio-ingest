@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/puffin"
 )
 
@@ -68,7 +69,7 @@ func main() {
 		Type:           puffin.BlobTypeDeletionVector,
 		SnapshotID:     -1,
 		SequenceNumber: -1,
-		Fields:         []int32{},
+		Fields:         []int32{iceberg.RowPositionFieldID},
 		Properties: map[string]string{
 			"referenced-data-file": referencedDataFile,
 			"cardinality":          cardinality,

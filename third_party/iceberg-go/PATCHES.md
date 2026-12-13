@@ -1,53 +1,62 @@
 # What this fork changes, and whether upstream has it
 
-This directory is `github.com/apache/iceberg-go` at **v0.7.0** (2026-09-28),
+This directory is `github.com/apache/iceberg-go` at **v0.8.0** (2026-11-27),
 Apache-2.0, source only, published here as the module
 `github.com/xogtatech/artio-ingest/third_party/iceberg-go`. artio-load requires
 it by pseudo-version; artio-etl uses it too. The long account of each change,
-with how it was applied, is [ARTIO-PATCHES.md](ARTIO-PATCHES.md).
+with how it was applied, is [ARTIO-PATCHES.md](ARTIO-PATCHES.md); what could be
+offered upstream, and how, is [UPSTREAM-PROPOSALS.md](UPSTREAM-PROPOSALS.md).
 
-Upstream status checked against apache/iceberg-go on 2026-12-12, when the
-newest release was v0.8.0 (2026-11-27).
+Upstream status checked against apache/iceberg-go on 2026-12-13: the newest
+release is v0.8.0, and `main` (7d009a7, 2026-12-11) was read as well.
 
 | Change | Files | Why | Upstream |
 |---|---|---|---|
-| Cherry-pick of upstream 1df76d8: a copy-on-write rewrite applies the file's existing deletes | `table/transaction.go`, `table/table.go` | Without it, a merge-on-read delete followed by a copy-on-write merge brought deleted rows back | **Fixed upstream in v0.8.0.** Drop the cherry-pick when the fork moves to v0.8.0 or later |
-| `table.SuppressDefaultNameMapping` | `table/transaction.go` | A transaction always writes `schema.name-mapping.default` when the table has none; Unity Catalog refuses any request carrying that key, so no append to Unity could commit. artio-load sets the switch only for the `unity` catalog provider | **Not fixed.** v0.8.0 and main still write it unconditionally (`ensureNameMapping`) |
+| `table.SuppressDefaultNameMapping` | `table/transaction.go`, `table/transaction_delete.go` | A transaction writes `schema.name-mapping.default` when the table has none; Unity Catalog refuses any request carrying that key, so no append to Unity could commit. artio-load and artio-etl set the switch only for a `unity` catalog | **Partly upstream.** v0.8.0 added `WithoutAutoNameMapping()`, but only `AddDataFiles`, `ReplaceDataFiles`, `ReplaceFiles` and dynamic partition overwrite take it. `AddDataFilesByPath` and `ReplaceDataFilesByPath` (what both users call) and the copy-on-write paths of `Delete` still write the key unconditionally, in v0.8.0 and on main |
 | An HDFS FileIO | `io/hdfs/` (new) | Upstream has no `hdfs` scheme, so a Hive warehouse on HDFS could not be read or written. Simple authentication only: Kerberos is not wired in this FileIO | **Not upstream.** v0.8.0 and main have `file`, `mem` and the gocloud object stores only |
-| `rest.Catalog.Endpoints()` | `catalog/rest/rest.go` | Keeps the `endpoints` list from `/v1/config`, so a read-only catalog (Microsoft Fabric's OneLake) is refused as a write target when it is opened, not at the first commit | **Not upstream.** v0.8.0 parses the list into a private set and exposes no accessor |
+| `rest.Catalog.Endpoints()` | `catalog/rest/rest.go` | Keeps the `endpoints` list from `/v1/config`, so a read-only catalog (Microsoft Fabric's OneLake) is refused as a write target when it is opened, not at the first commit | **Not upstream.** v0.8.0 and main parse the list into a private set and expose no accessor |
 
-Two changes the earlier v0.6.0 fork carried are gone because v0.7.0 has them:
-truncation of strings by code point, and a Hive namespace's default location.
+Dropped at this rebase because v0.8.0 has it:
 
-Re-check the "Not" rows when upgrading, and take each as upstream's as soon as
+- **Cherry-pick of upstream 1df76d8** (a copy-on-write rewrite applies the
+  file's existing deletes, so a merge-on-read delete followed by a
+  copy-on-write merge no longer brings deleted rows back). v0.8.0 carries it,
+  and the code it was in has since moved to `table/transaction_delete.go`.
+
+Dropped earlier, at the v0.7.0 rebase: truncation of strings by code point,
+and a Hive namespace's default location.
+
+Re-check the rows above when upgrading, and take each as upstream's as soon as
 a release carries it.
 
 ## Base, licence and attribution
 
-- **Upstream:** https://github.com/apache/iceberg-go, tag `v0.7.0`
-  (commit `89a9104ec3639d38ab07e4461721cb5270e95571`), plus the one
-  cherry-picked commit above.
+- **Upstream:** https://github.com/apache/iceberg-go, tag `v0.8.0`
+  (commit `31c1c25bf60041d757ccffd9e360324009868434`), with no cherry-picks.
 - **Licence:** Apache License 2.0. Upstream's `LICENSE` and `NOTICE` are kept
   in this directory unchanged, and every source file keeps its ASF header.
-  The `Endpoints()` hunks carry an `ARTIO PATCH` comment; the name-mapping
-  switch is `SuppressDefaultNameMapping` in `table/transaction.go`; the
-  cherry-pick is upstream's own code and is not marked.
+  Every patched hunk carries an `ARTIO PATCH` comment; `io/hdfs/` is new and
+  says so in its package documentation.
 - **Module path:** `github.com/xogtatech/artio-ingest/third_party/iceberg-go`.
-  Every import of `github.com/apache/iceberg-go` inside the copy was rewritten
-  to it (and gofmt re-sorted those imports); that rewrite is mechanical and is
+  Every Go reference to `github.com/apache/iceberg-go` (imports, `go:linkname`
+  targets, doc references, `icebergModulePath`) was rewritten to it, and gofmt
+  re-sorted the imports. Web URLs and the two telemetry names
+  (`instrumentationName` in `metrics/otel`, `scope` in
+  `internal/scanmetrics`) keep upstream's. The rewrite is mechanical and is
   not counted as a patch.
 
 ## The diff, as checked
 
-On 2026-12-13 this directory was compared with the `v0.7.0` module source
-after undoing the module-path rewrite and running gofmt over both. Only
-these files differ, which is the table above and nothing else:
+On 2026-12-13 this directory was compared with the `v0.8.0` module source
+(less `*_test.go` and `testdata/`) after applying the same module-path rewrite
+and gofmt to it. Only these files differ, which is the table above and
+nothing else:
 
 | File | Changed lines |
 |---|---|
-| `table/transaction.go` | 346 (the cherry-pick and the name-mapping switch) |
-| `table/table.go` | 16 (the cherry-pick's doc comments) |
-| `catalog/rest/rest.go` | 20 (`Endpoints()`) |
+| `table/transaction.go` | 17 (the switch, and its check in `ensureNameMapping`) |
+| `table/transaction_delete.go` | 4 (the switch at the two copy-on-write delete paths) |
+| `catalog/rest/rest.go` | 23 (`Endpoints()`) |
 | `io/hdfs/` | new package |
 | `go.mod`, `go.sum` | the module path, `github.com/colinmarc/hdfs/v2 v2.4.0` for `io/hdfs`, and its Kerberos indirects |
 
@@ -57,40 +66,54 @@ not run against this copy. The patched behaviour is tested where it is used:
 
 ## Offered upstream
 
-None of the three patches has been proposed to apache/iceberg-go; no issue or
-pull request is recorded. The candidates are `Catalog.Endpoints()` (small,
-self-contained) and an opt-out for the default name mapping. The HDFS FileIO
-would need Kerberos before it is worth proposing.
+Nothing has been opened at apache/iceberg-go; no issue or pull request is
+recorded. [UPSTREAM-PROPOSALS.md](UPSTREAM-PROPOSALS.md) has a ready proposal
+for each remaining change: `Catalog.Endpoints()`, `WithoutAutoNameMapping`
+for the by-path and delete paths, and an `hdfs` FileIO (which would want
+Kerberos before it is worth proposing).
 
 ## Exit condition
 
-The fork goes when an iceberg-go release (a) does not write
-`schema.name-mapping.default` unconditionally, or lets a caller turn it off,
-(b) exposes the `/v1/config` endpoint list, and (c) can read and write
-`hdfs://` locations. Until then the next step is to move the fork to v0.8.0,
-which drops the cherry-pick.
+The fork goes when an iceberg-go release (a) lets a caller stop the default
+name mapping on `AddDataFilesByPath`, `ReplaceDataFilesByPath` and `Delete`
+as v0.8.0 already does on `AddDataFiles`, (b) exposes the `/v1/config`
+endpoint list, and (c) can read and write `hdfs://` locations. (c) binds only
+artio-load, which registers the scheme; artio-etl does not import `io/hdfs`
+and could move to upstream on (a) and (b) alone.
 
 ## Re-syncing with upstream
 
 1. Download the new release's source (`go mod download -json
    github.com/apache/iceberg-go@<tag>` gives its directory) and copy it here
-   over the old copy, leaving out `*_test.go` and `testdata/`.
-2. Rewrite `github.com/apache/iceberg-go` to this module path throughout,
-   then gofmt.
-3. Re-apply each row of the table above that the release does not carry,
-   (the commits are in `git log -- third_party/iceberg-go`), and update this
-   file and ARTIO-PATCHES.md.
+   over the old copy, leaving out `*_test.go` and `testdata/`; keep
+   `io/hdfs/` and the three `*.md` files of this fork.
+2. Rewrite the module path in every `.go` file except web URLs and the two
+   telemetry names, then the module line, then gofmt:
+
+       find . -name '*.go' -print0 | xargs -0 perl -pi -e \
+         'next if /^\s*const (instrumentationName|scope) = "github\.com\/apache\/iceberg-go/;
+          s#(?<!://)(?<![\w/])github\.com/apache/iceberg-go(?=[/"\s\]`.]|$)#github.com/xogtatech/artio-ingest/third_party/iceberg-go#g'
+       perl -pi -e 's#^module github\.com/apache/iceberg-go$#module github.com/xogtatech/artio-ingest/third_party/iceberg-go#' go.mod
+       gofmt -w .
+
+   Applied to the previous base, this reproduces the previous fork exactly,
+   less the patches; check that again before trusting it on a new one.
+3. Re-apply each row of the table above that the release does not carry
+   (search for `ARTIO PATCH`; the commits are in
+   `git log -- third_party/iceberg-go`), `go get
+   github.com/colinmarc/hdfs/v2@v2.4.0`, and update this file,
+   ARTIO-PATCHES.md and UPSTREAM-PROPOSALS.md.
 4. `go build ./... && go test ./io/hdfs/` here, then push and re-pin both
    users: `go get github.com/xogtatech/artio-ingest/third_party/iceberg-go@<commit>`
-   in `artio-load` and in artio-etl, and run their tests.
+   in `artio-load` and in artio-etl, adapt them to the release's API, and run
+   their tests.
 
 ## How the pin is checked
 
-The users require this module at a pseudo-version of a pushed commit
-(`v0.0.0-20261207135843-f4800a2f7082` in artio-load and artio-etl as of
-this writing), and `go.sum` plus `go mod verify` in CI hold them to that
-commit's content. `ci/check.sh` lists, under "pins behind the tree", any
-module whose directory has changed since the commit its users pin, ignoring
-`*.md`; it reports rather than fails. The GitHub workflow does not run that
+The users require this module at a pseudo-version of a pushed commit, and
+`go.sum` plus `go mod verify` in CI hold them to that commit's content.
+artio-ingest's `ci/check.sh` lists, under "pins behind the tree", any module
+whose directory has changed since the commit its users pin, ignoring `*.md`;
+it reports rather than fails. The GitHub workflow does not run that
 comparison, so a change here that is not re-pinned is visible locally but is
 not a CI failure.

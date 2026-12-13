@@ -27,14 +27,14 @@ Source and license: https://github.com/rivian/delta-go
 ## iceberg-go (forked)
 
 `artio-load`, and artio-etl, use a modified copy of Apache Iceberg Go
-(`github.com/apache/iceberg-go`) v0.7.0, kept in `third_party/iceberg-go` and
+(`github.com/apache/iceberg-go`) v0.8.0, kept in `third_party/iceberg-go` and
 published as the module
 `github.com/xogtatech/artio-ingest/third_party/iceberg-go`. Apache Iceberg Go
 is distributed under the Apache License 2.0; its `LICENSE` and `NOTICE` are
-kept unchanged in that directory. The modifications (one upstream fix
-cherry-picked, a switch for Unity Catalog's name-mapping restriction, an HDFS
-FileIO, and an accessor for a REST catalog's endpoint list) and the reason
-for each are listed in `third_party/iceberg-go/PATCHES.md`.
+kept unchanged in that directory. The modifications (a switch for Unity
+Catalog's name-mapping restriction, an HDFS FileIO, and an accessor for a REST
+catalog's endpoint list) and the reason for each are listed in
+`third_party/iceberg-go/PATCHES.md`.
 
 Source and license: https://github.com/apache/iceberg-go
 

@@ -79,7 +79,7 @@ builds and tests without them.
   and are many times faster. Measure with your own cardinality.
 - **Delta is append-only** and behind a build tag; merge-on-read Iceberg
   writes are refused (`docs/repro-iceberg-mor`).
-- **Iceberg goes through a fork** of apache/iceberg-go v0.7.0 with patches
+- **Iceberg goes through a fork** of apache/iceberg-go v0.8.0 with patches
   Unity, HDFS and read-only catalogs need:
   [third_party/iceberg-go/PATCHES.md](third_party/iceberg-go/PATCHES.md).
 - **`artio-extract` does not build for AIX**: its pure-Go SQLite driver has
@@ -98,7 +98,7 @@ built into `artio-load`, and artio-etl requires the same copy.
 
 | Dependency | Upstream base | Why it is forked | Exit condition |
 |---|---|---|---|
-| [`third_party/iceberg-go`](third_party/iceberg-go/PATCHES.md) | apache/iceberg-go v0.7.0 (Apache-2.0) | Unity Catalog refuses the `schema.name-mapping.default` property upstream always writes, so no append to Unity could commit; upstream has no `hdfs://` FileIO, so a Hive warehouse on HDFS cannot be read or written; and upstream hides a REST catalog's endpoint list, which is how a read-only catalog (Fabric OneLake) is refused as a target when opened. Also carries one upstream fix (copy-on-write rewrites dropping existing deletes) that v0.8.0 now has | A release that lets the name mapping be turned off, exposes the endpoint list and reads/writes `hdfs://`. None of the patches has been proposed upstream yet |
+| [`third_party/iceberg-go`](third_party/iceberg-go/PATCHES.md) | apache/iceberg-go v0.8.0 (Apache-2.0) | Unity Catalog refuses the `schema.name-mapping.default` property, and v0.8.0's opt-out (`WithoutAutoNameMapping`) does not reach the by-path appends, replaces and deletes artio-load uses, so no append to Unity could commit; upstream has no `hdfs://` FileIO, so a Hive warehouse on HDFS cannot be read or written; and upstream hides a REST catalog's endpoint list, which is how a read-only catalog (Fabric OneLake) is refused as a target when opened. The v0.7.0 fork's cherry-picked copy-on-write delete fix was dropped: v0.8.0 has it | A release that lets the name mapping be turned off on the by-path and delete paths, exposes the endpoint list and reads/writes `hdfs://`. None proposed upstream yet; drafts are in [UPSTREAM-PROPOSALS.md](third_party/iceberg-go/UPSTREAM-PROPOSALS.md) |
 
 [PATCHES.md](third_party/iceberg-go/PATCHES.md) lists each change, the
 upstream status checked against each release, how to re-sync, and how the pin

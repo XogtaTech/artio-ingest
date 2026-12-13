@@ -25,6 +25,10 @@ import "math"
 // _partition, ...). Java: TypeUtil.MAX_STRUCT_FIELD_ID (Integer.MAX_VALUE - 200).
 const MaxStructFieldID = math.MaxInt32 - 200
 
+// RowPositionFieldID is the field ID for _pos, the ordinal position of a row
+// in its source data file. It is reserved as Integer.MAX_VALUE - 2.
+const RowPositionFieldID = 2147483645
+
 // IsReservedFieldID reports whether fieldID falls in the range the spec reserves
 // for metadata columns. User schemas must not assign IDs in this range; table
 // schema field IDs must not exceed MaxStructFieldID.
@@ -41,6 +45,17 @@ const (
 	// LastUpdatedSequenceNumberFieldID is the field ID for _last_updated_sequence_number (optional long).
 	// The sequence number of the commit that last updated the row. Reserved as Integer.MAX_VALUE - 108.
 	LastUpdatedSequenceNumberFieldID = 2147483539
+)
+
+// Position delete file column field IDs. Reserved IDs are Integer.MAX_VALUE - 101
+// and Integer.MAX_VALUE - 102 per the Iceberg spec (Position Delete Files).
+const (
+	// DeleteFilePathFieldID is the field ID for file_path (required string), the
+	// data file a position delete applies to. Reserved as Integer.MAX_VALUE - 101.
+	DeleteFilePathFieldID = 2147483546
+	// DeleteFilePosFieldID is the field ID for pos (required long), the ordinal
+	// of the deleted row in that file. Reserved as Integer.MAX_VALUE - 102.
+	DeleteFilePosFieldID = 2147483545
 )
 
 // Row lineage metadata column names (v3+).
@@ -71,8 +86,11 @@ func LastUpdatedSequenceNumber() NestedField {
 	}
 }
 
-// IsMetadataColumn returns true if the field ID is a reserved metadata column (e.g. row lineage).
-func IsMetadataColumn(fieldID int) bool {
+// IsRowLineageColumn reports whether fieldID is one of the two row-lineage
+// metadata columns: _row_id or _last_updated_sequence_number.
+// Other reserved metadata field IDs return false. Use [IsReservedFieldID]
+// to check the full range reserved for metadata columns.
+func IsRowLineageColumn(fieldID int) bool {
 	return fieldID == RowIDFieldID || fieldID == LastUpdatedSequenceNumberFieldID
 }
 

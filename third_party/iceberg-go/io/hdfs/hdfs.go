@@ -31,6 +31,7 @@
 package hdfs
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -45,6 +46,10 @@ import (
 
 	icebergio "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
+
+// The client this wraps takes no context, so the ctx the IO interface passes
+// (since v0.8.0) bounds nothing but WalkDir, which stops between entries once
+// it is canceled. The local FileIO ignores it the same way.
 
 // Properties this FileIO reads.
 const (
@@ -159,7 +164,7 @@ func (f *FS) uri(p string) string {
 	return "hdfs://" + f.authority + p
 }
 
-func (f *FS) Open(name string) (icebergio.File, error) {
+func (f *FS) Open(_ context.Context, name string) (icebergio.File, error) {
 	r, err := f.c.Open(f.trim(name))
 	if err != nil {
 		return nil, err
@@ -168,11 +173,11 @@ func (f *FS) Open(name string) (icebergio.File, error) {
 	return file{r}, nil
 }
 
-func (f *FS) ReadFile(name string) ([]byte, error) {
+func (f *FS) ReadFile(_ context.Context, name string) ([]byte, error) {
 	return f.c.ReadFile(f.trim(name))
 }
 
-func (f *FS) Create(name string) (icebergio.FileWriter, error) {
+func (f *FS) Create(_ context.Context, name string) (icebergio.FileWriter, error) {
 	p := f.trim(name)
 	if err := f.c.MkdirAll(path.Dir(p), 0o755); err != nil {
 		return nil, err
@@ -193,8 +198,8 @@ func (f *FS) Create(name string) (icebergio.FileWriter, error) {
 	return writer{w}, nil
 }
 
-func (f *FS) WriteFile(name string, content []byte) error {
-	w, err := f.Create(name)
+func (f *FS) WriteFile(ctx context.Context, name string, content []byte) error {
+	w, err := f.Create(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -207,12 +212,16 @@ func (f *FS) WriteFile(name string, content []byte) error {
 	return w.Close()
 }
 
-func (f *FS) Remove(name string) error {
+func (f *FS) Remove(_ context.Context, name string) error {
 	return f.c.Remove(f.trim(name))
 }
 
-func (f *FS) WalkDir(root string, fn fs.WalkDirFunc) error {
+func (f *FS) WalkDir(ctx context.Context, root string, fn fs.WalkDirFunc) error {
 	return f.c.Walk(f.trim(root), func(p string, info os.FileInfo, err error) error {
+		// The client takes no context, so cancellation is checked per entry.
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
 		if err != nil {
 			return fn(f.uri(p), nil, err)
 		}
