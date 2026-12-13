@@ -1,11 +1,12 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // Command adls-copy is the original Azure-only CLI, now superseded by artio-ship.
 //
 // This binary is kept for backward compatibility. All new development uses:
 //
 //	artio-ship --provider azure ...
-//
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
 package main
 
 import (

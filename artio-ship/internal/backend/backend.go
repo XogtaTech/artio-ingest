@@ -1,10 +1,11 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // Package backend defines the transfer binary abstraction for artio-ship.
 //
 // Each backend wraps a specific transfer binary (azcopy, rclone) and
 // translates generic CopyOptions into binary-specific CLI arguments.
-//
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
 package backend
 
 import (

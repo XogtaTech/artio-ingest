@@ -1,6 +1,8 @@
 # Contributing to artio-ship
 
-Thank you for contributing to the xogtatech open source ecosystem.
+Thank you for contributing to artio-ship, part of Artio. Contributions are
+accepted under the repository's Business Source License 1.1 (see LICENSE at
+the repository root).
 
 ## Development setup
 
@@ -56,8 +58,9 @@ never constructing a string with a credential in the first place.
 - `golangci-lint run ./...` must pass
 - Copyright header on every new file:
   ```
-  // Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-  // Licensed under the Apache License, Version 2.0
+  // Copyright 2026 Xogta Technologies Limited
+  // SPDX-License-Identifier: BUSL-1.1
+  // Licensed under the Business Source License 1.1; see LICENSE at the repository root.
   ```
 
 ## Submitting changes

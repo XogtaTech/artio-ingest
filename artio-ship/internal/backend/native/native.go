@@ -1,3 +1,7 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // Package native is the SDK-native transfer backend: it speaks the cloud
 // storage APIs directly through pure-Go SDKs compiled into the artio-ship
 // binary. No azcopy, no rclone, no external binaries — which makes it the
@@ -15,9 +19,6 @@
 // Documented differences vs external backends: no job-resume (a failed run
 // re-uploads), and Azure SAS tokens must be valid for the Blob endpoint
 // (the SDK uses blob.core.windows.net; azcopy used dfs.core.windows.net).
-//
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
 package native
 
 import (

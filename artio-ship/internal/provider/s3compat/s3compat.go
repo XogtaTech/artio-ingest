@@ -1,8 +1,9 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // Package s3compat implements the xogtatech artio-ship Provider for
 // S3-compatible object storage: MinIO, Wasabi, Backblaze B2, Ceph, etc.
-//
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
 package s3compat
 
 import (

@@ -1,6 +1,6 @@
 # artio-ship
 
-**xogtatech open source — [xogtatech.com](https://xogtatech.com)**
+**Part of Artio by [Xogta Technologies Limited](https://xogtatech.com)**
 
 A single static binary that copies data to any major cloud storage platform,
 with HashiCorp Vault credential management, pre-transfer SHA-256 checksumming,
@@ -8,7 +8,7 @@ and a manifest-as-trigger pattern for downstream consumers.
 
 No JVM. No Python. No runtime dependencies. Just run the binary.
 
-[![Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![BUSL-1.1](https://img.shields.io/badge/License-BUSL--1.1-blue.svg)](../LICENSE)
 [![xogtatech](https://img.shields.io/badge/by-xogtatech.com-navy)](https://xogtatech.com)
 
 ---
@@ -477,7 +477,6 @@ artio-ship/
 ├── CONTRIBUTING.md
 ├── go.mod                             cobra, azblob/azidentity and aws-sdk-go-v2 (native backend)
 ├── Makefile                           Platform builds of cmd/artio-ship, incl. dist-aix-ppc64
-├── LICENSE                            Apache 2.0
 └── README.md
 ```
 
@@ -505,6 +504,7 @@ artio-ship/
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE).
+Business Source License 1.1, like the rest of this repository: see
+[LICENSE](../LICENSE) at the repository root.
 
-© 2024 [xogtatech.com](https://xogtatech.com)
+© 2026 Xogta Technologies Limited

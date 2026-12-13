@@ -1,7 +1,8 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // Package aws implements the xogtatech artio-ship Provider for Amazon S3.
-//
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
 package aws
 
 import (

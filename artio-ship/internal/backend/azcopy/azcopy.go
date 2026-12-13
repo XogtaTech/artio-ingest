@@ -1,8 +1,9 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // Package azcopy implements the artio-ship Backend for Microsoft azcopy.
 // Used exclusively with the Azure provider for maximum ADLS Gen2 throughput.
-//
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
 package azcopy
 
 import (

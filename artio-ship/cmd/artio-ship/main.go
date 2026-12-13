@@ -1,3 +1,7 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // artio-ship — Multi-cloud data copy utility with HashiCorp Vault credentials
 //
 // A single static binary that copies data to Azure ADLS Gen2, Amazon S3,
@@ -9,10 +13,6 @@
 //	artio-ship --provider aws   --bucket my-s3-bucket  --source /data ...
 //	artio-ship --provider gcs   --bucket my-gcs-bucket --source /data ...
 //
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
-//
-// Part of the xogtatech open source ecosystem.
 // Source: https://github.com/xogtatech/artio-ingest/tree/main/artio-ship
 package main
 
@@ -79,7 +79,7 @@ func run() int {
 	root := &cobra.Command{
 		Use:   "artio-ship",
 		Short: "Multi-cloud data copy with HashiCorp Vault credentials",
-		Long: `artio-ship — xogtatech open source — https://xogtatech.com
+		Long: `artio-ship — part of Artio — https://xogtatech.com
 
 Copies data to Azure ADLS Gen2, Amazon S3, Google Cloud Storage, and
 S3-compatible stores (MinIO, Wasabi, Backblaze B2).

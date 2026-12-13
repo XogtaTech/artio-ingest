@@ -1,10 +1,11 @@
+// Copyright 2026 Xogta Technologies Limited
+// SPDX-License-Identifier: BUSL-1.1
+// Licensed under the Business Source License 1.1; see LICENSE at the repository root.
+
 // Package provider defines the cloud storage provider abstraction for artio-ship.
 //
 // Each provider encapsulates URL construction, credential injection, and
 // Vault secret field names for a specific cloud storage backend.
-//
-// Copyright (c) 2024 xogtatech.com — https://xogtatech.com
-// Licensed under the Apache License, Version 2.0
 package provider
 
 import "fmt"

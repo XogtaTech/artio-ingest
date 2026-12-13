@@ -1,5 +1,5 @@
 # =============================================================================
-#  artio-ship — xogtatech.com open source
+#  artio-ship — Artio, Xogta Technologies Limited (BUSL-1.1)
 #  https://github.com/xogtatech/artio-ingest (artio-ship/)
 # =============================================================================
 
