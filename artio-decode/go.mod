@@ -5,8 +5,8 @@ go 1.26.11
 require (
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a
-	github.com/xogtatech/gomainframe v1.1.1-0.20261208015649-8ac6860615e9
-	github.com/xogtatech/mainframeconv v0.0.0-20261208020250-e55f58994019
+	github.com/xogtatech/gomainframe v1.3.0
+	github.com/xogtatech/mainframeconv v1.0.1-0.20261213154816-6ccb19d3e519
 )
 
 require (

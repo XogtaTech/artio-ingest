@@ -14,8 +14,8 @@ require (
 	github.com/thda/tds v0.1.7
 	github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a
 	github.com/xogtatech/avroguard v0.1.0
-	github.com/xogtatech/gomainframe v1.1.1-0.20261208015649-8ac6860615e9
-	github.com/xogtatech/mainframeconv v0.0.0-20261208020250-e55f58994019
+	github.com/xogtatech/gomainframe v1.3.0
+	github.com/xogtatech/mainframeconv v1.0.1-0.20261213154816-6ccb19d3e519
 	gocloud.dev v0.46.0
 )
 
