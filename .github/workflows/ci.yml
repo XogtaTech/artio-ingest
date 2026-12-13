@@ -50,7 +50,7 @@ jobs:
 
       # No sibling checkout: every module builds from this repository alone.
       # artio-keyring and this repository's own libraries are required at
-      # pseudo-versions of pushed commits, so each module is built and tested
+      # tagged module versions, so each module is built and tested
       # against exactly what `go install` of it would use.
       #
       # The newest Go 1.26 patch release, not each go.mod's own line: a

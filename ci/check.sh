@@ -102,21 +102,24 @@ echo "== secrets in contracts"
 	../artio-run/internal/governance/testdata)
 
 # Pins behind the tree. A command requires this repository's libraries at
-# pseudo-versions of pushed commits (no replace, so that `go install` of it
+# tagged module versions (<dir>/vX.Y.Z; no replace, so that `go install` of it
 # works), and is built and tested above against those pins, not against the
 # library in this checkout. A library changed since its pin is therefore not
 # yet in the command: that is a fact worth seeing, not a failure — it is how
 # every library change looks between its push and the re-pin.
 echo "== pins behind the tree"
 for m in $modules; do
-	grep -oE 'github\.com/xogtatech/artio-ingest/[A-Za-z0-9_./-]+ v0\.0\.0-[0-9]{14}-[0-9a-f]{12}' "$m/go.mod" |
+	grep -oE 'github\.com/xogtatech/artio-ingest/[A-Za-z0-9_./-]+ v[0-9]+\.[0-9]+\.[0-9]+[^ ]*' "$m/go.mod" |
 		while read -r path version; do
 			dir=${path#github.com/xogtatech/artio-ingest/}
-			sha=${version##*-}
+			case $version in
+			v0.0.0-*) sha=${version##*-} ;;  # a pseudo-version names its commit
+			*) sha=$(git rev-parse -q --verify "$dir/$version^{commit}" || echo "$dir/$version") ;;
+			esac
 			if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
-				echo "   $m: $dir pinned at $sha, which is not in this clone's history"
+				echo "   $m: $dir pinned at $version, which is not in this clone (git fetch --tags)"
 			elif ! git diff --quiet "$sha" HEAD -- "$dir" ":(exclude)$dir/*.md"; then
-				echo "   $m: $dir pinned at $sha; it has changed since (go get $path@<commit> after pushing)"
+				echo "   $m: $dir pinned at $version; it has changed since (tag it, then go get $path@<version>)"
 			fi
 		done
 done

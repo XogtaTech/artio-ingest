@@ -1,6 +1,8 @@
 module github.com/xogtatech/artio-ingest/artio-ship
 
-go 1.26.11
+go 1.26.0
+
+toolchain go1.26.12
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.13.1
@@ -11,7 +13,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.20.12
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.101.0
 	github.com/spf13/cobra v1.10.2
-	github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a
+	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.0
 )
 
 require (

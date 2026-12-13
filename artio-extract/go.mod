@@ -1,6 +1,8 @@
 module github.com/xogtatech/artio-ingest/artio-extract
 
-go 1.26.11
+go 1.26.0
+
+toolchain go1.26.12
 
 require (
 	github.com/alexbrainman/odbc v0.0.0-20250601004241-49e6b2bc0cf0
@@ -12,10 +14,10 @@ require (
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
-	github.com/xogtatech/artio-ingest/artio-legacyenv v0.0.0-20261207150550-23481db5c75a
+	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.0
 	github.com/xogtatech/avroguard v0.1.0
 	github.com/xogtatech/gomainframe v1.3.0
-	github.com/xogtatech/mainframeconv v1.0.1-0.20261213154816-6ccb19d3e519
+	github.com/xogtatech/mainframeconv v1.1.1
 	gocloud.dev v0.46.0
 )
 
@@ -120,10 +122,10 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/xogtatech/artio-connect v1.0.0
 	github.com/xogtatech/artio-hana v0.1.0
-	github.com/xogtatech/artio-ingest/artio-dq v0.0.0-20261207135843-f4800a2f7082
-	github.com/xogtatech/artio-ingest/artio-obs v0.0.0-20261207135843-f4800a2f7082
-	github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0-20261207135843-f4800a2f7082
-	github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094
+	github.com/xogtatech/artio-ingest/artio-dq v1.1.0
+	github.com/xogtatech/artio-ingest/artio-obs v1.1.0
+	github.com/xogtatech/artio-ingest/artio-tokstage v1.1.0
+	github.com/xogtatech/artio-keyring/client v1.1.0
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect

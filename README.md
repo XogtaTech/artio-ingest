@@ -138,12 +138,14 @@ extract, which is deliberately not bundled: see
 Every module's path is where it lives
 (`github.com/xogtatech/artio-ingest/<dir>`), and no `go.mod` has a `replace`
 directive. The commands require the libraries (and the iceberg-go fork in
-`third_party/`) at pseudo-versions of pushed commits, so a command builds
-against the library as of its pin, not the working tree. To change a library
-and a command together, work in a local `go.work` (`go work init ./artio-dq
-./artio-extract`, ignored by git); to ship it, push the library, then
-`go get github.com/xogtatech/artio-ingest/artio-dq@<commit>` in the command's
-module. `ci/check.sh` says which pins are behind the tree.
+`third_party/`) at tagged module versions (`artio-dq/v1.1.1` is
+`github.com/xogtatech/artio-ingest/artio-dq@v1.1.1`; the fork is
+`third_party/iceberg-go/v0.8.0-artio.1`), so a command builds against the
+library as of its pin, not the working tree. To change a library and a
+command together, work in a local `go.work` (`go work init ./artio-dq
+./artio-extract`, ignored by git); to ship it, push and tag the library, then
+`go get github.com/xogtatech/artio-ingest/artio-dq@<version>` in the
+command's module. `ci/check.sh` says which pins are behind the tree.
 
 ```bash
 ci/check.sh          # every Go module here: gofmt, vet, build, race-detected tests

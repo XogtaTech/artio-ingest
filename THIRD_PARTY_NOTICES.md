@@ -82,7 +82,7 @@ artio-decode module and gomainframe are both distributed under that license.
 ## mainframeconv
 
 `artio-decode` and `artio-extract` use `github.com/xogtatech/mainframeconv` (at
-the pseudo-version their `go.mod` files require), the conversion from
+the version their `go.mod` files require, v1.1.1), the conversion from
 mainframe records to Arrow and Parquet, distributed under the Apache License
 2.0. Its NOTICE file:
 

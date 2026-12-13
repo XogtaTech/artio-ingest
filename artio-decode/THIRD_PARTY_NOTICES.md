@@ -4,9 +4,9 @@
 
 | Module | Version | Licence | Used for |
 |---|---|---|---|
-| `github.com/xogtatech/mainframeconv` | pseudo-version in `go.mod` | Apache-2.0 | the conversion: options, Arrow schema, Parquet writers, sharding |
+| `github.com/xogtatech/mainframeconv` | v1.1.1 | Apache-2.0 | the conversion: options, Arrow schema, Parquet writers, sharding |
 | `github.com/xogtatech/gomainframe` | v1.3.0 | Apache-2.0 | copybook parsing, EBCDIC decode, record framing (`-emit json`) |
-| `github.com/xogtatech/artio-ingest/artio-legacyenv` | pseudo-version in `go.mod` | Apache-2.0 | honours the old `SNOOK_*` environment names |
+| `github.com/xogtatech/artio-ingest/artio-legacyenv` | v1.1.0 | Apache-2.0 | honours the old `SNOOK_*` environment names |
 
 All are Apache-2.0, the same licence as this package.
 
