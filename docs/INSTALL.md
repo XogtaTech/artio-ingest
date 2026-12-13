@@ -103,9 +103,22 @@ that keyboard as the administrator. It is the right posture for one engineer on
 one machine and refuses anything else, so a shared deployment has to choose an
 authentication mode — and, with it, who may change settings.
 
-    ARTIO_SESSION_KEY=$(openssl rand -hex 32)   # required whenever auth is on
-    ARTIO_COOKIE_SECURE=true                    # behind HTTPS, which it should be
-    ARTIO_BROWSE_ROOTS=/srv/pipelines           # narrow the filesystem boundary
+    (umask 077; openssl rand -hex 32 > /etc/artio/session-key)
+    ARTIO_SESSION_KEY_FILE=/etc/artio/session-key   # required whenever auth is on
+    ARTIO_COOKIE_SECURE=true                        # behind HTTPS, which it should be
+    ARTIO_BROWSE_ROOTS=/srv/pipelines               # narrow the filesystem boundary
+
+Secrets are read from files. Every Artio component reads a secret `NAME`
+from the owner-only file (mode 0400 or 0600) that `NAME_FILE` names, and
+refuses the plain variable `NAME` with an error naming `NAME_FILE`, unless
+the operator opts in with `-allow-env-secrets` (the Go commands) or
+`ARTIO_ALLOW_ENV_SECRETS=1` (any of them, the API included); opted in, each
+variable used is warned about once. That covers the API's session key and
+OIDC client secret, a contract's `env:NAME` references, `VAULT_TOKEN` and
+`VAULT_SECRET_ID`, `ARTIO_FPE_KEY`, `ARTIO_KEYRING_AUTH`, `ARTIO_VAULT_AUTH`
+and the Unity token and client secret. It cannot cover a variable a library
+reads for itself, such as `PGPASSWORD` or the AWS SDK's
+`AWS_SECRET_ACCESS_KEY`.
 
 `ARTIO_BROWSE_ROOTS` is worth setting deliberately. Left unset it is the home
 directory of the account the API runs as, and the API lists and samples file
@@ -129,7 +142,7 @@ is read from, over the user's own connection. No service account is involved.
     ARTIO_AUTH=oidc
     ARTIO_OIDC_ISSUER=https://keycloak.example/realms/artio
     ARTIO_OIDC_CLIENT_ID=artio
-    ARTIO_OIDC_CLIENT_SECRET=...
+    ARTIO_OIDC_CLIENT_SECRET_FILE=/etc/artio/oidc-client-secret
     ARTIO_OIDC_REDIRECT_URI=https://artio.corp.example/v1/auth/callback
     ARTIO_OIDC_SCOPE='openid profile email groups'
     ARTIO_ADMIN_GROUP=artio-admins

@@ -78,7 +78,14 @@ fi
 # These need the rig. They are skipped rather than failed when it is not up,
 # because "the exercise was not run here" and "the platform is broken" are
 # different results and a report that confuses them is worthless.
-export QUAL_DSN="postgres://postgres:qualification@127.0.0.1:55432/source?sslmode=disable"
+# The contract's env:QUAL_DSN is read from the file QUAL_DSN_FILE names: the
+# Artio tools refuse a secret in a plain variable unless told
+# -allow-env-secrets, and the exercise does not tell them.
+# Outside $out, which is evidence and may be committed.
+qual_secrets=$(mktemp -d); trap 'rm -rf "$qual_secrets"' EXIT
+( umask 077; printf '%s\n' "postgres://postgres:qualification@127.0.0.1:55432/source?sslmode=disable" > "$qual_secrets/qual-dsn" )
+unset QUAL_DSN
+export QUAL_DSN_FILE="$qual_secrets/qual-dsn"
 export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
 export AWS_REGION=us-east-1 AWS_ENDPOINT_URL_S3=http://127.0.0.1:9100
 contract="$root/qualification/fixtures/customers.yaml"

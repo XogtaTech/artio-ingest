@@ -13,6 +13,9 @@ exists for.
 `up.sh` runs `hashicorp/vault:latest` as `artio-vault` on `VAULT_PORT`
 (default 18300), writes the root token to `.state/root.env` and the AppRole
 ids to `.state/approle.env` (mode 600, ignored by git) and prints neither.
+The secret_id is a file of its own, `.state/secret-id`, which approle.env
+names as `VAULT_SECRET_ID_FILE`: the Artio tools read secrets from files and
+refuse `VAULT_SECRET_ID` in the environment unless told `-allow-env-secrets`.
 `verify.sh` sources `.state/approle.env`, builds `artio-run` and
 `artio-extract` with Go, and proves four things against the real Vault,
 over AppRole and not the root token:

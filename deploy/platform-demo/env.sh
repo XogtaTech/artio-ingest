@@ -1,5 +1,8 @@
 # Source this before running anything in the platform demo. Secrets come
-# from .state/*.env (mode 600, git-ignored); nothing here is a value.
+# from .state/*.env (mode 600, git-ignored); nothing here is a value. They
+# reach the Artio tools as NAME_FILE, never as the plain variable: the tools
+# refuse a secret in the environment unless told -allow-env-secrets, and the
+# demo does not tell them (secret-files.sh, at the end of this file).
 # Where this file is: bash and zsh say so, but a POSIX sh (dash on Linux)
 # gives the sourcing script's $0, so a guess that does not hold env.sh falls
 # back to the D its caller already set to this directory.
@@ -119,3 +122,8 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 export ARTIO_PUSHGATEWAY=http://127.0.0.1:9093
 export OPENLINEAGE_URL=http://localhost:5051              # Marquez, where every run's column lineage goes
 export LOG_FORMAT=json
+# Last, so that every secret above (and any a cloud target's Vault secret
+# exported) is in its final form: each becomes .state/secrets/<NAME> and
+# NAME_FILE, and NAME is unset.
+. "$D/secret-files.sh"
+artio_secret_files

@@ -530,11 +530,15 @@ def change(kind: str) -> dict[str, int]:
 
 def _mongodb():
     """deploy/scale/load_mongodb.py, pointed at this set's database and
-    signed in with the password env.sh exports (or, run without it, the one
+    signed in with the password env.sh hands over as a file (or, run without it, the one
     estate.sh and env.sh generated into .state/mongodb.env)."""
     import load_mongodb as L
     L.DB = DS["database"]   # a database a set, as MySQL has them
+    # env.sh hands it over as a file (NAME_FILE), the way the Artio tools read it.
     pw = os.environ.get(DSN_REF["mongodb"], "")
+    pw_file = os.environ.get(DSN_REF["mongodb"] + "_FILE", "")
+    if not pw and pw_file and os.path.isfile(pw_file):
+        pw = pathlib.Path(pw_file).read_text().strip()
     kept = DEMO / ".state" / "mongodb.env"
     if not pw and kept.exists():
         pw = next((l.split("=", 1)[1].strip() for l in kept.read_text().splitlines()

@@ -8,6 +8,9 @@ D=$(cd "$(dirname "$0")/.." && pwd); ST="$D/.state/vault"
 . "$ST/root.env"
 V() { docker exec -i -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$VAULT_ROOT_TOKEN" artio-vault vault "$@" >/dev/null; }
 . "$D/env.sh" >/dev/null 2>&1 || true
+. "$D/secret-files.sh"
+# env.sh leaves each secret as a file (NAME_FILE); artio_secret reads either form.
+KYC_DSN=$(artio_secret KYC_DSN); BRANCH_DSN=$(artio_secret BRANCH_DSN); CATALOG_PROPS=$(artio_secret CATALOG_PROPS)
 [ -n "${KYC_DSN:-}" ] && V kv put -mount=secret artio/kyc dsn="$KYC_DSN" && echo "secret/artio/kyc: dsn"
 [ -n "${BRANCH_DSN:-}" ] && V kv put -mount=secret artio/branch dsn="$BRANCH_DSN" && echo "secret/artio/branch: dsn"
 [ -n "${CATALOG_PROPS:-}" ] && V kv put -mount=secret artio/lake props="$CATALOG_PROPS" && echo "secret/artio/lake: props"

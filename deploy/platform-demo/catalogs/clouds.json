@@ -25,7 +25,7 @@
       "gcp.catalog": "artio_demo"
     },
     "propertiesRef": {
-      "gcp.credentials-file": "env:GOOGLE_APPLICATION_CREDENTIALS"
+      "gcp.credentials-file": "env:ARTIO_GCP_KEY_PATH"
     }
   },
   "bank-lake-azure": {

@@ -61,7 +61,13 @@ spec:
         - name: replicator
           image: REPLACE_IMAGE
           imagePullPolicy: Always   # a tag reused across builds must be pulled, not remembered
-          args: ["iceberg", "/config/estate.yaml"]
+          # -allow-env-secrets, the one place the demo passes it: estate.yaml
+          # expands ${AWS_SECRET_ACCESS_KEY} and ${AZURE_CLIENT_SECRET}, and
+          # the same two variables are read from the environment by the cloud
+          # SDKs in this pod, which know no _FILE form. A name cannot be given
+          # both as NAME and as NAME_FILE (artio-drd refuses that), so here
+          # the variable is the only form that serves both readers.
+          args: ["iceberg", "/config/estate.yaml", "-allow-env-secrets"]
           # The only thing that differs between the three clouds: which entry
           # in the estate file this process is. Everything else — the image,
           # the config, this manifest — is identical everywhere.

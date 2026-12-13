@@ -45,11 +45,13 @@ spec:
       # it carries the posture we would want copied rather than the minimum
       # that runs. None of it is needed to make the exercise pass; all of it
       # is needed for the exercise to be a model of a deployment.
+      # No fsGroup: the volumes below are emptyDirs, which need none, and an
+      # fsGroup would make the kubelet add group-read to the credential file,
+      # which artio-run refuses (a secret file must be owner-only).
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
-        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -100,10 +102,19 @@ spec:
             # names and keep them agreeing.
             - name: PUSHPARQ_CATALOG_PROPS
               value: "s3.endpoint=http://qual-minio:9000,s3.path-style-access=true"
-          envFrom:
-            - secretRef:
-                name: qual-credentials
+            # The contract's env:QUAL_DSN is read from the file this names,
+            # never from a variable: artio-run refuses a secret in the
+            # environment unless told -allow-env-secrets.
+            - name: QUAL_DSN_FILE
+              value: /secrets/QUAL_DSN
+            # The object store's keys stay variables: the AWS SDK inside the
+            # extractor and the loader reads them there itself.
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: qual-credentials, key: AWS_ACCESS_KEY_ID } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: qual-credentials, key: AWS_SECRET_ACCESS_KEY } }
           volumeMounts:
+            - { name: credentials, mountPath: /secrets, readOnly: true }
             - { name: contract, mountPath: /contract }
             - { name: state, mountPath: /state }
             # readOnlyRootFilesystem needs somewhere for the Go runtime and
@@ -111,6 +122,11 @@ spec:
             # container starts and fails on the first write nobody expected.
             - { name: tmp, mountPath: /tmp }
       volumes:
+        - name: credentials
+          secret:
+            secretName: qual-credentials
+            items: [{ key: QUAL_DSN, path: QUAL_DSN }]
+            defaultMode: 0400
         - name: contract
           configMap: { name: qual-contract }
         - name: state

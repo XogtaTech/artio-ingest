@@ -13,6 +13,8 @@
 # script that sourced env.sh, wherever that lives — else this file's parent.
 _D="${D:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}"; [ -n "$_D" ] || _D="$PWD"
 . "$_D/.state/vault/approle-artio-run.env"
+# A shell that sourced env.sh already has the secret_id as a file; one form only.
+unset VAULT_SECRET_ID_FILE
 # The AppRole is exported too: a tool started from this shell resolves its
 # own vault: references with it (artio-etl's catalogs file, the contracts).
 export VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
@@ -29,6 +31,10 @@ if [ -n "${GOOGLE_APPLICATION_CREDENTIALS_B64:-}" ]; then
   _KEY="$_D/.state/vault/gcp-key.json"
   ( umask 077; printf '%s' "$GOOGLE_APPLICATION_CREDENTIALS_B64" | base64 -d > "$_KEY" )
   export GOOGLE_APPLICATION_CREDENTIALS="$_KEY"
+  # The same path for catalogs/clouds.json's env:ARTIO_GCP_KEY_PATH, which is
+  # read as a file (secret-files.sh); GOOGLE_APPLICATION_CREDENTIALS itself
+  # stays a variable, for the Google SDKs that read it there.
+  export ARTIO_GCP_KEY_PATH="$_KEY"
   export CATALOG_URI="${CATALOG_URI:-https://biglake.googleapis.com/iceberg/v1/restcatalog}"
   export CATALOG_PROPS="${CATALOG_PROPS:-warehouse=bl://projects/$GCP_PROJECT/catalogs/$GCP_BIGLAKE_CATALOG,gcp.project=$GCP_PROJECT,gcp.catalog=$GCP_BIGLAKE_CATALOG,gcp.credentials-file=$_KEY}"
   export ARTIO_CLOUD_BUCKET="${ARTIO_CLOUD_BUCKET:-$ARTIO_GCS_BUCKET}"
@@ -74,4 +80,8 @@ if [ -n "${DATABRICKS_HOST:-}" ]; then
   export ARTIO_UNITY_HOST="https://$DATABRICKS_HOST"
   export ARTIO_UNITY_CLIENT_ID="$AZURE_CLIENT_ID" ARTIO_UNITY_CLIENT_SECRET="$AZURE_CLIENT_SECRET"
 fi
+# The Artio tools read their secrets from files (secret-files.sh): the ones
+# this secret carried become .state/secrets/<NAME> and NAME_FILE. The cloud
+# SDK variables stay as they are; the SDKs read them themselves.
+. "$_D/secret-files.sh"; artio_secret_files "$_D/.state/secrets"
 unset _TOK _D

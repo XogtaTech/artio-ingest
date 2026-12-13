@@ -431,12 +431,20 @@ up_keyring() {
     (umask 077; echo "ARTIO_KEYRING_API_TOKEN=$(openssl rand -hex 32)" >> "$ST/keyring.env")
     docker rm -f artio-keyringd >/dev/null 2>&1 || true
   fi
+  # A daemon from before secret files took its secrets as variables, which a
+  # current one refuses: recreate it with the volume.
+  if exists artio-keyringd && ! docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' artio-keyringd | grep -q artio-keyring-cred; then
+    docker rm -f artio-keyringd >/dev/null 2>&1 || true
+  fi
   if ! exists artio-keyringd; then
     docker image inspect xogtatech/artio-keyringd >/dev/null 2>&1 || (cd "$KEYRING" && docker build -q -f deploy/Dockerfile -t xogtatech/artio-keyringd . >/dev/null)
     docker volume create artio-keyring-index >/dev/null
-    docker run --rm --network artio-keyring-dr --env-file "$ST/keyring.env" xogtatech/artio-keyringd -migrate >/dev/null
+    keyring_secrets
+    docker run --rm --network artio-keyring-dr -v artio-keyring-cred:/run/secrets:ro --user 65532:65532 $KEYRING_SECRET_ENV \
+      xogtatech/artio-keyringd -migrate >/dev/null
     docker run -d --name artio-keyringd --network artio-keyring-dr -p 127.0.0.1:18090:18090 -p 127.0.0.1:18091:18091 -v artio-keyring-index:/idx \
-      --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 --memory "$KEYRING_MEM" --env-file "$ST/keyring.env" \
+      -v artio-keyring-cred:/run/secrets:ro \
+      --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 --memory "$KEYRING_MEM" $KEYRING_SECRET_ENV \
       xogtatech/artio-keyringd -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version 1 \
       -dev-allow-plaintext >/dev/null   # one host, published on 127.0.0.1 only; a deployment passes -tls-cert/-tls-key
   else start_if artio-keyringd; fi
@@ -444,6 +452,25 @@ up_keyring() {
   echo "  keyring not ready" >&2; return 1
 }
 down_keyring() { stop_if artio-keyringd artio-keyring-pg-standby artio-keyring-pg-primary; }
+
+# artio-keyringd reads each secret from the file its NAME_FILE names and
+# refuses the plain variable (it would need -allow-env-secrets, which the demo
+# does not pass). keyring.env stays the one place the values are kept; each of
+# its lines becomes a file in the artio-keyring-cred volume, owned by the
+# daemon's uid and mode 0400, mounted read-only at /run/secrets. A value
+# travels on stdin, never on a command line. KEYRING_SECRET_ENV is the
+# NAME_FILE list the daemon is started with.
+keyring_secrets() {
+  docker volume create artio-keyring-cred >/dev/null
+  KEYRING_SECRET_ENV=""
+  while IFS='=' read -r name value; do
+    case "$name" in ARTIO_KEYRING_*) ;; *) continue ;; esac
+    printf '%s' "$value" | docker run --rm -i -v artio-keyring-cred:/s alpine sh -c \
+      'umask 077 && cat > "/s/$1" && chown 65532:65532 /s "/s/$1" && chmod 0700 /s && chmod 0400 "/s/$1"' \
+      put "$name" >/dev/null
+    KEYRING_SECRET_ENV="$KEYRING_SECRET_ENV -e ${name}_FILE=/run/secrets/$name"
+  done < "$ST/keyring.env"
+}
 
 # ----------------------------------------------------------------- custody --
 # Artio Custody's own test environment (Vault, replicated Postgres, every service
@@ -515,7 +542,7 @@ purge() {
   docker rm -f -v artio-orchestra-pg artio-keyringd tok-batch-fwd >/dev/null 2>&1 || true
   (cd "$KEYRING" && sh deploy/testenv/down.sh >/dev/null 2>&1) || true
   (cd "$CUSTODY" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
-  docker volume rm -f artio-keyring-index >/dev/null 2>&1 || true
+  docker volume rm -f artio-keyring-index artio-keyring-cred >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_OBS" down -v >/dev/null 2>&1 || true
   # Only the demo's own volumes, by name or with its compose projects above:
