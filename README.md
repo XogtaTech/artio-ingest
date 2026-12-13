@@ -199,3 +199,7 @@ than US$50 million in annual gross revenue; any other production use needs a
 commercial licence from Xogta Technologies Limited, and no use under the grant
 may offer it to third parties as a hosted or managed service whose primary
 value is its functionality. See [LICENSE](LICENSE).
+
+Two modules are the exception and ship under the **Apache License 2.0**, each
+with its own `LICENSE` and `NOTICE`: `artio-decode`, and `artio-legacyenv`,
+which artio-decode requires.
