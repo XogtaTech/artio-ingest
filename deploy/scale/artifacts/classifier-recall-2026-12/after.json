@@ -1,0 +1,2145 @@
+{
+ "classifier": "classifier-recall ca682faa",
+ "results": [
+  {
+   "dataset": "emr",
+   "rows_per_table": 200,
+   "tables": 18,
+   "declared": 17,
+   "found": 15,
+   "recall": 0.8823529411764706,
+   "proposed": 17,
+   "precision": 0.8823529411764706,
+   "by_basis": {
+    "values": 0,
+    "names": 4,
+    "both": 11
+   },
+   "misses": [
+    {
+     "table": "appointment",
+     "column": "reason",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "referral",
+     "column": "reason",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    }
+   ],
+   "extras": [
+    {
+     "table": "claim",
+     "column": "diagnosis_cd",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "HEALTH_DATA"
+     ],
+     "agreement": "names-only",
+     "note": "Health information about a person: a special category (GDPR Art. 9; PHI under HIPAA). Proposed as personal data carried in the clear; whether it needs protection is the data owner's call."
+    },
+    {
+     "table": "diagnosis",
+     "column": "icd10_cd",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "HEALTH_DATA"
+     ],
+     "agreement": "names-only",
+     "note": "Health information about a person: a special category (GDPR Art. 9; PHI under HIPAA). Proposed as personal data carried in the clear; whether it needs protection is the data owner's call."
+    }
+   ],
+   "class_mismatch": [],
+   "found_detail": [
+    {
+     "table": "patient",
+     "column": "member_id",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "PERSONAL_ID"
+     ],
+     "agreement": "names-only",
+     "note": "Values classify clean but the name says otherwise \u2014 the case masked or synthetic dev data produces. Trust the name until someone confirms."
+    },
+    {
+     "table": "patient",
+     "column": "first_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.725,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "patient",
+     "column": "last_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.88,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "patient",
+     "column": "dob",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "patient",
+     "column": "ssn",
+     "entity": "US_SSN",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "NATIONAL_ID",
+      "US_SSN"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "patient",
+     "column": "email",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "EMAIL_ADDRESS"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "patient",
+     "column": "phone",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.475,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "encounter",
+     "column": "chief_complaint",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "HEALTH_DATA"
+     ],
+     "agreement": "names-only",
+     "note": "Health information about a person: a special category (GDPR Art. 9; PHI under HIPAA). Proposed as personal data carried in the clear; whether it needs protection is the data owner's call."
+    },
+    {
+     "table": "claim",
+     "column": "card_number",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "provider",
+     "column": "full_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.95,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "allergy",
+     "column": "substance",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "HEALTH_DATA"
+     ],
+     "agreement": "names-only",
+     "note": "Health information about a person: a special category (GDPR Art. 9; PHI under HIPAA). Proposed as personal data carried in the clear; whether it needs protection is the data owner's call."
+    },
+    {
+     "table": "allergy",
+     "column": "reaction",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "HEALTH_DATA"
+     ],
+     "agreement": "names-only",
+     "note": "Health information about a person: a special category (GDPR Art. 9; PHI under HIPAA). Proposed as personal data carried in the clear; whether it needs protection is the data owner's call."
+    },
+    {
+     "table": "insurance",
+     "column": "policy_number",
+     "entity": "US_DRIVER_LICENSE",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.98,
+     "free_text": false,
+     "name_entities": [
+      "PERSONAL_ID"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "billing",
+     "column": "card_number",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "note",
+     "column": "note_text",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.435,
+     "free_text": true,
+     "name_entities": [
+      "FREE_TEXT"
+     ],
+     "agreement": "agree",
+     "note": "Free text about a person. It can hold anything, so it is proposed as personal data carried in the clear; consider a DLP rule for what gets pasted into it. Confirm with the field owner."
+    }
+   ],
+   "regions": "CA,US"
+  },
+  {
+   "dataset": "bank",
+   "rows_per_table": 200,
+   "tables": 16,
+   "declared": 15,
+   "found": 13,
+   "recall": 0.8666666666666667,
+   "proposed": 24,
+   "precision": 0.5416666666666666,
+   "by_basis": {
+    "values": 0,
+    "names": 0,
+    "both": 13
+   },
+   "misses": [
+    {
+     "table": "customer",
+     "column": "cif_number",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "dispute",
+     "column": "reason",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    }
+   ],
+   "extras": [
+    {
+     "table": "account",
+     "column": "currency",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "card_txn",
+     "column": "currency",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "merchant",
+     "column": "city",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.83,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "merchant",
+     "column": "country",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "atm",
+     "column": "location_name",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.595,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "atm",
+     "column": "city",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.905,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "branch",
+     "column": "branch_name",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.42,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "branch",
+     "column": "city",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.87,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "direct_debit",
+     "column": "originator_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.13,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "direct_debit",
+     "column": "sec_code",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.3,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "mandate",
+     "column": "creditor_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.2,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    }
+   ],
+   "class_mismatch": [],
+   "found_detail": [
+    {
+     "table": "customer",
+     "column": "first_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.685,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer",
+     "column": "last_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.87,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer",
+     "column": "dob",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer",
+     "column": "ssn",
+     "entity": "US_SSN",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "NATIONAL_ID",
+      "US_SSN"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer",
+     "column": "email",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "EMAIL_ADDRESS"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer",
+     "column": "phone",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.51,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer",
+     "column": "address_line",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.105,
+     "free_text": false,
+     "name_entities": [
+      "LOCATION"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "account",
+     "column": "account_number",
+     "entity": "US_BANK_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.93,
+     "free_text": false,
+     "name_entities": [
+      "BANK_ACCOUNT",
+      "US_BANK_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "debit_card",
+     "column": "card_number",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "card_txn",
+     "column": "card_number",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "branch",
+     "column": "manager_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.995,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "payee",
+     "column": "payee_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.99,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "payee",
+     "column": "payee_account",
+     "entity": "US_BANK_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.965,
+     "free_text": false,
+     "name_entities": [
+      "BANK_ACCOUNT",
+      "US_BANK_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    }
+   ],
+   "regions": "CA,US"
+  },
+  {
+   "dataset": "mainframe",
+   "rows_per_table": 200,
+   "tables": 14,
+   "declared": 49,
+   "found": 42,
+   "recall": 0.8571428571428571,
+   "proposed": 46,
+   "precision": 0.9130434782608695,
+   "by_basis": {
+    "values": 3,
+    "names": 6,
+    "both": 33
+   },
+   "misses": [
+    {
+     "table": "card_txn",
+     "column": "CARD-EXPIRY",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "ms_person",
+     "column": "MS-PAGE",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "CIF-NO",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "CUST-MI",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "crdmast",
+     "column": "CRD-EXP-DT",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "polmast",
+     "column": "POL-NO",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "empmast",
+     "column": "SAL-AMT",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    }
+   ],
+   "extras": [
+    {
+     "table": "card_txn",
+     "column": "MERCHANT-CITY",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "ST-CD",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.335,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "acctmast",
+     "column": "ACCT-OPEN-DT",
+     "entity": "US_BANK_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "US_BANK_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "empmast",
+     "column": "BANK-TRANSIT",
+     "entity": "US_BANK_NUMBER",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.995,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    }
+   ],
+   "class_mismatch": [
+    {
+     "table": "crdmast",
+     "column": "CRD-HLDR-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.97,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": "",
+     "declared_class": "pci"
+    },
+    {
+     "table": "crdmast",
+     "column": "EMBOSS-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.985,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": "",
+     "declared_class": "pci"
+    }
+   ],
+   "found_detail": [
+    {
+     "table": "customer_example",
+     "column": "CUST-NAME",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.98,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_harness",
+     "column": "CARD-NUMBER",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_harness",
+     "column": "SSN",
+     "entity": "US_SSN",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.855,
+     "free_text": false,
+     "name_entities": [
+      "NATIONAL_ID",
+      "US_SSN"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_harness",
+     "column": "PHONE",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.825,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_testbed",
+     "column": "FIRST-NAME",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.835,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_testbed",
+     "column": "LAST-NAME",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.91,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_testbed",
+     "column": "CARD-NUMBER",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_testbed",
+     "column": "SIN",
+     "entity": "CA_SIN",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.915,
+     "free_text": false,
+     "name_entities": [
+      "NATIONAL_ID",
+      "CA_SIN"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_testbed",
+     "column": "PHONE",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.84,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_testbed",
+     "column": "EMAIL",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "EMAIL_ADDRESS"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "customer_testbed",
+     "column": "NOTES",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.33,
+     "free_text": false,
+     "name_entities": [
+      "FREE_TEXT"
+     ],
+     "agreement": "agree",
+     "note": "Free text about a person. It can hold anything, so it is proposed as personal data carried in the clear; consider a DLP rule for what gets pasted into it. Confirm with the field owner."
+    },
+    {
+     "table": "card_txn",
+     "column": "CARD-NUMBER",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "ms_person",
+     "column": "MS-PNAME",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.675,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "occurs_group",
+     "column": "OG-STREET",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "LOCATION"
+     ],
+     "agreement": "names-only",
+     "note": "Values classify clean but the name says otherwise \u2014 the case masked or synthetic dev data produces. Trust the name until someone confirms."
+    },
+    {
+     "table": "txn_record",
+     "column": "CARD-NUMBER",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "CREDIT_CARD"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "txn_record",
+     "column": "SSN",
+     "entity": "US_SSN",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.805,
+     "free_text": false,
+     "name_entities": [
+      "NATIONAL_ID",
+      "US_SSN"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "txn_record",
+     "column": "PHONE",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.825,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "txn_record",
+     "column": "CUST-NAME",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.965,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "CUST-FNAME",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.855,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "CUST-LNAME",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.92,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "BRTH-DT",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.63,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "SOC-SEC-NO",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "NATIONAL_ID"
+     ],
+     "agreement": "names-only",
+     "note": "Values classify clean but the name says otherwise \u2014 the case masked or synthetic dev data produces. Trust the name until someone confirms."
+    },
+    {
+     "table": "custmast",
+     "column": "HOME-PHN",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.86,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "CELL-PHN",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.83,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "EMAIL-ADDR",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "EMAIL_ADDRESS"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "custmast",
+     "column": "ADDR-LN1",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "LOCATION"
+     ],
+     "agreement": "names-only",
+     "note": "Values classify clean but the name says otherwise \u2014 the case masked or synthetic dev data produces. Trust the name until someone confirms."
+    },
+    {
+     "table": "custmast",
+     "column": "ADDR-LN2",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "LOCATION"
+     ],
+     "agreement": "names-only",
+     "note": "Values classify clean but the name says otherwise \u2014 the case masked or synthetic dev data produces. Trust the name until someone confirms."
+    },
+    {
+     "table": "custmast",
+     "column": "CITY-NM",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.805,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "acctmast",
+     "column": "ACCT-NO",
+     "entity": "US_BANK_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.945,
+     "free_text": false,
+     "name_entities": [
+      "BANK_ACCOUNT",
+      "US_BANK_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "crdmast",
+     "column": "CRD-NO",
+     "entity": "CREDIT_CARD",
+     "class": "pci",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "crdmast",
+     "column": "CRD-HLDR-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.97,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "crdmast",
+     "column": "EMBOSS-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.985,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "polmast",
+     "column": "INSD-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.985,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "polmast",
+     "column": "INSD-DOB",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.625,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "polmast",
+     "column": "BENEF-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.955,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "empmast",
+     "column": "EMP-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.97,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "empmast",
+     "column": "SIN-NO",
+     "entity": "CA_SIN",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.95,
+     "free_text": false,
+     "name_entities": [
+      "NATIONAL_ID",
+      "CA_SIN"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "empmast",
+     "column": "BANK-ACCT-NO",
+     "entity": "US_BANK_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.96,
+     "free_text": false,
+     "name_entities": [
+      "BANK_ACCOUNT",
+      "US_BANK_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "ptntmast",
+     "column": "MRN-NO",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "PERSONAL_ID"
+     ],
+     "agreement": "names-only",
+     "note": "Values classify clean but the name says otherwise \u2014 the case masked or synthetic dev data produces. Trust the name until someone confirms."
+    },
+    {
+     "table": "ptntmast",
+     "column": "PTNT-NM",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.97,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "ptntmast",
+     "column": "PTNT-DOB",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.635,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "ptntmast",
+     "column": "DX-CD",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "HEALTH_DATA"
+     ],
+     "agreement": "names-only",
+     "note": "Health information about a person: a special category (GDPR Art. 9; PHI under HIPAA). Proposed as personal data carried in the clear; whether it needs protection is the data owner's call."
+    }
+   ],
+   "regions": "CA,US"
+  },
+  {
+   "dataset": "varied",
+   "rows_per_table": 200,
+   "tables": 8,
+   "declared": 51,
+   "found": 35,
+   "recall": 0.6862745098039216,
+   "proposed": 38,
+   "precision": 0.9210526315789473,
+   "by_basis": {
+    "values": 16,
+    "names": 1,
+    "both": 18
+   },
+   "misses": [
+    {
+     "table": "HrEmployee",
+     "column": "AnnualSalary",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "date_naissance",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "num_secu",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "adresse",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "fecha_nacimiento",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "dni",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "motivo_consulta",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "diagnostico",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "kunden_nr",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "geburtsdatum",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "strasse",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "steuer_id",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "web_user",
+     "column": "login_handle",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "web_user",
+     "column": "last_ip",
+     "entity": null,
+     "class": null,
+     "basis": "none",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "none",
+     "note": ""
+    },
+    {
+     "table": "web_user",
+     "column": "bio",
+     "entity": "PERSON",
+     "class": null,
+     "basis": "values",
+     "hit_rate": 0.33,
+     "free_text": true,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": "Occasional sensitive values in free text \u2014 propose a DLP rule, not tokenization. Confirm with the field owner."
+    },
+    {
+     "table": "ClaimsIntake",
+     "column": "IncidentDesc",
+     "entity": "PERSON",
+     "class": null,
+     "basis": "values",
+     "hit_rate": 0.51,
+     "free_text": true,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": "Occasional sensitive values in free text \u2014 propose a DLP rule, not tokenization. Confirm with the field owner."
+    }
+   ],
+   "extras": [
+    {
+     "table": "crm_contact",
+     "column": "countryIso",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.505,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "segment",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.355,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "ort",
+     "entity": "LOCATION",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    }
+   ],
+   "class_mismatch": [],
+   "found_detail": [
+    {
+     "table": "crm_contact",
+     "column": "givenName",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.84,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "crm_contact",
+     "column": "familyName",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.86,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "crm_contact",
+     "column": "birthDate",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "crm_contact",
+     "column": "emailAddr",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.7,
+     "free_text": false,
+     "name_entities": [
+      "EMAIL_ADDRESS"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "crm_contact",
+     "column": "mobileNo",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.73,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "crm_contact",
+     "column": "streetAddress",
+     "entity": null,
+     "class": "pii",
+     "basis": "names",
+     "hit_rate": 0.0,
+     "free_text": false,
+     "name_entities": [
+      "LOCATION"
+     ],
+     "agreement": "names-only",
+     "note": "Values classify clean but the name says otherwise \u2014 the case masked or synthetic dev data produces. Trust the name until someone confirms."
+    },
+    {
+     "table": "HrEmployee",
+     "column": "EmpFirstNm",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.8,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "HrEmployee",
+     "column": "EmpLastNm",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.845,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "HrEmployee",
+     "column": "DtOfBirth",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "HrEmployee",
+     "column": "NatInsNo",
+     "entity": "UK_NINO",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.92,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "HrEmployee",
+     "column": "HomeTel",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.925,
+     "free_text": false,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "HrEmployee",
+     "column": "PersonalEmail",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.65,
+     "free_text": false,
+     "name_entities": [
+      "EMAIL_ADDRESS"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "HrEmployee",
+     "column": "BankAcct",
+     "entity": "US_BANK_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.995,
+     "free_text": false,
+     "name_entities": [
+      "BANK_ACCOUNT",
+      "US_BANK_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "nom",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.845,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "prenom",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.825,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "telephone",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": true,
+     "name_entities": [
+      "PHONE_NUMBER"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "courriel",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "fr_client",
+     "column": "iban",
+     "entity": "IBAN_CODE",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "IBAN_CODE"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "nombre",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.725,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "apellidos",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.995,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "telefono_movil",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.915,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "correo_electronico",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "direccion",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.525,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "es_paciente",
+     "column": "alergias",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.56,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "vorname",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.83,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "nachname",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.84,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "telefon",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "email",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "EMAIL_ADDRESS"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "de_kunde",
+     "column": "kontonummer",
+     "entity": "PHONE_NUMBER",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.75,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "web_user",
+     "column": "display_name",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.99,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "web_user",
+     "column": "contact",
+     "entity": "EMAIL_ADDRESS",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 0.66,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "ClaimsIntake",
+     "column": "PolicyHolder",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "values",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [],
+     "agreement": "values-only",
+     "note": ""
+    },
+    {
+     "table": "ClaimsIntake",
+     "column": "PolicyNum",
+     "entity": "US_DRIVER_LICENSE",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.83,
+     "free_text": false,
+     "name_entities": [
+      "PERSONAL_ID"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "ClaimsIntake",
+     "column": "InsuredDOB",
+     "entity": "DATE_TIME",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 1.0,
+     "free_text": false,
+     "name_entities": [
+      "DATE_OF_BIRTH"
+     ],
+     "agreement": "agree",
+     "note": ""
+    },
+    {
+     "table": "ClaimsIntake",
+     "column": "AdjusterName",
+     "entity": "PERSON",
+     "class": "pii",
+     "basis": "both",
+     "hit_rate": 0.99,
+     "free_text": false,
+     "name_entities": [
+      "PERSON"
+     ],
+     "agreement": "agree",
+     "note": ""
+    }
+   ],
+   "regions": "CA,US,UK,ES,DE"
+  }
+ ]
+}

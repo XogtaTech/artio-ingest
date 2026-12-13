@@ -1,0 +1,69 @@
+classifier: classifier-recall ca682faa
+
+== emr: 18 tables, 200 rows each, regions CA,US
+   recall    15/17 = 88.2%
+   precision 15/17 = 88.2%
+   found by: values only 0, names only 4, both 11
+   MISS  appointment.reason: entity=None hit=0.0 free_text=False names=[]
+   MISS  referral.reason: entity=None hit=0.0 free_text=False names=[]
+   EXTRA claim.diagnosis_cd: class=pii basis=names entity=None names=['HEALTH_DATA']
+   EXTRA diagnosis.icd10_cd: class=pii basis=names entity=None names=['HEALTH_DATA']
+
+== bank: 16 tables, 200 rows each, regions CA,US
+   recall    13/15 = 86.7%
+   precision 13/24 = 54.2%
+   found by: values only 0, names only 0, both 13
+   MISS  customer.cif_number: entity=None hit=0.0 free_text=False names=[]
+   MISS  dispute.reason: entity=None hit=0.0 free_text=False names=[]
+   EXTRA account.currency: class=pii basis=values entity=LOCATION names=[]
+   EXTRA card_txn.currency: class=pii basis=values entity=LOCATION names=[]
+   EXTRA merchant.city: class=pii basis=values entity=LOCATION names=[]
+   EXTRA merchant.country: class=pii basis=values entity=LOCATION names=[]
+   EXTRA atm.location_name: class=pii basis=values entity=LOCATION names=[]
+   EXTRA atm.city: class=pii basis=values entity=LOCATION names=[]
+   EXTRA branch.branch_name: class=pii basis=values entity=LOCATION names=[]
+   EXTRA branch.city: class=pii basis=values entity=LOCATION names=[]
+   EXTRA direct_debit.originator_name: class=pii basis=both entity=PERSON names=['PERSON']
+   EXTRA direct_debit.sec_code: class=pii basis=values entity=PERSON names=[]
+   EXTRA mandate.creditor_name: class=pii basis=both entity=PERSON names=['PERSON']
+
+== mainframe: 14 tables, 200 rows each, regions CA,US
+   recall    42/49 = 85.7%
+   precision 42/46 = 91.3%
+   found by: values only 3, names only 6, both 33
+   wrong class: crdmast.CRD-HLDR-NM (pii, declared pci), crdmast.EMBOSS-NM (pii, declared pci)
+   MISS  card_txn.CARD-EXPIRY: entity=None hit=0.0 free_text=False names=[]
+   MISS  ms_person.MS-PAGE: entity=None hit=0.0 free_text=False names=[]
+   MISS  custmast.CIF-NO: entity=None hit=0.0 free_text=False names=[]
+   MISS  custmast.CUST-MI: entity=None hit=0.0 free_text=False names=[]
+   MISS  crdmast.CRD-EXP-DT: entity=None hit=0.0 free_text=False names=[]
+   MISS  polmast.POL-NO: entity=None hit=0.0 free_text=False names=[]
+   MISS  empmast.SAL-AMT: entity=None hit=0.0 free_text=False names=[]
+   EXTRA card_txn.MERCHANT-CITY: class=pii basis=values entity=LOCATION names=[]
+   EXTRA custmast.ST-CD: class=pii basis=values entity=LOCATION names=[]
+   EXTRA acctmast.ACCT-OPEN-DT: class=pii basis=both entity=US_BANK_NUMBER names=['US_BANK_NUMBER']
+   EXTRA empmast.BANK-TRANSIT: class=pii basis=values entity=US_BANK_NUMBER names=[]
+
+== varied: 8 tables, 200 rows each, regions CA,US,UK,ES,DE
+   recall    35/51 = 68.6%
+   precision 35/38 = 92.1%
+   found by: values only 16, names only 1, both 18
+   MISS  HrEmployee.AnnualSalary: entity=None hit=0.0 free_text=False names=[]
+   MISS  fr_client.date_naissance: entity=None hit=0.0 free_text=False names=[]
+   MISS  fr_client.num_secu: entity=None hit=0.0 free_text=False names=[]
+   MISS  fr_client.adresse: entity=None hit=0.0 free_text=False names=[]
+   MISS  es_paciente.fecha_nacimiento: entity=None hit=0.0 free_text=False names=[]
+   MISS  es_paciente.dni: entity=None hit=0.0 free_text=False names=[]
+   MISS  es_paciente.motivo_consulta: entity=None hit=0.0 free_text=False names=[]
+   MISS  es_paciente.diagnostico: entity=None hit=0.0 free_text=False names=[]
+   MISS  de_kunde.kunden_nr: entity=None hit=0.0 free_text=False names=[]
+   MISS  de_kunde.geburtsdatum: entity=None hit=0.0 free_text=False names=[]
+   MISS  de_kunde.strasse: entity=None hit=0.0 free_text=False names=[]
+   MISS  de_kunde.steuer_id: entity=None hit=0.0 free_text=False names=[]
+   MISS  web_user.login_handle: entity=None hit=0.0 free_text=False names=[]
+   MISS  web_user.last_ip: entity=None hit=0.0 free_text=False names=[]
+   MISS  web_user.bio: entity=PERSON hit=0.33 free_text=True names=[]
+   MISS  ClaimsIntake.IncidentDesc: entity=PERSON hit=0.51 free_text=True names=[]
+   EXTRA crm_contact.countryIso: class=pii basis=values entity=LOCATION names=[]
+   EXTRA fr_client.segment: class=pii basis=values entity=PERSON names=[]
+   EXTRA de_kunde.ort: class=pii basis=values entity=LOCATION names=[]
