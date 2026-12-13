@@ -91,6 +91,20 @@ builds and tests without them.
   standalone backfill tool, and the artio-decode roadmap (IXF, FastExport/TPT;
   `artio-decode/ROADMAP.md`).
 
+## Forked dependencies
+
+One dependency is a modified copy rather than the upstream release. It is
+built into `artio-load`, and artio-etl requires the same copy.
+
+| Dependency | Upstream base | Why it is forked | Exit condition |
+|---|---|---|---|
+| [`third_party/iceberg-go`](third_party/iceberg-go/PATCHES.md) | apache/iceberg-go v0.7.0 (Apache-2.0) | Unity Catalog refuses the `schema.name-mapping.default` property upstream always writes, so no append to Unity could commit; upstream has no `hdfs://` FileIO, so a Hive warehouse on HDFS cannot be read or written; and upstream hides a REST catalog's endpoint list, which is how a read-only catalog (Fabric OneLake) is refused as a target when opened. Also carries one upstream fix (copy-on-write rewrites dropping existing deletes) that v0.8.0 now has | A release that lets the name mapping be turned off, exposes the endpoint list and reads/writes `hdfs://`. None of the patches has been proposed upstream yet |
+
+[PATCHES.md](third_party/iceberg-go/PATCHES.md) lists each change, the
+upstream status checked against each release, how to re-sync, and how the pin
+is checked; [ARTIO-PATCHES.md](third_party/iceberg-go/ARTIO-PATCHES.md) has
+the full account.
+
 ## Install
 
 Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed). Each
