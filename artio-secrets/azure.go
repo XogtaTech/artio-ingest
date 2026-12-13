@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // Azure reads Azure Key Vault secrets.
@@ -41,22 +43,36 @@ type Azure struct {
 	mu     sync.Mutex
 	token  string
 	expiry time.Time
+
+	// envErr is a secret AzureFromEnv could not read; every request fails
+	// with it rather than fall through to a different identity.
+	envErr error
 }
 
 const azureScope = "https://vault.azure.net/.default"
 
 // AzureFromEnv reads the AZURE_* identity variables and the two
 // managed-identity endpoints.
+//
+// The client secret is read through package secretenv: from
+// AZURE_CLIENT_SECRET_FILE, and from AZURE_CLIENT_SECRET only under
+// -allow-env-secrets or ARTIO_ALLOW_ENV_SECRETS=1. Workload and managed
+// identity need no secret at all. IDENTITY_HEADER is put in the environment by
+// the Azure platform itself and is read as it is.
 func AzureFromEnv() *Azure {
-	return &Azure{
+	z := &Azure{
 		TenantID:           os.Getenv("AZURE_TENANT_ID"),
 		ClientID:           os.Getenv("AZURE_CLIENT_ID"),
-		ClientSecret:       os.Getenv("AZURE_CLIENT_SECRET"),
 		FederatedTokenFile: os.Getenv("AZURE_FEDERATED_TOKEN_FILE"),
 		AuthorityHost:      os.Getenv("AZURE_AUTHORITY_HOST"),
 		VaultEndpoint:      os.Getenv("AZURE_KEYVAULT_ENDPOINT"),
 		IdentityEndpoint:   os.Getenv("IDENTITY_ENDPOINT"),
 	}
+	var err error
+	if z.ClientSecret, err = secretenv.Get("AZURE_CLIENT_SECRET"); err != nil {
+		z.envErr = fmt.Errorf("azure: %w", err)
+	}
+	return z
 }
 
 func (z *Azure) httpClient() *http.Client {
@@ -74,6 +90,9 @@ func (z *Azure) httpClient() *http.Client {
 
 // accessToken returns a bearer token for Key Vault, cached until near expiry.
 func (z *Azure) accessToken(ctx context.Context) (string, error) {
+	if z.envErr != nil {
+		return "", z.envErr
+	}
 	z.mu.Lock()
 	if z.token != "" && time.Now().Before(z.expiry) {
 		t := z.token

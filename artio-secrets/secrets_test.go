@@ -1,6 +1,8 @@
 package secrets
 
 import (
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +49,7 @@ func TestParseAcceptsEverySchemeAndRejectsTheRest(t *testing.T) {
 }
 
 func TestEnvAndFileCarryAPreviousValueForRotation(t *testing.T) {
+	t.Setenv("ARTIO_ALLOW_ENV_SECRETS", "1")
 	t.Setenv("DSN", "pw2")
 	t.Setenv("DSN_PREVIOUS", "pw1")
 	r := New(nil)
@@ -474,5 +477,45 @@ func TestFromEnvConfiguresOnlyWhatTheEnvironmentNames(t *testing.T) {
 		if !r.Configured(s) {
 			t.Errorf("%s not configured", s)
 		}
+	}
+}
+
+// env:NAME reads NAME_FILE by default and refuses NAME unless the operator
+// opted in, so a contract keeps its reference when the deployment moves the
+// value into a file.
+func TestEnvReferenceIsAFileByDefault(t *testing.T) {
+	t.Setenv("ARTIO_ALLOW_ENV_SECRETS", "")
+	t.Setenv("ARTIO_REQUIRE_SECRET_FILES", "")
+	ctx := context.Background()
+
+	t.Setenv("PATIENT_DSN", "postgres://u:pw@db/x")
+	_, err := New(nil).Resolve(ctx, "env:PATIENT_DSN")
+	if !errors.Is(err, secretenv.ErrEnvRefused) {
+		t.Fatalf("default: err = %v, want ErrEnvRefused", err)
+	}
+	for _, want := range []string{"PATIENT_DSN_FILE", "-allow-env-secrets", "ARTIO_ALLOW_ENV_SECRETS=1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not name %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "pw@") {
+		t.Errorf("refusal carries the value: %q", err)
+	}
+
+	t.Setenv("ARTIO_ALLOW_ENV_SECRETS", "1")
+	if s, err := New(nil).Resolve(ctx, "env:PATIENT_DSN"); err != nil || s.Value != "postgres://u:pw@db/x" {
+		t.Fatalf("opted in: %+v %v", s, err)
+	}
+
+	t.Setenv("ARTIO_ALLOW_ENV_SECRETS", "")
+	t.Setenv("PATIENT_DSN", "")
+	dir := t.TempDir()
+	p := filepath.Join(dir, "dsn")
+	if err := os.WriteFile(p, []byte("postgres://u:filepw@db/x\n"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATIENT_DSN_FILE", p)
+	if s, err := New(nil).Resolve(ctx, "env:PATIENT_DSN"); err != nil || s.Value != "postgres://u:filepw@db/x" {
+		t.Fatalf("file: %+v %v", s, err)
 	}
 }

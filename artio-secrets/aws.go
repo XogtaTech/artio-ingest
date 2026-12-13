@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // AWS reads AWS Secrets Manager.
@@ -41,6 +43,10 @@ type AWS struct {
 	client *http.Client
 	mu     sync.Mutex
 	creds  awsCreds
+
+	// envErr is a secret AWSFromEnv could not read; every request fails with
+	// it rather than fall through to a different identity.
+	envErr error
 }
 
 type awsCreds struct {
@@ -49,19 +55,29 @@ type awsCreds struct {
 }
 
 // AWSFromEnv reads AWS_REGION (or AWS_DEFAULT_REGION), the AWS_ACCESS_KEY_ID
-// family, and AWS_ENDPOINT_URL_SECRETS_MANAGER.
+// family, and AWS_ENDPOINT_URL_SECRETS_MANAGER. The secret key and the
+// session token are read through package secretenv: from
+// AWS_SECRET_ACCESS_KEY_FILE and AWS_SESSION_TOKEN_FILE, and from the plain
+// variables only under -allow-env-secrets or ARTIO_ALLOW_ENV_SECRETS=1. A task
+// or instance role needs neither.
 func AWSFromEnv() *AWS {
 	region := os.Getenv("AWS_REGION")
 	if region == "" {
 		region = os.Getenv("AWS_DEFAULT_REGION")
 	}
-	return &AWS{
-		Region:          region,
-		Endpoint:        os.Getenv("AWS_ENDPOINT_URL_SECRETS_MANAGER"),
-		AccessKeyID:     os.Getenv("AWS_ACCESS_KEY_ID"),
-		SecretAccessKey: os.Getenv("AWS_SECRET_ACCESS_KEY"),
-		SessionToken:    os.Getenv("AWS_SESSION_TOKEN"),
+	a := &AWS{
+		Region:      region,
+		Endpoint:    os.Getenv("AWS_ENDPOINT_URL_SECRETS_MANAGER"),
+		AccessKeyID: os.Getenv("AWS_ACCESS_KEY_ID"),
 	}
+	var err error
+	if a.SecretAccessKey, err = secretenv.Get("AWS_SECRET_ACCESS_KEY"); err != nil {
+		a.envErr = fmt.Errorf("aws: %w", err)
+	}
+	if a.SessionToken, err = secretenv.Get("AWS_SESSION_TOKEN"); err != nil && a.envErr == nil {
+		a.envErr = fmt.Errorf("aws: %w", err)
+	}
+	return a
 }
 
 func (a *AWS) httpClient() *http.Client {
@@ -79,6 +95,9 @@ func (a *AWS) httpClient() *http.Client {
 
 // credentials returns usable credentials, discovering them once.
 func (a *AWS) credentials(ctx context.Context) (awsCreds, error) {
+	if a.envErr != nil {
+		return awsCreds{}, a.envErr
+	}
 	if a.AccessKeyID != "" && a.SecretAccessKey != "" {
 		return awsCreds{key: a.AccessKeyID, secret: a.SecretAccessKey, token: a.SessionToken}, nil
 	}
@@ -106,6 +125,9 @@ func (a *AWS) discover(ctx context.Context) (awsCreds, error) {
 		return a.fetchCreds(ctx, client, "http://169.254.170.2"+rel, "")
 	}
 	if full := os.Getenv("AWS_CONTAINER_CREDENTIALS_FULL_URI"); full != "" {
+		// Put there by the platform, not the operator (EKS Pod Identity
+		// writes the _FILE form, other agents the variable), so it is read
+		// as it is rather than through secretenv.
 		auth := os.Getenv("AWS_CONTAINER_AUTHORIZATION_TOKEN")
 		if f := os.Getenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"); f != "" && auth == "" {
 			if b, err := os.ReadFile(f); err == nil {

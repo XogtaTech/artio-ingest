@@ -5,23 +5,45 @@ of them. No dependencies.
 
 | reference | where the credential lives |
 |---|---|
-| `env:NAME` | an environment variable (`NAME_PREVIOUS` is the version before the last rotation, if set) |
+| `env:NAME` | the owner-only file `NAME_FILE` names; the plain variable `NAME` only when environment secrets are allowed (below). `NAME_PREVIOUS` is the version before the last rotation, read the same way |
 | `file:/path` | a file, trimmed (`/path.previous` likewise) |
 | `vault:<mount>/data/<path>#<key>` | HashiCorp Vault KV v2; `vault:<mount>/<path>#<key>` completes to the same; the previous version is KV version N-1 (a destroyed one is skipped) |
 | `awssm:<name or ARN>#<key>` | AWS Secrets Manager; `#key` selects a field of a JSON secret; the previous version is `AWSPREVIOUS` |
 | `azkv:<vault>/<secret>[/<version>]` | Azure Key Vault; the previous version is the newest enabled one before current |
 
 Every backend is configured from its platform's own variables. Vault:
-`VAULT_ADDR` with `VAULT_TOKEN`, AppRole (`VAULT_ROLE_ID`, `VAULT_SECRET_ID`
-or `VAULT_SECRET_ID_FILE`) or Kubernetes (`VAULT_K8S_ROLE`), plus
+`VAULT_ADDR` with `VAULT_TOKEN_FILE`, AppRole (`VAULT_ROLE_ID`,
+`VAULT_SECRET_ID_FILE`) or Kubernetes (`VAULT_K8S_ROLE`), plus
 `VAULT_NAMESPACE`, `VAULT_CACERT` and `VAULT_SKIP_VERIFY`. AWS: `AWS_REGION`
-(or `AWS_DEFAULT_REGION`) with static keys, the ECS/EKS container endpoint
+(or `AWS_DEFAULT_REGION`) with static keys (`AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY_FILE`, `AWS_SESSION_TOKEN_FILE`), the ECS/EKS container endpoint
 or IMDSv2; `AWS_ENDPOINT_URL_SECRETS_MANAGER` for a private endpoint. Azure:
-`AZURE_TENANT_ID` + `AZURE_CLIENT_ID` with `AZURE_CLIENT_SECRET` or
+`AZURE_TENANT_ID` + `AZURE_CLIENT_ID` with `AZURE_CLIENT_SECRET_FILE` or
 `AZURE_FEDERATED_TOKEN_FILE`, or managed identity (`IDENTITY_ENDPOINT`,
 `AZURE_USE_MANAGED_IDENTITY`). `secrets.FromEnv()` builds a resolver with
 whatever is present; a reference to a backend that is not configured fails
 with `ErrNotConfigured` naming the variable.
+
+## Secrets come from files
+
+Every secret this module reads from the environment, whether a contract's
+`env:NAME` or a backend's own token, is read by package `secretenv`: from
+the file `NAME_FILE` names (a regular file, mode 0400 or 0600), and from the
+plain variable `NAME` only when the operator opts in with
+`-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1`. Opted in, each variable
+used is warned about once. Not opted in, a secret supplied as `NAME` is a
+startup error that names `NAME`, asks for `NAME_FILE` and names the opt-in.
+`NAME` and `NAME_FILE` both set is refused in either mode.
+`-require-secret-files` and `ARTIO_REQUIRE_SECRET_FILES` are still accepted;
+they are the default now, and win over the opt-in when both are given. A
+switch that is not a boolean is an error. Commands register both flags with
+`secretenv.AddFlags`; a process that does not gets the mode from the
+environment alone.
+
+What it cannot reach is a variable a library reads for itself: `PGPASSWORD`
+read by a Postgres driver, `AWS_SECRET_ACCESS_KEY` read by the AWS SDK inside
+another client, `IDENTITY_HEADER` and `AWS_CONTAINER_AUTHORIZATION_TOKEN`
+put there by the cloud platform. Those are outside this rule.
 
 ## Rotation
 
