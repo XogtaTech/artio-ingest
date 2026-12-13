@@ -15,6 +15,7 @@ import (
 	"time"
 
 	connect "github.com/xogtatech/artio-connect"
+	"github.com/xogtatech/artio-connect/connectv2"
 	"github.com/xogtatech/artio-connect/process"
 
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/fileextract"
@@ -62,6 +63,12 @@ func runConnect(args []string) int {
 	shardBytes := fs.Int64("shard-bytes", 0, "roll to a new output file at about this many bytes (default 128MB)")
 	batchRows := fs.Int("batch-rows", 0, "rows per record batch (0 uses the default)")
 	_ = fs.Int("decode-workers", 0, "accepted for the runner's sake; a connector has no decode stage")
+	contractFlag := fs.String("contract", "v1", "the connector contract to read through: v1, or v2 (EXPERIMENTAL: typed batches, "+
+		"projection, filter pushdown, splits read ahead; falls back to v1 for a connector without a v2 side)")
+	wmCol := fs.String("watermark-column", "", "with -contract=v2: a never-NULL column whose largest value read is recorded in the manifest")
+	since := fs.String("since-manifest", "", "with -contract=v2: previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
+	sinceColumn := fs.String("since-watermark-column", "", "with -contract=v2: watermark column of the lower bound, when not taking it from a manifest")
+	sinceValue := fs.String("since-watermark-value", "", "with -contract=v2: watermark value of the lower bound (exclusive)")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
@@ -101,6 +108,24 @@ func runConnect(args []string) int {
 	reg, err := connect.Lookup(*kind)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	version, err := parseContract(*contractFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "connect:", err)
+		return 2
+	}
+	wantsWatermark := *wmCol != "" || *since != "" || *sinceColumn != ""
+	if version == contractV2 && !connectv2.Native(*kind) {
+		// A connector with no v2 side of its own would be read through
+		// connectv2.FromV1, every column text: the v1 path reads it the same,
+		// so that is the path taken.
+		fmt.Fprintf(os.Stderr, "connect: %s has no contract v2 side; reading it through v1\n", *kind)
+		version = contractV1
+	}
+	if wantsWatermark && version != contractV2 {
+		fmt.Fprintf(os.Stderr, "connect: an incremental read (-watermark-column, -since-*) needs -contract=v2 "+
+			"and a connector with a v2 side; %s is read through v1, whole\n", *kind)
 		return 2
 	}
 	options := map[string]string{}
@@ -181,10 +206,33 @@ func runConnect(args []string) int {
 		wrap = func(r pipeline.Reader) (pipeline.Reader, error) { return sqlextract.WrapAdded(r, cols) }
 	}
 
-	src, err := reg.Open(ctx, cfg)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+	var src fileextract.RowSource
+	var v2 *v2Rows
+	if version == contractV2 {
+		req, err := v2RequestFrom(parseList(*dropSpec), *wmCol, *since, *sinceColumn, *sinceValue)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "connect:", err)
+			return 2
+		}
+		req.Readers = transformWorkers()
+		reg2, err := connectv2.Lookup(*kind)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		if v2, err = openV2(ctx, reg2, cfg, req); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "connect: %s through contract v2 (experimental): %s\n", *kind, v2.Negotiated)
+		src = v2
+	} else {
+		v1src, err := reg.Open(ctx, cfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		src = v1src
 	}
 	res, err := fileextract.ConvertRows(src, *out, *shardBytes, stages, *batchRows, wrap)
 	if err != nil {
@@ -196,6 +244,18 @@ func runConnect(args []string) int {
 	m.Description = *description
 	m.Source.Driver = *kind
 	m.Source.Query = describeRead(cfg)
+	if v2 != nil {
+		// What bounded the read, as the sql path records its WHERE.
+		if f := v2.read.Request.Filter; len(f) > 0 {
+			m.Source.Query += " WHERE " + describeFilter(f)
+		}
+		wm, err := v2.watermark()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "connect: watermark:", err)
+			return 1
+		}
+		m.Watermark = wm
+	}
 	if h := options["host"]; h != "" {
 		m.Source.Host = h
 	}
@@ -341,6 +401,9 @@ func printKinds(external map[string]string) int {
 		// the executable's path.
 		Source string `json:"source"`
 		Path   string `json:"path,omitempty"`
+		// V2 is what the connector declares under contract v2
+		// (experimental), when it has a v2 side of its own.
+		V2 *connectv2.Capabilities `json:"v2,omitempty"`
 	}
 	out := []kind{}
 	for _, k := range connect.Kinds() {
@@ -349,8 +412,14 @@ func printKinds(external map[string]string) int {
 		if p, ok := external[k]; ok {
 			source, path = "external", p
 		}
+		var v2 *connectv2.Capabilities
+		if connectv2.Native(k) {
+			if r2, err := connectv2.Lookup(k); err == nil {
+				v2 = &r2.Capabilities
+			}
+		}
 		out = append(out, kind{Kind: k, Describe: r.Describe, Listable: r.Tables != nil, Keys: r.Keys != nil,
-			Source: source, Path: path})
+			Source: source, Path: path, V2: v2})
 	}
 	// The contract's version is the artio-connect module's, fixed when this
 	// binary was built; there is no separate number to report.

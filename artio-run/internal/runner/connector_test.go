@@ -64,3 +64,32 @@ func contains(xs []string, x string) bool {
 	}
 	return false
 }
+
+// source.contract v2 reaches artio-extract connect as -contract v2, with the
+// watermark column and an incremental run's lower bound as the sql path
+// passes them; v1, the default, leaves argv as it was.
+func TestAConnectorSourceUnderContractV2(t *testing.T) {
+	t.Setenv("HANA_PASSWORD", "s3cr3t")
+	c := testContract(contract.FlowDirectIngest, "/land/input.parquet")
+	c.Transfer = nil
+	c.Source = contract.Source{Kind: "hana", DSNRef: "env:HANA_PASSWORD", Table: "EMR.PATIENT"}
+	argv, _, err := extractArgv(c, "/run/extract.manifest.json", "/run", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flagValue(argv, "-contract") != "" {
+		t.Fatalf("a v1 source's argv names a contract: %v", argv)
+	}
+	c.Source.Contract = "v2"
+	c.Extract.WatermarkColumn = c.Schema.Fields[0].Name
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	argv, _, err = extractArgv(c, "/run/extract.manifest.json", "/run", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flagValue(argv, "-contract") != "v2" || flagValue(argv, "-watermark-column") != c.Schema.Fields[0].Name {
+		t.Fatalf("argv: %v", argv)
+	}
+}

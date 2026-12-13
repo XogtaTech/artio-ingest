@@ -820,6 +820,23 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 			}
 			argv = append(argv, "-options", string(raw))
 		}
+		if c.Source.Contract == "v2" {
+			// Experimental. The default, v1, is left off argv so that a v1
+			// run's command line is what it was before v2 existed.
+			argv = append(argv, "-contract", "v2")
+			if c.Extract.WatermarkColumn != "" {
+				// As the sql path: the column, and the lower bound an
+				// incremental run continues from.
+				argv = append(argv, "-watermark-column", c.Extract.WatermarkColumn)
+				if opts.Incremental {
+					since, err := sinceArgs(opts, c, runDir)
+					if err != nil {
+						return nil, nil, err
+					}
+					argv = append(argv, since...)
+				}
+			}
+		}
 	}
 	if spec := renameSpec(c); spec != "" {
 		argv = append(argv, "-rename", spec)

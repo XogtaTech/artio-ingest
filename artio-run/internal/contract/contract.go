@@ -105,6 +105,14 @@ type Source struct {
 	Loadcard string            `yaml:"loadcard"` // unload kind: DB2 LOAD control card
 	Copybook string            `yaml:"copybook"` // unload kind: COBOL copybook (alternative)
 
+	// Contract is the connector contract a connector source is read through:
+	// v1 (the default) or v2, which is EXPERIMENTAL as it is in
+	// artio-connect. v2 lands the same rows as v1; it pushes the projection
+	// and the watermark's bound to a connector that can take them, reads its
+	// splits ahead, and allows extract.watermark_column. A connector without
+	// a v2 side is read through v1 either way.
+	Contract string `yaml:"contract,omitempty"`
+
 	// Layout describes a positional ASCII file by column positions, for a flat
 	// file that is not from a mainframe. The person who has such a file has the
 	// positions — 1 to 10 is the first name — not a COBOL copybook, and asking
@@ -911,6 +919,9 @@ func (c *Contract) validate(caps Capabilities) error {
 	if len(c.Source.Options) > 0 && !IsConnector(c.Source.Kind) {
 		return fmt.Errorf("source.options is for a connector source, not kind %s", c.Source.Kind)
 	}
+	if c.Source.Contract != "" && !IsConnector(c.Source.Kind) {
+		return fmt.Errorf("source.contract is for a connector source, not kind %s", c.Source.Kind)
+	}
 	if len(c.Schema.Fields) == 0 {
 		return fmt.Errorf("schema.fields is required (scaffold generates it)")
 	}
@@ -1700,13 +1711,20 @@ func (c *Contract) validateConnector() error {
 	if c.Source.Engine != "" {
 		return fmt.Errorf("source.engine is for kind sql; a %s source is read by its connector", c.Source.Kind)
 	}
-	if c.Extract.WatermarkColumn != "" {
-		return fmt.Errorf("extract.watermark_column on a %s source: a connector reads its table or query whole "+
-			"(the connector contract has no predicate to push down), so each run merges a full read; "+
-			"for an incremental read put the predicate in source.query with ${run.*} values", c.Source.Kind)
+	switch c.Source.Contract {
+	case "", "v1", "v2":
+	default:
+		return fmt.Errorf("source.contract %q invalid (v1|v2)", c.Source.Contract)
+	}
+	if c.Extract.WatermarkColumn != "" && c.Source.Contract != "v2" {
+		return fmt.Errorf("extract.watermark_column on a %s source: under connector contract v1 a connector reads "+
+			"its table or query whole (v1 has no predicate to push down), so each run merges a full read; "+
+			"set source.contract: v2 (experimental) for a watermark, or put the predicate in source.query "+
+			"with ${run.*} values", c.Source.Kind)
 	}
 	if c.Extract.Parallel > 1 {
-		return fmt.Errorf("extract.parallel on a %s source: a connector is read through one source, in order", c.Source.Kind)
+		return fmt.Errorf("extract.parallel on a %s source: a connector is read through one source, in order "+
+			"(under source.contract v2 the connector's own splits are read ahead without it)", c.Source.Kind)
 	}
 	if len(c.Destination.Mirrors) > 0 {
 		return fmt.Errorf("destination.mirrors on a %s source is not supported yet", c.Source.Kind)
