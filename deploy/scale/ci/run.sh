@@ -102,7 +102,7 @@ secrets() {
      "$(cat "$SECRETS/source-password")" "$SOURCE_PORT" > "$SECRETS/source-dsn"
    # Keyring's test environment fixes its database password (dev); the DSN
    # is still handed over as a file, as a deployment would.
-   printf 'postgres://postgres:dev@scale-ci-keyring-primary:5432/artio_keyring?sslmode=disable&pool_max_conns=64\n' \
+   printf 'postgres://postgres:dev@scale-ci-keyring-primary:5432/artio_keyring?sslmode=disable&pool_max_conns=160\n' \
      > "$SECRETS/keyring/dsn")
   # The catalogs file the contracts' scale-lake resolves through.
   cat > "$WORK/catalogs.json" <<EOF
@@ -237,16 +237,18 @@ up_custody() {
   # file (-require-secret-files). It builds its images from this checkout.
   #
   # Its readiness check has the race described at up_keyring_db: pg_isready
-  # over the socket, then pg_basebackup over TCP. The script starts by tearing
-  # down what it made, and its image builds are cached after the first try,
-  # so a refused base backup is met by running it again.
+  # passes on the image's temporary init server, and the next statement (the
+  # pg_hba reload, or the base backup) meets the primary mid-restart. The
+  # script starts by tearing down what it made, and its image builds are
+  # cached after the first try, so a failure in its Postgres section is met
+  # by running it again.
   local try
   for try in 1 2 3; do
     if (cd "$CUSTODY_SRC" && bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1); then break; fi
-    if [ "$try" = 3 ] || ! grep -q 'pg_basebackup: error' "$WORK/custody-up.log"; then
+    if [ "$try" = 3 ] || ! grep -qE 'pg_basebackup: error|database system is (shutting down|starting up)|Connection refused' "$WORK/custody-up.log"; then
       tail -40 "$WORK/custody-up.log" >&2; die "Artio Custody's test environment did not come up"
     fi
-    ok "base backup refused (the primary was restarting); again"
+    ok "its Postgres was still restarting from init; again"
   done
   # The batch door, tokenizesvc's /v1/batch/tokenize, inside the CDE network;
   # forwarded to the host, where the extract runs, as the demo does.
