@@ -1,13 +1,13 @@
 module github.com/xogtatech/artio-ingest/artio-run
 
-go 1.26.11
+go 1.26.0
 
 toolchain go1.26.12
 
 require (
-	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.0
-	github.com/xogtatech/artio-ingest/artio-obs v1.1.0
-	github.com/xogtatech/artio-ingest/artio-secrets v1.1.0
+	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1
+	github.com/xogtatech/artio-ingest/artio-obs v1.1.1
+	github.com/xogtatech/artio-ingest/artio-secrets v1.1.1
 	gopkg.in/yaml.v3 v3.0.1
 )
 
