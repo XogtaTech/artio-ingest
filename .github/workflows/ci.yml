@@ -46,15 +46,20 @@ jobs:
       run:
         working-directory: ${{ matrix.module }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # No sibling checkout: every module builds from this repository alone.
       # artio-keyring and this repository's own libraries are required at
       # pseudo-versions of pushed commits, so each module is built and tested
       # against exactly what `go install` of it would use.
-      - uses: actions/setup-go@v5
+      #
+      # The newest Go 1.26 patch release, not each go.mod's own line: a
+      # module that declares `go 1.26` (the floor its dependents inherit)
+      # is still built and govulncheck'd with every standard-library fix.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: ${{ matrix.module }}/go.mod
+          go-version: "1.26.x"
+          check-latest: true
           cache-dependency-path: ${{ matrix.module }}/go.sum
 
       - name: Verify modules
@@ -77,7 +82,7 @@ jobs:
       # stays visible without failing every run until upstream ships a fix.
       - name: Vulnerability scan
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           out=$("$(go env GOPATH)/bin/govulncheck" ./... 2>&1) || true
           echo "$out"
           if echo "$out" | grep -q '^govulncheck:'; then echo "::error::govulncheck could not run"; exit 1; fi
@@ -90,7 +95,7 @@ jobs:
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -1
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.module }}
           path: ${{ matrix.module }}/coverage.out
@@ -122,10 +127,11 @@ jobs:
     name: no secrets in contracts
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: artio-secrets/go.mod
+          go-version: "1.26.x"
+          check-latest: true
       - name: scan-secrets
         working-directory: artio-secrets
         run: |
@@ -144,9 +150,9 @@ jobs:
       run:
         working-directory: artio-ingest-api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -163,9 +169,9 @@ jobs:
       run:
         working-directory: artio-ingest-ui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 

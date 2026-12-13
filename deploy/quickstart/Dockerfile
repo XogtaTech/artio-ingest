@@ -40,7 +40,7 @@ ENV PATH="/opt/artio/bin:${PATH}"
 
 WORKDIR /app
 COPY artio-ingest/artio-ingest-api/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt uvicorn
+RUN pip install --no-cache-dir -r requirements.txt
 COPY artio-ingest/artio-ingest-api/src /app/src
 COPY --from=ui /ui/dist /app/ui
 

@@ -1,6 +1,6 @@
 module github.com/xogtatech/artio-ingest/deploy/platform-demo
 
-go 1.26.8
+go 1.26
 
 require github.com/segmentio/kafka-go v0.4.51
 
