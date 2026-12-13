@@ -137,6 +137,7 @@ jobs:
         run: |
           go run ./cmd/scan-secrets \
             ../deploy/scale/artifacts/contracts \
+            ../deploy/scale/ci/contracts \
             ../deploy/testbed/contracts \
             ../deploy/blogstack/contracts \
             ../tests/liverun-artifacts/contracts \

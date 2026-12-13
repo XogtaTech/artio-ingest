@@ -1,0 +1,361 @@
+contract: 1
+name: scale-customer-profile
+description: 'The nightly scale test (deploy/scale/ci): the platform demo''s KYC
+  customer profile, read from Postgres. Names, birth date and address encrypted per
+  customer with Artio Keyring; SSN and ID document number format-preserved; email
+  pseudonymised; phones and postal code masked. CI-sized; the figures it records
+  are a GitHub-hosted runner''s, not an estate''s.'
+source:
+  kind: sql
+  engine: postgres
+  # A file, never the environment: run.sh writes it owner-only.
+  dsn_ref: file:secrets/source-dsn
+  table: public.customer_profile
+schema:
+  fields:
+  - name: customer_id
+    type: int8
+    nullable: false
+    physical_type: utf8
+    iceberg_type: string
+  - name: cust_type
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: title
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: first_name
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: middle_name
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: last_name
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: suffix
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: gender
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: dob
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: ssn
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: nationality
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: marital_status
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: email
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: phone_mobile
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: phone_home
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: phone_work
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: addr_line1
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: addr_line2
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: city
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: state_cd
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: postal_cd
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: country_cd
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: residence_since
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: employer
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: occupation
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: income_band
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: employment_status
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: id_doc_type
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: id_doc_number
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: id_doc_expiry
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: id_issuing_country
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: kyc_status
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: kyc_reviewed_on
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: kyc_risk_rating
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: pep_flag
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: sanctions_flag
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: aml_risk_score
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: source_of_funds
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: branch_code
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: relationship_mgr_id
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: onboarded_on
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: channel
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: segment
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: credit_score
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: preferred_lang
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: consent_marketing
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: last_login_ts
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: status
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: updated_ts
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  - name: created_ts
+    type: text
+    nullable: true
+    physical_type: utf8
+    iceberg_type: string
+  added:
+  - name: business_date
+    type: date
+    value: ${run.business_date}
+destination:
+  format: iceberg
+  catalog: scale-lake
+  table: scale.customer_profile
+  load:
+    mode: snapshot
+    partition_by: business_date
+  create_if_absent: true
+policy:
+  schema_check: fingerprint
+  on_drift: fail
+dq:
+  rules:
+  - check: row_count_min
+    value: 1
+    on_fail: fail
+run:
+  flow: direct-ingest
+tokenization:
+  vault: vault-prod
+  fail_policy: closed
+  columns:
+  - name: email
+    class: pii
+    mode: pseudonymize
+    tweak_scope: dataset
+    classified_by: values
+  - name: first_name
+    class: pii
+    mode: encrypt
+    subject_column: customer_id
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: middle_name
+    class: pii
+    mode: encrypt
+    subject_column: customer_id
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: last_name
+    class: pii
+    mode: encrypt
+    subject_column: customer_id
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: dob
+    class: pii
+    mode: encrypt
+    subject_column: customer_id
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: addr_line1
+    class: pii
+    mode: encrypt
+    subject_column: customer_id
+    subject_type: customer
+    determinism: subject
+    classified_by: values
+  - name: ssn
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: values
+  - name: id_doc_number
+    class: pii
+    mode: fpe
+    tweak_scope: column
+    classified_by: values
+  - name: phone_mobile
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: values
+  - name: phone_home
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: values
+  - name: phone_work
+    class: pii
+    mode: mask
+    mask_keep_last: 4
+    classified_by: values
+  - name: postal_cd
+    class: pii
+    mode: mask
+    mask_keep_last: 3
+    classified_by: values

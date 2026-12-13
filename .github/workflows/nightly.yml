@@ -6,10 +6,14 @@
 #   - -count=1 everywhere with no cache shortcuts, so a flaky test shows up
 #     as flaky rather than as "passes locally"
 #
-# Not yet here, said plainly rather than implied: the docker-based engine
-# matrix (RDBMS containers against a MinIO/catalog target) lives in
-# deploy/scale and needs its own compose bring-up before it can run
-# unattended. Wiring it in is the next step for this file.
+#   - the scale test at CI size (scale.yml, deploy/scale/ci): extraction from
+#     an EBCDIC unload and from Postgres, tokenisation against Artio Custody
+#     and Artio Keyring at their release tags, a load into an Iceberg lake,
+#     the lake read back, and a regression gate on rows/s
+#
+# Not here: the 234-pipeline engine matrix (deploy/scale/run_matrix.py),
+# thirteen source engines and the classifier, which no standard runner
+# holds. scale.yml at size large is the on-demand larger run.
 
 name: nightly
 
@@ -73,3 +77,10 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  # The CI-sized scale test, in its own workflow so it can also be run by
+  # hand at a larger size.
+  scale:
+    uses: ./.github/workflows/scale.yml
+    with:
+      size: ci

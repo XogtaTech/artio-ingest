@@ -1,0 +1,8 @@
+{
+  "what": "rows/s end to end (artio-run's wall clock: extract, tokenise, load, commit) on a GitHub-hosted ubuntu-24.04 runner, 4 vCPU and 16 GB, with the lake, the source, Artio Keyring and Artio Custody on the same machine. A CI figure for catching regressions in this repository, never an estate figure.",
+  "threshold": 0.5,
+  "threshold_why": "The gate fails only below half the baseline. Shared runners vary by 20-30% between runs (CPU generation, noisy neighbours, image pulls), so a tighter gate would fail on the weather. The regressions worth stopping are the ones this repository has actually had: decode-workers left at zero (about 4x), the padded per-row tokenize path instead of the batch door (about 60x), an unbounded vault semaphore deadlocking Keyring (no progress at all). Each is far more than 2x, so half catches them and nothing smaller trips it.",
+  "sizes": {
+    "ci": {}
+  }
+}
