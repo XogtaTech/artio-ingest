@@ -235,7 +235,7 @@ execution, so the ownership rule above still applies.
 ### Connector contract v2 (experimental)
 
 `connect -contract=v2` reads through artio-connect's contract v2
-(`connectv2`, artio-connect v1.1.0), which artio-connect marks
+(`connectv2`, artio-connect v1.1.1), which artio-connect marks
 **experimental**: its API and protocol 2 may still change in a minor release,
 and so may this flag's behaviour. The default is `-contract=v1`, and a
 contract asks for v2 with `source.contract: v2`.
