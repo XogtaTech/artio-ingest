@@ -117,7 +117,21 @@ ENTITY_CLASS: dict[str, tuple[str, str | None]] = {
     # Deliberately absent: DATE_TIME. A date of birth is personal data, but the
     # recognizer matches every timestamp column in the warehouse, and a
     # classifier that flags updated_ts on every table teaches people to dismiss
-    # it. Date-of-birth columns are better caught by name.
+    # it. The classifier keeps a DATE_TIME match only under a birth-like column
+    # name, and proposes it as DATE_OF_BIRTH below.
+
+    # Labels the column-name dictionary proposes (classifier.NAME_RULES). No
+    # Presidio recogniser emits these; they say what a *name* indicates, where
+    # the value entities above say what a value looks like.
+    "DATE_OF_BIRTH": ("pii", "fpe"),
+    "NATIONAL_ID": ("pii", "fpe"),      # ssn, sin, nino... named, any region
+    "PERSONAL_ID": ("pii", "fpe"),      # mrn, member, subscriber, policy numbers
+    "BANK_ACCOUNT": ("pii", "fpe"),
+    # Health information is a special category (GDPR Art. 9) and PHI under
+    # HIPAA, but there is no default protection that leaves a diagnosis or a
+    # complaint usable, so it is proposed classified and in the clear.
+    "HEALTH_DATA": ("pii", None),
+    "FREE_TEXT": ("pii", None),         # notes, comments, remarks
 }
 
 
