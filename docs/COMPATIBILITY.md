@@ -42,9 +42,9 @@ These change rarely and are pinned by golden tests on both sides:
 
 | Dependency | Floor | Why this floor |
 |---|---|---|
-| Go | 1.23 (artio-run), 1.25 elsewhere | Per-module `go.mod` is authoritative |
-| iceberg-go | v0.6.0 | Pre-1.0 upstream; every call site is isolated in `internal/ice` behind `// SEAM:` markers — upgrade by fixing one file |
-| gomainframe | v1.0.3+ | Strict packed-decimal sign validation landed in v1.0.3; earlier versions decode digit sign nibbles as positive values |
+| Go | 1.26 (`artio-catalog`, `artio-dq`, `artio-legacyenv`, `artio-obs`, `artio-tokstage`); 1.26.11 (the commands, `artio-secrets`) | Per-module `go.mod` is authoritative. The commands sit at 1.26.11 because what they require does: `mainframeconv` and `artio-keyring/client` declare it, and so do the pinned versions of this repository's libraries until the pins move. CI builds every module with the newest Go 1.26 release |
+| iceberg-go | the fork of v0.7.0 in `third_party/iceberg-go` | Pre-1.0 upstream; the patches and their upstream status are in `third_party/iceberg-go/PATCHES.md`. Call sites are isolated in `artio-load/internal/ice` behind `// SEAM:` markers |
+| gomainframe | v1.1.0+ (pinned at a commit after v1.1.0) | Strict packed-decimal sign validation landed in v1.0.3; earlier versions decode digit sign nibbles as positive values |
 | arrow-go | v18 | Shared with iceberg-go's pin; do not bump independently |
 
 ## Known coexistence rules

@@ -45,8 +45,9 @@ Iceberg is read-write in this platform, not append-only. The current upsert
 strategy is copy-on-write and works with Iceberg table format versions 1, 2,
 and 3. The predicate path honours the table's `write.delete.mode`, but a
 merge-on-read delete over files added by `add_files` (every file this loader
-writes) commits zero delete files and reports success under `iceberg-go`
-v0.6.0, leaving both versions of every superseded row. The loader detects
+writes) committed zero delete files and reported success under `iceberg-go`
+v0.6.0 (`docs/repro-iceberg-mor`; not re-measured on the v0.7.0 fork this
+loader now uses), leaving both versions of every superseded row. The loader detects
 that case, says so, and rewrites copy-on-write instead. Merge-on-read remains
 a future opt-in strategy, not the current one.
 

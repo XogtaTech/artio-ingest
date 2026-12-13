@@ -194,6 +194,13 @@ Classification is a helper. It is not the classification. Every column needs
 vetting by a subject-matter or business expert who knows what it holds and what
 depends on it downstream. A classifier sees shapes, not meaning.
 
+Measured, it is a helper and no more: across the scale matrix's 234 contracts
+the classifier (Presidio) found **101 of the 221 columns the schemas declared
+personal, 45.7% recall**, missed 120, and proposed 121 the schemas did not
+declare (`deploy/scale/artifacts/SCALE-REPORT.md`, August 2026). The proposals
+are advisory, not a control: protection follows the contract, and the contract
+follows what a person confirmed.
+
 The failure mode is not "it missed something". It is that an unreviewed proposal
 set produces a contract that looks authoritative and is merely plausible, worse
 than an empty one, because nobody goes back to check it.

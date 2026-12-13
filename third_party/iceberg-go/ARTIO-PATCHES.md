@@ -3,8 +3,11 @@
 `github.com/apache/iceberg-go` at v0.7.0 (2026-09-28), source only (its tests
 and test data are not copied; `io/hdfs/hdfs_test.go` is the fork's own).
 Upgraded from the v0.6.0 fork on 2026-11-04. The modules that write Iceberg
-point at this copy with a `replace` directive. go.mod needs Go 1.25.9; the
-dependents are on 1.26.8, and the upgrade raises their arrow-go to v18.8.0.
+(artio-load here, and artio-etl) require this copy by its own module path,
+`github.com/xogtatech/artio-ingest/third_party/iceberg-go`, at a pseudo-version;
+no `replace` directive is involved. go.mod needs Go 1.25.9, and the upgrade
+raised the dependents' arrow-go to v18.8.0. [PATCHES.md](PATCHES.md) is the
+one-table summary, with upstream's status for each change.
 
 ## Cherry-pick: apply existing deletes when a copy-on-write rewrite reads a file
 

@@ -41,7 +41,7 @@ the two surfaces this platform uses:
 
 No release through 0.5.1 mentions either. They are Databricks-managed features.
 So T1's tag-writing test cannot be shrunk by testing locally — see
-`cloud-test-plan.md`.
+`history/2026-08-cloud-test-plan.md`.
 
 ## Polaris: running, no catalog, and why
 
