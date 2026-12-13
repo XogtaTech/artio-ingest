@@ -43,6 +43,54 @@ Artio Custody (the token vault) and Artio Keyring (per-person keys) are
 separate repositories. This one carries only their clients, so everything here
 builds and tests without them.
 
+## What it does not do
+
+- **No production deployment yet**, and no tagged release. The prebuilt
+  binary channel described in `docs/INSTALL.md` is not published.
+- **Connectors are not sandboxed.** An installed connector runs as the
+  account that runs artio-extract, with its file and network access, and is
+  handed the source's credential; nothing signs it. `ARTIO_CONNECTORS_ALLOW`
+  is a SHA-256 allow-list checked at load, not a sandbox, so keep the
+  connectors directory writable only by the platform account
+  ([artio-extract/README.md](artio-extract/README.md#connectors-and-what-they-are-trusted-with)).
+- **PII classification is advisory, not a control.** The classifier
+  (Presidio) found **101 of 221 (45.7%)** of the columns the schemas declared
+  personal across 234 contracts in the scale matrix
+  (`deploy/scale/artifacts/SCALE-REPORT.md`, August 2026), and proposed 121
+  columns the schemas did not declare. The authoring UI proposes classes; a
+  person must confirm every column, and protection follows only what the
+  contract says.
+- **SQL extracts write decimals, dates and timestamps as text.** They are
+  Parquet strings holding the exact value the driver returned, so nothing is
+  rounded or reinterpreted; consumers cast. Postgres `bytea` also lands in a
+  string column (its raw bytes), not a binary one.
+- **Postgres `timestamptz` is rendered in the extracting host's time zone.**
+  The instant is right, but the text (and its offset) differs between hosts in
+  different zones; run the extract with `TZ=UTC` for stable output.
+- **A failed extract leaves its partial Parquet file in place.** This is
+  deliberate: the manifest is written only on success, and nothing downstream
+  loads a file no manifest describes. Load from the manifest, not from the
+  directory.
+- **Tokenisation fails closed.** An unreachable vault, a batch timeout or a
+  partial batch aborts the run; nothing is written in the clear instead.
+  Artio Custody must be at least as new as the `tokclient` talking to it.
+- **Minting new tokens is the slow path.** A first load of cards the vault has
+  never seen is bound by the vault's commits; repeat loads resolve from memory
+  and are many times faster. Measure with your own cardinality.
+- **Delta is append-only** and behind a build tag; merge-on-read Iceberg
+  writes are refused (`docs/repro-iceberg-mor`).
+- **Iceberg goes through a fork** of apache/iceberg-go v0.7.0 with patches
+  Unity, HDFS and read-only catalogs need:
+  [third_party/iceberg-go/PATCHES.md](third_party/iceberg-go/PATCHES.md).
+- **`artio-extract` does not build for AIX**: its pure-Go SQLite driver has
+  no AIX port. `artio-decode` and `artio-ship` do, though neither has run on
+  AIX.
+- **Designed and not yet built:** `artio-load append -local`, an
+  `-input-manifest` link in `artio-ship`, `-json` output modes,
+  `artio-run run -step` and `provision`, sample-based `validate -source`, a
+  standalone backfill tool, and the artio-decode roadmap (IXF, FastExport/TPT;
+  `artio-decode/ROADMAP.md`).
+
 ## Install
 
 Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed). Each
@@ -70,41 +118,6 @@ demo.
 The DB2 and ODBC source types need a native driver on the host that runs the
 extract, which is deliberately not bundled: see
 [docs/native-drivers.md](docs/native-drivers.md).
-
-## Limits
-
-- **No production deployment yet**, and no tagged release. The prebuilt
-  binary channel described in `docs/INSTALL.md` is not published.
-- **PII classification is advisory, not a control.** The classifier
-  (Presidio) found **101 of 221 (45.7%)** of the columns the schemas declared
-  personal across 234 contracts in the scale matrix
-  (`deploy/scale/artifacts/SCALE-REPORT.md`, August 2026), and proposed 121
-  columns the schemas did not declare. The authoring UI proposes classes; a
-  person must confirm every column, and protection follows only what the
-  contract says.
-- **Installed connectors are trusted like the binary.** A connector
-  executable in the connectors directory gets the source's credential on its
-  standard input and is neither signed nor sandboxed. `ARTIO_CONNECTORS_ALLOW`
-  restricts loading to listed SHA-256 digests; see
-  [artio-extract/README.md](artio-extract/README.md#connectors-and-what-they-are-trusted-with).
-- **Tokenisation fails closed.** An unreachable vault, a batch timeout or a
-  partial batch aborts the run; nothing is written in the clear instead.
-  Artio Custody must be at least as new as the `tokclient` talking to it.
-- **Minting new tokens is the slow path.** A first load of cards the vault has
-  never seen is bound by the vault's commits; repeat loads resolve from memory
-  and are many times faster. Measure with your own cardinality.
-- **Delta is append-only** and behind a build tag; merge-on-read Iceberg
-  writes are refused (`docs/repro-iceberg-mor`).
-- **Iceberg goes through a fork** of apache/iceberg-go v0.7.0 with patches
-  Unity, HDFS and read-only catalogs need:
-  [third_party/iceberg-go/PATCHES.md](third_party/iceberg-go/PATCHES.md).
-- `artio-extract` does not build for AIX (its pure-Go SQLite driver has no AIX
-  port); `artio-decode` and `artio-ship` do.
-- Designed and not yet built: `artio-load append -local`, an
-  `-input-manifest` link in `artio-ship`, `-json` output modes,
-  `artio-run run -step` and `provision`, sample-based `validate -source`, a
-  standalone backfill tool, and the artio-decode roadmap (IXF, FastExport/TPT;
-  `artio-decode/ROADMAP.md`).
 
 ## Building and testing
 
