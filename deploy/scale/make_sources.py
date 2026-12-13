@@ -41,6 +41,74 @@ DX = ["E11.9", "I10", "J45.909", "M54.5", "F41.1", "K21.9", "N39.0", "Z00.00"]
 CPT = ["99213", "99214", "80053", "85025", "93000", "71046"]
 LOINC = ["2345-7", "718-7", "4544-3", "2160-0", "2951-2"]
 
+# Clinical free text, written here: short plausible phrases, some carrying a
+# name, a date or a phone number the way real notes do. These columns used to
+# hold "ROUTINE 17", which no classifier could find health content in, so the
+# recall measured over them measured the generator rather than the classifier.
+COMPLAINTS = ["Chest pain on exertion for 2 days", "Shortness of breath at night",
+              "Lower back pain after lifting", "Headache and blurred vision",
+              "Fever and productive cough", "Rash on both forearms",
+              "Dizziness when standing", "Abdominal pain after meals",
+              "Swollen left ankle after fall", "Sore throat and ear pain",
+              "Palpitations since {D}", "Burning on urination",
+              "Anxiety and poor sleep", "Knee pain, worse on stairs"]
+REASONS = ["Follow-up of hypertension", "Diabetes review, A1c due",
+           "Annual physical", "Medication refill", "Post-op wound check",
+           "Asthma review", "Referral to cardiology for murmur",
+           "Prenatal visit, 28 weeks", "Depression follow-up",
+           "Physio for rotator cuff tear", "Skin lesion check",
+           "Seen by Dr {L} on {D}, review results", "Hearing loss, left ear"]
+SUBSTANCES = ["Penicillin", "Amoxicillin", "Sulfa drugs", "Peanuts", "Shellfish",
+              "Latex", "Codeine", "Ibuprofen", "Bee venom", "Eggs", "Aspirin",
+              "Contrast dye", "Tree nuts", "No known allergies"]
+REACTIONS = ["Hives", "Anaphylaxis", "Rash", "Nausea and vomiting",
+             "Swelling of lips and tongue", "Wheezing", "Itching", "Diarrhea",
+             "Shortness of breath", "Facial flushing"]
+NOTE_TEMPLATES = [
+    "Pt reports {C}. Exam unremarkable. Plan: recheck in 2 weeks.",
+    "BP 142/90 today. Continue lisinopril 10 mg daily. Discussed salt intake.",
+    "Daughter {N} present, can be reached on {P} for updates.",
+    "Wound healing well, sutures removed. No signs of infection.",
+    "Pt seen with spouse {N}. Labs from {D} reviewed, A1c 7.9.",
+    "Called pt at {P} re results; left voicemail.",
+    "Hx of asthma. Inhaler technique reviewed. Peak flow improved.",
+    "Referred to Dr {L} for colonoscopy. Pt agrees with plan.",
+    "Mood low since job loss. PHQ-9 score 14. Started sertraline 50 mg.",
+    "Pt {N} DOB {B} identified by two identifiers before procedure.",
+]
+SIGS = ["Take 1 tablet by mouth daily", "Take 1 capsule twice daily with food",
+        "Inhale 2 puffs every 4-6 hours as needed", "Apply thin layer to rash twice daily",
+        "Take 1 tablet at bedtime", "Inject 10 units subcutaneously each morning"]
+DX_TEXT = ["Type 2 diabetes mellitus without complications", "Essential hypertension",
+           "Asthma, unspecified", "Low back pain", "Generalized anxiety disorder",
+           "Gastro-esophageal reflux disease", "Urinary tract infection",
+           "Routine general medical examination"]
+PROC_TEXT = ["Office visit, established patient", "Comprehensive metabolic panel",
+             "Complete blood count", "Electrocardiogram", "Chest X-ray, 2 views",
+             "Office visit, extended"]
+
+
+def _clinical(template: str, rnd: random.Random) -> str:
+    """Fill a clinical template's placeholders. Names, dates and phone numbers
+    come out mixed case and punctuated, the way they are typed into a note."""
+    first, last = rnd.choice(FIRST).title(), rnd.choice(LAST).title()
+    return (template
+            .replace("{N}", f"{first} {last}")
+            .replace("{L}", last)
+            .replace("{C}", (lambda c: c[0].lower() + c[1:])(rnd.choice(COMPLAINTS)))
+            .replace("{D}", f"{rnd.randrange(1, 13):02d}/{rnd.randrange(1, 29):02d}/2026")
+            .replace("{B}", f"{rnd.randrange(1, 13):02d}/{rnd.randrange(1, 29):02d}/19{rnd.randrange(40, 99)}")
+            .replace("{P}", f"({rnd.randrange(201, 989)}) {rnd.randrange(201, 999)}-{rnd.randrange(1000, 9999)}"))
+
+
+def _width(coltype: str, default: int = 12) -> int:
+    if "(" in coltype:
+        try:
+            return int(coltype.split("(")[1].split(")")[0].split(",")[0])
+        except ValueError:
+            pass
+    return default
+
 
 def value(table: str, column: str, coltype: str, i: int, rnd: random.Random):
     """One cell. Deterministic per (table, column, row) given the seed."""
@@ -80,6 +148,12 @@ def value(table: str, column: str, coltype: str, i: int, rnd: random.Random):
         return str(rnd.randrange(10**9, 10**10))
     if column == "diagnosis_cd" or column == "icd10_cd":
         return rnd.choice(DX)
+    if column in ("chief_complaint", "reason", "substance", "reaction", "note_text",
+                  "sig", "description"):
+        pool = {"chief_complaint": COMPLAINTS, "reason": REASONS, "substance": SUBSTANCES,
+                "reaction": REACTIONS, "note_text": NOTE_TEMPLATES, "sig": SIGS,
+                "description": DX_TEXT if table == "diagnosis" else PROC_TEXT}[column]
+        return _clinical(rnd.choice(pool), rnd)[:_width(coltype)]
     if column == "cpt_cd":
         return rnd.choice(CPT)
     if column == "loinc_cd":
@@ -94,12 +168,7 @@ def value(table: str, column: str, coltype: str, i: int, rnd: random.Random):
     if coltype == "INT":
         return rnd.randrange(1, 500)
     # Everything else is a bounded string of the declared width.
-    width = 12
-    if "(" in coltype:
-        try:
-            width = int(coltype.split("(")[1].split(")")[0].split(",")[0])
-        except ValueError:
-            pass
+    width = _width(coltype)
     word = rnd.choice(["ROUTINE", "FOLLOWUP", "STABLE", "ACUTE", "REVIEW", "NORMAL",
                        "PENDING", "COMPLETE", "REFERRED", "OBSERVED"])
     return (word + f" {i}")[:width]
