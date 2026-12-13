@@ -158,6 +158,7 @@ echo "$targets" | while IFS=: read -r target wanted; do
 
 	cp "$here/LICENSE" "$root/LICENSE"
 	cp "$here/THIRD_PARTY_NOTICES.md" "$root/THIRD_PARTY_NOTICES.md"
+	cp "$here/THIRD_PARTY_LICENSES.txt" "$root/THIRD_PARTY_LICENSES.txt"
 	printf '%s\n' "$version" >"$root/VERSION"
 
 	# gzip rather than tar -z: AIX tar has no -z, and install.sh unpacks with
