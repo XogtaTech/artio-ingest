@@ -72,10 +72,9 @@ false).
 frozen-vector regression, Luhn, tweak scopes, self-test and FIPS status,
 the text operators, encrypt ordering, vault fail-closed behaviour,
 concurrency, benchmarks. The crypto is deterministic; there are no nonces
-to misuse. `go.mod` requires `github.com/xogtatech/artio-keyring/core`, replaced
-with the sibling checkout at `../../artio-keyring/core`, although no file in this
-module imports it; the interfaces above are how Artio Keyring stays out of the
-import graph.
+to misuse. `go.mod` has no requirements and no `replace`: the module builds on
+its own with the standard library, and the interfaces above are how Artio
+Keyring stays out of the import graph.
 
 ## Cost
 
