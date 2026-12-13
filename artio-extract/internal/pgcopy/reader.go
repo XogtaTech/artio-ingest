@@ -2,120 +2,194 @@ package pgcopy
 
 import (
 	"bufio"
+	"database/sql"
+	"database/sql/driver"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
-	"strings"
 
-	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/apache/arrow-go/v18/arrow/array"
-	"github.com/apache/arrow-go/v18/arrow/memory"
-
-	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Reader is the read stage for a COPY BINARY stream.
+// Rows reads a binary COPY stream one tuple at a time. It is a
+// sqlextract.RowSource: Next, Scan and Err behave as *sql.Rows's do, and Scan
+// hands each destination what database/sql would have handed it.
 //
-// The wire format is decoded here and nowhere else; validation, tokenization
-// and the Parquet file are the pipeline's stages, shared with every other
-// source. Before that split this package wrote its own Parquet file, which is
-// why a snapshot extract silently skipped the protection a sql extract applied.
-type Reader struct {
-	br        *bufio.Reader
-	cols      []Column
-	kinds     []kind
-	schema    *arrow.Schema
-	fields    []manifest.Field
-	rb        *array.RecordBuilder
-	batchSize int
-	fieldBuf  []byte
-	row       int
-	done      bool
+// Every failure — a truncated stream, a malformed tuple, a value that will not
+// decode — ends the iteration and is reported by Err. Rows never waits on
+// anything but the reader it was given, so a caller that stops reading (on its
+// own error or this one) must unblock the writer at the other end itself; cmd's
+// bulkRead does, by closing the pipe with the error.
+type Rows struct {
+	br     *bufio.Reader
+	cols   []Column
+	fns    []valueFunc
+	vals   []driver.Value
+	buf    []byte
+	row    int
+	err    error
+	done   bool
+	header bool
 }
 
-// NewReader consumes the COPY header and prepares the builders.
-func NewReader(r io.Reader, cols []Column, batchSize int) (*Reader, error) {
-	if batchSize <= 0 {
-		batchSize = 10000
+// NewRows reads a COPY (FORMAT binary) stream of the given columns, as
+// described by the server. The header is read on the first Next, so building
+// one never blocks.
+func NewRows(r io.Reader, cols []Column) *Rows {
+	return &Rows{
+		br:   bufio.NewReaderSize(r, 1<<20),
+		cols: cols,
+		fns:  valueFuncs(pgtype.NewMap(), cols),
+		vals: make([]driver.Value, len(cols)),
+		buf:  make([]byte, 0, 64*1024),
 	}
-	kinds := make([]kind, len(cols))
-	afields := make([]arrow.Field, len(cols))
-	mfields := make([]manifest.Field, len(cols))
-	for i, c := range cols {
-		k, err := classify(c.PGType)
-		if err != nil {
-			return nil, fmt.Errorf("column %s: %w", c.Name, err)
-		}
-		kinds[i] = k
-		afields[i] = arrow.Field{Name: c.Name, Type: arrowType(k), Nullable: true}
-		mfields[i] = manifest.Field{Name: c.Name, Type: strings.ToLower(c.PGType), Nullable: true}
-	}
-	schema := arrow.NewSchema(afields, nil)
-
-	br := bufio.NewReaderSize(r, 1<<20)
-	if err := readHeader(br); err != nil {
-		return nil, err
-	}
-	return &Reader{
-		br: br, cols: cols, kinds: kinds, schema: schema, fields: mfields,
-		rb:        array.NewRecordBuilder(memory.NewGoAllocator(), schema),
-		batchSize: batchSize,
-		fieldBuf:  make([]byte, 0, 64*1024),
-	}, nil
 }
 
-func (r *Reader) Schema() *arrow.Schema    { return r.schema }
-func (r *Reader) Fields() []manifest.Field { return r.fields }
-func (r *Reader) Rows() int                { return r.row }
+// Rows is how many tuples have been read.
+func (r *Rows) Rows() int { return r.row }
 
-func (r *Reader) Next() (arrow.Record, error) {
+// Err is the error that ended the iteration, or nil at a clean trailer.
+func (r *Rows) Err() error { return r.err }
+
+func (r *Rows) fail(err error) bool {
+	r.err = err
+	r.done = true
+	return false
+}
+
+// Next reads the next tuple. It returns false at the trailer and on any error.
+func (r *Rows) Next() bool {
 	if r.done {
-		return nil, io.EOF
+		return false
 	}
-	held := 0
-	for held < r.batchSize {
-		nf, err := readInt16(r.br)
+	if !r.header {
+		if err := readHeader(r.br); err != nil {
+			return r.fail(err)
+		}
+		r.header = true
+	}
+	nf, err := readInt16(r.br)
+	if err != nil {
+		return r.fail(fmt.Errorf("copy stream ended before its trailer (after %d rows): %w",
+			r.row, unexpected(err)))
+	}
+	if nf == -1 { // trailer
+		r.done = true
+		return false
+	}
+	if int(nf) != len(r.cols) {
+		return r.fail(fmt.Errorf("row %d has %d fields, expected %d", r.row+1, nf, len(r.cols)))
+	}
+	for i := range r.cols {
+		ln, err := readInt32(r.br)
 		if err != nil {
-			return nil, fmt.Errorf("tuple header: %w", err)
+			return r.fail(fmt.Errorf("row %d column %s: field length: %w",
+				r.row+1, r.cols[i].Name, unexpected(err)))
 		}
-		if nf == -1 { // trailer
-			r.done = true
-			break
+		if ln == -1 {
+			r.vals[i] = nil
+			continue
 		}
-		if int(nf) != len(r.cols) {
-			return nil, fmt.Errorf("tuple has %d fields, expected %d", nf, len(r.cols))
+		if ln < 0 {
+			return r.fail(fmt.Errorf("row %d column %s: field length %d",
+				r.row+1, r.cols[i].Name, ln))
 		}
-		for i := 0; i < len(r.cols); i++ {
-			ln, err := readInt32(r.br)
-			if err != nil {
-				return nil, fmt.Errorf("field length: %w", err)
-			}
-			b := r.rb.Field(i)
-			if ln == -1 {
-				b.AppendNull()
-				continue
-			}
-			if cap(r.fieldBuf) < int(ln) {
-				r.fieldBuf = make([]byte, ln)
-			}
-			buf := r.fieldBuf[:ln]
-			if _, err := io.ReadFull(r.br, buf); err != nil {
-				return nil, fmt.Errorf("field bytes: %w", err)
-			}
-			if err := appendValue(b, r.kinds[i], buf); err != nil {
-				return nil, fmt.Errorf("row %d column %s: %w",
-					r.row+1, r.cols[i].Name, err)
-			}
+		if cap(r.buf) < int(ln) {
+			r.buf = make([]byte, ln)
 		}
-		r.row++
-		held++
+		b := r.buf[:ln]
+		if _, err := io.ReadFull(r.br, b); err != nil {
+			return r.fail(fmt.Errorf("row %d column %s: field bytes: %w",
+				r.row+1, r.cols[i].Name, unexpected(err)))
+		}
+		v, err := r.fns[i](b)
+		if err != nil {
+			return r.fail(fmt.Errorf("row %d column %s (type OID %d): %w",
+				r.row+1, r.cols[i].Name, r.cols[i].OID, err))
+		}
+		// The buffer is reused for the next field, so no value may refer to
+		// it: a text column's string is a copy, and pgx's bytea scan copies.
+		r.vals[i] = v
 	}
-	if held == 0 {
-		return nil, io.EOF
-	}
-	return r.rb.NewRecord(), nil
+	r.row++
+	return true
 }
 
-func (r *Reader) Close() error {
-	r.rb.Release()
+// Scan assigns the current tuple to dest, one sql.Scanner per column — the
+// scan targets sqlextract's reader uses.
+func (r *Rows) Scan(dest ...any) error {
+	if len(dest) != len(r.vals) {
+		return fmt.Errorf("scan: %d destinations for %d columns", len(dest), len(r.vals))
+	}
+	for i, d := range dest {
+		s, ok := d.(sql.Scanner)
+		if !ok {
+			return fmt.Errorf("scan column %s: destination %T is not a sql.Scanner", r.cols[i].Name, d)
+		}
+		if err := s.Scan(r.vals[i]); err != nil {
+			return fmt.Errorf("scan column %s: %w", r.cols[i].Name, err)
+		}
+	}
 	return nil
+}
+
+// A stream that stops mid-tuple is truncated, not finished.
+func unexpected(err error) error {
+	if errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// ── protocol framing ──────────────────────────────────────────────────
+
+var signature = []byte("PGCOPY\n\xff\r\n\x00")
+
+func readHeader(r io.Reader) error {
+	sig := make([]byte, len(signature))
+	if _, err := io.ReadFull(r, sig); err != nil {
+		return fmt.Errorf("copy signature: %w", unexpected(err))
+	}
+	for i := range signature {
+		if sig[i] != signature[i] {
+			return fmt.Errorf("not a PG binary COPY stream (bad signature)")
+		}
+	}
+	flags, err := readInt32(r)
+	if err != nil {
+		return fmt.Errorf("copy header flags: %w", unexpected(err))
+	}
+	if flags&(1<<16) != 0 {
+		return fmt.Errorf("COPY stream has OIDs (unsupported)")
+	}
+	extLen, err := readInt32(r)
+	if err != nil {
+		return fmt.Errorf("copy header extension: %w", unexpected(err))
+	}
+	if extLen < 0 {
+		return fmt.Errorf("copy header extension length %d", extLen)
+	}
+	if extLen > 0 {
+		if _, err := io.CopyN(io.Discard, r, int64(extLen)); err != nil {
+			return fmt.Errorf("copy header extension: %w", unexpected(err))
+		}
+	}
+	return nil
+}
+
+func readInt16(r io.Reader) (int16, error) {
+	var b [2]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0, err
+	}
+	return int16(binary.BigEndian.Uint16(b[:])), nil
+}
+
+func readInt32(r io.Reader) (int32, error) {
+	var b [4]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0, err
+	}
+	return int32(binary.BigEndian.Uint32(b[:])), nil
 }

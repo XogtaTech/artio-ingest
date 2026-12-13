@@ -84,9 +84,12 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
 
 - **`artio-extract sql -bulk`**: the same read through Postgres'
   `COPY (query) TO STDOUT (FORMAT binary)`, streamed through the protocol
-  connection and decoded to Parquet (exact NUMERIC via base-10000 decode;
-  dates and timestamps as strings). Same query, same rows, same stages,
-  same manifest, fewer conversions on the wire. Postgres only; other
+  connection and decoded by the ordinary read's own type mapping, so the
+  Parquet is byte-identical to a read without `-bulk`, for every column type
+  (types the driver reads as text — numeric, interval, arrays, json and the
+  rest — are rendered by the server's output function inside the COPY).
+  Same query, same rows, same stages, same manifest, fewer conversions on
+  the wire. Postgres only; other
   drivers refuse the flag rather than silently ignoring it. Exclusive with
   `-parallel`: one COPY is a single consistent view, and a parallel read is
   one query per range.

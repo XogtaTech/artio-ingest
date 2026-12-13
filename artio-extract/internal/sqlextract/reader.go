@@ -27,7 +27,7 @@ import (
 // textual fidelity; BLOB becomes binary; anything unrecognised becomes a
 // string.
 type Reader struct {
-	rows      *sql.Rows
+	rows      RowSource
 	cols      []column
 	schema    *arrow.Schema
 	fields    []manifest.Field
@@ -37,15 +37,34 @@ type Reader struct {
 	done      bool
 }
 
+// RowSource is what the Reader reads rows from. *sql.Rows is one; Postgres's
+// COPY path (internal/pgcopy) is the other, and it exists so that path shares
+// this reader's type mapping and value conversion instead of keeping its own.
+// Two mappings is how -bulk once wrote a boolean column where the manifest,
+// described by this package, said string.
+type RowSource interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}
+
 // NewReader inspects the result set and prepares the scan targets.
 func NewReader(rows *sql.Rows, batchSize int) (*Reader, error) {
-	if batchSize <= 0 {
-		batchSize = 10000
-	}
 	cts, err := rows.ColumnTypes()
 	if err != nil {
 		return nil, fmt.Errorf("column types: %w", err)
 	}
+	return NewSourceReader(rows, cts, batchSize)
+}
+
+// NewSourceReader reads rows from src, typed by cts — the column types the
+// same query reports through database/sql. Every scan target it hands to
+// src.Scan is a sql.Scanner.
+func NewSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int) (*Reader, error) {
+	if batchSize <= 0 {
+		batchSize = 10000
+	}
+	rows := src
 	cols := make([]column, len(cts))
 	afields := make([]arrow.Field, len(cts))
 	mfields := make([]manifest.Field, len(cts))

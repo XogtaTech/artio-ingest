@@ -1,336 +1,241 @@
-// Package pgcopy decodes PostgreSQL binary COPY streams to Parquet — the
-// snapshot fast path for Postgres. COPY (query) TO STDOUT (FORMAT binary)
-// is a single server-side statement: one consistent snapshot, no cursor
-// overhead, protocol-level bulk read. The binary format is documented in
-// the PostgreSQL manual (COPY, "Binary Format"); this decoder implements
-// the subset of types artio-extract maps, and errors clearly on the rest.
+// Package pgcopy reads PostgreSQL binary COPY streams — the -bulk fast path
+// for Postgres. The binary format is documented in the PostgreSQL manual
+// (COPY, "Binary Format").
 //
-// Type mapping (raw-extract conservative, matching sql mode's philosophy):
+// It decodes the wire format and nothing else. The values it produces are the
+// ones pgx's database/sql driver produces for the same query, and they are
+// handed to sqlextract's reader, so a -bulk extract maps types and formats
+// values exactly as the ordinary read does and writes the same Parquet.
 //
-//	INT2/INT4/INT8      -> int16/int32/int64
-//	FLOAT4/FLOAT8       -> float32/float64
-//	BOOL                -> bool
-//	TEXT/VARCHAR/BPCHAR -> string
-//	NUMERIC             -> exact string (base-10000 digits decoded)
-//	DATE/TIMESTAMP(TZ)  -> string (no timezone reinterpretation)
-//	UUID                -> canonical string
-//	BYTEA               -> binary
+// That is a change. This package used to carry its own type mapping and its own
+// value formatting, and the two paths disagreed: a boolean column was a Parquet
+// boolean here and a string there (while the manifest, described by the
+// ordinary path, said string), timestamps were formatted differently, and any
+// type the mapping did not name — interval, every array — was refused, and
+// the refusal hung the process instead of reporting itself (see cmd's
+// bulkRead).
+//
+// How the values are kept identical: database/sql's pgx driver asks for a
+// fixed set of intrinsic types in binary and everything else in text. A COPY
+// stream has one format for the whole stream, so CopySQL keeps the intrinsic
+// columns as they are and has the server render every other column through
+// its type's own output function — the same function that produces the text
+// format the driver would have received. Every Postgres type has one, so no
+// result column is refused for its type.
 package pgcopy
 
 import (
-	"encoding/binary"
+	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"io"
-	"math"
+	"strconv"
 	"strings"
-	"time"
 
-	"github.com/apache/arrow-go/v18/arrow"
-	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/sqlextract"
 )
 
-// Column describes one result column: its name and PG type name (from the
-// LIMIT-0 preflight's DatabaseTypeName), which drives decoding.
+// Column is one result column as the server describes it.
 type Column struct {
-	Name   string
-	PGType string // upper-case, e.g. INT4, NUMERIC, TEXT
+	Name string
+	OID  uint32
+	// Output is the type's output function (pg_type.typoutput, as regproc
+	// text), used when the column is not Native. OutputFunctions looks it up.
+	Output string
 }
 
-type kind int
-
-const (
-	kInt16 kind = iota
-	kInt32
-	kInt64
-	kFloat32
-	kFloat64
-	kBool
-	kString  // already-UTF-8 payloads
-	kNumeric // base-10000 decode -> string
-	kDate    // int32 days since 2000-01-01 -> "YYYY-MM-DD"
-	kTime    // int64 micros since midnight -> "HH:MM:SS.ffffff"
-	kTimestamp
-	kTimestampTZ
-	kUUID
-	kBinary
-)
-
-func classify(pgType string) (kind, error) {
-	switch strings.ToUpper(pgType) {
-	case "INT2", "SMALLINT":
-		return kInt16, nil
-	case "INT4", "INTEGER", "INT":
-		return kInt32, nil
-	case "INT8", "BIGINT":
-		return kInt64, nil
-	case "FLOAT4", "REAL":
-		return kFloat32, nil
-	case "FLOAT8", "DOUBLE PRECISION":
-		return kFloat64, nil
-	case "BOOL", "BOOLEAN":
-		return kBool, nil
-	case "TEXT", "VARCHAR", "BPCHAR", "CHAR", "NAME", "JSON", "JSONB", "XML":
-		return kString, nil
-	case "NUMERIC", "DECIMAL":
-		return kNumeric, nil
-	case "DATE":
-		return kDate, nil
-	case "TIME":
-		return kTime, nil
-	case "TIMESTAMP":
-		return kTimestamp, nil
-	case "TIMESTAMPTZ":
-		return kTimestampTZ, nil
-	case "UUID":
-		return kUUID, nil
-	case "BYTEA":
-		return kBinary, nil
-	default:
-		return 0, fmt.Errorf("unsupported PG type %q for binary snapshot (extract it with ::text in the query, or use sql mode)", pgType)
-	}
+// nativeOIDs are the types pgx's database/sql driver reads in binary
+// (stdlib's databaseSQLResultFormats). Everything else it reads as text.
+var nativeOIDs = map[uint32]bool{
+	pgtype.BoolOID:        true,
+	pgtype.ByteaOID:       true,
+	pgtype.CIDOID:         true,
+	pgtype.DateOID:        true,
+	pgtype.Float4OID:      true,
+	pgtype.Float8OID:      true,
+	pgtype.Int2OID:        true,
+	pgtype.Int4OID:        true,
+	pgtype.Int8OID:        true,
+	pgtype.OIDOID:         true,
+	pgtype.TimestampOID:   true,
+	pgtype.TimestamptzOID: true,
+	pgtype.XIDOID:         true,
 }
 
-func arrowType(k kind) arrow.DataType {
-	switch k {
-	case kInt16:
-		return arrow.PrimitiveTypes.Int16
-	case kInt32:
-		return arrow.PrimitiveTypes.Int32
-	case kInt64:
-		return arrow.PrimitiveTypes.Int64
-	case kFloat32:
-		return arrow.PrimitiveTypes.Float32
-	case kFloat64:
-		return arrow.PrimitiveTypes.Float64
-	case kBool:
-		return arrow.FixedWidthTypes.Boolean
-	case kBinary:
-		return arrow.BinaryTypes.Binary
-	default:
-		return arrow.BinaryTypes.String
-	}
-}
+// Native reports whether a column of this type travels in the COPY stream in
+// its own binary form. The others travel as text.
+func Native(oid uint32) bool { return nativeOIDs[oid] }
 
-// Decode consumes a binary COPY stream and writes Parquet to outPath.
-// Returns rows written and the manifest field list.
-// Decode reads a COPY BINARY stream, pushes it through the given stages and
-// writes Parquet to outPath.
+// OutputFunctionsSQL returns, for the type OIDs in $1 (an oid[]), each type's
+// output function as text usable in a query (schema-qualified and quoted
+// where the search path needs it).
+const OutputFunctionsSQL = "SELECT oid, typoutput::regproc::text FROM pg_catalog.pg_type WHERE oid = ANY($1)"
+
+// CopySQL wraps query in the binary COPY that streams it.
 //
-// The decoding is in reader.go; this is the assembly. The stages are the
-// caller's, and they are the same ones the sql path uses — which is the point:
-// a snapshot extract and a plain one now protect the same columns, where
-// before this package had its own writer and quietly skipped both tokenization
-// and the column checks.
-func Decode(r io.Reader, cols []Column, outPath string, batchSize int,
-	stages []pipeline.Transform) (int, []manifest.Field, error) {
-	rdr, err := NewReader(r, cols, batchSize)
+// The result's columns are renamed positionally (a column alias list on the
+// derived table), so a query whose result has two columns of the same name —
+// a join that selects both ids — is still addressable column by column.
+// Native columns pass through; every other column is rendered by its output
+// function, textin(<output>(col)), which is NULL for NULL. A plain ::text cast
+// would not do: for some types (character, inet) the cast is a function of its
+// own and is not the text the driver would have read.
+func CopySQL(query string, cols []Column) (string, error) {
+	if len(cols) == 0 {
+		return "", fmt.Errorf("copy: the query returns no columns")
+	}
+	aliases := make([]string, len(cols))
+	exprs := make([]string, len(cols))
+	for i, c := range cols {
+		a := "c" + strconv.Itoa(i+1)
+		aliases[i] = a
+		ref := "artio_extract_b." + a
+		if Native(c.OID) {
+			exprs[i] = ref
+			continue
+		}
+		if c.Output == "" || c.Output == "-" {
+			return "", fmt.Errorf("column %s: type OID %d has no output function; "+
+				"-bulk cannot carry it (cast it in the query, or read without -bulk)", c.Name, c.OID)
+		}
+		exprs[i] = "pg_catalog.textin(" + c.Output + "(" + ref + "))"
+	}
+	return "COPY (SELECT " + strings.Join(exprs, ", ") +
+		" FROM (" + query + ") artio_extract_b(" + strings.Join(aliases, ", ") +
+		")) TO STDOUT (FORMAT binary)", nil
+}
+
+// valueFunc turns one non-NULL field of the COPY stream into the value the
+// database/sql driver would have returned for it.
+type valueFunc func(src []byte) (driver.Value, error)
+
+// valueFuncs mirrors pgx stdlib's Rows.initValueFuncs for the native types,
+// read in binary exactly as the driver reads them. A non-native column arrives
+// as its type's text output (CopySQL), which is what the driver's text read
+// returns as a string.
+func valueFuncs(m *pgtype.Map, cols []Column) []valueFunc {
+	const binary = pgtype.BinaryFormatCode
+	fns := make([]valueFunc, len(cols))
+	for i, c := range cols {
+		oid := c.OID
+		switch oid {
+		case pgtype.BoolOID:
+			var d bool
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				err := plan.Scan(src, &d)
+				return d, err
+			}
+		case pgtype.ByteaOID:
+			var d []byte
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				err := plan.Scan(src, &d)
+				return d, err
+			}
+		case pgtype.CIDOID, pgtype.OIDOID, pgtype.XIDOID:
+			var d pgtype.Uint32
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				if err := plan.Scan(src, &d); err != nil {
+					return nil, err
+				}
+				return d.Value()
+			}
+		case pgtype.DateOID:
+			var d pgtype.Date
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				if err := plan.Scan(src, &d); err != nil {
+					return nil, err
+				}
+				return d.Value()
+			}
+		case pgtype.Float4OID:
+			var d float32
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				err := plan.Scan(src, &d)
+				return float64(d), err
+			}
+		case pgtype.Float8OID:
+			var d float64
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				err := plan.Scan(src, &d)
+				return d, err
+			}
+		case pgtype.Int2OID:
+			var d int16
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				err := plan.Scan(src, &d)
+				return int64(d), err
+			}
+		case pgtype.Int4OID:
+			var d int32
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				err := plan.Scan(src, &d)
+				return int64(d), err
+			}
+		case pgtype.Int8OID:
+			var d int64
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				err := plan.Scan(src, &d)
+				return d, err
+			}
+		case pgtype.TimestampOID:
+			var d pgtype.Timestamp
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				if err := plan.Scan(src, &d); err != nil {
+					return nil, err
+				}
+				return d.Value()
+			}
+		case pgtype.TimestamptzOID:
+			var d pgtype.Timestamptz
+			plan := m.PlanScan(oid, binary, &d)
+			fns[i] = func(src []byte) (driver.Value, error) {
+				if err := plan.Scan(src, &d); err != nil {
+					return nil, err
+				}
+				return d.Value()
+			}
+		default:
+			// The type's text output, as the server rendered it.
+			fns[i] = func(src []byte) (driver.Value, error) {
+				return string(src), nil
+			}
+		}
+	}
+	return fns
+}
+
+// Decode reads a COPY stream of cols, typed by cts (the database/sql column
+// types of the same query), through the stages into Parquet at outPath, and
+// reports the rows written.
+//
+// The reader is sqlextract's — the one the ordinary read uses — fed by Rows,
+// so both paths map types and format values identically. On any error Decode
+// returns without draining r: the caller owns the writer at the other end and
+// must unblock it (cmd's bulkRead closes the pipe with the error).
+func Decode(r io.Reader, cols []Column, cts []*sql.ColumnType, outPath string, batchSize int,
+	stages []pipeline.Transform) (int, error) {
+	rdr, err := sqlextract.NewSourceReader(NewRows(r, cols), cts, batchSize)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	defer rdr.Close()
-
 	w, err := pipeline.NewParquetWriter(outPath, rdr.Schema())
 	if err != nil {
-		return 0, rdr.Fields(), err
+		return 0, err
 	}
 	n, err := pipeline.Run(rdr, stages, w)
-	return int(n), rdr.Fields(), err
-}
-
-// ── protocol framing ──────────────────────────────────────────────────
-
-var signature = []byte("PGCOPY\n\xff\r\n\x00")
-
-func readHeader(r io.Reader) error {
-	sig := make([]byte, 11)
-	if _, err := io.ReadFull(r, sig); err != nil {
-		return fmt.Errorf("copy signature: %w", err)
-	}
-	for i := range signature {
-		if sig[i] != signature[i] {
-			return fmt.Errorf("not a PG binary COPY stream (bad signature)")
-		}
-	}
-	flags, err := readInt32(r)
-	if err != nil {
-		return err
-	}
-	if flags&(1<<16) != 0 {
-		return fmt.Errorf("COPY stream has OIDs (unsupported)")
-	}
-	extLen, err := readInt32(r)
-	if err != nil {
-		return err
-	}
-	if extLen > 0 {
-		if _, err := io.CopyN(io.Discard, r, int64(extLen)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func readInt16(r io.Reader) (int16, error) {
-	var b [2]byte
-	if _, err := io.ReadFull(r, b[:]); err != nil {
-		return 0, err
-	}
-	return int16(binary.BigEndian.Uint16(b[:])), nil
-}
-
-func readInt32(r io.Reader) (int32, error) {
-	var b [4]byte
-	if _, err := io.ReadFull(r, b[:]); err != nil {
-		return 0, err
-	}
-	return int32(binary.BigEndian.Uint32(b[:])), nil
-}
-
-// ── value decoding ────────────────────────────────────────────────────
-
-var pgEpoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-
-func appendValue(b array.Builder, k kind, v []byte) error {
-	switch k {
-	case kInt16:
-		if len(v) != 2 {
-			return fmt.Errorf("int2 length %d", len(v))
-		}
-		b.(*array.Int16Builder).Append(int16(binary.BigEndian.Uint16(v)))
-	case kInt32:
-		if len(v) != 4 {
-			return fmt.Errorf("int4 length %d", len(v))
-		}
-		b.(*array.Int32Builder).Append(int32(binary.BigEndian.Uint32(v)))
-	case kInt64:
-		if len(v) != 8 {
-			return fmt.Errorf("int8 length %d", len(v))
-		}
-		b.(*array.Int64Builder).Append(int64(binary.BigEndian.Uint64(v)))
-	case kFloat32:
-		if len(v) != 4 {
-			return fmt.Errorf("float4 length %d", len(v))
-		}
-		b.(*array.Float32Builder).Append(math.Float32frombits(binary.BigEndian.Uint32(v)))
-	case kFloat64:
-		if len(v) != 8 {
-			return fmt.Errorf("float8 length %d", len(v))
-		}
-		b.(*array.Float64Builder).Append(math.Float64frombits(binary.BigEndian.Uint64(v)))
-	case kBool:
-		if len(v) != 1 {
-			return fmt.Errorf("bool length %d", len(v))
-		}
-		b.(*array.BooleanBuilder).Append(v[0] != 0)
-	case kString:
-		b.(*array.StringBuilder).Append(string(v))
-	case kBinary:
-		b.(*array.BinaryBuilder).Append(v)
-	case kNumeric:
-		s, err := decodeNumeric(v)
-		if err != nil {
-			return err
-		}
-		b.(*array.StringBuilder).Append(s)
-	case kDate:
-		if len(v) != 4 {
-			return fmt.Errorf("date length %d", len(v))
-		}
-		days := int32(binary.BigEndian.Uint32(v))
-		b.(*array.StringBuilder).Append(pgEpoch.AddDate(0, 0, int(days)).Format("2006-01-02"))
-	case kTime:
-		if len(v) != 8 {
-			return fmt.Errorf("time length %d", len(v))
-		}
-		us := int64(binary.BigEndian.Uint64(v))
-		b.(*array.StringBuilder).Append(time.UnixMicro(us).UTC().Format("15:04:05.000000"))
-	case kTimestamp, kTimestampTZ:
-		if len(v) != 8 {
-			return fmt.Errorf("timestamp length %d", len(v))
-		}
-		us := int64(binary.BigEndian.Uint64(v))
-		t := pgEpoch.Add(time.Duration(us) * time.Microsecond)
-		b.(*array.StringBuilder).Append(t.Format("2006-01-02 15:04:05.000000"))
-	case kUUID:
-		if len(v) != 16 {
-			return fmt.Errorf("uuid length %d", len(v))
-		}
-		b.(*array.StringBuilder).Append(fmt.Sprintf("%x-%x-%x-%x-%x", v[0:4], v[4:6], v[6:8], v[8:10], v[10:16]))
-	default:
-		return fmt.Errorf("unhandled kind %d", k)
-	}
-	return nil
-}
-
-// decodeNumeric converts PG's base-10000 numeric wire format to its exact
-// decimal string: int16 ndigits, weight, sign, dscale, then ndigits int16
-// base-10000 digit groups. weight is the base-10000 exponent of the first
-// group (0 = ones group).
-func decodeNumeric(v []byte) (string, error) {
-	if len(v) < 8 {
-		return "", fmt.Errorf("numeric header length %d", len(v))
-	}
-	nd := int(int16(binary.BigEndian.Uint16(v[0:2])))
-	weight := int(int16(binary.BigEndian.Uint16(v[2:4])))
-	sign := binary.BigEndian.Uint16(v[4:6])
-	dscale := int(int16(binary.BigEndian.Uint16(v[6:8])))
-	if len(v) != 8+2*nd {
-		return "", fmt.Errorf("numeric length %d for %d digits", len(v), nd)
-	}
-	switch sign {
-	case 0x0000, 0x4000: // ok
-	case 0xC000:
-		return "NaN", nil
-	default:
-		return "", fmt.Errorf("numeric sign 0x%04X", sign)
-	}
-	digits := make([]int, nd)
-	for i := 0; i < nd; i++ {
-		digits[i] = int(binary.BigEndian.Uint16(v[8+2*i : 10+2*i]))
-	}
-
-	var sb strings.Builder
-	if sign == 0x4000 {
-		sb.WriteByte('-')
-	}
-	// Integer part: groups with base-10000 exponent weight..0.
-	if weight < 0 {
-		sb.WriteByte('0')
-	} else {
-		for gi := 0; gi <= weight; gi++ {
-			d := 0
-			if gi < nd {
-				d = digits[gi]
-			}
-			if gi == 0 {
-				fmt.Fprintf(&sb, "%d", d)
-			} else {
-				fmt.Fprintf(&sb, "%04d", d)
-			}
-		}
-	}
-	// Fraction: dscale decimal digits from the groups after weight.
-	if dscale > 0 {
-		sb.WriteByte('.')
-		frac := make([]byte, 0, dscale+4)
-		gi := weight + 1
-		if gi < 0 {
-			// leading zero groups between the point and the first digit group
-			for z := gi; z < 0 && len(frac) < dscale; z++ {
-				frac = append(frac, '0', '0', '0', '0')
-			}
-			gi = 0
-		}
-		for ; gi < nd && len(frac) < dscale; gi++ {
-			frac = append(frac, []byte(fmt.Sprintf("%04d", digits[gi]))...)
-		}
-		for len(frac) < dscale {
-			frac = append(frac, '0')
-		}
-		sb.Write(frac[:dscale])
-	}
-	return sb.String(), nil
+	return int(n), err
 }
