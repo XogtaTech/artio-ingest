@@ -134,11 +134,15 @@ up_lake() {
   docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
   # The same gateway and catalog the platform demo runs (deploy/blogstack).
   docker run -d --name "$LAKE" --network "$NET" -p "127.0.0.1:$LAKE_PORT:9000" \
-    --env-file "$SECRETS/lake.env" "${TMPFS_LAKE[@]}" \
-    versity/versitygw:v1.11.0 --port :9000 posix /data >/dev/null
+    --env-file "$SECRETS/lake.env" "${TMPFS_LAKE[@]}" --entrypoint /bin/sh \
+    versity/versitygw:v1.11.0 -c 'mkdir -p /data && exec versitygw --port :9000 posix /data' >/dev/null
+  # As deploy/blogstack runs it: the gateway will not serve a directory that
+  # is missing. Its root credential comes from the env file
+  # (ROOT_ACCESS_KEY, ROOT_SECRET_KEY), not the command line.
   for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$LAKE_PORT" && break; sleep 1; done
   curl -sf -o /dev/null -K "$SECRETS/lake.curl" --aws-sigv4 aws:amz:us-east-1:s3 \
-    -X PUT "http://127.0.0.1:$LAKE_PORT/warehouse" || die "could not create the warehouse bucket"
+    -X PUT "http://127.0.0.1:$LAKE_PORT/warehouse" ||
+    { docker logs --tail 30 "$LAKE" >&2; die "could not create the warehouse bucket"; }
   docker run -d --name "$CATALOG" --network "$NET" -p "127.0.0.1:$CATALOG_PORT:8181" \
     --env-file "$SECRETS/catalog.env" \
     -e CATALOG_WAREHOUSE=s3://warehouse/ -e CATALOG_IO__IMPL=org.apache.iceberg.aws.s3.S3FileIO \
