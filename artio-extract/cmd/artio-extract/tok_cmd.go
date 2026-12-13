@@ -19,9 +19,13 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-tokstage"
 	"github.com/xogtatech/artio-ingest/artio-tokstage/tokclient"
 	keyringclient "github.com/xogtatech/artio-keyring/client"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
-// FPEKeyEnv names the environment variable holding the FF1 key, hex encoded.
+// FPEKeyEnv names the FF1 key, hex encoded: read from the file
+// ARTIO_FPE_KEY_FILE names, or from ARTIO_FPE_KEY itself under
+// -allow-env-secrets (secretenv).
 //
 // By reference and never in argv, exactly as the DSN is: argv is recorded in
 // the run manifest and visible in a process list. §8.1 puts the key in the
@@ -65,10 +69,20 @@ const (
 
 // addTokenizeFlag registers -tokenize: the contract's tokenization columns,
 // verbatim JSON, so the declaration that was authored is the one applied.
+//
+// It registers -allow-env-secrets and -require-secret-files beside it, since
+// the stage is what reads this command's secrets: ARTIO_FPE_KEY,
+// ARTIO_KEYRING_AUTH and ARTIO_VAULT_AUTH come from their _FILE form unless
+// the operator opted in to the environment.
 func addTokenizeFlag(fs *flag.FlagSet) *string {
+	applySecretMode = secretenv.AddFlags(fs)
 	return fs.String("tokenize", "",
 		"contract tokenization columns as JSON; applied to values before they are written")
 }
+
+// applySecretMode applies the secret flags of the one subcommand this process
+// runs. Unset, the mode comes from the environment alone.
+var applySecretMode = func() error { return nil }
 
 // addTokenizeWorkersFlag registers -tokenize-workers: how much of the source
 // system's CPU the tokenizer may take.
@@ -247,8 +261,24 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 		return nil, nil
 	}
 
+	if err := applySecretMode(); err != nil {
+		return nil, err
+	}
+	fpeKey, err := secretenv.Get(FPEKeyEnv)
+	if err != nil {
+		return nil, err
+	}
+	keyringAuth, err := secretenv.Get(KeyringAuthEnv)
+	if err != nil {
+		return nil, err
+	}
+	vaultAuth, err := secretenv.Get(VaultAuthEnv)
+	if err != nil {
+		return nil, err
+	}
+
 	var key []byte
-	if raw := strings.TrimSpace(os.Getenv(FPEKeyEnv)); raw != "" {
+	if raw := strings.TrimSpace(fpeKey); raw != "" {
 		k, err := hex.DecodeString(raw)
 		if err != nil {
 			return nil, fmt.Errorf("%s is not hex: %w", FPEKeyEnv, err)
@@ -277,7 +307,7 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 			return nil, err
 		}
 		k, err := keyringclient.New(keyringclient.Options{
-			Endpoint: uri, Auth: os.Getenv(KeyringAuthEnv),
+			Endpoint: uri, Auth: keyringAuth,
 			Concurrency: keyringConc, Window: vaultWindow,
 			// The ceiling on how many requests can actually be in flight:
 			// plan() never makes more parts than n/MinPerRequest.
@@ -306,7 +336,7 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 			return nil, err
 		}
 		v, err := tokclient.New(tokclient.Options{
-			Endpoint: uri, Auth: os.Getenv(VaultAuthEnv),
+			Endpoint: uri, Auth: vaultAuth,
 			Path: os.Getenv(VaultPathEnv), Concurrency: custodyConc, Window: vaultWindow,
 			MinPerRequest: envInt("ARTIO_VAULT_MIN_PER_REQUEST"),
 			MaxElapsed:    envDuration("ARTIO_VAULT_MAX_ELAPSED", 0),

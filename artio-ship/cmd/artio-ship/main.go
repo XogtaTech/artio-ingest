@@ -44,6 +44,8 @@ import (
 
 	// SNOOK_* variables are still honoured; see the package.
 	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // version is set at build time via -ldflags="-X main.version=x.y.z"
@@ -74,6 +76,8 @@ func run() int {
 		authMethodStr    string
 		backendStr       string
 		vaultAuthStr     string
+
+		allowEnvSecrets, requireSecretFiles bool
 	)
 
 	root := &cobra.Command{
@@ -143,6 +147,10 @@ Examples:
 			}
 			if vaultAuthStr != "" {
 				cfg.VaultAuthMethod = config.VaultAuthMethod(vaultAuthStr)
+			}
+
+			if err := secretenv.Configure(allowEnvSecrets, requireSecretFiles); err != nil {
+				return err
 			}
 
 			cfg.ResolveBackend()
@@ -219,6 +227,8 @@ Examples:
 	f.StringVar(&cfg.LogDir, "log-dir", cfg.LogDir, "Log and manifest directory")
 	f.StringVar(&cfg.JobID, "job-id", "", "Job identifier (auto-generated if empty)")
 	f.BoolVar(&cfg.BypassVault, "bypass-vault", false, "Skip Vault — read creds from env (dev only)")
+	f.BoolVar(&allowEnvSecrets, secretenv.AllowEnvFlag, false, secretenv.AllowEnvUsage)
+	f.BoolVar(&requireSecretFiles, secretenv.RequireFilesFlag, false, secretenv.RequireFilesUsage)
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -303,7 +313,11 @@ func runPipeline(cfg *config.Config) int {
 	var creds *provider.Credentials
 	if cfg.BypassVault {
 		log.Warn("--bypass-vault=true — reading credentials from environment (dev only)")
-		creds = bypassVaultCreds(cfg)
+		creds, err = bypassVaultCreds(cfg)
+		if err != nil {
+			log.Error("Credentials: %v", err)
+			return ExitConfigError
+		}
 	} else {
 		vaultClient, err := vault.NewClient(cfg, log)
 		if err != nil {
@@ -459,35 +473,47 @@ func copyResultToTransfer(r *backend.CopyResult) *transfer.CopyResult {
 	}
 }
 
-// bypassVaultCreds builds credentials from environment variables for dev use.
-func bypassVaultCreds(cfg *config.Config) *provider.Credentials {
+// bypassVaultCreds builds credentials from the environment for dev use. The
+// secrets among them are read through secretenv: from NAME_FILE, and from the
+// plain variable only under --allow-env-secrets or ARTIO_ALLOW_ENV_SECRETS=1.
+// Key and client IDs are not secrets and are read as they are.
+func bypassVaultCreds(cfg *config.Config) (*provider.Credentials, error) {
 	creds := &provider.Credentials{
 		Provider: cfg.Provider,
 		Auth:     cfg.AuthMethod,
 		Endpoint: cfg.Endpoint,
 	}
+	var err error
+	secret := func(name string) []byte {
+		if err != nil {
+			return nil
+		}
+		var v string
+		v, err = secretenv.Get(name)
+		return []byte(v)
+	}
 	switch cfg.Provider {
 	case provider.Azure:
 		if cfg.AuthMethod == provider.AuthAzureSAS {
-			creds.SASToken = []byte(os.Getenv("SAS_TOKEN"))
+			creds.SASToken = secret("SAS_TOKEN")
 		} else {
 			creds.SPTenantID = []byte(os.Getenv("SP_TENANT_ID"))
 			creds.SPClientID = []byte(os.Getenv("SP_CLIENT_ID"))
-			creds.SPClientSecret = []byte(os.Getenv("SP_CLIENT_SECRET"))
+			creds.SPClientSecret = secret("SP_CLIENT_SECRET")
 		}
 	case provider.AWS, provider.S3Compat:
 		creds.AccessKeyID = []byte(os.Getenv("AWS_ACCESS_KEY_ID"))
-		creds.SecretAccessKey = []byte(os.Getenv("AWS_SECRET_ACCESS_KEY"))
-		creds.SessionToken = []byte(os.Getenv("AWS_SESSION_TOKEN"))
+		creds.SecretAccessKey = secret("AWS_SECRET_ACCESS_KEY")
+		creds.SessionToken = secret("AWS_SESSION_TOKEN")
 	case provider.GCS:
 		if cfg.AuthMethod == provider.AuthGCSServiceAccount {
-			creds.GCSServiceAccountJSON = []byte(os.Getenv("GOOGLE_SA_JSON"))
+			creds.GCSServiceAccountJSON = secret("GOOGLE_SA_JSON")
 		} else {
 			creds.GCSAccessKeyID = []byte(os.Getenv("GCS_ACCESS_KEY_ID"))
-			creds.GCSSecretAccessKey = []byte(os.Getenv("GCS_SECRET_ACCESS_KEY"))
+			creds.GCSSecretAccessKey = secret("GCS_SECRET_ACCESS_KEY")
 		}
 	}
-	return creds
+	return creds, err
 }
 
 func sendWebhook(url, manifestPath string) error {

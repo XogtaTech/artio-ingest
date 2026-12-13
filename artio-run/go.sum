@@ -16,6 +16,8 @@ github.com/xogtatech/artio-ingest/artio-obs v1.1.1 h1:flpv8Bf6WnFZnvsOgE8wT4B2a7
 github.com/xogtatech/artio-ingest/artio-obs v1.1.1/go.mod h1:mbjdBvcp6JFm2ThFr8NEXTZSYvvrbq9oco47jjpSoTg=
 github.com/xogtatech/artio-ingest/artio-secrets v1.1.1 h1:YZ9Fn/BCTqk3SjuaRm1apPTG6FI1zXvQBG/vY52jlnk=
 github.com/xogtatech/artio-ingest/artio-secrets v1.1.1/go.mod h1:nbQz+N541YHqg21QxuFVuorEcgUk5OXUygQN2qFmYi8=
+github.com/xogtatech/artio-ingest/artio-secrets v1.1.2-0.20261213231956-95588b3c042e h1:WxSvpoSbo/0gUafFz3z355n3yhN4RT/DvQhfIzrziq8=
+github.com/xogtatech/artio-ingest/artio-secrets v1.1.2-0.20261213231956-95588b3c042e/go.mod h1:nbQz+N541YHqg21QxuFVuorEcgUk5OXUygQN2qFmYi8=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
 gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c h1:Hei/4ADfdWqJk1ZMxUNpqntNwaWcugrBjAiHlqqRiVk=
 gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c/go.mod h1:JHkPIbrfpd72SG/EVd6muEfDQjcINNoR0C8j2r3qZ4Q=

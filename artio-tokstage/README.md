@@ -11,9 +11,10 @@ recorded in the run manifest as `Stats`.
 ## Modes
 
 - **fpe**: FF1 format-preserving encryption (NIST SP 800-38G), embedded and
-  stateless, keyed from the environment (artio-extract reads
-  `ARTIO_FPE_KEY`, a 256-bit AES key as 64 hex characters; shorter keys are
-  refused). Digits stay digits, letters stay letters, separators stay
+  stateless, keyed by the deployment (artio-extract reads `ARTIO_FPE_KEY`
+  from the owner-only file `ARTIO_FPE_KEY_FILE` names, a 256-bit AES key as
+  64 hex characters; shorter keys are refused, and so is the plain variable
+  unless the operator opts in with `-allow-env-secrets`). Digits stay digits, letters stay letters, separators stay
   put, so downstream format validation keeps passing. The tweak is derived
   from `tweak_scope` (`column` by default; wider scopes opt in to linkage).
   Optional `luhn` keeps the check digit valid across encryption (recomputed,

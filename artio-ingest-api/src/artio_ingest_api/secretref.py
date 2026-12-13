@@ -20,6 +20,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from . import secretenv
+
 SCHEMES = ("env", "file", "vault", "awssm", "azkv")
 
 
@@ -63,7 +65,13 @@ def state(raw: str | None) -> str:
     if ref is None:
         return "missing" if not raw else "invalid"
     if ref.scheme == "env":
-        return "resolved" if os.environ.get(ref.path) else "env-missing"
+        # env:NAME is NAME_FILE by default, the variable only when opted in
+        # (secretenv); a refused variable is "unresolvable", and resolve()
+        # carries the reason.
+        try:
+            return "resolved" if secretenv.get(ref.path) else "env-missing"
+        except secretenv.SecretError:
+            return "unresolvable"
     if ref.scheme == "file":
         # Confinement is part of the answer, or the page would say "resolved"
         # for a path the run will refuse. "unresolvable" rather than a new
@@ -175,7 +183,7 @@ def resolve(raw: str) -> str | None:
     if ref is None:
         raise ValueError(f"{raw!r} is not a credential reference")
     if ref.scheme == "env":
-        return os.environ.get(ref.path) or None
+        return secretenv.get(ref.path)
     if ref.scheme == "file":
         try:
             confined = within_secret_roots(ref.path)
@@ -233,16 +241,17 @@ def _vault(ref: Ref) -> str | None:
 
 
 def _vault_token(addr: str, ctx) -> str:
-    if os.environ.get("VAULT_TOKEN"):
-        return os.environ["VAULT_TOKEN"]
-    role_id, secret_id = os.environ.get("VAULT_ROLE_ID"), os.environ.get("VAULT_SECRET_ID")
-    if not secret_id and os.environ.get("VAULT_SECRET_ID_FILE"):
-        secret_id = pathlib.Path(os.environ["VAULT_SECRET_ID_FILE"]).read_text().strip()
+    # The token and the secret_id from their _FILE form; the plain
+    # variables only under ARTIO_ALLOW_ENV_SECRETS=1 (secretenv).
+    token = secretenv.get("VAULT_TOKEN")
+    if token:
+        return token
+    role_id, secret_id = os.environ.get("VAULT_ROLE_ID"), secretenv.get("VAULT_SECRET_ID")
     if role_id and secret_id:
         auth = _vault_call(addr, "POST", "/v1/auth/approle/login", None,
                            {"role_id": role_id, "secret_id": secret_id}, ctx)
         return (auth or {}).get("auth", {}).get("client_token") or ""
-    raise ValueError("no Vault credentials: set VAULT_TOKEN or VAULT_ROLE_ID and VAULT_SECRET_ID")
+    raise ValueError("no Vault credentials: set VAULT_TOKEN_FILE, or VAULT_ROLE_ID and VAULT_SECRET_ID_FILE")
 
 
 def _vault_call(addr: str, method: str, path: str, token: str | None, body, ctx):

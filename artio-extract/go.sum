@@ -259,6 +259,8 @@ github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1 h1:es5I3JpgArJa+IB6S7QH
 github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1/go.mod h1:Ef6C6dsoso/CmiFAbj1sBBni/Md6x3AzNIGcmYxkFJU=
 github.com/xogtatech/artio-ingest/artio-obs v1.1.1 h1:flpv8Bf6WnFZnvsOgE8wT4B2a7UsLIfh53y81gog36s=
 github.com/xogtatech/artio-ingest/artio-obs v1.1.1/go.mod h1:mbjdBvcp6JFm2ThFr8NEXTZSYvvrbq9oco47jjpSoTg=
+github.com/xogtatech/artio-ingest/artio-secrets v1.1.2-0.20261213231956-95588b3c042e h1:WxSvpoSbo/0gUafFz3z355n3yhN4RT/DvQhfIzrziq8=
+github.com/xogtatech/artio-ingest/artio-secrets v1.1.2-0.20261213231956-95588b3c042e/go.mod h1:nbQz+N541YHqg21QxuFVuorEcgUk5OXUygQN2qFmYi8=
 github.com/xogtatech/artio-ingest/artio-tokstage v1.1.1 h1:LCIX3Dgyfe88q1l7YuVnoB63inIH0+K+Ey1WLzOQWwI=
 github.com/xogtatech/artio-ingest/artio-tokstage v1.1.1/go.mod h1:zqwU4p1PYmrG/lDZhypIkxSPY+eqA5+D1sbca6oy1as=
 github.com/xogtatech/artio-keyring/client v1.1.0 h1:mnZ79izok97+3LsjMFbbJyXyNx59RBgsyNn6gYbF/C4=

@@ -122,6 +122,10 @@ pattern in `source.path` (one file per run, oldest first, moved with
 `dsn_ref`, `props_ref` and `auth_ref` are `env:`, `file:`, `vault:`, `awssm:`
 or `azkv:` references in the contract, resolved through artio-secrets at run
 time with the previous version alongside the current one for rotation.
+`env:NAME` is read from the owner-only file `NAME_FILE` names; the plain
+variable `NAME` is refused unless `artio-run run` is given
+`-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1` is set (see
+`artio-secrets/README.md`).
 Resolved properties are passed to `artio-load` through its environment, not
 argv.
 

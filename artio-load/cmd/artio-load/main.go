@@ -29,6 +29,8 @@ import (
 
 	// SNOOK_* variables are still honoured; see the package.
 	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 func usage() {
@@ -132,10 +134,16 @@ type commonFlags struct {
 	// produced elsewhere. Column checks belong to ingestion, so a file's
 	// provenance must not decide whether it is checked.
 	dq string
+
+	// applySecretMode applies -allow-env-secrets and -require-secret-files:
+	// the Unity token and client secret come from their _FILE form unless the
+	// operator opted in to the environment.
+	applySecretMode func() error
 }
 
 func addCommon(fs *flag.FlagSet) *commonFlags {
 	c := &commonFlags{}
+	c.applySecretMode = secretenv.AddFlags(fs)
 	fs.StringVar(&c.tableFormat, "table-format", "iceberg", "table format")
 	fs.StringVar(&c.schemaEvolution, "schema-evolution", "none",
 		"what to do when the file has columns the table lacks: none (fail), "+
@@ -188,6 +196,9 @@ func credentialKeyIn(props string) string {
 }
 
 func (c *commonFlags) validate() error {
+	if err := c.applySecretMode(); err != nil {
+		return err
+	}
 	if c.catalogURI == "" || c.table == "" || c.inputManifest == "" {
 		return fmt.Errorf("requires -catalog-uri, -table and -input-manifest")
 	}
@@ -1654,6 +1665,10 @@ func runWatermark(args []string) int {
 	fs := flag.NewFlagSet("watermark", flag.ExitOnError)
 	c := addCommon(fs)
 	_ = fs.Parse(args)
+	if err := c.applySecretMode(); err != nil {
+		fmt.Fprintln(os.Stderr, "watermark:", err)
+		return 2
+	}
 	if c.table == "" || c.catalogURI == "" && c.catalogProps == "" {
 		fmt.Fprintln(os.Stderr, "watermark: -table and the catalog flags are required")
 		return 2

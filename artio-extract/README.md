@@ -287,7 +287,9 @@ as under v1.
 ## Tokenization in the stream
 
 `-tokenize` takes the contract's tokenization columns as JSON and applies
-them to each batch before it is written. `fpe` needs `ARTIO_FPE_KEY` or a
+them to each batch before it is written (each secret below as its `_FILE`
+form, `ARTIO_FPE_KEY_FILE` and so on; the plain variable only under
+`-allow-env-secrets`). `fpe` needs `ARTIO_FPE_KEY` or a
 keyring (`ARTIO_KEYRING_URI`, `ARTIO_KEYRING_AUTH`); `vault-token` calls
 artio-custody at `ARTIO_VAULT_URI` (`ARTIO_VAULT_AUTH`, `ARTIO_VAULT_PATH`)
 and fails closed when the vault is unreachable. Budgets are flags, because
