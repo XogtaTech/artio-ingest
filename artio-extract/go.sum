@@ -263,8 +263,8 @@ github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0-20261207135843-f4800a2f7
 github.com/xogtatech/artio-ingest/artio-tokstage v0.0.0-20261207135843-f4800a2f7082/go.mod h1:huZr4C8h25lwDTedk03COPhLEzzeuT9yWIJnWON7MjA=
 github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094 h1:ei5DxnUAv6WiIe5VTCEvIHXdmIwFonfIj4/WymGUQ3c=
 github.com/xogtatech/artio-keyring/client v0.0.0-20261207133512-9ef4d4184094/go.mod h1:EikRgbRIaW2/wWXH3YOtV3elVTMk2fposA7i7UK2PA8=
-github.com/xogtatech/avroguard v0.0.0-20261213140806-25fa400ff47c h1:fEPt7S9IAVMZCKVsu4WI98sR1Jg4119+MSHX21FUWPA=
-github.com/xogtatech/avroguard v0.0.0-20261213140806-25fa400ff47c/go.mod h1:sl8T2N+QajkJPI5wOVpASjA8EIJQpUTu+V24rpC52rs=
+github.com/xogtatech/avroguard v0.1.0 h1:6xxY6ezlejlJD80O5CGHEYaRr/gKs4nlQin7KviagCU=
+github.com/xogtatech/avroguard v0.1.0/go.mod h1:sl8T2N+QajkJPI5wOVpASjA8EIJQpUTu+V24rpC52rs=
 github.com/xogtatech/gomainframe v1.1.1-0.20261208015649-8ac6860615e9 h1:JSzMX7vyIPc0evF/xinSF4VgTw+tbzKKsbCi0uSdo2o=
 github.com/xogtatech/gomainframe v1.1.1-0.20261208015649-8ac6860615e9/go.mod h1:xjNrB396tMF+PtSITKpdwrh/HtgPE2l5IRWqNbTwQ4s=
 github.com/xogtatech/mainframeconv v0.0.0-20261208020250-e55f58994019 h1:SRKUdnqJ+84m1HfDzwZ+V9UfQS2zlNWsPjtQBak0OSc=
