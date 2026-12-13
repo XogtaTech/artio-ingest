@@ -11,7 +11,7 @@
 All are Apache-2.0, the same licence as this package.
 
 mainframeconv brings Apache Arrow for Go (`github.com/apache/arrow-go/v18`,
-Apache-2.0, held at v18.6.0 here), goavro (Apache-2.0) and klauspost/compress
+Apache-2.0, held at v18.9.0 here), goavro (Apache-2.0) and klauspost/compress
 (BSD-3-Clause). Its remote storage backends (the AWS and Azure SDKs, HDFS and
 gokrb5) are separate packages that this command does not import, so they are
 not linked into the binary.
