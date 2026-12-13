@@ -38,6 +38,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=binaries /opt/artio /opt/artio
 ENV PATH="/opt/artio/bin:${PATH}"
 
+# The licence and notices the binaries above require to travel with them, laid
+# out as the release archives lay them out: this repository's at the top (the
+# Go dependencies' licence and NOTICE texts are THIRD_PARTY_LICENSES.txt), and
+# artio-etl's, which is another repository's work, under notices/.
+COPY artio-ingest/LICENSE artio-ingest/THIRD_PARTY_NOTICES.md artio-ingest/THIRD_PARTY_LICENSES.txt /opt/artio/
+COPY artio-ingest/artio-decode/LICENSE artio-ingest/artio-decode/NOTICE artio-ingest/artio-decode/THIRD_PARTY_NOTICES.md /opt/artio/notices/artio-ingest/artio-decode/
+COPY artio-etl/LICENSE artio-etl/NOTICE artio-etl/THIRD_PARTY_NOTICES.md /opt/artio/notices/artio-etl/
+
 WORKDIR /app
 COPY artio-ingest/artio-ingest-api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

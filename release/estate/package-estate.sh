@@ -130,6 +130,47 @@ stamp_for() {
 	printf '%s' "-s -w -X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$version -X main.version=$version${rev:+ -X github.com/xogtatech/artio-ingest/artio-obs/version.Revision=$rev -X main.revision=$rev}"
 }
 
+# The licence and notice files of every repository a role's binaries are built
+# from, under notices/<repository>/ at the path they have in that repository.
+# The archive's own LICENSE is this repository's and covers the role scripts;
+# a keyring or custody binary is another repository's work, with its own
+# LICENSE and NOTICE, and the notices the code it carries requires (custody's
+# GCM-SIV is derived from Tink, whose NOTICE travels with it) belong beside it.
+# The files come from the same sibling checkouts the binaries are built from:
+# each repository's top-level files, and any nested ones inside the module
+# directories actually built, so a notice for code that is not linked is not
+# shipped as if it were. Test data and vendored trees are not shipped code.
+notice_re='(^|/)(LICENSE|LICENCE|COPYING|NOTICE|THIRD_PARTY)[^/]*$'
+copy_notices() {
+	echo "$1" | while IFS=: read -r dir pkg tool; do
+		repo=${dir%%/*}
+		sub=${dir#"$repo"}; sub=${sub#/}
+		if [ -d "$estate/$repo/.git" ] && command -v git >/dev/null 2>&1; then
+			files=$(cd "$estate/$repo" && {
+				git ls-files -- ':(top)' | grep -v / || true
+				[ -n "$sub" ] && git ls-files -- "$sub" || true
+			})
+		else
+			files=$(cd "$estate/$repo" && {
+				find . -maxdepth 1 -type f | sed 's|^\./||'
+				[ -n "$sub" ] && find "$sub" -type f || true
+			})
+		fi
+		printf '%s\n' "$files" | grep -E "$notice_re" |
+			grep -v -E '(^|/)(testdata|vendor|node_modules|third_party)/' |
+			sort -u | while read -r f; do
+				mkdir -p "$2/notices/$repo/$(dirname "$f")"
+				cp "$estate/$repo/$f" "$2/notices/$repo/$f"
+			done
+	done
+	# Every binary-bearing role carries at least its own repository's LICENSE.
+	for repo in $(echo "$1" | cut -d: -f1 | cut -d/ -f1 | sort -u); do
+		if [ ! -f "$2/notices/$repo/LICENSE" ]; then
+			echo "MISSING_NOTICES: no LICENSE copied for $repo" >&2
+			exit 1
+		fi
+	done
+}
 
 # Every helper a role calls must exist in lib.sh.
 #
@@ -264,8 +305,12 @@ for target in $targets; do
 				[ -d "$estate/artio-orchestra/deploy/helm/$chart" ] &&
 					cp -R "$estate/artio-orchestra/deploy/helm/$chart" "$root/role/charts/$chart"
 			done
+			# The charts are artio-orchestra's work, so its notices travel too.
+			copy_notices "artio-orchestra/deploy/helm/master:-:-
+artio-orchestra/deploy/helm/postgres:-:-" "$root"
 		fi
 		cp "$here/LICENSE" "$root/LICENSE"
+		[ -n "$tools" ] && copy_notices "$tools" "$root"
 		printf '%s\n' "$version" >"$root/VERSION"
 
 		( cd "$work" && tar $tarflags -cf - "$name" | gzip -9 >"$stage/$name.tar.gz" )

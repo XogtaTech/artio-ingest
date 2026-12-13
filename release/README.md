@@ -32,8 +32,13 @@ The default base URL is `https://downloads.xogtatech.com/artio`, set in
 `install.sh`. Never overwrite a published `<version>/`: customers who
 reinstall a version must get the same bytes.
 
-Each archive contains `bin/`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and `VERSION`.
-It contains no source.
+Each archive contains `bin/`, `LICENSE`, `THIRD_PARTY_NOTICES.md`,
+`THIRD_PARTY_LICENSES.txt` and `VERSION`. It contains no source.
+
+The estate archives (`release/estate/package-estate.sh`) carry the same
+`LICENSE` and `VERSION`, and under `notices/<repository>/` the LICENSE, NOTICE
+and third-party notice files of every repository whose binaries or charts the
+role ships, copied from the checkouts they were built from.
 
 ## What the installer guarantees
 
