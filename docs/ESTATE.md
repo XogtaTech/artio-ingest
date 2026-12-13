@@ -158,8 +158,9 @@ Some secrets must not come from the operator's machine, and these do not:
 | Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
 | the FF1 key | the source host | FPE columns cannot be reproduced |
 
-`/etc/xogta/keyring.env` and `/etc/xogta/vault-init.env` are the two files
-worth backing up the way an HSM partition would be. **Vault's unseal key is
+The `/etc/xogta/keyring/` directory (the KEKs, DSN and API token, one 0400 file
+each) and `/etc/xogta/vault-init.env` are the two things worth backing up the
+way an HSM partition would be. **Vault's unseal key is
 written next to its data**, which a production deployment must not do — there
 it belongs with custodians, or auto-unseal removes the question. It is said
 plainly here because a test estate that hides this looks like a production one
