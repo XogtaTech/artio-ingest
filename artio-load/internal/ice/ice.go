@@ -3,14 +3,15 @@
 // moves, so uncertain call shapes are isolated here and marked // SEAM:.
 // If the build pass finds drift, this is the only file to fix.
 //
-// Verified against the iceberg-go v0.6.0 commit stream:
+// Verified against iceberg-go v0.8.0 (the fork in third_party/iceberg-go):
 //
-//	Transaction.AddFiles(ctx, files []string, snapshotProps, ignoreDuplicates)
-//	Transaction.ReplaceDataFiles(ctx, filesToDelete, filesToAdd []string, snapshotProps)
-//	Transaction.NewRowDelta(snapshotProps)
-//	Transaction.WriteEqualityDeletes(ctx, equalityFieldIDs, records)
+//	Transaction.AddDataFilesByPath(ctx, files []string, snapshotProps, ignoreDuplicates)
+//	Transaction.ReplaceDataFilesByPath(ctx, filesToDelete, filesToAdd []string, snapshotProps)
 //
-// ReplaceDataFiles is the current, version-compatible copy-on-write update
+// v0.8.0 renamed these from AddFiles and the []string ReplaceDataFiles, and
+// gave every FileIO method a context.
+//
+// ReplaceDataFilesByPath is the current, version-compatible copy-on-write update
 // primitive. Iceberg v2+ tables can also use RowDelta with equality or position
 // deletes for merge-on-read updates; that is a separate execution strategy, not
 // a prerequisite for Iceberg update support.
@@ -437,7 +438,7 @@ func (h *Handle) AppendFiles(ctx context.Context, paths []string, props map[stri
 		txn := h.Tbl.NewTransaction()
 		// SEAM: verified signature from the v0.6+ commit stream; the final
 		// bool is ignoreDuplicates (false = error on already-referenced file).
-		if err := txn.AddFiles(ctx, paths, iceberg.Properties(props), false); err != nil {
+		if err := txn.AddDataFilesByPath(ctx, paths, iceberg.Properties(props), false); err != nil {
 			return fmt.Errorf("add files: %w", err)
 		}
 		// SEAM: commit shape. Alternatives if drifted: txn.Commit(ctx)
@@ -506,7 +507,7 @@ func (h *Handle) DeleteMode() (mode string, mergeOnReadAvailable bool) {
 	if mode == "" {
 		mode = "copy-on-write"
 	}
-	v2 := h.Tbl.Metadata().Version() >= 2
+	v2 := h.Tbl.Metadata().FormatVersion() >= 2
 	return mode, v2
 }
 
@@ -653,7 +654,7 @@ func (h *Handle) MergeDelete(ctx context.Context, filter iceberg.BooleanExpressi
 				}
 			}
 			if step.add {
-				if err := txn.AddFiles(ctx, filesToAdd, iceberg.Properties(step.props), false); err != nil {
+				if err := txn.AddDataFilesByPath(ctx, filesToAdd, iceberg.Properties(step.props), false); err != nil {
 					return fmt.Errorf("stage add: %w", err)
 				}
 			}
@@ -683,14 +684,14 @@ func (h *Handle) MergeDelete(ctx context.Context, filter iceberg.BooleanExpressi
 // ReplaceFiles atomically updates the table by swapping data files:
 // filesToDelete leave and filesToAdd join in one copy-on-write snapshot.
 //
-// One snapshot, not two, on every catalog: ReplaceDataFiles builds a single
+// One snapshot, not two, on every catalog: ReplaceDataFilesByPath builds a single
 // overwrite producer that carries both the removals and the additions, so this
 // needs no equivalent of MergeDelete's split — the constraint that forced that
 // split is on the number of snapshots in an update, and this is one.
 func (h *Handle) ReplaceFiles(ctx context.Context, filesToDelete, filesToAdd []string, props map[string]string) error {
 	return h.commit(ctx, "replace", func() error {
 		txn := h.Tbl.NewTransaction()
-		if err := txn.ReplaceDataFiles(ctx, filesToDelete, filesToAdd, iceberg.Properties(props)); err != nil {
+		if err := txn.ReplaceDataFilesByPath(ctx, filesToDelete, filesToAdd, iceberg.Properties(props)); err != nil {
 			return fmt.Errorf("replace data files: %w", err)
 		}
 		if _, err := txn.Commit(ctx); err != nil {
@@ -762,7 +763,7 @@ func (h *Handle) ObjectSize(ctx context.Context, path string) (int64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	f, err := fs.Open(path)
+	f, err := fs.Open(ctx, path)
 	if err != nil {
 		return 0, false
 	}
@@ -781,7 +782,7 @@ func (h *Handle) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("table io: %w", err)
 	}
-	f, err := fs.Open(path)
+	f, err := fs.Open(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -819,7 +820,7 @@ func (h *Handle) WriteFile(ctx context.Context, path string, data []byte) error 
 	if !ok {
 		return fmt.Errorf("table io does not support writes (%T)", fs)
 	}
-	w, err := wfs.Create(path)
+	w, err := wfs.Create(ctx, path)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", path, err)
 	}
@@ -847,7 +848,7 @@ func (h *Handle) WriteFrom(ctx context.Context, path string, r io.Reader) (int64
 	if !ok {
 		return 0, fmt.Errorf("table io does not support writes (%T)", fs)
 	}
-	w, err := wfs.Create(path)
+	w, err := wfs.Create(ctx, path)
 	if err != nil {
 		return 0, fmt.Errorf("create %s: %w", path, err)
 	}
@@ -923,7 +924,7 @@ func (h *Handle) DiscardOrphans(ctx context.Context, candidates []string) (remov
 		if live[p] {
 			continue
 		}
-		if rerr := fs.Remove(p); rerr != nil {
+		if rerr := fs.Remove(ctx, p); rerr != nil {
 			failed++
 			continue
 		}

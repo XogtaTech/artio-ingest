@@ -222,7 +222,7 @@ func openLanded(ctx context.Context, props map[string]string, p string) (landedF
 	if err != nil {
 		return nil, fmt.Errorf("file io for %s: %w", p, err)
 	}
-	return fs.Open(p)
+	return fs.Open(ctx, p)
 }
 
 // OpenSource opens one of a batch's files where the batch actually holds it,

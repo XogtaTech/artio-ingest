@@ -22,7 +22,7 @@ import (
 // fakeStore serves fake://<root>/<key> from the directory named as the host.
 type fakeStore struct{ root string }
 
-func (f fakeStore) Open(name string) (iceio.File, error) {
+func (f fakeStore) Open(_ context.Context, name string) (iceio.File, error) {
 	u, err := url.Parse(name)
 	if err != nil {
 		return nil, err
@@ -30,7 +30,7 @@ func (f fakeStore) Open(name string) (iceio.File, error) {
 	return os.Open(filepath.Join(f.root, strings.TrimPrefix(u.Path, "/")))
 }
 
-func (f fakeStore) Remove(name string) error { return nil }
+func (f fakeStore) Remove(_ context.Context, name string) error { return nil }
 
 var fakeStoreProps map[string]string
 
