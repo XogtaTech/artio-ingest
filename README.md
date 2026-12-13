@@ -53,6 +53,13 @@ builds and tests without them.
   is a SHA-256 allow-list checked at load, not a sandbox, so keep the
   connectors directory writable only by the platform account
   ([artio-extract/README.md](artio-extract/README.md#connectors-and-what-they-are-trusted-with)).
+- **Connector contract v2 is experimental.** `artio-extract connect
+  -contract=v2` (`source.contract: v2`) reads through artio-connect's
+  experimental v2 contract: projection, filter pushdown, splits read ahead
+  and watermark reads, landing the same rows as v1. It is off by default, has
+  been tested against artio-connect's reference connector only (not against
+  a live HANA or MongoDB), and has not been benchmarked
+  ([artio-extract/README.md](artio-extract/README.md#connector-contract-v2-experimental)).
 - **PII classification reduces the review; it does not replace it.** The
   classifier (Presidio on sampled values, plus a column-name dictionary) found
   **78.3% (90 of 115)** of the personal columns in schemas it was not tuned on,

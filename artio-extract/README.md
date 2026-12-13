@@ -232,6 +232,58 @@ at load, not a sandbox: it catches a binary dropped in or swapped, but a
 writer of the directory could still replace a file between the check and its
 execution, so the ownership rule above still applies.
 
+### Connector contract v2 (experimental)
+
+`connect -contract=v2` reads through artio-connect's contract v2
+(`connectv2`, artio-connect v1.1.1), which artio-connect marks
+**experimental**: its API and protocol 2 may still change in a minor release,
+and so may this flag's behaviour. The default is `-contract=v1`, and a
+contract asks for v2 with `source.contract: v2`.
+
+v2 changes how rows are fetched, not what lands. Each typed value is turned
+back into its v1 text form (`connectv2.FormatText`, the same function
+artio-connect's v1 adapter uses), and the rows reach the data quality,
+tokenization and write stages in the same order as under v1. The tests check
+that v1 and v2 write byte-identical Parquet (same shard digest, row count,
+fields and fingerprint) for artio-connect's reference connector, in process
+and as an installed executable over protocol 2, read as one split or four,
+with format-preserving encryption, masking, renames and an added column.
+
+What the host uses, when the connector declares it:
+
+- **Projection.** The columns `-drop` names are not requested. They stay in
+  the file as all-NULL columns, so the manifest's fields and the contract
+  fingerprint are the same as under v1 (artio-load skips them either way).
+  With `-drop` the file therefore differs from v1's in those columns only.
+- **Filters.** The watermark's lower bound is sent as a filter. The
+  connector reports which parts it applied; the host evaluates the rest
+  (`connectv2.Prepare`), so the rows are the same whatever it pushed down.
+- **Partitions.** The plan's splits are opened ahead and read into bounded
+  buffers, up to `-transform-workers` at a time, and landed in plan order:
+  one split's start-up and the source's latency overlap the split being
+  written. Splits share the run's tokenization budget; they do not add to it.
+  This has not yet been measured against the v1 path.
+- **Watermark.** `-watermark-column COL` records the largest value read in
+  the manifest. `-since-manifest`, or `-since-watermark-column` with
+  `-since-watermark-value`, sends `COL > value` next time, as the sql path
+  does (`extract.watermark_column` in a contract with `source.contract: v2`).
+  The column must never be NULL; a NULL fails the run. Unlike the sql path
+  there is no upper bound taken before the read, so the source must not add
+  rows at or below a value already read.
+- **Resume tokens are not used.** A restarted run reads again from the
+  start.
+
+A connector with no v2 side of its own, compiled in or installed, is read
+through v1 under `-contract=v2`, and the command says so on stderr. An
+incremental read of one is refused. `-sample`, `-schema-only`, `-list-tables`
+and `-describe-keys` read through v1 either way. `connect -kinds` shows a v2
+connector's declared capabilities under `"v2"`.
+
+An installed connector read through v2 uses process protocol 2, which
+artio-connect negotiates per executable. The allow-list check and the
+credential, which reaches the connector on its standard input, work exactly
+as under v1.
+
 ## Tokenization in the stream
 
 `-tokenize` takes the contract's tokenization columns as JSON and applies
