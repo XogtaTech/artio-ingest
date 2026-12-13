@@ -198,6 +198,37 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
     -watermark-column updated_at -prev-manifest previous.manifest.json
   ```
 
+## Connectors and what they are trusted with
+
+`connect` reads a source through a connector written against
+[artio-connect](https://github.com/xogtatech/artio-connect): compiled in
+(`connectors.go`), or installed as an executable named
+`artio-connector-<name>` in the connectors directory (`ARTIO_CONNECTORS_DIR`,
+by default `~/.artio/connectors`). `connect -kinds` lists both.
+
+An installed connector is run as a child process and is handed the source's
+credential on its standard input. **Nothing signs it and nothing sandboxes
+it.** It runs as the account that runs artio-extract, with that account's
+file and network access. So the connectors directory is exactly as trusted as
+the artio-extract binary itself: anyone who can write a file there can read
+every credential a connector is given. Keep it owned by, and writable only
+by, the account that runs the platform.
+
+`ARTIO_CONNECTORS_ALLOW` narrows this. It names a file in `sha256sum`'s
+format, one `<sha256>  <absolute path>` line per executable:
+
+    sha256sum ~/.artio/connectors/artio-connector-* > /etc/artio/connectors.sha256
+    export ARTIO_CONNECTORS_ALLOW=/etc/artio/connectors.sha256
+
+With it set, every `artio-connector-*` candidate in the directory must be
+listed under its own path with the SHA-256 of its current contents, or no
+connector is loaded and every `connect` command fails naming the ones
+refused. The check runs before anything in the directory is executed, so an
+unlisted file is never run, not even to ask what it provides. It is a check
+at load, not a sandbox: it catches a binary dropped in or swapped, but a
+writer of the directory could still replace a file between the check and its
+execution, so the ownership rule above still applies.
+
 ## Tokenization in the stream
 
 `-tokenize` takes the contract's tokenization columns as JSON and applies

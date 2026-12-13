@@ -313,6 +313,13 @@ func registerExternal(dir string, explicit bool) (map[string]string, error) {
 			return nil, fmt.Errorf("ARTIO_CONNECTORS_DIR: %w", err)
 		}
 	}
+	// With an allow-list, an unlisted or altered executable is refused
+	// before anything in the directory is run (connect_allow.go).
+	if allow := os.Getenv(connectorsAllowEnv); allow != "" {
+		if err := checkConnectorAllowList(dir, allow); err != nil {
+			return nil, err
+		}
+	}
 	found, err := process.RegisterDir(dir)
 	if err != nil {
 		return nil, err
