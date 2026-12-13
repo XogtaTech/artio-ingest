@@ -53,13 +53,16 @@ builds and tests without them.
   is a SHA-256 allow-list checked at load, not a sandbox, so keep the
   connectors directory writable only by the platform account
   ([artio-extract/README.md](artio-extract/README.md#connectors-and-what-they-are-trusted-with)).
-- **PII classification is advisory, not a control.** The classifier
-  (Presidio) found **101 of 221 (45.7%)** of the columns the schemas declared
-  personal across 234 contracts in the scale matrix
-  (`deploy/scale/artifacts/SCALE-REPORT.md`, August 2026), and proposed 121
-  columns the schemas did not declare. The authoring UI proposes classes; a
-  person must confirm every column, and protection follows only what the
-  contract says.
+- **PII classification reduces the review; it does not replace it.** The
+  classifier (Presidio on sampled values, plus a column-name dictionary) found
+  **78.3% (90 of 115)** of the personal columns in schemas it was not tuned on,
+  and 88.2% (15 of 17) in the schema it was built against, on synthetic data
+  ([CLASSIFIER-RECALL-2026-12.md](deploy/scale/artifacts/CLASSIFIER-RECALL-2026-12.md);
+  the August 2026 scale matrix measured 45.7% before the name check and the
+  free-text rule were fixed). It misses roughly one personal column in five on
+  unfamiliar schemas, and non-English column names largely go unrecognised. The
+  authoring UI proposes classes; a person must confirm every column, and
+  protection follows only what the contract says.
 - **SQL extracts write decimals, dates and timestamps as text.** They are
   Parquet strings holding the exact value the driver returned, so nothing is
   rounded or reinterpreted; consumers cast. Postgres `bytea` also lands in a

@@ -106,6 +106,13 @@ proposed but not in the schema's own list:
   FROM_NPI             proposed in 12 contracts
 ```
 
+_History, kept as measured in August. The classifier was reworked and re-measured in
+December, on this EMR set and on three held-out naming conventions it was not written
+against: see [CLASSIFIER-RECALL-2026-12.md](CLASSIFIER-RECALL-2026-12.md). 78 of the 120
+misses above (REASON, SUBSTANCE, REACTION, CHIEF_COMPLAINT, NOTE_TEXT) were columns the
+generator filled with placeholders like "ROUTINE 17", which no classifier can find
+health content in._
+
 ## Fuzzing
 
 | target | elapsed | executions | corpus added | crashers |

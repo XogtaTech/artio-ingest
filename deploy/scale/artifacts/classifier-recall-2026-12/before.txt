@@ -1,0 +1,116 @@
+classifier: main a408a93a
+
+== emr: 18 tables, 200 rows each, regions CA,US
+   recall    8/17 = 47.1%
+   precision 8/18 = 44.4%
+   found by: values only 3, names only 0, both 5
+   MISS  patient.member_id: entity=None hit=0.0 free_text=False names=[]
+   MISS  patient.first_name: entity=PERSON hit=0.42 free_text=True names=[]
+   MISS  patient.dob: entity=None hit=0.0 free_text=False names=[]
+   MISS  encounter.chief_complaint: entity=None hit=0.0 free_text=False names=[]
+   MISS  allergy.substance: entity=PERSON hit=0.065 free_text=True names=[]
+   MISS  allergy.reaction: entity=None hit=0.0 free_text=False names=[]
+   MISS  appointment.reason: entity=PERSON hit=0.075 free_text=True names=[]
+   MISS  note.note_text: entity=PERSON hit=0.435 free_text=True names=[]
+   MISS  referral.reason: entity=PERSON hit=0.055 free_text=True names=[]
+   EXTRA encounter.provider_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA claim.provider_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA provider.npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA prescription.prescriber_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA lab_order.ordering_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA appointment.provider_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA insurance.payer_name: class=pii basis=names entity=None names=['US_ITIN']
+   EXTRA note.author_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA referral.from_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+   EXTRA referral.to_npi: class=pii basis=values entity=PHONE_NUMBER names=[]
+
+== bank: 16 tables, 200 rows each, regions CA,US
+   recall    10/15 = 66.7%
+   precision 10/35 = 28.6%
+   found by: values only 3, names only 0, both 7
+   MISS  customer.cif_number: entity=PERSON hit=0.02 free_text=True names=[]
+   MISS  customer.first_name: entity=PERSON hit=0.455 free_text=True names=[]
+   MISS  customer.dob: entity=None hit=0.0 free_text=False names=[]
+   MISS  customer.address_line: entity=LOCATION hit=0.065 free_text=True names=[]
+   MISS  dispute.reason: entity=None hit=0.0 free_text=False names=[]
+   EXTRA account.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA account.account_status: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA account.currency: class=pii basis=values entity=LOCATION names=[]
+   EXTRA debit_card.card_id: class=pci basis=names entity=None names=['CREDIT_CARD']
+   EXTRA debit_card.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA debit_card.card_status: class=pci basis=names entity=None names=['CREDIT_CARD']
+   EXTRA card_txn.card_id: class=pci basis=names entity=None names=['CREDIT_CARD']
+   EXTRA card_txn.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA card_txn.currency: class=pii basis=values entity=LOCATION names=[]
+   EXTRA merchant.city: class=pii basis=values entity=LOCATION names=[]
+   EXTRA merchant.country: class=pii basis=values entity=LOCATION names=[]
+   EXTRA atm.location_name: class=pii basis=values entity=LOCATION names=[]
+   EXTRA atm.city: class=pii basis=values entity=LOCATION names=[]
+   EXTRA atm_withdrawal.card_id: class=pci basis=names entity=None names=['CREDIT_CARD']
+   EXTRA atm_withdrawal.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA branch.city: class=pii basis=values entity=LOCATION names=[]
+   EXTRA direct_debit.debit_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA direct_debit.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA direct_debit.debit_status: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA mandate.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA mandate.creditor_name: class=pci basis=names entity=None names=['CREDIT_CARD']
+   EXTRA payee.routing_number: class=pii basis=both entity=CA_SIN names=['ABA_ROUTING_NUMBER']
+   EXTRA fraud_alert.card_id: class=pci basis=names entity=None names=['CREDIT_CARD']
+   EXTRA fee.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA statement.account_id: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+
+== mainframe: 14 tables, 200 rows each, regions CA,US
+   recall    31/49 = 63.3%
+   precision 31/38 = 81.6%
+   found by: values only 14, names only 1, both 16
+   wrong class: crdmast.CRD-HLDR-NM (pii, declared pci), crdmast.EMBOSS-NM (pii, declared pci)
+   MISS  customer_testbed.FIRST-NAME: entity=PERSON hit=0.49 free_text=True names=[]
+   MISS  customer_testbed.NOTES: entity=PERSON hit=0.15 free_text=True names=[]
+   MISS  ms_person.MS-PNAME: entity=PERSON hit=0.29 free_text=True names=[]
+   MISS  ms_person.MS-PAGE: entity=None hit=0.0 free_text=False names=[]
+   MISS  occurs_group.OG-STREET: entity=None hit=0.0 free_text=False names=[]
+   MISS  custmast.CIF-NO: entity=PERSON hit=0.02 free_text=True names=[]
+   MISS  custmast.CUST-MI: entity=None hit=0.0 free_text=False names=[]
+   MISS  custmast.BRTH-DT: entity=None hit=0.0 free_text=False names=[]
+   MISS  custmast.SOC-SEC-NO: entity=CA_SIN hit=0.075 free_text=True names=[]
+   MISS  custmast.ADDR-LN1: entity=PHONE_NUMBER hit=0.005 free_text=True names=[]
+   MISS  custmast.ADDR-LN2: entity=None hit=0.0 free_text=False names=[]
+   MISS  crdmast.CRD-EXP-DT: entity=None hit=0.0 free_text=False names=[]
+   MISS  polmast.POL-NO: entity=MEDICAL_LICENSE hit=0.025 free_text=True names=[]
+   MISS  polmast.INSD-DOB: entity=None hit=0.0 free_text=False names=[]
+   MISS  empmast.SAL-AMT: entity=PHONE_NUMBER hit=0.035 free_text=True names=[]
+   MISS  ptntmast.MRN-NO: entity=PERSON hit=0.005 free_text=True names=[]
+   MISS  ptntmast.PTNT-DOB: entity=None hit=0.0 free_text=False names=[]
+   MISS  ptntmast.DX-CD: entity=None hit=0.0 free_text=False names=[]
+   EXTRA card_txn.ACCOUNT-ID: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA card_txn.MERCHANT-CITY: class=pii basis=values entity=LOCATION names=[]
+   EXTRA acctmast.ACCT-KEY: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA acctmast.ACCT-TYP: class=pii basis=names entity=None names=['US_BANK_NUMBER']
+   EXTRA acctmast.ACCT-OPEN-DT: class=pii basis=both entity=US_BANK_NUMBER names=['US_BANK_NUMBER']
+   EXTRA empmast.BANK-TRANSIT: class=pii basis=values entity=US_BANK_NUMBER names=[]
+   EXTRA ptntmast.ATTND-PHYS-NPI: class=pii basis=values entity=PHONE_NUMBER names=[]
+
+== varied: 8 tables, 200 rows each, regions CA,US,UK,ES,DE
+   recall    34/51 = 66.7%
+   precision 34/37 = 91.9%
+   found by: values only 25, names only 1, both 8
+   MISS  crm_contact.birthDate: entity=None hit=0.0 free_text=False names=[]
+   MISS  crm_contact.streetAddress: entity=PERSON hit=0.18 free_text=True names=[]
+   MISS  HrEmployee.DtOfBirth: entity=None hit=0.0 free_text=False names=[]
+   MISS  HrEmployee.AnnualSalary: entity=None hit=0.0 free_text=False names=[]
+   MISS  fr_client.date_naissance: entity=None hit=0.0 free_text=False names=[]
+   MISS  fr_client.num_secu: entity=CREDIT_CARD hit=0.035 free_text=True names=[]
+   MISS  fr_client.adresse: entity=None hit=0.0 free_text=False names=[]
+   MISS  es_paciente.fecha_nacimiento: entity=None hit=0.0 free_text=False names=[]
+   MISS  es_paciente.motivo_consulta: entity=PERSON hit=0.145 free_text=True names=[]
+   MISS  es_paciente.diagnostico: entity=PERSON hit=0.235 free_text=True names=[]
+   MISS  de_kunde.kunden_nr: entity=PERSON hit=0.03 free_text=True names=[]
+   MISS  de_kunde.geburtsdatum: entity=PHONE_NUMBER hit=0.24 free_text=True names=[]
+   MISS  de_kunde.strasse: entity=PERSON hit=0.175 free_text=True names=[]
+   MISS  web_user.login_handle: entity=PERSON hit=0.035 free_text=True names=[]
+   MISS  web_user.last_ip: entity=PHONE_NUMBER hit=0.29 free_text=True names=[]
+   MISS  web_user.bio: entity=PERSON hit=0.33 free_text=True names=[]
+   MISS  ClaimsIntake.InsuredDOB: entity=None hit=0.0 free_text=False names=[]
+   EXTRA crm_contact.countryIso: class=pii basis=values entity=LOCATION names=[]
+   EXTRA de_kunde.ort: class=pii basis=values entity=LOCATION names=[]
+   EXTRA web_user.card_last4: class=pii basis=both entity=PHONE_NUMBER names=['CREDIT_CARD']
