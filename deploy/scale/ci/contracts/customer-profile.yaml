@@ -15,7 +15,7 @@ schema:
   fields:
   - name: customer_id
     type: int8
-    nullable: false
+    nullable: true
     physical_type: utf8
     iceberg_type: string
   - name: cust_type
