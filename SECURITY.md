@@ -59,8 +59,10 @@ than a failure because no upgrade exists.
 
 The only place untrusted Avro is decoded is the Avro feed reader in
 `artio-extract/internal/fileextract`, and it does not hand the library raw
-bytes. `artio-extract/internal/avroguard` parses the container header and
-every block itself, refusing a block over 64 MiB stored or decompressed, more
+bytes. [`github.com/xogtatech/avroguard`](https://github.com/xogtatech/avroguard),
+our shared pre-validator (a stopgap until hamba ships fixes; its README says
+which check answers which advisory and when to drop it), parses the container
+header and every block itself, refusing a block over 64 MiB stored or decompressed, more
 than 4,194,304 records in a block, a string or bytes value over 8 MiB, more
 than 4,194,304 items in one array or map (summed across its blocks), nesting
 deeper than 128 levels and schema text nested deeper than 512. It then walks
@@ -69,7 +71,8 @@ loop over has been checked (MinInt64 refused, sums bounded, items present in
 the block's bytes, zero-width items capped at 1,048,576 per block) before the
 library decodes it under a dedicated `avro.Config` behind a `recover`. The
 feed reader additionally refuses map-typed schemas. Crafted inputs for each
-advisory are in `avroguard_test.go` and `fileextract/avro_bounds_test.go`.
+advisory are in the library's own tests and fuzzer, and
+`fileextract/avro_bounds_test.go` checks them against the feed reader's limits.
 
 ## Audits so far
 

@@ -17,8 +17,8 @@ import (
 
 	"errors"
 	"github.com/hamba/avro/v2"
-	"github.com/xogtatech/artio-ingest/artio-extract/internal/avroguard"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/avroguard"
 )
 
 // rowSource yields one row at a time as text, which is all a text file has.
@@ -280,7 +280,7 @@ type avroSource struct {
 // allocation), and its container reader allocates whatever block size a file
 // declares. avroguard owns the container framing and walks every datum
 // against the schema, within these bounds, before hamba decodes it. See
-// internal/avroguard for which check answers which advisory.
+// github.com/xogtatech/avroguard for which check answers which advisory.
 //
 // A value is capped at 8 MiB (a feed column, not a blob store) and a block at
 // 64 MiB decompressed; Avro writers cut blocks at 16 KiB to 1 MiB. The file
