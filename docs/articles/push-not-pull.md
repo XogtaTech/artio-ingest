@@ -170,9 +170,13 @@ recognisers.
 
 ![All 100 columns proposed](images/05b-classify-full.png)
 
-It flagged **3 of 100** columns and left 97 alone. That ratio is the useful
-part: a classifier that flags everything has told you nothing, and one that
-flags nothing is not running. Here is the one worth the whole feature:
+It flagged **3 of 100** columns and left 97 alone. That does not mean the other
+97 are clean. Measured on schemas it was not tuned on, the classifier finds
+about 78% of the personal columns
+([CLASSIFIER-RECALL-2026-12.md](../../deploy/scale/artifacts/CLASSIFIER-RECALL-2026-12.md)),
+so its proposals tell a reviewer where to start, and a person still confirms
+every column before the contract is accepted. It shortens the review; it does
+not replace it. Here is the case that shows why a person stays in the loop:
 
 ![The classifier disagreeing with itself](images/06-col-ssn.png)
 
