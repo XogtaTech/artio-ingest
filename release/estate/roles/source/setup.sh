@@ -134,7 +134,8 @@ fi
 #      $APACHE_MIRROR/kafka/<version>/<tarball>.
 #   4. Apache's mirror chooser, closer.lua?action=download, which redirects to
 #      a nearby mirror. It only does so for current releases: for anything
-#      older (3.9.1, since December 2026) it redirects to archive.apache.org.
+#      older (3.9.1 since December 2026, and in time today's default) it
+#      redirects to archive.apache.org.
 #   5. dlcdn.apache.org and downloads.apache.org (current releases only).
 #   6. archive.apache.org, the last resort: it holds every release and
 #      throttles (about 40-90 KB/s), so it alone may crawl, and it is retried,
@@ -200,6 +201,12 @@ kafka_try() {
 		[ "$n" -lt "$3" ] && say "  try $n stopped at $have (curl $rc); resuming"
 	done
 	return 1
+}
+
+# java_major: the running Java's major version, 0 when there is none.
+java_major() {
+	v=$(java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -1)
+	echo "${v:-0}"
 }
 
 # kafka_obtain <tgz> <out>: put a verified tarball at <out>.
@@ -276,13 +283,35 @@ case $SOURCE_KIND in
 	kafka )
 		# A broker on this host, KRaft so there is no ZooKeeper to run. The
 		# topic is filled at run time for the same reason the file is.
+		# Kafka 4 brokers need Java 17 or later. default-jre-headless is 21 on
+		# Ubuntu 24.04 and 17 on Debian 12, but 11 on Ubuntu 22.04, where 17 is
+		# a package of its own.
 		pkg_install default-jre-headless
-		KAFKA_VERSION=${KAFKA_VERSION:-3.9.1}
+		if [ "$(java_major)" -lt 17 ]; then
+			pkg_install openjdk-17-jre-headless
+			update-alternatives --set java "$(update-alternatives --list java | grep -- '-17-' | head -1)" >/dev/null
+		fi
+		[ "$(java_major)" -ge 17 ] || fail "Kafka 4 needs Java 17 or later; this host has $(java_major)"
+		# 4.x: a current release, so Apache's mirrors carry it (3.9.1 had gone
+		# to archive.apache.org only, a ~50-minute download). 4.0 dropped
+		# ZooKeeper and the oldest protocol versions (KIP-896); the extractor's
+		# client is checked against 4.x brokers in CI (the kafka-broker job).
+		KAFKA_VERSION=${KAFKA_VERSION:-4.3.2}
 		SCALA_VERSION=${SCALA_VERSION:-2.13}
 		KAFKA_HOME=/opt/kafka
-		if [ ! -x "$KAFKA_HOME/bin/kafka-server-start.sh" ]; then
+		# What is installed, from the client jar's name: a host installed with
+		# another release (3.9.1, before this default moved) is upgraded in
+		# place rather than left on it because a broker is already there.
+		have=$(ls "$KAFKA_HOME"/libs/kafka-clients-*.jar 2>/dev/null | head -1 |
+			sed -n 's/.*kafka-clients-\(.*\)\.jar$/\1/p')
+		if [ ! -x "$KAFKA_HOME/bin/kafka-server-start.sh" ] || [ "$have" != "$KAFKA_VERSION" ]; then
 			tgz="kafka_$SCALA_VERSION-$KAFKA_VERSION.tgz"
 			kafka_obtain "$tgz" "/tmp/$tgz"
+			if [ -n "$have" ]; then
+				say "  replacing kafka $have with $KAFKA_VERSION"
+				systemctl stop xogta-kafka.service >/dev/null 2>&1 || true
+				rm -rf "$KAFKA_HOME"
+			fi
 			mkdir -p "$KAFKA_HOME"
 			tar -xzf "/tmp/$tgz" -C "$KAFKA_HOME" --strip-components=1
 			rm -f "/tmp/$tgz" "/tmp/$tgz.sha512"
@@ -298,10 +327,25 @@ case $SOURCE_KIND in
 		# where the harvest will find it.
 		install -d -o kafka -g kafka -m 0750 "$WORK/kafka-server-logs"
 		KAFKA_PORT=${KAFKA_PORT:-9092}
+		# One node that is both broker and controller. A fresh log directory
+		# gets a dynamic quorum (KIP-853, the 4.x way): the controller is
+		# found through controller.quorum.bootstrap.servers and the storage is
+		# formatted with --standalone, which makes this node the quorum's
+		# first voter. A directory formatted earlier with a static voter list
+		# (any 3.x install here) keeps it: 4.x still reads that, and its
+		# metadata is upgraded in place, so an upgrade loses no topic.
+		if [ -f "$WORK/kafka-logs/meta.properties" ] &&
+			grep -q '^controller.quorum.voters=' /etc/xogta/kafka.properties 2>/dev/null; then
+			KAFKA_QUORUM="controller.quorum.voters=1@$THIS_BIND_IP:9093"
+			KAFKA_FORMAT_MODE=""
+		else
+			KAFKA_QUORUM="controller.quorum.bootstrap.servers=$THIS_BIND_IP:9093"
+			KAFKA_FORMAT_MODE="--standalone"
+		fi
 		cat >/etc/xogta/kafka.properties <<EOF
 process.roles=broker,controller
 node.id=1
-controller.quorum.voters=1@$THIS_BIND_IP:9093
+$KAFKA_QUORUM
 listeners=PLAINTEXT://$THIS_BIND_IP:$KAFKA_PORT,CONTROLLER://$THIS_BIND_IP:9093
 advertised.listeners=PLAINTEXT://$THIS_BIND_IP:$KAFKA_PORT
 controller.listener.names=CONTROLLER
@@ -318,7 +362,7 @@ EOF
 		if [ ! -f "$WORK/kafka-logs/meta.properties" ]; then
 			su kafka -s /bin/sh -c "LOG_DIR=$WORK/kafka-server-logs $KAFKA_HOME/bin/kafka-storage.sh format -t \
 				\$(LOG_DIR=$WORK/kafka-server-logs $KAFKA_HOME/bin/kafka-storage.sh random-uuid) \
-				-c /etc/xogta/kafka.properties --ignore-formatted" >/dev/null
+				-c /etc/xogta/kafka.properties $KAFKA_FORMAT_MODE --ignore-formatted" >/dev/null
 		fi
 		install_unit xogta-kafka.service <<EOF
 [Unit]

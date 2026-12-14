@@ -269,10 +269,13 @@ in order, and what each agent records.
 ## Kafka on a source host
 
 A source host with `SOURCE_KIND=kafka` runs a broker from Apache's tarball
-(Kafka 3.9.1 by default; `KAFKA_VERSION` changes it). Since December 2026 the
-3.x line is only on archive.apache.org, which throttles to tens of KB/s: most
-of an hour for the tarball. The role takes it from the first of these that
-has it:
+(Kafka 4.3.2 by default; `KAFKA_VERSION` changes it). Apache's mirrors carry
+only current releases: a release that has dropped off them, as the 3.x line
+did in December 2026, is only on archive.apache.org, which throttles to tens
+of KB/s, most of an hour for the tarball. A current release comes from dlcdn
+in seconds (the 135 MB 4.3.2 tarball took about 5 s through the mirror
+chooser, measured December 2026). The role takes it from the first of these
+that has it:
 
 1. `KAFKA_TGZ`: a tarball already on the host. Nothing is downloaded.
 2. A tarball in the source archive (`BUNDLE_KAFKA=1 sh
@@ -282,7 +285,8 @@ has it:
    a university mirror), laid out as Apache's dist, so
    `$APACHE_MIRROR/kafka/<version>/<tarball>`.
 4. Apache's mirror chooser (`closer.lua?action=download`). It only picks a
-   nearby mirror for current releases; for 3.9.1 it sends you to the archive.
+   nearby mirror for current releases; for an older one (3.9.1, say) it sends
+   you to the archive.
 5. dlcdn.apache.org, then downloads.apache.org (current releases only).
 6. archive.apache.org, last, retried and resumed until it finishes.
 
@@ -298,6 +302,22 @@ its `KAFKA_TGZ` (or `KAFKA_SHA512` set); a bundled tarball carries it.
 of the inventory (estate.sh writes them into each source host's
 `estate.conf`), or after one host's private address to set them for that host
 alone. `estate.inventory.11box` shows the first two.
+
+The broker is a single KRaft node, broker and controller both, and needs
+Java 17 or later (the role installs it). A fresh install formats its storage
+as a dynamic quorum (`controller.quorum.bootstrap.servers`, `kafka-storage
+format --standalone`), the 4.x way. A host that already runs another release
+(3.9.1, from an estate before 0.1.5) is upgraded in place: the role replaces
+`/opt/kafka`, keeps the log directory and its static
+`controller.quorum.voters`, which 4.x still reads, so topics survive. Its
+metadata stays at the old `metadata.version` until you finalise it with
+`/opt/kafka/bin/kafka-features.sh --bootstrap-server <broker> upgrade
+--release-version 4.3`; nothing in the estate needs the newer level.
+
+The extractor's client (segmentio/kafka-go) is tested against 4.1, 4.3 and
+4.4 brokers in CI (the `kafka-broker` job), because Kafka 4.0 removed the
+oldest protocol versions (KIP-896) and a client that still sends one fails
+only on the wire.
 
 ## Rehearsing in containers
 
