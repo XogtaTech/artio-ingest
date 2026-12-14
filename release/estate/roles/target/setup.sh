@@ -83,7 +83,10 @@ if [ ! -x /usr/local/bin/weed ]; then
 	tag=${SEAWEEDFS_VERSION:-$(curl -s --max-time 20 https://api.github.com/repos/seaweedfs/seaweedfs/releases/latest |
 		grep -m1 '"tag_name"' | sed 's/.*: *"//;s/".*//')}
 	[ -n "$tag" ] || tag=4.47
-	curl -fsSL --max-time 120 -o /tmp/weed.tgz \
+	# About 50 MB. Two minutes was not enough on a slow link (a rehearsal
+	# behind a proxy got a fifth of it), so the limit is the source role's for
+	# Kafka, and a transient failure is retried.
+	curl -fsSL --max-time 900 --retry 3 --retry-delay 5 -o /tmp/weed.tgz \
 		"https://github.com/seaweedfs/seaweedfs/releases/download/$tag/linux_$arch.tar.gz" ||
 		fail "could not download seaweedfs $tag"
 	tar xzf /tmp/weed.tgz -C /tmp
