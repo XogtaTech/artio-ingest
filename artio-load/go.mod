@@ -14,6 +14,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.114.9
 	github.com/rivian/delta-go v0.0.0-20250505155909-2bc9f0a2fdda
 	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1
+	github.com/xogtatech/artio-ingest/artio-secrets v1.2.0
 	github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.1
 	modernc.org/sqlite v1.61.1
 )
@@ -33,7 +34,6 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/twpayne/go-geom v1.7.0 // indirect
-	github.com/xogtatech/artio-ingest/artio-secrets v1.1.2-0.20261213231956-95588b3c042e // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	modernc.org/libc v1.79.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

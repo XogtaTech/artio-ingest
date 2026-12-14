@@ -121,11 +121,11 @@ Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed). Each
 command installs on its own from its module path; there is no checkout to
 make and no `replace` to resolve:
 
-    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@main
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@main
-    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@main
-    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@main
-    go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@main
+    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.2.0
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.2.0
+    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.2.0
+    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.2.0
+    go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.2.0
 
 From a checkout, `sh docs/install.sh [prefix]` builds all of them and
 `artio-etl` into `<prefix>/bin` (see [docs/INSTALL.md](docs/INSTALL.md)). To

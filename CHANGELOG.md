@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.2.0
 
 ### Upgrade notes
 
@@ -32,9 +32,76 @@
     `OTEL_EXPORTER_OTLP_HEADERS`), and the values artio-run hands its own
     children (`PARQ_DSN`, `CLOUDCOPY_AUTH`, `PUSHPARQ_CATALOG_PROPS`), which
     it resolved under this rule first.
-- The commands in this repository require artio-secrets at a pseudo-version of
-  this change; a release pins them to the artio-secrets tag.
 - The platform demo writes its secrets to `.state/secrets/` and hands them
   over as `NAME_FILE` (`deploy/platform-demo/secret-files.sh`). It needs the
   matching releases of Artio Keyring, Artio Custody, Artio Orchestra, Artio
   DR and artio-etl, which read secrets the same way.
+
+### Added
+
+- artio-extract `connect -contract=v2` (`source.contract: v2` in a contract):
+  **experimental** host for artio-connect's connector contract v2. A
+  connector with a v2 side is read through `connectv2`; any other through v1.
+  Values are turned back into their v1 text forms and landed in plan order,
+  so the stages see the rows v1 gives them (byte-identical Parquet against v1
+  for the reference connector, in process and over process protocol 2, with
+  protection applied). `-drop` becomes the projection, the watermark bound a
+  filter, splits are read ahead up to `-transform-workers` at once, and
+  `-watermark-column` / `-since-*` give incremental reads. Resume tokens are
+  not used. artio-run passes `-contract v2` and, under v2 only, allows
+  `extract.watermark_column` on a connector source. The default stays v1.
+- Nightly scale test at CI size (`deploy/scale/ci/`, `nightly.yml`;
+  `scale.yml` by hand at a larger size): an EBCDIC unload and a Postgres
+  extraction tokenized through Artio Custody and Artio Keyring at their
+  release tags, landed in an Iceberg lake, read back and gated against every
+  PAN in the feed and a baseline taken near the slow end of four CI runs.
+- Classifier (authoring API): a column-name dictionary (tokenised and
+  squashed names, common abbreviations, health special-category fields), free
+  text decided by length, and birth dates kept only under a birth-like name.
+  Held-out recall 65.2% -> 78.3%, precision 68.2% -> 83.3%
+  (`deploy/scale/artifacts/CLASSIFIER-RECALL-2026-12.md`, with the held-out
+  sets and the offline scorer).
+
+### Fixed
+
+- artio-extract `sql -parallel` with an object-store `-out` (`s3://...`)
+  created a local directory named `s3:`, reported the URI as delivered and
+  wrote nothing to the store. It now exits 2 and says what to do instead; the
+  estate's Postgres source job drops `-parallel` for object-store
+  destinations.
+- Estate installer (`release/estate`, `docs/ESTATE.md`):
+  - `estate.sh install` exited 0 when a role failed; it now fails naming the
+    host and role. `status` lists failed and inactive units.
+  - A host whose private address changed kept its old certificate; the
+    certificate is reissued when its extensions change.
+  - `harvest` ran every file in `/usr/local/bin` with `-version`, and
+    `k3s-uninstall.sh` removed the control plane; only ELF binaries are run.
+  - The standby's replication password was visible in the process list; it
+    goes through a passfile. The firewall no longer flushes the tables k3s
+    keeps (it owns only `table inet xogta`), and on an orchestra host it
+    accepts the pod network.
+  - Custody role: a vault that never started is no longer mistaken for one
+    that lost its key (which pointed at a destructive reset).
+  - Orchestra role: installs the artio-orchestra v1.1 charts the way that
+    repository's smoke test does (recorded image tag, vendored Airflow
+    dependency, anonymous pulls of the public images, the Secrets the charts
+    need, a wait for a Ready node).
+  - Source role: secrets in owner-only files under
+    `/etc/xogta/source-secrets`, with `source.env` naming them; an existing
+    FF1 key is moved, never regenerated.
+  - Backups take the keyring secrets directory, not `keyring.env`.
+  - `rehearse-lxd.sh`: one box first (`REHEARSE_BOXES`), cgroup v2, memlock
+    for artio-keyringd and Vault, and a run beside Docker (egress through a
+    proxy on the bridge, macvlan for the private network).
+
+### Changed
+
+- artio-extract requires artio-connect v1.1.1 (fixes `ToV1` handing out
+  buffered rows after cancellation) and artio-hana v0.2.0.
+- Module tags v1.2.0: artio-secrets and artio-tokstage (libraries), and
+  artio-run, artio-extract, artio-load, artio-ship and artio-decode
+  (commands; artio-decode is unchanged since v1.1.1 and tagged so every
+  command installs at `@v1.2.0`). The commands require artio-secrets v1.2.0
+  and artio-extract artio-tokstage v1.2.0. artio-catalog, artio-dq,
+  artio-legacyenv and artio-obs are unchanged and stay at v1.1.1; the
+  iceberg-go fork stays at `third_party/iceberg-go/v0.8.0-artio.1`.
