@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fix: artio-decode `-emit json` honours the framing options
+
+- `-emit json` dropped every framing `-O` option: `is_rdw_big_endian`,
+  `is_bdw_big_endian`, `rdw_adjustment`, `bdw_adjustment`,
+  `is_rdw_part_of_record_length`, `record_start_offset`,
+  `record_end_offset`, `minimum_record_length`, `maximum_record_length`,
+  `ignore_spanned_flag`, `file_start_offset`, `file_end_offset`, and also
+  `copybook_format` and `record_name`. A file that converted to Parquet
+  failed as JSON (`reader: short RDW record`), or decoded its header bytes
+  as data. All of them now reach the decoder, as they do on the Parquet
+  path.
+- `-limit` now reads through the streaming decoder and stops at the last
+  record it needs. Its own RDW walker assumed big-endian descriptors with no
+  adjustment, so the same files failed there too.
+
 ## v1.3.0
 
 Only artio-extract changed (`artio-extract/v1.3.0`); every other module is
