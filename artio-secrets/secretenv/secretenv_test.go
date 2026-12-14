@@ -157,7 +157,7 @@ func TestBothIsRefused(t *testing.T) {
 
 func TestLooseFileRefused(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("no mode bits")
+		t.Skip("no mode bits; secretenv_windows_test.go checks the ACL")
 	}
 	p := secretFile(t, "a", 0o644)
 	if _, _, err := Load(MapEnv{"K_FILE": p}, "K", true); !errors.Is(err, ErrPermissions) {
