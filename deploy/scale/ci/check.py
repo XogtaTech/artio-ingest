@@ -13,8 +13,8 @@ Correctness, each a failure:
     Custody's gateway by the principal allowed to, give back the PAN in the
     feed for that transaction; sampled ciphertexts, decrypted by Keyring for
     the row's subject, give back the source value
-  - protection: no Luhn-valid card number anywhere in the card table's text
-    columns or in its token column; no protected profile value equal to its
+  - protection: no PAN from the feed in the token column, nor in any text
+    column of a data file, whole or inside a longer value; no protected profile value equal to its
     source; masked values keep only their trailing characters; a principal
     without the capability is refused by both services
 
@@ -41,6 +41,7 @@ import urllib.error
 import urllib.request
 
 import fastavro
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.fs as pafs
 import pyarrow.parquet as pq
@@ -157,7 +158,6 @@ class Lake:
         return snap, files
 
     def read(self, files, columns=None):
-        import pyarrow as pa
         tables = [pq.read_table(p, columns=columns, filesystem=self.fs) for p, _ in files]
         return pa.concat_tables(tables) if tables else None
 
@@ -204,20 +204,41 @@ def check_card(args, lake: Lake, files, txn: int) -> None:
     t = lake.read(files, ["txn_id", "card_number"])
     tokens = t["card_number"]
     expect(pc.sum(pc.is_null(tokens)).as_py() in (0, None), "card_txn: every row has a token")
-    hits = luhn_hits(tokens.to_pylist())
-    expect(hits == 0, f"card_txn: {hits} Luhn-valid card numbers in card_number ({t.num_rows} values scanned)")
-    # Every text column of the first file: a PAN that escaped into another
-    # field would be found here.
-    first = pq.read_table(files[0][0], filesystem=lake.fs)
-    text = [c for c in first.column_names if str(first.schema.field(c).type) in ("string", "large_string")]
-    hits = sum(luhn_hits(first[c].to_pylist()) for c in text if c != "txn_id")
-    expect(hits == 0, f"card_txn: no Luhn-valid number in {len(text)} text columns of {first.num_rows} rows")
 
-    # The round trip. The feed is fixed-length: record i is transaction i
-    # (day 1), so a sampled transaction's PAN is read straight from its place.
+    # Every PAN the feed holds, read from the feed itself. A PAN anywhere in
+    # the lake is a leak; a Luhn test alone cannot say so, because Custody's
+    # tokens are digit strings often enough that some pass it by chance.
     layout, reclen = copybook(os.path.join(args.work, "data", "card_txn_v2.cpy"))
     feed = sorted(glob.glob(os.path.join(args.work, "landing", "card_txn_*.dat")))[0]
     expect(os.path.getsize(feed) == reclen * txn, f"card_txn: the feed is {txn} records of {reclen} bytes")
+    o, w = layout["CARD-NUMBER"]
+    pans = set()
+    with open(feed, "rb") as f:
+        while True:
+            chunk = f.read(reclen * 65536)
+            if not chunk:
+                break
+            for i in range(0, len(chunk), reclen):
+                pans.add(chunk[i + o:i + o + w].decode("cp037").strip())
+    pan_array = pa.array(sorted(pans))
+    leaked = pc.sum(pc.is_in(tokens, value_set=pan_array)).as_py() or 0
+    expect(leaked == 0, f"card_txn: none of the feed's {len(pans):,} PANs is a token ({t.num_rows:,} tokens)")
+    # Every text column of the first data file: a PAN that escaped into
+    # another field, whole or inside a longer value, would be found here.
+    first = pq.read_table(files[0][0], filesystem=lake.fs)
+    text = [c for c in first.column_names if str(first.schema.field(c).type) in ("string", "large_string")]
+    found = 0
+    for c in text:
+        col = first[c]
+        found += pc.sum(pc.is_in(col, value_set=pan_array)).as_py() or 0
+        for v in pc.filter(col, pc.match_substring_regex(col, r"\d{13,19}")).to_pylist():
+            found += sum(1 for m in PAN_RUN.findall(v) if m in pans)
+    expect(found == 0, f"card_txn: no PAN from the feed in {len(text)} text columns of {first.num_rows:,} rows")
+    NOTES.append(f"card_txn: {luhn_hits(tokens.to_pylist()):,} of {t.num_rows:,} tokens happen to pass a Luhn "
+                 "check (digit-string tokens do, by chance); none is a PAN from the feed")
+
+    # The round trip. The feed is fixed-length: record i is transaction i
+    # (day 1), so a sampled transaction's PAN is read straight from its place.
     rows = t.to_pylist()
     sample = random.Random(7).sample(rows, min(SAMPLE, len(rows)))
     src = {}
@@ -391,6 +412,8 @@ def summary(args, sizes, results, g) -> str:
         lines += ["**Failed:**", ""] + [f"- {f}" for f in FAILURES]
     else:
         lines.append("All correctness checks passed: row counts, reconciliation, token round trip, protection.")
+    if NOTES:
+        lines += [""] + [f"- {n}" for n in NOTES]
     return "\n".join(lines) + "\n"
 
 
