@@ -14,7 +14,10 @@ import (
 // whenever it is run, so a test can tell whether it was executed at all.
 func writeConnector(t *testing.T, dir, kind, marker string) (path, sum string) {
 	t.Helper()
-	body := "#!/bin/sh\n: > '" + marker + "'\n" +
+	// touch, and never mind if it fails: on Linux the sandbox denies a
+	// connector writes outside its own directory, which a run that was
+	// allowed must survive. A refused executable never gets that far.
+	body := "#!/bin/sh\ntouch '" + marker + "' 2>/dev/null || true\n" +
 		`printf '%s\n' '{"protocol":1,"connectors":[{"kind":"` + kind + `","describe":"allow-list test"}]}'` + "\n"
 	path = filepath.Join(dir, "artio-connector-"+kind)
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
