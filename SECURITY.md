@@ -41,10 +41,14 @@ it should not.
   passwords and certificates on purpose, and are not deployment manifests.
 - Artio Custody, Artio Keyring and the other Artio parts: they have their own
   repositories, and reports for them go to the same address.
-- A connector executable installed in the connectors directory: it is trusted
-  as the platform binary is (see "Connectors and what they are trusted with"
-  in `artio-extract/README.md`). A way for an unlisted executable to run while
-  `ARTIO_CONNECTORS_ALLOW` is set is in scope.
+- What a connector executable does within what it is allowed: without
+  trusted keys it is trusted as the platform binary is, and on Linux it is
+  confined only as far as artio-connect's sandbox goes (see "Connectors and
+  what they are trusted with" in `artio-extract/README.md`). In scope: an
+  unlisted executable running while `ARTIO_CONNECTORS_ALLOW` is set, an
+  unsigned or altered one running while `ARTIO_CONNECTORS_TRUSTED_KEYS` is
+  set, and a sandboxed connector reaching what the README says it cannot
+  (report sandbox escapes in artio-connect, which implements it).
 - Findings that need an attacker who already controls the host or the account
   that runs the platform.
 

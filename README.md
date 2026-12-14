@@ -47,11 +47,14 @@ builds and tests without them.
 
 - **No production deployment yet**, and no tagged release. The prebuilt
   binary channel described in `docs/INSTALL.md` is not published.
-- **Connectors are not sandboxed.** An installed connector runs as the
-  account that runs artio-extract, with its file and network access, and is
-  handed the source's credential; nothing signs it. `ARTIO_CONNECTORS_ALLOW`
-  is a SHA-256 allow-list checked at load, not a sandbox, so keep the
-  connectors directory writable only by the platform account
+- **Connectors are sandboxed only on Linux, and signed only if you ask.**
+  Installed connectors are refused unless signed by a trusted key when
+  `ARTIO_CONNECTORS_TRUSTED_KEYS` is set. Without it nothing is checked
+  (with a warning). On Linux each connector runs under Landlock, a seccomp
+  deny-list and `no_new_privs`, as far as the kernel allows. Network limits
+  are by TCP port only, and only for a signed manifest that declares them.
+  On macOS and Windows there is no sandbox. Keep the connectors directory
+  writable only by the platform account
   ([artio-extract/README.md](artio-extract/README.md#connectors-and-what-they-are-trusted-with)).
 - **Connector contract v2 is experimental.** `artio-extract connect
   -contract=v2` (`source.contract: v2`) reads through artio-connect's

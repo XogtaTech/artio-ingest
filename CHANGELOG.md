@@ -4,6 +4,16 @@
 
 ### Upgrade notes
 
+- **Installed connectors run sandboxed on Linux, and can be required to be
+  signed.** artio-extract now uses artio-connect's connector trust (pinned
+  to its pre-release commit; re-pin to the tag before release). With
+  `ARTIO_CONNECTORS_TRUSTED_KEYS` set, an unsigned or altered connector is
+  refused before it runs. On Linux, a connector that reads files outside
+  its own directory (a TLS CA file its options name, say) now needs
+  `ARTIO_CONNECTORS_SANDBOX_READ`, or `ARTIO_CONNECTORS_SANDBOX=off`.
+  `ARTIO_CONNECTORS_ALLOW` is unchanged. See "Connectors and what they are
+  trusted with" in `artio-extract/README.md`.
+
 - **Breaking: secrets are read from files by default.** A secret `NAME` is
   read from the owner-only file (mode 0400 or 0600) that `NAME_FILE` names. A
   secret supplied as the plain environment variable `NAME` is now refused at
