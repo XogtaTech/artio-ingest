@@ -1,0 +1,163 @@
+# The scale test, end to end on one GitHub-hosted runner: real extraction,
+# tokenisation against a real Artio Custody and Artio Keyring built from
+# their release tags, a load into an Iceberg lake, and the lake read back.
+# deploy/scale/ci/run.sh is the whole procedure; this file only provides the
+# runner, the checkouts and the toolchain.
+#
+# Two ways in:
+#   - nightly.yml calls it every night at size ci (1,000,000 customers and
+#     2,000,000 card transactions), the size that fits a standard runner in
+#     well under the hour;
+#   - run it by hand (Actions > scale > Run workflow) at size large, five
+#     times that, for a bigger look on demand. Large has no baseline, so it
+#     records its rates and gates nothing.
+#
+# The rates are a shared 4-vCPU runner's, with every service on the same
+# machine: they catch a regression in this repository and say nothing about
+# what an estate does. deploy/scale/ci/README.md says what it covers.
+
+name: scale
+
+on:
+  workflow_call:
+    inputs:
+      size:
+        description: "ci or large"
+        type: string
+        default: ci
+  workflow_dispatch:
+    inputs:
+      size:
+        description: "ci: 1M customers, 2M card transactions (the nightly's). large: 5M and 10M, recorded but not gated."
+        type: choice
+        options: [ci, large]
+        default: ci
+
+permissions:
+  contents: read
+
+env:
+  # The releases the test runs against. Raised deliberately, with the
+  # baseline looked at again when either changes.
+  CUSTODY_TAG: v1.1.0
+  KEYRING_TAG: v1.2.0
+
+jobs:
+  scale:
+    name: scale (${{ inputs.size || 'ci' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ (inputs.size || 'ci') == 'large' && 240 || 60 }}
+    env:
+      SCALE_CI_SIZE: ${{ inputs.size || 'ci' }}
+      SCALE_CI_WORK: ${{ github.workspace }}/../scale-ci
+      ARTIO_BIN: ${{ github.workspace }}/../scale-ci/bin
+      CUSTODY_SRC: ${{ github.workspace }}/deps/artio-custody
+      KEYRING_SRC: ${{ github.workspace }}/deps/artio-keyring
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The two services at their release tags, as a customer installs them.
+      # fetch-depth 0 so run.sh can name the tag it built from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XogtaTech/artio-custody
+          ref: ${{ env.CUSTODY_TAG }}
+          path: deps/artio-custody
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XogtaTech/artio-keyring
+          ref: ${{ env.KEYRING_TAG }}
+          path: deps/artio-keyring
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The newest Go 1.26 patch release, as ci.yml builds with. Custody's test
+      # environment runs its schema generator with it too.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: |
+            artio-run/go.sum
+            artio-extract/go.sum
+            artio-load/go.sum
+            deploy/platform-demo/go.sum
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install check.py's dependencies
+        run: pip install -r deploy/scale/ci/requirements.txt
+
+      - name: Build the tools from this checkout
+        run: |
+          set -e
+          mkdir -p "$ARTIO_BIN"
+          for m in artio-run artio-extract artio-load; do
+            (cd "$m" && go build -trimpath -o "$ARTIO_BIN/$m" "./cmd/$m")
+          done
+
+      # The data generators this run builds (deploy/platform-demo) are in no
+      # other workflow's scan. Same rule as ci.yml: a reachable vulnerability
+      # with a fixed release fails; one without is a warning.
+      - name: Vulnerability scan (the generators)
+        working-directory: deploy/platform-demo
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          out=$("$(go env GOPATH)/bin/govulncheck" ./gen-txn ./gen-customers 2>&1) || true
+          echo "$out"
+          if echo "$out" | grep -q '^govulncheck:'; then echo "::error::govulncheck could not run"; exit 1; fi
+          if echo "$out" | grep -qE 'Fixed in: [^N]'; then echo "::error::a reachable vulnerability has a fixed release; upgrade it"; exit 1; fi
+          if echo "$out" | grep -q '^Vulnerability #'; then echo "::warning::reachable vulnerabilities with no fixed release yet (listed above)"; fi
+
+      - name: Services (lake, source, Keyring, Custody)
+        run: deploy/scale/ci/run.sh up
+
+      - name: Data
+        run: deploy/scale/ci/run.sh data
+
+      - name: Ingest
+        run: deploy/scale/ci/run.sh ingest
+
+      # Correctness, throughput (written to the job summary) and the
+      # regression gate against deploy/scale/ci/baseline.json.
+      - name: Check
+        run: deploy/scale/ci/run.sh check
+
+      - name: Service logs on failure
+        if: failure()
+        run: |
+          for c in scale-ci-keyringd tok-tokenize tok-vaultsvc tok-gateway scale-ci-catalog; do
+            echo "::group::$c"; docker logs --tail 80 "$c" 2>&1 || true; echo "::endgroup::"
+          done
+
+      # The rates, the checks' verdicts and each run's own record. Never the
+      # secrets directory, the data or the lake.
+      - name: Collect results
+        if: always()
+        run: |
+          w="$SCALE_CI_WORK"; out="$RUNNER_TEMP/scale-results"; mkdir -p "$out"
+          cp "$w"/results/* "$out"/ 2>/dev/null || true
+          cp "$w"/data/sizes.json "$out"/ 2>/dev/null || true
+          for d in "$w"/state/*/runs/*; do
+            [ -d "$d" ] || continue
+            n="$(basename "$(dirname "$(dirname "$d")")")"; mkdir -p "$out/runs/$n"
+            cp "$d"/*.json "$out/runs/$n/" 2>/dev/null || true
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scale-${{ inputs.size || 'ci' }}-results
+          path: ${{ runner.temp }}/scale-results
+          retention-days: 90
+
+      - name: Down
+        if: always()
+        run: deploy/scale/ci/run.sh down

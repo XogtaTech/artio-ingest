@@ -1,0 +1,4 @@
+# check.py reads the lake back itself: the Iceberg manifests (Avro) and the
+# data files (Parquet). The versions the rest of this repository pins.
+pyarrow==26.0.1
+fastavro==1.13.1
