@@ -124,6 +124,8 @@ Description=disable transparent huge pages (explicit huge pages are used instead
 DefaultDependencies=no
 After=sysinit.target local-fs.target
 Before=postgresql.service
+# A container cannot write these files; the host it runs on owns the setting.
+ConditionVirtualization=!container
 
 [Service]
 Type=oneshot
@@ -590,15 +592,23 @@ pg_create_standby() {
 	# and then having to be moved.
 	pg_move_datadir "$cluster" "${PG_DATA_ROOT:-/srv/pg}"
 
+	# The replication password goes to pg_basebackup in a passfile, written
+	# by the shell's own printf: in PGPASSWORD on the su command line it was
+	# readable by anyone listing processes for as long as the backup ran.
+	passfile=$(mktemp)
+	printf '%s:%s:replication:replicator:%s\n' "$primary_host" "$primary_port" "$replpass" >"$passfile"
+	chmod 0600 "$passfile"
+	chown postgres "$passfile"
 	tries=${PG_BASEBACKUP_TRIES:-60}
 	while :; do
-		if su postgres -c "PGPASSWORD='$replpass' PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem \
+		if su postgres -c "PGPASSFILE=$passfile PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem \
 			pg_basebackup -h $primary_host -p $primary_port -U replicator -D $data -R -S standby1 -X stream -c fast" \
 			>/tmp/basebackup.err 2>&1; then
 			break
 		fi
 		tries=$((tries - 1))
 		if [ "$tries" -le 0 ]; then
+			rm -f "$passfile"
 			tail -3 /tmp/basebackup.err >&2
 			fail "the base backup from $primary_host:$primary_port did not succeed"
 		fi
@@ -611,11 +621,17 @@ pg_create_standby() {
 		rm -rf "${data:?}/"*
 		sleep 10
 	done
-	rm -f /tmp/basebackup.err
+	rm -f /tmp/basebackup.err "$passfile"
 
 	pg_tune "$cluster" standby
 	pg_tls_clear_stale "$cluster"
-	su postgres -c "printf \"primary_conninfo = 'host=$primary_host port=$primary_port user=replicator password=$replpass application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n\" >> $data/postgresql.auto.conf"
+	# Appended by this shell, not through su -c, for the same reason: the
+	# password must not be on a command line. -R wrote a primary_conninfo that
+	# names the passfile just deleted; this later line overrides it.
+	printf "primary_conninfo = 'host=%s port=%s user=replicator password=%s application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n" \
+		"$primary_host" "$primary_port" "$replpass" >>"$data/postgresql.auto.conf"
+	chown postgres:postgres "$data/postgresql.auto.conf"
+	chmod 0600 "$data/postgresql.auto.conf"
 	pg_ctlcluster "$PG_VERSION" "$cluster" start >/dev/null
 }
 
@@ -949,26 +965,57 @@ fw_apply() {
 	else
 		trusted="ip saddr $private_cidr accept"
 	fi
+	# A host that carries the control plane also carries k3s, whose pods reach
+	# the API server and each other through cni0 and flannel.1: input from them
+	# and forwarding through them must pass, or the cluster cannot start
+	# (coredns, the volume provisioner and every chart wait on the API). It is
+	# decided by the host's roles, not by whether k3s is installed yet, because
+	# the standby role on the same host writes the firewall first.
+	cluster_in="" cluster_fwd=""
+	case ",${THIS_ROLE:-}," in
+		*,orchestra,* | *,raaga,* )
+			cluster_in='iifname { "cni0", "flannel.1" } accept'
+			cluster_fwd='iifname { "cni0", "flannel.1" } accept
+		oifname { "cni0", "flannel.1" } accept' ;;
+	esac
+	# Only this installer's own table is replaced. "flush ruleset" also wiped
+	# the tables k3s keeps through iptables-nft (kube-proxy's service NAT,
+	# flannel's masquerade), and so did restarting nftables.service, whose stop
+	# flushes everything. The table is loaded with nft -f instead; the service
+	# is only enabled, so it loads the same file at boot. "inet filter" is the
+	# name an earlier installer used for this table, removed so its drop policy
+	# does not outlive it.
+	old_ours=no
+	grep -q 'xogta estate installer' /etc/nftables.conf 2>/dev/null && old_ours=yes
 	cat >/etc/nftables.conf <<EOF
 #!/usr/sbin/nft -f
 # Written by the xogta estate installer. The mesh is trusted; the public
 # interface carries ssh and wireguard, and nothing else reaches a service.
-flush ruleset
-table inet filter {
+table inet xogta
+delete table inet xogta
+table inet xogta {
 	chain input {
 		type filter hook input priority 0; policy drop;
 		ct state established,related accept
 		iif lo accept
 		$trusted
+		$cluster_in
 		tcp dport $ssh_port accept
 		udp dport $wg_port accept
 		ip protocol icmp accept
 		ip6 nexthdr ipv6-icmp accept
 	}
-	chain forward { type filter hook forward priority 0; policy drop; }
+	chain forward {
+		type filter hook forward priority 0; policy drop;
+		ct state established,related accept
+		$cluster_fwd
+	}
 	chain output  { type filter hook output priority 0; policy accept; }
 }
 EOF
 	chmod 0644 /etc/nftables.conf
-	systemctl enable --now nftables >/dev/null 2>&1 || systemctl restart nftables
+	[ "$old_ours" = yes ] && nft list table inet filter >/dev/null 2>&1 &&
+		nft delete table inet filter 2>/dev/null
+	nft -f /etc/nftables.conf || fail "the firewall did not load (/etc/nftables.conf)"
+	systemctl enable nftables >/dev/null 2>&1 || true
 }
