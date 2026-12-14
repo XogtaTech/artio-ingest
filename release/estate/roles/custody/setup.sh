@@ -122,7 +122,22 @@ chown vault:vault /etc/vault.d/vault.hcl
 systemctl enable --now vault >/dev/null 2>&1 || systemctl restart vault
 
 export VAULT_ADDR="https://127.0.0.1:$VAULT_PORT" VAULT_CACERT="$TLS/ca.pem"
-for _ in $(seq 1 60); do vault status >/dev/null 2>&1 && break; sleep 1; done
+# vault status exits 0 when unsealed, 2 when sealed (every fresh or restarted
+# vault) and 1 when it cannot be asked at all. Only 1 means "not up yet": the
+# loop used to wait for 0, so it sat out its full minute on every sealed vault,
+# and a vault that never started fell through to the "initialised but the
+# unseal file is missing" branch below — a wrong diagnosis that pointed at a
+# destructive recovery for a vault that had never been written to.
+vault_up=no
+for _ in $(seq 1 60); do
+	rc=0; vault status >/dev/null 2>&1 || rc=$?
+	[ "$rc" -ne 1 ] && { vault_up=yes; break; }
+	sleep 1
+done
+if [ "$vault_up" != yes ]; then
+	journalctl -u vault -n 20 --no-pager || true
+	fail "HashiCorp Vault is not answering on 127.0.0.1:$VAULT_PORT (see its journal above)"
+fi
 
 # Initialise once. The unseal key and the root token are written next to the
 # data, which a production deployment must not do — there they belong with the
@@ -146,7 +161,7 @@ if [ ! -r /etc/xogta/vault-init.env ]; then
 		systemctl stop vault >/dev/null 2>&1 || true
 		rm -rf /var/lib/vault/*
 		systemctl start vault
-		for _ in $(seq 1 60); do vault status >/dev/null 2>&1 && break; sleep 1; done
+		for _ in $(seq 1 60); do rc=0; vault status >/dev/null 2>&1 || rc=$?; [ "$rc" -ne 1 ] && break; sleep 1; done
 		out=$(vault operator init -key-shares=1 -key-threshold=1 -format=json)
 		write_secret_env /etc/xogta/vault-init.env \
 			"VAULT_UNSEAL_KEY=$(printf '%s' "$out" | jq -r '.unseal_keys_b64[0]')" \
@@ -494,6 +509,10 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 EOF
 
+# The gateway takes no -require-secret-files: it has no such flag, and passing
+# one would stop it at startup. It needs none, because it reads no credential
+# from a variable or its command line at all: its principals and upstream
+# credentials come only from the two files above, mode 0600 and owned by tok.
 install_unit xogta-tok-gateway.service <<EOF
 [Unit]
 Description=xogtatech custody gateway (the only door off this host)
