@@ -78,6 +78,11 @@ type Config struct {
 	LogDir          string
 	JobID           string
 	BypassVault     bool
+
+	// CredentialSet is the provider's credential fields when they came from
+	// CLOUDCOPY_AUTH (a contract's auth_ref, handed over by artio-run) rather
+	// than from Vault. Never logged.
+	CredentialSet map[string]any
 }
 
 // DefaultConfig returns a Config with safe defaults.
@@ -121,10 +126,10 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.Source) == "" {
 		errs = append(errs, "--source is required")
 	}
-	if strings.TrimSpace(c.VaultSecretPath) == "" && !c.BypassVault {
-		errs = append(errs, "--vault-secret-path is required")
+	if strings.TrimSpace(c.VaultSecretPath) == "" && !c.BypassVault && c.CredentialSet == nil {
+		errs = append(errs, "--vault-secret-path is required (or CLOUDCOPY_AUTH_FILE, or --bypass-vault)")
 	}
-	if !c.BypassVault {
+	if !c.BypassVault && c.CredentialSet == nil {
 		if err := c.validateVaultAuth(); err != nil {
 			errs = append(errs, err.Error())
 		}

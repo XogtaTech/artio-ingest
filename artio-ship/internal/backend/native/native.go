@@ -155,7 +155,10 @@ func (n *Native) CopyFile(src string, _ *provider.DestURL, metadata map[string]s
 	if err != nil {
 		return err
 	}
-	key := joinKey(n.destPath, filepath.Base(src))
+	// The trigger goes where every provider's BuildManifestURL puts it, and
+	// where the log says it went: _manifests/ at the root of the bucket or
+	// container, not beside the data under --dest-path.
+	key := joinKey("_manifests", filepath.Base(src))
 	return up.upload(context.Background(), src, key, metadata, "")
 }
 

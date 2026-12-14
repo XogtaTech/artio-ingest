@@ -127,7 +127,13 @@ variable `NAME` is refused unless `artio-run run` is given
 `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1` is set (see
 `artio-secrets/README.md`).
 Resolved properties are passed to `artio-load` through its environment, not
-argv.
+argv. `auth_ref` reaches artio-ship as `--vault-secret-path` when it is a
+`vault:` reference to a whole secret, which artio-ship reads with its own
+Vault client; any other reference is resolved here and handed over as
+`CLOUDCOPY_AUTH_FILE`. It must resolve to the provider's credential set as a
+JSON object (the fields of artio-ship's Vault secret), or for `azure` to a
+bare SAS token; anything else fails the run before the extract (see
+"Credentials from a contract" in `artio-ship/README.md`).
 
 ## Artio Orchestra scheduling
 

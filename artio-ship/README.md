@@ -124,7 +124,8 @@ file artio-ship-linux-amd64  # → "statically linked"
 ```
 1.  Validate config, provider settings, and backend availability
 2.  Convert ABFSS → HTTPS (Azure only, no-op for others; abfs:// is refused)
-3.  Vault login     (AppRole / Token / Kubernetes), or --bypass-vault
+3.  Vault login     (AppRole / Token / Kubernetes), or CLOUDCOPY_AUTH_FILE,
+                    or --bypass-vault
 4.  Fetch the KV v2 secret; Provider.BuildCredentials() assembles typed credentials
 5.  SHA-256 all source files   (streaming, pre-transfer; local sources only,
                                 an HTTPS/ABFSS source is recorded as REMOTE)
@@ -332,6 +333,40 @@ and a `validation_note` pointing at Content-MD5.
 | `-v`, `--version` | | Print the version (set with `-ldflags "-X main.version=..."`) |
 
 ---
+
+## Credentials from a contract (`CLOUDCOPY_AUTH_FILE`)
+
+artio-run reads a contract's `transfer.auth_ref`. A `vault:` reference to a
+whole secret (no `#key`) becomes `--vault-secret-path`. Any other reference
+(`env:`, `file:`, `awssm:`, `azkv:`, `vault:...#key`) is resolved by
+artio-run and handed over as `CLOUDCOPY_AUTH_FILE`, an owner-only file that
+is removed when the step exits. artio-ship reads it in place of Vault:
+
+- The value is the provider's credential set, with the same field names as
+  the Vault secret above, as a JSON object:
+  `{"s3_access_key_id": "...", "s3_secret_access_key": "...", "s3_endpoint": "https://..."}`.
+  For `azure` a bare value is also accepted, and is the SAS token.
+- `auth_method` in the object sets `--auth-method` when the flag is not
+  given; without it the method comes from the fields that are present
+  (`sas_token` gives `sas`, `sp_client_secret` gives `service_principal`,
+  `aws_access_key_id` gives `access_key`, `gcs_service_account_json` gives
+  `service_account`, `gcs_access_key_id` gives `hmac`). `region` sets `--region`
+  the same way, and `s3_endpoint` sets `--endpoint`. A flag on the command
+  line wins.
+- It is read like every Artio secret: from `CLOUDCOPY_AUTH_FILE` (mode 0400
+  or 0600), and from a plain `CLOUDCOPY_AUTH` only under
+  `--allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1`, with a warning.
+  Without the opt-in, a plain `CLOUDCOPY_AUTH` is refused at startup.
+- Given together with `--vault-secret-path` or `--bypass-vault` it is
+  refused: one run has one credential source.
+- The value is never logged. The log says only that the credentials came
+  from `CLOUDCOPY_AUTH` and which auth method was used.
+
+artio-run checks the shape before the run starts, so a reference that cannot
+be a credential set (a lone secret key for `s3compat`, say) fails the run at
+preflight, not after the extract. `CLOUDCOPY_AUTH_PREVIOUS_FILE`, which
+artio-run also writes when the backend keeps a previous version, is not read:
+a transfer has no fallback across a rotation.
 
 ## Dev without Vault
 
