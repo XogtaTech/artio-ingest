@@ -18,7 +18,7 @@ README, each of which says what machine it ran on.
 |---|---|---|
 | Sources | The platform demo's card feed: a fixed-length EBCDIC (cp037) unload, 100 fields, zoned and packed decimals, with its sender's control file. The demo's KYC customer profile, 50 columns, in Postgres 17 | Real files and a real database; the data is generated (`deploy/platform-demo/gen-txn`, `gen-customers`) |
 | Extraction | `artio-run` driving `artio-extract` and `artio-load` built from this checkout, `direct-ingest`, four decode workers for the unload | Real |
-| Tokenisation | The PAN through Artio Custody's batch door (`vault-token`); names, birth date and address encrypted per customer by Artio Keyring; SSN and ID number format-preserved; email pseudonymised; phones and postal code masked | Real services, built from their release tags (`artio-custody` v1.1.0, `artio-keyring` v1.2.0). Custody by its own test environment: HashiCorp Vault (dev mode), a synchronous standby, segmented networks. Keyring's image from its own Dockerfile, over a primary with a synchronous standby set up as its test environment does |
+| Tokenisation | The PAN through Artio Custody's batch door (`vault-token`); names, birth date and address encrypted per customer by Artio Keyring; SSN and ID number format-preserved; email pseudonymised; phones and postal code masked | Real services, built from their release tags (`artio-custody` v1.2.0, `artio-keyring` v1.3.0). Custody by its own test environment: HashiCorp Vault (dev mode), a synchronous standby, segmented networks. Keyring's image from its own Dockerfile, over a primary with a synchronous standby set up as its test environment does |
 | Lake | An Iceberg REST catalog (`apache/iceberg-rest-fixture`) over an S3 gateway (`versity/versitygw`), the platform demo's local lake | Real Iceberg commits; the catalog is the reference fixture, not a production catalog |
 | Secrets | Generated per run into an owner-only directory. Keyring and Custody run with `-require-secret-files`; the source DSN and the lake key are `file:` references; the two values `artio-extract` takes only from its environment (the FPE key, Keyring's service token) are read from their files into that one process | Never printed, never uploaded |
 
@@ -102,10 +102,12 @@ them new to the vault, so the card pipeline is mostly a cold mint. Of the
 tokens are often digit strings); none is a PAN from the feed, which is what
 the protection check asserts.
 
-Found on the way, in the services' own test environments at these tags:
+Found on the way, in the services' own test environments at the tags it first ran:
 `artio-keyring` v1.2.0 and `artio-custody` v1.1.0 both wait for their primary
 with `pg_isready` over the socket, which the Postgres image's temporary init
 server answers, and then reach the primary over TCP while it restarts. On a
 CI runner that failed four of the eight bring-ups made while building this. `run.sh` stands up Keyring's
 pair itself with a TCP wait and retries Custody's script when it stops in its
-Postgres section; the fix belongs in those repositories.
+Postgres section. At `artio-custody` v1.2.0 the retries alone lost three in a
+row, so Custody's script now also runs with a `docker` shim on its `PATH` that
+sends its `pg_isready` checks over TCP. The fix belongs in those repositories.

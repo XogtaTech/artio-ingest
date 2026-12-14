@@ -39,8 +39,8 @@ permissions:
 env:
   # The releases the test runs against. Raised deliberately, with the
   # baseline looked at again when either changes.
-  CUSTODY_TAG: v1.1.0
-  KEYRING_TAG: v1.2.0
+  CUSTODY_TAG: v1.2.0
+  KEYRING_TAG: v1.3.0
 
 jobs:
   scale:

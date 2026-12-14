@@ -21,9 +21,11 @@
 #   CUSTODY_SRC          an artio-custody checkout at its release tag
 #
 # Every secret is generated here, into SCALE_CI_WORK/secrets (owner-only), and
-# reaches each service as a file: Keyring and Custody run with
-# -require-secret-files, the source DSN and the lake's key are file:
-# references. Nothing is printed.
+# reaches each service as a file: Keyring and Custody read every secret from a
+# file (their default since v1.3.0 and v1.2.0; Keyring is also given
+# -require-secret-files), the extract its three through *_FILE, and the source
+# DSN and the lake's key are file: references. No -allow-env-secrets anywhere.
+# Nothing is printed.
 #
 # Artio Custody's test environment names its containers tok-*, and starts by
 # removing any it finds, so `up` must never run on a machine where another
@@ -87,6 +89,9 @@ secret() {  # <file>: a new random value, written once, owner-only
 secrets() {
   mkdir -p "$SECRETS"; chmod 700 "$SECRETS"
   secret lake-key; secret source-password; secret fpe-key
+  # The batch door is inside the CDE and unauthenticated; the extract still
+  # takes its credential as a file, as it takes every secret by default.
+  [ -s "$SECRETS/vault-auth" ] || (umask 077; echo batch-door-in-cde > "$SECRETS/vault-auth")
   mkdir -p "$SECRETS/keyring"; chmod 700 "$SECRETS/keyring"
   for s in kek kek-restricted capability api-token; do secret "keyring/$s"; done
   (umask 077
@@ -248,9 +253,24 @@ up_custody() {
   # script starts by tearing down what it made, and its image builds are
   # cached after the first try, so a failure in its Postgres section is met
   # by running it again.
-  local try
+  #
+  # At v1.2.0 the race lost three tries in a row on a runner, so the script
+  # also runs with a docker shim first on its PATH that sends each of its
+  # pg_isready checks over TCP, which the init server does not listen on:
+  # ready then means the real server, as up_keyring_db does it. Everything
+  # else passes through unchanged.
+  local try shim="$WORK/custody-shim"
+  mkdir -p "$shim"
+  cat > "$shim/docker" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-}" = exec ] && [ "\${3:-}" = pg_isready ]; then
+  set -- "\$1" "\$2" "\$3" -h 127.0.0.1 "\${@:4}"
+fi
+exec $(command -v docker) "\$@"
+SHIM
+  chmod 755 "$shim/docker"
   for try in 1 2 3; do
-    if (cd "$CUSTODY_SRC" && bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1); then break; fi
+    if (cd "$CUSTODY_SRC" && PATH="$shim:$PATH" bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1); then break; fi
     # Only a failure inside its Postgres section is the race; anything else stops here.
     if [ "$try" = 3 ] || [ "$(grep -o '== [a-z ]*' "$WORK/custody-up.log" | tail -1)" != "== postgres" ]; then
       tail -40 "$WORK/custody-up.log" >&2; die "Artio Custody's test environment did not come up"
@@ -303,15 +323,16 @@ SQL
 ingest() {
   for t in artio-run artio-extract artio-load; do [ -x "$BIN/$t" ] || die "$BIN/$t is missing; build the tools first"; done
   mkdir -p "$WORK/results"
-  # The tokenisation endpoints, and the two values the extract takes only
-  # from its environment: read from their files into this subshell alone.
+  # The tokenisation endpoints, and the extract's three secrets as files: it
+  # refuses a secret in a plain variable unless run with -allow-env-secrets,
+  # which this test never is.
   (
     cd "$WORK"
     export ARTIO_VAULT_URI="http://127.0.0.1:$CUSTODY_BATCH_PORT" ARTIO_VAULT_PATH=/v1/batch/tokenize
-    export ARTIO_VAULT_AUTH=batch-door-in-cde   # the batch door is inside the CDE and unauthenticated
+    export ARTIO_VAULT_AUTH_FILE="$SECRETS/vault-auth"
     export ARTIO_KEYRING_URI="http://127.0.0.1:$KEYRING_PORT"
-    ARTIO_KEYRING_AUTH=$(cat "$SECRETS/keyring/api-token"); export ARTIO_KEYRING_AUTH
-    ARTIO_FPE_KEY=$(cat "$SECRETS/fpe-key"); export ARTIO_FPE_KEY
+    export ARTIO_KEYRING_AUTH_FILE="$SECRETS/keyring/api-token"
+    export ARTIO_FPE_KEY_FILE="$SECRETS/fpe-key"
     export ARTIO_CATALOGS_FILE="$WORK/catalogs.json" LOG_FORMAT=json
     : > "$WORK/results/timings.jsonl"
     for p in card-txn customer-profile; do
