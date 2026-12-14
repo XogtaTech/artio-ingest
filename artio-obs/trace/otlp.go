@@ -66,9 +66,15 @@ func (o *OTLP) Export(ctx context.Context, spans []*Span) error {
 //
 //	OTEL_EXPORTER_OTLP_TRACES_ENDPOINT  full traces URL, or
 //	OTEL_EXPORTER_OTLP_ENDPOINT         base URL, to which /v1/traces is added
-//	OTEL_EXPORTER_OTLP_HEADERS          k=v,k=v
+//	OTEL_EXPORTER_OTLP_HEADERS          k=v,k=v (percent-decoded)
+//	OTEL_EXPORTER_OTLP_TRACES_HEADERS   the same, winning per header
 //	OTEL_SERVICE_NAME                   overrides the service argument
 //	OTEL_SDK_DISABLED                   "true" disables tracing entirely
+//
+// Headers that carry a credential are a secret: they are read from the file
+// NAME_FILE names, and from the plain variable only when the operator opted
+// in to environment secrets (headers.go). A refused or unreadable header
+// variable leaves tracing off and is the error returned.
 //
 // With no endpoint set the provider is a no-op, and the error is
 // ErrNoEndpoint so a caller can log that tracing is off without treating it
@@ -89,13 +95,14 @@ func FromEnv(service string, opts ...Option) (*Provider, error) {
 	if u == "" {
 		return New(service, nil, opts...), ErrNoEndpoint
 	}
-	exp := &OTLP{URL: u, Headers: map[string]string{}}
-	for _, kv := range strings.Split(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), ",") {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			exp.Headers[strings.TrimSpace(k)] = strings.TrimSpace(v)
-		}
+	headers, err := headersFromEnv()
+	if err != nil {
+		// A credential refused (or unreadable) is not sent, and an exporter
+		// without it would only be turned away: tracing is off, and the
+		// caller is told why.
+		return New(service, nil, opts...), err
 	}
-	return New(service, exp, opts...), nil
+	return New(service, &OTLP{URL: u, Headers: headers}, opts...), nil
 }
 
 // The OTLP JSON shapes. Only the fields a span needs.

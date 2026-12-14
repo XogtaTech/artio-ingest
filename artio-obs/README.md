@@ -58,9 +58,40 @@ as flags:
 | `ADMIN_ADDR` | `-admin-addr` | where `/metrics`, `/live`, `/ready` and `/debug/pprof/` are served; empty disables |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | base URL of an OTLP/HTTP collector; unset means no traces (logged once at startup) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | | full traces URL, overriding the above |
-| `OTEL_EXPORTER_OTLP_HEADERS` | | `k=v,k=v` sent with every export |
+| `OTEL_EXPORTER_OTLP_HEADERS` | | `k=v,k=v` sent with every export; values percent-decoded. A credential is read from `OTEL_EXPORTER_OTLP_HEADERS_FILE` (below) |
+| `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | | the same, for traces; wins over the above for a header both name |
 | `OTEL_SERVICE_NAME` | | overrides the service name |
 | `OTEL_SDK_DISABLED` | | `true` turns tracing off even with an endpoint |
 | `TRACEPARENT` | | for a command-line tool: the parent span to continue |
 
 `artio-ingest/deploy/observability` has the stack that receives all of it.
+
+### Exporter headers are a secret when they carry a credential
+
+The headers are how a collector or a vendor authenticates the exporter, and
+artio-obs reads them itself, so they follow the rule every Artio secret does
+(`artio-secrets/secretenv`). A header carries a credential when its name,
+ignoring case, contains `auth`, `key`, `token`, `secret`, `password`,
+`passwd`, `credential`, `cookie`, `session`, `signature` or `dsn`, or is
+`x-honeycomb-team`, or when its value starts with `Bearer ` or `Basic `. So
+`Authorization`, `api-key`, `dd-api-key`, `x-sf-token`,
+`lightstep-access-token` and `uptrace-dsn` count, and `x-scope-orgid` and
+`x-honeycomb-dataset` do not.
+
+- A variable whose headers carry a credential is read from the owner-only
+  file `OTEL_EXPORTER_OTLP_HEADERS_FILE` (or `..._TRACES_HEADERS_FILE`)
+  names, in the same `k=v,k=v` form. From the plain variable it is accepted
+  only with `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1`, and is
+  warned about once.
+- Not opted in, the plain variable is refused. Tracing is then off, no header
+  is sent, and `trace.FromEnv` returns the refusal, which names the `_FILE`
+  variable and never the value. The commands log it as "tracing is off".
+- Headers with no credential stay in the plain variable.
+- Both the variable and its `_FILE` is refused.
+
+`OTEL_EXPORTER_OTLP_METRICS_HEADERS` and `OTEL_EXPORTER_OTLP_LOGS_HEADERS`
+are not read. artio-obs exports no metrics or logs over OTLP (metrics are
+scraped or pushed to a Pushgateway, and logs go to stderr). No command in
+this repository links an OpenTelemetry OTLP exporter that would read any of
+these variables for itself. The OpenTelemetry SDK packages that the cloud
+SDKs bring in do not read `OTEL_EXPORTER_OTLP_*`.
