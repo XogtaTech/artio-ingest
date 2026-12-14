@@ -262,7 +262,9 @@ step "credentials"
 # that reads the file. Generated once and kept.
 #
 # Every secret is a file of its own under $SECRETS, mode 0400, and source.env
-# holds only the *_FILE variables naming them: artio-extract refuses a secret
+# holds only the *_FILE variables naming them, the object store's key included:
+# no AWS_SECRET_ACCESS_KEY, since the extract takes the S3 credentials from
+# the properties file and sets them for its own S3 client; artio-extract refuses a secret
 # in a plain variable unless the operator opts in, and a variable can be read
 # back from /proc/<pid>/environ for the life of the process.
 SECRETS=/etc/xogta/source-secrets
@@ -327,8 +329,6 @@ write_secret_env /etc/xogta/source.env \
 	"XOGTA_KAFKA_HOME=${KAFKA_HOME:-}" \
 	"XOGTA_DECODE_WORKERS=$CORES" \
 	"XOGTA_S3_BUCKET=${BUCKET:-}" \
-	"AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY:-}" \
-	"AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY:-}" \
 	"AWS_REGION=us-east-1" \
 	"AWS_CA_BUNDLE=$TLS/ca.pem" \
 	"SSL_CERT_FILE=$TLS/ca.pem" \

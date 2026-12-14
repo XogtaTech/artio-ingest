@@ -207,10 +207,20 @@ step "catalog"
 # beside the data, which is enough for an estate whose catalog has one writer.
 # A deployment with several would point -catalog-uri at a REST catalog instead.
 install -d -m 0750 "$DATA/catalog"
+# The S3 properties carry the secret key, so they are a file of their own,
+# 0400, and target.env names it: artio-load and artio-etl refuse a secret in
+# a plain variable unless the operator opts in, and take the S3 credentials
+# from the properties rather than from AWS_SECRET_ACCESS_KEY.
+install -d -o root -g root -m 0700 /etc/xogta/target-secrets
+(
+	umask 077
+	printf '%s\n' "s3.endpoint=https://$THIS_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1" \
+		>/etc/xogta/target-secrets/.s3-props.new
+)
+chmod 0400 /etc/xogta/target-secrets/.s3-props.new
+mv -f /etc/xogta/target-secrets/.s3-props.new /etc/xogta/target-secrets/s3-props
 write_secret_env /etc/xogta/target.env \
-	"ARTIO_S3_PROPS=s3.endpoint=https://$THIS_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1" \
-	"AWS_ACCESS_KEY_ID=$S3_ACCESS_KEY" \
-	"AWS_SECRET_ACCESS_KEY=$S3_SECRET_KEY" \
+	"ARTIO_S3_PROPS_FILE=/etc/xogta/target-secrets/s3-props" \
 	"AWS_REGION=us-east-1" \
 	"AWS_CA_BUNDLE=$TLS/ca.pem" \
 	"SSL_CERT_FILE=$TLS/ca.pem" \
