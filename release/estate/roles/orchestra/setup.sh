@@ -35,7 +35,10 @@ PRIVATE_CIDR=${PRIVATE_CIDR:-10.77.0.0/24}
 : "${MESH_PORT:=51820}"
 
 ARTIO_ORCHESTRA_NS=${ARTIO_ORCHESTRA_NS:-artio-orchestra}
-ARTIO_ORCHESTRA_VERSION=${ARTIO_ORCHESTRA_IMAGE_TAG:-0.1.0}
+# The image tag package-estate.sh recorded from the artio-orchestra release the
+# charts came from; ARTIO_ORCHESTRA_IMAGE_TAG overrides it.
+ARTIO_ORCHESTRA_VERSION=${ARTIO_ORCHESTRA_IMAGE_TAG:-$(cat "$here/orchestra-image-tag" 2>/dev/null || true)}
+[ -n "$ARTIO_ORCHESTRA_VERSION" ] || fail "no image tag: the archive has no orchestra-image-tag and ARTIO_ORCHESTRA_IMAGE_TAG is not set"
 ARTIO_ORCHESTRA_API_PORT=${ARTIO_ORCHESTRA_API_PORT:-8080}
 ARTIO_ORCHESTRA_NODEPORT=${ARTIO_ORCHESTRA_NODEPORT:-30080}
 CHARTS=$here/charts
@@ -65,8 +68,14 @@ if ! command -v k3s >/dev/null 2>&1; then
 		--write-kubeconfig-mode 0600" sh -
 fi
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-for _ in $(seq 1 60); do k3s kubectl get nodes >/dev/null 2>&1 && break; sleep 2; done
-k3s kubectl get nodes >/dev/null 2>&1 || fail "k3s did not come up"
+# "get nodes" succeeds with an empty list before this node has registered, so
+# the wait is for the node itself to be Ready.
+for _ in $(seq 1 90); do
+	k3s kubectl get nodes --no-headers 2>/dev/null | awk '$2 == "Ready" { ok = 1 } END { exit !ok }' && break
+	sleep 2
+done
+k3s kubectl get nodes --no-headers 2>/dev/null | awk '$2 == "Ready" { ok = 1 } END { exit !ok }' ||
+	fail "k3s did not come up (no Ready node)"
 say "k3s up: $(k3s kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}')"
 
 step "helm"
@@ -95,26 +104,81 @@ elif ls /opt/xogta/images/*.tar >/dev/null 2>&1; then
 	pull_secret=""
 	say "images imported into containerd; the chart will not pull"
 else
-	fail "no image source: set GHCR_USERNAME and GHCR_TOKEN in secrets.env, or place image tarballs in /opt/xogta/images"
+	# The artio-orchestra images are public, so with neither a credential nor
+	# tarballs the chart pulls anonymously. An air-gapped host fails at the
+	# chart's --wait, with the pods' state printed below.
+	pull_secret=""
+	say "no pull secret or image tarballs; pulling $image_repo:$ARTIO_ORCHESTRA_VERSION anonymously"
 fi
 
-step "bus"
-# The Postgres bus, from the chart the repository already ships.
-helm upgrade --install artio-orchestra-bus "$CHARTS/postgres" \
-	--namespace "$ARTIO_ORCHESTRA_NS" --wait --timeout 10m >/dev/null
-say "bus up"
+step "database"
+# The charts take their credentials from Secrets the installer creates, as
+# artio-orchestra's own kind smoke does: one Postgres in the namespace, holding
+# the Master's state and the Postgres bus in separate tables. PostgreSQL reads
+# its password only when it initialises its data directory, so a re-install
+# reuses the one already in the Secret.
+kc() { k3s kubectl -n "$ARTIO_ORCHESTRA_NS" "$@"; }
+kc_secret() {
+	name=$1; shift
+	kc create secret generic "$name" "$@" --dry-run=client -o yaml | kc apply -f - >/dev/null
+}
+if kc get secret artio-orchestra-postgres-auth >/dev/null 2>&1; then
+	db_pass=$(kc get secret artio-orchestra-postgres-auth -o 'jsonpath={.data.password}' | base64 -d)
+else
+	db_pass=$(rand_hex 16)
+	kc_secret artio-orchestra-postgres-auth --from-literal=password="$db_pass"
+fi
+# The database is reached only inside the cluster, over the pod network of
+# this one host, so it runs without TLS: the chart's TLS wants a server
+# certificate for a cluster DNS name, which this estate's CA does not issue.
+dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
+kc_secret artio-orchestra-master-postgres --from-literal=dsn="$dsn"
+kc_secret artio-orchestra-bus-database --from-literal=dsn="$dsn"
+unset db_pass dsn
+# The delivery worker refuses to start without a channel. Nothing in this
+# estate authors a NOTIFY action, so both point at the discard port.
+kc_secret artio-orchestra-notification-webhooks \
+	--from-literal=webhooks.json='{"estate":"http://127.0.0.1:9/notifications","sla":"http://127.0.0.1:9/sla"}'
+
+db_values=/etc/xogta/artio-orchestra-postgres-values.yaml
+cat >"$db_values" <<EOF
+# Written by the estate installer: the control plane's own database.
+fullnameOverride: artio-orchestra-postgres
+postgres:
+  database: artio-orchestra
+  username: artio-orchestra
+  auth:
+    existingSecret: artio-orchestra-postgres-auth
+    passwordKey: password
+  tls:
+    enabled: false
+  storage:
+    size: ${ARTIO_ORCHESTRA_PG_SIZE:-10Gi}
+  backup:
+    enabled: false
+  restoreTest:
+    enabled: false
+EOF
+helm upgrade --install artio-orchestra-postgres "$CHARTS/postgres" \
+	--namespace "$ARTIO_ORCHESTRA_NS" -f "$db_values" --wait --timeout 10m >/dev/null ||
+	{ kc get pods; fail "the control plane's database did not become ready"; }
+say "database up"
 
 step "master"
 values=/etc/xogta/artio-orchestra-master-values.yaml
 cat >"$values" <<EOF
 # Written by the estate installer. The control plane for this estate: one
-# replica, the Postgres bus, and header authentication because the only thing
-# that reaches the API is the mesh.
+# replica, its state and the Postgres bus in the database above, and header
+# authentication because the only thing that reaches the API is the mesh.
 transport: postgres
+# The control plane only. The source hosts are this estate's workload, so the
+# Master Airflow the chart installs by default would be a second scheduler with
+# nothing to run, and more than a control-plane host should carry.
+airflow:
+  enabled: false
 master:
   tenantId: ${ESTATE_NAME:-xogta}
   replicas: 1
-  storageBackend: postgres
   updateStrategy: Recreate
   image:
     repository: $image_repo
@@ -122,17 +186,25 @@ master:
     pullPolicy: IfNotPresent
   api:
     port: $ARTIO_ORCHESTRA_API_PORT
+  # The API is reached through a NodePort from the mesh, which the chart's
+  # pod-selector NetworkPolicy would refuse. The host firewall admits the mesh
+  # and nothing else, and that is the boundary here.
+  networkPolicy:
+    ingressEnabled: false
   auth:
     mode: header
     adminRole: ${ARTIO_ORCHESTRA_ADMIN_ROLE:-artio-orchestra-admins}
     headerRolesTrusted: true
+    # A NodePort request arrives from the mesh, or from the pod network's own
+    # gateway once kube-proxy has rewritten it.
+    trustedProxies: ["$PRIVATE_CIDR", "${ARTIO_ORCHESTRA_POD_CIDR:-10.42.0.0/16}", "127.0.0.1/32"]
 EOF
 if [ -n "$pull_secret" ]; then
 	printf '  imagePullSecrets:\n    - name: %s\n' "$pull_secret" >>"$values"
 fi
 helm upgrade --install artio-orchestra-master "$CHARTS/master" \
 	--namespace "$ARTIO_ORCHESTRA_NS" -f "$values" --wait --timeout 15m >/dev/null ||
-	{ k3s kubectl -n "$ARTIO_ORCHESTRA_NS" get pods; fail "the master chart did not become ready"; }
+	{ kc get pods; fail "the master chart did not become ready"; }
 
 # One way in, on the mesh: a NodePort the mesh address answers on. The chart's
 # Service is ClusterIP, which nothing outside the cluster can reach.

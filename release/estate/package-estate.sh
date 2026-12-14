@@ -62,7 +62,7 @@ else
 fi
 
 if [ "${XOGTA_ALLOW_DIRTY:-no}" != yes ] && command -v git >/dev/null 2>&1; then
-	for repo in "$here" "$estate/artio-keyring" "$estate/artio-custody" "$estate/artio-etl" "$estate/mainframego"; do
+	for repo in "$here" "$estate/artio-keyring" "$estate/artio-custody" "$estate/artio-etl" "$estate/mainframego" "$estate/artio-orchestra"; do
 		[ -d "$repo/.git" ] || continue
 		if [ -n "$(cd "$repo" && git status --porcelain)" ]; then
 			echo "DIRTY_TREE: $repo has uncommitted changes; a release is built from commits." >&2
@@ -305,6 +305,26 @@ for target in $targets; do
 				[ -d "$estate/artio-orchestra/deploy/helm/$chart" ] &&
 					cp -R "$estate/artio-orchestra/deploy/helm/$chart" "$root/role/charts/$chart"
 			done
+			# The image the master chart runs is the one this artio-orchestra
+			# checkout was released as. The chart's own default tag is a
+			# placeholder no registry holds, so the role used to deploy an
+			# image that could never be pulled. A tagged checkout names its
+			# release; anything else must say which image it means.
+			orch_tag=${XOGTA_ORCHESTRA_IMAGE_TAG:-$(cd "$estate/artio-orchestra" && git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)}
+			orch_tag=${orch_tag#v}
+			if [ -z "$orch_tag" ]; then
+				echo "ORCHESTRA_UNTAGGED: $estate/artio-orchestra is not at a release tag; check one out or set XOGTA_ORCHESTRA_IMAGE_TAG." >&2
+				exit 1
+			fi
+			printf '%s\n' "$orch_tag" >"$root/role/orchestra-image-tag"
+			# The master chart declares Airflow as a dependency, and helm refuses
+			# a chart whose declared dependency is missing from charts/ even when
+			# its condition turns it off. Fetched here, pinned by Chart.lock, so
+			# the host installs from the archive and needs no chart repository.
+			command -v helm >/dev/null 2>&1 ||
+				{ echo "NO_HELM: the orchestra role vendors the master chart's dependencies; install helm." >&2; exit 1; }
+			helm dependency build "$root/role/charts/master" >/dev/null ||
+				{ echo "CHART_DEPS: helm dependency build failed for the master chart" >&2; exit 1; }
 			# The charts are artio-orchestra's work, so its notices travel too.
 			copy_notices "artio-orchestra/deploy/helm/master:-:-
 artio-orchestra/deploy/helm/postgres:-:-" "$root"
