@@ -4,6 +4,7 @@
 #   sh rehearse-lxd.sh up        make the containers and write an inventory
 #   sh rehearse-lxd.sh install   run estate.sh push + install against them
 #   sh rehearse-lxd.sh smoke     a 1M-row run through all three sources
+#   sh rehearse-lxd.sh reboot cu restart a container, prove its services return
 #   sh rehearse-lxd.sh down      delete the containers
 #   sh rehearse-lxd.sh purge     delete the containers, the network and the profile
 #
@@ -147,6 +148,11 @@ EOF
 			grep -qF '$key' /root/.ssh/authorized_keys 2>/dev/null || echo '$key' >> /root/.ssh/authorized_keys
 			chmod 600 /root/.ssh/authorized_keys
 			systemctl enable --now ssh >/dev/null 2>&1 || systemctl enable --now sshd >/dev/null 2>&1
+			# LXD gives a container a new cloud-init instance-id when its NICs
+			# change, and cloud-init then makes new ssh host keys at the next
+			# boot, which estate.sh rightly refuses. The image's first boot is
+			# done; nothing here needs cloud-init again.
+			touch /etc/cloud/cloud-init.disabled
 		" >/dev/null 2>&1 || say "  (ssh setup on $name needs a retry)"
 	done
 
@@ -158,6 +164,8 @@ EOF
 		printf 'TRANSPORT=vlan\n'
 		printf 'PRIVATE_CIDR=%s.0/24\n' "$PRIVATE_SUBNET"
 		printf 'PARTITIONS=16\n'
+		# local or manual: how custody's Vault unseals after "reboot cu".
+		printf 'VAULT_UNSEAL=%s\n' "${VAULT_UNSEAL:-local}"
 		printf 'HOSTS="\n'
 		cat "$INVENTORY.hosts"
 		printf '"\n'
@@ -249,6 +257,72 @@ cmd_install() {
 	sh "$HERE/estate.sh" push
 	sh "$HERE/estate.sh" install
 	sh "$HERE/estate.sh" status
+	sh "$HERE/estate.sh" verify
+}
+
+# reboot <name>: restart a container the way a host loses power, and prove its
+# services come back. On the custody host that is the unseal choice: with
+# VAULT_UNSEAL=local the gateway answers again with nobody involved; with
+# manual it must not until "estate.sh unseal" has been run, and then must.
+cmd_reboot() {
+	name=${1:?usage: rehearse-lxd.sh reboot <container>}
+	ip=$(public_of "$name")
+	unseal=$(sed -n 's/^VAULT_UNSEAL=//p' "$INVENTORY" | tail -1)
+	unseal=${unseal:-local}
+	step "$name: restart"
+	# LXD refuses to start a container whose macvlan eth1 shares a parent with
+	# its eth0 ("Instance DNS name conflict"), though it accepts the same NIC
+	# hot-plugged into a running one, which is how cmd_up adds it. So eth1 is
+	# taken out for the start and hot-plugged straight back, a few seconds
+	# into boot. The services that bind the private address meanwhile fail
+	# and are restarted by systemd (Restart=on-failure), as they would be on
+	# a host whose network came up late.
+	private=$(awk -v n="$name" '$1 == n { print $4 }' "$INVENTORY")
+	lxc stop "$name" 2>/dev/null || true   # already stopped is fine
+	lxc config device remove "$name" eth1 >/dev/null 2>&1 || true
+	lxc start "$name"
+	private_nic "$name" "$private"
+	for _ in $(seq 1 60); do
+		ssh -o ConnectTimeout=3 "root@$ip" true 2>/dev/null && break
+		sleep 2
+	done
+	ready() {
+		# shellcheck disable=SC2029
+		ssh "root@$ip" '. /etc/xogta/estate.conf; ok=yes
+			for p in $(systemctl list-unit-files "xogta-*.service" --no-legend | awk "{print \$1}"); do
+				systemctl is-enabled -q "$p" || continue
+				case $p in xogta-vault-unseal.service ) continue ;; esac
+				# A unit skipped by its own condition (xogta-thp in a container).
+				[ "$(systemctl show -p ConditionResult --value "$p")" = no ] && continue
+				systemctl is-active -q "$p" || { echo "  $p: $(systemctl is-active "$p")"; ok=no; }
+			done
+			[ -e /etc/systemd/system/xogta-tok-gateway.service ] &&
+				{ curl -fs -o /dev/null "http://$THIS_BIND_IP:9464/ready" || { echo "  gateway not ready"; ok=no; }; }
+			[ $ok = yes ]'
+	}
+	waited=0
+	until ready >/dev/null 2>&1; do
+		waited=$((waited + 5))
+		[ "$waited" -ge 180 ] && break
+		sleep 5
+	done
+	if ssh "root@$ip" 'test -e /etc/systemd/system/xogta-tok-gateway.service' && [ "$unseal" = manual ]; then
+		if ready >/dev/null 2>&1; then
+			fail "$name: VAULT_UNSEAL=manual, but the custody services came back without an unseal"
+		fi
+		say "  sealed after the restart, services waiting, as VAULT_UNSEAL=manual should be"
+		ONLY=$name sh "$HERE/estate.sh" unseal
+		waited=0
+		until ready >/dev/null 2>&1; do
+			waited=$((waited + 5))
+			[ "$waited" -ge 180 ] && { ready || true; fail "$name: services did not return after the unseal"; }
+			sleep 5
+		done
+		say "  $name: every service back after the operator's unseal"
+	else
+		ready || fail "$name: services did not return within 3 minutes of the restart"
+		say "  $name: every service back by itself (VAULT_UNSEAL=$unseal) after ${waited}s"
+	fi
 }
 
 # public_of <name>: the address ssh reaches a container on, from the inventory.
@@ -300,6 +374,7 @@ case ${1:-} in
 	up )      shift; cmd_up "$@" ;;
 	install ) shift; cmd_install "$@" ;;
 	smoke )   shift; cmd_smoke "$@" ;;
+	reboot )  shift; cmd_reboot "$@" ;;
 	down )    shift; cmd_down "$@" ;;
 	purge )   shift; cmd_purge "$@" ;;
 	* ) sed -n '2,28p' "$0"; exit 2 ;;

@@ -5,13 +5,15 @@
 #   sh estate.sh push      copy each host its release and its configuration
 #   sh estate.sh install   run install.sh on each host, in dependency order
 #   sh estate.sh status    ask each host what it is running
+#   sh estate.sh verify    check each host holds only its roles' secrets
+#   sh estate.sh unseal    unseal the custody host's Vault (VAULT_UNSEAL=manual)
 #   sh estate.sh harvest   copy every log, metric and artifact to this machine
 #
 # Any of these takes ONLY="name name" to act on some hosts and not others:
 #
 #   ONLY="src1 tgt" sh estate.sh harvest
 #   sh estate.sh watch     harvest on a loop, so a lost box loses minutes
-#   sh estate.sh up        all four, in that order
+#   sh estate.sh up        init, push, install, status and verify, in order
 #
 # It reads an inventory — ./estate.inventory by default — whose HOSTS block is
 # one line per machine: a name, a role, a public address, a private address,
@@ -46,7 +48,11 @@
 #
 # ./estate-state holds the CA key, every host key and every shared credential.
 # It is the most sensitive directory on this machine, and nothing in it is ever
-# copied anywhere but the host it belongs to.
+# copied anywhere but the host it belongs to. A host gets only the credentials
+# its roles use (role_secret_names): a source host never holds a replication
+# password, a target never the keyring's token. The custody host's Vault
+# unseal key and installer credential come back here (<host>/vault-operator.env)
+# and go to that host only for the length of an install.
 #
 # Why the CA lives here and not on a host: a host that issues its own
 # certificate proves nothing to the others. One CA, off the estate, is what
@@ -127,6 +133,11 @@ load_inventory() {
 	PRIVATE_CIDR=${PRIVATE_CIDR:-10.77.0.0/24}
 	MESH_PORT=${MESH_PORT:-51820}
 	ARCH=${ARCH:-amd64}
+	VAULT_UNSEAL=${VAULT_UNSEAL:-local}
+	case $VAULT_UNSEAL in
+		local | manual ) ;;
+		* ) fail "VAULT_UNSEAL must be local or manual, not '$VAULT_UNSEAL'" ;;
+	esac
 	check_inventory
 }
 
@@ -183,6 +194,57 @@ standby_addr_of() {
 }
 has_role() { case ",$1," in *",$2,"* ) return 0 ;; esac; return 1; }
 primary_addr_of() { role_addr "$1"; }
+
+# role_secret_names <roles> <extras>: the secrets.env names a host with these
+# roles is given, one per line, sorted. This is the whole of what each role's
+# setup.sh reads from secrets.env:
+#
+#   keyring    the API token it serves, its pair's replication password
+#   custody    the source systems' gateway credential, its replication password
+#   standby    the replication password of the vault it follows, and no other
+#   source     the keyring token and the gateway credential it presents, and
+#              the object store's keys when the estate has a target
+#   target     the object store's keys it serves
+#   orchestra  the registry pull credentials, when the inventory gives them
+#
+# push writes each host a secrets.env of exactly these, and verify checks it.
+role_secret_names() {
+	for r in $(printf '%s' "$1" | tr ',' ' '); do
+		case $r in
+			keyring ) printf '%s\n' ARTIO_KEYRING_API_TOKEN KEYRING_REPL_PASS ;;
+			custody ) printf '%s\n' CUSTODY_SOURCE_CREDENTIAL CUSTODY_REPL_PASS ;;
+			standby )
+				case " $2 " in
+					*" STANDBY_OF=keyring "* ) echo KEYRING_REPL_PASS ;;
+					*" STANDBY_OF=custody "* ) echo CUSTODY_REPL_PASS ;;
+				esac ;;
+			source )
+				printf '%s\n' ARTIO_KEYRING_API_TOKEN CUSTODY_SOURCE_CREDENTIAL
+				[ -n "$(role_addr target)" ] && printf '%s\n' S3_ACCESS_KEY S3_SECRET_KEY ;;
+			target ) printf '%s\n' S3_ACCESS_KEY S3_SECRET_KEY ;;
+			orchestra )
+				# Only those secrets.env actually has: the pull secret is optional.
+				for k in GHCR_USERNAME GHCR_TOKEN; do
+					grep -q "^$k=" "$STATE/secrets.env" 2>/dev/null && echo "$k"
+				done ;;
+		esac
+	done | sort -u
+}
+
+# write_host_secrets: $STATE/<name>/secrets.env, the lines of the estate's
+# secrets.env that this host's roles use. Rewritten on every init, so a host
+# whose roles change gets the new set on its next push.
+write_host_secrets() {
+	name=$1 role=$2 public=$3 private=$4 extras=$5
+	names=$(role_secret_names "$role" "$extras")
+	{
+		printf '# Written by estate.sh for %s (%s): only what its roles read.\n' "$name" "$role"
+		for k in $names; do
+			grep "^$k=" "$STATE/secrets.env" || fail "$STATE/secrets.env has no $k, which $name ($role) needs"
+		done
+	} >"$STATE/$name/secrets.env"
+	chmod 600 "$STATE/$name/secrets.env"
+}
 
 # ---------------------------------------------------------------------- init
 
@@ -245,6 +307,10 @@ write_host_conf() {
 		[ -n "$ra" ] && printf 'ARTIO_ORCHESTRA_BIND_IP=%s\n' "$ra"
 		has_role "$role" keyring && { sb=$(standby_addr_of keyring); [ -n "$sb" ] && printf 'KEYRING_STANDBY_IP=%s\n' "$sb"; }
 		has_role "$role" custody && { sb=$(standby_addr_of custody); [ -n "$sb" ] && printf 'CUSTODY_STANDBY_IP=%s\n' "$sb"; }
+		# How the custody host's Vault is unsealed after a restart (roles/
+		# custody/setup.sh, "unseal"): local, from a key encrypted to the host,
+		# or manual, by an operator with "sh estate.sh unseal".
+		has_role "$role" custody && printf 'VAULT_UNSEAL=%s\n' "$VAULT_UNSEAL"
 		if has_role "$role" standby; then
 			of=$(printf '%s' "$extras" | tr ' ' '\n' | sed -n 's/^STANDBY_OF=//p')
 			[ -n "$of" ] || fail "$name is a standby with no STANDBY_OF=..."
@@ -324,7 +390,8 @@ cmd_init() {
 
 	step "per-host configuration"
 	hosts_each write_host_conf
-	say "wrote estate.conf for each host"
+	hosts_each write_host_secrets
+	say "wrote estate.conf and a secrets.env of its roles' credentials for each host"
 
 	step "scrape configuration"
 	write_prometheus_config
@@ -392,7 +459,10 @@ push_host() {
 		"$STATE/ca.pem" "$STATE/$name/host.crt" "$STATE/$name/host.key" \
 		"$SSH_USER@$public:/etc/xogta/tls/"
 	scp -q "$STATE/$name/estate.conf" "$SSH_USER@$public:/etc/xogta/estate.conf"
-	scp -q "$STATE/secrets.env" "$SSH_USER@$public:/etc/xogta/secrets.env"
+	# This host's credentials, not the estate's: replacing the file also takes
+	# away whatever an earlier push (which sent every host everything) left.
+	[ -r "$STATE/$name/secrets.env" ] || fail "no $STATE/$name/secrets.env; run: sh estate.sh init"
+	scp -q "$STATE/$name/secrets.env" "$SSH_USER@$public:/etc/xogta/secrets.env"
 	[ "$TRANSPORT" = wireguard ] && scp -q "$STATE/$name/wg.key" "$STATE/$name/wg.peers" \
 		"$SSH_USER@$public:/etc/xogta/"
 	true
@@ -429,18 +499,66 @@ install_one() {
 	name=$1 roles=$2 public=$3
 	for role in $(printf '%s' "$roles" | tr ',' ' '); do
 		archive="xogta-$role-$VERSION-linux-$ARCH.tar.gz"
+		# The custody role needs what this machine keeps of its Vault — the
+		# installer's AppRole and the unseal key — for the length of the
+		# install and no longer. It goes over ssh's stdin into /run (memory,
+		# gone at reboot), and the remote command removes it however the
+		# install ends. Every other role gets nothing on stdin.
+		opfile=/dev/null
+		prelude=""
+		if [ "$role" = custody ]; then
+			[ -r "$STATE/$name/vault-operator.env" ] && opfile="$STATE/$name/vault-operator.env"
+			prelude="install -d -m 0700 /run/xogta && (umask 077; cat >/run/xogta/vault-operator.env) &&"
+		fi
 		# The exit status is written to a file because it would otherwise be
 		# lost to the pipe: sed's status is the pipeline's, so a role that
 		# failed used to leave "estate.sh install" reporting success.
 		{
 			rc=0
 			ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
-				"sh /opt/xogta/release/install.sh --role $role \
+				"$prelude sh /opt/xogta/release/install.sh --role $role \
 				 --archive /opt/xogta/release/$archive \
-				 --checksums /opt/xogta/release/SHA256SUMS" 2>&1 || rc=$?
+				 --checksums /opt/xogta/release/SHA256SUMS; rc=\$?; \
+				 rm -f /run/xogta/vault-operator.env; exit \$rc" <"$opfile" 2>&1 || rc=$?
 			echo "$rc" >"$STATE/.install-rc.$name.$role"
 		} | sed "s/^/[$name $role] /"
+		# Collected even when the install failed: a Vault initialised by a
+		# run that then stopped has its only unseal key in the handoff.
+		if [ "$role" = custody ]; then collect_vault_handoff "$name" "$public"; fi
 	done
+}
+
+# collect_vault_handoff <name> <public>: what the custody role hands the
+# operator (Vault's unseal key, and the installer AppRole it issued before
+# revoking the root token) moved from the host's /run into
+# $STATE/<name>/vault-operator.env, and removed from the host.
+collect_vault_handoff() {
+	h=/run/xogta/vault-handoff.env
+	ssh "$SSH_USER@$public" "test -s $h" 2>/dev/null || return 0
+	kept="$STATE/$1/vault-operator.env"
+	if ! (
+		umask 077
+		ssh "$SSH_USER@$public" "cat $h" >"$kept.handoff" || exit 1
+		# A key the handoff names replaces the one kept; the rest stay.
+		{
+			if [ -r "$kept" ]; then
+				for k in $(sed -n 's/^\([A-Z_][A-Z0-9_]*\)=.*/\1/p' "$kept"); do
+					grep -q "^$k=" "$kept.handoff" || grep "^$k=" "$kept"
+				done
+			fi
+			cat "$kept.handoff"
+		} >"$kept.new"
+		grep -q '^VAULT_UNSEAL_KEY=' "$kept.new" && grep -q '^VAULT_INSTALLER_SECRET_ID=' "$kept.new"
+	); then
+		rm -f "$kept.handoff" "$kept.new"
+		warn "$1: could not collect $h; it is still on the host. Copy it to $kept before the host restarts"
+		return 0
+	fi
+	mv -f "$kept.new" "$kept"
+	rm -f "$kept.handoff"
+	ssh "$SSH_USER@$public" "rm -f $h" || true
+	say "[$1 custody] Vault's unseal key and installer credential are in $kept."
+	say "[$1 custody] Move a copy to your secure store: without the key nobody can unseal this vault."
 }
 
 # install_failed lists the host/role pairs whose install exited non-zero.
@@ -449,6 +567,14 @@ install_failed() {
 		[ -r "$f" ] || continue
 		[ "$(cat "$f")" = 0 ] || printf ' %s' "${f#"$STATE"/.install-rc.}"
 	done
+}
+
+# install_lines: hosts_lines narrowed to ONLY, when it is set. install walks
+# the inventory by role rather than through hosts_each, and so used to ignore
+# ONLY and reinstall every host.
+install_lines() {
+	if [ -z "${ONLY:-}" ]; then hosts_lines; return; fi
+	hosts_lines | awk -v only=" $ONLY " 'index(only, " " $1 " ")'
 }
 
 cmd_install() {
@@ -468,7 +594,7 @@ cmd_install() {
 	# were still coming up, and with six sources that is six installs failing
 	# their vault reachability check.
 	step "vaults and their standbys"
-	hosts_lines | awk '$2 ~ /(^|,)(keyring|custody|standby)(,|$)/' | {
+	install_lines | awk '$2 ~ /(^|,)(keyring|custody|standby)(,|$)/' | {
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			vault_roles=$(printf '%s' "$roles" | tr ',' '\n' |
@@ -479,14 +605,14 @@ cmd_install() {
 	}
 
 	step "target"
-	hosts_lines | awk '$2 ~ /(^|,)target(,|$)/' |
+	install_lines | awk '$2 ~ /(^|,)target(,|$)/' |
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			install_one "$name" target "$public" </dev/null
 		done
 
 	step "control plane"
-	hosts_lines | awk '$2 ~ /(^|,)orchestra(,|$)/' |
+	install_lines | awk '$2 ~ /(^|,)orchestra(,|$)/' |
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			install_one "$name" orchestra "$public" </dev/null
@@ -495,7 +621,7 @@ cmd_install() {
 	# The source hosts check both vaults at the end of their own install, so
 	# they go last. They are independent of each other and run together.
 	step "source systems"
-	hosts_lines | awk '$2 ~ /(^|,)source(,|$)/' | {
+	install_lines | awk '$2 ~ /(^|,)source(,|$)/' | {
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			install_one "$name" source "$public" </dev/null &
@@ -674,6 +800,89 @@ cmd_watch() {
 	done
 }
 
+# -------------------------------------------------------------------- verify
+#
+# Each host holds the credentials of its own roles and nothing else: its
+# secrets.env names exactly role_secret_names, nothing under /etc/xogta holds a
+# Vault token or the installer's credential, the installer state of earlier
+# releases is gone, and only a custody host with VAULT_UNSEAL=local keeps an
+# unseal key. Read on the host by a script sent over stdin, so no value is
+# ever printed: only names.
+
+# The check run on each host. WANT and UNSEAL come from the command line.
+VERIFY_SCRIPT='
+bad=""
+have=$(sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /etc/xogta/secrets.env 2>/dev/null | sort -u | paste -sd" " -)
+[ "$have" = "$WANT" ] || bad="$bad secrets.env names [$have], its roles use [$WANT];"
+[ "$(stat -c %a /etc/xogta/secrets.env 2>/dev/null)" = 600 ] || bad="$bad secrets.env is not 0600;"
+for f in /etc/xogta/vault-init.env /etc/xogta/custody-creds.env /etc/xogta/custody-approle.env \
+	/run/xogta/vault-operator.env /run/xogta/vault-handoff.env; do
+	[ -e "$f" ] && bad="$bad $f exists;"
+done
+hit=$(grep -rlsE "^(VAULT_ROOT_TOKEN|VAULT_TOKEN|VAULT_UNSEAL_KEY|VAULT_INSTALLER_SECRET_ID|ROTATE_SID|GATEWAY_VAULT_CRED|TOKENIZE_STORE_CRED)=" /etc/xogta | paste -sd" " -)
+[ -z "$hit" ] || bad="$bad a Vault or custody credential is in $hit;"
+key=no; { [ -e /etc/xogta/vault-unseal.cred ] || [ -e /etc/xogta/vault-unseal.key ]; } && key=yes
+case $UNSEAL in
+	local ) [ $key = yes ] || bad="$bad VAULT_UNSEAL=local but no unseal credential;"
+		[ -e /etc/xogta/vault-unseal.key ] && echo "(unseal key is a plain 0400 file: no systemd-creds here)" ;;
+	* ) [ $key = no ] || bad="$bad an unseal key is on a host that must not keep one;" ;;
+esac
+if [ -n "$bad" ]; then echo "FAIL$bad"; else echo "ok: [$have]"; fi
+'
+
+verify_host() {
+	name=$1 roles=$2 public=$3 private=$4 extras=$5
+	want=$(role_secret_names "$roles" "$extras" | paste -sd' ' -)
+	unseal=none
+	if has_role "$roles" custody; then unseal=$VAULT_UNSEAL; fi
+	# shellcheck disable=SC2029
+	out=$(printf '%s' "$VERIFY_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal sh -s" 2>&1) || out="FAIL unreachable: $out"
+	printf '  %-8s %-18s %s\n' "$name" "$roles" "$out"
+	case $out in *FAIL*) echo "$name" >>"$STATE/.verify-failed" ;; esac
+	true
+}
+
+cmd_verify() {
+	load_inventory
+	step "each host holds only its roles' secrets"
+	rm -f "$STATE/.verify-failed"
+	hosts_each verify_host
+	if [ -s "$STATE/.verify-failed" ]; then
+		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
+		rm -f "$STATE/.verify-failed"
+		fail "secrets check failed on: $failed"
+	fi
+	say "every host holds only its roles' secrets"
+}
+
+# --------------------------------------------------------------------- unseal
+#
+# With VAULT_UNSEAL=manual the custody host's Vault comes back sealed after a
+# restart and its services wait for it. This sends the key kept in
+# $STATE/<host>/vault-operator.env over ssh's stdin straight into Vault's
+# unseal endpoint: it is never written on the host or put on a command line.
+
+unseal_host() {
+	name=$1 roles=$2 public=$3
+	has_role "$roles" custody || return 0
+	op="$STATE/$name/vault-operator.env"
+	[ -r "$op" ] || fail "$name: no $op (restore it from your secure store)"
+	key=$(sed -n "s/^VAULT_UNSEAL_KEY='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" "$op")
+	[ -n "$key" ] || fail "$name: $op has no VAULT_UNSEAL_KEY"
+	# shellcheck disable=SC2016
+	printf '{"key":"%s"}' "$key" | ssh "$SSH_USER@$public" '
+		url="https://127.0.0.1:8200/v1/sys"
+		if curl -fsS --cacert /etc/xogta/tls/ca.pem "$url/seal-status" | grep -q "\"sealed\":false"; then
+			cat >/dev/null; echo "already unsealed"; exit 0
+		fi
+		curl -fsS --cacert /etc/xogta/tls/ca.pem -X PUT --data-binary @- "$url/unseal" |
+			grep -q "\"sealed\":false" || { echo "still sealed" >&2; exit 1; }
+		echo unsealed' 2>&1 | sed "s/^/  $name: /"
+}
+
+cmd_unseal() { load_inventory; hosts_each unseal_host; }
+
 # -------------------------------------------------------------------- status
 
 status_one() {
@@ -699,7 +908,9 @@ case ${1:-} in
 	push )    shift; cmd_push "$@" ;;
 	install ) shift; cmd_install "$@" ;;
 	status )  shift; cmd_status "$@" ;;
-	up )      shift; cmd_init; cmd_push; cmd_install; cmd_status ;;
+	up )      shift; cmd_init; cmd_push; cmd_install; cmd_status; cmd_verify ;;
+	verify )  shift; cmd_verify "$@" ;;
+	unseal )  shift; cmd_unseal "$@" ;;
 	harvest ) shift; cmd_harvest "$@" ;;
 	watch )   shift; cmd_watch "$@" ;;
 	* ) sed -n '2,40p' "$0"; exit 2 ;;
