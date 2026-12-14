@@ -33,8 +33,12 @@ os_check() {
 	[ -n "$OS_CODENAME" ] || fail "no VERSION_CODENAME in /etc/os-release"
 }
 
+# A fresh host is often running unattended-upgrades in its first minutes, and
+# apt-get gives up at once on the dpkg lock it holds ("Could not get lock
+# /var/lib/dpkg/lock-frontend"), which failed a role's packages step in a
+# rehearsal. DPkg::Lock::Timeout makes apt wait for the lock instead.
 apt_quiet() {
-	DEBIAN_FRONTEND=noninteractive apt-get -qq -o Dpkg::Use-Pty=0 "$@"
+	DEBIAN_FRONTEND=noninteractive apt-get -qq -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=600 "$@"
 }
 
 pkg_install() {

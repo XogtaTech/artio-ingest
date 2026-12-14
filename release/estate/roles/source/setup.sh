@@ -168,13 +168,17 @@ case $SOURCE_KIND in
 			# dlcdn first: it is the CDN and runs at line rate. downloads.apache.org
 			# carries only current releases (a 404 for anything older), and
 			# archive.apache.org is the fallback of last resort — it throttles to
-			# about 90 KB/s, which is twenty minutes for this tarball.
+			# about 90 KB/s, which is twenty minutes or more for this tarball.
+			# Since the 3.x line left the mirrors (December 2026) every install
+			# of 3.9.1 comes from there, so it gets fifty minutes: fifteen cut
+			# off a rehearsal at three quarters of the file.
 			got=no
 			for base in "https://dlcdn.apache.org/kafka/$KAFKA_VERSION" \
 				"https://downloads.apache.org/kafka/$KAFKA_VERSION" \
 				"https://archive.apache.org/dist/kafka/$KAFKA_VERSION"; do
 				say "  fetching $tgz from ${base%%/kafka/*}"
-				if curl -fsSL --max-time 900 -o "/tmp/$tgz" "$base/$tgz"; then got=yes; break; fi
+				limit=900; case $base in https://archive.* ) limit=3000 ;; esac
+				if curl -fsSL --max-time "$limit" -o "/tmp/$tgz" "$base/$tgz"; then got=yes; break; fi
 			done
 			[ "$got" = yes ] || fail "could not download kafka $KAFKA_VERSION from any mirror"
 			mkdir -p "$KAFKA_HOME"
