@@ -156,8 +156,14 @@ up_source() {
     --env-file "$SECRETS/source.env" -e POSTGRES_USER=scaleci -e POSTGRES_DB=source \
     "${TMPFS_SOURCE[@]}" --shm-size 1g \
     postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
-  for _ in $(seq 1 60); do docker exec "$SOURCE" pg_isready -U scaleci -d source -q 2>/dev/null && break; sleep 1; done
-  docker exec "$SOURCE" pg_isready -U scaleci -d source -q || die "source Postgres did not come up"
+  # Over TCP: the image's temporary init server answers on the socket only,
+  # and a check there passes before the real server has started.
+  local up=""
+  for _ in $(seq 1 90); do
+    docker exec "$SOURCE" pg_isready -h 127.0.0.1 -U scaleci -d source -q 2>/dev/null && { up=1; break; }
+    sleep 1
+  done
+  [ -n "$up" ] || { docker logs --tail 30 "$SOURCE" >&2; die "source Postgres did not come up"; }
   ok "on :$SOURCE_PORT"
 }
 
