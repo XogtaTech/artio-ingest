@@ -28,7 +28,7 @@
 #                                             estates). BUNDLE_KAFKA=/path/to.tgz
 #                                             bundles a tarball you already have;
 #                                             KAFKA_VERSION and APACHE_MIRROR as
-#                                             for the role (default 3.9.1)
+#                                             for the role (default 4.3.2)
 set -eu
 
 version=${XOGTA_VERSION:?set XOGTA_VERSION to the release being cut, e.g. 0.1.0}
@@ -232,7 +232,7 @@ fi
 # setup.sh, "kafka tarball"). Checked here too: a bad tarball fails the build,
 # not a host.
 bundle_kafka() {
-	kv=${KAFKA_VERSION:-3.9.1}
+	kv=${KAFKA_VERSION:-4.3.2}
 	ktgz="kafka_${SCALA_VERSION:-2.13}-$kv.tgz"
 	kcache="$work/kafka"
 	mkdir -p "$kcache"

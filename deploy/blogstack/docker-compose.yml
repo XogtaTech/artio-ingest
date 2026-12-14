@@ -105,7 +105,7 @@ services:
   # Two listeners: 9092 inside the compose network, 9094 on the host, which is
   # where artio-extract and the demo's producer reach it from.
   source-kafka:
-    image: apache/kafka:3.9.1
+    image: apache/kafka:4.3.2
     container_name: artio-src-kafka
     environment:
       KAFKA_NODE_ID: 1

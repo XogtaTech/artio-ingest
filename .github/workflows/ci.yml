@@ -120,6 +120,43 @@ jobs:
             GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -o /dev/null ./cmd/artio-ship
           done
 
+  # The Kafka source against a real broker. Kafka 4.0 removed the oldest
+  # version of most protocol APIs (KIP-896), and a client that still sends
+  # one fails only on the wire, so the module's unit tests (which use a fake
+  # broker) cannot catch it. The oldest and newest 4.x lines Apache's mirrors
+  # carry, and the estate's default between them
+  # (release/estate/roles/source/setup.sh, KAFKA_VERSION).
+  kafka-broker:
+    name: kafka ${{ matrix.kafka }} broker
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        kafka: ["4.1.2", "4.3.2", "4.4.0"]
+    services:
+      kafka:
+        # The image's defaults are a single KRaft node, broker and controller,
+        # advertising localhost:9092.
+        image: apache/kafka:${{ matrix.kafka }}
+        ports: ["9092:9092"]
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
+          --health-interval 5s --health-timeout 10s --health-retries 30
+    defaults:
+      run:
+        working-directory: artio-extract
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: artio-extract/go.sum
+      - name: Test against the broker
+        env:
+          ARTIO_KAFKA_TEST_BROKERS: localhost:9092
+        run: go test ./internal/kafkaread/ -run Broker -count=1 -v -timeout=300s
+
   # No credential in any contract, fixture or artifact. The scanner reports
   # a literal in a credential field, a password in a connection URL, or a
   # provider token format, and never repeats what it found.
