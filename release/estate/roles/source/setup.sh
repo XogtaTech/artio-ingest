@@ -122,6 +122,119 @@ else
 	warn "no target host: output will stay on this machine"
 fi
 
+# ------------------------------------------------------------ kafka tarball
+# Where the Kafka tarball comes from, first match wins:
+#
+#   1. KAFKA_TGZ (estate.conf or the environment): a tarball already on this
+#      host. Nothing is downloaded, so an air-gapped estate works.
+#   2. A tarball beside this script (package-estate.sh BUNDLE_KAFKA=1 puts one
+#      in the source archive) or in /opt/xogta/release, where estate.sh pushes.
+#   3. APACHE_MIRROR (estate.conf): the operator's own or nearest mirror
+#      (Artifactory, Nexus, a university mirror), laid out as Apache's dist:
+#      $APACHE_MIRROR/kafka/<version>/<tarball>.
+#   4. Apache's mirror chooser, closer.lua?action=download, which redirects to
+#      a nearby mirror. It only does so for current releases: for anything
+#      older (3.9.1, since December 2026) it redirects to archive.apache.org.
+#   5. dlcdn.apache.org and downloads.apache.org (current releases only).
+#   6. archive.apache.org, the last resort: it holds every release and
+#      throttles (about 40-90 KB/s), so it alone may crawl, and it is retried,
+#      each try resuming where the last stopped.
+#
+# Every download resumes with -C - across its tries, connects within 20 s and
+# gives up on a source slower than 100 KB/s for a minute, so a throttled
+# mirror is left for the next rather than crawled. Whatever the source, the
+# tarball is checked against Apache's published .sha512 before it is used:
+# a mirror, or a file someone left on the host, is not trusted.
+
+# kafka_sha512_expected <tgz> <dir with a possible <tgz>.sha512>: the digest,
+# lower-case hex, from KAFKA_SHA512, a .sha512 beside the tarball, or Apache.
+# Apache writes it gpg-style ("name: 1EA2 04BA ..." over several lines).
+kafka_sha512_expected() {
+	if [ -n "${KAFKA_SHA512:-}" ]; then
+		printf '%s' "$KAFKA_SHA512" | tr -d ' \n\t' | tr 'A-F' 'a-f'
+		return 0
+	fi
+	sumfile=""
+	if [ -s "$2/$1.sha512" ]; then
+		sumfile="$2/$1.sha512"
+	else
+		for u in "https://downloads.apache.org/kafka/$KAFKA_VERSION/$1.sha512" \
+			"https://archive.apache.org/dist/kafka/$KAFKA_VERSION/$1.sha512"; do
+			if curl -fsSL --connect-timeout 20 --max-time 120 --retry 2 -o "/tmp/$1.sha512" "$u"; then
+				sumfile="/tmp/$1.sha512"; break
+			fi
+		done
+	fi
+	[ -n "$sumfile" ] || return 1
+	# Drop the "name:" prefix, then every character that is not hex.
+	sed "s/^[^:]*://" "$sumfile" | tr -d ' \n\t\r' | tr 'A-F' 'a-f' | tr -cd '0-9a-f'
+}
+
+# kafka_verify <file> <tgz name> <dir of a possible .sha512>
+kafka_verify() {
+	want=$(kafka_sha512_expected "$2" "$3") ||
+		fail "no SHA-512 for $2: put $2.sha512 (from downloads.apache.org or archive.apache.org) beside it, or set KAFKA_SHA512"
+	[ "${#want}" -eq 128 ] || fail "the published SHA-512 for $2 did not parse (${#want} hex digits)"
+	got=$(sha512sum "$1" | cut -d' ' -f1)
+	[ "$got" = "$want" ] || fail "$2 does not match Apache's SHA-512 (got $got); not using it"
+	say "  $2 matches Apache's SHA-512"
+}
+
+# kafka_try <url> <out> <tries> <throttle yes|no>: resumable download.
+kafka_try() {
+	n=0
+	while [ "$n" -lt "$3" ]; do
+		n=$((n + 1))
+		rc=0
+		if [ "$4" = yes ]; then
+			curl -fsSL -C - --connect-timeout 20 --speed-limit 102400 --speed-time 60 \
+				--max-time 1800 -o "$2" "$1" || rc=$?
+		else
+			curl -fsSL -C - --connect-timeout 20 --max-time 1800 -o "$2" "$1" || rc=$?
+		fi
+		[ "$rc" -eq 0 ] && return 0
+		# An HTTP error (a 404: this source has no such release) is final;
+		# a timeout, a slow link or a dropped connection is worth resuming.
+		[ "$rc" -eq 22 ] && return 1
+		have=nothing; [ -s "$2" ] && have=$(du -h "$2" | cut -f1)
+		[ "$n" -lt "$3" ] && say "  try $n stopped at $have (curl $rc); resuming"
+	done
+	return 1
+}
+
+# kafka_obtain <tgz> <out>: put a verified tarball at <out>.
+kafka_obtain() {
+	for f in "${KAFKA_TGZ:-}" "$here/$1" "/opt/xogta/release/$1"; do
+		[ -n "$f" ] || continue
+		if [ -r "$f" ]; then
+			say "  kafka from $f (no download)"
+			kafka_verify "$f" "$1" "$(dirname "$f")"
+			cp "$f" "$2"
+			return 0
+		fi
+		[ "$f" = "${KAFKA_TGZ:-}" ] && fail "KAFKA_TGZ=$f is not readable"
+	done
+	rm -f "$2"
+	set -- "$1" "$2" \
+		"${APACHE_MIRROR:+${APACHE_MIRROR%/}/kafka/$KAFKA_VERSION/$1}" \
+		"https://www.apache.org/dyn/closer.lua/kafka/$KAFKA_VERSION/$1?action=download" \
+		"https://dlcdn.apache.org/kafka/$KAFKA_VERSION/$1" \
+		"https://downloads.apache.org/kafka/$KAFKA_VERSION/$1"
+	tgzname=$1 out=$2; shift 2
+	for u in "$@"; do
+		[ -n "$u" ] || continue
+		say "  fetching $tgzname from ${u%%/kafka/*}"
+		# A source that answered with part of the file leaves it for the next
+		# to resume: every one of them serves the same bytes, and the digest
+		# below is the judge. One that failed outright leaves nothing.
+		kafka_try "$u" "$out" 2 yes && { kafka_verify "$out" "$tgzname" /nonexistent; return 0; }
+	done
+	u="https://archive.apache.org/dist/kafka/$KAFKA_VERSION/$tgzname"
+	say "  fetching $tgzname from https://archive.apache.org (throttled; this can take most of an hour)"
+	kafka_try "$u" "$out" 6 no && { kafka_verify "$out" "$tgzname" /nonexistent; return 0; }
+	fail "could not download kafka $KAFKA_VERSION from any source; set KAFKA_TGZ or APACHE_MIRROR in estate.conf"
+}
+
 step "upstream ($SOURCE_KIND)"
 case $SOURCE_KIND in
 	ebcdic )
@@ -169,39 +282,10 @@ case $SOURCE_KIND in
 		KAFKA_HOME=/opt/kafka
 		if [ ! -x "$KAFKA_HOME/bin/kafka-server-start.sh" ]; then
 			tgz="kafka_$SCALA_VERSION-$KAFKA_VERSION.tgz"
-			# dlcdn first: it is the CDN and runs at line rate. downloads.apache.org
-			# carries only current releases (a 404 for anything older), and
-			# archive.apache.org is the fallback of last resort — it throttles to
-			# about 90 KB/s, which is twenty minutes or more for this tarball.
-			# Since the 3.x line left the mirrors (December 2026) every install
-			# of 3.9.1 comes from there. One timed attempt was not enough on a
-			# slow link (fifty minutes stopped at 95% of the file), so the
-			# archive is tried several times, each resuming where the last
-			# stopped.
-			got=no
-			rm -f "/tmp/$tgz"
-			for base in "https://dlcdn.apache.org/kafka/$KAFKA_VERSION" \
-				"https://downloads.apache.org/kafka/$KAFKA_VERSION" \
-				"https://archive.apache.org/dist/kafka/$KAFKA_VERSION"; do
-				say "  fetching $tgz from ${base%%/kafka/*}"
-				case $base in
-					https://archive.* ) tries=6 ;;
-					* ) tries=1 ;;
-				esac
-				n=0
-				while [ "$n" -lt "$tries" ]; do
-					n=$((n + 1))
-					if curl -fsSL -C - --max-time 1800 -o "/tmp/$tgz" "$base/$tgz"; then got=yes; break; fi
-					[ "$tries" -gt 1 ] && say "  attempt $n stopped at $(du -h "/tmp/$tgz" 2>/dev/null | cut -f1 || echo nothing); resuming"
-				done
-				[ "$got" = yes ] && break
-				# A 404 page is not a partial tarball for the next mirror to resume.
-				rm -f "/tmp/$tgz"
-			done
-			[ "$got" = yes ] || fail "could not download kafka $KAFKA_VERSION from any mirror"
+			kafka_obtain "$tgz" "/tmp/$tgz"
 			mkdir -p "$KAFKA_HOME"
 			tar -xzf "/tmp/$tgz" -C "$KAFKA_HOME" --strip-components=1
-			rm -f "/tmp/$tgz"
+			rm -f "/tmp/$tgz" "/tmp/$tgz.sha512"
 		fi
 		ensure_user kafka
 		install -d -o kafka -g kafka -m 0750 "$WORK/kafka-logs"

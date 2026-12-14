@@ -266,6 +266,39 @@ question nobody can answer afterwards.
 `RUNBOOK.md` is the session itself — one agent per box, ten hours, the phases
 in order, and what each agent records.
 
+## Kafka on a source host
+
+A source host with `SOURCE_KIND=kafka` runs a broker from Apache's tarball
+(Kafka 3.9.1 by default; `KAFKA_VERSION` changes it). Since December 2026 the
+3.x line is only on archive.apache.org, which throttles to tens of KB/s: most
+of an hour for the tarball. The role takes it from the first of these that
+has it:
+
+1. `KAFKA_TGZ`: a tarball already on the host. Nothing is downloaded.
+2. A tarball in the source archive (`BUNDLE_KAFKA=1 sh
+   release/estate/package-estate.sh` puts it there with its `.sha512`), or in
+   `/opt/xogta/release`.
+3. `APACHE_MIRROR`: your own or the nearest Apache mirror (Artifactory, Nexus,
+   a university mirror), laid out as Apache's dist, so
+   `$APACHE_MIRROR/kafka/<version>/<tarball>`.
+4. Apache's mirror chooser (`closer.lua?action=download`). It only picks a
+   nearby mirror for current releases; for 3.9.1 it sends you to the archive.
+5. dlcdn.apache.org, then downloads.apache.org (current releases only).
+6. archive.apache.org, last, retried and resumed until it finishes.
+
+Each download connects within 20 seconds, resumes where an earlier try
+stopped, and moves on from a source slower than 100 KB/s for a minute (the
+archive excepted). Whatever the source, the tarball must match Apache's
+published SHA-512 or the install stops: the digest comes from a `.sha512`
+beside the tarball, from `KAFKA_SHA512`, or from downloads.apache.org or
+archive.apache.org. An air-gapped host therefore needs the `.sha512` next to
+its `KAFKA_TGZ` (or `KAFKA_SHA512` set); a bundled tarball carries it.
+
+`APACHE_MIRROR`, `KAFKA_TGZ`, `KAFKA_VERSION` and `KAFKA_SHA512` go at the top
+of the inventory (estate.sh writes them into each source host's
+`estate.conf`), or after one host's private address to set them for that host
+alone. `estate.inventory.11box` shows the first two.
+
 ## Rehearsing in containers
 
 `release/estate/rehearse-lxd.sh` runs the same scripts against LXD containers
