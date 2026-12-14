@@ -37,7 +37,12 @@ func preflightDestination(c *contract.Contract, opts Options) error {
 		"-catalog-uri", c.Destination.Catalog.URI,
 		"-table", c.Destination.Table)
 	if props != "" {
-		cmd.Env = append(cmd.Environ(), "PUSHPARQ_CATALOG_PROPS="+props)
+		env, cleanup, err := stepEnv(cmd.Environ(), []string{"PUSHPARQ_CATALOG_PROPS=" + props})
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		cmd.Env = env
 	}
 	out, err := cmd.Output()
 	if err != nil {

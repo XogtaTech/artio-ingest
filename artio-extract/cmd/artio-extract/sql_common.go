@@ -19,6 +19,8 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
+
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/sqlextract"
@@ -42,7 +44,9 @@ var driverMap = map[string]string{
 func runSQL(args []string) int {
 	fs := flag.NewFlagSet("sql", flag.ExitOnError)
 	driver := fs.String("driver", "", "postgres | mysql | mariadb | sqlserver | oracle | sybase | sqlite | db2 (-tags db2sql) | odbc (-tags odbcsql)")
-	dsn := fs.String("dsn", "", "connection string; ${ENV_VARS} are expanded, so keep passwords in the environment")
+	dsn := fs.String("dsn", "", "connection string (default ${PARQ_DSN} when PARQ_DSN_FILE is set); "+
+		"each ${NAME} in it is read from the owner-only file NAME_FILE names, and a password "+
+		"written into the flag is refused, since a command line is public")
 	query := fs.String("query", "", "extraction SQL (source-side predicates welcome)")
 	tableFlag := fs.String("from-table", "", "shorthand: SELECT * FROM <table>")
 	out := fs.String("out", "", "output Parquet path (a directory when -parallel > 1)")
@@ -92,6 +96,7 @@ func runSQL(args []string) int {
 	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
 	applyPipelineFlags()
+	*dsn = defaultDSN(*dsn)
 
 	// Checked here, before a connection is opened: a value that is not a column
 	// name will not become one, and there is no reason to hand credentials to a
@@ -153,17 +158,22 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		fmt.Fprintln(os.Stderr, "this binary was built without DB2 support; rebuild with: go build -tags db2sql ./cmd/artio-extract (requires IBM's CLI driver; see docs/native-drivers.md)")
 		return 2
 	}
+	connDSN, err := resolveDSN(*driver, *dsn)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
 	if *listTables {
-		return sqlListTables(drv, os.ExpandEnv(*dsn))
+		return sqlListTables(drv, connDSN)
 	}
 	if *describeKeys {
-		return sqlDescribeKeys(drv, os.ExpandEnv(*dsn), *keysSchema, *tableFlag)
+		return sqlDescribeKeys(drv, connDSN, *keysSchema, *tableFlag)
 	}
 	if *schemaOnly {
-		return sqlSchemaOnly(drv, os.ExpandEnv(*dsn), *query, *tableFlag)
+		return sqlSchemaOnly(drv, connDSN, *query, *tableFlag)
 	}
 	if *sampleRows > 0 {
-		return sqlSample(drv, os.ExpandEnv(*dsn), *query, *tableFlag, *sampleRows)
+		return sqlSample(drv, connDSN, *query, *tableFlag, *sampleRows)
 	}
 	if *manifestPath == "" {
 		*manifestPath = *out + ".manifest.json"
@@ -177,7 +187,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		}
 	}
 
-	db, err := openSQL(drv, os.ExpandEnv(*dsn))
+	db, err := openSQL(drv, connDSN)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open: %v\n", err)
 		return 1
@@ -744,13 +754,15 @@ func openSQL(drv, dsn string) (*sql.DB, error) {
 
 // previousDSN derives the fallback DSN. When the DSN came straight from
 // PARQ_DSN the previous one is PARQ_DSN_PREVIOUS; when the flag embedded
-// ${PARQ_DSN} in a longer string the same substitution is made.
+// ${PARQ_DSN} in a longer string the same substitution is made. Both are read
+// through secretenv, as resolveDSN read them before the first connect; an
+// error there was reported then, so one here means no fallback.
 func previousDSN(dsn string) string {
-	prev := os.Getenv("PARQ_DSN_PREVIOUS")
-	if prev == "" {
+	prev, err := secretenv.Get(DSNPreviousEnv)
+	if err != nil || prev == "" {
 		return ""
 	}
-	if cur := os.Getenv("PARQ_DSN"); cur != "" && strings.Contains(dsn, cur) {
+	if cur, err := secretenv.Get(DSNEnv); err == nil && cur != "" && strings.Contains(dsn, cur) {
 		return strings.Replace(dsn, cur, prev, 1)
 	}
 	return prev

@@ -39,7 +39,7 @@ tooling family: artio-decode, artio-extract, artio-ship, artio-load.
 - **`artio-load catalog`**: read-only browsing for authoring. With only
   `-catalog-uri` it lists namespaces; `-namespace` lists tables; `-table`
   reports whether the table exists and its columns. Output is JSON.
-  Credentials come from `PUSHPARQ_CATALOG_PROPS`, never argv.
+  Credentials come from `PUSHPARQ_CATALOG_PROPS_FILE`, never argv.
 
 Iceberg is read-write in this platform, not append-only. The current upsert
 strategy is copy-on-write and works with Iceberg table format versions 1, 2,
@@ -327,7 +327,14 @@ commit that never happened are deleted on the way out rather than left for
   table-layout problem and is reported, not hidden.
 - Catalog properties are accepted through `PUSHPARQ_CATALOG_PROPS` (or
   `-catalog-props`), as `k=v[,k=v]` or a JSON object, the latter because a GCP
-  key is a JSON document that a comma split would shred; `artio-run` uses the
-  environment path so resolved secrets do not appear in process arguments.
+  key is a JSON document that a comma split would shred. Properties that carry
+  a credential (a key naming a secret, an access key, a session token, a
+  password, a credential or a private key) are a secret: they are read from
+  the owner-only file `PUSHPARQ_CATALOG_PROPS_FILE` names, refused in the
+  plain variable unless `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1` is
+  given (with a warning), and refused on `-catalog-props` always. Properties
+  without one (`s3.endpoint`, `s3.path-style-access`, a warehouse) are
+  configuration and may stay in the plain variable or on the flag.
+  `artio-run` hands them over as `PUSHPARQ_CATALOG_PROPS_FILE`.
 - Exit code 2 is a usage or configuration error, 1 a failed run, 0 success
   (including "nothing to do").

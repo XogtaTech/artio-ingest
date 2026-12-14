@@ -9,12 +9,11 @@ what the UI shows and what the run will find are the same thing by construction.
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import shutil
 import subprocess
 
-from . import secretref
+from . import secretenv, secretref
 
 
 class CatalogError(RuntimeError):
@@ -46,23 +45,24 @@ def browse_catalog(cat, namespace: str | None = None,
     elif namespace:
         cmd += ["-namespace", namespace]
 
-    env = dict(os.environ)
+    secrets: dict[str, str] = {}
     if getattr(cat, "entry", None) is not None:
         from .catalogs import entry_props
-        env["PUSHPARQ_CATALOG_PROPS"] = entry_props(cat)
+        secrets["PUSHPARQ_CATALOG_PROPS"] = entry_props(cat)
     elif cat.props_ref:
         # Resolved here — env:, vault:, file:, whatever the reference names —
-        # and handed over as the loader's own variable, so the value stays
-        # out of the command line and out of any process listing. A catalog
-        # whose warehouse lives in its properties (BigLake) cannot be browsed
-        # without them.
+        # and handed over as the loader's own PUSHPARQ_CATALOG_PROPS_FILE, so
+        # the value stays out of the command line, out of any process listing
+        # and out of the child's environment. A catalog whose warehouse lives
+        # in its properties (BigLake) cannot be browsed without them.
         value = secretref.resolve(cat.props_ref)
         if value:
-            env["PUSHPARQ_CATALOG_PROPS"] = value
+            secrets["PUSHPARQ_CATALOG_PROPS"] = value
 
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True,
-                             timeout=90, check=True, env=env)
+        with secretenv.child_env(secrets) as env:
+            out = subprocess.run(cmd, capture_output=True, text=True,
+                                 timeout=90, check=True, env=env)
     except subprocess.CalledProcessError as exc:
         raise CatalogError(
             (exc.stderr or exc.stdout).strip()[:300] or "catalog call failed") from exc

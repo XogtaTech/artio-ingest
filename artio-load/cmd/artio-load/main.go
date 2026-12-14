@@ -195,6 +195,38 @@ func credentialKeyIn(props string) string {
 	return ""
 }
 
+// catalogPropsEnv is where the catalog properties arrive when -catalog-props
+// is not given: artio-run hands them over as catalogPropsEnv_FILE.
+const catalogPropsEnv = "PUSHPARQ_CATALOG_PROPS"
+
+// catalogPropsFromEnv reads the catalog properties from the environment.
+//
+// Properties that carry a credential (a key named as credentialKeyIn names
+// one) are read as every Artio secret is (secretenv): from the owner-only file
+// PUSHPARQ_CATALOG_PROPS_FILE names, and from the plain variable only under
+// -allow-env-secrets or ARTIO_ALLOW_ENV_SECRETS=1, with a warning. Properties
+// with none (an endpoint, path-style addressing, a warehouse name) are
+// configuration and are read from the plain variable as they are, the rule
+// artio-extract applies to ARTIO_S3_PROPS.
+func catalogPropsFromEnv() (string, error) {
+	v := os.Getenv(catalogPropsEnv)
+	if v != "" && os.Getenv(catalogPropsEnv+secretenv.FileSuffix) == "" && !propsCarryCredential(v) {
+		return v, nil
+	}
+	return secretenv.Get(catalogPropsEnv)
+}
+
+// propsCarryCredential reports whether any key of a props string, in either
+// of the forms parseProps reads (JSON or k=v pairs), names a credential.
+func propsCarryCredential(raw string) bool {
+	for k := range parseProps(raw) {
+		if credentialKeyIn(k+"=x") != "" {
+			return true
+		}
+	}
+	return credentialKeyIn(raw) != ""
+}
+
 func (c *commonFlags) validate() error {
 	if err := c.applySecretMode(); err != nil {
 		return err
@@ -206,7 +238,11 @@ func (c *commonFlags) validate() error {
 		c.ingestManifest = c.inputManifest + ".ingest.json"
 	}
 	if c.catalogProps == "" {
-		c.catalogProps = os.Getenv("PUSHPARQ_CATALOG_PROPS")
+		props, err := catalogPropsFromEnv()
+		if err != nil {
+			return err
+		}
+		c.catalogProps = props
 	} else if secret := credentialKeyIn(c.catalogProps); secret != "" {
 		// A command line is public. Every user on the host can read it out of
 		// the process table, it reaches shell history, and process accounting
@@ -1668,6 +1704,16 @@ func runWatermark(args []string) int {
 	if err := c.applySecretMode(); err != nil {
 		fmt.Fprintln(os.Stderr, "watermark:", err)
 		return 2
+	}
+	// artio-run hands the destination's properties over in the environment,
+	// as it does for a load; until now this subcommand never read them.
+	if c.catalogProps == "" {
+		props, err := catalogPropsFromEnv()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "watermark:", err)
+			return 2
+		}
+		c.catalogProps = props
 	}
 	if c.table == "" || c.catalogURI == "" && c.catalogProps == "" {
 		fmt.Fprintln(os.Stderr, "watermark: -table and the catalog flags are required")

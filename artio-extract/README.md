@@ -43,9 +43,18 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   the shop's FastExport/TPT export files decoded off-host through the
   artio-decode path are the right shape, and that decoder is not built yet.
 
-  `-dsn` carries the connection string; `${ENV_VARS}` in it are expanded so
-  passwords stay in the environment, and credentials are masked before the
-  DSN enters the manifest. Which DSN format a string is in is settled by the
+  `-dsn` carries the connection string, and defaults to `${PARQ_DSN}` when
+  `PARQ_DSN_FILE` is set. Each `${NAME}` in it is a secret reference, read as
+  every Artio secret is: from the owner-only file `NAME_FILE` names (mode
+  0400 or 0600; on Windows an access control list naming no other account),
+  and from the plain variable `NAME` only under `-allow-env-secrets` or
+  `ARTIO_ALLOW_ENV_SECRETS=1`, with a warning. Otherwise a plain `PARQ_DSN`
+  is refused with an error naming `PARQ_DSN_FILE`. A password typed into
+  `-dsn` itself is refused the same way, since a command line is readable by
+  every user on the host; a DSN with no password (a SQLite path, a Postgres
+  DSN with `passfile=`) is configuration and is taken as it is. `connect`
+  hands a connector the same `PARQ_DSN`, read the same way. Credentials are
+  masked before the DSN enters the manifest. Which DSN format a string is in is settled by the
   driver it will be handed to and confirmed by that driver's own parser —
   never inferred from the characters in the string, because those include the
   password. A DSN the parser will not take is one whose password cannot be
@@ -76,8 +85,9 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   exits 1 with `describe-keys is not supported for <dialect>`.
 
   **Credential rotation**: when artio-run resolves the contract's `dsn_ref`
-  it exports the value as `PARQ_DSN` and, if the secrets backend still holds
-  the version before the last rotation, `PARQ_DSN_PREVIOUS`. An
+  it hands the value over as `PARQ_DSN_FILE` and, if the secrets backend
+  still holds the version before the last rotation, `PARQ_DSN_PREVIOUS_FILE`
+  (each a file only the run's user can read, removed when the step ends). An
   authentication failure on the current credential (and only that; a
   refused connection is not a rotation) is retried once with the previous
   one.
@@ -195,8 +205,9 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   workload identity the SDK finds on its own applies.
 
   ```
-  export PARQ_DSN='postgres://extract:...@db.example.com:5432/locdb'
-  artio-extract sql -driver postgres -dsn '${PARQ_DSN}' \
+  # the DSN, password included, in a file only the service user can read
+  export PARQ_DSN_FILE=/run/secrets/locdb-dsn
+  artio-extract sql -driver postgres \
     -from-table public.customer -out customer.parquet \
     -watermark-column updated_at -prev-manifest previous.manifest.json
   ```

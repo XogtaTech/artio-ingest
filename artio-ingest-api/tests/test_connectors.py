@@ -57,7 +57,7 @@ def test_the_engine_is_asked_through_connect(monkeypatch):
     c = _conn()
     c.table = "EMR.PATIENT"
     assert sources._extract_cmd(c, "-sample", "5")[-2:] == ["-location", "EMR.PATIENT"]
-    assert "${PARQ_DSN}" not in " ".join(cmd)  # the credential travels in env, never argv
+    assert "${PARQ_DSN}" not in " ".join(cmd)  # the credential travels as PARQ_DSN_FILE, never argv
 
 
 def test_a_credential_is_refused_as_an_option():

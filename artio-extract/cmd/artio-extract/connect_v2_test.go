@@ -384,7 +384,7 @@ func parquetRows(t *testing.T, path string) [][]any {
 // A connector with no v2 side is read through v1 under -contract=v2, and
 // lands exactly what v1 lands; an incremental read of it is refused.
 func TestV2FallsBackToV1ForAV1Connector(t *testing.T) {
-	t.Setenv("PARQ_DSN", "pa55word")
+	setDSNFile(t, "pa55word")
 	v1, _, _ := landedBy(t, "v1", "memtest")
 	v2, _, log := landedBy(t, "v2", "memtest")
 	if !reflect.DeepEqual(v1, v2) || !strings.Contains(log, "no contract v2 side; reading it through v1") {
@@ -472,7 +472,7 @@ func TestV2OutOfProcessMatchesV1(t *testing.T) {
 	}
 	t.Setenv("ARTIO_CONNECTORS_DIR", dir)
 	t.Setenv(connectorsAllowEnv, allow)
-	t.Setenv("PARQ_DSN", "s3cret-pw")
+	setDSNFile(t, "s3cret-pw")
 
 	kinds, _, rc := runQuiet(t, "-kinds")
 	if rc != 0 || !strings.Contains(kinds, `"kind":"memv2"`) ||
@@ -501,7 +501,7 @@ func TestV2OutOfProcessMatchesV1(t *testing.T) {
 	}
 
 	// Without the credential the connector refuses, and says nothing of it.
-	t.Setenv("PARQ_DSN", "wrong-pw")
+	setDSNFile(t, "wrong-pw")
 	_, stderr, rc := runQuiet(t, "-contract", "v2", "-kind", "memv2", "-location", "T",
 		"-out", filepath.Join(t.TempDir(), "x.parquet"), "-options", `{"password":"s3cret-pw"}`)
 	if rc == 0 || strings.Contains(stderr, "s3cret-pw") || strings.Contains(stderr, "wrong-pw") {

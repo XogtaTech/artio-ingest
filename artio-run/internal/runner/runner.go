@@ -655,7 +655,8 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if err != nil {
 		return nil, nil, err
 	}
-	// DSN passes via env: artio-extract expands ${PARQ_DSN} itself — never argv.
+	// DSN passes as PARQ_DSN_FILE (execStep writes the file; see
+	// secretFileEnv): artio-extract expands ${PARQ_DSN} itself — never argv.
 	// The previous version rides alongside when the backend keeps one, so a
 	// password rotated between this resolve and the connect still opens.
 	env := []string{"PARQ_DSN=" + dsn.Value}
@@ -1333,8 +1334,13 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 	cmd := exec.Command(binPath, argv...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = append(append(os.Environ(), extraEnv...), traceEnv(ctx)...)
-	err := cmd.Run()
+	env, cleanup, err := stepEnv(os.Environ(), extraEnv)
+	if err != nil {
+		return fmt.Errorf("step %s: %w", name, err)
+	}
+	defer cleanup()
+	cmd.Env = append(env, traceEnv(ctx)...)
+	err = cmd.Run()
 	rec.CompletedAt = time.Now().UTC().Format(time.RFC3339)
 	rec.seconds = time.Since(start).Seconds()
 	span.Set("artio.step.seconds", rec.seconds)
@@ -1861,7 +1867,12 @@ func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.C
 		return "", "", false, false
 	}
 	cmd := exec.Command(bin(opts, "artio-load"), argv...)
-	cmd.Env = append(os.Environ(), env...)
+	childEnv, cleanup, err := stepEnv(os.Environ(), env)
+	if err != nil {
+		return "", "", false, false
+	}
+	defer cleanup()
+	cmd.Env = childEnv
 	out, err := cmd.Output()
 	if err != nil {
 		return "", "", false, false

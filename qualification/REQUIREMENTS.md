@@ -112,7 +112,7 @@ shape that avoids putting a long-lived token in a Secret.
 
 The resolver reads the current version of a KV-v2 secret and, where the mount
 keeps history, the version before it. That previous value rides alongside as
-`PARQ_DSN_PREVIOUS`, and an authentication failure — and only an authentication
+`PARQ_DSN_PREVIOUS_FILE`, and an authentication failure — and only an authentication
 failure, not a refused connection — retries once with it. So a credential
 rotated between the moment a run resolves it and the moment it connects still
 opens the connection.
