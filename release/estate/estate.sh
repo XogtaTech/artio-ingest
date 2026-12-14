@@ -255,6 +255,15 @@ write_host_conf() {
 		[ -n "${PG_VERSION:-}" ] && printf 'PG_VERSION=%s\n' "$PG_VERSION"
 		[ -n "${PG_DATA_ROOT:-}" ] && printf 'PG_DATA_ROOT=%s\n' "$PG_DATA_ROOT"
 		[ -n "${SOURCE_WORK_DIR:-}" ] && printf 'SOURCE_WORK_DIR=%s\n' "$SOURCE_WORK_DIR"
+		# Where a source host gets Kafka (roles/source/setup.sh, "kafka
+		# tarball"): the operator's mirror, a tarball already on the hosts, a
+		# release other than the default, its digest for an air-gapped host.
+		if has_role "$role" source; then
+			for k in APACHE_MIRROR KAFKA_TGZ KAFKA_VERSION KAFKA_SHA512; do
+				eval "v=\${$k:-}"
+				[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
+			done
+		fi
 		# Anything after the private address that is not a role setting above
 		# is passed through, so one host can differ without a new option here.
 		for kv in $extras; do

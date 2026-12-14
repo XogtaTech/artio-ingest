@@ -22,6 +22,13 @@
 #   XOGTA_ROLES="keyring custody source"      default is all of them
 #   XOGTA_ALLOW_DIRTY=yes                     rehearse from uncommitted trees
 #   XOGTA_SET_LATEST=no                       publish without moving latest.txt
+#   BUNDLE_KAFKA=1                            put Kafka's tarball and its .sha512
+#                                             in the source archive, so a source
+#                                             host needs no download (air-gapped
+#                                             estates). BUNDLE_KAFKA=/path/to.tgz
+#                                             bundles a tarball you already have;
+#                                             KAFKA_VERSION and APACHE_MIRROR as
+#                                             for the role (default 3.9.1)
 set -eu
 
 version=${XOGTA_VERSION:?set XOGTA_VERSION to the release being cut, e.g. 0.1.0}
@@ -220,6 +227,44 @@ if [ -n "$missing" ]; then
 	exit 1
 fi
 
+# bundle_kafka <role dir>: Kafka's tarball and Apache's .sha512 for it, beside
+# the role's setup.sh, which uses them before any download (roles/source/
+# setup.sh, "kafka tarball"). Checked here too: a bad tarball fails the build,
+# not a host.
+bundle_kafka() {
+	kv=${KAFKA_VERSION:-3.9.1}
+	ktgz="kafka_${SCALA_VERSION:-2.13}-$kv.tgz"
+	kcache="$work/kafka"
+	mkdir -p "$kcache"
+	if [ ! -s "$kcache/$ktgz.sha512" ]; then
+		curl -fsSL --connect-timeout 20 --max-time 120 -o "$kcache/$ktgz.sha512" \
+			"https://downloads.apache.org/kafka/$kv/$ktgz.sha512" ||
+		curl -fsSL --connect-timeout 20 --max-time 120 -o "$kcache/$ktgz.sha512" \
+			"https://archive.apache.org/dist/kafka/$kv/$ktgz.sha512" ||
+		{ echo "KAFKA_SHA512: could not fetch Apache's .sha512 for $ktgz" >&2; exit 1; }
+	fi
+	if [ ! -s "$kcache/$ktgz" ]; then
+		if [ -f "$BUNDLE_KAFKA" ]; then
+			cp "$BUNDLE_KAFKA" "$kcache/$ktgz"
+		else
+			got=no
+			for u in ${APACHE_MIRROR:+"${APACHE_MIRROR%/}/kafka/$kv/$ktgz"} \
+				"https://dlcdn.apache.org/kafka/$kv/$ktgz" \
+				"https://archive.apache.org/dist/kafka/$kv/$ktgz"; do
+				echo "  kafka: fetching $ktgz from ${u%%/kafka/*}"
+				if curl -fsSL -C - --connect-timeout 20 --retry 5 -o "$kcache/$ktgz" "$u"; then got=yes; break; fi
+			done
+			[ "$got" = yes ] || { echo "KAFKA_DOWNLOAD: could not fetch $ktgz" >&2; exit 1; }
+		fi
+	fi
+	want=$(sed "s/^[^:]*://" "$kcache/$ktgz.sha512" | tr -d ' \n\t\r' | tr 'A-F' 'a-f' | tr -cd '0-9a-f')
+	have=$(if command -v sha512sum >/dev/null 2>&1; then sha512sum "$kcache/$ktgz"; else shasum -a 512 "$kcache/$ktgz"; fi | cut -d' ' -f1)
+	[ "${#want}" -eq 128 ] && [ "$have" = "$want" ] ||
+		{ echo "KAFKA_SHA512: $ktgz does not match Apache's SHA-512" >&2; exit 1; }
+	cp "$kcache/$ktgz" "$kcache/$ktgz.sha512" "$1/"
+	printf '  %-14s %-8s %s\n' "bundled" source "$ktgz (SHA-512 checked)"
+}
+
 echo "estate release $version -> $out/$version"
 for target in $targets; do
 	os=${target%/*}
@@ -291,6 +336,7 @@ for target in $targets; do
 		# a benchmark on a fresh host needs nothing copied by hand.
 		if [ "$role" = source ]; then
 			cp "$here/docs/measurements/100m-ebcdic/harness/cust100.cpy" "$root/role/cust100.cpy"
+			[ "${BUNDLE_KAFKA:-}" = "" ] || [ "${BUNDLE_KAFKA:-}" = 0 ] || bundle_kafka "$root/role"
 		fi
 		# The artio-orchestra role carries the charts rather than binaries: the control
 		# plane is deployed, not installed.

@@ -35,6 +35,12 @@ SSH_USER=root
 TRANSPORT=vlan
 PRIVATE_CIDR=10.0.0.0/24
 PARTITIONS=64
+# Kafka for the kafka source (see "Kafka on a source host" in ESTATE.md).
+# Kafka 3.9.1 is only on archive.apache.org, which throttles; point the
+# sources at your own or a nearby Apache mirror, or at a tarball already on
+# the hosts (an air-gapped estate):
+#APACHE_MIRROR=https://artifactory.example.com/artifactory/apache
+#KAFKA_TGZ=/opt/xogta/release/kafka_2.13-3.9.1.tgz
 
 # name    role            public          private        extras
 HOSTS="
