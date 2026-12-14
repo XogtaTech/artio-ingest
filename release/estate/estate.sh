@@ -569,6 +569,14 @@ install_failed() {
 	done
 }
 
+# install_lines: hosts_lines narrowed to ONLY, when it is set. install walks
+# the inventory by role rather than through hosts_each, and so used to ignore
+# ONLY and reinstall every host.
+install_lines() {
+	if [ -z "${ONLY:-}" ]; then hosts_lines; return; fi
+	hosts_lines | awk -v only=" $ONLY " 'index(only, " " $1 " ")'
+}
+
 cmd_install() {
 	load_inventory
 	known_hosts_prime
@@ -586,7 +594,7 @@ cmd_install() {
 	# were still coming up, and with six sources that is six installs failing
 	# their vault reachability check.
 	step "vaults and their standbys"
-	hosts_lines | awk '$2 ~ /(^|,)(keyring|custody|standby)(,|$)/' | {
+	install_lines | awk '$2 ~ /(^|,)(keyring|custody|standby)(,|$)/' | {
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			vault_roles=$(printf '%s' "$roles" | tr ',' '\n' |
@@ -597,14 +605,14 @@ cmd_install() {
 	}
 
 	step "target"
-	hosts_lines | awk '$2 ~ /(^|,)target(,|$)/' |
+	install_lines | awk '$2 ~ /(^|,)target(,|$)/' |
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			install_one "$name" target "$public" </dev/null
 		done
 
 	step "control plane"
-	hosts_lines | awk '$2 ~ /(^|,)orchestra(,|$)/' |
+	install_lines | awk '$2 ~ /(^|,)orchestra(,|$)/' |
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			install_one "$name" orchestra "$public" </dev/null
@@ -613,7 +621,7 @@ cmd_install() {
 	# The source hosts check both vaults at the end of their own install, so
 	# they go last. They are independent of each other and run together.
 	step "source systems"
-	hosts_lines | awk '$2 ~ /(^|,)source(,|$)/' | {
+	install_lines | awk '$2 ~ /(^|,)source(,|$)/' | {
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue
 			install_one "$name" source "$public" </dev/null &

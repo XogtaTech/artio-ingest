@@ -148,6 +148,11 @@ EOF
 			grep -qF '$key' /root/.ssh/authorized_keys 2>/dev/null || echo '$key' >> /root/.ssh/authorized_keys
 			chmod 600 /root/.ssh/authorized_keys
 			systemctl enable --now ssh >/dev/null 2>&1 || systemctl enable --now sshd >/dev/null 2>&1
+			# LXD gives a container a new cloud-init instance-id when its NICs
+			# change, and cloud-init then makes new ssh host keys at the next
+			# boot, which estate.sh rightly refuses. The image's first boot is
+			# done; nothing here needs cloud-init again.
+			touch /etc/cloud/cloud-init.disabled
 		" >/dev/null 2>&1 || say "  (ssh setup on $name needs a retry)"
 	done
 
@@ -265,7 +270,18 @@ cmd_reboot() {
 	unseal=$(sed -n 's/^VAULT_UNSEAL=//p' "$INVENTORY" | tail -1)
 	unseal=${unseal:-local}
 	step "$name: restart"
-	lxc restart "$name"
+	# LXD refuses to start a container whose macvlan eth1 shares a parent with
+	# its eth0 ("Instance DNS name conflict"), though it accepts the same NIC
+	# hot-plugged into a running one, which is how cmd_up adds it. So eth1 is
+	# taken out for the start and hot-plugged straight back, a few seconds
+	# into boot. The services that bind the private address meanwhile fail
+	# and are restarted by systemd (Restart=on-failure), as they would be on
+	# a host whose network came up late.
+	private=$(awk -v n="$name" '$1 == n { print $4 }' "$INVENTORY")
+	lxc stop "$name" 2>/dev/null || true   # already stopped is fine
+	lxc config device remove "$name" eth1 >/dev/null 2>&1 || true
+	lxc start "$name"
+	private_nic "$name" "$private"
 	for _ in $(seq 1 60); do
 		ssh -o ConnectTimeout=3 "root@$ip" true 2>/dev/null && break
 		sleep 2
@@ -276,6 +292,8 @@ cmd_reboot() {
 			for p in $(systemctl list-unit-files "xogta-*.service" --no-legend | awk "{print \$1}"); do
 				systemctl is-enabled -q "$p" || continue
 				case $p in xogta-vault-unseal.service ) continue ;; esac
+				# A unit skipped by its own condition (xogta-thp in a container).
+				[ "$(systemctl show -p ConditionResult --value "$p")" = no ] && continue
 				systemctl is-active -q "$p" || { echo "  $p: $(systemctl is-active "$p")"; ok=no; }
 			done
 			[ -e /etc/systemd/system/xogta-tok-gateway.service ] &&
