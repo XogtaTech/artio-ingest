@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	connect "github.com/xogtatech/artio-connect"
+	"github.com/xogtatech/artio-connect/trust"
 
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
@@ -290,5 +291,59 @@ func TestAnInstalledConnectorMayNotShadowACompiledIn(t *testing.T) {
 	t.Setenv("ARTIO_CONNECTORS_DIR", dir)
 	if _, rc := stdoutOf(t, func() int { return runConnect([]string{"-kinds"}) }); rc != 2 {
 		t.Fatalf("-kinds with an impostor hana: exit %d, want 2", rc)
+	}
+}
+
+// With trusted keys set, an unsigned connector fails every connect command
+// without being run, and a connector signed by a trusted key is read as
+// any other.
+func TestTrustedKeysGateInstalledConnectors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test connector is a shell script")
+	}
+	sec, pub, err := trust.GenerateKey("throwaway test key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := filepath.Join(t.TempDir(), "trusted.pub")
+	if err := os.WriteFile(keys, []byte(pub.String()+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARTIO_CONNECTORS_TRUSTED_KEYS", keys)
+	script := func(kind, marker string) string {
+		return `#!/bin/sh
+touch '` + marker + `'
+case "$1" in
+describe) printf '%s\n' '{"protocol":1,"connectors":[{"kind":"` + kind + `","describe":"a shell script"}]}' ;;
+open) cat >/dev/null; printf '{"columns":["ID"]}\n["1"]\n{"eof":true}\n' ;;
+esac
+`
+	}
+
+	unsigned := t.TempDir()
+	ran := filepath.Join(t.TempDir(), "ran")
+	if err := os.WriteFile(filepath.Join(unsigned, "artio-connector-unsignedtest"), []byte(script("unsignedtest", ran)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARTIO_CONNECTORS_DIR", unsigned)
+	if _, rc := stdoutOf(t, func() int { return runConnect([]string{"-kinds"}) }); rc != 2 {
+		t.Fatalf("-kinds with an unsigned connector and trusted keys: exit %d, want 2", rc)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("the unsigned connector was run")
+	}
+
+	signed := t.TempDir()
+	exe := filepath.Join(signed, "artio-connector-signedtest")
+	if err := os.WriteFile(exe, []byte(script("signedtest", filepath.Join(t.TempDir(), "ran"))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := trust.SignFile(exe, trust.Manifest{Version: "test"}, sec); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARTIO_CONNECTORS_DIR", signed)
+	sample, rc := stdoutOf(t, func() int { return runConnect([]string{"-kind", "signedtest", "-location", "x", "-sample", "1"}) })
+	if rc != 0 || !strings.Contains(sample, `"rows":[{"ID":"1"}]`) {
+		t.Fatalf("-sample from a signed connector: %d %s", rc, sample)
 	}
 }

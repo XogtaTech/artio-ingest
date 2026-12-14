@@ -373,14 +373,26 @@ func registerExternal(dir string, explicit bool) (map[string]string, error) {
 			return nil, fmt.Errorf("ARTIO_CONNECTORS_DIR: %w", err)
 		}
 	}
+	// Signatures and the sandbox are artio-connect's: trusted keys
+	// (ARTIO_CONNECTORS_TRUSTED_KEYS) make a valid signature a condition of
+	// running a connector at all, and on Linux each run is sandboxed
+	// (ARTIO_CONNECTORS_SANDBOX, ARTIO_CONNECTORS_SANDBOX_READ). A setting
+	// that cannot be read fails every connect command, before anything runs.
+	opts, err := process.OptionsFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	// With an allow-list, an unlisted or altered executable is refused
-	// before anything in the directory is run (connect_allow.go).
+	// before anything in the directory is run (connect_allow.go), and the
+	// operator has pinned every digest, so artio-connect's warning that
+	// signatures are not checked is not printed.
 	if allow := os.Getenv(connectorsAllowEnv); allow != "" {
 		if err := checkConnectorAllowList(dir, allow); err != nil {
 			return nil, err
 		}
+		opts.DigestsPinned = true
 	}
-	found, err := process.RegisterDir(dir)
+	found, err := process.RegisterDirWith(dir, opts)
 	if err != nil {
 		return nil, err
 	}

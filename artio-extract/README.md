@@ -210,27 +210,67 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
 by default `~/.artio/connectors`). `connect -kinds` lists both.
 
 An installed connector is run as a child process and is handed the source's
-credential on its standard input. **Nothing signs it and nothing sandboxes
-it.** It runs as the account that runs artio-extract, with that account's
-file and network access. So the connectors directory is exactly as trusted as
-the artio-extract binary itself: anyone who can write a file there can read
-every credential a connector is given. Keep it owned by, and writable only
-by, the account that runs the platform.
+credential on its standard input, with a minimal environment of its own (not
+artio-extract's). What artio-connect enforces beyond that
+([design](https://github.com/xogtatech/artio-connect/blob/main/docs/design/connector-trust.md)):
 
-`ARTIO_CONNECTORS_ALLOW` narrows this. It names a file in `sha256sum`'s
-format, one `<sha256>  <absolute path>` line per executable:
+| | Linux | macOS, Windows |
+|---|---|---|
+| Signatures, when `ARTIO_CONNECTORS_TRUSTED_KEYS` is set | enforced | enforced |
+| Digest re-checked before every run | yes; the checked file is the one executed | yes; checked, then run by path |
+| Filesystem limited (Landlock) | yes, kernel 5.13+ | **no** |
+| TCP connect limited to a signed manifest's ports | yes, kernel 6.7+ | **no** |
+| seccomp deny-list, `no_new_privs`, no core dumps | yes (amd64, arm64) | **no** |
+
+**Signatures.** Set `ARTIO_CONNECTORS_TRUSTED_KEYS` to a file of trusted
+public keys (or a directory of `*.pub` files). Then every `artio-connector-*`
+in the directory needs a valid `artio-connector-<name>.sig` from one of those
+keys, covering its name and SHA-256. Otherwise no connector is loaded and
+every `connect` command fails naming the refused one, which is never run.
+Sign your own builds with artio-connect's `artio-connect-sign`
+(`keygen`, `sign`, `verify`). Without the variable nothing is checked, as
+before, and artio-extract warns once per run.
+
+**Sandbox (Linux).** On by default. A connector can read only its own
+directory, system libraries and the name-resolution, certificate and
+time-zone files, and can write only to a private temporary directory
+(its `HOME` and `TMPDIR`). It cannot read other processes' `/proc` entries
+(artio-extract's environment among them). It cannot `ptrace`, mount,
+create namespaces or load kernel code. If its signed manifest lists TCP
+ports, it can connect only to those. Each run logs one line per connector
+saying what was applied.
+- `ARTIO_CONNECTORS_SANDBOX_READ=/path/ca.pem:/other` grants more
+  read-only paths, such as a TLS CA file a connector's options name.
+- `ARTIO_CONNECTORS_SANDBOX=strict` refuses to run a connector the kernel
+  cannot fully sandbox.
+- `=off` turns the sandbox off.
+
+What is **not** enforced:
+- Network limits are by TCP port, never by host. UDP is not limited.
+  An unsigned connector's network is not limited at all.
+- On kernels whose Landlock cannot restrict Unix sockets by path, a
+  connector can reach any socket the account can, such as Docker's.
+- The seccomp filter is a deny-list, not a full sandbox.
+- There are no memory or CPU limits.
+- On macOS and Windows there is no sandbox at all.
+
+So keep the connectors directory owned by, and writable only by, the
+account that runs the platform. Don't run artio-extract as an account in
+the `docker` group.
+
+`ARTIO_CONNECTORS_ALLOW` still works, independently of signatures. It names
+a file in `sha256sum`'s format, one `<sha256>  <absolute path>` line per
+executable:
 
     sha256sum ~/.artio/connectors/artio-connector-* > /etc/artio/connectors.sha256
     export ARTIO_CONNECTORS_ALLOW=/etc/artio/connectors.sha256
 
 With it set, every `artio-connector-*` candidate in the directory must be
-listed under its own path with the SHA-256 of its current contents, or no
-connector is loaded and every `connect` command fails naming the ones
-refused. The check runs before anything in the directory is executed, so an
-unlisted file is never run, not even to ask what it provides. It is a check
-at load, not a sandbox: it catches a binary dropped in or swapped, but a
-writer of the directory could still replace a file between the check and its
-execution, so the ownership rule above still applies.
+listed under its own path with the SHA-256 of its current contents. If any
+is not, no connector is loaded and every `connect` command fails naming the
+refused ones. The check runs before anything in the directory is executed,
+so an unlisted file is never run, not even to ask what it provides. It is
+a check at load only.
 
 ### Connector contract v2 (experimental)
 

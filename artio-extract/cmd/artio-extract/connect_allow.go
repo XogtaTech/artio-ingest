@@ -20,11 +20,12 @@ import (
 // The connector allow-list.
 //
 // An executable in the connectors directory is run with the source's
-// credential on its standard input. Nothing signs it and nothing sandboxes
-// it, so by default the directory is exactly as trusted as this binary: who
-// can write a file there can read every credential a connector is given.
+// credential on its standard input. artio-connect can require it to be
+// signed by a trusted key (ARTIO_CONNECTORS_TRUSTED_KEYS) and, on Linux,
+// sandboxes it (see README.md); without trusted keys, who can write a file
+// there can still read every credential a connector is given.
 //
-// ARTIO_CONNECTORS_ALLOW narrows that. It names a file of lines in
+// ARTIO_CONNECTORS_ALLOW narrows that too, independently of signatures. It names a file of lines in
 // sha256sum's format,
 //
 //	<sha256 hex>  <absolute path of the executable in the connectors directory>
@@ -37,12 +38,13 @@ import (
 // any candidate is executed, so an unlisted file is never run, not even to
 // ask what it provides.
 //
-// What it does not do: it is a check at load, not a sandbox. Someone who can
-// write the directory can still race a file's replacement between the check
-// and its execution, so the directory must stay writable only by the account
-// that runs the platform. The allow-list catches a binary dropped in or
-// swapped while nobody was looking; it does not make an untrusted directory
-// safe.
+// What it does not do: it is a check at load. Someone who can write the
+// directory can still race a file's replacement between the check and its
+// execution (signatures, which are checked again before each run and, on
+// Linux, run the very file that was checked, close that), so the directory
+// must stay writable only by the account that runs the platform. The
+// allow-list catches a binary dropped in or swapped while nobody was looking;
+// it does not make an untrusted directory safe.
 const connectorsAllowEnv = "ARTIO_CONNECTORS_ALLOW"
 
 // connectorCandidate mirrors artio-connect's process.Load: the files it
