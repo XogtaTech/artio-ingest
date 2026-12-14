@@ -81,16 +81,20 @@ CI-sized, on a GitHub-hosted ubuntu-24.04 runner (4 vCPU, 16 GB):
 
 | Pipeline | Rows | Seconds | Rows/s | Baseline | Gate fails below |
 |---|---:|---:|---:|---:|---:|
-| card feed (EBCDIC unload, Custody `vault-token`) | 2,000,000 | 36.7 | 54,564 | 50,000 | 25,000 |
-| customer profile (Postgres, Keyring encrypt, FPE, pseudonymise, mask) | 1,000,000 | 45.8 | 21,817 | 21,000 | 10,500 |
+| card feed (EBCDIC unload, Custody `vault-token`) | 2,000,000 | 36.7 | 54,564 | 40,000 | 20,000 |
+| customer profile (Postgres, Keyring encrypt, FPE, pseudonymise, mask) | 1,000,000 | 45.8 | 21,817 | 17,000 | 8,500 |
 
 From Actions run 49183880708 on 2026-12-13; the whole job, from checkout to
 teardown, took about nine minutes. Rows/s is `artio-run`'s wall clock: one
 pipeline at a time, extract, tokenise, load and commit, with Custody, Keyring,
 both their replicated Postgres pairs, the source and the lake competing for
-the same four cores. Across the three runs that reached the end, the card feed
-measured 35,948, 52,708 and 54,564 rows/s and the profile 21,431 and 21,817:
-that spread is why the gate is at half.
+the same four cores. Across the runs that reached the end, the card feed measured
+35,948, 52,708, 54,564 and 33,432 rows/s and the profile 21,431, 21,817 and
+14,435: the same code varied by a factor of 1.6 on the same runner type.
+That spread is why the gate is at half, and why the baseline sits near the
+slow end of it rather than at the best night. A 3x regression from a typical
+night still trips it; a 1.5x one may not, which is the price of a gate that
+does not fail on the weather.
 
 The feed's 2,000,000 transactions carry 666,019 distinct cards, nearly all of
 them new to the vault, so the card pipeline is mostly a cold mint. Of the

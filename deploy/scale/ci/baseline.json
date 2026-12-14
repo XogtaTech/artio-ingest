@@ -5,14 +5,14 @@
   "sizes": {
     "ci": {
       "card-txn": {
-        "rows_per_second": 50000,
-        "observed": "35,948 / 52,708 / 54,564 rows/s on three runs, 2026-12-13 (2,000,000 rows; Actions runs 49179952759, 49181633693, 49183880708)",
-        "why_this_figure": "rounded down from the two steady runs; the slow first run (36k) still clears the gate at 25,000"
+        "rows_per_second": 40000,
+        "observed": "35,948 / 52,708 / 54,564 / 33,432 rows/s on four runs, 2026-12-13 (2,000,000 rows; Actions runs 49179952759, 49181633693, 49183880708, 49185021436)",
+        "why_this_figure": "near the slow end of what the runner gave, so a slow night stays well clear of the gate at 20,000; a 3x regression from a typical night (about 18,000) still trips it"
       },
       "customer-profile": {
-        "rows_per_second": 21000,
-        "observed": "21,431 / 21,817 rows/s on two runs, 2026-12-13 (1,000,000 rows; Actions runs 49181633693, 49183880708)",
-        "why_this_figure": "rounded down from both runs; the gate is at 10,500"
+        "rows_per_second": 17000,
+        "observed": "21,431 / 21,817 / 14,435 rows/s on three runs, 2026-12-13 (1,000,000 rows; Actions runs 49181633693, 49183880708, 49185021436)",
+        "why_this_figure": "near the slow end of what the runner gave, so a slow night stays clear of the gate at 8,500; a 3x regression from a typical night (about 7,000) still trips it"
       }
     }
   }
