@@ -141,7 +141,7 @@ require (
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	github.com/xogtatech/artio-ingest/artio-catalog v1.1.1
 	github.com/xogtatech/artio-ingest/artio-dq v1.1.1
-	github.com/xogtatech/artio-ingest/artio-obs v1.1.2-0.20261214180102-47ce696f5426
+	github.com/xogtatech/artio-ingest/artio-obs v1.2.0
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/detectors/gcp v1.46.0 // indirect

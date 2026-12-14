@@ -124,7 +124,7 @@ require (
 	github.com/xogtatech/artio-connect v1.2.0
 	github.com/xogtatech/artio-hana v0.2.0
 	github.com/xogtatech/artio-ingest/artio-dq v1.1.1
-	github.com/xogtatech/artio-ingest/artio-obs v1.1.2-0.20261214180102-47ce696f5426
+	github.com/xogtatech/artio-ingest/artio-obs v1.2.0
 	github.com/xogtatech/artio-ingest/artio-tokstage v1.2.0
 	github.com/xogtatech/artio-keyring/client v1.1.0
 	github.com/zeebo/xxh3 v1.1.0 // indirect
