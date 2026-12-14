@@ -5,9 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/fileextract"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/artio-ingest/artio-tokstage"
 )
 
 // runFiles converts a file already at rest into Parquet, with a manifest.
@@ -106,6 +108,21 @@ func runFiles(args []string) int {
 		*manifestPath = *out + ".manifest.json"
 	}
 	if *label == "" {
+		// The label is the dataset the protection is scoped to. Taken from
+		// -data, it was the path as typed, so the same key and the same file
+		// gave different tokens for ./a.csv, a.csv, /abs/a.csv and C:\x\a.csv,
+		// and a join across two runs failed for no reason anyone could see.
+		// Where the label decides the output, it has to be named.
+		if cols := datasetBoundColumns(*tokSpec); len(cols) > 0 {
+			fmt.Fprintf(os.Stderr, "files: -table is required when -tokenize protects %s: "+
+				"the dataset name is part of those tokens (and, for encrypt, of what Artio "+
+				"Keyring records), and -data is a path, which is spelled differently from "+
+				"one run, directory or machine to the next. Pass -table with the dataset's "+
+				"name. To keep producing the tokens an earlier run made without -table, "+
+				"pass -table with -data exactly as that run spelled it\n",
+				strings.Join(cols, ", "))
+			return 2
+		}
 		*label = *src
 	}
 
@@ -216,6 +233,36 @@ func fieldsFor(cols []string) []manifest.Field {
 			PhysicalType: "utf8",
 			IcebergType:  "string",
 		})
+	}
+	return out
+}
+
+// datasetBoundColumns names the columns of a -tokenize spec whose result
+// depends on the dataset name: fpe and pseudonymize below shared scope, whose
+// tweak is derived from it, and encrypt, whose dataset Artio Keyring records
+// against every subject for erasure. Mask, vault-token and shared-scope
+// columns do not use it. A spec that does not parse names none here;
+// buildStage reports it.
+func datasetBoundColumns(spec string) []string {
+	if strings.TrimSpace(spec) == "" {
+		return nil
+	}
+	var cols []tokstage.Column
+	if err := json.Unmarshal([]byte(spec), &cols); err != nil {
+		return nil
+	}
+	var out []string
+	for _, c := range cols {
+		switch c.Mode {
+		case tokstage.ModeFPE, tokstage.ModePseudonymize:
+			if strings.EqualFold(strings.TrimSpace(c.TweakScope), "shared") {
+				continue
+			}
+		case tokstage.ModeEncrypt:
+		default:
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s (%s)", c.Name, c.Mode))
 	}
 	return out
 }

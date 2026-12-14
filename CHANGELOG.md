@@ -43,6 +43,34 @@ largest of them. They follow the rule now.
   `-dsn '${PARQ_DSN}'`). The one-line opt-out is still
   `ARTIO_ALLOW_ENV_SECRETS=1`.
 
+### Breaking: artio-extract `files` needs `-table` when the dataset scopes the tokens
+
+- Without `-table`, `files` named the dataset after `-data` as typed, and the
+  dataset is part of the FF1 tweak (`fpe`) and of the derived MAC key
+  (`pseudonymize`) at the default `column` scope and at `dataset` scope. The
+  same key and file gave different tokens for `./a.csv`, `a.csv`,
+  `/abs/a.csv` or `C:\x\a.csv`, so joins across runs, directories and
+  machines failed. `encrypt` columns were affected the same way in what Artio
+  Keyring records: each spelling was a different dataset for erasure.
+- `files` now exits 2 when `-tokenize` has such a column and `-table` is not
+  given, naming the columns. No default is derived from the path: none would
+  keep every earlier spelling's tokens, and a base-name default would change
+  some silently while a dated file name would change them daily.
+- **Migration**: artio-run always passes `-table <contract name>` and is not
+  affected. A direct invocation adds `-table <dataset name>`. To keep
+  producing the tokens an earlier run made, pass `-table` with `-data`
+  exactly as that run spelled it (`-table ./a.csv` for `-data ./a.csv`).
+  Those tokens are reproduced exactly; tokens made with `-table` are
+  unchanged.
+- Mask, `vault-token` and `tweak_scope: shared` columns do not use the
+  dataset and do not need `-table`. `unload` and `premint` have no default
+  (an unnamed dataset at `column` scope is already refused), `sql` defaults
+  to `-from-table` and `kafka` to `-topic`: names, not paths. `connect`
+  defaults to `kind:location`, a table name for the HANA connector compiled
+  into this build; an installed connector whose location is
+  a path should be given `-table`, as artio-run does.
+- A golden test pins the tokens for a fixed key, file and `-table`.
+
 ### Fix: artio-decode `-emit json` honours the framing options
 
 - `-emit json` dropped every framing `-O` option: `is_rdw_big_endian`,
