@@ -190,13 +190,22 @@ issue_host() {
 	name=$1 role=$2 public=$3 private=$4 extras=$5
 	d="$STATE/$name"
 	mkdir -p "$d"
-	if [ ! -r "$d/host.crt" ]; then
-		cat >"$d/ext.cnf" <<EOF
+	cat >"$d/ext.cnf.new" <<EOF
 basicConstraints = CA:FALSE
 keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth, clientAuth
 subjectAltName = DNS:$name.$ESTATE_NAME, DNS:localhost, IP:$private, IP:127.0.0.1
 EOF
+	# A host whose private address changed in the inventory keeps its old
+	# certificate otherwise, and every peer refuses the new address. The
+	# extensions file is the certificate's description, so a change in it is
+	# what reissues one.
+	if [ -r "$d/host.crt" ] && ! cmp -s "$d/ext.cnf.new" "$d/ext.cnf"; then
+		say "$name: names or address changed; reissuing its certificate"
+		rm -f "$d/host.crt"
+	fi
+	mv -f "$d/ext.cnf.new" "$d/ext.cnf"
+	if [ ! -r "$d/host.crt" ]; then
 		openssl req -newkey rsa:2048 -sha256 -nodes \
 			-keyout "$d/host.key" -out "$d/host.csr" \
 			-subj "/O=xogtatech/OU=$ESTATE_NAME/CN=$name.$ESTATE_NAME" >/dev/null 2>&1
@@ -411,16 +420,32 @@ install_one() {
 	name=$1 roles=$2 public=$3
 	for role in $(printf '%s' "$roles" | tr ',' ' '); do
 		archive="xogta-$role-$VERSION-linux-$ARCH.tar.gz"
-		ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
-			"sh /opt/xogta/release/install.sh --role $role \
-			 --archive /opt/xogta/release/$archive \
-			 --checksums /opt/xogta/release/SHA256SUMS" 2>&1 | sed "s/^/[$name $role] /"
+		# The exit status is written to a file because it would otherwise be
+		# lost to the pipe: sed's status is the pipeline's, so a role that
+		# failed used to leave "estate.sh install" reporting success.
+		{
+			rc=0
+			ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
+				"sh /opt/xogta/release/install.sh --role $role \
+				 --archive /opt/xogta/release/$archive \
+				 --checksums /opt/xogta/release/SHA256SUMS" 2>&1 || rc=$?
+			echo "$rc" >"$STATE/.install-rc.$name.$role"
+		} | sed "s/^/[$name $role] /"
+	done
+}
+
+# install_failed lists the host/role pairs whose install exited non-zero.
+install_failed() {
+	for f in "$STATE"/.install-rc.*; do
+		[ -r "$f" ] || continue
+		[ "$(cat "$f")" = 0 ] || printf ' %s' "${f#"$STATE"/.install-rc.}"
 	done
 }
 
 cmd_install() {
 	load_inventory
 	known_hosts_prime
+	rm -f "$STATE"/.install-rc.*
 
 	# A vault primary waits for its standby to attach, and the standby waits
 	# for the primary to be listening. They are installed together, in the
@@ -469,6 +494,10 @@ cmd_install() {
 		wait
 	}
 	rm -f "$STATE/.install.pids"
+	failed=$(install_failed)
+	rm -f "$STATE"/.install-rc.*
+	[ -z "$failed" ] || fail "install failed on:$failed (host.role; see the output above)"
+	say "every role installed"
 }
 
 # ------------------------------------------------------------------- harvest
@@ -546,7 +575,15 @@ harvest_host() {
 			echo "== sysctl"; sysctl -a 2>/dev/null | grep -E "^(vm|net.core|net.ipv4.tcp)\." 
 			echo "== thp"; cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null
 			echo "== versions"
-			for b in /usr/local/bin/*; do [ -x "$b" ] && printf "%s: " "$b" && ("$b" -version 2>/dev/null || "$b" --version 2>/dev/null || echo "(no version flag)") | head -2; done
+			# Compiled programs only. Every file here used to be run with
+			# -version, and /usr/local/bin also holds scripts that ignore
+			# their arguments: k3s-uninstall.sh took "-version" as a request
+			# and removed the control plane during a harvest.
+			for b in /usr/local/bin/*; do
+				[ -f "$b" ] && [ -x "$b" ] || continue
+				[ "$(od -An -tx1 -N4 "$b" 2>/dev/null | tr -d " \n")" = 7f454c46 ] || continue
+				printf "%s: " "$b"; ("$b" -version 2>/dev/null || "$b" --version 2>/dev/null || echo "(no version flag)") | head -2
+			done
 		} >"$t/facts.txt" 2>&1
 		mkdir -p "$t/config" "$t/pglogs" "$t/runs" "$t/pgstats"
 		# Configuration as installed, with every value of every secret removed.
@@ -635,7 +672,7 @@ status_one() {
 	step "$name ($role, $private)"
 	ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" '
 		printf "  %s\n" "$(uptime -p 2>/dev/null || true)"
-		systemctl list-units "xogta-*" --no-legend --no-pager 2>/dev/null |
+		systemctl list-units "xogta-*" --all --plain --no-legend --no-pager 2>/dev/null |
 			awk "{printf \"  %s %s\n\", \$1, \$4}"
 		command -v pg_lsclusters >/dev/null 2>&1 &&
 			pg_lsclusters -h 2>/dev/null | awk "{printf \"  postgres %s %s %s\n\", \$2, \$3, \$4}"
