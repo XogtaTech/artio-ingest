@@ -134,6 +134,10 @@ func Open(ctx context.Context, catalogType, uri, ident string, props map[string]
 	parts := strings.Split(ident, ".")
 	tbl, err := cat.LoadTable(ctx, parts)
 	if err != nil {
+		// The catalog is not handed on, so close it here: a SQL catalog holds
+		// its database open, which on Windows also keeps the file from being
+		// removed.
+		_ = cat.Close()
 		return nil, fmt.Errorf("load table %s: %w", ident, err)
 	}
 	return &Handle{
