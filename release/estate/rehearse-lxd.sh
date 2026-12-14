@@ -5,6 +5,13 @@
 #   sh rehearse-lxd.sh install   run estate.sh push + install against them
 #   sh rehearse-lxd.sh smoke     a 1M-row run through all three sources
 #   sh rehearse-lxd.sh down      delete the containers
+#   sh rehearse-lxd.sh purge     delete the containers, the network and the profile
+#
+# One box first: REHEARSE_BOXES replaces the eight-box set, in the same
+# "name:roles:extras" shape (extras comma-separated), so a single container
+# carrying several roles can be installed and proven before the rest:
+#
+#   REHEARSE_BOXES="one:keyring,custody,target,source:CUSTODY_PG_PORT=5442,CUSTODY_PG_STANDBY_PORT=5443"
 #
 # Why this exists: the install path is systemd, apt, Postgres clusters,
 # nftables and TLS between hosts, and none of that can be rehearsed on a
@@ -24,20 +31,34 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROFILE=${LXD_PROFILE:-xogta}
 NET=${LXD_NETWORK:-xogtabr0}
 SUBNET=${LXD_SUBNET:-10.77.9}
+# The estate's private network: a second interface on every container. See
+# private_nic for why it is not simply the bridge.
+PRIVATE_SUBNET=${LXD_PRIVATE_SUBNET:-10.77.10}
 IMAGE=${LXD_IMAGE:-ubuntu:24.04}
-DIST=${ESTATE_DIST:-$HERE/../dist-estate}
+# The same defaults estate.sh uses, exported so the two cannot disagree: the
+# release and the inventory are found from where the rehearsal is run, which
+# is where package-estate.sh's output was copied (or, in a checkout, the
+# repository root, where package-estate.sh writes dist-estate by default).
+DIST=${ESTATE_DIST:-./dist-estate}
 INVENTORY=${INVENTORY:-./estate.inventory}
+export ESTATE_DIST="$DIST" INVENTORY
 
 # name role extras — the same shape the real inventory has, so the rehearsal
 # and the session differ in addresses and nothing else.
-BOXES="kr:keyring:
+BOXES=${REHEARSE_BOXES:-"kr:keyring:
 kr-sb:standby,orchestra:STANDBY_OF=keyring
 cu:custody:
 cu-sb:standby:STANDBY_OF=custody
 src1:source:SOURCE_KIND=ebcdic
 src2:source:SOURCE_KIND=postgres
 src3:source:SOURCE_KIND=kafka
-tgt:target:"
+tgt:target:"}
+
+# REHEARSE_PROXY: auto (the default) starts rehearse-proxy.py when a container
+# cannot reach the internet, yes always starts it, no never does.
+PROXY=${REHEARSE_PROXY:-auto}
+PROXY_PORT=${REHEARSE_PROXY_PORT:-3128}
+PROXY_PID=./rehearse-proxy.pid
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
@@ -64,13 +85,17 @@ description: xogtatech estate rehearsal
 config:
   limits.memory: ${LXD_MEMORY:-3GB}
   limits.cpu: ${LXD_CPU:-4}
+  # artio-keyringd and HashiCorp Vault lock their memory. Root in an
+  # unprivileged container has no CAP_IPC_LOCK that the kernel honours, so the
+  # rlimit is what lets them; LXD's default leaves it at 8 MB.
+  limits.kernel.memlock: unlimited
   security.nesting: "true"
   security.syscalls.intercept.mknod: "true"
   security.syscalls.intercept.setxattr: "true"
   linux.kernel_modules: ip_tables,ip6_tables,nf_nat,overlay,br_netfilter
   raw.lxc: |-
     lxc.apparmor.profile=unconfined
-    lxc.cgroup.devices.allow=a
+    lxc.cgroup2.devices.allow=a
     lxc.cap.drop=
 devices:
   root:
@@ -91,7 +116,7 @@ EOF
 	i=10
 	: >"$INVENTORY.hosts"
 	for spec in $BOXES; do
-		name=${spec%%:*}; rest=${spec#*:}; role=${rest%%:*}; extras=${rest#*:}
+		name=${spec%%:*}; rest=${spec#*:}; role=${rest%%:*}; extras=$(printf '%s' "${rest#*:}" | tr ',' ' ')
 		ip="$SUBNET.$i"
 		if ! lxc info "$name" >/dev/null 2>&1; then
 			lxc launch "$IMAGE" "$name" -p "$PROFILE" >/dev/null
@@ -99,11 +124,15 @@ EOF
 			lxc config device set "$name" eth0 ipv4.address "$ip" >/dev/null 2>&1 || true
 			lxc restart "$name" >/dev/null
 		fi
+		private_nic "$name" "$PRIVATE_SUBNET.$i"
 		ssh-keygen -q -f "$HOME/.ssh/known_hosts" -R "$ip" >/dev/null 2>&1 || true
-		printf '%s %s %s %s %s\n' "$name" "$role" "$ip" "$ip" "$extras" >>"$INVENTORY.hosts"
-		say "  $name ($role) $ip"
+		printf '%s %s %s %s %s\n' "$name" "$role" "$ip" "$PRIVATE_SUBNET.$i" "$extras" >>"$INVENTORY.hosts"
+		say "  $name ($role) $ip, private $PRIVATE_SUBNET.$i"
 		i=$((i + 1))
 	done
+
+	step "egress"
+	egress
 
 	step "ssh into the containers"
 	# estate.sh drives hosts over ssh, so the rehearsal gives them ssh rather
@@ -124,10 +153,10 @@ EOF
 	step "inventory"
 	{
 		printf 'ESTATE_NAME=rehearsal\n'
-		printf 'VERSION=%s\n' "${VERSION:-0.1.0-dev}"
+		printf 'VERSION=%s\n' "${VERSION:-$(cat "$DIST/latest.txt" 2>/dev/null || echo 0.1.0-dev)}"
 		printf 'SSH_USER=root\n'
 		printf 'TRANSPORT=vlan\n'
-		printf 'PRIVATE_CIDR=%s.0/24\n' "$SUBNET"
+		printf 'PRIVATE_CIDR=%s.0/24\n' "$PRIVATE_SUBNET"
 		printf 'PARTITIONS=16\n'
 		printf 'HOSTS="\n'
 		cat "$INVENTORY.hosts"
@@ -139,6 +168,81 @@ EOF
 	say "next: sh $HERE/estate.sh init && sh $HERE/rehearse-lxd.sh install"
 }
 
+# private_nic <name> <address> gives a container its estate address on a
+# macvlan interface over the bridge, as the real hosts have a private network
+# beside the one ssh arrives on. It is not the bridge itself because on a host
+# that runs Docker, Docker loads br_netfilter and sets FORWARD to DROP, and
+# then even container-to-container traffic on the bridge is dropped: a standby
+# never reaches its primary. Frames between macvlan interfaces on one parent
+# are switched by the macvlan driver and never meet the host's firewall. They
+# cannot reach the host either, so eth0 stays on the bridge for ssh and egress.
+private_nic() {
+	lxc config device show "$1" 2>/dev/null | grep -q '^eth1:' ||
+		lxc config device add "$1" eth1 nic nictype=macvlan parent="$NET" name=eth1 >/dev/null
+	lxc exec "$1" -- sh -c "
+		cat >/etc/netplan/60-estate-private.yaml <<EOF
+network:
+  version: 2
+  ethernets:
+    eth1:
+      addresses: [$2/24]
+EOF
+		chmod 600 /etc/netplan/60-estate-private.yaml
+		netplan apply >/dev/null 2>&1
+	" >/dev/null 2>&1
+	for _ in $(seq 1 20); do
+		lxc exec "$1" -- ip -4 -br addr show eth1 2>/dev/null | grep -q "$2/" && return 0
+		sleep 1
+	done
+	fail "$1: eth1 never took $2"
+}
+
+# egress makes sure the containers can install packages. On a host that also
+# runs Docker, Docker's FORWARD policy is DROP and bridged traffic never leaves
+# the host; opening it is a root firewall change. A container talking to the
+# bridge address is INPUT, not FORWARD, so a proxy there needs no root. The
+# containers get it in /etc/environment (read by ssh sessions through PAM, so
+# install.sh sees it) and in apt's configuration; the estate's own addresses
+# are in no_proxy, so traffic between hosts never goes near it.
+egress() {
+	first=${BOXES%%:*}
+	if [ "$PROXY" = auto ]; then
+		if lxc exec "$first" -- timeout 8 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' >/dev/null 2>&1; then
+			say "  containers reach the internet directly"; return 0
+		fi
+		say "  no route out of the bridge (Docker's FORWARD policy?); using a proxy on $SUBNET.1:$PROXY_PORT"
+	elif [ "$PROXY" != yes ]; then
+		return 0
+	fi
+	if ! { [ -s "$PROXY_PID" ] && kill -0 "$(cat "$PROXY_PID")" 2>/dev/null; }; then
+		command -v python3 >/dev/null 2>&1 || fail "the proxy needs python3 on this host"
+		nohup python3 "$HERE/rehearse-proxy.py" "$SUBNET.1" "$PROXY_PORT" >./rehearse-proxy.log 2>&1 &
+		echo $! >"$PROXY_PID"
+		sleep 1
+		kill -0 "$(cat "$PROXY_PID")" 2>/dev/null || fail "the proxy did not start; see ./rehearse-proxy.log"
+	fi
+	url="http://$SUBNET.1:$PROXY_PORT"
+	noproxy="localhost,127.0.0.1,::1,$SUBNET.0/24,$PRIVATE_SUBNET.0/24,.rehearsal,.lxd"
+	for spec in $BOXES; do
+		name=${spec%%:*}
+		lxc exec "$name" -- sh -c "
+			sed -i '/^[A-Za-z_]*_proxy=/Id' /etc/environment
+			printf '%s\n' http_proxy=$url https_proxy=$url HTTP_PROXY=$url HTTPS_PROXY=$url \
+				no_proxy=$noproxy NO_PROXY=$noproxy >>/etc/environment
+			printf 'Acquire::http::Proxy \"%s\";\nAcquire::https::Proxy \"%s\";\n' $url $url \
+				>/etc/apt/apt.conf.d/90rehearse-proxy
+		"
+	done
+}
+
+stop_proxy() {
+	if [ -s "$PROXY_PID" ]; then
+		kill "$(cat "$PROXY_PID")" 2>/dev/null || true
+		rm -f "$PROXY_PID"
+		say "proxy stopped"
+	fi
+}
+
 cmd_install() {
 	[ -d "$DIST" ] || fail "no release at $DIST; build one with package-estate.sh"
 	sh "$HERE/estate.sh" init
@@ -146,6 +250,10 @@ cmd_install() {
 	sh "$HERE/estate.sh" install
 	sh "$HERE/estate.sh" status
 }
+
+# public_of <name>: the address ssh reaches a container on, from the inventory.
+# lxc list would print both interfaces' addresses.
+public_of() { awk -v n="$1" '$1 == n { print $3 }' "$INVENTORY"; }
 
 cmd_smoke() {
 	# Small enough to finish in minutes on one box, large enough that every
@@ -155,15 +263,15 @@ cmd_smoke() {
 	cards=$((rows * 2 / 5)); customers=$((rows * 3 / 10))
 	for h in src1 src2 src3; do
 		step "$h: seed $rows"
-		ssh -o StrictHostKeyChecking=accept-new "root@$(lxc list "$h" -c4 --format csv | awk '{print $1}')" \
+		ssh -o StrictHostKeyChecking=accept-new "root@$(public_of "$h")" \
 			"sh /opt/xogta/source/current/role/run.sh seed $rows $cards $customers" || say "  seed failed on $h"
 	done
 	step "src1: premint"
-	ssh "root@$(lxc list src1 -c4 --format csv | awk '{print $1}')" \
+	ssh "root@$(public_of src1)" \
 		"sh /opt/xogta/source/current/role/run.sh premint $rows $cards $customers" || say "  premint failed"
 	for h in src1 src2 src3; do
 		step "$h: job"
-		ssh "root@$(lxc list "$h" -c4 --format csv | awk '{print $1}')" \
+		ssh "root@$(public_of "$h")" \
 			"sh /opt/xogta/source/current/role/run.sh job smoke $rows && \
 			 sh /opt/xogta/source/current/role/run.sh verify smoke" || say "  job failed on $h"
 	done
@@ -180,10 +288,19 @@ cmd_down() {
 	say "containers deleted; the network and profile are left for the next run"
 }
 
+cmd_purge() {
+	cmd_down
+	stop_proxy
+	lxc profile delete "$PROFILE" >/dev/null 2>&1 || true
+	lxc network delete "$NET" >/dev/null 2>&1 || true
+	say "profile $PROFILE and network $NET deleted"
+}
+
 case ${1:-} in
 	up )      shift; cmd_up "$@" ;;
 	install ) shift; cmd_install "$@" ;;
 	smoke )   shift; cmd_smoke "$@" ;;
 	down )    shift; cmd_down "$@" ;;
-	* ) sed -n '2,20p' "$0"; exit 2 ;;
+	purge )   shift; cmd_purge "$@" ;;
+	* ) sed -n '2,28p' "$0"; exit 2 ;;
 esac

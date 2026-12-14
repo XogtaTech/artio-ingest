@@ -14,7 +14,7 @@ Five roles, as many hosts as the estate has:
 | `custody` | gateway, tokenize, vaultsvc, hmacsvc, HashiCorp Vault, its Postgres primary | the source systems, through the gateway only |
 | `standby` | one vault's synchronous Postgres standby, and nothing else | its primary |
 | `source` | the Artio Ingest tools; no listener at all — may appear many times (six in `estate.inventory.11box`) | nothing |
-| `artio-orchestra` | k3s, the Artio Orchestra master chart, Prometheus and Grafana — usually rides on a standby host (`standby,artio-orchestra`) | an operator |
+| `orchestra` | k3s, the Artio Orchestra master chart, Prometheus and Grafana — usually rides on a standby host (`standby,orchestra`) | an operator |
 | `target` | SeaweedFS (S3), an Iceberg catalog and the loader | the source systems |
 
 A source host declares `SOURCE_KIND=ebcdic`, `postgres` or `kafka`, and the
@@ -29,11 +29,11 @@ is worth measuring: a vault that is fast for one caller and slow for five is a
 vault nobody has measured. The 11-box estate
 (`release/estate/estate.inventory.11box`) runs `source` six times — four
 `ebcdic`, one `postgres`, one `kafka` — beside custody, keyring, their two
-standbys and a target. `keyring`, `custody`, `target` and `artio-orchestra` are found by
+standbys and a target. `keyring`, `custody`, `target` and `orchestra` are found by
 role and may each appear once; `estate.sh` refuses an inventory that repeats
 one, or repeats a host name or private address.
 
-`artio-orchestra` rides on a standby, as `standby,artio-orchestra` on keyring's standby host: WAL
+`orchestra` rides on a standby, as `standby,orchestra` on keyring's standby host: WAL
 replay is single-threaded and leaves the cores idle, and the control plane
 needs about one of them. It gets its own host only when there is a spare.
 
@@ -125,7 +125,7 @@ On the machine with the SSH keys:
     kr-sb   standby  203.0.113.12  10.0.0.12  STANDBY_OF=keyring
     cu      custody  203.0.113.13  10.0.0.13
     cu-sb   standby  203.0.113.14  10.0.0.14  STANDBY_OF=custody
-    ra      artio-orchestra    203.0.113.15  10.0.0.15
+    ra      orchestra          203.0.113.15  10.0.0.15
     src1    source   203.0.113.16  10.0.0.16  SOURCE_KIND=ebcdic
     src2    source   203.0.113.17  10.0.0.17  SOURCE_KIND=postgres
     src3    source   203.0.113.18  10.0.0.18  SOURCE_KIND=kafka
@@ -265,6 +265,26 @@ question nobody can answer afterwards.
 
 `RUNBOOK.md` is the session itself — one agent per box, ten hours, the phases
 in order, and what each agent records.
+
+## Rehearsing in containers
+
+`release/estate/rehearse-lxd.sh` runs the same scripts against LXD containers
+on one Linux machine. Run it from a directory holding the scripts and the
+release as `dist-estate/` (or point `ESTATE_DIST` at it):
+
+    REHEARSE_BOXES="one:keyring,custody,target,source:CUSTODY_PG_PORT=5442,CUSTODY_PG_STANDBY_PORT=5443" \
+      sh rehearse-lxd.sh up && sh rehearse-lxd.sh install    # one box first
+    sh rehearse-lxd.sh down
+    sh rehearse-lxd.sh up && sh rehearse-lxd.sh install      # then the eight
+    sh rehearse-lxd.sh smoke 100000
+    sh rehearse-lxd.sh purge                                 # containers, network, profile, proxy
+
+`REHEARSE_BOXES` replaces the eight-box set (`name:roles:extras`, extras
+comma-separated). The profile raises the containers' memlock limit, which
+artio-keyringd and Vault need. On a machine that also runs Docker, Docker's
+`FORWARD` policy drops the bridge's traffic to the internet; the rehearsal
+detects that and points the containers at `rehearse-proxy.py`, a forward proxy
+on the bridge address that needs no root. `purge` stops it.
 
 ## Verifying an installation
 
