@@ -245,7 +245,8 @@ up_custody() {
   local try
   for try in 1 2 3; do
     if (cd "$CUSTODY_SRC" && bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1); then break; fi
-    if [ "$try" = 3 ] || ! grep -qE 'pg_basebackup: error|database system is (shutting down|starting up)|Connection refused' "$WORK/custody-up.log"; then
+    # Only a failure inside its Postgres section is the race; anything else stops here.
+    if [ "$try" = 3 ] || [ "$(grep -o '== [a-z ]*' "$WORK/custody-up.log" | tail -1)" != "== postgres" ]; then
       tail -40 "$WORK/custody-up.log" >&2; die "Artio Custody's test environment did not come up"
     fi
     ok "its Postgres was still restarting from init; again"
