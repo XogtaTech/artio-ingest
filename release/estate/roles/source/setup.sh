@@ -153,7 +153,11 @@ case $SOURCE_KIND in
 		pg_numa_interleave source
 		pg_ctlcluster "$PG_VERSION" source start >/dev/null 2>&1 || true
 		pg_app_role "$SRC_PORT" cards src_app "$SRC_PASS"
-		SOURCE_DSN="postgres://src_app:$SRC_PASS@127.0.0.1:$SRC_PORT/cards?sslmode=disable"
+		# The password is in a pgpass file (the credentials step writes it),
+		# not in the DSN: the DSN is on the extract's and psql's command
+		# lines, which anyone on the host can list. pgx and libpq both read
+		# passfile=.
+		SOURCE_DSN="postgres://src_app@127.0.0.1:$SRC_PORT/cards?sslmode=disable&passfile=/etc/xogta/source-secrets/source-pgpass"
 		say "source database on $SRC_PORT, database cards"
 		;;
 	kafka )
@@ -307,6 +311,11 @@ else
 fi
 unset old_fpe
 source_put vault-auth "$CUSTODY_SOURCE_CREDENTIAL"
+if [ -n "${SRC_PASS:-}" ]; then
+	source_put source-pgpass "127.0.0.1:$SRC_PORT:cards:src_app:$SRC_PASS"
+else
+	rm -f "$SECRETS/source-pgpass"
+fi
 source_put keyring-auth "$ARTIO_KEYRING_API_TOKEN"
 if [ -n "${S3_PROPS:-}" ]; then
 	source_put s3-props "$S3_PROPS"
