@@ -1,18 +1,26 @@
 # Changelog
 
-## v1.2.0
+## v1.3.0
+
+Only artio-extract changed (`artio-extract/v1.3.0`); every other module is
+as at v1.2.0.
 
 ### Upgrade notes
 
 - **Installed connectors run sandboxed on Linux, and can be required to be
-  signed.** artio-extract now uses artio-connect's connector trust (pinned
-  to its pre-release commit; re-pin to the tag before release). With
-  `ARTIO_CONNECTORS_TRUSTED_KEYS` set, an unsigned or altered connector is
-  refused before it runs. On Linux, a connector that reads files outside
-  its own directory (a TLS CA file its options name, say) now needs
-  `ARTIO_CONNECTORS_SANDBOX_READ`, or `ARTIO_CONNECTORS_SANDBOX=off`.
+  signed.** artio-extract now uses artio-connect v1.2.0's connector trust.
+  With `ARTIO_CONNECTORS_TRUSTED_KEYS` set, an unsigned or altered connector
+  is refused before it runs; unset, signatures are not checked, with a
+  warning unless `ARTIO_CONNECTORS_ALLOW` pins digests. On Linux, a
+  connector that reads files outside its own directory (a TLS CA file its
+  options name, say) now needs `ARTIO_CONNECTORS_SANDBOX_READ`, or
+  `ARTIO_CONNECTORS_SANDBOX=off`.
   `ARTIO_CONNECTORS_ALLOW` is unchanged. See "Connectors and what they are
   trusted with" in `artio-extract/README.md`.
+
+## v1.2.0
+
+### Upgrade notes
 
 - **Breaking: secrets are read from files by default.** A secret `NAME` is
   read from the owner-only file (mode 0400 or 0600) that `NAME_FILE` names. A

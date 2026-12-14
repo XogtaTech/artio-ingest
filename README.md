@@ -45,7 +45,7 @@ builds and tests without them.
 
 ## What it does not do
 
-- **No production deployment yet**, and no tagged release. The prebuilt
+- **No production deployment yet**, and no prebuilt binaries: the
   binary channel described in `docs/INSTALL.md` is not published.
 - **Connectors are sandboxed only on Linux, and signed only if you ask.**
   Installed connectors are refused unless signed by a trusted key when
@@ -125,7 +125,7 @@ command installs on its own from its module path; there is no checkout to
 make and no `replace` to resolve:
 
     go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.2.0
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.2.0
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.3.0
     go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.2.0
     go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.2.0
     go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.2.0
