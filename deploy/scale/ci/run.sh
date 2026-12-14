@@ -253,9 +253,24 @@ up_custody() {
   # script starts by tearing down what it made, and its image builds are
   # cached after the first try, so a failure in its Postgres section is met
   # by running it again.
-  local try
+  #
+  # At v1.2.0 the race lost three tries in a row on a runner, so the script
+  # also runs with a docker shim first on its PATH that sends each of its
+  # pg_isready checks over TCP, which the init server does not listen on:
+  # ready then means the real server, as up_keyring_db does it. Everything
+  # else passes through unchanged.
+  local try shim="$WORK/custody-shim"
+  mkdir -p "$shim"
+  cat > "$shim/docker" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-}" = exec ] && [ "\${3:-}" = pg_isready ]; then
+  set -- "\$1" "\$2" "\$3" -h 127.0.0.1 "\${@:4}"
+fi
+exec $(command -v docker) "\$@"
+SHIM
+  chmod 755 "$shim/docker"
   for try in 1 2 3; do
-    if (cd "$CUSTODY_SRC" && bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1); then break; fi
+    if (cd "$CUSTODY_SRC" && PATH="$shim:$PATH" bash deploy/testenv/up.sh >"$WORK/custody-up.log" 2>&1); then break; fi
     # Only a failure inside its Postgres section is the race; anything else stops here.
     if [ "$try" = 3 ] || [ "$(grep -o '== [a-z ]*' "$WORK/custody-up.log" | tail -1)" != "== postgres" ]; then
       tail -40 "$WORK/custody-up.log" >&2; die "Artio Custody's test environment did not come up"

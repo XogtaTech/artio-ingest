@@ -108,4 +108,6 @@ with `pg_isready` over the socket, which the Postgres image's temporary init
 server answers, and then reach the primary over TCP while it restarts. On a
 CI runner that failed four of the eight bring-ups made while building this. `run.sh` stands up Keyring's
 pair itself with a TCP wait and retries Custody's script when it stops in its
-Postgres section; the fix belongs in those repositories.
+Postgres section. At `artio-custody` v1.2.0 the retries alone lost three in a
+row, so Custody's script now also runs with a `docker` shim on its `PATH` that
+sends its `pg_isready` checks over TCP. The fix belongs in those repositories.
