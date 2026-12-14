@@ -1,8 +1,19 @@
 {
   "what": "rows/s end to end (artio-run's wall clock: extract, tokenise, load, commit) on a GitHub-hosted ubuntu-24.04 runner, 4 vCPU and 16 GB, with the lake, the source, Artio Keyring and Artio Custody on the same machine. A CI figure for catching regressions in this repository, never an estate figure.",
   "threshold": 0.5,
-  "threshold_why": "The gate fails only below half the baseline. Shared runners vary by 20-30% between runs (CPU generation, noisy neighbours, image pulls), so a tighter gate would fail on the weather. The regressions worth stopping are the ones this repository has actually had: decode-workers left at zero (about 4x), the padded per-row tokenize path instead of the batch door (about 60x), an unbounded vault semaphore deadlocking Keyring (no progress at all). Each is far more than 2x, so half catches them and nothing smaller trips it.",
+  "threshold_why": "The gate fails only below half the baseline. Shared runners vary by 20-30% between runs (CPU generation, noisy neighbours), so a tighter gate would fail on the weather. The regressions worth stopping are the ones this repository has had, and each was well over 2x: vault concurrency pinned by hand instead of sized from the decode fan-out (about 3x), the padded per-row tokenize path instead of the batch door (about 60x), an unbounded vault semaphore deadlocking Keyring (no progress at all). Half catches them and nothing smaller trips it.",
   "sizes": {
-    "ci": {}
+    "ci": {
+      "card-txn": {
+        "rows_per_second": 50000,
+        "observed": "35,948 / 52,708 / 54,564 rows/s on three runs, 2026-12-13 (2,000,000 rows; Actions runs 49179952759, 49181633693, 49183880708)",
+        "why_this_figure": "rounded down from the two steady runs; the slow first run (36k) still clears the gate at 25,000"
+      },
+      "customer-profile": {
+        "rows_per_second": 21000,
+        "observed": "21,431 / 21,817 rows/s on two runs, 2026-12-13 (1,000,000 rows; Actions runs 49181633693, 49183880708)",
+        "why_this_figure": "rounded down from both runs; the gate is at 10,500"
+      }
+    }
   }
 }

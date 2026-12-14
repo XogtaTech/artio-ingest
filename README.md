@@ -162,8 +162,17 @@ gofmt, vet, govulncheck, race-detected tests, AIX and other cross-compiles for
 `artio-ship`), plus the contract secret scan, `artio-ingest-api`'s pytest
 suite and `artio-ingest-ui`'s build. `ci/check.sh` covers all 16. The nightly
 adds the cross-language parity suite (`tests/xogtatech_flow_tests.py`), the
-whole toolchain uncached, and fuzz bursts. `tests/liverun_driver.py` is the
-live end-to-end driver against a real database.
+whole toolchain uncached, fuzz bursts, and the scale test at CI size
+([`deploy/scale/ci/`](deploy/scale/ci/README.md)): an EBCDIC unload and a
+Postgres table, a million rows and more, extracted, tokenised by Artio Custody
+and Artio Keyring built from their release tags, loaded into an Iceberg lake
+and read back, with row counts, reconciliation, token round trips and
+protection asserted and a gate on a large rows/s regression. Its rates are a
+shared CI runner's, not an estate's. `scale.yml` runs it by hand at a larger
+size. The 234-pipeline engine matrix (`deploy/scale/run_matrix.py`) needs
+thirteen source engines and stays a recorded run, not CI.
+`tests/liverun_driver.py` is the live end-to-end driver against a real
+database.
 
 ## Evidence (`deploy/`)
 
@@ -172,7 +181,7 @@ Not deployment manifests: the rigs that produced the evidence the docs cite.
 | Path | What it is |
 |---|---|
 | `deploy/platform-demo/` | A retail-banking estate end to end on one machine and in three clouds: four sources, five protections, Artio Orchestra running every job, artio-etl aggregating. `README.md` holds the measured numbers and the findings, `GUIDE.md` the walk-through, `evidence/` the screenshots, manifests and bundles |
-| `deploy/scale/` | The scale matrix: 18 tables in 13 source kinds, 234 pipelines authored through the platform; `artifacts/SCALE-REPORT.md` |
+| `deploy/scale/` | The scale matrix: 18 tables in 13 source kinds, 234 pipelines authored through the platform; `artifacts/SCALE-REPORT.md`. `ci/` is the nightly CI-sized scale test |
 | `deploy/blogstack/` | Protected ingestion of ten million rows against a real Artio Custody and Artio Keyring, cold and warm; `RESULTS.md`, and `CRYPTOBENCH.md` for the vault both ways |
 | `deploy/testbed/` | The classification corpus and EBCDIC generators; `CLASSIFICATION-FINDINGS.md` |
 | `deploy/uie2e/` | Browser to Iceberg end to end: sign-in through a run that creates the table |
