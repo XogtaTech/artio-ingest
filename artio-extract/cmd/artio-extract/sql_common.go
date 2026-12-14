@@ -341,6 +341,17 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 				"read, and a parallel read is one query per range")
 		return 2
 	}
+	if *parallel > 1 && strings.Contains(*out, "://") && !strings.HasPrefix(*out, "file://") {
+		// The parallel read writes one file per range into a local directory
+		// and hashes them from disk. Given an object-store URI it used to
+		// create a directory literally named "s3:" under the working
+		// directory, report the URI as the destination, and deliver nothing.
+		fmt.Fprintln(os.Stderr,
+			"-parallel writes a local directory and cannot deliver to "+*out+
+				"; drop -parallel (the sharded read streams each shard to the object store) "+
+				"or extract to a local -out and ship it")
+		return 2
+	}
 	if *parallel > 1 {
 		if *manifestPath == *out+".manifest.json" {
 			*manifestPath = filepath.Join(*out, "manifest.json")

@@ -237,9 +237,15 @@ do_job() {
 				-tokenize "$(tokspec)" "$@"
 			;;
 		postgres )
+			# The parallel read (one query per range) writes a local directory
+			# and cannot deliver to the object store; with a destination there,
+			# the job reads once and streams each shard up as it completes.
+			read_mode="-partition-column seq -parallel $WORKERS"
+			case $out in s3://* ) read_mode="" ;; esac
+			# shellcheck disable=SC2086
 			record "$label" job "$BIN/artio-extract" sql \
 				-driver postgres -dsn "${XOGTA_SOURCE_DSN}" \
-				-from-table cards -partition-column seq -parallel "$WORKERS" \
+				-from-table cards $read_mode \
 				-out "$out" -manifest "$d/manifest.json" -table "$TABLE" \
 				-vault-window "${XOGTA_VAULT_WINDOW:-20000}" \
 				-custody-concurrency "${XOGTA_CUSTODY_CONC:-16}" \
