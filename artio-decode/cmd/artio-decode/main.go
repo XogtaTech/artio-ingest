@@ -19,8 +19,6 @@
 package main
 
 import (
-	"bufio"
-	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -30,7 +28,6 @@ import (
 	"strings"
 
 	"github.com/xogtatech/gomainframe/canon"
-	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/mainframeconv/config"
 	"github.com/xogtatech/mainframeconv/convert"
 	_ "github.com/xogtatech/mainframeconv/parquetw/fastsnappy"
@@ -295,9 +292,13 @@ func trimPolicy(trim bool) string {
 // emitJSON decodes to JSON on stdout.
 //
 // start/end bound the bytes read (end == 0 means to EOF) and limit caps the
-// records emitted. The bound is applied to the *read*, not after it: a sample of
-// a mainframe extract should not pull the whole file through memory to return
-// two hundred rows.
+// records emitted. Without -byte-range, file_start_offset/file_end_offset
+// window the file, as they do for Parquet.
+//
+// Records are framed and decoded as they are read, by the same streaming
+// decoder DecodeFile wraps, so a sample of a mainframe extract reads only as
+// far as its records reach (plus the reader's buffer) rather than pulling a
+// 6 GB file through memory to return two hundred rows.
 func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64, limit int) error {
 	cb, err := os.ReadFile(copybookPath)
 	if err != nil {
@@ -308,7 +309,57 @@ func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64
 		return err
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	size := st.Size()
+	if start == 0 && end == 0 && (cfg.FileStartOffset > 0 || cfg.FileEndOffset > 0) {
+		start, end = int64(cfg.FileStartOffset), size-int64(cfg.FileEndOffset)
+		if end < start {
+			return fmt.Errorf("file offsets [%d,%d] invalid for %d-byte input", cfg.FileStartOffset, cfg.FileEndOffset, size)
+		}
+	}
+	if end == 0 || end > size {
+		end = size
+	}
+	if start < 0 || start > end {
+		return fmt.Errorf("byte range %d:%d invalid for %d-byte input", start, end, size)
+	}
+	return writeJSON(os.Stdout, string(cb), io.NewSectionReader(f, start, end-start), cfg, limit)
+}
 
+// writeJSON decodes up to limit records (0 = all) from in and writes them to w
+// as one indented JSON array.
+func writeJSON(w io.Writer, copybookText string, in io.Reader, cfg config.Config, limit int) error {
+	d, err := canon.NewDecoder(copybookText, in, jsonOptions(cfg))
+	if err != nil {
+		return err
+	}
+	var rows []map[string]any
+	for limit <= 0 || len(rows) < limit {
+		row, err := d.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		rows = append(rows, row)
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(rows)
+}
+
+// jsonOptions maps the -O options onto the library's decode options.
+//
+// The framing options must be here as well as the decode ones: this path
+// frames records itself, through canon, and an option left out is silently
+// discarded. rdw_adjustment, is_rdw_big_endian and record_start_offset were
+// accepted and ignored here while the Parquet path honoured them, so a file
+// that converted to Parquet failed with -emit json ("short RDW record").
+func jsonOptions(cfg config.Config) canon.Options {
 	format := "fixed"
 	switch cfg.RecordFormat {
 	case config.FormatRDW:
@@ -325,41 +376,33 @@ func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64
 			codePage = cfg.AsciiCharset
 		}
 	}
-	var data []byte
-	switch {
-	case end > start:
-		data = make([]byte, end-start)
-		n, err := f.ReadAt(data, start)
-		if err != nil && err != io.EOF {
-			return err
-		}
-		data = data[:n]
-	case limit > 0:
-		// A sample reads only as far as its records reach. For fixed
-		// framing that is arithmetic on the layout width; for RDW and BDW
-		// the descriptors are walked, which costs one pass over the
-		// prefix and nothing over the rest of the file. A 6 GB extract
-		// sampled for 200 rows used to be read whole.
-		if data, err = readRecords(f, string(cb), format, cfg.RecordLength, limit); err != nil {
-			return err
-		}
-	default:
-		if data, err = io.ReadAll(f); err != nil {
-			return err
-		}
-	}
-	rows, err := canon.DecodeFile(string(cb), data, canon.Options{
-		CodePage:             codePage,
-		RecordFormat:         format,
-		RecordLength:         cfg.RecordLength,
+	return canon.Options{
+		CodePage:       codePage,
+		RecordFormat:   format,
+		RecordLength:   cfg.RecordLength,
+		CopybookFormat: cfg.CopybookFormat,
+		RecordName:     cfg.RecordName,
+
+		// Framing.
+		RDWBigEndian:          &cfg.IsRDWBigEndian,
+		BDWBigEndian:          &cfg.IsBDWBigEndian,
+		RDWAdjustment:         cfg.RDWAdjustment,
+		BDWAdjustment:         cfg.BDWAdjustment,
+		RDWPartOfRecordLength: &cfg.IsRDWPartOfRecordLength,
+		RecordStartOffset:     cfg.RecordStartOffset,
+		RecordEndOffset:       cfg.RecordEndOffset,
+		MinRecordLength:       cfg.MinimumRecordLength,
+		MaxRecordLength:       cfg.MaximumRecordLength,
+		IgnoreSpannedFlag:     cfg.IgnoreSpannedFlag,
+		RecordLengthField:     cfg.RecordLengthField,
+		RecordLengthMap:       cfg.RecordLengthMap,
+
 		TrimRight:            cfg.StringTrimming != config.TrimNone && cfg.StringTrimming != config.TrimKeepAll,
 		NullDetection:        cfg.ImprovedNullDetection,
 		StrictDecimal:        cfg.StrictIntegralPrecision,
 		FloatIBM:             cfg.FloatingPointIBM,
 		DisplayAlwaysString:  cfg.DisplayPicAlwaysString,
 		ODOUseMaxSize:        !cfg.VariableSizeOccurs,
-		RecordLengthField:    cfg.RecordLengthField,
-		RecordLengthMap:      cfg.RecordLengthMap,
 		StrictOverpunch:      cfg.StrictSignOverpunch,
 		FieldCodePages:       cfg.FieldCodePages,
 		SegmentField:         cfg.SegmentField,
@@ -378,94 +421,10 @@ func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64
 		OnFieldErrorNull:     cfg.OnFieldError == "null",
 		OnShort:              cfg.OnShort,
 		CorruptFields:        cfg.CorruptFields,
-	})
-	if err != nil {
-		return err
 	}
-	if limit > 0 && len(rows) > limit {
-		rows = rows[:limit]
-	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(rows)
 }
 
 func fatal(err error) {
 	fmt.Fprintf(os.Stderr, "error: %v\n", err)
 	os.Exit(1)
-}
-
-// readRecords returns the bytes holding the first n records of a file.
-func readRecords(f *os.File, copybookText, format string, recordLength, n int) ([]byte, error) {
-	switch format {
-	case "rdw", "bdw":
-		return readDescribed(f, format, n)
-	}
-	width := recordLength
-	if width <= 0 {
-		roots, err := copybook.ParseAllWithFormat(copybookText, copybook.AutoFormat)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range roots {
-			// Spans are assigned by the layout pass, not the parser.
-			if err := copybook.Layout(r); err != nil {
-				return nil, err
-			}
-			if w := r.RecordLength(); w > width {
-				width = w
-			}
-		}
-	}
-	if width <= 0 {
-		return io.ReadAll(f)
-	}
-	buf := make([]byte, width*n)
-	got, err := io.ReadFull(f, buf)
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return nil, err
-	}
-	return buf[:got-got%width], nil
-}
-
-// readDescribed walks RDW (and, per block, BDW) descriptors: a 4-byte header
-// whose first two bytes are the big-endian length of the record including
-// the header. BDW blocks wrap RDW records the same way.
-func readDescribed(f *os.File, format string, n int) ([]byte, error) {
-	r := bufio.NewReaderSize(f, 1<<20)
-	var out []byte
-	hdr := make([]byte, 4)
-	records := 0
-	for records < n {
-		if _, err := io.ReadFull(r, hdr); err != nil {
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				break
-			}
-			return nil, err
-		}
-		size := int(binary.BigEndian.Uint16(hdr[:2]))
-		if size < 4 {
-			return nil, fmt.Errorf("%s descriptor with length %d", format, size)
-		}
-		body := make([]byte, size-4)
-		if _, err := io.ReadFull(r, body); err != nil {
-			return nil, fmt.Errorf("short %s record: %w", format, err)
-		}
-		out = append(out, hdr...)
-		out = append(out, body...)
-		if format == "bdw" {
-			// A block holds several records; count them by walking its RDWs.
-			for off := 0; off+4 <= len(body); {
-				l := int(binary.BigEndian.Uint16(body[off : off+2]))
-				if l < 4 {
-					break
-				}
-				records++
-				off += l
-			}
-		} else {
-			records++
-		}
-	}
-	return out, nil
 }
