@@ -174,15 +174,29 @@ case $SOURCE_KIND in
 			# archive.apache.org is the fallback of last resort — it throttles to
 			# about 90 KB/s, which is twenty minutes or more for this tarball.
 			# Since the 3.x line left the mirrors (December 2026) every install
-			# of 3.9.1 comes from there, so it gets fifty minutes: fifteen cut
-			# off a rehearsal at three quarters of the file.
+			# of 3.9.1 comes from there. One timed attempt was not enough on a
+			# slow link (fifty minutes stopped at 95% of the file), so the
+			# archive is tried several times, each resuming where the last
+			# stopped.
 			got=no
+			rm -f "/tmp/$tgz"
 			for base in "https://dlcdn.apache.org/kafka/$KAFKA_VERSION" \
 				"https://downloads.apache.org/kafka/$KAFKA_VERSION" \
 				"https://archive.apache.org/dist/kafka/$KAFKA_VERSION"; do
 				say "  fetching $tgz from ${base%%/kafka/*}"
-				limit=900; case $base in https://archive.* ) limit=3000 ;; esac
-				if curl -fsSL --max-time "$limit" -o "/tmp/$tgz" "$base/$tgz"; then got=yes; break; fi
+				case $base in
+					https://archive.* ) tries=6 ;;
+					* ) tries=1 ;;
+				esac
+				n=0
+				while [ "$n" -lt "$tries" ]; do
+					n=$((n + 1))
+					if curl -fsSL -C - --max-time 1800 -o "/tmp/$tgz" "$base/$tgz"; then got=yes; break; fi
+					[ "$tries" -gt 1 ] && say "  attempt $n stopped at $(du -h "/tmp/$tgz" 2>/dev/null | cut -f1 || echo nothing); resuming"
+				done
+				[ "$got" = yes ] && break
+				# A 404 page is not a partial tarball for the next mirror to resume.
+				rm -f "/tmp/$tgz"
 			done
 			[ "$got" = yes ] || fail "could not download kafka $KAFKA_VERSION from any mirror"
 			mkdir -p "$KAFKA_HOME"
