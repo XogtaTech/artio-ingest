@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -422,7 +423,15 @@ var (
 // tracer is the process tracer, built once from the OTEL_* environment.
 // It is flushed by flushTraces on the way out of main.
 func tracer() *trace.Provider {
-	tracerOnce.Do(func() { tracerProv, _ = trace.FromEnv("artio-extract") })
+	tracerOnce.Do(func() {
+		var err error
+		tracerProv, err = trace.FromEnv("artio-extract")
+		// No endpoint is the quiet default. Anything else (a credential header
+		// refused under the strict-secrets rule, say) is worth saying once.
+		if err != nil && !errors.Is(err, trace.ErrNoEndpoint) {
+			fmt.Fprintln(os.Stderr, "artio-extract: tracing is off:", err)
+		}
+	})
 	return tracerProv
 }
 
