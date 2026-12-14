@@ -143,8 +143,84 @@ vaults before they call themselves done.
 
 `./estate-state` holds the CA key, every host key, every mesh key and the
 shared credentials — the keyring API token, the gateway credential and both
-replication passwords. It is the most sensitive directory on the operator's
-machine. Nothing in it is ever copied anywhere but the host it belongs to.
+replication passwords — and, per custody host, `<host>/vault-operator.env`
+(below). It is the most sensitive directory on the operator's machine.
+
+## Which host holds which credential
+
+Each host gets a `secrets.env` (`/etc/xogta/secrets.env`, 0600 root) holding
+only what its roles' setup reads; `estate.sh init` writes one per host into
+`estate-state/<host>/secrets.env` and `push` replaces the host's file with it,
+which also takes away anything an earlier release's push (every credential to
+every host) left there.
+
+| role | names in its `secrets.env` |
+|---|---|
+| keyring | `ARTIO_KEYRING_API_TOKEN`, `KEYRING_REPL_PASS` |
+| custody | `CUSTODY_SOURCE_CREDENTIAL`, `CUSTODY_REPL_PASS` |
+| standby | the replication password of the vault in its `STANDBY_OF`, and no other |
+| source | `ARTIO_KEYRING_API_TOKEN`, `CUSTODY_SOURCE_CREDENTIAL`; `S3_ACCESS_KEY`, `S3_SECRET_KEY` when the estate has a target |
+| target | `S3_ACCESS_KEY`, `S3_SECRET_KEY` |
+| orchestra | `GHCR_USERNAME`, `GHCR_TOKEN`, when the inventory gives them |
+
+A host with several roles gets the union. `sh estate.sh verify` (run by `up`
+and by the rehearsal) checks every host: its `secrets.env` names exactly its
+roles' set, nothing under `/etc/xogta` holds a Vault token, the unseal key, the
+installer's credential or the custody service credentials, the installer state
+of earlier releases (`vault-init.env`, `custody-creds.env`,
+`custody-approle.env`) is gone, and only a custody host with
+`VAULT_UNSEAL=local` keeps an unseal credential. It prints names, never values.
+
+## Vault on the custody host
+
+The custody role initialises Vault with one key share. The **root token** is
+used once — to mount the KV engine and AppRole, and to issue the installer a
+scoped AppRole (`xogta-installer`: create, never read or replace, the keys
+under `secret/tokenization/`; read their metadata; write the `tok-*` policies
+and roles; issue their secret_ids) — and is then revoked, and checked revoked.
+Every later install logs in with that AppRole and revokes its token when it
+ends.
+
+The **unseal key** and the **installer's secret_id** are handed to the
+operator: the role writes them to `/run/xogta/vault-handoff.env` (memory),
+and `estate.sh install` moves them to `estate-state/<host>/vault-operator.env`
+(0600) and deletes them from the host. Move a copy of that file to your secure
+store: it is the only way to unseal the vault if the host loses its own copy,
+and `estate.sh` needs it for every later custody install, which gets it over
+ssh's stdin into `/run/xogta/vault-operator.env` for the length of the
+install only. Nothing under `/etc/xogta` holds either.
+
+What happens after a restart is `VAULT_UNSEAL` in the inventory:
+
+- `local` (the default): the custody host also keeps the unseal key, encrypted
+  with `systemd-creds` to the host's credential key (and its TPM, when it has
+  one) in `/etc/xogta/vault-unseal.cred`, and `xogta-vault-unseal.service`
+  unseals at boot. The estate comes back from a power cut with nobody
+  involved, which is what a rehearsal or a leased benchmark session needs. A
+  copy of the file without the host's key opens nothing; root on the running
+  host can still decrypt it. Where `systemd-creds` cannot encrypt, the key is
+  a plain 0400 file, `/etc/xogta/vault-unseal.key`, and the install and
+  `verify` say so.
+- `manual`: no key on the host. After a restart Vault is sealed and
+  `xogta-vault-unseal.service` waits, and with it every custody service. Run
+  `sh estate.sh unseal`: it sends the key from `vault-operator.env` over ssh's
+  stdin to Vault's unseal endpoint, so it touches neither the disk nor a
+  command line, and the services start. This is the choice for anything
+  holding real card numbers: a stolen or imaged host cannot open its vault.
+
+Changing it is an inventory edit, `estate.sh init`, `push`, and
+`ONLY=<custody host> estate.sh install`. `sh rehearse-lxd.sh reboot cu`
+restarts the custody container and proves the choice: back by itself with
+`local`, waiting until `estate.sh unseal` with `manual`.
+
+A host installed by an earlier release has `/etc/xogta/vault-init.env`, the
+unseal key and root token in plain text. Its next install hands both on as
+above, issues the installer AppRole, revokes the root token and deletes the
+file, and also deletes `custody-creds.env` (the gateway's and tokenize
+service's credentials, which no service read: each service reads its own copy
+from its 0400 file under `/etc/xogta/custody`) and `custody-approle.env`
+(the services' secret_ids, which live in their own files, and the rotation
+tool's, which is now issued when a rotation runs rather than kept).
 
 ## What each host generates for itself
 
@@ -154,17 +230,13 @@ Some secrets must not come from the operator's machine, and these do not:
 |---|---|---|
 | the two KEKs | the keyring host, once | every wrapped key in that database is scrap |
 | `k_index` and the DEK | the custody host's Vault, once | every token and sealed PAN is unreadable |
-| Vault's unseal key and root token | the custody host | the vault cannot be unsealed |
+| Vault's unseal key | the custody host, handed to the operator (above) | the vault cannot be unsealed |
 | Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
 | the FF1 key | the source host, once (`/etc/xogta/source-secrets/fpe-key`, 0400) | FPE columns cannot be reproduced |
 
 The `/etc/xogta/keyring/` directory (the KEKs, DSN and API token, one 0400 file
-each) and `/etc/xogta/vault-init.env` are the two things worth backing up the
-way an HSM partition would be. **Vault's unseal key is
-written next to its data**, which a production deployment must not do — there
-it belongs with custodians, or auto-unseal removes the question. It is said
-plainly here because a test estate that hides this looks like a production one
-that has solved it.
+each) and `estate-state/<custody host>/vault-operator.env` are the two things
+worth backing up the way an HSM partition would be.
 
 ## Disks
 
