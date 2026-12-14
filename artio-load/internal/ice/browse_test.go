@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -71,6 +72,7 @@ func TestALandedFileOpensFromALocalPrefixOrItsFileURL(t *testing.T) {
 }
 
 func TestALandedFileOnAnObjectStoreOpensThroughTheSchemesFileIO(t *testing.T) {
+	fakeStoreNeedsUnixPaths(t)
 	// Before this, every "scheme://" was refused as not openable from here,
 	// so -create-if-absent worked for a local copy only. Azure's abfss:// and
 	// wasbs:// are registered by the same gocloud import as gs:// and s3://.
@@ -111,6 +113,7 @@ func TestALandedFileOnAnUnknownSchemeIsAnErrorNotAPanic(t *testing.T) {
 // location: the bytes may be on this machine, or on the store the batch was
 // landed on, which under @table is not the store the table is on.
 func TestOpenSourceReadsAFileWhereverTheBatchHoldsIt(t *testing.T) {
+	fakeStoreNeedsUnixPaths(t)
 	p := writeParquet(t, []arrow.Field{withID("a", "1")})
 	onDisk, err := os.Stat(p)
 	if err != nil {
@@ -145,5 +148,15 @@ func TestOpenSourceOnAnUnreachableFileIsAnError(t *testing.T) {
 	}
 	if _, _, err := OpenSource(context.Background(), nil, filepath.Join(t.TempDir(), "absent.parquet")); err == nil {
 		t.Fatal("a missing local file was opened")
+	}
+}
+
+// fakeStoreNeedsUnixPaths skips a test that spells a local temporary path as
+// fake://host/path: a Windows path has a drive letter, which a URL cannot
+// carry there.
+func fakeStoreNeedsUnixPaths(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake:// URLs are built from Unix temporary paths")
 	}
 }

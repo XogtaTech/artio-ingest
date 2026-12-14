@@ -63,4 +63,5 @@ They seed the option map before `-O` is applied, so `-O` overrides each of them.
 ## Output file permissions
 
 As mainframeconv: output directories `0750`, output files `0640`, and an
-existing file is tightened to `0640` on overwrite.
+existing file is tightened to `0640` on overwrite. On Windows the modes do not
+apply; an output takes the ACL of the directory it is written to.

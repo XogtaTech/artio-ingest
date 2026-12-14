@@ -182,3 +182,42 @@ jobs:
       # tsc --noEmit runs inside the build script; type errors are build errors.
       - name: Build
         run: npm run build
+
+  # The unit tests, natively on Windows, for the modules that pass there.
+  # artio-load is left out: its hadoop-catalog tests use a local warehouse,
+  # and iceberg-go reads a Windows path's drive letter as a URL scheme.
+  windows:
+    name: windows ${{ matrix.module }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - artio-catalog
+          - artio-decode
+          - artio-extract
+          - artio-run
+          - artio-dq
+          - artio-ship
+          - artio-tokstage
+          - artio-obs
+          - artio-secrets
+          - artio-legacyenv
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -count=1 -timeout=600s

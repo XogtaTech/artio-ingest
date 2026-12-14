@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ import (
 // buildCLI builds this command once per test binary.
 func buildCLI(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "artio-decode")
+	bin := filepath.Join(t.TempDir(), "artio-decode"+exeSuffix)
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
@@ -136,3 +137,12 @@ func TestStrictOverpunchEveryFormat(t *testing.T) {
 		}
 	}
 }
+
+// exeSuffix is what go build gives an executable on this OS; Windows runs
+// nothing without it.
+var exeSuffix = func() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}()
