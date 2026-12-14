@@ -20,6 +20,11 @@ func writeConnector(t *testing.T, dir, kind, marker string) (path, sum string) {
 	body := "#!/bin/sh\ntouch '" + marker + "' 2>/dev/null || true\n" +
 		`printf '%s\n' '{"protocol":1,"connectors":[{"kind":"` + kind + `","describe":"allow-list test"}]}'` + "\n"
 	path = filepath.Join(dir, "artio-connector-"+kind)
+	if runtime.GOOS == "windows" {
+		// Only a .exe is a candidate there. The digest check never runs it,
+		// so a script under that name is still a fair test of the check.
+		path += ".exe"
+	}
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}

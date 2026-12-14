@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -234,8 +235,18 @@ func testContract(flow, inputPath string) *contract.Contract {
 	}
 }
 
+// needsShell skips a test whose fake tools are shell scripts: Windows has no
+// /bin/sh to run them with.
+func needsShell(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake artio-extract, artio-ship and artio-load are shell scripts")
+	}
+}
+
 func installFakeTools(t *testing.T, binDir string) {
 	t.Helper()
+	needsShell(t)
 	for _, tool := range []string{"artio-extract", "artio-ship", "artio-load"} {
 		path := filepath.Join(binDir, tool)
 		script := fmt.Sprintf("#!/bin/sh\nTEST_PARQ_TOOL=%s exec \"$TEST_PARQ_BINARY\" -test.run=TestToolProcess -- \"$@\"\n", tool)

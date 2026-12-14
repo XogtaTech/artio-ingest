@@ -34,6 +34,15 @@ plain variable `NAME` only when the operator opts in with
 used is warned about once. Not opted in, a secret supplied as `NAME` is a
 startup error that names `NAME`, asks for `NAME_FILE` and names the opt-in.
 `NAME` and `NAME_FILE` both set is refused in either mode.
+
+Owner-only means, on Unix, that the mode gives group and other nothing. On
+Windows, which has no mode bits, it is read from the file's access control
+list: the file is refused if an allow entry gives read, write or
+permission-changing access to any account other than its owner, the account
+running the process, LocalSystem or Administrators (or if it has no ACL at
+all). A file under the user's profile normally passes as it is; one under a
+shared directory such as `C:\ProgramData` usually inherits `Users` and is
+refused, with an `icacls` command in the error that fixes it.
 `-require-secret-files` and `ARTIO_REQUIRE_SECRET_FILES` are still accepted;
 they are the default now, and win over the opt-in when both are given. A
 switch that is not a boolean is an error. Commands register both flags with

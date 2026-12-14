@@ -11,7 +11,8 @@
 // the variable is an opt-in:
 //
 //   - NAME_FILE set: the file is read in every mode. It must be a regular file
-//     that group and other cannot read or write.
+//     that group and other cannot read or write (on Windows: whose access
+//     control list grants no other account read or write; see ReadFile).
 //   - NAME set and NAME_FILE not: refused, with an error that names NAME, asks
 //     for NAME_FILE and names the opt-in, unless -allow-env-secrets is given or
 //     ARTIO_ALLOW_ENV_SECRETS=1 is in the environment. When opted in the value
@@ -42,7 +43,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,7 +74,8 @@ const (
 // ErrBoth means a secret was given both as NAME and as NAME_FILE.
 var ErrBoth = errors.New("secretenv: set either the variable or its _FILE form, not both")
 
-// ErrPermissions means a secret file is readable or writable by group or other.
+// ErrPermissions means a secret file is readable or writable by group or other
+// (on Windows, by an account its access control list should not name).
 var ErrPermissions = errors.New("secretenv: secret file is accessible to group or other")
 
 // ErrEnvRefused means a secret was supplied as a plain environment variable and
@@ -277,7 +278,10 @@ func Set(name string) bool {
 // ReadFile reads a secret file, refusing one that is not a regular file or
 // whose permissions let anyone but its owner read or write it. Symbolic links
 // are followed, because that is how Kubernetes mounts a secret; the mode
-// checked is the target's.
+// checked is the target's. On Unix that is the mode: nothing for group or
+// other. On Windows, which has no mode bits, it is the file's access control
+// list: no allow entry for an account other than the owner, the account
+// running this process, LocalSystem or Administrators (owner_windows.go).
 func ReadFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -291,12 +295,8 @@ func ReadFile(path string) ([]byte, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("secretenv: %s is not a regular file", path)
 	}
-	// Windows has no meaningful mode bits; the check is for the hosts this
-	// runs on in production.
-	if perm := fi.Mode().Perm(); perm&0o077 != 0 && runtime.GOOS != "windows" {
-		return nil, fmt.Errorf("%w: %s is mode %04o; make it 0400 or 0600 and owned by "+
-			"the service user (Kubernetes: defaultMode 0400; Docker Compose secrets: "+
-			"mode 0400; systemd LoadCredential= already does this)", ErrPermissions, path, perm)
+	if err := checkOwnerOnly(f, fi, path); err != nil {
+		return nil, err
 	}
 	if fi.Size() > MaxFileBytes {
 		return nil, fmt.Errorf("secretenv: %s is %d bytes, more than a secret should be", path, fi.Size())

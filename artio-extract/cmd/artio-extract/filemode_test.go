@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -19,6 +20,9 @@ import (
 // The binary is run rather than the writer called, because the mode is a
 // property of the artefact on disk and that is what an auditor looks at.
 func TestAnExtractionWritesNothingOthersCanRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no mode bits: an output takes the ACL of the directory it is written to")
+	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.csv")
 	f, err := os.Create(src)

@@ -12,6 +12,7 @@ import (
 // fakeLoad answers the catalog question without a live catalog.
 func fakeLoad(t *testing.T, stdout string, exitCode int) Options {
 	t.Helper()
+	needsShell(t)
 	dir := t.TempDir()
 	script := "#!/bin/sh\n"
 	if stdout != "" {
