@@ -152,6 +152,11 @@ Examples:
 			if err := secretenv.Configure(allowEnvSecrets, requireSecretFiles); err != nil {
 				return err
 			}
+			// A contract's credential, from artio-run (CLOUDCOPY_AUTH_FILE).
+			if err := contractCredentials(cfg,
+				cmd.Flags().Changed("auth-method"), cmd.Flags().Changed("region")); err != nil {
+				return err
+			}
 
 			cfg.ResolveBackend()
 			os.Exit(runPipeline(cfg))
@@ -311,7 +316,14 @@ func runPipeline(cfg *config.Config) int {
 
 	// 5. Vault login + credential fetch
 	var creds *provider.Credentials
-	if cfg.BypassVault {
+	if cfg.CredentialSet != nil {
+		log.Info("  credentials: %s (auth=%s)", authEnv, cfg.AuthMethod)
+		creds, err = prov.BuildCredentials(cfg.CredentialSet, cfg.AuthMethod, cfg.VaultSecretKeyPrefix)
+		if err != nil {
+			log.Error("Credentials from %s: %v", authEnv, err)
+			return ExitConfigError
+		}
+	} else if cfg.BypassVault {
 		log.Warn("--bypass-vault=true — reading credentials from environment (dev only)")
 		creds, err = bypassVaultCreds(cfg)
 		if err != nil {
@@ -346,6 +358,11 @@ func runPipeline(cfg *config.Config) int {
 		creds = rawCreds
 	}
 	defer creds.Zero()
+	// --endpoint takes precedence over an endpoint in the credential set, as
+	// the s3compat provider documents; the backends read creds.Endpoint only.
+	if cfg.Provider == provider.S3Compat && cfg.Endpoint != "" {
+		creds.Endpoint = cfg.Endpoint
+	}
 
 	// 6. Compute source checksums BEFORE transfer
 	log.Info("Computing source checksums...")

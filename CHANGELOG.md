@@ -71,6 +71,31 @@ largest of them. They follow the rule now.
   a path should be given `-table`, as artio-run does.
 - A golden test pins the tokens for a fixed key, file and `-table`.
 
+### Fix: artio-ship uses the contract's transfer credential
+
+- A contract's `transfer.auth_ref` reached artio-ship only when it was a
+  `vault:` reference to a whole secret (passed as `--vault-secret-path`).
+  Every other reference (`env:`, `file:`, `awssm:`, `azkv:`,
+  `vault:...#key`) was resolved by artio-run and set as `CLOUDCOPY_AUTH`,
+  which artio-ship never read: the step failed asking for
+  `--vault-secret-path`, and the credential was dropped. artio-ship now reads
+  it, through the strict-secrets rule (`CLOUDCOPY_AUTH_FILE`; a plain
+  `CLOUDCOPY_AUTH` is refused without `--allow-env-secrets` or
+  `ARTIO_ALLOW_ENV_SECRETS=1`), as the provider's credential set: a JSON object
+  with the Vault secret's field names, or for azure a bare SAS token. The auth
+  method, region and s3compat endpoint may come from the set; flags win.
+- artio-run checks that shape at preflight, before the extract, and refuses
+  a reference that resolves to anything else, without repeating the value.
+- artio-ship's native backend put the `_manifests/` trigger beside the data
+  under `--dest-path`, while the log said `<bucket>/_manifests/`; it now
+  uploads it to `_manifests/` at the root of the bucket or container, as the
+  rclone and azcopy backends do. A downstream watcher on the documented
+  location never saw a native-backend trigger before.
+- `--endpoint` now takes precedence over the endpoint in the credentials for
+  s3compat, as documented; before, the backends used only the secret's
+  `s3_endpoint`.
+- **Upgrade artio-run and artio-ship together** for a non-vault `auth_ref`.
+
 ### Fix: artio-decode `-emit json` honours the framing options
 
 - `-emit json` dropped every framing `-O` option: `is_rdw_big_endian`,

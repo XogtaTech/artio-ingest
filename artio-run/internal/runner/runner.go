@@ -500,6 +500,11 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err := preflightDestination(c, opts); err != nil {
 		return fail(err)
 	}
+	// And the transfer credential: one artio-ship cannot use used to be
+	// found only after the extract, or not at all.
+	if err := preflightTransfer(c); err != nil {
+		return fail(err)
+	}
 
 	// Finish what the last run started before starting another window. An
 	// incremental extract's lower bound comes from the destinations, and that
@@ -1151,13 +1156,17 @@ func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []
 	}
 	// auth_ref vault: paths pass through to artio-ship's native Vault
 	// resolution, which reads a whole credential set from one KV path;
-	// every other scheme resolves here into artio-ship's env.
+	// every other scheme resolves here into artio-ship's env, as
+	// CLOUDCOPY_AUTH_FILE (shipauth.go).
 	var env []string
-	if strings.HasPrefix(t.AuthRef, "vault:") && !strings.Contains(t.AuthRef, "#") {
+	if vaultPassthrough(t.AuthRef) {
 		argv = append(argv, "--vault-secret-path", strings.TrimPrefix(t.AuthRef, "vault:"))
 	} else if t.AuthRef != "" {
 		v, err := contract.ResolveSecret(context.Background(), t.AuthRef)
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := checkTransferAuth(t, v.Value); err != nil {
 			return nil, nil, err
 		}
 		env = append(env, "CLOUDCOPY_AUTH="+v.Value)
