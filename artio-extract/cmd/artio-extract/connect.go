@@ -36,9 +36,11 @@ import (
 // connector's values are all text, and are landed as text, as a file's are:
 // the contract says what they mean.
 //
-// The credential arrives as PARQ_DSN, resolved by artio-run from the
+// The credential arrives as PARQ_DSN_FILE, resolved by artio-run from the
 // contract's dsn_ref, as the sql path's DSN does, and never on the command
-// line. The connector asks for it only if it needs one.
+// line; the plain PARQ_DSN is refused unless the operator opted in to
+// environment secrets (see dsn.go). The connector asks for it only if it
+// needs one.
 func runConnect(args []string) int {
 	fs := flag.NewFlagSet("connect", flag.ExitOnError)
 	kind := fs.String("kind", "", "the connector, as registered (see -kinds)")
@@ -100,6 +102,15 @@ func runConnect(args []string) int {
 	}
 	if *kinds {
 		return printKinds(external)
+	}
+
+	// The credential is checked now, before a connector runs: a plain
+	// PARQ_DSN that is not allowed, or a PARQ_DSN_FILE that is not
+	// owner-only, is the operator's to fix and says so here, rather than
+	// surfacing as whatever the connector makes of a failed callback.
+	if _, err := dsnSecret(); err != nil {
+		fmt.Fprintln(os.Stderr, "connect:", err)
+		return 2
 	}
 	if *kind == "" {
 		fmt.Fprintln(os.Stderr, "connect requires -kind (artio-extract connect -kinds lists them)")
@@ -290,9 +301,13 @@ func runConnect(args []string) int {
 }
 
 // credentialFromEnv hands a connector the credential artio-run resolved,
-// only when the connector asks for it.
+// only when the connector asks for it: PARQ_DSN read through secretenv.
 func credentialFromEnv(context.Context) (string, error) {
-	if v := os.Getenv("PARQ_DSN"); v != "" {
+	v, err := dsnSecret()
+	if err != nil {
+		return "", err
+	}
+	if v != "" {
 		return v, nil
 	}
 	return "", connect.ErrNoCredential

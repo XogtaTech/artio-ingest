@@ -15,11 +15,14 @@ What this cannot reach: a variable a library reads for itself.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import shutil
 import stat
 import sys
-from typing import Mapping
+import tempfile
+from typing import Iterator, Mapping
 
 FILE_SUFFIX = "_FILE"
 ALLOW_ENV_VAR = "ARTIO_ALLOW_ENV_SECRETS"
@@ -120,3 +123,35 @@ def is_set(name: str, env: Mapping[str, str] | None = None) -> bool:
     """Whether either form is set, without reading it."""
     env = os.environ if env is None else env
     return bool(env.get(name) or (env.get(name + FILE_SUFFIX) or "").strip())
+
+
+@contextlib.contextmanager
+def child_env(secrets: Mapping[str, str],
+              base: Mapping[str, str] | None = None) -> Iterator[dict[str, str]]:
+    """A child process's environment with each secret handed over as a file.
+
+    The Go commands this server runs read every secret NAME from the file
+    NAME_FILE names and refuse the plain variable, so a value is written to a
+    file only this user can read, in a directory only this user can enter,
+    and the child is given NAME_FILE. Any NAME or NAME_FILE inherited from
+    this process is dropped, so the child never sees both forms. The files
+    are removed when the block ends, which is after the child has exited.
+    """
+    env = dict(os.environ if base is None else base)
+    for name in secrets:
+        env.pop(name, None)
+        env.pop(name + FILE_SUFFIX, None)
+    if not secrets:
+        yield env
+        return
+    tmp = tempfile.mkdtemp(prefix="artio-api-secrets-")  # 0700
+    try:
+        for name, value in secrets.items():
+            path = os.path.join(tmp, name.lower())
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(value)
+            env[name + FILE_SUFFIX] = path
+        yield env
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

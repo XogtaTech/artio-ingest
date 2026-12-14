@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+### Breaking: the source DSN and the catalog properties are secret files too
+
+v1.2.0 made every Artio secret come from the owner-only file `NAME_FILE`
+names, with the plain variable `NAME` refused unless the operator opts in. The
+values artio-run hands its own children were left out, and so were the same
+variables when a child is run directly; the source DSN, which carries the
+database password and is the credential handed to connectors, was the
+largest of them. They follow the rule now.
+
+- **artio-extract** (`sql`, `connect`): `PARQ_DSN` and `PARQ_DSN_PREVIOUS`
+  are read from `PARQ_DSN_FILE` and `PARQ_DSN_PREVIOUS_FILE`. A plain
+  `PARQ_DSN` is refused with an error naming `PARQ_DSN_FILE`, unless
+  `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1` is given; opted in, it
+  is warned about once. Every other `${NAME}` in `-dsn` is read the same way
+  (it was `os.ExpandEnv`). `-dsn` may be left off when `PARQ_DSN_FILE` is
+  set. A password typed into `-dsn` (`postgres://u:pw@...`, `password=pw`) is
+  refused too, because a command line is readable by every user on the host;
+  a DSN without one (a SQLite path, a Postgres DSN using `passfile=`) is
+  unaffected.
+- **artio-load**: `PUSHPARQ_CATALOG_PROPS` that carries a credential is read
+  from `PUSHPARQ_CATALOG_PROPS_FILE`, and refused in the plain variable
+  without the opt-in. Credential-free properties (`s3.endpoint`,
+  `s3.path-style-access`) may stay in the variable. `artio-load watermark`
+  now reads the variable at all; before, it ignored what artio-run passed.
+- **artio-run** hands `PARQ_DSN`, `PARQ_DSN_PREVIOUS`,
+  `PUSHPARQ_CATALOG_PROPS` and `CLOUDCOPY_AUTH` to its children as `NAME_FILE`:
+  a 0600 file in a 0700 directory under the system temporary directory,
+  removed when the step exits. **Upgrade artio-run, artio-extract and
+  artio-load together**: an older artio-extract does not read
+  `PARQ_DSN_FILE`, and an older artio-load does not read
+  `PUSHPARQ_CATALOG_PROPS_FILE`.
+- **Authoring API**: hands artio-extract its DSN and artio-load its catalog
+  properties the same way. A publishing remote's `token_env` is read through
+  the same rule (`GITHUB_TOKEN_FILE`, or `GITHUB_TOKEN` with
+  `ARTIO_ALLOW_ENV_SECRETS=1`); `token_file` and `token_ref` are unchanged.
+- Migrating a direct invocation: write the DSN to a file the service user
+  owns (`umask 077; printf '%s\n' "$DSN" > /run/secrets/src-dsn`), set
+  `PARQ_DSN_FILE=/run/secrets/src-dsn` and drop `-dsn` (or keep
+  `-dsn '${PARQ_DSN}'`). The one-line opt-out is still
+  `ARTIO_ALLOW_ENV_SECRETS=1`.
+
 ### Fix: artio-decode `-emit json` honours the framing options
 
 - `-emit json` dropped every framing `-O` option: `is_rdw_big_endian`,
@@ -66,7 +107,7 @@ as at v1.2.0.
     itself (`PGPASSWORD`, the AWS and Azure SDKs' own variables,
     `OTEL_EXPORTER_OTLP_HEADERS`), and the values artio-run hands its own
     children (`PARQ_DSN`, `CLOUDCOPY_AUTH`, `PUSHPARQ_CATALOG_PROPS`), which
-    it resolved under this rule first.
+    it resolved under this rule first (covered since; see Unreleased).
 - The platform demo writes its secrets to `.state/secrets/` and hands them
   over as `NAME_FILE` (`deploy/platform-demo/secret-files.sh`). It needs the
   matching releases of Artio Keyring, Artio Custody, Artio Orchestra, Artio

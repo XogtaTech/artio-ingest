@@ -64,7 +64,8 @@ cache that has not yet learned the rotation; any other error is returned
 at once, because a network failure is not a rotation. Values are cached
 for `DefaultTTL` (five minutes) so a long-running process follows a
 rotation without a restart. artio-run hands both versions to artio-extract
-(`PARQ_DSN`, `PARQ_DSN_PREVIOUS`), which retries a refused login with the
+(as the owner-only files `PARQ_DSN_FILE` and `PARQ_DSN_PREVIOUS_FILE`
+name), which retries a refused login with the
 previous one; that is the grace period, end to end.
 
 ## Scanner

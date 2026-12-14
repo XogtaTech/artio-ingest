@@ -73,3 +73,31 @@ def test_both_forms_and_loose_files_are_refused(tmp_path):
     os.chmod(q, 0o600)
     with pytest.raises(secretenv.SecretError):
         secretenv.get("K", {"K": "z", "K_FILE": str(q), "ARTIO_ALLOW_ENV_SECRETS": "1"})
+
+
+def test_a_child_is_handed_its_secrets_as_owner_only_files(monkeypatch):
+    """artio-extract and artio-load refuse a plain PARQ_DSN or a
+    credential-bearing PUSHPARQ_CATALOG_PROPS, so the API hands them over as
+    NAME_FILE: a file only this user can read, gone when the child is."""
+    import os
+    import stat
+    import sys
+    from artio_ingest_api import sources
+
+    base = {"PATH": "/bin", "PARQ_DSN": "inherited", "PARQ_DSN_FILE": "/inherited"}
+    with secretenv.child_env({"PARQ_DSN": "postgres://u:pw@db/x"}, base) as env:
+        assert "PARQ_DSN" not in env and env["PATH"] == "/bin"
+        path = env["PARQ_DSN_FILE"]
+        assert path != "/inherited"
+        assert secretenv.read_file(path) == "postgres://u:pw@db/x"
+        if sys.platform != "win32":
+            assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+            assert stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode) == 0o700
+    assert not os.path.exists(path) and not os.path.exists(os.path.dirname(path))
+
+    with sources._dsn_env("postgres://u:pw@db/x") as env:
+        assert "PARQ_DSN" not in env
+        assert secretenv.read_file(env["PARQ_DSN_FILE"]) == "postgres://u:pw@db/x"
+
+    with secretenv.child_env({}, {"A": "1"}) as env:
+        assert env == {"A": "1"}

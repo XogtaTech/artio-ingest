@@ -12,6 +12,11 @@ tokens() { docker exec tok-pg psql -U postgres -d tokenization -tA -c \
   "SELECT count(*) FROM vault" 2>/dev/null | tr -d ' ' }
 
 PG="postgres://artio:artiopw@localhost:5433/sourcedb?sslmode=disable"
+# artio-extract reads the DSN from the owner-only file PARQ_DSN_FILE names and
+# refuses a password on its command line; mktemp makes the file 0600.
+PG_FILE=$(mktemp)
+trap 'rm -f "$PG_FILE"' EXIT
+print -r -- "$PG" > "$PG_FILE"
 FIXED2=$(cat contracts/ebcdic-fixed-2vault.json)
 RDW2=$(cat contracts/ebcdic-rdw-2vault.json)
 SQL2=$(cat contracts/sql-claims-2vault.json)
@@ -21,7 +26,7 @@ fixed()    { run "$1" 2 ./artio-extract unload -copybook data/cust10m.cpy -data 
               -record-format fixed -decode-workers 2 -out /tmp/o.parquet -table cust10m -tokenize "$FIXED2" }
 rdw()      { run "$1" 1 ./artio-extract unload -copybook data/hard.cpy -data data/hard10m.dat \
               -record-format rdw -out /tmp/o.parquet -table hard10m -tokenize "$RDW2" }
-postgres() { run "$1" 2 ./artio-extract sql -driver postgres -dsn "$PG" -query "$Q2" \
+postgres() { run "$1" 2 PARQ_DSN_FILE="$PG_FILE" ./artio-extract sql -driver postgres -query "$Q2" \
               -out /tmp/o -parallel 2 -partition-column claim_id -table claim_10m -tokenize "$SQL2" }
 
 print -r -- "--- COLD: both vaults empty ---"

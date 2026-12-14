@@ -10,6 +10,7 @@ import (
 
 	"github.com/xogtatech/artio-ingest/artio-load/internal/catalogprofile"
 	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // Reading a catalog, for whoever is choosing where a pipeline should land.
@@ -25,6 +26,7 @@ func runCatalog(args []string) int {
 	uri := fs.String("catalog-uri", "", "catalog endpoint")
 	namespace := fs.String("namespace", "", "list the tables in this namespace")
 	tableName := fs.String("table", "", "report this table's columns (namespace.table)")
+	applySecretMode := secretenv.AddFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -39,7 +41,21 @@ func runCatalog(args []string) int {
 	// Catalog credentials arrive the way they do everywhere else: by reference,
 	// through the environment, never on a command line where they would sit in
 	// a process listing and a shell history.
-	props := parseProps(os.Getenv("PUSHPARQ_CATALOG_PROPS"))
+	//
+	// Read as a secret when they carry one (catalogPropsFromEnv): from
+	// PUSHPARQ_CATALOG_PROPS_FILE, and from the plain variable only when the
+	// operator opted in. Exit 1, not 2: artio-run reads 2 from this verb as
+	// "too old to have it" and carries on, and a refused secret is not that.
+	if err := applySecretMode(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	raw, err := catalogPropsFromEnv()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	props := parseProps(raw)
 
 	// The provider's name as the contract spells it (polaris, unity are
 	// REST by another name), normalised the way the loads normalise it.

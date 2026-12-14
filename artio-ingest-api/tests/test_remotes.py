@@ -289,3 +289,19 @@ def test_an_unreadable_file_says_which_file(host, tmp_path):
     with pytest.raises(remotes.RemoteError) as exc:
         remotes.publish(r, "orders.yaml", "x", mode="push", message="m")
     assert "not-there could not be read" in str(exc.value)
+
+
+def test_the_token_variable_is_a_secret(monkeypatch, tmp_path):
+    """token_env is read as every Artio secret is: NAME_FILE, or the plain
+    variable only when opted in; refused, the reason is what where() says."""
+    r = remotes.Remote(repo="acme/pipes", token_env="ARTIO_TEST_GH")
+    monkeypatch.delenv("ARTIO_ALLOW_ENV_SECRETS", raising=False)
+    monkeypatch.setenv("ARTIO_TEST_GH", "t0ken")
+    assert r.token() is None
+    assert "ARTIO_TEST_GH_FILE" in r.where() and "t0ken" not in r.where()
+    monkeypatch.delenv("ARTIO_TEST_GH")
+    f = tmp_path / "gh"
+    f.write_text("t0ken\n")
+    f.chmod(0o600)
+    monkeypatch.setenv("ARTIO_TEST_GH_FILE", str(f))
+    assert r.token() == "t0ken"

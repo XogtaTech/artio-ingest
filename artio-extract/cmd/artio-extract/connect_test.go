@@ -87,7 +87,7 @@ func stdoutOf(t *testing.T, f func() int) (string, int) {
 }
 
 func TestConnectLandsAConnectorsRowsWithAManifest(t *testing.T) {
-	t.Setenv("PARQ_DSN", "pa55word")
+	setDSNFile(t, "pa55word")
 	dir := t.TempDir()
 	out := filepath.Join(dir, "patient.parquet")
 	_, rc := stdoutOf(t, func() int {
@@ -124,7 +124,7 @@ func TestConnectLandsAConnectorsRowsWithAManifest(t *testing.T) {
 // (schema.added), as a table's or a topic's is: the column is in the file,
 // and not among the source fields the fingerprint is taken from.
 func TestConnectLandsTheAddedColumns(t *testing.T) {
-	t.Setenv("PARQ_DSN", "pa55word")
+	setDSNFile(t, "pa55word")
 	out := filepath.Join(t.TempDir(), "patient.parquet")
 	_, rc := stdoutOf(t, func() int {
 		return runConnect([]string{"-kind", "memtest", "-location", "CLINIC.PERSON", "-out", out,
@@ -152,7 +152,7 @@ func TestConnectLandsTheAddedColumns(t *testing.T) {
 }
 
 func TestConnectSampleAndTablesInTheSQLShapes(t *testing.T) {
-	t.Setenv("PARQ_DSN", "pa55word")
+	setDSNFile(t, "pa55word")
 	body, rc := stdoutOf(t, func() int {
 		return runConnect([]string{"-kind", "memtest", "-location", "CLINIC.PERSON", "-sample", "2"})
 	})
@@ -191,7 +191,7 @@ func TestConnectWithoutACredentialSaysSo(t *testing.T) {
 // The connector passes the conformance suite as the platform registered it:
 // the platform's own test connector is held to what it asks of others.
 func TestTheTestConnectorConforms(t *testing.T) {
-	t.Setenv("PARQ_DSN", "pa55word")
+	setDSNFile(t, "pa55word")
 	connect.VerifyRegistration(t, "memtest", connect.Fixture{
 		Name:   "three rows",
 		Config: connect.Config{Kind: "memtest", Credential: credentialFromEnv},

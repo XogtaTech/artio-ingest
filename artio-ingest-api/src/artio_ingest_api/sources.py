@@ -38,6 +38,7 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import secretenv
 from .browse import BrowseError, ensure_within_roots
 from .sourceref import is_connector
 
@@ -462,15 +463,17 @@ def _extract_binary() -> str:
     return binary
 
 
-def _dsn_env(dsn: str) -> dict:
-    """The child's environment with the DSN in it.
+def _dsn_env(dsn: str):
+    """The child's environment with the DSN in it, as PARQ_DSN_FILE.
 
     artio-extract expands ``${PARQ_DSN}`` itself, so the resolved value never
     goes on the command line: an argv is world-readable in ``ps`` for as long
-    as the process lives, and a DSN carries a password. artio-run has always
-    handed it over this way; these callers had not.
+    as the process lives, and a DSN carries a password. Nor does it go in the
+    environment: artio-extract reads PARQ_DSN as every Artio secret is read,
+    from the owner-only file PARQ_DSN_FILE names, and refuses the plain
+    variable. A context manager: the file is removed when the block ends.
     """
-    return {**os.environ, "PARQ_DSN": dsn}
+    return secretenv.child_env({"PARQ_DSN": dsn})
 
 
 def _extract_cmd(conn: Connection, *mode: str, target: bool = True) -> list[str]:
@@ -513,8 +516,9 @@ def _sql_sample(conn: Connection, dsn: str, limit: int) -> Sample:
     """
     cmd = _extract_cmd(conn, "-sample", str(int(limit)))
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True,
-                             env=_dsn_env(dsn))
+        with _dsn_env(dsn) as env:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=180,
+                                 check=True, env=env)
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         raise SampleError(f"artio-extract sample failed: {exc.stderr.strip()[:300]}") from exc
@@ -556,8 +560,9 @@ def _sql_schema(conn: Connection, dsn: str) -> list[Field]:
 
     cmd = _extract_cmd(conn, "-schema-only")
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True,
-                             env=_dsn_env(dsn))
+        with _dsn_env(dsn) as env:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                                 check=True, env=env)
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         raise SampleError(f"artio-extract schema failed: {exc.stderr.strip()[:300]}") from exc
@@ -598,8 +603,9 @@ def list_tables(conn: Connection) -> list[dict]:
             f"{conn.name}: no credential resolved, so its tables cannot be listed")
     cmd = _extract_cmd(conn, "-list-tables", target=False)
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=True,
-                             env=_dsn_env(dsn))
+        with _dsn_env(dsn) as env:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=90,
+                                 check=True, env=env)
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         # Usually a permission: reading a table and enumerating the catalog are
@@ -638,8 +644,9 @@ def describe_keys(conn: Connection, schema: str | None = None,
     if table and not is_connector(conn.kind):
         cmd += ["-from-table", table]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True,
-                             env=_dsn_env(dsn))
+        with _dsn_env(dsn) as env:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                                 check=True, env=env)
         payload = json.loads(out.stdout or "{}")
     except subprocess.CalledProcessError as exc:
         raise SampleError(f"could not read keys: {exc.stderr.strip()[:300]}") from exc

@@ -24,9 +24,8 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 
-from . import secretref
+from . import secretenv, secretref
 import pathlib
 import urllib.error
 import urllib.parse
@@ -76,6 +75,11 @@ class Remote:
         one should use it rather than a stale file. Otherwise a path, which is
         where a token usually already is on somebody's own machine — what gh
         and the password managers write.
+
+        The variable is read as every Artio secret is (secretenv): from the
+        owner-only file token_env + "_FILE" names, and from the plain
+        variable only under ARTIO_ALLOW_ENV_SECRETS=1. A refusal reads as no
+        token here; where() says why.
         """
         if self.token_ref:
             try:
@@ -85,7 +89,10 @@ class Remote:
             if value:
                 return value.strip() or None
         if self.token_env:
-            value = os.environ.get(self.token_env)
+            try:
+                value = secretenv.get(self.token_env)
+            except secretenv.SecretError:
+                value = None
             if value:
                 return value.strip() or None
         if self.token_file:
@@ -98,6 +105,11 @@ class Remote:
 
     def where(self) -> str:
         """What to tell somebody whose token is not there."""
+        if self.token_env:
+            try:
+                secretenv.get(self.token_env)
+            except secretenv.SecretError as exc:
+                return str(exc)
         if self.token_env and self.token_file:
             return (f"${self.token_env} is not set and {self.token_file} "
                     f"could not be read")
