@@ -8,13 +8,17 @@
 # What it ends up with:
 #
 #   the artio tools in /usr/local/bin
-#   /etc/xogta/source.env — the two endpoints, the two credentials, and the
-#   certificates this host presents to each vault
+#   /etc/xogta/source.env — the two endpoints, the certificates this host
+#   presents to each vault, and the *_FILE variables naming the secrets
+#   /etc/xogta/source-secrets/ — the two vault credentials, the FF1 key and
+#   the object store's properties, one file each, mode 0400
 #
-# The environment file is root-only and is sourced by whoever runs a job. A
-# deployment that runs the extract under its own account copies it to that
-# account with the same mode; a credential that is world-readable on the source
-# system is a credential that belongs to every account on it.
+# artio-extract reads its secrets from NAME_FILE and refuses them in a plain
+# variable, so no secret is in the environment file. Both are root-only and
+# are read by whoever runs a job. A deployment that runs the extract under its
+# own account gives that account the directory and its files with the same
+# modes; a credential that is world-readable on the source system is a
+# credential that belongs to every account on it.
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -107,7 +111,10 @@ if [ -n "${TARGET_BIND_IP:-}" ]; then
 	: "${S3_SECRET_KEY:?secrets.env must set S3_SECRET_KEY when a target exists}"
 	S3_PORT=${S3_PORT:-9000}
 	BUCKET=${S3_BUCKET:-landing}
-	TARGET_ENV="ARTIO_S3_PROPS=s3.endpoint=https://$TARGET_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1"
+	# The properties carry the secret key, so they go in a file of their own
+	# (the credentials step) and the environment names it.
+	S3_PROPS="s3.endpoint=https://$TARGET_BIND_IP:$S3_PORT,s3.access-key-id=$S3_ACCESS_KEY,s3.secret-access-key=$S3_SECRET_KEY,s3.path-style-access=true,s3.region=us-east-1"
+	TARGET_ENV="ARTIO_S3_PROPS_FILE=/etc/xogta/source-secrets/s3-props"
 	say "destination: s3://$BUCKET on https://$TARGET_BIND_IP:$S3_PORT"
 else
 	TARGET_ENV="#no target host in this estate; output stays local"
@@ -253,27 +260,66 @@ step "credentials"
 # The FF1 key is this source system's, not a vault's: format-preserving
 # encryption happens here, in this process, and the key never leaves the host
 # that reads the file. Generated once and kept.
+#
+# Every secret is a file of its own under $SECRETS, mode 0400, and source.env
+# holds only the *_FILE variables naming them: artio-extract refuses a secret
+# in a plain variable unless the operator opts in, and a variable can be read
+# back from /proc/<pid>/environ for the life of the process.
+SECRETS=/etc/xogta/source-secrets
+install -d -o root -g root -m 0700 "$SECRETS"
+
+# source_put NAME VALUE writes $SECRETS/NAME, 0400, through a temporary file
+# and a rename so a reader never sees half of it. printf is a builtin: the
+# value is never on a command line.
+source_put() {
+	(
+		umask 077
+		printf '%s\n' "$2" >"$SECRETS/.$1.new"
+	)
+	chmod 0400 "$SECRETS/.$1.new"
+	mv -f "$SECRETS/.$1.new" "$SECRETS/$1"
+}
+
+# A host installed before the files existed has the key in source.env, as
+# ARTIO_FPE_KEY. It is moved into its file unchanged, never regenerated: a new
+# key would make everything this source already encrypted unreadable. The
+# file is read, not sourced.
+old_fpe=""
 if [ -r /etc/xogta/source.env ]; then
-	say "keeping the FF1 key already in /etc/xogta/source.env"
-	# shellcheck disable=SC1091
-	. /etc/xogta/source.env
-	FPE_KEY=$ARTIO_FPE_KEY
+	old_fpe=$(sed -n "s/^ARTIO_FPE_KEY=//p" /etc/xogta/source.env | tail -n 1 |
+		sed -e "s/^'\\(.*\\)'\$/\\1/")
+fi
+if [ -s "$SECRETS/fpe-key" ]; then
+	[ -z "$old_fpe" ] || [ "$old_fpe" = "$(cat "$SECRETS/fpe-key")" ] ||
+		fail "/etc/xogta/source.env and $SECRETS/fpe-key hold different FF1 keys. Decide which is right by hand; a key must never be replaced by guesswork."
+	say "keeping the FF1 key already in $SECRETS/fpe-key"
+elif [ -n "$old_fpe" ]; then
+	source_put fpe-key "$old_fpe"
+	say "moved the FF1 key out of /etc/xogta/source.env into $SECRETS/fpe-key"
 else
-	FPE_KEY=$(rand_hex 32)
+	source_put fpe-key "$(rand_hex 32)"
+fi
+unset old_fpe
+source_put vault-auth "$CUSTODY_SOURCE_CREDENTIAL"
+source_put keyring-auth "$ARTIO_KEYRING_API_TOKEN"
+if [ -n "${S3_PROPS:-}" ]; then
+	source_put s3-props "$S3_PROPS"
+else
+	rm -f "$SECRETS/s3-props"
 fi
 write_secret_env /etc/xogta/source.env \
 	"ARTIO_VAULT_URI=https://$CUSTODY_BIND_IP:$GATEWAY_PORT" \
 	"ARTIO_VAULT_PATH=${ARTIO_VAULT_PATH:-/v1/batch/tokenize}" \
-	"ARTIO_VAULT_AUTH=$CUSTODY_SOURCE_CREDENTIAL" \
+	"ARTIO_VAULT_AUTH_FILE=$SECRETS/vault-auth" \
 	"ARTIO_VAULT_CA=$TLS/ca.pem" \
 	"ARTIO_VAULT_CLIENT_CERT=$TLS/host.crt" \
 	"ARTIO_VAULT_CLIENT_KEY=$TLS/host.key" \
 	"ARTIO_KEYRING_URI=https://$KEYRING_BIND_IP:$KEYRING_PORT" \
-	"ARTIO_KEYRING_AUTH=$ARTIO_KEYRING_API_TOKEN" \
+	"ARTIO_KEYRING_AUTH_FILE=$SECRETS/keyring-auth" \
 	"ARTIO_KEYRING_CA=$TLS/ca.pem" \
 	"ARTIO_KEYRING_CLIENT_CERT=$TLS/host.crt" \
 	"ARTIO_KEYRING_CLIENT_KEY=$TLS/host.key" \
-	"ARTIO_FPE_KEY=$FPE_KEY" \
+	"ARTIO_FPE_KEY_FILE=$SECRETS/fpe-key" \
 	"XOGTA_WORK_DIR=$WORK" \
 	"XOGTA_SOURCE_KIND=$SOURCE_KIND" \
 	"XOGTA_SOURCE_DSN=${SOURCE_DSN:-}" \

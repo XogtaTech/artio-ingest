@@ -18,7 +18,7 @@ rather than a hand-rolled login page.
   exchanges the code and sets a signed session cookie, /v1/auth/logout clears
   it.
 
-Sessions in both modes are itsdangerous-signed cookies (ARTIO_SESSION_KEY) —
+Sessions in both modes are itsdangerous-signed cookies (ARTIO_SESSION_KEY_FILE) —
 no server-side session store to operate, nothing to persist.
 
 # What stays true regardless
@@ -42,6 +42,8 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
+
+from . import secretenv
 
 
 class AuthError(HTTPException):
@@ -122,11 +124,16 @@ def auth_mode() -> str:
 
 
 def _session_key() -> bytes:
-    key = os.environ.get("ARTIO_SESSION_KEY", "").encode()
+    # Read from ARTIO_SESSION_KEY_FILE; the plain variable only under
+    # ARTIO_ALLOW_ENV_SECRETS=1 (secretenv).
+    try:
+        key = (secretenv.get("ARTIO_SESSION_KEY") or "").encode()
+    except secretenv.SecretError as exc:
+        raise RuntimeError(str(exc)) from None
     if len(key) < 32:
         raise RuntimeError(
-            "ARTIO_SESSION_KEY must be set (>= 32 bytes) whenever ARTIO_AUTH "
-            "is enabled; sessions are signed with it")
+            "ARTIO_SESSION_KEY_FILE must name a file holding a key of >= 32 bytes "
+            "whenever ARTIO_AUTH is enabled; sessions are signed with it")
     return key
 
 
@@ -425,14 +432,17 @@ class OIDC:
 
     ARTIO_OIDC_ISSUER      e.g. https://keycloak.example/realms/artio
     ARTIO_OIDC_CLIENT_ID
-    ARTIO_OIDC_CLIENT_SECRET
+    ARTIO_OIDC_CLIENT_SECRET_FILE  (the plain variable only under ARTIO_ALLOW_ENV_SECRETS=1)
     ARTIO_OIDC_REDIRECT_URI  e.g. http://devbox:8081/v1/auth/callback
     """
 
     def __init__(self) -> None:
         self.issuer = os.environ["ARTIO_OIDC_ISSUER"].rstrip("/")
         self.client_id = os.environ["ARTIO_OIDC_CLIENT_ID"]
-        self.client_secret = os.environ["ARTIO_OIDC_CLIENT_SECRET"]
+        secret = secretenv.get("ARTIO_OIDC_CLIENT_SECRET")
+        if not secret:
+            raise KeyError("ARTIO_OIDC_CLIENT_SECRET_FILE")
+        self.client_secret = secret
         self.redirect_uri = os.environ["ARTIO_OIDC_REDIRECT_URI"]
         self._oauth = None
 

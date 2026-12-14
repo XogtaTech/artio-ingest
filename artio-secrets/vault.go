@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // Vault reads HashiCorp Vault KV v2.
@@ -52,32 +54,35 @@ type Vault struct {
 	envErr error
 }
 
-// VaultFromEnv reads the standard VAULT_* variables: VAULT_ADDR, VAULT_TOKEN,
-// VAULT_ROLE_ID, VAULT_SECRET_ID or VAULT_SECRET_ID_FILE, VAULT_K8S_ROLE,
-// VAULT_NAMESPACE, VAULT_CACERT, VAULT_SKIP_VERIFY.
+// VaultFromEnv reads the standard VAULT_* variables: VAULT_ADDR,
+// VAULT_TOKEN_FILE, VAULT_ROLE_ID, VAULT_SECRET_ID_FILE, VAULT_K8S_ROLE,
+// VAULT_NAMESPACE, VAULT_CACERT, VAULT_SKIP_VERIFY. The token and the
+// secret_id are secrets and are read through package secretenv: from their
+// _FILE form, and from VAULT_TOKEN or VAULT_SECRET_ID only under
+// -allow-env-secrets or ARTIO_ALLOW_ENV_SECRETS=1.
 func VaultFromEnv() *Vault {
 	v := &Vault{
 		Address:    os.Getenv("VAULT_ADDR"),
-		Token:      os.Getenv("VAULT_TOKEN"),
 		RoleID:     os.Getenv("VAULT_ROLE_ID"),
-		SecretID:   os.Getenv("VAULT_SECRET_ID"),
 		K8sRole:    os.Getenv("VAULT_K8S_ROLE"),
 		Namespace:  os.Getenv("VAULT_NAMESPACE"),
 		CACertFile: os.Getenv("VAULT_CACERT"),
+	}
+	var err error
+	if v.Token, err = secretenv.Get("VAULT_TOKEN"); err != nil {
+		v.envErr = fmt.Errorf("vault: %w", err)
+	}
+	if v.SecretID, err = secretenv.Get("VAULT_SECRET_ID"); err != nil && v.envErr == nil {
+		v.envErr = fmt.Errorf("vault: %w", err)
 	}
 	// Parsed as Vault's own client parses it. It used to be "any non-empty
 	// value", so VAULT_SKIP_VERIFY=false turned verification off.
 	if sv := strings.TrimSpace(os.Getenv("VAULT_SKIP_VERIFY")); sv != "" {
 		b, err := strconv.ParseBool(sv)
-		if err != nil {
+		if err != nil && v.envErr == nil {
 			v.envErr = fmt.Errorf("vault: VAULT_SKIP_VERIFY=%q is not a boolean (use true or false)", sv)
 		}
 		v.InsecureSkipVerify = b
-	}
-	if f := os.Getenv("VAULT_SECRET_ID_FILE"); f != "" && v.SecretID == "" {
-		if b, err := os.ReadFile(f); err == nil {
-			v.SecretID = strings.TrimSpace(string(b))
-		}
 	}
 	return v
 }

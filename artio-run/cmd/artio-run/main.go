@@ -24,6 +24,8 @@ import (
 
 	// SNOOK_* variables are still honoured; see the package.
 	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 func usage() {
@@ -205,6 +207,9 @@ func runRun(args []string) int {
 			"the metrics are always written to <run dir>/metrics.prom")
 	catalogsFile := fs.String("catalogs-file", os.Getenv(contract.CatalogsFileEnv),
 		"the catalogs file a contract's named catalog is looked up in, the same one artio-etl reads (default $"+contract.CatalogsFileEnv+")")
+	// A contract's env:NAME is read from NAME_FILE; the plain variable only
+	// under -allow-env-secrets (secretenv).
+	applySecretMode := secretenv.AddFlags(fs)
 	_ = fs.Parse(args)
 	contract.SetCatalogsFile(*catalogsFile)
 	rest := fs.Args()
@@ -224,6 +229,10 @@ func runRun(args []string) int {
 			fmt.Fprintf(os.Stderr, "run: unexpected argument %q (one contract path only)\n", extra[0])
 			return 2
 		}
+	}
+	if err := applySecretMode(); err != nil {
+		fmt.Fprintln(os.Stderr, "run:", err)
+		return 2
 	}
 	caps := contract.DefaultCapabilities()
 	if *allowDelta {

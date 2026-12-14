@@ -73,7 +73,7 @@ exact string.
     ARTIO_AUTH=oidc
     ARTIO_OIDC_ISSUER=https://keycloak.example/realms/artio
     ARTIO_OIDC_CLIENT_ID=...
-    ARTIO_OIDC_CLIENT_SECRET=...
+    ARTIO_OIDC_CLIENT_SECRET_FILE=/etc/artio/oidc-client-secret   # owner-only
     ARTIO_OIDC_REDIRECT_URI=https://artio.corp.example/v1/auth/callback
     ARTIO_OIDC_GROUPS_CLAIM=groups            # default
     ARTIO_OIDC_SCOPE="openid profile email"   # default
@@ -242,7 +242,7 @@ different halves.
 `POST /v1/auth/logout` clears the caller's session cookie.
 
 To end **every** session at once — which is what an incident needs — rotate
-`ARTIO_SESSION_KEY` and restart. Every existing cookie then fails its
+`ARTIO_SESSION_KEY` (the file `ARTIO_SESSION_KEY_FILE` names) and restart. Every existing cookie then fails its
 signature, because the key is what signs them. This is deliberately an
 operational act rather than an endpoint: it signs out every person using the
 installation, and that is not a button anybody should have.

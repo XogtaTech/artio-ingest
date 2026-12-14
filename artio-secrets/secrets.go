@@ -3,7 +3,7 @@
 // A contract never holds a credential; it holds a reference, and the
 // reference names where the credential lives:
 //
-//	env:PATIENT_DSN                      an environment variable
+//	env:PATIENT_DSN                      the file PATIENT_DSN_FILE names (or, opted in, the variable)
 //	file:/run/secrets/patient-dsn        a file, trimmed
 //	vault:secret/data/claims/db#dsn      HashiCorp Vault KV v2, one key of the secret
 //	awssm:prod/claims/db#dsn             AWS Secrets Manager, one key of a JSON secret
@@ -43,6 +43,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // Secret is a resolved reference.
@@ -321,14 +323,28 @@ func FromEnv() *Resolver {
 
 // ---------------------------------------------------------------- env, file
 
+// envBackend resolves env:NAME. The name is a variable, but the value is read
+// as every Artio secret is (package secretenv): from the file NAME_FILE names,
+// and from NAME itself only when the operator has opted in with
+// -allow-env-secrets or ARTIO_ALLOW_ENV_SECRETS=1. So a contract that says
+// env:PATIENT_DSN keeps working unchanged when the deployment moves the DSN
+// into a file and sets PATIENT_DSN_FILE. The previous value is NAME_PREVIOUS,
+// read the same way.
 type envBackend struct{}
 
 func (envBackend) Resolve(_ context.Context, ref Ref) (Secret, error) {
-	v, ok := os.LookupEnv(ref.Path)
-	if !ok || v == "" {
-		return Secret{}, fmt.Errorf("%w: environment variable %s is empty or unset", ErrNotFound, ref.Path)
+	v, err := secretenv.Get(ref.Path)
+	if err != nil {
+		return Secret{}, err
 	}
-	prev := os.Getenv(ref.Path + "_PREVIOUS")
+	if v == "" {
+		return Secret{}, fmt.Errorf("%w: neither %s%s nor %s is set", ErrNotFound,
+			ref.Path, secretenv.FileSuffix, ref.Path)
+	}
+	prev, err := secretenv.Get(ref.Path + "_PREVIOUS")
+	if err != nil {
+		return Secret{}, err
+	}
 	return Secret{Value: v, Previous: prev}, nil
 }
 

@@ -41,6 +41,10 @@ RESULTS = OUT / "results"
 BIN = pathlib.Path.home() / ".artio" / "bin"
 STATE = ROOT / "runstate"
 
+# The names a connection's dsn_env carries. Each is a secret, read as every
+# Artio secret is: from the owner-only file SCALE_DSN_PG_FILE (and so on)
+# names, in the authoring API and in artio-run alike; the plain variable only
+# where ARTIO_ALLOW_ENV_SECRETS=1 was set for both.
 DSN_ENV = {
     "postgres": "SCALE_DSN_PG",
     "mysql": "SCALE_DSN_MYSQL",

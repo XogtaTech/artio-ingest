@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // Talking to Unity Catalog.
@@ -87,12 +89,24 @@ func (c Config) oauth() bool {
 // governance features, and the caller treats "not configured" as "skip the
 // native tags and say so". Partial configuration IS an error, because it is
 // always a mistake — somebody meant to turn this on.
+//
+// The token and the client secret are read through secretenv: from
+// ARTIO_UNITY_TOKEN_FILE and ARTIO_UNITY_CLIENT_SECRET_FILE, and from the plain
+// variables only under -allow-env-secrets or ARTIO_ALLOW_ENV_SECRETS=1.
 func ConfigFromEnv() (Config, bool, error) {
+	token, err := secretenv.Get("ARTIO_UNITY_TOKEN")
+	if err != nil {
+		return Config{}, false, err
+	}
+	secret, err := secretenv.Get("ARTIO_UNITY_CLIENT_SECRET")
+	if err != nil {
+		return Config{}, false, err
+	}
 	cfg := Config{
 		Host:         strings.TrimRight(strings.TrimSpace(os.Getenv("ARTIO_UNITY_HOST")), "/"),
-		Token:        strings.TrimSpace(os.Getenv("ARTIO_UNITY_TOKEN")),
+		Token:        strings.TrimSpace(token),
 		ClientID:     strings.TrimSpace(os.Getenv("ARTIO_UNITY_CLIENT_ID")),
-		ClientSecret: strings.TrimSpace(os.Getenv("ARTIO_UNITY_CLIENT_SECRET")),
+		ClientSecret: strings.TrimSpace(secret),
 	}
 	if cfg.Host == "" && cfg.Token == "" && cfg.ClientID == "" && cfg.ClientSecret == "" {
 		return Config{}, false, nil

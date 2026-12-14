@@ -30,7 +30,8 @@ spec:
         - name: replicator
           image: REPLACE_IMAGE
           imagePullPolicy: Always   # a tag reused across builds must be pulled, not remembered
-          args: ["iceberg", "/config/estate.yaml", "--once"]
+          # -allow-env-secrets: see daemon.yaml.
+          args: ["iceberg", "/config/estate.yaml", "--once", "-allow-env-secrets"]
           # The only thing that differs between the three clouds: which entry
           # in the estate file this process is. Everything else — the image,
           # the config, this manifest — is identical everywhere.

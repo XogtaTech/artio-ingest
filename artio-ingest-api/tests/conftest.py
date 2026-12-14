@@ -19,3 +19,12 @@ import pytest
 @pytest.fixture(autouse=True)
 def _accept_testclient_as_a_caller(monkeypatch):
     monkeypatch.setenv("ARTIO_ACCEPT_UNAUTHENTICATED_NETWORK", "true")
+
+
+@pytest.fixture(autouse=True)
+def _allow_env_secrets_for_the_suite(monkeypatch):
+    """The suite sets ARTIO_SESSION_KEY and env: references as plain
+    variables, which is what most tests are about least. Secrets come from
+    NAME_FILE by default; the suite opts in, as an operator would, and
+    test_secretenv.py deletes the variable and checks the default."""
+    monkeypatch.setenv("ARTIO_ALLOW_ENV_SECRETS", "1")

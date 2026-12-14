@@ -162,9 +162,13 @@ a column *tag*, and a policy written against a property matches nothing. Tags go
 through the Entity Tag Assignments API, which needs no SQL warehouse:
 
     export ARTIO_UNITY_HOST=https://<workspace>.cloud.databricks.com   # no /api suffix
-    export ARTIO_UNITY_TOKEN=<personal access token>
-    # or, for a service principal, instead of ARTIO_UNITY_TOKEN:
-    export ARTIO_UNITY_CLIENT_ID=<client id> ARTIO_UNITY_CLIENT_SECRET=<secret>
+    export ARTIO_UNITY_TOKEN_FILE=/run/secrets/unity-token   # owner-only file holding the token
+    # or, for a service principal, instead of the token:
+    export ARTIO_UNITY_CLIENT_ID=<client id> ARTIO_UNITY_CLIENT_SECRET_FILE=/run/secrets/unity-secret
+
+The token and the client secret are read from those files; `ARTIO_UNITY_TOKEN`
+and `ARTIO_UNITY_CLIENT_SECRET` as plain variables are refused unless the
+loader runs with `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1`.
 
 The client credentials are exchanged for a bearer through the workspace's
 `/oidc/v1/token` with scope `all-apis`, cached and renewed a minute before it

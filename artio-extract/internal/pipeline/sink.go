@@ -16,6 +16,8 @@ import (
 	_ "gocloud.dev/blob/azureblob"
 	_ "gocloud.dev/blob/gcsblob"
 	_ "gocloud.dev/blob/s3blob"
+
+	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
 // NewSink resolves a destination prefix to somewhere shards can be written.
@@ -174,7 +176,11 @@ func bucketURLFor(u *url.URL) (string, error) {
 	case "azblob":
 		// The same credentials serve the driver's own scheme; the account
 		// is whatever the URL or the environment already says.
-		applyADLSProps(os.Getenv("ARTIO_ADLS_PROPS"), u.Query().Get("storage_account"))
+		props, err := platformProps("ARTIO_ADLS_PROPS")
+		if err != nil {
+			return "", err
+		}
+		applyADLSProps(props, u.Query().Get("storage_account"))
 	}
 	bucketURL := u.Scheme + "://" + u.Host
 	if q := u.RawQuery; q != "" {
@@ -184,9 +190,40 @@ func bucketURLFor(u *url.URL) (string, error) {
 		// endpoint, region and credentials the loader uses — rather than
 		// the AWS SDK's environment alone, so a mirror on MinIO or any
 		// S3-compatible store resolves without a region invented for it.
-		bucketURL += s3QueryFromProps(os.Getenv("ARTIO_S3_PROPS"))
+		props, err := platformProps("ARTIO_S3_PROPS")
+		if err != nil {
+			return "", err
+		}
+		bucketURL += s3QueryFromProps(props)
 	}
 	return bucketURL, nil
+}
+
+// platformProps reads ARTIO_S3_PROPS or ARTIO_ADLS_PROPS. Properties that
+// carry a credential are read as every Artio secret is (secretenv): from
+// NAME_FILE, and from the plain variable only under -allow-env-secrets or
+// ARTIO_ALLOW_ENV_SECRETS=1. Properties with none (an endpoint, a region,
+// path-style addressing) are configuration and are read as they are, the
+// rule a DSN without a password follows elsewhere in the platform.
+func platformProps(name string) (string, error) {
+	if v := os.Getenv(name); v != "" && os.Getenv(name+secretenv.FileSuffix) == "" && !propsCarryCredential(v) {
+		return v, nil
+	}
+	return secretenv.Get(name)
+}
+
+// propsCarryCredential reports whether a properties string names a
+// credential: matched on the key, as artio-load's credentialKeyIn does.
+func propsCarryCredential(raw string) bool {
+	for k := range parseProps(raw) {
+		k = strings.ToLower(k)
+		for _, w := range []string{"secret", "session-token", "token", "password", "credential", ".key", "sas"} {
+			if strings.Contains(k, w) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (b *blobSink) Create(n int) (io.WriteCloser, string, error) {
@@ -337,7 +374,11 @@ func azureBucketURL(u *url.URL) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	applyADLSProps(os.Getenv("ARTIO_ADLS_PROPS"), l.host)
+	props, err := platformProps("ARTIO_ADLS_PROPS")
+	if err != nil {
+		return "", err
+	}
+	applyADLSProps(props, l.host)
 	q := u.Query()
 	if q.Get("storage_account") == "" {
 		q.Set("storage_account", l.account)

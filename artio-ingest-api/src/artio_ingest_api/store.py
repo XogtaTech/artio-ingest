@@ -155,7 +155,8 @@ def resolve_dsn(conn: Connection) -> str | None:
     if conn.dsn_ref:
         return secretref.resolve(conn.dsn_ref)
     if conn.dsn_env:
-        return os.environ.get(conn.dsn_env)
+        # dsn_env names a secret, read as env:NAME is (secretenv).
+        return secretref.resolve("env:" + conn.dsn_env)
     return None
 
 
@@ -169,5 +170,5 @@ def credential_state(conn: Connection) -> str:
     if conn.dsn_ref:
         return secretref.state(conn.dsn_ref)
     if conn.dsn_env:
-        return "resolved" if os.environ.get(conn.dsn_env) else "env-missing"
+        return secretref.state("env:" + conn.dsn_env)
     return "missing"

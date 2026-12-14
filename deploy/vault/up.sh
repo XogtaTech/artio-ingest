@@ -29,7 +29,11 @@ printf 'path "secret/data/artio/*" { capabilities = ["read"] }\npath "secret/met
 v write auth/approle/role/artio-run token_policies=artio-reader token_ttl=1h secret_id_num_uses=0
 RID=$(docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$ROOT" artio-vault vault read -field=role_id auth/approle/role/artio-run/role-id)
 SID=$(docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$ROOT" artio-vault vault write -f -field=secret_id auth/approle/role/artio-run/secret-id)
-printf 'VAULT_ADDR=http://127.0.0.1:%s\nVAULT_ROLE_ID=%s\nVAULT_SECRET_ID=%s\n' "$PORT" "$RID" "$SID" > $STATE/approle.env
+# The secret_id is a secret, so it is a file of its own and approle.env names
+# it as VAULT_SECRET_ID_FILE: artio-run refuses VAULT_SECRET_ID in the
+# environment unless told -allow-env-secrets.
+printf '%s\n' "$SID" > $STATE/secret-id
+printf 'VAULT_ADDR=http://127.0.0.1:%s\nVAULT_ROLE_ID=%s\nVAULT_SECRET_ID_FILE=%s\n' "$PORT" "$RID" "$(pwd)/$STATE/secret-id" > $STATE/approle.env
 DB="${CLAIMS_DB:-127.0.0.1:5455/keyring?sslmode=disable}"
 v kv put -mount=secret artio/claims-db dsn="postgres://app:pw-v1@$DB" host=127.0.0.1
 v kv put -mount=secret artio/claims-db dsn="postgres://app:pw-v2@$DB" host=127.0.0.1

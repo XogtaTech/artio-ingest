@@ -67,6 +67,23 @@ that, `.state/target`: `echo aws > .state/target` and every run from then
 on, the Agent's included, carries that cloud's secret from Vault; `aws gcp`
 loads both with the first as primary.
 
+Every Artio tool reads a secret `NAME` from the owner-only file `NAME_FILE`
+names and refuses the plain variable unless told `-allow-env-secrets` (or
+`ARTIO_ALLOW_ENV_SECRETS=1`); the demo does not tell them. So the last thing
+`env.sh` does is `secret-files.sh`: each secret it gathered (the FPE key, the
+source DSNs, the lake properties, the Keyring token, the AppRole secret_id,
+whatever a cloud target's Vault secret added) is written to
+`.state/secrets/<NAME>`, mode 600, exported as `NAME_FILE`, and `NAME` is
+unset. `artio_secret NAME` reads either form back for the demo's own
+scripts. Artio Keyring's daemon gets its secrets as files in the
+`artio-keyring-cred` volume, Artio Orchestra its DSN as
+`.state/artio-orchestra/postgres-dsn`, and Artio Custody's test environment
+writes its own. The cloud SDK variables (`AWS_SECRET_ACCESS_KEY`,
+`AZURE_CLIENT_SECRET`) stay variables: the SDKs read them themselves. The
+one place the demo passes `-allow-env-secrets` is the cloud DR daemon
+(`cloud/artio/daemon.yaml`, `job.yaml`), whose config expands two of those
+same SDK variables.
+
 `vault/up.sh` starts the Vault (file storage under `.state/vault`,
 initialised once, unsealed on every start, port `VAULT_PORT` 18300) with
 the policy `artio-demo` and the AppRoles `artio-run`, `artio-ship` and

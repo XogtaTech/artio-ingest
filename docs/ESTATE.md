@@ -156,7 +156,7 @@ Some secrets must not come from the operator's machine, and these do not:
 | `k_index` and the DEK | the custody host's Vault, once | every token and sealed PAN is unreadable |
 | Vault's unseal key and root token | the custody host | the vault cannot be unsealed |
 | Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
-| the FF1 key | the source host | FPE columns cannot be reproduced |
+| the FF1 key | the source host, once (`/etc/xogta/source-secrets/fpe-key`, 0400) | FPE columns cannot be reproduced |
 
 The `/etc/xogta/keyring/` directory (the KEKs, DSN and API token, one 0400 file
 each) and `/etc/xogta/vault-init.env` are the two things worth backing up the

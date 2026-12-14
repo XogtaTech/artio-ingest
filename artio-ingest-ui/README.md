@@ -48,9 +48,9 @@ so pass `--host 127.0.0.1` as above. It needs the Go binaries on PATH or in
 each holding references and never a credential. `ARTIO_AUTH` is `none` by
 default; `basic` authenticates by LDAP bind (`ARTIO_LDAP_URL`,
 `ARTIO_LDAP_BIND_DN_TEMPLATE`) and `oidc` by the authorization-code flow
-(`ARTIO_OIDC_ISSUER`, `ARTIO_OIDC_CLIENT_ID`, `ARTIO_OIDC_CLIENT_SECRET`,
+(`ARTIO_OIDC_ISSUER`, `ARTIO_OIDC_CLIENT_ID`, `ARTIO_OIDC_CLIENT_SECRET_FILE`,
 `ARTIO_OIDC_REDIRECT_URI`), both issuing a signed `artio_session` cookie
-under `ARTIO_SESSION_KEY`. `ARTIO_VAULT_URI` and `ARTIO_VAULT_LICENCE`
+under the key in `ARTIO_SESSION_KEY_FILE`. `ARTIO_VAULT_URI` and `ARTIO_VAULT_LICENCE`
 together unlock `vault-token`; without them a `pci` column is offered `fpe`
 and the contract records the downgrade and who acknowledged it. Every
 response carries `X-Request-Id`; `/v1/live`, `/v1/ready` and `/metrics` are

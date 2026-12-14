@@ -26,12 +26,17 @@ for p in bus api; do [ -f "$ST/forward-$p.pid" ] && { kill "$(cat "$ST/forward-$
 "$HERE/forward-cloud.sh"
 echo cloud > "$ST/mode"
 # The bus DSN as the cluster's secret holds it, re-addressed to the forward.
-DSN=$(kubectl -n artio-orchestra get secret artio-orchestra-bus-database -o jsonpath='{.data.dsn}' | base64 -d | sed 's#@artio-orchestra-bus.artio-orchestra.svc.cluster.local:5432#@127.0.0.1:5439#')
+# It carries the password, so it reaches the agent as an owner-only file
+# (NAME_FILE): the agent refuses it as a plain variable.
+DSN_FILE="$ST/cloud-bus-dsn"
+( umask 077; kubectl -n artio-orchestra get secret artio-orchestra-bus-database -o jsonpath='{.data.dsn}' | base64 -d |
+    sed 's#@artio-orchestra-bus.artio-orchestra.svc.cluster.local:5432#@127.0.0.1:5439#' > "$DSN_FILE" ); chmod 600 "$DSN_FILE"
+unset ARTIO_ORCHESTRA_BUS_DATABASE ARTIO_ORCHESTRA_JOURNAL_DATABASE
 ( export PYTHONPATH="$PP" ARTIO_ORCHESTRA_TENANT_ID=xogta ARTIO_ORCHESTRA_REPOSITORY_ROOT="$ARTIO_ORCHESTRA" \
-    ARTIO_ORCHESTRA_TRANSPORT=postgres ARTIO_ORCHESTRA_BUS_DATABASE="$DSN" ARTIO_ORCHESTRA_BUS_LABEL=PostgreSQL \
+    ARTIO_ORCHESTRA_TRANSPORT=postgres ARTIO_ORCHESTRA_BUS_DATABASE_FILE="$DSN_FILE" ARTIO_ORCHESTRA_BUS_LABEL=PostgreSQL \
     ARTIO_ORCHESTRA_AUTH_MODE=header ARTIO_ORCHESTRA_JSON_LOGGING=true \
     ARTIO_ORCHESTRA_AGENT_ID=mac-host-agent ARTIO_ORCHESTRA_PROJECT_ID=retail-banking ARTIO_ORCHESTRA_CHILD_AIRFLOW_REF=none \
-    ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE="$DSN" \
+    ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE_FILE="$DSN_FILE" \
     ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES=
   nohup "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 & echo $! > "$ST/agent.pid" )
 curl -s http://127.0.0.1:${ARTIO_ORCHESTRA_PORT:-8080}/health/ready; echo

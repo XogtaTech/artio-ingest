@@ -310,7 +310,7 @@ func landedBy(t *testing.T, version, kind string, args ...string) (landed, *mani
 // ask for and lands as NULL — so with -drop the file differs in that column
 // only, and the manifest's fields and fingerprint do not differ at all.
 func TestV2LandsWhatV1Lands(t *testing.T) {
-	t.Setenv(FPEKeyEnv, "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
+	t.Setenv(FPEKeyEnv+"_FILE", fpeKeyFile(t))
 	protect := `[{"name":"CARD","class":"pci","mode":"fpe"},{"name":"NAME","class":"pii","mode":"mask","mask_keep_last":2}]`
 	for _, kind := range []string{"memv2eq", "memv2plain"} {
 		for _, splits := range []string{"1", "4"} {
@@ -483,7 +483,7 @@ func TestV2OutOfProcessMatchesV1(t *testing.T) {
 		t.Fatal("the installed connector has no v2 side: protocol 2 was not offered")
 	}
 
-	t.Setenv(FPEKeyEnv, "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
+	t.Setenv(FPEKeyEnv+"_FILE", fpeKeyFile(t))
 	args := []string{"-options", `{"splits":"3","password":"s3cret-pw"}`,
 		"-tokenize", `[{"name":"CARD","class":"pci","mode":"fpe"}]`}
 	v1, _, log1 := landedBy(t, "v1", "memv2", args...)

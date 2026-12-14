@@ -17,10 +17,17 @@ PP=${ARTIO_ORCHESTRA_PYTHONPATH:-$ARTIO_ORCHESTRA/master/src:$ARTIO_ORCHESTRA/ag
 D=$DEMO; . "$DEMO/ports.sh"; PORT=$ARTIO_ORCHESTRA_PORT
 DSN=${ARTIO_ORCHESTRA_DSN:-postgres://postgres:dev@127.0.0.1:5455/artio-orchestra}
 ST="$DEMO/.state/artio-orchestra"; mkdir -p "$ST/logs" "$ST/agent-logs"
+# The DSN carries the password, so it reaches Orchestra as a file (NAME_FILE),
+# owner-only; Orchestra refuses it as a plain variable unless told
+# -allow-env-secrets, which the demo does not. One file serves the registry,
+# the bus and the agent's journal, which share the database.
+DSN_FILE="$ST/postgres-dsn"
+( umask 077; printf '%s\n' "$DSN" > "$DSN_FILE.tmp" && mv -f "$DSN_FILE.tmp" "$DSN_FILE" ); chmod 600 "$DSN_FILE"
+unset ARTIO_ORCHESTRA_POSTGRES_DSN ARTIO_ORCHESTRA_BUS_DATABASE ARTIO_ORCHESTRA_JOURNAL_DATABASE ARTIO_ORCHESTRA_REGISTRY_POSTGRES_DSN
 common() {
   export PYTHONPATH="$PP" ARTIO_ORCHESTRA_TENANT_ID=xogta ARTIO_ORCHESTRA_REPOSITORY_ROOT="$ARTIO_ORCHESTRA" \
-    ARTIO_ORCHESTRA_TRANSPORT=postgres ARTIO_ORCHESTRA_BUS_DATABASE="$DSN" ARTIO_ORCHESTRA_BUS_LABEL=PostgreSQL \
-    ARTIO_ORCHESTRA_POSTGRES_DSN="$DSN" \
+    ARTIO_ORCHESTRA_TRANSPORT=postgres ARTIO_ORCHESTRA_BUS_DATABASE_FILE="$DSN_FILE" ARTIO_ORCHESTRA_BUS_LABEL=PostgreSQL \
+    ARTIO_ORCHESTRA_POSTGRES_DSN_FILE="$DSN_FILE" \
     ARTIO_ORCHESTRA_AUTH_MODE=header ARTIO_ORCHESTRA_JSON_LOGGING=true ARTIO_ORCHESTRA_SCHEDULER_POLL_SECONDS=2
   # Settings (environments, resources) need the administrator role, and in
   # header mode a role header counts only where it is declared trusted. The
@@ -53,7 +60,7 @@ sleep 3
 "$VENV/bin/python" -m artio_orchestra_master outcome-consumer > "$ST/logs/outcome-consumer.log" 2>&1 & echo $! > "$ST/outcome-consumer.pid"
 sleep 3
 ( export ARTIO_ORCHESTRA_AGENT_ID=mac-host-agent ARTIO_ORCHESTRA_PROJECT_ID=retail-banking ARTIO_ORCHESTRA_CHILD_AIRFLOW_REF=none \
-    ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE="$DSN" \
+    ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE_FILE="$DSN_FILE" \
     ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES=
   "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 & echo $! > "$ST/agent.pid" )
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:$PORT/health/ready >/dev/null 2>&1 && break; sleep 1; done
