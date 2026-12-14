@@ -116,6 +116,19 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   CSV takes `-delimiter` and `-no-header`; an already-Parquet source is
   copied through unchanged and digested.
 
+  `-table` names the dataset, and the dataset scopes the protection: an
+  `fpe` or `pseudonymize` column below `tweak_scope: shared` takes its tweak
+  from it, and an `encrypt` column's dataset is what Artio Keyring records
+  for erasure. With such a column in `-tokenize`, `-table` is required. It
+  used to default to `-data` as typed, so `./a.csv`, `a.csv`, `/abs/a.csv`
+  and `C:\x\a.csv` gave four sets of tokens for one file and key. With
+  `-table` given the tokens do not depend on the path, its spelling or the
+  operating system. To keep producing the tokens of a run made without
+  `-table`, pass `-table` with `-data` exactly as that run spelled it. Mask,
+  `vault-token` and shared-scope columns do not use the dataset and do not
+  need `-table`; without one the manifest's label is still the path.
+  artio-run always passes the contract's name.
+
 - **`artio-extract kafka`**: a bounded window of a topic (`-brokers`,
   `-topic`). The end offset of every partition is taken at start and the
   run stops there, so a run is repeatable and the next one, given
