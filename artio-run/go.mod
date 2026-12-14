@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1
-	github.com/xogtatech/artio-ingest/artio-obs v1.1.1
+	github.com/xogtatech/artio-ingest/artio-obs v1.1.2-0.20261214180102-47ce696f5426
 	github.com/xogtatech/artio-ingest/artio-secrets v1.2.0
 	gopkg.in/yaml.v3 v3.0.1
 )
