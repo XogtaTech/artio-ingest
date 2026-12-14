@@ -96,6 +96,34 @@ largest of them. They follow the rule now.
   `s3_endpoint`.
 - **Upgrade artio-run and artio-ship together** for a non-vault `auth_ref`.
 
+### Breaking: OTLP exporter headers that carry a credential are secret files (artio-obs v1.2.0)
+
+- artio-obs's trace exporter reads `OTEL_EXPORTER_OTLP_HEADERS` itself.
+  The v1.2.0 notes said a library read it, which was wrong, and the variable
+  can carry `Authorization=Bearer ...` or a vendor API key. It now follows the
+  strict-secrets rule. A variable whose headers carry a credential is read
+  from `OTEL_EXPORTER_OTLP_HEADERS_FILE`, and from the plain variable only
+  with `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1`, with a warning.
+  A header carries a credential when its name contains `auth`, `key`,
+  `token`, `secret`, `password`, `passwd`, `credential`, `cookie`, `session`,
+  `signature` or `dsn`, or is `x-honeycomb-team`, or when its value starts
+  with `Bearer ` or `Basic `. Credential-free headers (`x-scope-orgid`) stay
+  plain. This is the rule artio-load applies to `PUSHPARQ_CATALOG_PROPS`.
+- Refused, tracing is off and no header is sent. artio-run and services
+  built on `obs.Runtime` log "tracing is off" with the refusal.
+  artio-extract, which ignored every tracing setup error, now prints it too.
+- `OTEL_EXPORTER_OTLP_TRACES_HEADERS` is read under the same rule and wins
+  per header, as the OpenTelemetry specification says. Header values are
+  percent-decoded (`Authorization=Bearer%20...`), as the specification's
+  form has them; before, they were sent still encoded.
+- `OTEL_EXPORTER_OTLP_METRICS_HEADERS` and `_LOGS_HEADERS` are not read by
+  anything here. artio-obs has no OTLP metrics or logs exporter, and no
+  command links an OpenTelemetry OTLP exporter.
+- artio-obs now requires artio-secrets v1.2.0, which every command already
+  requires. The commands pick this up when they are re-pinned to
+  `artio-obs/v1.2.0`. Services in other repositories built on artio-obs get it
+  when they move to that version.
+
 ### Fix: artio-decode `-emit json` honours the framing options
 
 - `-emit json` dropped every framing `-O` option: `is_rdw_big_endian`,
@@ -157,8 +185,10 @@ as at v1.2.0.
   - The authoring API runs under uvicorn and takes the opt-in only as
     `ARTIO_ALLOW_ENV_SECRETS=1`.
   - Not covered, and cannot be: a variable a library or child tool reads for
-    itself (`PGPASSWORD`, the AWS and Azure SDKs' own variables,
-    `OTEL_EXPORTER_OTLP_HEADERS`), and the values artio-run hands its own
+    itself (`PGPASSWORD`, the AWS and Azure SDKs' own variables). Listed here
+    until now was `OTEL_EXPORTER_OTLP_HEADERS`, which is wrong: artio-obs's
+    own exporter reads it, no library does, and it is covered from artio-obs
+    v1.2.0 (see Unreleased). Also not covered: the values artio-run hands its own
     children (`PARQ_DSN`, `CLOUDCOPY_AUTH`, `PUSHPARQ_CATALOG_PROPS`), which
     it resolved under this rule first (covered since; see Unreleased).
 - The platform demo writes its secrets to `.state/secrets/` and hands them
