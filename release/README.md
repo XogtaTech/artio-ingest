@@ -32,6 +32,21 @@ The default base URL is `https://downloads.xogtatech.com/artio`, set in
 `install.sh`. Never overwrite a published `<version>/`: customers who
 reinstall a version must get the same bytes.
 
+The estate installer uses `https://downloads.xogtatech.com/estate` the same
+way, with `xogta-<role>-<version>-linux-amd64.tar.gz` archives.
+
+downloads.xogtatech.com is a subdomain of the company's web hosting. Its
+files sit in `~/artio-downloads/` on the hosting account (`artio/` and
+`estate/` under it), outside the website's `public_html`, which a site deploy
+replaces. Upload a new version first and change `latest.txt` last, over SSH:
+
+    tar -cf - 1.4.0 | ssh -p 65002 <account> 'cd ~/artio-downloads/artio && tar -xf -'
+    ssh -p 65002 <account> 'cd ~/artio-downloads/artio/1.4.0 && sha256sum -c SHA256SUMS'
+
+then upload `install.sh` and `latest.txt`. (macOS's `rsync` is openrsync,
+which reports success here without copying anything.) The site's CDN caches
+for a while, so purge it after changing `latest.txt`.
+
 Each archive contains `bin/`, `LICENSE`, `THIRD_PARTY_NOTICES.md`,
 `THIRD_PARTY_LICENSES.txt` and `VERSION`. It contains no source.
 
