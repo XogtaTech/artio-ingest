@@ -14,7 +14,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.101.0
 	github.com/spf13/cobra v1.10.2
 	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1
-	github.com/xogtatech/artio-ingest/artio-secrets v1.2.0
+	github.com/xogtatech/artio-ingest/artio-secrets v1.3.0
 )
 
 require (

@@ -14,8 +14,10 @@ github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1 h1:es5I3JpgArJa+IB6S7QH
 github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1/go.mod h1:Ef6C6dsoso/CmiFAbj1sBBni/Md6x3AzNIGcmYxkFJU=
 github.com/xogtatech/artio-ingest/artio-obs v1.2.0 h1:4t+Ygzx/0HKl5LGuARgbTGC3V0GD0zHgg6I268nL78o=
 github.com/xogtatech/artio-ingest/artio-obs v1.2.0/go.mod h1:fcHodWUEVnyaHcmnZyjJAth8YKTDm5sfO7W6UI3dEJU=
-github.com/xogtatech/artio-ingest/artio-secrets v1.2.0 h1:T7hEhyaPitx8nvm8wIXYwdsyjlVYqbbP2eYZYnV3Eh0=
-github.com/xogtatech/artio-ingest/artio-secrets v1.2.0/go.mod h1:nbQz+N541YHqg21QxuFVuorEcgUk5OXUygQN2qFmYi8=
+github.com/xogtatech/artio-ingest/artio-secrets v1.3.0 h1:fYDzWFrAB8Jcl8FdryCXtVMSw2gMtVj8LTD1sGVgegQ=
+github.com/xogtatech/artio-ingest/artio-secrets v1.3.0/go.mod h1:l4Tptd7TWLsrxjyFhJyu9NYwjKs+tfmsKbZtcJ7S2HE=
+golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
+golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
 gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c h1:Hei/4ADfdWqJk1ZMxUNpqntNwaWcugrBjAiHlqqRiVk=
 gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c/go.mod h1:JHkPIbrfpd72SG/EVd6muEfDQjcINNoR0C8j2r3qZ4Q=

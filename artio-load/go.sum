@@ -305,8 +305,8 @@ github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1 h1:es5I3JpgArJa+IB6S7QH
 github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1/go.mod h1:Ef6C6dsoso/CmiFAbj1sBBni/Md6x3AzNIGcmYxkFJU=
 github.com/xogtatech/artio-ingest/artio-obs v1.2.0 h1:4t+Ygzx/0HKl5LGuARgbTGC3V0GD0zHgg6I268nL78o=
 github.com/xogtatech/artio-ingest/artio-obs v1.2.0/go.mod h1:fcHodWUEVnyaHcmnZyjJAth8YKTDm5sfO7W6UI3dEJU=
-github.com/xogtatech/artio-ingest/artio-secrets v1.2.0 h1:T7hEhyaPitx8nvm8wIXYwdsyjlVYqbbP2eYZYnV3Eh0=
-github.com/xogtatech/artio-ingest/artio-secrets v1.2.0/go.mod h1:nbQz+N541YHqg21QxuFVuorEcgUk5OXUygQN2qFmYi8=
+github.com/xogtatech/artio-ingest/artio-secrets v1.3.0 h1:fYDzWFrAB8Jcl8FdryCXtVMSw2gMtVj8LTD1sGVgegQ=
+github.com/xogtatech/artio-ingest/artio-secrets v1.3.0/go.mod h1:l4Tptd7TWLsrxjyFhJyu9NYwjKs+tfmsKbZtcJ7S2HE=
 github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.1 h1:6UxW8EFuuckNyTpZNSmBrey+UWglmpRxvN2X732tQjU=
 github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.1/go.mod h1:gMIS2w7DfQ5CkBLULDGDEFQ8Wc0U8t9aVV68eF75aUs=
 github.com/xyproto/randomstring v1.0.5 h1:YtlWPoRdgMu3NZtP45drfy1GKoojuR7hmRcnhZqKjWU=

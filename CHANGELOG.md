@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased
+## v1.4.0 — 2026-12-14
+
+Modules released with it: `artio-extract/v1.4.0`, `artio-load/v1.3.0`,
+`artio-run/v1.3.0`, `artio-ship/v1.3.0`, `artio-decode/v1.2.1`,
+`artio-secrets/v1.3.0` and `artio-obs/v1.2.0`. artio-catalog, artio-dq,
+artio-legacyenv and artio-tokstage are as at v1.2.0. Upgrade artio-run,
+artio-extract and artio-load together (see the first section).
+
+### Fix: owner-only secret files on Windows (artio-secrets v1.3.0)
+
+- On Windows a `NAME_FILE` was checked with the Unix permission bits, which
+  Windows does not keep, so every file passed whoever could read it. It is
+  now checked by its ACL: the file is refused when anyone other than its
+  owner, the account the service runs as, SYSTEM or Administrators is
+  granted read, write or permission-changing access, or when it has no ACL
+  at all.
+- artio-extract, artio-load, artio-run and artio-ship require
+  artio-secrets v1.3.0.
+
+### Fix: SAP HANA LOB columns under Go 1.27 (artio-hana v0.2.1)
+
+- artio-extract built with Go 1.27 read every SAP HANA BLOB, CLOB, NCLOB and
+  TEXT value as empty, with no error. It now requires artio-hana v0.2.1,
+  which uses the bytes `database/sql` hands over. A build with Go 1.26 was
+  not affected.
 
 ### Breaking: the source DSN and the catalog properties are secret files too
 
