@@ -19,6 +19,13 @@ artio-extract and artio-load together (see the first section).
 - artio-extract, artio-load, artio-run and artio-ship require
   artio-secrets v1.3.0.
 
+### Fix: SAP HANA LOB columns under Go 1.27 (artio-hana v0.2.1)
+
+- artio-extract built with Go 1.27 read every SAP HANA BLOB, CLOB, NCLOB and
+  TEXT value as empty, with no error. It now requires artio-hana v0.2.1,
+  which uses the bytes `database/sql` hands over. A build with Go 1.26 was
+  not affected.
+
 ### Breaking: the source DSN and the catalog properties are secret files too
 
 v1.2.0 made every Artio secret come from the owner-only file `NAME_FILE`
