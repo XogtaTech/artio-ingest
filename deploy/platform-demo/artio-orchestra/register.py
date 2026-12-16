@@ -11,19 +11,20 @@ import shutil
 import sys
 import urllib.request
 
-def _orchestra_port():
-    # The port set once and kept by ports.sh, unless this shell says otherwise.
-    if os.environ.get("ARTIO_ORCHESTRA_PORT"):
-        return os.environ["ARTIO_ORCHESTRA_PORT"]
+def _port(name, default):
+    # A host port as ports.sh recorded it (.state/ports.env), unless this
+    # shell says otherwise.
+    if os.environ.get(name):
+        return os.environ[name]
     kept = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".state", "ports.env")
     if os.path.exists(kept):
         for line in open(kept):
-            if line.startswith("ARTIO_ORCHESTRA_PORT="):
+            if line.startswith(name + "="):
                 return line.split("=", 1)[1].strip()
-    return "8080"
+    return default
 
 
-B = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:" + _orchestra_port()
+B = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:" + _port("ARTIO_ORCHESTRA_PORT", "8080")
 P = "retail-banking"
 # Registering environments and resources is a settings change, which needs the
 # administrator role that artio-orchestra/up.sh grants to the role header.
@@ -153,7 +154,7 @@ CLOUD_ENVS = {
 ENV = {"environment_id": "platform-demo", "name": "This Mac: artio, artio-etl and every service", "kind": "K8S_CLUSTER",
        "region": "local", "runtime_identity_ref": "spiffe://xogta.local/platform-demo/mac-host",
        "serving_agents": ["mac-host-agent"],
-       "endpoints": {"iceberg_rest": "http://localhost:8182", "custody": "http://localhost:18081", "keyring": "http://localhost:18090"}}
+       "endpoints": {"iceberg_rest": "http://localhost:" + _port("ARTIO_CATALOG_PORT", "8182"), "custody": "http://localhost:" + _port("ARTIO_CUSTODY_BATCH_PORT", "18081"), "keyring": "http://localhost:" + _port("ARTIO_KEYRING_PORT", "18090")}}
 
 # The graph carries the estate's lifecycle as well as the work. An estate job
 # brings the machine to a phase — starting what that phase needs and stopping
@@ -164,20 +165,32 @@ ENV = {"environment_id": "platform-demo", "name": "This Mac: artio, artio-etl an
 # whole chain is one Run now on each estate job in order, or on the last.
 #
 #   (id, name, run-job.sh arguments, dependencies)
+# The bank's core database, where the KYC profile lives: Oracle, or Postgres
+# for a run whose chosen databases leave Oracle out (run-all.sh records it in
+# .state/core-db). The job ids stay as they were; what they say follows it.
+def _core_db():
+    if os.environ.get("ARTIO_CORE_DB"):
+        return os.environ["ARTIO_CORE_DB"]
+    kept = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".state", "core-db")
+    return open(kept).read().strip() if os.path.exists(kept) else "oracle"
+
+
+CORE = {"oracle": "Oracle", "postgres": "Postgres"}.get(_core_db(), "Oracle")
+
 JOBS = [
     # One business day, driven by control files and dependencies. The operator
     # starts the day with estate-phase-2 (and, from day 2, the day's source
     # changes); everything after that is Artio Orchestra's: each control file releases
     # its ingestion, each ingestion releases the ETL that depends on it, and
     # the estate moves between phases as the work that needs them completes.
-    ("estate-phase-2", "Estate: phase 2 — Artio Orchestra, lake, metrics, Oracle, Artio Keyring (stops the rest)", ["estate", "2"], []),
-    ("oracle-day-changes", "Source: apply a day's changes to 1% of the KYC profiles in Oracle (business_date=YYYY-MM-DD)", ["oracle-day2"], []),
+    ("estate-phase-2", f"Estate: phase 2 — Artio Orchestra, lake, metrics, {CORE}, Artio Keyring (stops the rest)", ["estate", "2"], []),
+    ("oracle-day-changes", f"Source: apply a day's changes to 1% of the KYC profiles in {CORE} (business_date=YYYY-MM-DD)", ["oracle-day2"], []),
     ("oracle-schema-change", "Source: the KYC table's schema changes — LOYALTY_TIER added, PREFERRED_LANG retired (day 4)", ["oracle-schema"], []),
-    ("ingest-customer-profile", "Ingest: KYC customer profile — the day's full snapshot from Oracle, one partition per business_date (raw.customer_profile)",
+    ("ingest-customer-profile", f"Ingest: KYC customer profile — the day's full snapshot from {CORE}, one partition per business_date (raw.customer_profile)",
      ["ingest", "customer-profile-kyc"], ["estate-phase-2"]),
     ("etl-customer-dim-scd2", "Silver: customer dimension SCD2 from the day's snapshot, versions dated by the ingested business_date (silver.customer_dim)",
      ["etl", "customer_dim_scd2"], ["ingest-customer-profile"]),
-    ("estate-phase-3", "Estate: phase 3 — Artio Custody up; Oracle and Artio Keyring stopped", ["estate", "3"], ["etl-customer-dim-scd2"]),
+    ("estate-phase-3", f"Estate: phase 3 — Artio Custody up; {CORE} and Artio Keyring stopped", ["estate", "3"], ["etl-customer-dim-scd2"]),
     ("ingest-card-txn", "Ingest: card transactions — the day's mainframe EBCDIC feed, PAN tokenised, one partition per business_date (raw.card_txn)",
      ["ingest", "card-txn"], ["estate-phase-3"]),
     ("estate-phase-4", "Estate: phase 4 — branch Postgres and the Kafka broker up, Artio Keyring kept for the contracts' encryption; Artio Custody stopped", ["estate", "4"], ["ingest-card-txn"]),

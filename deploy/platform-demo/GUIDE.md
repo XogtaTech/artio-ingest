@@ -122,38 +122,116 @@ between phases as the work that needs them completes.
 
 ## 1. Start from nothing
 
-On a Mac (Apple silicon or Intel), with:
+The easiest way in is one container: `docker/README.md` runs the whole demo
+with `docker run` and needs nothing on the machine but Docker. The rest of
+this section runs it on the machine itself.
 
-- the six repositories cloned side by side in one directory: `artio-ingest`,
-  `artio-etl`, `artio-orchestra`, `artio-keyring`, `artio-custody` and
-  `mainframego` (the mainframe decoding library the extractor and the ETL
-  build against);
-- Go, Python 3.9 or later and Node.js (`brew install go python node`);
-- Docker with at least 8 GB for its VM: Colima
-  (`brew install colima docker docker-compose`, then
-  `colima start --cpu 4 --memory 8`) or Docker Desktop.
+The demo runs on a Mac, on Linux, and on Windows inside WSL 2. Each needs
+Docker with at least 8 GB of memory for its VM or engine and about 35 GB of
+disk inside it for the images, the engines' data and the lake (it measured
+32 GB through the EHR set), Go 1.26 or later, Python 3.9 or later with
+`venv`, Node.js 20 or later, and a few GB on the machine itself for the
+tools, the Python environments and the consoles' packages. `setup.sh`
+checks each of these, Docker's memory and free disk included, and says
+what is missing before it starts anything. SAP HANA, one of the EHR set's sixteen source kinds, runs
+only on an x86-64 Linux host; everywhere else the other fifteen run.
 
-`setup.sh` checks each of these and says what is missing. Then, from
-`artio-ingest/deploy/platform-demo`:
+**Get the source.** Either the full-source download, every part at the
+commit the platform was tested with:
 
-    ./setup.sh                 # once: the tools into ~/.artio/bin, the Python environments, the consoles' packages
+    curl -fLO https://github.com/xogtatech/artio/releases/download/<version>/artio-<version>-full-source.zip
+    curl -fL https://github.com/xogtatech/artio/releases/download/<version>/SHA256SUMS | grep full-source.zip | shasum -a 256 -c -
+    unzip artio-<version>-full-source.zip
+
+or a clone with its submodules (`git clone --recurse-submodules
+https://github.com/xogtatech/artio.git`). Either way the parts sit side by
+side, which is the layout the demo expects. GitHub's own **Download ZIP**
+leaves every part empty; do not use it.
+
+**On a Mac** (Apple silicon or Intel):
+
+    brew install go python node colima docker docker-compose
+    colima start --cpu 4 --memory 8 --disk 100
+
+Docker Desktop works as well (Settings > Resources: 8 GB of memory). The
+demo's folder must be one the VM can read: under your home directory, not
+under `/tmp`, which Docker Desktop does not share.
+
+**On Linux** (Ubuntu 24.04 is what it was run on):
+
+    sudo apt install docker.io docker-compose-v2 python3-venv unzip curl
+    sudo usermod -aG docker "$USER"     # then log in again
+
+Go from go.dev and Node.js 20 or later from nodejs.org unpack into your
+home directory and need no root (Ubuntu's own Node.js is 18, which the
+consoles' browser tooling refuses). The browser the UI journeys click with
+is fetched without root too; on a server with no desktop it also needs its
+system libraries, which `setup.sh` names and which take root once.
+
+**On Windows**, inside WSL 2 (Ubuntu), never from PowerShell or a
+`/mnt/c` folder:
+
+    wsl --install -d Ubuntu              # in PowerShell, once; then open Ubuntu
+
+Then, in the Ubuntu terminal, follow the Linux steps above with Docker
+Engine installed inside WSL (or Docker Desktop with its WSL integration on
+for this distribution), and keep the demo under your WSL home directory
+(`~/artio`): a folder under `/mnt/c` is a Windows folder, and Docker, Go
+and npm are many times slower there. Give WSL the memory in
+`%UserProfile%\.wslconfig`:
+
+    [wsl2]
+    memory=12GB
+
+Run `setup.sh` from a WSL terminal: it asks Windows which ports its programs
+already use (through Windows interop, which a terminal has), so a port a
+Windows program holds is not handed to the demo, and it stops rather than
+guess if it cannot ask. The consoles then open in your Windows browser at
+`http://localhost:<port>`. Closing the terminal does not stop the demo;
+`./estate.sh 0` does. (The run that tested this used Docker Engine inside
+WSL and the distribution's default user.)
+
+**Then, on any of the three**, from `artio-ingest/deploy/platform-demo`,
+either everything in one unattended run, every choice made on its command
+line and nothing asked after it starts:
+
+    ./run-all.sh --accept-db2-licence     # or without it: Db2 is left out; --customers N, --days N, --stop-after
+    ./run-all.sh --sources postgres,oracle,mongodb   # only the databases you want onboarded (all, or none)
+    ./run-all.sh --sources postgres --sets bank --days 1 --customers 10000   # the quickest run: one database, the bank set, one day
+
+which runs the steps below and this section's business days, the EHR and
+bank sets, Artio DR and the evidence, then prints a summary of every step;
+or the same steps by hand:
+
+    ./setup.sh                 # once: the ports, the tools into ~/.artio/bin, the Python environments, the consoles' packages
     ./estate.sh purge          # every container, volume and the demo's state
     ./estate.sh 1              # the constant plane: Artio Orchestra, the lake, metrics, lineage, authoring
     ../../../artio-orchestra/.venv/bin/python artio-orchestra/register.py
 
-`setup.sh` builds the tools from the checkouts; with a release installed
+`setup.sh` builds the tools from the source; with a release installed
 instead (`release/install.sh`), run it with `ARTIO_SKIP_TOOLS=1` and
 `register.py` finds the tools on `PATH`.
 
-Every service listens on 127.0.0.1 only. Before starting one, `estate.sh`
-checks that its ports are free and, if another program holds one, stops and
-names it. The two ports most often taken on a Mac can move. Set them once,
-before `estate.sh 1`, in the shell you run the demo from; they are kept in
-`.state/ports.env`, so every later script and every job reads them without
-being told again:
+**Ports.** The first thing `setup.sh` does is choose the demo's host
+ports: about forty, every one it publishes or listens on, each listed once
+in `ports.sh`. A port something on this machine already uses is moved to
+the next free one (on Windows that includes the ports Windows programs
+hold, which a browser would otherwise reach instead), and it says which
+moved:
 
-    export ARTIO_ORCHESTRA_PORT=18080   # Artio Orchestra's API, 8080 by default
-    export ARTIO_LAKE_PORT=19000        # the lake's S3 endpoint, 9000 by default
+    ports: moved because something on this machine already uses them:
+      lake object store (S3): 9000 is taken, using 9002 (ARTIO_LAKE_PORT)
+      authoring API: 8081 is taken, using 8082 (ARTIO_INGEST_API_PORT)
+
+The choices are kept in `.state/ports.env`, and everything after reads
+them from there: `estate.sh`, `env.sh`, `day.sh`, the compose files, the
+contracts, the jobs Artio Orchestra runs and the consoles. A purge keeps
+them. To choose a port yourself, set its variable before `setup.sh`
+(`ARTIO_LAKE_PORT=9100 ./setup.sh`); what you set wins and is kept. If
+another program later takes a recorded port, `estate.sh` stops and names
+it; `./estate.sh 0 && ./setup.sh --reassign-ports` moves the demo off it,
+and the next `estate.sh` makes the affected containers again on the new
+port.
 
 Then a business day, on this machine alone:
 
@@ -167,7 +245,9 @@ keep day 1's count. A larger bank needs more Docker memory: 10,000,000
 customers needs at least 10 GB. `RUNBOOK.md`, "Larger runs", has the
 measured needs at each size.
 
-`day.sh` brings the sources to the day (the Oracle profile, the branch
+`day.sh` brings the sources to the day (the customer profile in the bank's
+core database, which is Oracle, or Postgres when `run-all.sh --sources`
+leaves Oracle out; the branch
 table, the day's Kafka window, the mainframe feed and its control file),
 starts the day with `estate-phase-2` and lands the profile's control file;
 from there it is Artio Orchestra's, and the script prints each job as it

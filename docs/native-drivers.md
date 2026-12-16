@@ -63,6 +63,22 @@ dyld ignores rpath and `DYLD_*` is stripped when a subprocess is spawned; the
 binary works from a shell and fails the moment artio-ingest-api runs it, until the
 dependency is repointed at an absolute path.
 
+On some AMD processors (seen on an AMD Ryzen 7 7735HS under Linux, 2026-12-15;
+an AMD Ryzen 5 PRO 8500GE was not affected) IBM's crypto library inside the
+clidriver (ICC) spins one core at 100% while it seeds itself, and the connect
+never reaches the network. IBM's own `db2cli validate -connect` does the same,
+so it is the driver, not artio-extract. Two things help:
+
+- The library is started by the encrypted logon the driver negotiates by
+  default. `AUTHENTICATION=SERVER` in the connection string sends the password
+  as it is and never starts it: 39 of 39 parallel connects succeeded that way,
+  0 of 39 without it. Only over TLS (`SECURITY=SSL`) or to a database on the
+  same host's loopback, as the platform demo's Db2 is.
+- `ICC_TRNG=TRNG_ALT`, IBM's alternative entropy source, makes the spin rare
+  for a single connect but not under many at once. A Linux artio-extract built
+  with `db2sql` sets it when the environment does not (`db2_enabled.go`);
+  `TRNG_ALT2`, `TRNG_HW` and `TRNG_FIPS` were worse.
+
 ## The installer we do not call
 
 `go_ibm_db` ships `installer/setup.go`, which downloads IBM's clidriver over

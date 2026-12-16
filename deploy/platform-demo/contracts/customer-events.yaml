@@ -5,7 +5,8 @@ description: 'Digital-banking customer events from the channels'' Kafka topic. O
   per business day; the day''s window replaces the day''s partition.'
 source:
   kind: kafka
-  brokers: 127.0.0.1:9094
+  # This machine's Kafka, on the port setup.sh recorded (env.sh exports it).
+  brokers_ref: env:ARTIO_KAFKA_BROKERS
   topic: retail.customer-events
 schema:
   fields:

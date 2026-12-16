@@ -24,8 +24,21 @@ import urllib.request
 
 from playwright.sync_api import sync_playwright
 
-API = "http://127.0.0.1:8081"
-UI = "http://127.0.0.1:5173/"
+def _port(name, default):
+    # A host port as ports.sh recorded it (.state/ports.env), unless this
+    # shell says otherwise.
+    if os.environ.get(name):
+        return os.environ[name]
+    kept = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".state", "ports.env")
+    if os.path.exists(kept):
+        for line in open(kept):
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip()
+    return default
+
+
+API = "http://127.0.0.1:" + _port("ARTIO_INGEST_API_PORT", "8081")
+UI = "http://127.0.0.1:" + _port("ARTIO_INGEST_UI_PORT", "5173") + "/"
 
 
 def api(method, path, body=None):
@@ -38,6 +51,10 @@ def api(method, path, body=None):
 
 def main():
     spec = json.load(open(sys.argv[1]))
+    # The specs name this machine's Kafka at its default port; type the one
+    # ports.sh recorded, as a person at this machine would.
+    if spec.get("source", {}).get("kind") == "kafka":
+        spec["source"]["brokers"] = "127.0.0.1:" + _port("ARTIO_KAFKA_PORT", "9094")
     # The spec names the demo's files relative to the demo, so it runs from any
     # checkout; the UI reads them from where its API runs, so they go in whole.
     demo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,7 +81,11 @@ def main():
         scope.locator("select").nth(index).select_option(value=value)
 
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(
+            # Headless on Linux (WSL included) with no GPU: without these the
+            # page never settles and every click or screenshot waits it out,
+            # as onboard-journey.mjs found first. Nothing drawn here needs one.
+            args=["--disable-gpu", "--disable-software-rasterizer"] if sys.platform.startswith("linux") else [])
         pg = b.new_page(viewport={"width": 1400, "height": 900})
         pg.on("pageerror", lambda e: print(f"[{name}] page error: {e}"))
         pg.on("console", lambda m: print(f"[{name}] console {m.type}: {m.text[:300]}") if m.type in ("error", "warning") else None)

@@ -159,7 +159,11 @@ type Source struct {
 	// Stream sources. Brokers is an address, not a credential, so unlike
 	// dsn_ref it is written plainly; a topic is what a table is to a database.
 	Brokers string `yaml:"brokers"`
-	Topic   string `yaml:"topic"`
+	// BrokersRef names the brokers instead, for a contract that runs where
+	// the address differs from machine to machine (env:, file:, vault:, ...),
+	// resolved when the run starts. One of brokers and brokers_ref.
+	BrokersRef string `yaml:"brokers_ref,omitempty"`
+	Topic      string `yaml:"topic"`
 
 	// NoHeader says the first line of a delimited file is data rather than
 	// column names. The columns then arrive as c1, c2 and so on, and
@@ -867,8 +871,11 @@ func (c *Contract) validate(caps Capabilities) error {
 			return fmt.Errorf("source kind unload requires loadcard and data")
 		}
 	case "kafka":
-		if c.Source.Brokers == "" {
-			return fmt.Errorf("source kind kafka requires brokers")
+		if c.Source.Brokers == "" && c.Source.BrokersRef == "" {
+			return fmt.Errorf("source kind kafka requires brokers (or brokers_ref)")
+		}
+		if c.Source.Brokers != "" && c.Source.BrokersRef != "" {
+			return fmt.Errorf("source kind kafka takes brokers or brokers_ref, not both")
 		}
 		if c.Source.Topic == "" {
 			return fmt.Errorf("source kind kafka requires topic")
@@ -1295,7 +1302,7 @@ func (c *Contract) validate(caps Capabilities) error {
 			"run.flow %s on a files source requires source.format (csv|jsonl|avro); "+
 				"a Parquet file has nothing to convert and wants direct-ingest", flow)
 	}
-	refs := append([]string{c.Source.DSNRef}, c.Destination.Catalog.propertyRefs()...)
+	refs := append([]string{c.Source.DSNRef, c.Source.BrokersRef}, c.Destination.Catalog.propertyRefs()...)
 	for _, a := range c.Destination.CatalogsAlso {
 		refs = append(refs, a.Catalog.propertyRefs()...)
 	}

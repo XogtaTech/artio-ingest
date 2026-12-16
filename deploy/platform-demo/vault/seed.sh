@@ -18,4 +18,4 @@ if [ -f "$D/.state/keyring.env" ]; then
   cap=$(sed -n 's/^ARTIO_KEYRING_RESTRICTED_CAPABILITY=//p' "$D/.state/keyring.env" | head -1)
   [ -n "$cap" ] && V kv put -mount=secret artio/keyring restricted_capability="$cap" && echo "secret/artio/keyring: restricted_capability"
 fi
-V kv put -mount=secret artio/channels brokers="127.0.0.1:9094" && echo "secret/artio/channels: brokers"
+V kv put -mount=secret artio/channels brokers="127.0.0.1:$ARTIO_KAFKA_PORT" && echo "secret/artio/channels: brokers"

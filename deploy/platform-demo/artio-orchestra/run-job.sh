@@ -9,24 +9,32 @@
 #                                                the run parameter mode=full asks for a reload
 #   run-job.sh etl <pipeline name> [--param k=v] artio-etl; a value of @first-append names the
 #                                                first append snapshot of raw.customer_profile
-#   run-job.sh oracle-day2                       apply the day-2 changes to the Oracle profile
+#   run-job.sh oracle-day2                       apply a day's changes to the KYC profile, in the
+#                                                bank's core database (Oracle, or Postgres: env.sh)
+#   run-job.sh oracle-schema                     the KYC table's schema change, in the same database
 #   run-job.sh archive <contract name>           move files a contract ingested before it named an archive (one-off)
 set -eu
 D=$(cd "$(dirname "$0")/.." && pwd)
 kind=$1; shift
+# The bank's core database, where the KYC profile lives (the job names keep
+# "oracle", which is what they meant before the profile could live elsewhere).
+CORE_DB=${ARTIO_CORE_DB:-$(cat "$D/.state/core-db" 2>/dev/null || echo oracle)}
 case "$kind" in
   estate)
     exec "$D/estate.sh" "$1" ;;
   oracle-day2)
-    exec "$D/oracle/day2.sh" ;;
+    exec "$D/$CORE_DB/day2.sh" ;;
   oracle-schema)
-    exec "$D/oracle/day4-schema.sh" ;;
+    exec "$D/$CORE_DB/day4-schema.sh" ;;
 esac
 . "$D/env.sh"
 export PATH="${ARTIO_BIN:-$HOME/.artio/bin}:$PATH"
 # Where a run's contracts, run state and evidence live: the demo's own, unless
 # the job names others (the scale runs keep theirs under scale-gcp/).
 CONTRACTS=${ARTIO_CONTRACTS_DIR:-$D/contracts}
+# A contract that reads the core database has a twin per database
+# (<name>.postgres.yaml beside <name>.yaml): the one for this run's.
+contract_file() { if [ -f "$CONTRACTS/$1.$ARTIO_CORE_DB.yaml" ]; then echo "$CONTRACTS/$1.$ARTIO_CORE_DB.yaml"; else echo "$CONTRACTS/$1.yaml"; fi; }
 # The contracts and pipelines name their lake, bank-lake; which lake that is
 # here is the catalogs file env.sh chose for ARTIO_TARGET (ARTIO_CATALOGS_FILE),
 # read by artio-run and artio-etl alike. The contracts name the demo's files
@@ -41,7 +49,7 @@ CONTEXTS=${ARTIO_CONTEXT_DIR:-$D/artio-orchestra}
 name=$1; shift
 case "$kind" in
   archive)
-    exec artio-run archive "$CONTRACTS/$name.yaml" -state "$RUNSTATE" -to "$D/.state/archive" ;;
+    exec artio-run archive "$(contract_file "$name")" -state "$RUNSTATE" -to "$D/.state/archive" ;;
   ingest)
     out="$EVIDENCE/runs/$name"; mkdir -p "$out"
     # What Artio Orchestra released this run for, if a file watch did: on the record.
@@ -54,7 +62,7 @@ case "$kind" in
     # as -business-date (default $ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE) and, when a
     # control file released the run, from the file itself.
     echo "artio-orchestra business date: ${ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE:-(none: today)}"
-    exec artio-run run "$CONTRACTS/$name.yaml" -state "$RUNSTATE" -bin-dir "${ARTIO_BIN:-$HOME/.artio/bin}" \
+    exec artio-run run "$(contract_file "$name")" -state "$RUNSTATE" -bin-dir "${ARTIO_BIN:-$HOME/.artio/bin}" \
       -artio-orchestra-context "$CONTEXTS/context-$name.json" -evidence-out "$out/artio-orchestra-evidence.json" \
       -metrics-push "$ARTIO_PUSHGATEWAY" "$@" ;;
   etl)
@@ -66,7 +74,7 @@ case "$kind" in
     for a in "$@"; do
       case "$a" in
         snapshot=@first-append)
-          id=$(curl -sf http://localhost:8182/v1/namespaces/raw/tables/customer_profile | python3 -c '
+          id=$(curl -sf "http://localhost:$ARTIO_CATALOG_PORT/v1/namespaces/raw/tables/customer_profile" | python3 -c '
 import sys, json
 m = json.load(sys.stdin)["metadata"]
 for s in sorted(m["snapshots"], key=lambda x: x["timestamp-ms"]):

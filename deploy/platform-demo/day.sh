@@ -40,22 +40,34 @@ mkdir -p "$LAND" "$DATA" "$BIN"
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 
 curl -sf "http://127.0.0.1:$PORT/health/ready" >/dev/null || { echo "day.sh: Artio Orchestra is not up on :$PORT; run ./estate.sh 1 and artio-orchestra/register.py first" >&2; exit 2; }
-for g in gen-txn gen-events gen-customers; do go build -o "$BIN/$g" "./$g"; done
+# The generators setup.sh built (~/.artio/bin), or built here when they are
+# not there (a machine set up before setup.sh built them).
+mkdir -p "$BIN"
+for g in gen-txn gen-events gen-customers; do
+  if [ -x "$HOME/.artio/bin/$g" ]; then ln -sf "$HOME/.artio/bin/$g" "$BIN/$g"; else go build -o "$BIN/$g" "./$g"; fi
+done
 
 log "day $DAY ($BD): $ROWS customers, $TXN card transactions, $EVENTS events"
+# The bank's core database, where the KYC profile lives (env.sh: oracle, or
+# postgres for a run whose chosen databases leave Oracle out). oracle/ and
+# postgres/ each hold the same three steps: load, a day's changes, the
+# schema change.
+CORE_DB=${ARTIO_CORE_DB:-$(cat "$D/.state/core-db" 2>/dev/null || echo oracle)}
 # Phase 2 now, rather than waiting for estate-phase-2: the profile is loaded
-# into Oracle before its control file lands.
+# into the core database before its control file lands.
 ./estate.sh 2 >/dev/null
-log "estate at phase 2 (Oracle, Artio Keyring)"
+log "estate at phase 2 ($CORE_DB, Artio Keyring)"
 if [ "$DAY" = 1 ]; then
-  ./oracle/load.sh "$ROWS" | tail -2
+  ./$CORE_DB/load.sh "$ROWS" | tail -2
   scale_keep "$ROWS"
   # Today's contract reads the table after its schema change.
-  if ! docker exec artio-src-oracle sh -c "echo \"select column_name from all_tab_columns where owner='KYC' and table_name='CUSTOMER_PROFILE' and column_name='LOYALTY_TIER';\" | sqlplus -s system/artio@localhost/FREEPDB1" | grep -q LOYALTY_TIER; then
-    ./oracle/day4-schema.sh | tail -1
-  fi
+  case $CORE_DB in
+    oracle) has_tier=$(docker exec artio-src-oracle sh -c "echo \"select column_name from all_tab_columns where owner='KYC' and table_name='CUSTOMER_PROFILE' and column_name='LOYALTY_TIER';\" | sqlplus -s system/artio@localhost/FREEPDB1") ;;
+    postgres) has_tier=$(docker exec artio-src-pg psql -tA -U artio -d sourcedb -c "select column_name from information_schema.columns where table_schema = 'kyc' and table_name = 'customer_profile' and column_name = 'LOYALTY_TIER'") ;;
+  esac
+  echo "$has_tier" | grep -q LOYALTY_TIER || ./$CORE_DB/day4-schema.sh | tail -1
 else
-  ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE=$BD ./oracle/day2.sh "$ROWS" "$CHANGED" | tail -1
+  ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE=$BD ./$CORE_DB/day2.sh "$ROWS" "$CHANGED" | tail -1
 fi
 
 # The secrets the contracts refer to, from where the loaders wrote them.
@@ -65,7 +77,7 @@ fi
 ./estate.sh up src-pg kafka >/dev/null
 docker exec artio-src-pg psql -U artio -d sourcedb -tAc "select to_regclass('public.branch')" | grep -q branch ||
   docker exec -i artio-src-pg psql -q -U artio -d sourcedb < postgres/branches.sql
-"$BIN/gen-events" -day "$DAY" -events "$EVENTS" -customers "$ROWS" 2>&1 | tail -1
+"$BIN/gen-events" -brokers "127.0.0.1:$ARTIO_KAFKA_PORT" -day "$DAY" -events "$EVENTS" -customers "$ROWS" 2>&1 | tail -1
 
 # The feed and its control file: the data first, then the marker that says
 # it is complete (with its count, size and digest, which the run reconciles).

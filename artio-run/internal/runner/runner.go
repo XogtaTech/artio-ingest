@@ -758,7 +758,14 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 		// A topic. The columns come from the contract because a stream cannot
 		// be re-read to discover them, and -since-manifest carries the offsets
 		// that make the next run continue rather than repeat.
-		argv = []string{"kafka", "-brokers", c.Source.Brokers,
+		brokers := c.Source.Brokers
+		if c.Source.BrokersRef != "" {
+			if brokers, err = contract.ResolveRef(c.Source.BrokersRef); err != nil {
+				return nil, nil, fmt.Errorf("source.brokers_ref: %w", err)
+			}
+			brokers = strings.TrimSpace(brokers)
+		}
+		argv = []string{"kafka", "-brokers", brokers,
 			"-topic", c.Source.Topic, "-out", out,
 			"-columns", strings.Join(sourceColumnNames(c), ",")}
 		for _, m := range c.Destination.Mirrors {

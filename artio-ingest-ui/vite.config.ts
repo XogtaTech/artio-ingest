@@ -18,7 +18,9 @@ export default defineConfig({
     // The API runs separately during development. Proxying keeps the browser
     // on one origin so CORS is not part of the local loop.
     proxy: {
-      "/v1": { target: "http://localhost:8081", changeOrigin: true },
+      // The authoring API; the platform demo starts it on the port its
+      // ports.sh recorded and says where in ARTIO_INGEST_API.
+      "/v1": { target: process.env.ARTIO_INGEST_API ?? "http://localhost:8081", changeOrigin: true },
     },
   },
 });

@@ -10,6 +10,7 @@
 set -eu
 cd "$(dirname "$0")"
 D=$(cd .. && pwd); . "$D/scale.sh"   # ARTIO_DEMO_CUSTOMERS, 100,000 unless set
+. "$D/ports.sh"                         # ARTIO_ORACLE_PORT, as setup.sh recorded it
 ROWS="${1:-$ARTIO_DEMO_CUSTOMERS}"; CHUNK="${2:-1000000}"
 mkdir -p .state; chmod 700 .state; umask 077
 if [ ! -f .state/kyc.env ]; then
@@ -20,8 +21,9 @@ sql() { docker exec -i artio-src-oracle bash -c 'sqlplus -s system/$ORACLE_PASSW
 printf "whenever sqlerror continue\nDROP USER kyc CASCADE;\nwhenever sqlerror exit failure\nCREATE USER kyc IDENTIFIED BY \"%s\" DEFAULT TABLESPACE users QUOTA UNLIMITED ON users;\nGRANT CREATE SESSION, CREATE TABLE TO kyc;\nexit\n" "$KYC_PASSWORD" | sql >/dev/null
 docker exec -i artio-src-oracle bash -c "sqlplus -s kyc/$KYC_PASSWORD@//localhost:1521/FREEPDB1" < customer_profile.sql >/dev/null
 docker cp customer_profile.ctl artio-src-oracle:/tmp/customer_profile.ctl
-printf 'KYC_DSN=oracle://kyc:%s@localhost:55544/FREEPDB1\n' "$KYC_PASSWORD" > .state/kyc-dsn.env
-(cd .. && go build -o oracle/.state/gen-customers ./gen-customers)
+printf 'KYC_DSN=oracle://kyc:%s@localhost:%s/FREEPDB1\n' "$KYC_PASSWORD" "$ARTIO_ORACLE_PORT" > .state/kyc-dsn.env
+if [ -x "$HOME/.artio/bin/gen-customers" ]; then ln -sf "$HOME/.artio/bin/gen-customers" .state/gen-customers
+else (cd .. && go build -o oracle/.state/gen-customers ./gen-customers); fi
 start=$(date +%s)
 n=0; loaded=0
 while [ "$loaded" -lt "$ROWS" ]; do

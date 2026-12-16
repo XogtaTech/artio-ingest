@@ -1,0 +1,15 @@
+# The build context is the root of the full-source download or a clone. What a
+# machine made for itself stays out of the image; the image makes its own.
+**/.git
+**/node_modules
+**/.venv
+**/.state
+**/.run-all
+**/__pycache__
+artio-ingest/deploy/platform-demo/evidence/onboard
+artio-ingest/deploy/platform-demo/evidence/onboard-bank
+# The documentation's screenshots: a run makes its own evidence.
+artio-ingest/deploy/platform-demo/evidence/**/*.png
+**/docs/**/*.png
+*.zip
+*.tar.gz

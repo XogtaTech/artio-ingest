@@ -91,9 +91,16 @@ stops Artio Orchestra from inside a phase: only `estate.sh 0` at a shell does th
 
 ## From nothing
 
-The same as `GUIDE.md` section 1. `day.sh` rebuilds the sources for each day:
-the Oracle profile, the branch table, the day's Kafka window, the mainframe
-feed. Nothing is loaded by hand.
+`./run-all.sh` runs this whole sequence unattended; its options
+(`--accept-db2-licence`, `--sources`, `--sets`, `--with-hadoop-dr`,
+`--customers`, `--days`, `--keep`, `--stop-after`; `./run-all.sh --help`)
+are every choice it makes, so nothing is asked once it starts.
+
+By hand, the same as `GUIDE.md` section 1. `day.sh` rebuilds the sources for
+each day: the customer profile in the bank's core database (Oracle, or
+Postgres when `run-all.sh --sources` leaves Oracle out; the phase table above
+was measured with Oracle), the branch table, the day's Kafka window, the
+mainframe feed. Nothing is loaded by hand.
 
     ./setup.sh                 # once: the tools, the Python environments, the consoles' packages
     ./estate.sh purge          # the only command that deletes anything
@@ -102,7 +109,9 @@ feed. Nothing is loaded by hand.
     ./day.sh 1                 # business date 2026-09-01, 100,000 customers
     ./day.sh 2                 # 2026-09-02: 1% of the profiles change
     ./day.sh 3                 # and so on; each day is the same graph
-    ./ehr/onboard.sh all       # the EHR databases, onboarded through Onboard schema (GUIDE.md 2.6)
+    ./ehr/onboard.sh all       # the EHR databases, onboarded through Onboard schema (GUIDE.md 2.6);
+                               # Db2 needs ARTIO_WITH_DB2=1 ./setup.sh first (IBM's driver, IBM's licence),
+                               # HANA an x86-64 Linux host: without them `all` leaves those kinds out and says so
     ./bank/onboard.sh all      # the bank's debit databases, the same way
     ./dr/dr.sh all             # Artio DR: bank-lake to the second catalog, and a Kerberized Hadoop and Hive
 
@@ -127,9 +136,9 @@ days read it from there and refuse a different one, and a purge clears it.
 
 Then the evidence:
 
-    ../../artio-ingest-api/.venv/bin/python artio-orchestra/console.py evidence/artio-orchestra         # overview, jobs, environments, lineage, runs
-    ../../artio-ingest-api/.venv/bin/python evidence.py observability evidence/observability
-    ../../artio-ingest-api/.venv/bin/python evidence.py lineage evidence/lineage
+    ehr/.venv/bin/python artio-orchestra/console.py evidence/artio-orchestra         # overview, jobs, environments, lineage, runs
+    ehr/.venv/bin/python evidence.py observability evidence/observability
+    ehr/.venv/bin/python evidence.py lineage evidence/lineage
     ./estate.sh 0
 
 `GUIDE.md` is the same sequence as it was actually run, with the screenshot

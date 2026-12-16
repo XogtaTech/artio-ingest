@@ -31,22 +31,22 @@ log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 iceberg() {
   [ -x "$BIN/artio-drd" ] || { echo "dr.sh: $BIN/artio-drd is missing; run ./setup.sh" >&2; return 2; }
   . "$D/ports.sh"
-  curl -sf http://127.0.0.1:8182/v1/config >/dev/null && curl -sf http://127.0.0.1:8183/v1/config >/dev/null ||
+  curl -sf http://127.0.0.1:$ARTIO_CATALOG_PORT/v1/config >/dev/null && curl -sf http://127.0.0.1:$ARTIO_CATALOG_B_PORT/v1/config >/dev/null ||
     { echo "dr.sh: the lake is not up; run ./estate.sh 1 and a day first" >&2; return 2; }
   ST="$D/.state/dr"; mkdir -p "$ST"
   # Every namespace bank-lake has now: what a day and the EHR and bank sets
   # created, found rather than listed, so a new one is replicated too.
-  ns=$(curl -sf http://127.0.0.1:8182/v1/namespaces | python3 -c 'import json,sys; print("\n".join(".".join(n) for n in json.load(sys.stdin)["namespaces"]))')
+  ns=$(curl -sf http://127.0.0.1:$ARTIO_CATALOG_PORT/v1/namespaces | python3 -c 'import json,sys; print("\n".join(".".join(n) for n in json.load(sys.stdin)["namespaces"]))')
   [ -n "$ns" ] || { echo "dr.sh: bank-lake has no namespaces; run a day first" >&2; return 2; }
   # The keys are the lake's own (catalogs/local.json): a local stand-in, not a secret.
   {
     echo "source:"
-    echo "  catalog: {kind: rest, auth: none, uri: 'http://127.0.0.1:8182', warehouse: 's3://warehouse/'}"
+    echo "  catalog: {kind: rest, auth: none, uri: 'http://127.0.0.1:$ARTIO_CATALOG_PORT', warehouse: 's3://warehouse/'}"
     echo "  store: {kind: s3, bucket: warehouse, region: us-east-1, endpoint: 'http://127.0.0.1:$ARTIO_LAKE_PORT', accessKeyId: minioadmin, secretAccessKey: minioadmin, pathStyle: true}"
     echo "  namespaces:"
     for n in $ns; do echo "    - '$n'"; done
     echo "target:"
-    echo "  catalog: {kind: rest, auth: none, uri: 'http://127.0.0.1:8183', warehouse: 's3://warehouse-b/', location: 's3://warehouse-b', tableLayout: '{ns}/{table}'}"
+    echo "  catalog: {kind: rest, auth: none, uri: 'http://127.0.0.1:$ARTIO_CATALOG_B_PORT', warehouse: 's3://warehouse-b/', location: 's3://warehouse-b', tableLayout: '{ns}/{table}'}"
     echo "  store: {kind: s3, bucket: warehouse-b, region: us-east-1, endpoint: 'http://127.0.0.1:$ARTIO_LAKE_PORT', accessKeyId: minioadmin, secretAccessKey: minioadmin, pathStyle: true}"
     echo "stateFile: '$ST/iceberg-state.json'"
   } > "$ST/iceberg.yaml"
@@ -58,7 +58,7 @@ iceberg() {
     { tail -20 "$ST/iceberg-2.log" >&2; echo "dr.sh: the second pass failed (above; $ST/iceberg-2.log)" >&2; return 1; }
   again=$(grep -c "snapshot(s) applied" "$ST/iceberg-2.log" || true)
   [ "$again" = 0 ] || { grep "snapshot(s) applied" "$ST/iceberg-2.log" >&2; echo "dr.sh: the second pass copied $again tables again: the state file did not hold" >&2; return 1; }
-  python3 "$D/dr/verify_iceberg.py" http://127.0.0.1:8182 http://127.0.0.1:8183 $ns
+  python3 "$D/dr/verify_iceberg.py" http://127.0.0.1:$ARTIO_CATALOG_PORT http://127.0.0.1:$ARTIO_CATALOG_B_PORT $ns
 }
 
 hadoop() {

@@ -10,7 +10,7 @@ OpenLineage events.
     .venv/bin/python evidence.py observability <dir>         Grafana dashboard, Prometheus, Pushgateway, a Tempo trace
     .venv/bin/python evidence.py lineage <dir> [dataset...]  Marquez: the namespaces, each dataset's graph and columns
 
-(the Python is artio-ingest-api's, which carries Playwright.)
+(the Python is the demo's own, ehr/.venv, which carries Playwright.)
 """
 import csv
 import html
@@ -21,15 +21,33 @@ import json
 
 from playwright.sync_api import sync_playwright
 
-GRAFANA = "http://127.0.0.1:3000"
-PROM = "http://127.0.0.1:9090"
-PUSHGW = "http://127.0.0.1:9093"
-MARQUEZ_WEB = "http://127.0.0.1:3001"
-MARQUEZ_API = "http://127.0.0.1:5051"
+def _port(name, default):
+    # A host port as ports.sh recorded it (.state/ports.env), unless this
+    # shell says otherwise.
+    if os.environ.get(name):
+        return os.environ[name]
+    kept = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".state", "ports.env")
+    if os.path.exists(kept):
+        for line in open(kept):
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip()
+    return default
+
+
+GRAFANA = "http://127.0.0.1:" + _port("ARTIO_GRAFANA_PORT", "3000")
+PROM = "http://127.0.0.1:" + _port("ARTIO_PROMETHEUS_PORT", "9090")
+PUSHGW = "http://127.0.0.1:" + _port("ARTIO_PUSHGATEWAY_PORT", "9093")
+MARQUEZ_WEB = "http://127.0.0.1:" + _port("ARTIO_MARQUEZ_WEB_PORT", "3001")
+MARQUEZ_API = "http://127.0.0.1:" + _port("ARTIO_MARQUEZ_API_PORT", "5051")
+TEMPO = "http://127.0.0.1:" + _port("ARTIO_TEMPO_PORT", "3200")
 
 
 def page(p, width=1400, height=900):
-    b = p.chromium.launch()
+    b = p.chromium.launch(
+            # Headless on Linux (WSL included) with no GPU: without these the
+            # page never settles and every click or screenshot waits it out,
+            # as onboard-journey.mjs found first. Nothing drawn here needs one.
+            args=["--disable-gpu", "--disable-software-rasterizer"] if sys.platform.startswith("linux") else [])
     return b, b.new_page(viewport={"width": width, "height": height})
 
 
@@ -78,7 +96,7 @@ def observability(out):
         shot(pg, f"{out}/pushgateway-groups.png")
         # One trace, found through Tempo's search so the screenshot is of a real run.
         try:
-            res = json.load(urllib.request.urlopen("http://127.0.0.1:3200/api/search?tags=service.name%3Dartio-run&limit=1", timeout=10))
+            res = json.load(urllib.request.urlopen(TEMPO + "/api/search?tags=service.name%3Dartio-run&limit=1", timeout=10))
             tid = res["traces"][0]["traceID"]
             pg.goto(f"{GRAFANA}/explore?schemaVersion=1&panes=%7B%22t%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22datasource%22:%7B%22type%22:%22tempo%22,%22uid%22:%22tempo%22%7D,%22queryType%22:%22traceql%22,%22query%22:%22{tid}%22%7D%5D%7D%7D&orgId=1", wait_until="load"); pg.wait_for_timeout(8000)
             shot(pg, f"{out}/tempo-trace-artio-run.png")
@@ -100,8 +118,16 @@ def lineage(out, datasets):
         for n in json.load(urllib.request.urlopen(f"{MARQUEZ_API}/api/v1/namespaces"))["namespaces"]:
             if n["name"] == "default":
                 continue
-            for d in json.load(urllib.request.urlopen(f"{MARQUEZ_API}/api/v1/namespaces/{urllib.parse.quote(n['name'], safe='')}/datasets?limit=50"))["datasets"]:
-                names.append(d["name"])
+            # Page through: the EHR and bank sets put hundreds of tables in the
+            # lake's namespace, and the banking day's were past the first 50.
+            offset = 0
+            while True:
+                page_ = json.load(urllib.request.urlopen(
+                    f"{MARQUEZ_API}/api/v1/namespaces/{urllib.parse.quote(n['name'], safe='')}/datasets?limit=100&offset={offset}"))["datasets"]
+                names.extend(d["name"] for d in page_)
+                if len(page_) < 100:
+                    break
+                offset += 100
         for name in names:
             if datasets and name not in datasets:
                 continue

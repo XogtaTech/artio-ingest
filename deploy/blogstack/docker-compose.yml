@@ -57,7 +57,7 @@ services:
     container_name: artio-iceberg-rest
     depends_on:
       minio: { condition: service_healthy }
-    ports: ["127.0.0.1:8182:8181"]
+    ports: ["127.0.0.1:${ARTIO_CATALOG_PORT:-8182}:8181"]
     environment:
       CATALOG_WAREHOUSE: s3://warehouse/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
@@ -75,7 +75,7 @@ services:
     container_name: artio-iceberg-rest-b
     depends_on:
       minio: { condition: service_healthy }
-    ports: ["127.0.0.1:8183:8181"]
+    ports: ["127.0.0.1:${ARTIO_CATALOG_B_PORT:-8183}:8181"]
     environment:
       CATALOG_WAREHOUSE: s3://warehouse-b/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
@@ -93,7 +93,7 @@ services:
       POSTGRES_USER: artio
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-artiopw}
       POSTGRES_DB: sourcedb
-    ports: ["127.0.0.1:5433:5432"]
+    ports: ["127.0.0.1:${ARTIO_SRC_PG_PORT:-5433}:5432"]
     command: ["postgres", "-c", "max_wal_size=4GB", "-c", "shared_buffers=1GB"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U artio -d sourcedb"]
@@ -102,8 +102,11 @@ services:
       retries: 20
 
   # ---- a stream source: one Kafka broker, KRaft, no ZooKeeper ----
-  # Two listeners: 9092 inside the compose network, 9094 on the host, which is
-  # where artio-extract and the demo's producer reach it from.
+  # Two listeners: 9092 inside the compose network, and the host's, which is
+  # where artio-extract and the demo's producer reach it from. The host
+  # listener listens on the same number it is published on (ARTIO_KAFKA_PORT,
+  # 9094 unless platform-demo/ports.sh moved it), because Kafka tells a client
+  # to reconnect to the address it advertises.
   source-kafka:
     image: apache/kafka:4.3.2
     container_name: artio-src-kafka
@@ -111,8 +114,8 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:9094
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://source-kafka:9092,HOST://127.0.0.1:9094
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:${ARTIO_KAFKA_PORT:-9094}
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://source-kafka:9092,HOST://127.0.0.1:${ARTIO_KAFKA_PORT:-9094}
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
@@ -121,7 +124,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_NUM_PARTITIONS: 6
       KAFKA_LOG_RETENTION_HOURS: 168
-    ports: ["127.0.0.1:9094:9094"]
+    ports: ["127.0.0.1:${ARTIO_KAFKA_PORT:-9094}:${ARTIO_KAFKA_PORT:-9094}"]
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
       interval: 5s
@@ -137,7 +140,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-artio}"
       MYSQL_DATABASE: emr
-    ports: ["127.0.0.1:55541:3306"]
+    ports: ["127.0.0.1:${ARTIO_MYSQL_PORT:-55541}:3306"]
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-partio"]
       interval: 3s
@@ -150,7 +153,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: "${MARIADB_ROOT_PASSWORD:-artio}"
       MARIADB_DATABASE: emr
-    ports: ["127.0.0.1:55542:3306"]
+    ports: ["127.0.0.1:${ARTIO_MARIADB_PORT:-55542}:3306"]
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 3s
@@ -171,14 +174,14 @@ services:
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-Artio_Passw0rd!}"
-    ports: ["127.0.0.1:55543:1433"]
+    ports: ["127.0.0.1:${ARTIO_MSSQL_PORT:-55543}:1433"]
 
   source-oracle:
     image: gvenzl/oracle-free:slim
     container_name: artio-src-oracle
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD:-artio}
-    ports: ["127.0.0.1:55544:1521"]
+    ports: ["127.0.0.1:${ARTIO_ORACLE_PORT:-55544}:1521"]
 
   source-db2:
     image: icr.io/db2_community/db2
@@ -191,7 +194,7 @@ services:
       DB2INST1_PASSWORD: ${DB2INST1_PASSWORD:-artiopass}
       DBNAME: emr
       SAMPLEDB: "false"
-    ports: ["127.0.0.1:55545:50000"]
+    ports: ["127.0.0.1:${ARTIO_DB2_PORT:-55545}:50000"]
 
   source-sybase:
     # SAP ASE 16 (sa / myPassword, server MYSYBASE). Its entrypoint makes
@@ -200,7 +203,7 @@ services:
     image: datagrip/sybase:16.0
     container_name: artio-src-sybase
     platform: linux/amd64          # amd64 only
-    ports: ["127.0.0.1:55546:5000"]
+    ports: ["127.0.0.1:${ARTIO_SYBASE_PORT:-55546}:5000"]
 
   source-hana:
     # SAP HANA, express edition: the tenant database HXE's SQL port. Its
@@ -223,7 +226,7 @@ services:
     volumes: ["${ARTIO_HANA_MOUNTS:-/nonexistent/artio-hana}:/hana/mounts"]
     # SAP's developer licence, accepted for local development and testing.
     command: ["--passwords-url", "file:///hana/mounts/password.json", "--agree-to-sap-license"]
-    ports: ["127.0.0.1:55547:39041"]
+    ports: ["127.0.0.1:${ARTIO_HANA_PORT:-55547}:39041"]
 
   source-mongodb:
     # MongoDB, read through the out-of-process mongodb connector. The root
@@ -238,7 +241,7 @@ services:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: ${ARTIO_MONGODB_PASSWORD:-}
     volumes: ["artio-src-mongodb-data:/data/db"]
-    ports: ["127.0.0.1:55548:27017"]
+    ports: ["127.0.0.1:${ARTIO_MONGODB_PORT:-55548}:27017"]
 
 volumes:
   artio-src-mongodb-data:

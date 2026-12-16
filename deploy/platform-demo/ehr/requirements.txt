@@ -1,4 +1,6 @@
-# The EHR set's data generator and loaders (ehr.py, deploy/scale).
+# The demo's own Python: the EHR set's data generator and loaders (ehr.py,
+# deploy/scale), and the browser the evidence scripts photograph the consoles
+# with (artio-orchestra/console.py, evidence.py, ui/journey.py).
 pyyaml==6.0.4
 pyarrow==26.0.1
 fastavro==1.13.1
@@ -7,3 +9,6 @@ pymysql==1.2.4
 oracledb==26.2.0
 pymssql==2.4.6
 pymongo==4.20.2
+# The same release as the consoles' Node Playwright (artio-ingest-ui), so the two
+# share one browser build instead of fetching two.
+playwright==1.62.0

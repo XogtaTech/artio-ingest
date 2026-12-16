@@ -5,8 +5,16 @@
 # kept, and an environment that no longer runs (moved or half-built) is made
 # again.
 #
-#   ./setup.sh               # tools into ~/.artio/bin
+#   ./setup.sh                      # tools into ~/.artio/bin
 #   ARTIO_BIN=/some/dir ./setup.sh
+#   ./setup.sh --reassign-ports     # with the estate stopped (./estate.sh 0):
+#                                   # move any recorded port another program
+#                                   # has taken since
+#
+# First it chooses the host ports (ports.sh): every port the demo publishes
+# or listens on is checked, one this machine already uses is moved to the
+# next free one, and the choices are kept in .state/ports.env, which every
+# later step reads.
 #
 # Needs Go, Python 3.9 or later, Node with npm, Docker (Colima or Docker
 # Desktop, with at least 8 GB for its VM), and the platform's nine checkouts
@@ -23,17 +31,35 @@
 # PATH, or in ARTIO_BIN.
 set -eu
 cd "$(dirname "$0")"
+REASSIGN=""
+for a in "$@"; do
+  case "$a" in
+    --reassign-ports) REASSIGN=--reassign ;;
+    *) echo "setup.sh: unknown argument $a (the only one is --reassign-ports)" >&2; exit 2 ;;
+  esac
+done
 INGEST=$(cd ../.. && pwd); ESTATE=$(cd "$INGEST/.." && pwd)
 BIN=${ARTIO_BIN:-$HOME/.artio/bin}
 PY=${PYTHON:-python3}
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "setup.sh: $1 is not on PATH; $2" >&2; exit 2; }; }
 need "$PY" "install Python 3.9 or later"
-need npm "install Node.js (it brings npm)"
+need npm "install Node.js 20 or later (it brings npm)"
+# Playwright, which the UI journeys click with, needs Node 20; Ubuntu 24.04's
+# own package is 18. Said here, before anything is built, not at the end.
+node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+if [ "$node_major" -lt 20 ]; then
+  echo "setup.sh: Node.js $(node --version 2>/dev/null) is too old; the demo needs 20 or later (nodejs.org, or nvm; no root needed)" >&2
+  exit 2
+fi
 missing=""
 for r in artio-etl artio-orchestra artio-keyring artio-custody artio-dr mainframego mainframeconv thriftsasl; do [ -d "$ESTATE/$r" ] || missing="$missing $r"; done
 [ -z "$missing" ] || { echo "setup.sh: missing beside artio-ingest in $ESTATE:$missing; clone them there" >&2; exit 2; }
 
+# ARTIO_IMAGE_BUILD=1 is the demo image being built (docker/Dockerfile): no
+# Docker engine runs there, and the ports are the running container's to
+# choose, so both are left to the setup.sh the container runs when it starts.
+if [ "${ARTIO_IMAGE_BUILD:-0}" != 1 ]; then
 # Docker: the estate's services run in its VM. Phase 2 (Oracle and Artio
 # Keyring) is the largest at about 7 GB, so a smaller VM is stopped here
 # rather than half way through a day.
@@ -47,6 +73,30 @@ if [ "$mem" -lt 7500000000 ]; then
   exit 2
 fi
 
+# Disk, inside Docker's VM or engine: the images, the engines' data and the
+# lake took about 32 GB on the run that measured it, and a disk that fills
+# half way through fails far from the cause (Sybase's DISK INIT, Msg 5123).
+free_gb=$(docker run --rm alpine df -Pk / 2>/dev/null | awk 'NR == 2 {print int($4 / 1048576)}')
+if [ -n "$free_gb" ] && [ "$free_gb" -lt "${ARTIO_MIN_DOCKER_DISK_GB:-20}" ] && [ "${ARTIO_SKIP_DISK_CHECK:-0}" != 1 ]; then
+  echo "setup.sh: Docker has ${free_gb} GB of disk free; this run needs about ${ARTIO_MIN_DOCKER_DISK_GB:-20} GB (the images it has still to pull, for the databases chosen, and their data). Every database from nothing is about 45 GB; run-all.sh --sources picks fewer." >&2
+  echo "  Colima: colima stop && colima start --disk 100. Docker Desktop: Settings > Resources > Disk. Linux: free space where Docker keeps its data (/var/lib/docker)." >&2
+  echo "  Unused images (docker image ls) are often the space. ARTIO_SKIP_DISK_CHECK=1 to go on anyway." >&2
+  exit 2
+fi
+echo "docker: $((mem / 1048576)) MiB of memory, ${free_gb:-?} GB of disk free"
+
+# The host ports, before anything is started on them.
+D=$(pwd)
+echo "ports"
+. ./ports.sh
+artio_ports_resolve $REASSIGN
+set -a; . ./.state/ports.env; set +a
+printf '  %s recorded in %s\n' "$(grep -c = .state/ports.env)" "$D/.state/ports.env"
+printf '  consoles: authoring http://localhost:%s  orchestra http://localhost:%s  etl http://localhost:%s\n' \
+  "$ARTIO_INGEST_UI_PORT" "$ARTIO_ORCHESTRA_UI_PORT" "$ARTIO_ETL_UI_PORT"
+[ -z "$REASSIGN" ] || { echo "ports reassigned; nothing else done"; exit 0; }
+fi
+
 if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
   need go "install Go, or install a release with release/install.sh and set ARTIO_SKIP_TOOLS=1"
   echo "tools, into $BIN"
@@ -56,7 +106,14 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
            artio-dr/artio-drd:artio-drd mainframeconv:mainframeconv; do
     dir=${t%%:*}; tool=${t##*:}
     printf '  %-30s' "$tool"
-    ( cd "$ESTATE/$dir" && go build -trimpath -o "$BIN/$tool" "./cmd/$tool" )
+    ( cd "$ESTATE/$dir" && go build -trimpath -ldflags "-s -w" -o "$BIN/$tool" "./cmd/$tool" )
+    echo ok
+  done
+  # The demo's own data generators (the card feed, the event stream, the
+  # profile), built here once rather than by day.sh every business day.
+  for g in gen-txn gen-events gen-customers; do
+    printf '  %-30s' "$g"
+    ( cd "$INGEST/deploy/platform-demo" && go build -trimpath -ldflags "-s -w" -o "$BIN/$g" "./$g" )
     echo ok
   done
   # The out-of-process connectors: artio-extract finds them in
@@ -67,13 +124,19 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
   mkdir -p "$CONN"
   for c in github.com/xogtatech/artio-connector-mongodb@v0.1.0; do
     printf '  %-30s' "$(basename "${c%@*}")"
-    GOBIN="$CONN" go install -trimpath "$c"
+    GOBIN="$CONN" go install -trimpath -ldflags "-s -w" "$c"
     echo ok
   done
-  # Db2, for the EHR set's db2 kind: artio-extract built against IBM's CLI
-  # driver, which IBM publishes for both Mac architectures and this fetches
-  # into ~/.artio/db2 (accepting IBM's licence for it is yours to do).
+fi
+# Db2, for the EHR set's db2 kind: artio-extract built against IBM's CLI
+# driver. Apart from the other tools, because it is the one that cannot be
+# built ahead of time for someone (a release, the demo image): it fetches
+# IBM's driver, whose licence is the person's own to accept.
+# IBM publishes it for Linux and both Mac architectures; it lands in
+# ~/.artio/db2.
   if [ "${ARTIO_WITH_DB2:-0}" = 1 ]; then
+    need go "install Go: the Db2 build of artio-extract is compiled here, against IBM's driver"
+    mkdir -p "$BIN"
     H="$HOME/.artio/db2/clidriver"
     if [ ! -f "$H/lib/libdb2.dylib" ] && [ ! -f "$H/lib/libdb2.so" ]; then
       echo "  IBM Db2 clidriver, into $HOME/.artio/db2"
@@ -88,7 +151,7 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
     printf '  %-30s' "artio-extract (with Db2)"
     ( cd "$ESTATE/artio-ingest/artio-extract" &&
       CGO_ENABLED=1 CGO_CFLAGS="-I$H/include" CGO_LDFLAGS="-L$H/lib -Wl,-rpath,$H/lib" \
-        go build -tags db2sql -trimpath -o "$BIN/artio-extract" ./cmd/artio-extract 2>/dev/null )
+        go build -tags db2sql -trimpath -ldflags "-s -w" -o "$BIN/artio-extract" ./cmd/artio-extract 2>/dev/null )
     # On Linux the rpath above finds libdb2.so. On a Mac IBM's library names
     # itself bare (libdb2.dylib), and macOS drops DYLD_LIBRARY_PATH for the
     # shells the jobs run in, so the binary is told where it is, and signed
@@ -99,7 +162,6 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
     fi
     echo ok
   fi
-fi
 
 # A venv is kept only if its launcher still runs: one moved with its
 # directory keeps launchers that point at the old path, and fails only when
@@ -119,7 +181,19 @@ venv() {  # <dir> <check: a launcher, or python -c '<imports>'> <pip arguments..
 echo "python environments"
 venv "$ESTATE/artio-orchestra/.venv" uvicorn -e "$ESTATE/artio-orchestra"
 venv "$INGEST/artio-ingest-api/.venv" uvicorn -r "$INGEST/artio-ingest-api/requirements.txt"
-venv "$INGEST/deploy/platform-demo/ehr/.venv" "python -c import yaml, pyarrow, fastavro, psycopg, pymysql, oracledb, pymssql, pymongo" -r "$INGEST/deploy/platform-demo/ehr/requirements.txt"
+venv "$INGEST/deploy/platform-demo/ehr/.venv" "python -c import yaml, pyarrow, fastavro, psycopg, pymysql, oracledb, pymssql, pymongo, playwright" -r "$INGEST/deploy/platform-demo/ehr/requirements.txt"
+# The evidence scripts' browser, for the Python Playwright (the consoles' own
+# journeys use the Node one, below): into the user's cache, no root.
+printf '  %-30s' "evidence browser"
+"$INGEST/deploy/platform-demo/ehr/.venv/bin/python" -m playwright install --only-shell chromium >/dev/null 2>&1 && echo "ready" ||
+  echo "not installed (the evidence step will not run)"
+# The classifier's language model (spaCy's en_core_web_lg, about 560 MB),
+# which Presidio would otherwise fetch on the first proposal anyone asks
+# for, and a page waiting on that proposal times out on a slow line first.
+printf '  %-30s' "classifier model"
+API_PY="$INGEST/artio-ingest-api/.venv/bin/python"
+if "$API_PY" -c 'import spacy, sys; sys.exit(0 if spacy.util.is_package("en_core_web_lg") else 1)' 2>/dev/null; then echo "kept"
+else "$API_PY" -m spacy download en_core_web_lg >/dev/null 2>&1 || { echo "setup.sh: could not download spaCy's en_core_web_lg for the classifier" >&2; exit 1; }; echo "made"; fi
 
 echo "console packages"
 for d in "$INGEST/artio-ingest-ui" "$ESTATE/artio-orchestra/ui" "$ESTATE/artio-etl/ui"; do
@@ -133,8 +207,11 @@ done
 # a server install lacks; Playwright installs them with the package manager,
 # which needs root. A Mac has them already.
 printf '  %-30s' "playwright browser"
-deps=""; [ "$(uname -s)" = Linux ] && deps="--with-deps"
-if ( cd "$INGEST/artio-ingest-ui" && npx --no-install playwright install $deps chromium >/dev/null 2>&1 ); then echo "ready"
-elif [ -n "$deps" ]; then echo "not installed; as root: cd $INGEST/artio-ingest-ui && npx playwright install --with-deps chromium (the UI journeys need it)"
+# The browser is fetched into the user's cache, which needs no root; whether
+# it then starts is what decides. A Linux machine with a desktop already has
+# its libraries, a server may not, and only then is root asked for.
+browser_runs() { ( cd "$INGEST/artio-ingest-ui" && node -e 'require("playwright").chromium.launch().then(b => b.close()).catch(() => process.exit(1))' ) >/dev/null 2>&1; }
+if ( cd "$INGEST/artio-ingest-ui" && npx --no-install playwright install --only-shell chromium >/dev/null 2>&1 ) && browser_runs; then echo "ready"
+elif [ "$(uname -s)" = Linux ]; then echo "installed, but it cannot start: its system libraries are missing; as root: cd $INGEST/artio-ingest-ui && npx playwright install-deps chromium (the UI journeys need it)"
 else echo "not installed (the UI journeys will not run)"; fi
 echo "ready: ./estate.sh 1, then artio-orchestra/register.py (GUIDE.md section 1)"
