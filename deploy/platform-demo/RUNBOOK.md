@@ -107,6 +107,8 @@ mainframe feed. Nothing is loaded by hand.
     ./estate.sh 1
     ../../../artio-orchestra/.venv/bin/python artio-orchestra/register.py
     ./day.sh 1                 # business date 2026-09-01, 100,000 customers
+    ./keys/keys.sh             # key management: Custody's card-number key rotated, customer 97 erased
+                               # (crypto-shredding), Keyring's KEK rotated; day 2 runs on the new keys
     ./day.sh 2                 # 2026-09-02: 1% of the profiles change
     ./day.sh 3                 # and so on; each day is the same graph
     ./ehr/onboard.sh all       # the EHR databases, onboarded through Onboard schema (GUIDE.md 2.6);

@@ -103,7 +103,7 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
   mkdir -p "$BIN"
   for t in artio-ingest/artio-decode:artio-decode artio-ingest/artio-extract:artio-extract artio-ingest/artio-ship:artio-ship \
            artio-ingest/artio-load:artio-load artio-ingest/artio-run:artio-run artio-etl:artio-etl \
-           artio-dr/artio-drd:artio-drd mainframeconv:mainframeconv; do
+           artio-dr/artio-drd:artio-drd mainframeconv:mainframeconv artio-keyring/custodian:artio-keyring; do
     dir=${t%%:*}; tool=${t##*:}
     printf '  %-30s' "$tool"
     ( cd "$ESTATE/$dir" && go build -trimpath -ldflags "-s -w" -o "$BIN/$tool" "./cmd/$tool" )

@@ -35,6 +35,7 @@ the generator that also emits its copybook, so the two cannot drift.
 | `run-all.sh` | the whole demo in one unattended command, every choice an option (`--sources`, `--sets`, `--days`, `--customers`, `--accept-db2-licence`, `--with-hadoop-dr`; `--help`), ending with a summary of every step |
 | `docker/` | the same demo in one container: `docker run` and nothing on the machine but Docker (`docker/README.md`) |
 | `estate.sh` | the estate as phases; starts what a phase needs and stops the rest |
+| `keys/` | `keys.sh`, key management between business days: Artio Custody's card-number key rotated, one customer erased by crypto-shredding in Artio Keyring, Keyring's KEK rotated |
 | `ehr/` | the EHR set: `ehr.sh` runs 18 EMR tables in any of 13 source kinds (234 pipelines) as Orchestra jobs into `bank-lake`; `ehr.py` loads the engines and makes the scale run's UI-authored contracts this demo's |
 | `day.sh` | one business day on this machine: the sources brought to the day, the day started, its control files dropped, every run printed until gold |
 | `catalogs/` | where `bank-lake`, the lake every contract and pipeline names, is: `local.json` this machine's, `clouds.json` the three clouds; one file per environment, read by artio-run, artio-etl and the authoring API |

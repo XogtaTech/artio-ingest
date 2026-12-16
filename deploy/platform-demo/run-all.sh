@@ -42,7 +42,9 @@
 # The banking day's own sources (Oracle, Postgres, Kafka, the mainframe feed)
 # always run: they are the demo. They are RUNBOOK.md's "From nothing" sequence: setup.sh (ports, tools,
 # environments), a purge, estate phase 1 and register.py, the business days,
-# the EHR and bank sets onboarded through the UI, Artio DR, and the evidence.
+# key management (keys/keys.sh: a key rotation in Artio Custody, a GDPR
+# erasure and a KEK rotation in Artio Keyring), the EHR and bank sets
+# onboarded through the UI, Artio DR, and the evidence.
 # Each step's output goes to .run-all/<step>.log (outside .state, which the
 # purge empties); the end is a summary
 # of every step, and the exit status is 0 only if every step passed.
@@ -117,6 +119,8 @@ ground() { step "$@" || { summary; exit 1; }; }
 summary() {
   echo
   echo "== run-all summary$results"
+  k=$(grep -h '^keys:' "$L/keys.log" 2>/dev/null | tail -1)
+  [ -z "$k" ] || echo "  $k"
   for set in ehr bank; do
     s=$(grep -h "$set onboarded:" "$L/$set.log" 2>/dev/null | tail -1 | sed 's/^[0-9:]* //')
     [ -z "$s" ] || echo "  $s"
@@ -161,7 +165,15 @@ if [ $DB2 = 1 ]; then ground setup env ARTIO_WITH_DB2=1 ./setup.sh; else ground 
 mkdir -p .state && echo "$CORE_DB" > .state/core-db
 ground phase-1 ./estate.sh 1
 ground register ../../../artio-orchestra/.venv/bin/python artio-orchestra/register.py
-d=1; while [ $d -le "$DAYS" ]; do step "day-$d" ./day.sh "$d"; d=$((d + 1)); done
+# Key management after the first day, on the data that day loaded: the
+# card-number key rotated, one customer erased by destroying their key, and the
+# KEK over every customer's key rotated (keys/keys.sh). The days after run on
+# the new keys.
+d=1; while [ $d -le "$DAYS" ]; do
+  step "day-$d" ./day.sh "$d"
+  [ $d = 1 ] && step keys ./keys/keys.sh
+  d=$((d + 1))
+done
 for set in ehr bank; do
   case " $SETS " in
     *" $set "*) step $set ./$set/onboard.sh $SOURCES ;;

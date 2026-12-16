@@ -24,6 +24,13 @@
   `--accept-db2-licence`, `--with-hadoop-dr`. The quickest run,
   `--sources postgres --sets bank --days 1 --customers 10000`, took about 14
   minutes on a Mac from an empty Docker cache.
+- Key management between business days (`keys/keys.sh`, run by `run-all.sh`
+  after day 1): Artio Custody's card-number key rotated online and the old
+  one retired; one customer erased under GDPR Article 17 by crypto-shredding
+  in Artio Keyring, with an attestation in `evidence/keyring/erasure/`, and
+  removed from the core system; Artio Keyring's KEK rotated on an approval
+  record and the old one retired. Day 2 runs on the new keys. `setup.sh`
+  builds the `artio-keyring` operator CLI.
 - The bank's customer profile lives in Postgres when Oracle is not among the
   chosen databases, so such a run never downloads Oracle.
 - `docker/`: the demo in one container, `docker run` with nothing on the
@@ -31,6 +38,9 @@
 - `setup.sh` chooses every host port first, moves one already in use (on
   Windows, one a Windows program holds) and records the choice in
   `.state/ports.env` for every later step.
+- Fixed: `estate.sh` took a port published by one of the demo's own running
+  containers for another program's when the service's first container was
+  not running (Artio Keyring is three), and refused to start it.
 - Fixed: a database's readiness was checked over its local socket, which
   the official Postgres image's start-up server also answers; the first
   query could then find no server. The check is now over TCP.

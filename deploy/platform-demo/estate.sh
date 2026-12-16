@@ -107,12 +107,19 @@ reserve_ports() {
     [ -z "$add" ] || echo "${cur:+$cur,}$add" > $f' sh "$RESERVED_PORTS" >/dev/null 2>&1 ||
     echo "  warning: could not reserve ports $RESERVED_PORTS in the Docker VM; an engine may fail to start under load" >&2
 }
+# A port one of the demo's own running containers publishes is the demo's,
+# whatever holds it on the host (docker-proxy, or Colima's and Docker
+# Desktop's forwarders): a service of several containers (Artio Keyring is the
+# daemon and two Postgres) is restarted one container at a time.
+ours() {  # <host port>
+  docker ps --format '{{.Names}} {{.Ports}}' | grep -E '^(artio-|tok-|observability-)' | grep -q -E "[:]$1->"
+}
 check_ports() {  # <service>: refuse to start it on ports another program holds
   set -- $(service_ports "$1") ; [ $# -gt 0 ] || return 0
   owner=$1; shift
   running "$owner" && return 0
   for port in "$@"; do
-    if ! port_free "$port"; then
+    if ! port_free "$port" && ! ours "$port"; then
       echo "estate.sh: port $port is held by $(port_holder "$port" || echo 'another program'), and the demo recorded it for $1 in .state/ports.env. Something took it since setup.sh chose it: stop that program, or move the demo off it with ./estate.sh 0 && ./setup.sh --reassign-ports." >&2
       exit 1
     fi
@@ -519,7 +526,7 @@ up_keyring() {
     docker run -d --name artio-keyringd --network artio-keyring-dr -p "127.0.0.1:$ARTIO_KEYRING_PORT:18090" -p "127.0.0.1:$ARTIO_KEYRING_ADMIN_PORT:18091" -v artio-keyring-index:/idx \
       -v artio-keyring-cred:/run/secrets:ro \
       --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 --memory "$KEYRING_MEM" $KEYRING_SECRET_ENV \
-      "$KEYRING_IMAGE" -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version 1 \
+      "$KEYRING_IMAGE" -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version "$(cat "$ST/keyring-kek-version" 2>/dev/null || echo 1)" \
       -dev-allow-plaintext >/dev/null   # one host, published on 127.0.0.1 only; a deployment passes -tls-cert/-tls-key
   else start_if artio-keyringd; fi
   for _ in $(seq 1 120); do curl -sf "http://127.0.0.1:$ARTIO_KEYRING_PORT/readyz" | grep -q '"ready":true' && return 0; sleep 2; done

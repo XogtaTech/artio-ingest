@@ -236,8 +236,24 @@ port.
 Then a business day, on this machine alone:
 
     ./day.sh 1                 # day 1 (2026-09-01) for 100,000 customers; the run below used 10,000,000
+    ./keys/keys.sh             # key management (run-all.sh runs it here): see below
     ./day.sh 2                 # day 2: 1% of the profiles change
     ./day.sh 3                 # day 3, and so on: the same graph every business day
+
+`keys/keys.sh` is the estate's key management, on the data day 1 loaded.
+Artio Custody's key that seals card numbers is rotated: every card in the
+vault is re-encrypted under the new key while the estate runs, each one is
+checked to detokenise unchanged, and the old key is retired. Customer 97 asks
+to be erased under GDPR Article 17: Artio Keyring destroys their key, so their
+enciphered names, birth date and address, in every copy of every table, can
+no longer be read (the same ciphertext that opened a moment before is refused
+with 410, while customer 98's still opens), and the attestation lands in
+`evidence/keyring/erasure/`. The bank removes them from its core system too,
+so day 2 loads one customer fewer. Then Keyring's KEK, which wraps every
+customer's key, is rotated on an approval record (in a deployment, the merged
+pull request with two reviewers the vault requires; here a stand-in named as
+one, in `evidence/keyring/rotation/`), and the old KEK is retired. Customer
+98 still reads, and customer 97 stays erased.
 
 The customer count is the one size setting, 100,000 unless you give day 1
 another (`./day.sh 1 1000000`) or set `ARTIO_DEMO_CUSTOMERS`. Later days
