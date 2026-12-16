@@ -29,13 +29,20 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # The base: the shell tools the demo's scripts call, Python, a C toolchain (the
 # Db2 build of artio-extract is cgo), and Docker Engine with its Compose plugin.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# A package index fetched while Ubuntu's mirror is syncing fails with "File
+# has unexpected size ... Mirror sync in progress?"; it passes a minute later.
+# So each index fetch is tried up to five times, 20 s apart, on top of apt's
+# own per-file retries.
+RUN set -e; \
+    update() { n=1; until apt-get -o Acquire::Retries=3 update; do \
+      [ $n -ge 5 ] && return 1; echo "apt-get update failed ($n of 5); again in 20 s"; n=$((n + 1)); sleep 20; done; }; \
+    update && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
       ca-certificates curl gnupg git unzip xz-utils openssl tini procps iproute2 lsof \
       python3 python3-venv python3-pip build-essential iptables \
     && install -m 0755 -d /etc/apt/keyrings \
-    && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
+    && curl -fsSL --retry 5 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" > /etc/apt/sources.list.d/docker.list \
-    && apt-get update && apt-get install -y --no-install-recommends \
+    && update && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
       docker-ce docker-ce-cli containerd.io docker-compose-plugin docker-buildx-plugin \
     && rm -rf /var/lib/apt/lists/*
 
