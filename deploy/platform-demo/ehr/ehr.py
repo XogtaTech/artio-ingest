@@ -40,6 +40,19 @@ import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
 DEMO = HERE.parent
+
+
+def _port(name, default):
+    # A host port as ports.sh recorded it (.state/ports.env), unless this
+    # shell says otherwise.
+    if os.environ.get(name):
+        return os.environ[name]
+    kept = os.path.join(str(DEMO), ".state", "ports.env")
+    if os.path.exists(kept):
+        for line in open(kept):
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip()
+    return default
 SCALE = DEMO.parent / "scale"
 # Which set: the schema, the lake namespace its tables land in, the database
 # the engines that take a database name keep it in, and its environment names.
@@ -77,14 +90,14 @@ DSN_REF = {k: f"{DS['dsn']}_{v}" for k, v in {
 # credential is its password alone, and where it is and who signs in are the
 # connection's options. TLS without verifying the certificate: the demo's
 # HANA is on this machine, with the self-signed one HANA express makes.
-HANA_OPTIONS = {"host": "127.0.0.1:55547", "user": "SYSTEM", "tls_skip_verify": "true"}
+HANA_OPTIONS = {"host": "127.0.0.1:" + _port("ARTIO_HANA_PORT", "55547"), "user": "SYSTEM", "tls_skip_verify": "true"}
 # MongoDB the same way, through an out-of-process connector (installed into
 # ~/.artio/connectors by setup.sh, not compiled into artio-extract): the
 # password alone as the credential, the address and user as options. The
 # database root signs in to rides in the URI as MongoDB's own authSource
 # (admin is the connector's default too; said here so a reader need not know
 # that). The URI never carries a password: the connector refuses one.
-MONGODB_OPTIONS = {"uri": "mongodb://127.0.0.1:55548/?authSource=admin", "user": "root"}
+MONGODB_OPTIONS = {"uri": "mongodb://127.0.0.1:" + _port("ARTIO_MONGODB_PORT", "55548") + "/?authSource=admin", "user": "root"}
 # A database kind whose tables are read whole on every run: a connector has
 # no predicate to push down, so there is no watermark. A table with a change
 # column is merged on its keys each run, the rest are the day's snapshot.
@@ -133,7 +146,7 @@ def data(kind: str) -> None:
         db.parent.mkdir(parents=True, exist_ok=True)
         M.load_sqlite(db, prefix)
     elif kind == "postgres":
-        M.load_via_dsn("postgresql://artio:artiopw@127.0.0.1:5433/sourcedb", prefix, "postgres")
+        M.load_via_dsn("postgresql://artio:artiopw@127.0.0.1:" + _port("ARTIO_SRC_PG_PORT", "5433") + "/sourcedb", prefix, "postgres")
     elif kind in ("mysql", "mariadb"):
         port = 55541 if kind == "mysql" else 55542
         M.load_via_dsn(f"mysql://root:artio@127.0.0.1:{port}/{DS['database']}", prefix, "mysql")
@@ -317,7 +330,7 @@ def contracts(kind: str) -> None:
 
 # ------------------------------------------------------ the platform side --
 
-INGEST = os.environ.get("ARTIO_INGEST_API", "http://127.0.0.1:8081")
+INGEST = os.environ.get("ARTIO_INGEST_API", "http://127.0.0.1:" + _port("ARTIO_INGEST_API_PORT", "8081"))
 # What artio-extract calls each engine, which is what a connection's kind is.
 CONNECTION_KIND = {"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "oracle": "oracle",
                    "sqlserver": "sqlserver", "db2": "db2", "sybase": "sybase", "hana": "hana",
@@ -445,7 +458,7 @@ def _drop_lake(kind: str) -> None:
         shutil.rmtree(runs / f"onb-{S.PREFIX[kind]}-{table.replace('_', '-')}", ignore_errors=True)
     dropped = 0
     for table in S.TABLES:
-        url = (f"http://127.0.0.1:8182/v1/namespaces/{DS['namespace']}/tables/"
+        url = (f"http://127.0.0.1:{_port('ARTIO_CATALOG_PORT', '8182')}/v1/namespaces/{DS['namespace']}/tables/"
                f"{S.PREFIX[kind]}_{table}?purgeRequested=true")
         try:
             urllib.request.urlopen(urllib.request.Request(url, method="DELETE"), timeout=30).close()
@@ -467,7 +480,7 @@ def _lake_rows(table: str) -> int | None:
     replace that day's partition, so one day's rows is the whole table here."""
     ns, tbl = table.split(".", 1)
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:8182/v1/namespaces/{ns}/tables/{tbl}", timeout=30) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{_port('ARTIO_CATALOG_PORT', '8182')}/v1/namespaces/{ns}/tables/{tbl}", timeout=30) as r:
             m = json.loads(r.read())["metadata"]
     except (urllib.error.URLError, KeyError, ValueError):
         return None
@@ -553,14 +566,14 @@ def _connect(kind: str):
         return sqlite3.connect(M.DATA / "sqlite" / f"{DS['database']}.db")
     if kind == "postgres":
         import psycopg
-        return psycopg.connect("postgresql://artio:artiopw@127.0.0.1:5433/sourcedb")
+        return psycopg.connect("postgresql://artio:artiopw@127.0.0.1:" + _port("ARTIO_SRC_PG_PORT", "5433") + "/sourcedb")
     if kind in ("mysql", "mariadb"):
         import pymysql
         return pymysql.connect(host="127.0.0.1", port=55541 if kind == "mysql" else 55542,
                                user="root", password="artio", database=DS["database"])
     if kind == "oracle":
         import oracledb
-        return oracledb.connect(user="system", password="artio", dsn="localhost:55544/FREEPDB1")
+        return oracledb.connect(user="system", password="artio", dsn="localhost:" + _port("ARTIO_ORACLE_PORT", "55544") + "/FREEPDB1")
     if kind == "sqlserver":
         import pymssql
         return pymssql.connect(server="localhost", port=55543, user="sa",
@@ -570,17 +583,7 @@ def _connect(kind: str):
 
 # ----------------------------------------------------------- orchestra --
 
-def _port() -> str:
-    if os.environ.get("ARTIO_ORCHESTRA_PORT"):
-        return os.environ["ARTIO_ORCHESTRA_PORT"]
-    kept = DEMO / ".state" / "ports.env"
-    for line in (kept.read_text().splitlines() if kept.exists() else []):
-        if line.startswith("ARTIO_ORCHESTRA_PORT="):
-            return line.split("=", 1)[1].strip()
-    return "8080"
-
-
-API = f"http://127.0.0.1:{_port()}/projects/{PROJECT}"
+API = f"http://127.0.0.1:{_port('ARTIO_ORCHESTRA_PORT', '8080')}/projects/{PROJECT}"
 H = {"X-Artio-Orchestra-Project-ID": PROJECT, "X-Artio-Orchestra-Operator-ID": os.environ.get("USER") or "operator",
      "X-Artio-Orchestra-Operator-Roles": "operator,admin", "Content-Type": "application/json"}
 

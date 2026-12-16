@@ -119,13 +119,15 @@ acknowledged downgrades); `dq.rules`; `source.archive_to` and a landing
 pattern in `source.path` (one file per run, oldest first, moved with
 `artio-run archive`).
 
-`dsn_ref`, `props_ref` and `auth_ref` are `env:`, `file:`, `vault:`, `awssm:`
-or `azkv:` references in the contract, resolved through artio-secrets at run
+`dsn_ref`, `props_ref`, `auth_ref` and `brokers_ref` are `env:`, `file:`,
+`vault:`, `awssm:` or `azkv:` references in the contract, resolved through artio-secrets at run
 time with the previous version alongside the current one for rotation.
 `env:NAME` is read from the owner-only file `NAME_FILE` names; the plain
 variable `NAME` is refused unless `artio-run run` is given
 `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1` is set (see
 `artio-secrets/README.md`).
+A Kafka source names its brokers plainly (`brokers:`) or, where the address
+differs from machine to machine, by reference (`brokers_ref:`), never both.
 Resolved properties are passed to `artio-load` through its environment, not
 argv. `auth_ref` reaches artio-ship as `--vault-secret-path` when it is a
 `vault:` reference to a whole secret, which artio-ship reads with its own

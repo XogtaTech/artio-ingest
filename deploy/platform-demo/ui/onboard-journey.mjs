@@ -175,10 +175,20 @@ async function runAndWait(page, id) {
 const browser = await chromium.launch(process.platform === "linux" ? { args: ["--disable-gpu", "--disable-software-rasterizer"] } : {});
 const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
 page.on("pageerror", (e) => log(`page error: ${e}`));
+page.on("console", (m) => { if (m.type() === "error") log(`console error: ${m.text()}`); });
 let failed = false;
 try {
   await page.goto(UI, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Onboard schema" }).first().click();
+  // The console has come up blank once (WSL, a freshly started Vite: nothing
+  // rendered, no error). A person would load it again, so the journey does,
+  // once, and says so: a page that stays blank still fails.
+  const onboard = page.getByRole("button", { name: "Onboard schema" }).first();
+  try { await onboard.waitFor({ timeout: 30000 }); }
+  catch {
+    log(`the console came up without its page (${(await page.content()).length} bytes); loading it again`);
+    await page.reload({ waitUntil: "networkidle" });
+  }
+  await onboard.click();
   let id;
   if (mode === "onboard") {
     await field(page, "Connection").selectOption(spec.connection);

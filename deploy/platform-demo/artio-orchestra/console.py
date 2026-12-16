@@ -12,20 +12,21 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-def _orchestra_port():
-    # The port set once and kept by ports.sh, unless this shell says otherwise.
-    if os.environ.get("ARTIO_ORCHESTRA_PORT"):
-        return os.environ["ARTIO_ORCHESTRA_PORT"]
+def _port(name, default):
+    # A host port as ports.sh recorded it (.state/ports.env), unless this
+    # shell says otherwise.
+    if os.environ.get(name):
+        return os.environ[name]
     kept = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".state", "ports.env")
     if os.path.exists(kept):
         for line in open(kept):
-            if line.startswith("ARTIO_ORCHESTRA_PORT="):
+            if line.startswith(name + "="):
                 return line.split("=", 1)[1].strip()
-    return "8080"
+    return default
 
 
-API = os.environ.get("ARTIO_ORCHESTRA_API", "http://127.0.0.1:" + _orchestra_port())
-UI = "http://127.0.0.1:5174/"
+API = os.environ.get("ARTIO_ORCHESTRA_API", "http://127.0.0.1:" + _port("ARTIO_ORCHESTRA_PORT", "8080"))
+UI = "http://127.0.0.1:" + _port("ARTIO_ORCHESTRA_UI_PORT", "5174") + "/"
 PROJECT = "retail-banking"
 OPERATOR = os.environ.get("USER") or "operator"
 
@@ -67,7 +68,11 @@ def main():
     jobs = sys.argv[2:]
     n = [0]
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(
+            # Headless on Linux (WSL included) with no GPU: without these the
+            # page never settles and every click or screenshot waits it out,
+            # as onboard-journey.mjs found first. Nothing drawn here needs one.
+            args=["--disable-gpu", "--disable-software-rasterizer"] if sys.platform.startswith("linux") else [])
         pg = b.new_page(viewport={"width": 1400, "height": 900})
 
         def shot(label):

@@ -34,9 +34,29 @@ SET=${ARTIO_DATASET:-ehr}; export ARTIO_DATASET=$SET
 PY="$D/ehr/.venv/bin/python"
 [ -x "$PY" ] || { echo "onboard.sh: the EHR environment is missing; run ./setup.sh" >&2; exit 2; }
 [ $# -gt 0 ] || { sed -n 2,26p "$0" >&2; exit 2; }
-[ "$1" = all ] && set -- sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana mongodb
+every=0; [ "$1" = all ] && { every=1; set -- sqlite postgres mysql mariadb oracle sqlserver db2 sybase hana mongodb; }
 for k in "$@"; do case $k in sqlite|postgres|mysql|mariadb|oracle|sqlserver|db2|sybase|hana|mongodb) ;;
   *) echo "onboard.sh: $k is not a database kind (files are not onboarded by schema)" >&2; exit 2 ;; esac; done
+# A kind this machine cannot run is said before anything starts: under `all`
+# it is left out with the reason, named on its own it is refused. Without
+# this, Db2 on an artio-extract with no Db2 driver waited out its hour-long
+# proposal before failing.
+kinds=""; skipped=""
+for k in "$@"; do
+  why=""
+  case $k in
+    db2) "$HOME/.artio/bin/artio-extract" sql -driver db2 -dsn x -from-table t -out /dev/null 2>&1 | grep -q 'db2sql' &&
+           why="this artio-extract has no Db2 driver; ARTIO_WITH_DB2=1 ./setup.sh fetches IBM's driver (under IBM's licence) and builds with it" ;;
+    hana) { [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ]; } || [ "${ARTIO_HANA_ON_ARM:-0}" = 1 ] ||
+           why="SAP HANA express runs only on an x86-64 Linux host" ;;
+  esac
+  if [ -n "$why" ]; then
+    [ "$every" = 1 ] || { echo "onboard.sh: $k: $why" >&2; exit 2; }
+    echo "onboard.sh: leaving out $k: $why" >&2; skipped="$skipped $k:skipped"; continue
+  fi
+  kinds="$kinds $k"
+done
+set -- $kinds
 . "$D/ports.sh"
 curl -sf "http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/health/ready" >/dev/null ||
   { echo "onboard.sh: Artio Orchestra is not up; run ./estate.sh 1 and artio-orchestra/register.py first" >&2; exit 2; }
@@ -46,7 +66,8 @@ journey() {  # <onboard|rerun> <kind> <name>: the UI journey, its log shown, its
   # Db2's image is amd64 only: on Apple silicon it is emulated, and reading
   # its catalog and sampling 18 tables can take most of an hour on a busy Mac.
   case $2 in db2) t=${JOURNEY_PROPOSE_TIMEOUT:-3600} ;; *) t=${JOURNEY_PROPOSE_TIMEOUT:-600} ;; esac
-  JOURNEY_PROPOSE_TIMEOUT=$t node ui/onboard-journey.mjs "$1" ".state/$SET/spec-$2.json" "$out/$3" > "$out/$3.log" 2>&1 || rc=$?
+  ARTIO_INGEST_UI="http://127.0.0.1:$ARTIO_INGEST_UI_PORT/" ARTIO_INGEST_API="http://127.0.0.1:$ARTIO_INGEST_API_PORT" \
+    JOURNEY_PROPOSE_TIMEOUT=$t node ui/onboard-journey.mjs "$1" ".state/$SET/spec-$2.json" "$out/$3" > "$out/$3.log" 2>&1 || rc=$?
   grep -v '^{' "$out/$3.log" || true
   tail -1 "$out/$3.log" > "$out/$3.json"
   return $rc
@@ -78,5 +99,5 @@ for kind in "$@"; do
   # The branch Postgres is the banking day's too; the others are only ours.
   if [ "$engine" != - ] && [ "$engine" != src-pg ]; then ./estate.sh down "$engine"; fi
 done
-log "$SET onboarded:$summary"
+log "$SET onboarded:$summary$skipped"
 exit $status

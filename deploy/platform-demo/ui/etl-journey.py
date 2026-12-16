@@ -16,7 +16,20 @@ import sys
 import time
 from playwright.sync_api import sync_playwright
 
-EDITOR = "http://127.0.0.1:5175/"
+def _port(name, default):
+    # A host port as ports.sh recorded it (.state/ports.env), unless this
+    # shell says otherwise.
+    if os.environ.get(name):
+        return os.environ[name]
+    kept = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".state", "ports.env")
+    if os.path.exists(kept):
+        for line in open(kept):
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip()
+    return default
+
+
+EDITOR = "http://127.0.0.1:" + _port("ARTIO_ETL_UI_PORT", "5175") + "/"
 
 
 def main():
@@ -55,7 +68,11 @@ def main():
         field(pg, label, "select", last).select_option(str(value)); pg.wait_for_timeout(250)
 
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(
+            # Headless on Linux (WSL included) with no GPU: without these the
+            # page never settles and every click or screenshot waits it out,
+            # as onboard-journey.mjs found first. Nothing drawn here needs one.
+            args=["--disable-gpu", "--disable-software-rasterizer"] if sys.platform.startswith("linux") else [])
         pg = b.new_page(viewport={"width": 1440, "height": 1000})
         pg.goto(editor); pg.wait_for_timeout(1500)
         pg.get_by_role("button", name="Pipelines").first.click(); pg.wait_for_timeout(600)

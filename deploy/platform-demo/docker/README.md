@@ -1,0 +1,109 @@
+# The platform demo in one container
+
+Everything the demo needs is in one image: the Artio tools, Artio Orchestra,
+the authoring and ETL consoles, the source databases and the lake, started
+by one command. The only thing the machine needs is Docker:
+
+- **Mac**: Docker Desktop, or Colima (`colima start --cpu 4 --memory 12 --disk 120`).
+- **Windows**: Docker Desktop with the WSL 2 engine, or Docker Engine inside
+  WSL 2.
+- **Linux**: Docker Engine.
+
+Give Docker at least 12 GB of memory, and disk for the images the demo's own
+engine pulls inside the container: about 8.5 GB for the quickest run below,
+about 37 GB with every source on an x86-64 machine, and room for the data on
+top. It runs at most about 8 GB of them at once.
+
+## Run it
+
+The image is not published yet: build it first ([Build it](#build-it),
+below; it builds every Artio tool from source, which took under an hour from
+an empty build cache on a Mac). Then:
+
+    docker run --privileged --name artio-demo -v artio-demo-docker:/var/lib/docker \
+      -p 127.0.0.1:5173:5173 -p 127.0.0.1:5174:5174 -p 127.0.0.1:5175:5175 \
+      -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 \
+      artio-demo
+
+(On Windows, in PowerShell, put the same command on one line.) Options after
+`artio-demo` choose what runs ([Choices](#choices)); add
+`--accept-db2-licence` to include Db2, which accepts IBM's licence for its
+driver.
+
+It then runs the whole demo with no questions: two business days of the
+retail bank, the EHR and bank sets onboarded through the authoring console
+from every source kind this machine can run, Artio DR, and the evidence. It
+prints a summary of every step and where the consoles are, and leaves the
+estate up until the container is stopped:
+
+| Console | Address |
+|---|---|
+| Authoring (Artio Ingest) | http://localhost:5173 |
+| Artio Orchestra | http://localhost:5174 |
+| ETL editor | http://localhost:5175 |
+| Grafana | http://localhost:3000 |
+| Lineage (Marquez) | http://localhost:3001 |
+
+`docker stop artio-demo` brings the estate down. The volume keeps the
+images the demo pulled, so a second run skips those downloads:
+`docker rm artio-demo`, then the same `docker run`.
+
+## Choices
+
+Every choice is an option after the image name, made before it starts; the
+run asks nothing after that:
+
+- `--accept-db2-licence`: build artio-extract with IBM's Db2 driver, which
+  means accepting IBM's licence for it. Without it, the Db2 source kind is
+  left out, and the summary says so.
+- `--sources KINDS`: the databases the EHR and bank sets are onboarded
+  from, comma-separated, out of `sqlite postgres mysql mariadb oracle
+  sqlserver db2 sybase hana mongodb`; `all` (the default) or `none`. Each
+  database's image is pulled only if it is chosen, so leaving the large ones
+  out is the biggest saving on a first run: Sybase ASE is about 9 GB, SAP
+  HANA 6.5, Db2 5.5, SQL Server 2, MongoDB 1.3, MySQL 1.1, MariaDB 0.5. The
+  retail bank's own day (its core database, Postgres, Kafka, the mainframe
+  feed) always runs. Its core database is Oracle when `oracle` is chosen
+  (as with `all`) and Postgres otherwise, so a list without `oracle` never
+  downloads Oracle.
+- `--sets SETS`: which onboarding sets run on those databases: `ehr`,
+  `bank` (the default is both) or `none`. The bank set is the quicker.
+- `--customers N` (100000), `--days N` (2).
+
+The quickest run, every part still shown (about 14 minutes on a Mac from an
+empty Docker cache):
+
+    docker run ... artio-demo --sources postgres --sets bank --days 1 --customers 10000
+
+A choice that cannot be honoured is refused before anything starts: an
+unknown database, `db2` without `--accept-db2-licence`, `hana` on Apple
+silicon.
+
+SAP HANA express runs only on an x86-64 machine; on Apple silicon it is left
+out the same way.
+
+## Ports
+
+Only the five consoles are published, on the machine's loopback. If one of
+those ports is taken, publish it on another and tell the demo the number,
+the same number on both sides (the consoles link to each other by it):
+
+    -e ARTIO_INGEST_UI_PORT=15173 -p 127.0.0.1:15173:15173
+
+The other names are `ARTIO_ORCHESTRA_UI_PORT`, `ARTIO_ETL_UI_PORT`,
+`ARTIO_GRAFANA_PORT` and `ARTIO_MARQUEZ_WEB_PORT`. Every other service listens
+inside the container only, so nothing else on the machine can collide with it.
+
+## Why --privileged
+
+The demo starts and stops its databases as it goes (it fits a 14 GB estate
+into 8 GB by running only what each phase needs), and it does that with a
+Docker engine of its own inside the container. Running an engine inside a
+container needs `--privileged`. Nothing it starts is published beyond the
+five ports above.
+
+## Build it
+
+From the root of the full-source download, or a clone with its submodules:
+
+    docker build -f artio-ingest/deploy/platform-demo/docker/Dockerfile -t artio-demo .

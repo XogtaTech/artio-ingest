@@ -15,7 +15,7 @@ PP=${ARTIO_ORCHESTRA_PYTHONPATH:-$ARTIO_ORCHESTRA/master/src:$ARTIO_ORCHESTRA/ag
 [ -x "$VENV/bin/python" ] || { echo "artio-orchestra/up.sh: $VENV is missing; create it with: python3 -m venv $ARTIO_ORCHESTRA/.venv && $ARTIO_ORCHESTRA/.venv/bin/pip install -e $ARTIO_ORCHESTRA" >&2; exit 2; }
 # The master API's port; register.py, console.py and the console read the same variable.
 D=$DEMO; . "$DEMO/ports.sh"; PORT=$ARTIO_ORCHESTRA_PORT
-DSN=${ARTIO_ORCHESTRA_DSN:-postgres://postgres:dev@127.0.0.1:5455/artio-orchestra}
+DSN=${ARTIO_ORCHESTRA_DSN:-postgres://postgres:dev@127.0.0.1:$ARTIO_ORCHESTRA_DB_PORT/artio-orchestra}
 ST="$DEMO/.state/artio-orchestra"; mkdir -p "$ST/logs" "$ST/agent-logs"
 # The DSN carries the password, so it reaches Orchestra as a file (NAME_FILE),
 # owner-only; Orchestra refuses it as a plain variable unless told
@@ -46,7 +46,10 @@ if ! "$VENV/bin/python" -c 'import socket, sys; s = socket.socket(); s.setsockop
   exit 1
 fi
 common
-"$VENV/bin/uvicorn" artio_orchestra_master.api:app --no-proxy-headers --host 127.0.0.1 --port "$PORT" > "$ST/logs/master-api.log" 2>&1 & echo $! > "$ST/master-api.pid"
+# nohup: these outlive the terminal that started them. Without it, closing the
+# terminal (or, on Windows, the WSL session ending) hangs them up, and the
+# next day finds Artio Orchestra gone.
+nohup "$VENV/bin/uvicorn" artio_orchestra_master.api:app --no-proxy-headers --host 127.0.0.1 --port "$PORT" > "$ST/logs/master-api.log" 2>&1 < /dev/null & echo $! > "$ST/master-api.pid"
 # The API creates the registry and bus tables; the others must not race it
 # for CREATE TABLE, so each waits for the one before.
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:$PORT/health/ready >/dev/null 2>&1 && break; sleep 1; done
@@ -55,14 +58,14 @@ if ! kill -0 "$(cat "$ST/master-api.pid")" 2>/dev/null || ! curl -sf http://127.
   tail -15 "$ST/logs/master-api.log" >&2
   exit 1
 fi
-"$VENV/bin/python" -m artio_orchestra_master scheduler > "$ST/logs/scheduler.log" 2>&1 & echo $! > "$ST/scheduler.pid"
+nohup "$VENV/bin/python" -m artio_orchestra_master scheduler > "$ST/logs/scheduler.log" 2>&1 < /dev/null & echo $! > "$ST/scheduler.pid"
 sleep 3
-"$VENV/bin/python" -m artio_orchestra_master outcome-consumer > "$ST/logs/outcome-consumer.log" 2>&1 & echo $! > "$ST/outcome-consumer.pid"
+nohup "$VENV/bin/python" -m artio_orchestra_master outcome-consumer > "$ST/logs/outcome-consumer.log" 2>&1 < /dev/null & echo $! > "$ST/outcome-consumer.pid"
 sleep 3
 ( export ARTIO_ORCHESTRA_AGENT_ID=mac-host-agent ARTIO_ORCHESTRA_PROJECT_ID=retail-banking ARTIO_ORCHESTRA_CHILD_AIRFLOW_REF=none \
     ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE_FILE="$DSN_FILE" \
     ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES=
-  "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 & echo $! > "$ST/agent.pid" )
+  nohup "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 < /dev/null & echo $! > "$ST/agent.pid" )
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:$PORT/health/ready >/dev/null 2>&1 && break; sleep 1; done
 curl -s http://127.0.0.1:$PORT/health/ready; echo
 echo "master api :$PORT, scheduler, outcome-consumer, agent mac-host-agent (environment platform-demo); logs in $ST/logs"

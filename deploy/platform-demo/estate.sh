@@ -29,15 +29,18 @@ COMPOSE_OBS="$ARTIO/deploy/observability/docker-compose.yml"
 # The Compose plugin is not installed on this machine; the standalone binary is.
 if docker compose version >/dev/null 2>&1; then COMPOSE="docker compose"; else COMPOSE="docker-compose"; fi
 ST="$D/.state"; mkdir -p "$ST"; chmod 700 "$ST"
-. "$D/ports.sh"   # ARTIO_ORCHESTRA_PORT, ARTIO_LAKE_PORT: set once, kept
+. "$D/ports.sh"   # every host port, chosen by setup.sh and kept in .state/ports.env
 KEYRING_MEM=${KEYRING_MEM:-6g}
+# The bank's core database (env.sh): phase 2 starts it beside Artio Keyring.
+CORE_DB=${ARTIO_CORE_DB:-$(cat "$ST/core-db" 2>/dev/null || echo oracle)}
+case $CORE_DB in postgres) CORE_SVC=src-pg ;; *) CORE_SVC=oracle ;; esac
 
 # What each phase needs. Everything not named is stopped.
 phase_services() {
   case "$1" in
     0) echo "" ;;
     1) echo "artio-orchestra-db lake obs lineage artio-orchestra vault authoring" ;;
-    2) echo "artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring" ;;
+    2) echo "artio-orchestra-db lake obs lineage artio-orchestra vault authoring $CORE_SVC keyring" ;;
     3) echo "artio-orchestra-db lake obs lineage artio-orchestra vault authoring custody" ;;
     4) echo "artio-orchestra-db lake obs lineage artio-orchestra vault authoring src-pg kafka keyring" ;;
     5) echo "artio-orchestra-db lake obs lineage artio-orchestra vault" ;;
@@ -57,23 +60,23 @@ stop_if()  { for c in "$@"; do running "$c" && docker stop "$c" >/dev/null && ec
 # container up, and the demo's clients reach the other program or nothing.
 service_ports() {
   case "$1" in
-    artio-orchestra-db) echo "artio-orchestra-pg 5455" ;;
-    lake)       echo "artio-minio $ARTIO_LAKE_PORT 8182 8183" ;;
-    obs)        echo "observability-grafana-1 3000 3200 4317 4318 8888 9090 9093" ;;
-    lineage)    echo "artio-marquez-api 3001 5051 5052" ;;
-    vault)      echo "artio-vault ${VAULT_PORT:-18300}" ;;
-    oracle)     echo "artio-src-oracle 55544" ;;
-    keyring)    echo "artio-keyringd 5456 5457 18090 18091" ;;
-    custody)    echo "tok-gateway 18081 18200 18500 19464" ;;
-    src-pg)     echo "artio-src-pg 5433" ;;
-    kafka)      echo "artio-src-kafka 9094" ;;
-    mysql)      echo "artio-src-mysql 55541" ;;
-    mariadb)    echo "artio-src-mariadb 55542" ;;
-    mssql)      echo "artio-src-mssql 55543" ;;
-    db2)        echo "artio-src-db2 55545" ;;
-    sybase)     echo "artio-src-sybase 55546" ;;
-    hana)       echo "artio-src-hana 55547" ;;
-    mongodb)    echo "artio-src-mongodb 55548" ;;
+    artio-orchestra-db) echo "artio-orchestra-pg $ARTIO_ORCHESTRA_DB_PORT" ;;
+    lake)       echo "artio-minio $ARTIO_LAKE_PORT $ARTIO_CATALOG_PORT $ARTIO_CATALOG_B_PORT" ;;
+    obs)        echo "observability-grafana-1 $ARTIO_GRAFANA_PORT $ARTIO_TEMPO_PORT $ARTIO_OTLP_GRPC_PORT $ARTIO_OTLP_HTTP_PORT $ARTIO_OTEL_METRICS_PORT $ARTIO_PROMETHEUS_PORT $ARTIO_PUSHGATEWAY_PORT" ;;
+    lineage)    echo "artio-marquez-api $ARTIO_MARQUEZ_WEB_PORT $ARTIO_MARQUEZ_API_PORT $ARTIO_MARQUEZ_ADMIN_PORT" ;;
+    vault)      echo "artio-vault $ARTIO_VAULT_PORT" ;;
+    oracle)     echo "artio-src-oracle $ARTIO_ORACLE_PORT" ;;
+    keyring)    echo "artio-keyringd $ARTIO_KEYRING_PG_PORT $ARTIO_KEYRING_PG_STANDBY_PORT $ARTIO_KEYRING_PORT $ARTIO_KEYRING_ADMIN_PORT" ;;
+    custody)    echo "tok-gateway $ARTIO_CUSTODY_BATCH_PORT $ARTIO_CUSTODY_VAULT_PORT $ARTIO_CUSTODY_GATEWAY_PORT $ARTIO_CUSTODY_ADMIN_PORT" ;;
+    src-pg)     echo "artio-src-pg $ARTIO_SRC_PG_PORT" ;;
+    kafka)      echo "artio-src-kafka $ARTIO_KAFKA_PORT" ;;
+    mysql)      echo "artio-src-mysql $ARTIO_MYSQL_PORT" ;;
+    mariadb)    echo "artio-src-mariadb $ARTIO_MARIADB_PORT" ;;
+    mssql)      echo "artio-src-mssql $ARTIO_MSSQL_PORT" ;;
+    db2)        echo "artio-src-db2 $ARTIO_DB2_PORT" ;;
+    sybase)     echo "artio-src-sybase $ARTIO_SYBASE_PORT" ;;
+    hana)       echo "artio-src-hana $ARTIO_HANA_PORT" ;;
+    mongodb)    echo "artio-src-mongodb $ARTIO_MONGODB_PORT" ;;
   esac
 }
 port_free() { python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null; }
@@ -81,7 +84,7 @@ port_holder() {
   { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 {print $1 ":" $2; exit}'; } | grep . ||
     netstat -anv -p tcp 2>/dev/null | awk -v p="[.:]$1\$" '$4 ~ p && /LISTEN/ {for (i = 1; i <= NF; i++) if ($i ~ /:[0-9]+$/ && $i !~ /^[0-9.]/) {print $i; exit}}'
 }
-# The EHR engines publish 55541-55548, inside Linux's ephemeral range
+# The EHR engines publish 55541-55548 (unless ports.sh moved them), inside Linux's ephemeral range
 # (32768-60999). In the Docker VM every connection forwarded from this Mac to
 # a published port is a loopback connection from a random port of that range,
 # so under load one now and then sat on 55544 the moment Oracle started:
@@ -91,35 +94,89 @@ port_holder() {
 # the kernel from handing them out. The VM forgets on restart, so every run
 # sets it; a privileged container on the VM's network reaches its sysctl on
 # Colima and Docker Desktop alike.
-RESERVED_PORTS=55541-55548
+RESERVED_PORTS="$ARTIO_MYSQL_PORT,$ARTIO_MARIADB_PORT,$ARTIO_MSSQL_PORT,$ARTIO_ORACLE_PORT,$ARTIO_DB2_PORT,$ARTIO_SYBASE_PORT,$ARTIO_HANA_PORT,$ARTIO_MONGODB_PORT"
 reserve_ports() {
   docker run --rm --privileged --net=host --user 0 --entrypoint sh curlimages/curl:8.10.1 -c '
-    f=/proc/sys/net/ipv4/ip_local_reserved_ports; cur=$(cat $f)
-    case ",$cur," in *",$1,"*) exit 0 ;; esac
-    echo "${cur:+$cur,}$1" > $f' sh "$RESERVED_PORTS" >/dev/null 2>&1 ||
+    f=/proc/sys/net/ipv4/ip_local_reserved_ports; cur=$(cat $f); add=""
+    for p in $(echo "$1" | tr , " "); do
+      in=0; for r in $(echo "$cur" | tr , " "); do
+        case $r in *-*) [ "$p" -ge "${r%-*}" ] && [ "$p" -le "${r#*-}" ] && in=1 ;; *) [ "$p" = "$r" ] && in=1 ;; esac
+      done
+      [ $in = 1 ] || add="${add:+$add,}$p"
+    done
+    [ -z "$add" ] || echo "${cur:+$cur,}$add" > $f' sh "$RESERVED_PORTS" >/dev/null 2>&1 ||
     echo "  warning: could not reserve ports $RESERVED_PORTS in the Docker VM; an engine may fail to start under load" >&2
+}
+# A port one of the demo's own running containers publishes is the demo's,
+# whatever holds it on the host (docker-proxy, or Colima's and Docker
+# Desktop's forwarders): a service of several containers (Artio Keyring is the
+# daemon and two Postgres) is restarted one container at a time.
+ours() {  # <host port>
+  docker ps --format '{{.Names}} {{.Ports}}' | grep -E '^(artio-|tok-|observability-)' | grep -q -E "[:]$1->"
 }
 check_ports() {  # <service>: refuse to start it on ports another program holds
   set -- $(service_ports "$1") ; [ $# -gt 0 ] || return 0
   owner=$1; shift
   running "$owner" && return 0
   for port in "$@"; do
-    if ! port_free "$port"; then
-      echo "estate.sh: port $port is held by $(port_holder "$port" || echo 'another program'), and the demo needs it. Stop that program, or see GUIDE.md section 1 for the ports the demo can move (ARTIO_ORCHESTRA_PORT, ARTIO_LAKE_PORT)." >&2
+    if ! port_free "$port" && ! ours "$port"; then
+      echo "estate.sh: port $port is held by $(port_holder "$port" || echo 'another program'), and the demo recorded it for $1 in .state/ports.env. Something took it since setup.sh chose it: stop that program, or move the demo off it with ./estate.sh 0 && ./setup.sh --reassign-ports." >&2
       exit 1
     fi
   done
 }
+# Artio Custody's test environment names its host ports GATEWAY_PORT,
+# VAULT_PORT and ADMIN_PORT; the demo's are the ones ports.sh recorded.
+custody_ports() { GATEWAY_PORT=$ARTIO_CUSTODY_GATEWAY_PORT VAULT_PORT=$ARTIO_CUSTODY_VAULT_PORT ADMIN_PORT=$ARTIO_CUSTODY_ADMIN_PORT "$@"; }
+# A container keeps the host port it was created with. When ports.sh has
+# recorded another since (setup.sh --reassign-ports), the container is made
+# again on the new one rather than started on the old: its data is in named
+# volumes or under .state, which stay. Prints nothing when they agree.
+published() {  # <container> <container port>: the host port it was created with
+  docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}}={{(index $b 0).HostPort}} {{end}}' "$1" 2>/dev/null |
+    tr ' ' '\n' | sed -n "s#^$2/tcp=##p"
+}
+republish() {  # <container> <container port> <recorded host port> [<container port> <host port>]...
+  c=$1; shift
+  exists "$c" || return 0
+  while [ $# -ge 2 ]; do
+    have=$(published "$c" "$1")
+    if [ -n "$have" ] && [ "$have" != "$2" ]; then
+      echo "  $c was published on $have and the recorded port is now $2; making it again" >&2
+      docker rm -f "$c" >/dev/null; return 0
+    fi
+    shift 2
+  done
+}
+# Artio Custody's and Artio Keyring's test environments hold state that is not
+# made again by starting them, so a moved port there is a purge.
+stale_testenv() {  # <container> <container port> <recorded host port>
+  have=$(published "$1" "$2")
+  if [ -n "$have" ] && [ "$have" != "$3" ]; then
+    echo "estate.sh: $1 is published on $have but the recorded port is now $3; its test environment cannot be moved in place. ./estate.sh purge, then ./estate.sh again." >&2
+    exit 1
+  fi
+}
+# The consoles are Vite dev servers run through npm, and npm passes a hangup on
+# to the server whatever nohup said: closing the terminal, or on Windows the
+# WSL session ending, took all three down. A session of their own (setsid,
+# where there is one; macOS has none) never receives that hangup.
+if command -v setsid >/dev/null 2>&1; then DETACH=setsid; else DETACH=nohup; fi
+# Where the five things a person opens listen: the three consoles, Grafana
+# and Marquez's web UI. This machine's loopback; the demo image sets 0.0.0.0
+# inside its container, which publishes them on the host's loopback only.
+PUBLIC_BIND=${ARTIO_PUBLIC_BIND:-127.0.0.1}; export ARTIO_PUBLIC_BIND=$PUBLIC_BIND
 wait_http() { for _ in $(seq 1 "${3:-60}"); do curl -sf "$1" >/dev/null 2>&1 && return 0; sleep 2; done; echo "  $2 not ready" >&2; return 1; }
 
 # ---------------------------------------------------------------- artio-orchestra-db --
 # Artio Orchestra's bus and registry. Its own Postgres, so no other service's database
 # doubles as Artio Orchestra's and stopping that service cannot take Artio Orchestra down.
 up_artio_orchestra_db() {
+  republish artio-orchestra-pg 5432 "$ARTIO_ORCHESTRA_DB_PORT"
   if ! exists artio-orchestra-pg; then
-    docker run -d --name artio-orchestra-pg -p 127.0.0.1:5455:5432 -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=artio-orchestra postgres:17-alpine >/dev/null
+    docker run -d --name artio-orchestra-pg -p "127.0.0.1:$ARTIO_ORCHESTRA_DB_PORT:5432" -v artio-orchestra-pg:/var/lib/postgresql/data -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=artio-orchestra postgres:17-alpine >/dev/null
   else start_if artio-orchestra-pg; fi
-  for _ in $(seq 1 30); do docker exec artio-orchestra-pg pg_isready -U postgres -q 2>/dev/null && break; sleep 1; done
+  for _ in $(seq 1 30); do docker exec artio-orchestra-pg pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && break; sleep 1; done
 }
 down_artio_orchestra_db() { stop_if artio-orchestra-pg; }
 
@@ -129,60 +186,75 @@ down_artio_orchestra_db() { stop_if artio-orchestra-pg; }
 up_lake() {
   docker network inspect artiobench >/dev/null 2>&1 || docker network create artiobench >/dev/null
   $COMPOSE -f "$COMPOSE_SRC" up -d minio minio-init iceberg-rest iceberg-rest-b 2>&1 | grep -iv "^\s*$\|running\|created\|started\|pulled" || true
-  wait_http http://localhost:8182/v1/config lake
+  wait_http "http://localhost:$ARTIO_CATALOG_PORT/v1/config" lake
   # The second catalog over the second bucket: the local stand-in for a
   # second cloud, so a load committed into two catalogs is proven here first.
-  wait_http http://localhost:8183/v1/config lake-b
+  wait_http "http://localhost:$ARTIO_CATALOG_B_PORT/v1/config" lake-b
 }
 down_lake() { stop_if artio-iceberg-rest-b artio-iceberg-rest artio-minio; }
 
 # --------------------------------------------------------------------- obs --
-up_obs()   { $COMPOSE -f "$COMPOSE_OBS" up -d >/dev/null 2>&1; wait_http http://127.0.0.1:9093/-/ready pushgateway; }
+# Prometheus scrapes two services on the host (Custody's gateway metrics and
+# the ETL control plane); its file is rendered with the ports they are on.
+up_obs() {
+  export ARTIO_PROMETHEUS_CONFIG="$ST/prometheus.yml"
+  sed -e "s/host.docker.internal:19464/host.docker.internal:$ARTIO_CUSTODY_ADMIN_PORT/" \
+      -e "s/host.docker.internal:8000/host.docker.internal:$ARTIO_ETL_API_PORT/" \
+      "$ARTIO/deploy/observability/prometheus/prometheus.yml" > "$ARTIO_PROMETHEUS_CONFIG"
+  $COMPOSE -f "$COMPOSE_OBS" up -d >/dev/null 2>&1; wait_http "http://127.0.0.1:$ARTIO_PUSHGATEWAY_PORT/-/ready" pushgateway
+}
 down_obs() { stop_if observability-grafana-1 observability-prometheus-1 observability-pushgateway-1 observability-tempo-1 observability-otel-collector-1; }
 
 # ----------------------------------------------------------------- lineage --
 # Marquez, the OpenLineage collector every artio-run reports to; its web UI
-# on :3001 because Grafana holds :3000. The images are amd64 and run under
+# on ARTIO_MARQUEZ_WEB_PORT (3001) because Grafana holds 3000. The images are amd64 and run under
 # emulation on this Mac, so the first healthcheck takes a couple of minutes.
 up_lineage() {
-  if ! exists artio-marquez-api; then (cd "$ARTIO" && MARQUEZ_WEB_PORT=3001 bash deploy/marquez/marquez.sh up >/dev/null)
+  republish artio-marquez-api 5000 "$ARTIO_MARQUEZ_API_PORT" 5001 "$ARTIO_MARQUEZ_ADMIN_PORT"
+  republish artio-marquez-web 3000 "$ARTIO_MARQUEZ_WEB_PORT"
+  exists artio-marquez-web || docker rm -f artio-marquez-api >/dev/null 2>&1 || true   # marquez.sh up makes all three
+  if ! exists artio-marquez-api; then (cd "$ARTIO" && MARQUEZ_WEB_PORT=$ARTIO_MARQUEZ_WEB_PORT MARQUEZ_API_PORT=$ARTIO_MARQUEZ_API_PORT \
+      MARQUEZ_ADMIN_PORT=$ARTIO_MARQUEZ_ADMIN_PORT MARQUEZ_WEB_BIND=$PUBLIC_BIND bash deploy/marquez/marquez.sh up >/dev/null)
   else start_if artio-marquez-db artio-marquez-api artio-marquez-web; fi
-  wait_http http://localhost:5052/healthcheck marquez 90 || true
+  wait_http "http://localhost:$ARTIO_MARQUEZ_ADMIN_PORT/healthcheck" marquez 90 || true
 }
 down_lineage() { stop_if artio-marquez-web artio-marquez-api artio-marquez-db; }
 
 # --------------------------------------------------------------- authoring --
-# artio's authoring plane on the host: the API on :8081 (the classifier and
-# artio-run validate live behind it) and the UI on :5173.
+# artio's authoring plane on the host: the API (the classifier and artio-run
+# validate live behind it) and the UI, on the ports ports.sh recorded.
 up_authoring() {
   mkdir -p "$ST/authoring"
-  if ! curl -sf http://127.0.0.1:8081/v1/health >/dev/null 2>&1 && ! curl -sf http://127.0.0.1:8081/docs >/dev/null 2>&1; then
+  if ! curl -sf "http://127.0.0.1:$ARTIO_INGEST_API_PORT/v1/health" >/dev/null 2>&1 && ! curl -sf "http://127.0.0.1:$ARTIO_INGEST_API_PORT/docs" >/dev/null 2>&1; then
     ( . "$D/env.sh"; cd "$ARTIO/artio-ingest-api"; export PATH="$HOME/.artio/bin:$PATH"
       # Where an onboarding hands its confirmed pipelines: this machine's
       # Orchestra, its agent, the demo's runner, and a directory of its own.
       export ARTIO_ORCHESTRA_URL="http://127.0.0.1:$ARTIO_ORCHESTRA_PORT" ARTIO_ORCHESTRA_PROJECT=retail-banking \
         ARTIO_ORCHESTRA_TENANT=xogta ARTIO_ORCHESTRA_ENVIRONMENT=platform-demo \
         ARTIO_ORCHESTRA_RUNNER="$D/artio-orchestra/run-job.sh ingest" ARTIO_PIPELINES_DIR="$ST/pipelines" \
-        ARTIO_BIN="$HOME/.artio/bin"
-      exec nohup .venv/bin/uvicorn --app-dir src artio_ingest_api.app:app --host 127.0.0.1 --port 8081 > "$ST/authoring/api.log" 2>&1 < /dev/null ) &
+        ARTIO_BIN="$HOME/.artio/bin" \
+        ARTIO_API_ORIGINS="http://localhost:$ARTIO_INGEST_UI_PORT,http://127.0.0.1:$ARTIO_INGEST_UI_PORT,http://localhost:$ARTIO_ORCHESTRA_UI_PORT,http://127.0.0.1:$ARTIO_ORCHESTRA_UI_PORT"
+      exec nohup .venv/bin/uvicorn --app-dir src artio_ingest_api.app:app --host 127.0.0.1 --port "$ARTIO_INGEST_API_PORT" > "$ST/authoring/api.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/authoring/api.pid"
   fi
-  if ! curl -sf http://127.0.0.1:5173/ >/dev/null 2>&1; then
-    ( cd "$ARTIO/artio-ingest-ui"; exec nohup npm run dev -- --host 127.0.0.1 > "$ST/authoring/ui.log" 2>&1 < /dev/null ) &
+  if ! curl -sf "http://127.0.0.1:$ARTIO_INGEST_UI_PORT/" >/dev/null 2>&1; then
+    ( cd "$ARTIO/artio-ingest-ui"; export VITE_ETL_URL="http://localhost:$ARTIO_ETL_UI_PORT" ARTIO_INGEST_API="http://127.0.0.1:$ARTIO_INGEST_API_PORT"
+      exec $DETACH npm run dev -- --host "$PUBLIC_BIND" --port "$ARTIO_INGEST_UI_PORT" > "$ST/authoring/ui.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/authoring/ui.pid"
   fi
   # artio-etl's editor and its control plane: the pipelines in etl/, every
   # save judged by artio-etl. Part of the authoring plane since the day the
   # editor's picker came up empty because the control plane was not running.
-  if ! curl -sf http://127.0.0.1:8000/v1/pipelines >/dev/null 2>&1; then
-    ( cd "$D"; exec nohup python3 "$X/artio-etl/services/api/control_plane.py" --pipelines etl --connections etl/connections.json --manifests evidence/etl --port 8000 > "$ST/authoring/control-plane.log" 2>&1 < /dev/null ) &
+  if ! curl -sf "http://127.0.0.1:$ARTIO_ETL_API_PORT/v1/pipelines" >/dev/null 2>&1; then
+    ( cd "$D"; exec nohup python3 "$X/artio-etl/services/api/control_plane.py" --pipelines etl --connections etl/connections.json --manifests evidence/etl --port "$ARTIO_ETL_API_PORT" > "$ST/authoring/control-plane.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/authoring/control-plane.pid"
   fi
-  if ! curl -sf http://127.0.0.1:5175/ >/dev/null 2>&1; then
-    ( cd "$X/artio-etl/ui"; exec nohup npm run dev -- --host 127.0.0.1 --port 5175 > "$ST/authoring/etl-ui.log" 2>&1 < /dev/null ) &
+  if ! curl -sf "http://127.0.0.1:$ARTIO_ETL_UI_PORT/" >/dev/null 2>&1; then
+    ( cd "$X/artio-etl/ui"; export ARTIO_ETL_API="http://127.0.0.1:$ARTIO_ETL_API_PORT"
+      exec $DETACH npm run dev -- --host "$PUBLIC_BIND" --port "$ARTIO_ETL_UI_PORT" > "$ST/authoring/etl-ui.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/authoring/etl-ui.pid"
   fi
-  wait_http http://127.0.0.1:5173/ artio-ingest-ui 30 && wait_http http://127.0.0.1:8081/docs artio-ingest-api 90
+  wait_http "http://127.0.0.1:$ARTIO_INGEST_UI_PORT/" artio-ingest-ui 30 && wait_http "http://127.0.0.1:$ARTIO_INGEST_API_PORT/docs" artio-ingest-api 90
   # The lake needs no registering: the API lists the catalogs file env.sh
   # chose (ARTIO_CATALOGS_FILE), so the authoring pages offer bank-lake and a
   # contract written there names it.
@@ -193,11 +265,13 @@ down_authoring() {
   done
   pkill -f "artio_ingest_api.app:app" 2>/dev/null || true
   pkill -f "artio-ingest-ui/node_modules/.bin/vite" 2>/dev/null || true
+  pkill -f "artio-etl/ui/node_modules/.bin/vite" 2>/dev/null || true
+  pkill -f "artio-etl/services/api/control_plane.py" 2>/dev/null || true
 }
 
 # ------------------------------------------------------------------- vault --
 # The estate's HashiCorp Vault: every credential the runs read, by reference.
-up_vault()   { "$D/vault/up.sh" >/dev/null && echo "  vault up"; }
+up_vault()   { republish artio-vault 8200 "$ARTIO_VAULT_PORT"; VAULT_PORT=$ARTIO_VAULT_PORT "$D/vault/up.sh" >/dev/null && echo "  vault up"; }
 down_vault() { "$D/vault/down.sh"; }
 
 # ------------------------------------------------------------------- artio-orchestra --
@@ -215,12 +289,12 @@ up_artio_orchestra() {
   fi
   curl -sf http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/health/ready >/dev/null 2>&1 || "$D/artio-orchestra/up.sh" >/dev/null
   # The console: Artio Orchestra's own UI, proxying /api to the Master.
-  if ! curl -sf http://127.0.0.1:5174/ >/dev/null 2>&1; then
+  if ! curl -sf "http://127.0.0.1:$ARTIO_ORCHESTRA_UI_PORT/" >/dev/null 2>&1; then
     mkdir -p "$ST/artio-orchestra"
     mkdir -p "$ST/artio-orchestra/logs"
-    ( cd "$X/artio-orchestra/ui"; export ARTIO_ORCHESTRA_API="http://127.0.0.1:$ARTIO_ORCHESTRA_PORT"; exec nohup npm run dev -- --host 127.0.0.1 --port 5174 > "$ST/artio-orchestra/logs/console.log" 2>&1 < /dev/null ) &
+    ( cd "$X/artio-orchestra/ui"; export ARTIO_ORCHESTRA_API="http://127.0.0.1:$ARTIO_ORCHESTRA_PORT"; exec $DETACH npm run dev -- --host "$PUBLIC_BIND" --port "$ARTIO_ORCHESTRA_UI_PORT" > "$ST/artio-orchestra/logs/console.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/artio-orchestra/console.pid"
-    wait_http http://127.0.0.1:5174/ artio-orchestra-console 30 || true
+    wait_http "http://127.0.0.1:$ARTIO_ORCHESTRA_UI_PORT/" artio-orchestra-console 30 || true
   fi
 }
 down_artio_orchestra() {
@@ -244,7 +318,7 @@ up_oracle() {
 down_oracle() { stop_if artio-src-oracle; }
 
 # ------------------------------------------------------------------ src-pg --
-up_src_pg()   { $COMPOSE -f "$COMPOSE_SRC" up -d source-pg >/dev/null 2>&1; for _ in $(seq 1 30); do docker exec artio-src-pg pg_isready -U artio -d sourcedb -q 2>/dev/null && return 0; sleep 1; done; return 1; }
+up_src_pg()   { $COMPOSE -f "$COMPOSE_SRC" up -d source-pg >/dev/null 2>&1; for _ in $(seq 1 30); do docker exec artio-src-pg pg_isready -h 127.0.0.1 -U artio -d sourcedb -q 2>/dev/null && return 0; sleep 1; done; return 1; }
 down_src_pg() { stop_if artio-src-pg; }
 
 # ------------------------------------------------------------------- kafka --
@@ -395,8 +469,11 @@ down_mongodb() { stop_if artio-src-mongodb; }
 # Its KEKs are generated once into .state/keyring.env (mode 600) and never
 # printed; the restricted capability lives only in that file.
 up_keyring() {
+  stale_testenv artio-keyring-pg-primary 5432 "$ARTIO_KEYRING_PG_PORT"
+  stale_testenv artio-keyring-pg-standby 5432 "$ARTIO_KEYRING_PG_STANDBY_PORT"
+  republish artio-keyringd 18090 "$ARTIO_KEYRING_PORT" 18091 "$ARTIO_KEYRING_ADMIN_PORT"
   if ! exists artio-keyring-pg-primary; then
-    (cd "$KEYRING" && sh deploy/testenv/up.sh >/dev/null)
+    (cd "$KEYRING" && PORT=$ARTIO_KEYRING_PG_PORT PORT_STANDBY=$ARTIO_KEYRING_PG_STANDBY_PORT sh deploy/testenv/up.sh >/dev/null)
     # A new database: an index or daemon from the last one would refuse it
     # ("built from a different database"), so they start over with it.
     docker rm -f artio-keyringd >/dev/null 2>&1 || true
@@ -437,18 +514,22 @@ up_keyring() {
     docker rm -f artio-keyringd >/dev/null 2>&1 || true
   fi
   if ! exists artio-keyringd; then
-    docker image inspect xogtatech/artio-keyringd >/dev/null 2>&1 || (cd "$KEYRING" && docker build -q -f deploy/Dockerfile -t xogtatech/artio-keyringd . >/dev/null)
+    # The image is named for the source it was built from: an image left by
+    # an older checkout is another version's daemon, and reusing it ran one
+    # that predated secret files ("ARTIO_KEYRING_DSN is required").
+    KEYRING_IMAGE="xogtatech/artio-keyringd:src-$(cd "$KEYRING" && find . -path ./.git -prune -o -type f \( -name '*.go' -o -name go.mod -o -name go.sum -o -name Dockerfile \) -print | LC_ALL=C sort | xargs cat | openssl dgst -sha256 | awk '{print substr($NF, 1, 12)}')"
+    docker image inspect "$KEYRING_IMAGE" >/dev/null 2>&1 || (cd "$KEYRING" && docker build -q -f deploy/Dockerfile -t "$KEYRING_IMAGE" . >/dev/null)
     docker volume create artio-keyring-index >/dev/null
     keyring_secrets
     docker run --rm --network artio-keyring-dr -v artio-keyring-cred:/run/secrets:ro --user 65532:65532 $KEYRING_SECRET_ENV \
-      xogtatech/artio-keyringd -migrate >/dev/null
-    docker run -d --name artio-keyringd --network artio-keyring-dr -p 127.0.0.1:18090:18090 -p 127.0.0.1:18091:18091 -v artio-keyring-index:/idx \
+      "$KEYRING_IMAGE" -migrate >/dev/null
+    docker run -d --name artio-keyringd --network artio-keyring-dr -p "127.0.0.1:$ARTIO_KEYRING_PORT:18090" -p "127.0.0.1:$ARTIO_KEYRING_ADMIN_PORT:18091" -v artio-keyring-index:/idx \
       -v artio-keyring-cred:/run/secrets:ro \
       --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 --memory "$KEYRING_MEM" $KEYRING_SECRET_ENV \
-      xogtatech/artio-keyringd -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version 1 \
+      "$KEYRING_IMAGE" -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version "$(cat "$ST/keyring-kek-version" 2>/dev/null || echo 1)" \
       -dev-allow-plaintext >/dev/null   # one host, published on 127.0.0.1 only; a deployment passes -tls-cert/-tls-key
   else start_if artio-keyringd; fi
-  for _ in $(seq 1 120); do curl -sf http://127.0.0.1:18090/readyz | grep -q '"ready":true' && return 0; sleep 2; done
+  for _ in $(seq 1 120); do curl -sf "http://127.0.0.1:$ARTIO_KEYRING_PORT/readyz" | grep -q '"ready":true' && return 0; sleep 2; done
   echo "  keyring not ready" >&2; return 1
 }
 down_keyring() { stop_if artio-keyringd artio-keyring-pg-standby artio-keyring-pg-primary; }
@@ -494,8 +575,12 @@ custody_src() {
 # An environment created before keys were kept cannot be reseeded and is
 # recreated — its token vault with it, which is why keys are kept now.
 up_custody() {
+  stale_testenv tok-gateway 8080 "$ARTIO_CUSTODY_GATEWAY_PORT"
+  stale_testenv tok-gateway 9464 "$ARTIO_CUSTODY_ADMIN_PORT"
+  stale_testenv tok-vault 8200 "$ARTIO_CUSTODY_VAULT_PORT"
+  republish tok-batch-fwd 8081 "$ARTIO_CUSTODY_BATCH_PORT"
   SRC=$(custody_src)
-  if ! exists tok-gateway; then (cd "$SRC" && bash deploy/testenv/up.sh >/dev/null)
+  if ! exists tok-gateway; then (cd "$SRC" && custody_ports bash deploy/testenv/up.sh >/dev/null)
   else
     start_if tok-vault tok-pg tok-pg-standby
     if [ -f "$SRC/.testenv/keys.env" ]; then (cd "$SRC" && bash deploy/testenv/reseed.sh >/dev/null)
@@ -504,18 +589,18 @@ up_custody() {
       # The forwarder joins Artio Custody's app network; it must go before down.sh
       # can remove that network, or up.sh cannot create it again.
       docker rm -f tok-batch-fwd >/dev/null 2>&1 || true
-      (cd "$SRC" && bash deploy/testenv/down.sh >/dev/null 2>&1; bash deploy/testenv/up.sh >/dev/null)
+      (cd "$SRC" && bash deploy/testenv/down.sh >/dev/null 2>&1; custody_ports bash deploy/testenv/up.sh >/dev/null)
     else start_if tok-hmac tok-vaultsvc tok-tokenize tok-gateway; fi
   fi
   if ! exists tok-batch-fwd; then
-    docker run -d --name tok-batch-fwd --network tok-app -p 127.0.0.1:18081:8081 alpine/socat tcp-listen:8081,fork,reuseaddr tcp:tok-tokenize:8081 >/dev/null
+    docker run -d --name tok-batch-fwd --network tok-app -p "127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT:8081" alpine/socat tcp-listen:8081,fork,reuseaddr tcp:tok-tokenize:8081 >/dev/null
   else start_if tok-batch-fwd; fi
-  wait_http http://127.0.0.1:18500/health custody 60
+  wait_http "http://127.0.0.1:$ARTIO_CUSTODY_GATEWAY_PORT/health" custody 60
   # The gateway answering is not the vault answering: tokenize exits at
   # start if its standby is not yet streaming. Start it again if so, and
   # wait on the batch door the extracts actually use.
   [ "$(docker inspect -f '{{.State.Running}}' tok-tokenize 2>/dev/null)" = true ] || docker start tok-tokenize >/dev/null 2>&1 || true
-  wait_http http://127.0.0.1:18081/health custody-batch-door 60
+  wait_http "http://127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT/health" custody-batch-door 60
 }
 down_custody() { stop_if tok-batch-fwd tok-gateway tok-tokenize tok-vaultsvc tok-hmac tok-pg-standby tok-pg tok-vault; }
 
@@ -542,7 +627,7 @@ purge() {
   docker rm -f -v artio-orchestra-pg artio-keyringd tok-batch-fwd >/dev/null 2>&1 || true
   (cd "$KEYRING" && sh deploy/testenv/down.sh >/dev/null 2>&1) || true
   (cd "$CUSTODY" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
-  docker volume rm -f artio-keyring-index artio-keyring-cred >/dev/null 2>&1 || true
+  docker volume rm -f artio-keyring-index artio-keyring-cred artio-orchestra-pg >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_OBS" down -v >/dev/null 2>&1 || true
   # Only the demo's own volumes, by name or with its compose projects above:

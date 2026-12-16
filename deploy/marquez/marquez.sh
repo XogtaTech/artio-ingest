@@ -26,6 +26,7 @@ VERSION="${MARQUEZ_VERSION:-0.51.1}"
 API_PORT="${MARQUEZ_API_PORT:-5051}"   # 5000 collides with AirPlay Receiver on macOS
 ADMIN_PORT="${MARQUEZ_ADMIN_PORT:-5052}"
 WEB_PORT="${MARQUEZ_WEB_PORT:-3000}"
+WEB_BIND="${MARQUEZ_WEB_BIND:-127.0.0.1}"   # where the web UI listens; loopback unless told
 
 up() {
   down >/dev/null 2>&1 || true
@@ -50,7 +51,7 @@ up() {
 
   docker run -d --name "$WEB" --network "$NET" \
     -e MARQUEZ_HOST="$API" -e MARQUEZ_PORT=5000 -e WEB_PORT=3000 \
-    -p "127.0.0.1:${WEB_PORT}:3000" "marquezproject/marquez-web:${VERSION}" >/dev/null
+    -p "${WEB_BIND}:${WEB_PORT}:3000" "marquezproject/marquez-web:${VERSION}" >/dev/null
   printf 'waiting for web'
   until curl -sf -o /dev/null "http://localhost:${WEB_PORT}"; do printf .; sleep 2; done
   echo ' ready'

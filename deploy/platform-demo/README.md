@@ -32,11 +32,14 @@ the generator that also emits its copybook, so the two cannot drift.
 
 | Path | What |
 |---|---|
+| `run-all.sh` | the whole demo in one unattended command, every choice an option (`--sources`, `--sets`, `--days`, `--customers`, `--accept-db2-licence`, `--with-hadoop-dr`; `--help`), ending with a summary of every step |
+| `docker/` | the same demo in one container: `docker run` and nothing on the machine but Docker (`docker/README.md`) |
 | `estate.sh` | the estate as phases; starts what a phase needs and stops the rest |
+| `keys/` | `keys.sh`, key management between business days: Artio Custody's card-number key rotated, one customer erased by crypto-shredding in Artio Keyring, Keyring's KEK rotated |
 | `ehr/` | the EHR set: `ehr.sh` runs 18 EMR tables in any of 13 source kinds (234 pipelines) as Orchestra jobs into `bank-lake`; `ehr.py` loads the engines and makes the scale run's UI-authored contracts this demo's |
 | `day.sh` | one business day on this machine: the sources brought to the day, the day started, its control files dropped, every run printed until gold |
 | `catalogs/` | where `bank-lake`, the lake every contract and pipeline names, is: `local.json` this machine's, `clouds.json` the three clouds; one file per environment, read by artio-run, artio-etl and the authoring API |
-| `setup.sh` | once per machine: the six tools the jobs run into `~/.artio/bin`, the artio-orchestra and artio-ingest-api venvs, the three consoles' npm packages |
+| `setup.sh` | once per machine: the demo's host ports, the tools the jobs run into `~/.artio/bin`, the Python environments (artio-orchestra, artio-ingest-api, the EHR set's) and the classifier's model, the three consoles' npm packages and the browser the journeys click with |
 | `env.sh` | sourced before anything runs: the environment every tool reads, no value in it |
 | `vault/` | the estate's HashiCorp Vault: `up.sh`, `put.sh`, `env.sh`, `seed.sh`, `down.sh`, `policy.hcl` |
 | `artio-orchestra/` | `up.sh` / `down.sh` (Artio Orchestra on this machine), `up-cloud.sh` / `down-cloud.sh` (this machine's agent against a master on EKS), `register.py`, `run-job.sh`, `run-job-eks.sh`, `console.py`, one Artio Orchestra context file per contract |
@@ -49,17 +52,31 @@ the generator that also emits its copybook, so the two cannot drift.
 
 ## Running it
 
+`./run-all.sh` runs everything below from nothing, unattended, and
+`./run-all.sh --sources postgres --sets bank --days 1 --customers 10000` is
+the quickest run that still shows every part. `docker/README.md` runs the
+same in one container. The rest of this section is the pieces it runs.
+
 `estate.sh <phase>` brings the machine to a phase and stops everything the
 phase does not name: 1 is the constant plane (Artio Orchestra and its console, the
-lake with its two REST catalogs, the observability stack, Marquez on 3001,
-the estate's Vault, the authoring UIs of Artio Ingest and artio-etl); 2 adds Oracle
-and Artio Keyring; 3 Artio Custody; 4 the branch Postgres, the Kafka broker and
+lake with its two REST catalogs, the observability stack, Marquez,
+the estate's Vault, the authoring UIs of Artio Ingest and artio-etl); 2 adds the
+bank's core database (Oracle, or Postgres when `run-all.sh --sources` leaves
+Oracle out) and Artio Keyring; 3 Artio Custody; 4 the branch Postgres, the Kafka broker and
 Artio Keyring; 5 is the constant plane without the authoring UIs; 0 nothing.
 `estate.sh status` shows what is up and what it costs; `estate.sh purge`
 is the only thing that deletes, and it keeps the Vault's store.
 
+Every host port is chosen once by `setup.sh` (`ports.sh` lists them, about
+forty, with their defaults): a port this machine already uses is moved to
+the next free one, and the choices are kept in `.state/ports.env`, which
+every script, compose file, contract and job reads. The ports named below
+are the defaults. GUIDE.md section 1 has the details, and the steps for a
+Mac, Linux and Windows (WSL 2).
+
 `. ./env.sh` before running anything by hand. It generates the FPE key
-once into `.state/fpe.env`, reads the Oracle DSN `oracle/load.sh` wrote,
+once into `.state/fpe.env`, reads the core database's DSN that
+`oracle/load.sh` (or `postgres/load.sh`) wrote,
 points the tools at Artio Custody's batch door, Artio Keyring, the lake, the
 Pushgateway, the collector and Marquez, and exports the artio-run AppRole
 so `vault:` references resolve. The target is `ARTIO_TARGET` or, absent
@@ -85,7 +102,7 @@ one place the demo passes `-allow-env-secrets` is the cloud DR daemon
 same SDK variables.
 
 `vault/up.sh` starts the Vault (file storage under `.state/vault`,
-initialised once, unsealed on every start, port `VAULT_PORT` 18300) with
+initialised once, unsealed on every start, port `ARTIO_VAULT_PORT`, 18300 by default) with
 the policy `artio-demo` and the AppRoles `artio-run`, `artio-ship` and
 `artio-etl`; `vault/put.sh <path> <key>...` writes a secret's keys under
 `secret/artio/<path>`, prompted and never echoed; `vault/seed.sh` moves the
@@ -94,14 +111,14 @@ Artio Keyring capability) into it; `. vault/env.sh cloud/<cloud>` exports one
 secret's keys into the shell for the tools that read their credentials from
 the environment (`cloud/README.md`).
 
-`artio-orchestra/up.sh` runs Artio Orchestra's Master API on 8080, the scheduler, the outcome
+`artio-orchestra/up.sh` runs Artio Orchestra's Master API on `ARTIO_ORCHESTRA_PORT` (8080 by default), the scheduler, the outcome
 consumer and the Agent `mac-host-agent` (environment `platform-demo`) as
-host processes over the Postgres bus on 5455, pids under `.state/artio-orchestra/`;
+host processes over the Postgres bus on `ARTIO_ORCHESTRA_DB_PORT` (5455), pids under `.state/artio-orchestra/`;
 it expects the artio-orchestra repository beside this one (`ARTIO_ORCHESTRA_REPO`) with a venv
 (`ARTIO_ORCHESTRA_VENV`). It grants the administrator role through the role header
 (`ARTIO_ORCHESTRA_ADMIN_ROLE=admin`, `ARTIO_ORCHESTRA_HEADER_TRUST=true`), which
 `register.py` needs to create environments; that is sound only because the API binds
-127.0.0.1 for the one person at this machine. It refuses to start if 8080 is taken. `artio-orchestra/up-cloud.sh` is the cloud shape: the master,
+127.0.0.1 for the one person at this machine. It refuses to start if its port is taken. `artio-orchestra/up-cloud.sh` is the cloud shape: the master,
 scheduler and consumer on EKS (`cloud/aws/deploy.sh`), two `kubectl`
 port-forwards (the bus on 5439, the master's API on 8080) and this
 machine's agent against them, so the console and `register.py` see the

@@ -29,26 +29,37 @@ fi
 if [ ! -f "$D/.state/mongodb.env" ]; then
   (umask 077; echo "ARTIO_MONGODB_PASSWORD=Mx$(openssl rand -hex 12)7" > "$D/.state/mongodb.env")
 fi
+# Every host port, as setup.sh chose and recorded them (.state/ports.env).
+. "$D/ports.sh"
 set -a
 . "$D/.state/fpe.env"                                                   # ARTIO_FPE_KEY: fpe and pseudonymize
-[ -f "$D/oracle/.state/kyc-dsn.env" ] && . "$D/oracle/.state/kyc-dsn.env"  # KYC_DSN: written by oracle/load.sh
+# The bank's core database, where the KYC profile lives: oracle, or postgres
+# for a run whose chosen databases leave Oracle out (run-all.sh writes it).
+ARTIO_CORE_DB=${ARTIO_CORE_DB:-$(cat "$D/.state/core-db" 2>/dev/null || echo oracle)}
+[ -f "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env" ] && . "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env"  # KYC_DSN: written by <core>/load.sh
 set +a
-export ARTIO_VAULT_URI=http://127.0.0.1:18081       # custody's batch door, forwarded from tok-tokenize
+export ARTIO_CORE_DB
+export ARTIO_VAULT_URI="http://127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT"      # custody's batch door, forwarded from tok-tokenize
 export ARTIO_VAULT_PATH=/v1/batch/tokenize
 export ARTIO_VAULT_AUTH=batch-door-in-cde            # the batch door is inside the CDE and unauthenticated
 export ARTIO_VAULT_LICENCE=demo                      # lets the authoring UI offer vault-token
-export ARTIO_KEYRING_URI=http://127.0.0.1:18090
+export ARTIO_KEYRING_URI="http://127.0.0.1:$ARTIO_KEYRING_PORT"
 # Artio Keyring's service token, and nothing else from its env file (which holds the KEKs).
 [ -f "$D/.state/keyring.env" ] && export ARTIO_KEYRING_AUTH="$(sed -n 's/^ARTIO_KEYRING_API_TOKEN=//p' "$D/.state/keyring.env")"
 # The EHR set's sources (ehr/ehr.sh): the dev credentials the compose file
 # gives each engine, all on 127.0.0.1.
-export EHR_DSN_PG='postgres://artio:artiopw@127.0.0.1:5433/sourcedb?sslmode=disable'
-export EHR_DSN_MYSQL='root:artio@tcp(127.0.0.1:55541)/emr'
-export EHR_DSN_MARIA='root:artio@tcp(127.0.0.1:55542)/emr'
-export EHR_DSN_MSSQL='sqlserver://sa:Artio_Passw0rd!@127.0.0.1:55543?database=master'
-export EHR_DSN_ORACLE='oracle://system:artio@127.0.0.1:55544/FREEPDB1'
-export EHR_DSN_DB2='HOSTNAME=127.0.0.1;DATABASE=emr;PORT=55545;PROTOCOL=TCPIP;UID=db2inst1;PWD=artiopass'
-export EHR_DSN_SYBASE='tds://sa:myPassword@127.0.0.1:55546/emr?charset=utf8'
+export EHR_DSN_PG="postgres://artio:artiopw@127.0.0.1:$ARTIO_SRC_PG_PORT/sourcedb?sslmode=disable"
+export EHR_DSN_MYSQL="root:artio@tcp(127.0.0.1:$ARTIO_MYSQL_PORT)/emr"
+export EHR_DSN_MARIA="root:artio@tcp(127.0.0.1:$ARTIO_MARIADB_PORT)/emr"
+export EHR_DSN_MSSQL="sqlserver://sa:Artio_Passw0rd!@127.0.0.1:$ARTIO_MSSQL_PORT?database=master"
+export EHR_DSN_ORACLE="oracle://system:artio@127.0.0.1:$ARTIO_ORACLE_PORT/FREEPDB1"
+# AUTHENTICATION=SERVER: the password as it is, to a Db2 on this machine's
+# loopback only. The driver's default encrypts it, which starts IBM's crypto
+# library, and on some AMD processors that library spins at 100% CPU and never
+# connects: 0 of 39 parallel samples connected that way, 39 of 39 this way
+# (docs/native-drivers.md).
+export EHR_DSN_DB2="HOSTNAME=127.0.0.1;DATABASE=emr;PORT=$ARTIO_DB2_PORT;PROTOCOL=TCPIP;UID=db2inst1;PWD=artiopass;AUTHENTICATION=SERVER"
+export EHR_DSN_SYBASE="tds://sa:myPassword@127.0.0.1:$ARTIO_SYBASE_PORT/emr?charset=utf8"
 # HANA is read through its connector, which takes the password alone as its
 # credential; the host and user are the connection's options (ehr/ehr.py).
 export EHR_DSN_HANA="$(sed -n 's/^ARTIO_HANA_PASSWORD=//p' "$D/.state/hana.env")"
@@ -60,18 +71,19 @@ export EHR_DSN_SQLITE="$D/.state/ehr/data/sqlite/emr.db"
 # it in a database of its own (Sybase and MongoDB too), HANA in a schema of its own,
 # SQLite in a file of its own.
 export BANK_DSN_PG="$EHR_DSN_PG"
-export BANK_DSN_MYSQL='root:artio@tcp(127.0.0.1:55541)/bank'
-export BANK_DSN_MARIA='root:artio@tcp(127.0.0.1:55542)/bank'
+export BANK_DSN_MYSQL="root:artio@tcp(127.0.0.1:$ARTIO_MYSQL_PORT)/bank"
+export BANK_DSN_MARIA="root:artio@tcp(127.0.0.1:$ARTIO_MARIADB_PORT)/bank"
 export BANK_DSN_MSSQL="$EHR_DSN_MSSQL"
 export BANK_DSN_ORACLE="$EHR_DSN_ORACLE"
 export BANK_DSN_DB2="$EHR_DSN_DB2"
-export BANK_DSN_SYBASE='tds://sa:myPassword@127.0.0.1:55546/bank?charset=utf8'
+export BANK_DSN_SYBASE="tds://sa:myPassword@127.0.0.1:$ARTIO_SYBASE_PORT/bank?charset=utf8"
 export BANK_DSN_HANA="$EHR_DSN_HANA"
 export BANK_DSN_MONGODB="$EHR_DSN_MONGODB"
 export BANK_DSN_SQLITE="$D/.state/bank/data/sqlite/bank.db"
-export BRANCH_DSN='postgres://artio:artiopw@127.0.0.1:5433/sourcedb?sslmode=disable'
-# The lake's S3 port and Artio Orchestra's, as this machine has them (ports.sh).
-. "$D/ports.sh"
+export BRANCH_DSN="postgres://artio:artiopw@127.0.0.1:$ARTIO_SRC_PG_PORT/sourcedb?sslmode=disable"
+# The channels' Kafka, where the customer-events contract reads it
+# (brokers_ref: env:ARTIO_KAFKA_BROKERS).
+export ARTIO_KAFKA_BROKERS="127.0.0.1:$ARTIO_KAFKA_PORT"
 export CATALOG_PROPS="warehouse=s3://warehouse/,s3.endpoint=http://localhost:$ARTIO_LAKE_PORT,s3.access-key-id=minioadmin,s3.secret-access-key=minioadmin,s3.path-style-access=true,s3.region=us-east-1"
 export ARTIO_S3_PROPS="$CATALOG_PROPS"
 # The estate's Vault, by AppRole: what artio-run, the authoring API and
@@ -110,7 +122,10 @@ unset _t _rest _primary
 # in GUIDE.md. ARTIO_CATALOGS_FILE set beforehand names any other.
 if [ -z "${ARTIO_CATALOGS_FILE:-}" ]; then
   case "$ARTIO_TARGET" in
-    local|"") ARTIO_CATALOGS_FILE="$D/catalogs/local.json" ;;
+    # This machine's lake, rendered with the catalog port ports.sh recorded.
+    local|"") ARTIO_CATALOGS_FILE="$D/.state/catalogs.local.json"
+              sed "s#http://localhost:8182#http://localhost:$ARTIO_CATALOG_PORT#" "$D/catalogs/local.json" > "$ARTIO_CATALOGS_FILE.tmp" &&
+                mv -f "$ARTIO_CATALOGS_FILE.tmp" "$ARTIO_CATALOGS_FILE" ;;
     *)        ARTIO_CATALOGS_FILE="$D/catalogs/clouds.json" ;;
   esac
 fi
@@ -118,9 +133,9 @@ export ARTIO_CATALOGS_FILE
 export ARTIO_LAKE_S3_ENDPOINT="http://localhost:$ARTIO_LAKE_PORT"   # catalogs/local.json reads it
 export ARTIO_STATE_DIR="$D/.state/artio-ingest-api"
 export ARTIO_BROWSE_ROOTS="$D"
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export ARTIO_PUSHGATEWAY=http://127.0.0.1:9093
-export OPENLINEAGE_URL=http://localhost:5051              # Marquez, where every run's column lineage goes
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$ARTIO_OTLP_HTTP_PORT"
+export ARTIO_PUSHGATEWAY="http://127.0.0.1:$ARTIO_PUSHGATEWAY_PORT"
+export OPENLINEAGE_URL="http://localhost:$ARTIO_MARQUEZ_API_PORT"             # Marquez, where every run's column lineage goes
 export LOG_FORMAT=json
 # Last, so that every secret above (and any a cloud target's Vault secret
 # exported) is in its final form: each becomes .state/secrets/<NAME> and
