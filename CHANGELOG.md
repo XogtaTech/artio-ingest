@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v1.5.0 — 2026-12-16
+
+Modules released with it: `artio-run/v1.4.0` and `artio-extract/v1.4.1`.
+Every other module is as at v1.4.0.
 
 ### artio-run: Kafka brokers by reference
 
@@ -44,6 +47,13 @@
 - Fixed: a database's readiness was checked over its local socket, which
   the official Postgres image's start-up server also answers; the first
   query could then find no server. The check is now over TCP.
+- The demo runs on Arm as well as x86-64 (Apple silicon, Arm Linux, and in
+  the `docker/` image for both). Marquez publishes x86-64 images only; the
+  image checks at start that the host can run them and, if not, prints the
+  one-line fix (`tonistiigi/binfmt --install amd64`) instead of waiting.
+  Each Marquez wait is bounded and names the container when it stops.
+- The `docker/` image's build retries the package index and downloads, so a
+  distribution mirror part-way through a sync no longer fails it.
 
 ## v1.4.0 — 2026-12-14
 
