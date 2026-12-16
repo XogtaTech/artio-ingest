@@ -16,17 +16,18 @@ top. It runs at most about 8 GB of them at once.
 
 ## Run it
 
-The image is not published yet: build it first ([Build it](#build-it),
-below; it builds every Artio tool from source, which took under an hour from
-an empty build cache on a Mac). Then:
-
     docker run --privileged --name artio-demo -v artio-demo-docker:/var/lib/docker \
       -p 127.0.0.1:5173:5173 -p 127.0.0.1:5174:5174 -p 127.0.0.1:5175:5175 \
       -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 \
-      artio-demo
+      ghcr.io/xogtatech/artio-demo
+
+The image is `ghcr.io/xogtatech/artio-demo`, for x86-64 and Arm (Apple
+silicon) alike, about 1.6 GB to download. `latest` is the current release,
+`<version>` a given one, and `edge` follows `main`. Every one of them was
+built and then ran the demo below, in CI, before it was published.
 
 (On Windows, in PowerShell, put the same command on one line.) Options after
-`artio-demo` choose what runs ([Choices](#choices)); add
+the image name choose what runs ([Choices](#choices)); add
 `--accept-db2-licence` to include Db2, which accepts IBM's licence for its
 driver.
 
@@ -70,10 +71,10 @@ run asks nothing after that:
   `bank` (the default is both) or `none`. The bank set is the quicker.
 - `--customers N` (100000), `--days N` (2).
 
-The quickest run, every part still shown (about 14 minutes on a Mac from an
-empty Docker cache):
+The quickest run, every part still shown (about 15 minutes from an empty
+Docker cache, on x86-64 and on Arm alike):
 
-    docker run ... artio-demo --sources postgres --sets bank --days 1 --customers 10000
+    docker run ... ghcr.io/xogtatech/artio-demo --sources postgres --sets bank --days 1 --customers 10000
 
 A choice that cannot be honoured is refused before anything starts: an
 unknown database, `db2` without `--accept-db2-licence`, `hana` on Apple
@@ -104,6 +105,7 @@ five ports above.
 
 ## Build it
 
-From the root of the full-source download, or a clone with its submodules:
+To build the image yourself instead, from the root of the full-source
+download, or a clone with its submodules:
 
     docker build -f artio-ingest/deploy/platform-demo/docker/Dockerfile -t artio-demo .
