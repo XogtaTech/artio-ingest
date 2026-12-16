@@ -49,6 +49,17 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
+# Marquez, the lineage service, publishes x86-64 images only. Docker Desktop
+# and Colima run those anywhere (Rosetta or QEMU); an Arm Linux host without
+# x86-64 emulation cannot, and Marquez would never start. Asked once, here,
+# rather than found out in phase 1.
+if [ "$(uname -m)" != x86_64 ] && ! docker run --rm --platform linux/amd64 busybox:1.37 true >/dev/null 2>&1; then
+  echo "artio-demo: this $(uname -m) machine cannot run x86-64 images, and Marquez (lineage) publishes no other." >&2
+  echo "  Install x86-64 emulation once on the host, then run the demo again:" >&2
+  echo "    docker run --privileged --rm tonistiigi/binfmt --install amd64" >&2
+  exit 1
+fi
+
 stop() {
   echo "artio-demo: stopping the estate"
   ./estate.sh 0 >/dev/null 2>&1
