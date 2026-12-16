@@ -17,10 +17,8 @@ taken on the way, is under [docs/history/](docs/history/),
 ## Status
 
 There is no tagged release yet: `main` is what exists, and every push to it is
-gated by CI. Three words below mean three different things:
+gated by CI. Two words below mean two different things:
 
-- **Production-proven**: has run a customer's production workload.
-  **Nothing here has yet.**
 - **Live-tested**: run end to end against real servers or files in a recorded
   run whose evidence is committed (the scale matrix, the platform demo, the
   measurements, the benchmarks).
