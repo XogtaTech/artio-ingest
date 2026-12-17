@@ -1,0 +1,122 @@
+verified xogta-target-0.1.0-linux-amd64.tar.gz
+installed target 0.1.0 into /opt/xogta/target/versions/0.1.0
+
+== packages
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart ovs-vswitchd.service ovsdb-server.service packagekit.service ssh.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ user manager service: systemd[6778]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+
+== network
+private network: 10.0.0.7 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.timer'
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.service'
+invoke-rc.d: policy-rc.d denied execution of restart.
+/usr/sbin/policy-rc.d returned 101, not running 'restart uuidd.service uuidd.socket'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart packagekit.service polkit.service rsyslog.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service
+
+Service restarts being deferred:
+ systemctl restart ModemManager.service
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #30: sshd[6848]
+ root @ user manager service: systemd[6778]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+striping /dev/nvme0n1 /dev/nvme1n1 into /dev/md0
+/srv/target: 7.0T on /dev/md0
+
+== object store
+seaweedfs 4.47 installed
+
+== bucket
+object store on https://10.0.0.7:9000, bucket landing
+
+== catalog
+warning: could not create the bucket; create it with: weed shell -master 10.0.0.7:9333
+catalog at /srv/target/catalog/estate.db, warehouse s3://landing/warehouse
+
+== metrics
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/prometheus-node-exporter.service → /usr/lib/systemd/system/prometheus-node-exporter.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start prometheus-node-exporter.service'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #30: sshd[6848]
+ root @ user manager service: systemd[6778]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+node exporter on 10.0.0.7:9100
+
+== firewall
+
+== ready
+Sep 23 15:04:23 m8 weed[8641]: I0923 15:04:23.060420 masterclient.go:586 .master masterClient reconnection attempt #79
+Sep 23 15:04:23 m8 weed[8641]: glog: exiting because of error: log: cannot create log: open /tmp/weed.m8.seaweed.log.INFO.20260923-150423.8641: read-only file system
+Sep 23 15:04:24 m8 weed[8641]: I0923 15:04:24.062118 masterclient.go:586 .master masterClient reconnection attempt #80
+Sep 23 15:04:24 m8 weed[8641]: I0923 15:04:24.062118 masterclient.go:586 .master masterClient reconnection attempt #80
+Sep 23 15:04:24 m8 weed[8641]: glog: exiting because of error: log: cannot create log: open /tmp/weed.m8.seaweed.log.INFO.20260923-150424.8641: read-only file system
+Sep 23 15:04:24 m8 weed[8641]: I0923 15:04:24.552501 volume_grpc_client_to_master.go:98 checkWithMaster 10.0.0.7:9333: get master 10.0.0.7:9333 configuration: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial unix /tmp/seaweedfs-master-grpc-19333.sock: connect: no such file or directory"
+Sep 23 15:04:24 m8 weed[8641]: I0923 15:04:24.552501 volume_grpc_client_to_master.go:98 checkWithMaster 10.0.0.7:9333: get master 10.0.0.7:9333 configuration: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial unix /tmp/seaweedfs-master-grpc-19333.sock: connect: no such file or directory"
+Sep 23 15:04:24 m8 weed[8641]: glog: exiting because of error: log: cannot create log: open /tmp/weed.m8.seaweed.log.INFO.20260923-150424.8641: read-only file system
+Sep 23 15:04:25 m8 weed[8641]: I0923 15:04:25.063536 masterclient.go:586 .master masterClient reconnection attempt #81
+Sep 23 15:04:25 m8 weed[8641]: I0923 15:04:25.063536 masterclient.go:586 .master masterClient reconnection attempt #81
+Sep 23 15:04:25 m8 weed[8641]: glog: exiting because of error: log: cannot create log: open /tmp/weed.m8.seaweed.log.INFO.20260923-150425.8641: read-only file system
+Sep 23 15:04:26 m8 weed[8641]: I0923 15:04:26.064896 masterclient.go:586 .master masterClient reconnection attempt #82
+Sep 23 15:04:26 m8 weed[8641]: I0923 15:04:26.064896 masterclient.go:586 .master masterClient reconnection attempt #82
+Sep 23 15:04:26 m8 weed[8641]: glog: exiting because of error: log: cannot create log: open /tmp/weed.m8.seaweed.log.INFO.20260923-150426.8641: read-only file system
+Sep 23 15:04:26 m8 weed[8641]: I0923 15:04:26.211853 master_grpc_server.go:598 + client .adminShell@6812af0f-97c3-49a1-810f-ce1378c3b62a
+Sep 23 15:04:26 m8 weed[8641]: I0923 15:04:26.211853 master_grpc_server.go:598 + client .adminShell@6812af0f-97c3-49a1-810f-ce1378c3b62a
+Sep 23 15:04:26 m8 weed[8641]: glog: exiting because of error: log: cannot create log: open /tmp/weed.m8.seaweed.log.INFO.20260923-150426.8641: read-only file system
+Sep 23 15:04:26 m8 weed[8641]: I0923 15:04:26.320792 master_grpc_server.go:613 - client .adminShell@6812af0f-97c3-49a1-810f-ce1378c3b62a
+Sep 23 15:04:26 m8 weed[8641]: I0923 15:04:26.320792 master_grpc_server.go:613 - client .adminShell@6812af0f-97c3-49a1-810f-ce1378c3b62a
+Sep 23 15:04:26 m8 weed[8641]: glog: exiting because of error: log: cannot create log: open /tmp/weed.m8.seaweed.log.INFO.20260923-150426.8641: read-only file system
+error: the object store did not become ready

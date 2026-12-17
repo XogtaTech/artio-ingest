@@ -1,0 +1,1 @@
+convert: shard 0: writing record 262144: tokenize: column card_number: tokstage: column card_number: tokclient: 6 attempts: tokclient: vault error 500

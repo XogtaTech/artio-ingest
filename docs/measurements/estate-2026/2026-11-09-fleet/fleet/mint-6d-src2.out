@@ -1,0 +1,2 @@
+mint-6d-src2 n=1 dw=24 10s rows=0 | flow=0/s | pans=1712128 (155648/s) | assigned=57344 (5213/s) | reused=0 | mints=16384 (1489/s) | failed=1
+--- first error ---

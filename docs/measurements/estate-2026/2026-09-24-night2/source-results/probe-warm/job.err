@@ -1,0 +1,35 @@
+panic: blob (key "probe-warm/part.parquet") (code=Unknown): upload multipart failed, upload id: 61349e2a56c218a042bf0596ec7c0bc9dc5a417a_fe783257303a4478ad6f20234f41f220, cause: operation error S3: UploadPart, exceeded maximum number of attempts, 3, https response error StatusCode: 500, RequestID: 18D864C051039FFD2D6A4E57, HostID: , api error InternalError: We encountered an internal error, please try again.
+
+goroutine 148 [running]:
+github.com/apache/arrow-go/v18/parquet/file.(*ByteArrayColumnChunkWriter).WriteBatchSpaced(0x30a2877e4600, {0x30a1f3bee000, 0x20000, 0x20000}, {0x30a12268a000, 0x30a3d3bb80e0?, 0x40000}, {0x0, 0x0, 0x0}, ...)
+	github.com/apache/arrow-go/v18@v18.6.0/parquet/file/column_writer_types.gen.go:1522 +0x43d
+github.com/apache/arrow-go/v18/parquet/pqarrow.writeDenseArrow(0x30a0fb9c80a0, {0x32897a0, 0x30a2877e4600}, {0x3280480, 0x30a6029a0a00}, {0x30a12268a000, 0x20000, 0x40000}, {0x0, 0x0, ...}, ...)
+	github.com/apache/arrow-go/v18@v18.6.0/parquet/pqarrow/encode_arrow.go:515 +0x4705
+github.com/apache/arrow-go/v18/parquet/pqarrow.WriteArrowToColumn({0x324c818, 0x30a0fb73aa20}, {0x32897a0, 0x30a2877e4600}, {0x3280480, 0x30a6029a0a00}, {0x30a12268a000, 0x20000, 0x40000}, {0x0, ...}, ...)
+	github.com/apache/arrow-go/v18@v18.6.0/parquet/pqarrow/encode_arrow.go:234 +0x325
+github.com/apache/arrow-go/v18/parquet/pqarrow.(*arrowColumnWriter).Write(0x30a0fbc406e0, {0x324c818, 0x30a0fb73aa20})
+	github.com/apache/arrow-go/v18@v18.6.0/parquet/pqarrow/encode_arrow.go:195 +0x53a
+github.com/apache/arrow-go/v18/parquet/pqarrow.(*FileWriter).WriteColumnChunked(0x30a0fb676150, 0x60737a0?, 0x30a0fbc407b8?, 0x1?)
+	github.com/apache/arrow-go/v18@v18.6.0/parquet/pqarrow/file_writer.go:443 +0x136
+github.com/apache/arrow-go/v18/parquet/pqarrow.(*FileWriter).WriteColumnData(0x30a0fb676150, {0x3280480, 0x30a1825e73b0})
+	github.com/apache/arrow-go/v18@v18.6.0/parquet/pqarrow/file_writer.go:455 +0x130
+github.com/apache/arrow-go/v18/parquet/pqarrow.(*FileWriter).Write(0x30a0fb676150, {0x327a1b0, 0x30a0fc0269c0})
+	github.com/apache/arrow-go/v18@v18.6.0/parquet/pqarrow/file_writer.go:348 +0x312
+github.com/XogtaTech/snook-decode/parquetw.(*Writer).flush(0x30a0fbc30a88)
+	github.com/XogtaTech/snook-decode@v0.0.0/parquetw/writer.go:437 +0x96
+github.com/XogtaTech/snook-decode/parquetw.(*Writer).finishRecord(0x30a0fbc30a88, {0x30a3ced67c00, 0x1e9, 0x1e9}, {0x0, 0x0})
+	github.com/XogtaTech/snook-decode@v0.0.0/parquetw/writer.go:401 +0x9eb
+github.com/XogtaTech/snook-decode/parquetw.(*Writer).WriteRecord(0x30a0fbc30a88, {0x30a3ced67c00, 0x1e9, 0x1e9})
+	github.com/XogtaTech/snook-decode@v0.0.0/parquetw/writer.go:314 +0x7e5
+github.com/XogtaTech/snook-decode/convert.runWithRootSharded(_, {_, _}, _, _, {0x30a0fb6512c0, 0x30a0fb5975c0, {0x0, 0x0, 0x0}, ...})
+	github.com/XogtaTech/snook-decode@v0.0.0/convert/convert.go:274 +0x845
+github.com/XogtaTech/snook-decode/convert.runWithRoot(_, {_, _}, {_, _}, {0x30a0fb6512c0, 0x30a0fb5975c0, {0x0, 0x0, 0x0}, ...})
+	github.com/XogtaTech/snook-decode@v0.0.0/convert/convert.go:151 +0xd0
+github.com/XogtaTech/snook-decode/convert.RunWithConfig({_, _}, {_, _}, {_, _}, {0x30a0fb6512c0, 0x30a0fb5975c0, {0x0, 0x0, ...}, ...})
+	github.com/XogtaTech/snook-decode@v0.0.0/convert/convert.go:75 +0x18e
+main.decodeRange(_, {_, _}, _, {_, _}, _, _, {0x30a0fb6512c0, 0x30a0fb5975c0, ...})
+	github.com/XogtaTech/snook-extract/cmd/snook-extract/decodepar.go:211 +0x372
+main.runDecodeParallel.func2()
+	github.com/XogtaTech/snook-extract/cmd/snook-extract/decodepar.go:184 +0x205
+created by main.runDecodeParallel in goroutine 1
+	github.com/XogtaTech/snook-extract/cmd/snook-extract/decodepar.go:181 +0x6f7

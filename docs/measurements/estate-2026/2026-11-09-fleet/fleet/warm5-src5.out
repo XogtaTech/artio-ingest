@@ -1,0 +1,1 @@
+warm5-src5 n=1 dw=48 278s rows=10000000 | aggregate flow=35842/s | per-pipeline=35842/s | failed=0

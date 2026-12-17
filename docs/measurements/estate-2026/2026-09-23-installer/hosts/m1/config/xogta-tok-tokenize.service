@@ -1,0 +1,26 @@
+[Unit]
+Description=xogtatech custody tokenize service
+After=xogta-tok-vaultsvc.service xogta-tok-hmacsvc.service
+Requires=xogta-tok-vaultsvc.service xogta-tok-hmacsvc.service
+
+[Service]
+Type=simple
+User=tok
+Group=tok
+EnvironmentFile=/etc/xogta/custody-runtime.env
+ExecStart=/opt/xogta/custody/current/bin/tok-tokenize -addr 127.0.0.1:8081 -admin-addr 10.0.0.1:9466 \
+  -hmac-socket /run/tokenization/hmac.sock -shard-dir /var/lib/tokenization/shards -partitions 64 \
+  -tls-cert /etc/xogta/custody/tls.crt -tls-key /etc/xogta/custody/tls.key -client-ca /etc/xogta/custody/ca.pem \
+  -vault-endpoint https://127.0.0.1:8444 \
+  -vault-ca /etc/xogta/custody/ca.pem -vault-client-cert /etc/xogta/custody/tls.crt -vault-client-key /etc/xogta/custody/tls.key
+Restart=on-failure
+RestartSec=5s
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/tokenization/shards /run/tokenization
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

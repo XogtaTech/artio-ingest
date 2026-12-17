@@ -1,0 +1,2 @@
+snook-extract: 20000000 rows -> s3://landing/cell-w64c128/part.parquet (64 shards) (10081187272 bytes)
+manifest: /w/results/cell-w64c128/manifest.json

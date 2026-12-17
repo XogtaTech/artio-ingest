@@ -1,0 +1,2 @@
+mint-1-src1 n=1 dw=24 108s rows=10000000 | flow=91743/s | pans=10000000 (91743/s) | assigned=10000000 (91743/s) | reused=0 | mints=10000000 (91743/s) | failed=0
+  commits: custody 89700 (822/s, 8 per 1k rows) | keyring 2057 (18/s, 0 per 1k rows)

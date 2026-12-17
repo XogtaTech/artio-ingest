@@ -1,0 +1,5 @@
+probe-warm rc=2 215s rows=0 | flow=0/s | pans=34078720 (157771/s) | mints=0 (0/s)
+--- error ---
+panic: blob (key "probe-warm/part.parquet") (code=Unknown): upload multipart failed, upload id: 61349e2a56c218a042bf0596ec7c0bc9dc5a417a_fe783257303a4478ad6f20234f41f220, cause: operation error S3: UploadPart, exceeded maximum number of attempts, 3, https response error StatusCode: 500, RequestID: 18D864C051039FFD2D6A4E57, HostID: , api error InternalError: We encountered an internal error, please try again.
+github.com/apache/arrow-go/v18/parquet/file.(*ByteArrayColumnChunkWriter).WriteBatchSpaced(0x30a2877e4600, {0x30a1f3bee000, 0x20000, 0x20000}, {0x30a12268a000, 0x30a3d3bb80e0?, 0x40000}, {0x0, 0x0, 0x0}, ...)
+github.com/apache/arrow-go/v18/parquet/pqarrow.writeDenseArrow(0x30a0fb9c80a0, {0x32897a0, 0x30a2877e4600}, {0x3280480, 0x30a6029a0a00}, {0x30a12268a000, 0x20000, 0x40000}, {0x0, 0x0, ...}, ...)

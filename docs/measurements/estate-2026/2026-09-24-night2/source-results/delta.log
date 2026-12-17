@@ -1,0 +1,1 @@
+delta-probe rc=0 479s rows=100000000 | flow=208333/s | pans=100000000 (208333/s) | mints=0 (0/s)

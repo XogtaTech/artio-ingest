@@ -1,0 +1,6 @@
+cold-100m-c rc=2 672s rows=0 | flow=0/s | pans=9830400 (14606/s) | mints=378880 (562/s)
+--- error ---
+SIGQUIT: quit
+PC=0x494d41 m=0 sigcode=0
+
+goroutine 0 gp=0x604e880 m=0 mp=0x6050b00 [idle]:

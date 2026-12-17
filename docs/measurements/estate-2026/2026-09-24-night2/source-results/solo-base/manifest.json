@@ -1,0 +1,979 @@
+{
+  "manifest_version": "1",
+  "tool": "snook-extract",
+  "tool_version": "dev",
+  "mode": "db2-unload",
+  "table": "bench.wide",
+  "source": {
+    "loadcard_path": "/w/cust.cpy",
+    "loadcard_sha256": "sha256:26e6889cd02c5356bdae50bd4b8bcd31dcbbdd37ef90acd8d68a6828a39bce1e",
+    "data_path": "/w/slice-20m.dat",
+    "data_sha256": "sha256:77811713c2f17f396ab728bfc5609b3247d1e2712c62d5c2f2401930e1642ad0"
+  },
+  "output": {
+    "path": "s3://landing/solo-base/part.parquet",
+    "bytes": 10032269095,
+    "sha256": "sha256:55ba4b71af1f188af8b42518f297fa9898b3e75083831906b584cce7d7714efb",
+    "rows": 20000000,
+    "parts": [
+      {
+        "path": "s3://landing/solo-base/part.parquet",
+        "bytes": 314634790,
+        "sha256": "sha256:97321f2282115a0e1d487c094b9f6675ee87b00b1e54d216054a650fd34dd78b",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00001.parquet",
+        "bytes": 312256749,
+        "sha256": "sha256:c25821183349a2628f536a2ad12a8fada8f5f3085fd09b559ce01e11d56b1d75",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00002.parquet",
+        "bytes": 312706283,
+        "sha256": "sha256:4b932e10faa79fe6abbf239253f27cb8f963844f5cec65bb3771875900aed9d6",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00003.parquet",
+        "bytes": 314551794,
+        "sha256": "sha256:9ad55d9447fba872c0506868e8925c18f3239d8283357a72e30ac8d96cf1744c",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00004.parquet",
+        "bytes": 314459980,
+        "sha256": "sha256:52714669122cdbfd67d8fa5a7722b412bea572421fd30d0e28809e2a3ed78947",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00005.parquet",
+        "bytes": 312301636,
+        "sha256": "sha256:9d4191ad4a8f56a64c52b02ba4ce2e28b9f2b68978107dff26fc055e2aacac25",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00006.parquet",
+        "bytes": 312655617,
+        "sha256": "sha256:cc910818dabb7a081178204ed5bf7c3f1ad428daa5e8a9f1119b825269f0c5f5",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00007.parquet",
+        "bytes": 314493915,
+        "sha256": "sha256:10403a2ee3b60fff708badf4d3b641478cb0a1c27442742a49e0f7b80d9b77c1",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00008.parquet",
+        "bytes": 314636751,
+        "sha256": "sha256:32ff7e9063095ed025650ecfacaaee662fc32156c54592a32ef9ed242e3b3d7e",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00009.parquet",
+        "bytes": 312255129,
+        "sha256": "sha256:57be6e6ce9983afd3a189dddd6ccf99851962e3a9fec0f5cabcb254972ab04f4",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00010.parquet",
+        "bytes": 312711525,
+        "sha256": "sha256:2fdc1134531fa4ef102cb88d119218a9819a402b9a3307dd9a1543bfe3c98c84",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00011.parquet",
+        "bytes": 314550677,
+        "sha256": "sha256:e94b780bd61660971dc24164216e453c72f28fce38fb5e8a024da7ae7677cd69",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00012.parquet",
+        "bytes": 314459667,
+        "sha256": "sha256:1508441eeefb83dec4f700614e9da763f6408a55a62592ca223e1f850a437180",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00013.parquet",
+        "bytes": 312301504,
+        "sha256": "sha256:7f718d41d2de2f7d42323920ef116a54e20121d352b3391c1380c5d196ba9257",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00014.parquet",
+        "bytes": 312657135,
+        "sha256": "sha256:9602d25ebf210a5a0a0ba0f28c4be854292e14753d7f43aa1903b124cdde9f9b",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00015.parquet",
+        "bytes": 314494614,
+        "sha256": "sha256:497ccb989f26288197593c151e1ee1bd39c29e93049ae8736da201f90adf7063",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00016.parquet",
+        "bytes": 314635043,
+        "sha256": "sha256:cb65d4aad3a6e5e1b06e27fd4621bbd1eca908d0cb53322e4cf36be86fc410ff",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00017.parquet",
+        "bytes": 312257773,
+        "sha256": "sha256:94447e67e4a6f5cab82cb821888b4d6ad667f259f32575959a5ecb5ba1e0b770",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00018.parquet",
+        "bytes": 312707399,
+        "sha256": "sha256:af66cd6ffbf1f9e52029058d81cd5637d4f68fc578c0c8d1421ea55f457d6e94",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00019.parquet",
+        "bytes": 314551627,
+        "sha256": "sha256:01f834cec1eae7980f97e70005c37f21fbbf92b2997fdbb4352197c601d375a8",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00020.parquet",
+        "bytes": 314464172,
+        "sha256": "sha256:c51d07a701cbb705f5d1dfbc0e261b69f05c03dd2f843d2bf600fe194830e6c6",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00021.parquet",
+        "bytes": 312301912,
+        "sha256": "sha256:26e24692391d4616c9188c1cfe63326e3d3c0a9d85a75f7675ba5088fab6043c",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00022.parquet",
+        "bytes": 312659253,
+        "sha256": "sha256:00d16ab47bdcd114f792c957b788b0be827c6c5eeb460d06c66cd70272718a1b",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00023.parquet",
+        "bytes": 314494698,
+        "sha256": "sha256:82261e6cc6fb9df249d383975cf6338d7a0596777fa2df4a71df647cbb6e15df",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00024.parquet",
+        "bytes": 314636456,
+        "sha256": "sha256:24671c69e0219b817e8d82a3366a97c9351bf5fe01cf641e41f3a2f8ff1e706f",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00025.parquet",
+        "bytes": 312255950,
+        "sha256": "sha256:b0505577652e3c98a778171d6e5f3525c3f12c84541ceb0d6047c060864eb333",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00026.parquet",
+        "bytes": 312709689,
+        "sha256": "sha256:5f71b5f210edae964adc88c2d883fa4818ebf22fe5d065526688ab5f28983cb4",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00027.parquet",
+        "bytes": 314551053,
+        "sha256": "sha256:0c0d9df87fe141582aae52bf921900e0f920c6bea0b786793211083b37821d25",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00028.parquet",
+        "bytes": 314461441,
+        "sha256": "sha256:2fa30cad989fb1c8c1ddbf902a8fc164e74ab4dd46b30820b41a0f155b3d93b4",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00029.parquet",
+        "bytes": 312302696,
+        "sha256": "sha256:c3eb899bf805e1d08788d36fe570c150ef43378aedb9c66042a5b4deb8ed3f95",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00030.parquet",
+        "bytes": 312657389,
+        "sha256": "sha256:3fac7adb0373278b06c05b4c3aaa181a93c73870d8f9ed4482c7debc78988033",
+        "rows": 625000,
+        "query": ""
+      },
+      {
+        "path": "s3://landing/solo-base/part-00031.parquet",
+        "bytes": 314494778,
+        "sha256": "sha256:ef95eb4d6296565c08520a3b7eaf0826a887cce53be402853e377bcb4a8b9f40",
+        "rows": 625000,
+        "query": ""
+      }
+    ]
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "cust_id",
+        "type": "display:cat1:d10.s0",
+        "nullable": false,
+        "physical_type": "int64",
+        "iceberg_type": "long"
+      },
+      {
+        "name": "card_number",
+        "type": "display:cat0:x16",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "ssn",
+        "type": "display:cat0:x9",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "phone",
+        "type": "display:cat0:x10",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_01",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_02",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_03",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_04",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_05",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_06",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_07",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_08",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_09",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_10",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_11",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_12",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_13",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_14",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_15",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_16",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_17",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_18",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_19",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_20",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_21",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_22",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_23",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_24",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_25",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_26",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_27",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_28",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_29",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "txt_30",
+        "type": "display:cat0:x6",
+        "nullable": false,
+        "physical_type": "utf8",
+        "iceberg_type": "string"
+      },
+      {
+        "name": "num_01",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_02",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_03",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_04",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_05",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_06",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_07",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_08",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_09",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_10",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_11",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_12",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_13",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_14",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_15",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_16",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_17",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_18",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_19",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_20",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_21",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_22",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_23",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_24",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_25",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_26",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_27",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_28",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_29",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_30",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_31",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_32",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_33",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_34",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_35",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_36",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_37",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_38",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_39",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "num_40",
+        "type": "display:cat1:d4.s0",
+        "nullable": false,
+        "physical_type": "int32",
+        "iceberg_type": "int"
+      },
+      {
+        "name": "amt_01",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_02",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_03",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_04",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_05",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_06",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_07",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_08",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_09",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_10",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_11",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_12",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_13",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_14",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_15",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_16",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_17",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_18",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_19",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_20",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_21",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_22",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_23",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_24",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_25",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      },
+      {
+        "name": "amt_26",
+        "type": "usage2:cat1:d7.s2:signed",
+        "nullable": false,
+        "physical_type": "decimal(7, 2)",
+        "iceberg_type": "decimal(7,2)"
+      }
+    ],
+    "fingerprint": "sha256:1b73decc02e0e61623f2ebd1a683cf4c5884f7f7e4693983e4dc8e64e3d785a5"
+  },
+  "tokenization": {
+    "mode": "fpe+vault-token+encrypt+pseudonymize+mask",
+    "columns": [
+      "ssn",
+      "phone",
+      "txt_02"
+    ],
+    "vault_columns": [
+      "card_number"
+    ],
+    "pseudonymize_columns": [
+      "phone"
+    ],
+    "mask_columns": [
+      "txt_02"
+    ],
+    "encrypt_columns": [
+      "txt_01"
+    ],
+    "values_encrypted": 20000000,
+    "values_tokenized": 100000000,
+    "values_empty": 0,
+    "values_sent": 40000000
+  },
+  "started_at": "2026-09-25T01:47:51Z",
+  "completed_at": "2026-09-25T01:49:14Z",
+  "chain": {
+    "self_sha256": "sha256:af42ff2e9fe4a13055c2276b9e1710e5c6a59b572125ff2c029331e2c4bc0516"
+  }
+}

@@ -1,0 +1,2 @@
+snook-extract: 20000000 rows -> s3://landing/fine-w24-win32768/part.parquet (24 shards) (10021289128 bytes)
+manifest: /w/results/fine-w24-win32768/manifest.json

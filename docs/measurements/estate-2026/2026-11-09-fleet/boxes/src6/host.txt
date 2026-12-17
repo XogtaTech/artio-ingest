@@ -1,0 +1,24 @@
+== host
+box8
+48
+               total        used        free      shared  buff/cache   available
+Mem:             755          13         585           0         161         741
+NAME         SIZE TYPE  MOUNTPOINT
+nvme0n1      3.5T disk  
+├─nvme0n1p1  488M part  /boot/efi
+└─nvme0n1p2  3.5T part  
+  └─md0      3.5T raid1 /
+nvme1n1      3.5T disk  
+├─nvme1n1p1  488M part  /boot/efi/ubuntu2
+└─nvme1n1p2  3.5T part  
+  └─md0      3.5T raid1 /
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/md0        3.5T  168G  3.1T   6% /
+Personalities : [raid1] 
+md0 : active raid1 nvme1n1p2[1] nvme0n1p2[0]
+      3750095872 blocks super 1.2 [2/2] [UU]
+      bitmap: 3/28 pages [12KB], 65536KB chunk
+
+unused devices: <none>
+== docker
+srcdb2	icr.io/db2_community/db2	Up 5 hours

@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> /w/out-warm-local/part.parquet (96 shards) (49873492674 bytes)
+manifest: /w/results/warm-local/manifest.json

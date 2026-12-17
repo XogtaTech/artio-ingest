@@ -1,0 +1,3 @@
+cold-100m-b rc=1 541s rows=0 | flow=0/s | pans=21825412 (40268/s) | mints=2348932 (4333/s)
+--- error ---
+convert: shard 0: writing record 131072: tokenize: column txt_01: tokstage: column txt_01: context deadline exceeded

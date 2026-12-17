@@ -1,0 +1,104 @@
+verified xogta-source-0.1.0-linux-amd64.tar.gz
+installed source 0.1.0 into /opt/xogta/source/versions/0.1.0
+
+== packages
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart ovs-vswitchd.service ovsdb-server.service packagekit.service ssh.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ user manager service: systemd[6771]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+
+== network
+private network: 10.0.0.5 (vlan, no tunnel)
+
+== workspace
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.timer'
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.service'
+invoke-rc.d: policy-rc.d denied execution of restart.
+/usr/sbin/policy-rc.d returned 101, not running 'restart uuidd.service uuidd.socket'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart packagekit.service polkit.service rsyslog.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service
+
+Service restarts being deferred:
+ systemctl restart ModemManager.service
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #29: sshd[6766]
+ root @ user manager service: systemd[6771]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+striping /dev/nvme0n1 /dev/nvme1n1 into /dev/md0
+/srv/xogta: 7.0T on /dev/md0
+  6.9T free on /srv/xogta
+
+== cpu
+112 threads, 56 physical cores, 2 NUMA nodes
+
+== destination
+destination: s3://landing on https://10.0.0.7:9000
+
+== upstream (ebcdic)
+generator: /usr/local/bin/xogta-gen
+
+== credentials
+wrote /etc/xogta/source.env
+
+== metrics
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/prometheus-node-exporter.service → /usr/lib/systemd/system/prometheus-node-exporter.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start prometheus-node-exporter.service'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #29: sshd[6766]
+ root @ user manager service: systemd[6771]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+node exporter on 10.0.0.5:9100
+
+== firewall
+
+== reachability
+done: source. Run a job with:  set -a; . /etc/xogta/source.env; set +a
+warning: cannot reach the keyring at https://10.0.0.2:18090 — install that role first, or check the mesh
+warning: cannot reach the custody gateway at https://10.0.0.1:8443 — install that role first, or check the mesh

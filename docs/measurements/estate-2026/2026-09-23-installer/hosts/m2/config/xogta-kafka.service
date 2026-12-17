@@ -1,0 +1,17 @@
+[Unit]
+Description=xogtatech source kafka broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kafka
+Group=kafka
+Environment=KAFKA_HEAP_OPTS=-Xmx8g -Xms8g
+ExecStart=/opt/kafka/bin/kafka-server-start.sh /etc/xogta/kafka.properties
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

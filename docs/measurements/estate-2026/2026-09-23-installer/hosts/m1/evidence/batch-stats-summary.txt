@@ -1,0 +1,7 @@
+Summary of evidence/batch-stats.jsonl (27 MB, not committed): the tokenize
+service's 'batch tokenized' log lines on the installed custody host.
+
+batches  124357
+rows     96578844
+first    2026-09-23T17:58:35.582831388Z
+last     2026-09-23T20:57:09.520680914Z

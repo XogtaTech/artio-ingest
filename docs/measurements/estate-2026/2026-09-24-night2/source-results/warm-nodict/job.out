@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> s3://landing/warm-nodict/part.parquet (96 shards) (38927359491 bytes)
+manifest: /w/results/warm-nodict/manifest.json

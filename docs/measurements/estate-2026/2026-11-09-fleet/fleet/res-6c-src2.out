@@ -1,0 +1,1 @@
+res-6c-src2 n=1 dw=48 15s rows=10000000 | aggregate flow=625000/s | per-pipeline=625000/s | failed=0

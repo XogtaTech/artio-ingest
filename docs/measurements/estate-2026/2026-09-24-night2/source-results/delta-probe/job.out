@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> s3://landing/delta-probe/part.parquet (96 shards) (49873492674 bytes)
+manifest: /w/results/delta-probe/manifest.json

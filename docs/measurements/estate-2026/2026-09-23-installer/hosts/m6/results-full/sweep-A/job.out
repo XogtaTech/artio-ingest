@@ -1,0 +1,2 @@
+snook-extract: 10000000 rows -> s3://landing/m6/sweep-A/part.parquet (56 shards) (5082977725 bytes)
+manifest: /srv/xogta/results/sweep-A/manifest.json

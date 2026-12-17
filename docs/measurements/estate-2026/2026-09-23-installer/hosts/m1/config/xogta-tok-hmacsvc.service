@@ -1,0 +1,29 @@
+[Unit]
+Description=xogtatech custody HMAC service (k_index)
+After=vault.service xogta-vault-unseal.service
+Requires=xogta-vault-unseal.service
+
+[Service]
+Type=simple
+User=tok
+Group=tok
+EnvironmentFile=/etc/xogta/custody-runtime.env
+RuntimeDirectory=tokenization
+RuntimeDirectoryMode=0750
+ExecStart=/opt/xogta/custody/current/bin/tok-hmacsvc -socket /run/tokenization/hmac.sock \
+  -vault-addr ${VAULT_ADDR} -vault-ca-cert ${VAULT_CACERT} \
+  -vault-role-id ${HMAC_RID} -vault-secret-id ${HMAC_SID}
+Restart=on-failure
+RestartSec=5s
+AmbientCapabilities=CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_IPC_LOCK
+LimitMEMLOCK=infinity
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/tokenization
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

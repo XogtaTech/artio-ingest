@@ -1,0 +1,2 @@
+snook-extract: 20000000 rows -> s3://landing/scale6-0/part.parquet (32 shards) (10032269095 bytes)
+manifest: /w/results/scale6-0/manifest.json

@@ -1,0 +1,1 @@
+allkinds-kafka kind=kafka n=1 dw=48 41s rows=10000000 | aggregate flow=238095/s | per-pipeline=238095/s | failed=0

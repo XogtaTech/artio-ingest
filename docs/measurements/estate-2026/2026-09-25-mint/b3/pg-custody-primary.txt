@@ -1,0 +1,14 @@
+settings
+checkpoint_timeout=1800
+full_page_writes=on
+max_wal_size=65536
+shared_buffers=8388608
+synchronous_commit=on
+synchronous_standby_names=standby1
+wal_compression=pglz
+checkpointer
+4 timed, 1 forced, 4692s write
+size
+2533 MB
+replication
+standby1 streaming sync

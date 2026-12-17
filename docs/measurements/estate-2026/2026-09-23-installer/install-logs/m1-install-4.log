@@ -1,0 +1,33 @@
+verified xogta-custody-0.1.0-linux-amd64.tar.gz
+installed custody 0.1.0 into /opt/xogta/custody/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.1 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/srv/pg is already a mount: 3.5T on /dev/nvme0n1
+
+== users and directories
+
+== hashicorp vault
+
+== key material and policies
+policies and AppRoles issued: one identity per service
+
+== postgres 17
+2026-09-23 16:03:11.174 UTC [170954] FATAL:  could not load server certificate file "/var/lib/postgresql/17/custody/server.crt": No such file or directory
+2026-09-23 16:03:11.175 UTC [170954] LOG:  database system is shut down
+pg_ctl: could not start server
+Examine the log output.
+2026-09-23 16:03:11.417 UTC [170964] FATAL:  could not load server certificate file "/var/lib/postgresql/17/custody/server.crt": No such file or directory
+2026-09-23 16:03:11.417 UTC [170964] LOG:  database system is shut down
+pg_ctl: could not start server
+Examine the log output.
+Job for postgresql@17-custody.service failed because the control process exited with error code.
+See "systemctl status postgresql@17-custody.service" and "journalctl -xeu postgresql@17-custody.service" for details.
+error: the custody cluster would not start

@@ -1,0 +1,1 @@
+allkinds-ebcdicR n=1 dw=48 38s rows=30000000 | aggregate flow=769230/s | per-pipeline=769230/s | failed=0

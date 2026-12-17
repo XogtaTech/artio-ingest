@@ -66,6 +66,9 @@ platform: either the correct 1.7.0 syntax for the storage-type feature flag, or
 Polaris configured with static S3 credentials instead of STS assume-role.
 
 Worth finishing, because Polaris is the only open-source catalog that speaks the
-protocol this platform writes through, and `catalogprofile` claims behaviour for
-a `polaris` provider that has never run against Polaris — only against the REST
-fixture, which has different auth and a prefix in every path.
+protocol this platform writes through. The `polaris` provider itself has run
+against a real Polaris since: Apache Polaris on AKS over ADLS Gen2 was the third
+catalog on every contract on the platform demo's days 10 and 11, every ingestion
+committed into it, and Artio DR replicated to and from it
+(`deploy/platform-demo/GUIDE-previous.md`, section 5k). What is unfinished is
+this local stack, not the provider.

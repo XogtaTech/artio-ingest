@@ -1,0 +1,2 @@
+snook-extract: 10000000 rows -> s3://landing/mintfix-w96c96n32768/part.parquet (96 shards) (5168419077 bytes)
+manifest: /w/results/mintfix-w96c96n32768/manifest.json

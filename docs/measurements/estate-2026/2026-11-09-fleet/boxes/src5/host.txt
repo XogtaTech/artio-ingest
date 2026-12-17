@@ -1,0 +1,25 @@
+== host
+box5
+48
+               total        used        free      shared  buff/cache   available
+Mem:             377          17          98           9         274         360
+NAME          SIZE TYPE  MOUNTPOINT
+nvme1n1     894.3G disk  
+├─nvme1n1p1   488M part  /boot/efi/ubuntu2
+└─nvme1n1p2 893.8G part  
+  └─md0     893.6G raid1 /
+nvme0n1     894.3G disk  
+├─nvme0n1p1   488M part  /boot/efi
+└─nvme0n1p2 893.8G part  
+  └─md0     893.6G raid1 /
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/md0        879G  306G  529G  37% /
+Personalities : [raid1] 
+md0 : active raid1 nvme1n1p2[1] nvme0n1p2[0]
+      937049088 blocks super 1.2 [2/2] [UU]
+      bitmap: 4/7 pages [16KB], 65536KB chunk
+
+unused devices: <none>
+== docker
+rivals5m-pg	postgres:16	Up 33 minutes
+srckafka	apache/kafka:3.9.1	Up 6 hours

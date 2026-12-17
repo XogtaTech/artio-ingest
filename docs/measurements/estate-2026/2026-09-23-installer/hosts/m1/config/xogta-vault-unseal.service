@@ -1,0 +1,16 @@
+[Unit]
+Description=unseal HashiCorp Vault for the custody services
+After=vault.service
+Requires=vault.service
+Before=xogta-tok-hmacsvc.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+EnvironmentFile=/etc/xogta/vault-init.env
+Environment=VAULT_ADDR=https://127.0.0.1:8200
+Environment=VAULT_CACERT=/etc/xogta/tls/ca.pem
+ExecStart=/bin/sh -c 'for i in $(seq 1 60); do vault status >/dev/null 2>&1 && break; sleep 1; done; vault status -format=json | grep -q \'"sealed": false\' || vault operator unseal "$VAULT_UNSEAL_KEY"'
+
+[Install]
+WantedBy=multi-user.target

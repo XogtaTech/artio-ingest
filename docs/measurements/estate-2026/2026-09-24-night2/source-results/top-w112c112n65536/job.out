@@ -1,0 +1,2 @@
+snook-extract: 20000000 rows -> s3://landing/top-w112c112n65536/part.parquet (112 shards) (10165996028 bytes)
+manifest: /w/results/top-w112c112n65536/manifest.json

@@ -1,0 +1,25 @@
+copybook: /srv/xogta/cust.cpy
+== mint slices: 20 x 10000000 rows, disjoint cards and customers (1000000000 distinct)
+  slice-0.dat: 4.6G cards=10000000 base=1000000000
+  slice-1.dat: 4.6G cards=10000000 base=1010000000
+  slice-2.dat: 4.6G cards=10000000 base=1020000000
+  slice-3.dat: 4.6G cards=10000000 base=1030000000
+  slice-4.dat: 4.6G cards=10000000 base=1040000000
+  slice-5.dat: 4.6G cards=10000000 base=1050000000
+  slice-6.dat: 4.6G cards=10000000 base=1060000000
+  slice-7.dat: 4.6G cards=10000000 base=1070000000
+  slice-8.dat: 4.6G cards=10000000 base=1080000000
+  slice-9.dat: 4.6G cards=10000000 base=1090000000
+  slice-10.dat: 4.6G cards=10000000 base=1100000000
+  slice-11.dat: 4.6G cards=10000000 base=1110000000
+  slice-12.dat: 4.6G cards=10000000 base=1120000000
+  slice-13.dat: 4.6G cards=10000000 base=1130000000
+  slice-14.dat: 4.6G cards=10000000 base=1140000000
+  slice-15.dat: 4.6G cards=10000000 base=1150000000
+  slice-16.dat: 4.6G cards=10000000 base=1160000000
+  slice-17.dat: 4.6G cards=10000000 base=1170000000
+  slice-18.dat: 4.6G cards=10000000 base=1180000000
+  slice-19.dat: 4.6G cards=10000000 base=1190000000
+
+corpus: 92G in 20 slices
+/dev/md0        879G  106G  729G  13% /
