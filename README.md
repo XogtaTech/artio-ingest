@@ -128,6 +128,12 @@ make and no `replace` to resolve:
     go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.2.1
     go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.3.0
 
+Each command is a Go module with a version of its own, tagged
+`<module>/v<version>`, and moves only when that module changes: Artio Ingest
+v1.5.0 ships artio-extract v1.4.1 and artio-run v1.4.0, and the rest as they
+were. Each release in [CHANGELOG.md](CHANGELOG.md) lists the module versions
+it ships, and those above are the current ones.
+
 From a checkout, `sh docs/install.sh [prefix]` builds all of them and
 `artio-etl` into `<prefix>/bin` (see [docs/INSTALL.md](docs/INSTALL.md)). To
 see the authoring UI with a sample Postgres source and an Iceberg catalog,
