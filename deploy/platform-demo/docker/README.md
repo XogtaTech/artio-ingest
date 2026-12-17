@@ -103,13 +103,11 @@ Docker engine of its own inside the container. Running an engine inside a
 container needs `--privileged`. Nothing it starts is published beyond the
 five ports above.
 
-What `--privileged` reaches depends on where Docker runs. On a Mac (Docker
-Desktop, Colima) the container runs in Docker's Linux virtual machine, and
-the flag reaches that machine, not macOS. On Windows it is the WSL 2 virtual
-machine, not Windows. On a Linux host it is the host itself, so there run the
-demo on a machine set aside for it, or use the host route instead:
-`run-all.sh` in a checkout runs the same demo with the machine's own Docker
-and no privileged container ([../README.md](../README.md)).
+`--privileged` is there only to orchestrate Docker in Docker. Artio itself
+needs none of it: its images run as non-root users with no added privileges.
+Run the demo with Colima or any other Docker engine through `run-all.sh`
+([../README.md](../README.md)), or Artio on Kubernetes or your own cluster,
+and no container is privileged.
 
 ## Build it
 
