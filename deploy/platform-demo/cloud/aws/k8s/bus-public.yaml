@@ -1,7 +1,12 @@
-# The bus reachable from outside the cluster: the GKE agent joins the same
-# master over this address. Password authentication as inside; for the demo
-# no TLS on the wire, which a production bus would add (a certificate on the
-# Postgres, sslmode=verify-full in every DSN) — noted in README finding 49.
+# Optional: the bus reachable from outside the cluster, for agents on GKE,
+# AKS or another network to join the same master. Not applied by default;
+# cloud/aws/deploy.sh applies it only with BUS_PUBLIC=1 and BUS_SOURCE_RANGES
+# set, rendering REPLACE_SOURCE_RANGES into the peers' CIDRs. Applied as it
+# stands, the API server refuses it: the placeholder is not a CIDR.
+#
+# The listener is the same TLS-only PostgreSQL as inside (bus-postgres.yaml):
+# hostssl with password authentication, and every agent verifies the
+# server's certificate and name (sslmode=verify-full).
 apiVersion: v1
 kind: Service
 metadata:
@@ -12,5 +17,6 @@ metadata:
     service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
 spec:
   type: LoadBalancer
+  loadBalancerSourceRanges: [REPLACE_SOURCE_RANGES]
   selector: { app: artio-orchestra-bus }
   ports: [{ port: 5432, targetPort: pg, name: pg }]

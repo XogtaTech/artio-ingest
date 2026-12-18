@@ -37,6 +37,11 @@ master:
   notifications:
     secretName: artio-orchestra-notification-webhooks
     secretKey: webhooks.json
+# The bus's CA, mounted where the DSN's sslrootcert names it
+# (/var/run/artio-orchestra/postgres-ca/ca.crt).
+postgresTls:
+  caSecretName: artio-orchestra-bus-ca
+  caSecretKey: ca.crt
 transport: postgres
 bus:
   postgres:

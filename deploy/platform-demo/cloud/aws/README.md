@@ -20,9 +20,28 @@ the Secret `artio-orchestra-bus-database`), and installs Artio Orchestra's maste
 charts from the artio-orchestra repository. `master-values.yaml` keeps every durable
 thing in the bus's Postgres (`storageBackend: postgres`), header auth, no
 Airflow, and `updateStrategy: Recreate`, since two nodes have no room for a
-second master beside the first (finding 65). `k8s/bus-public.yaml` puts an
-NLB in front of the bus so the GKE agent can join the same master
-(password authentication, no TLS for the demo; finding 49).
+second master beside the first (finding 65).
+
+**The bus.** Private by default: a ClusterIP Service, reached by the agent
+in the cluster and by this machine through `kubectl port-forward`
+(`artio-orchestra/up-cloud.sh`). Every TCP session is TLS — `pg_hba.conf`
+admits `hostssl` only — with a server certificate that `deploy.sh` issues
+from a CA of its own (Secret `artio-orchestra-bus-tls`; the CA's key is
+discarded after issuance, the CA certificate is the Secret
+`artio-orchestra-bus-ca`). The master and every agent connect with
+`sslmode=verify-full` against that CA, which the `postgresTls` option of
+Artio Orchestra's master and agent charts mounts where the DSN's
+`sslrootcert` names it.
+For agents in other clouds, run
+
+    BUS_PUBLIC=1 BUS_SOURCE_RANGES=<their egress CIDRs, comma-separated> cloud/aws/deploy.sh
+
+which adds the NLB of `k8s/bus-public.yaml`, open only to those ranges
+(an open range such as `0.0.0.0/0` is refused), records its address in
+`.state/artio-orchestra/bus-public.host` and re-issues the certificate to
+name it. `cloud/gcp/deploy.sh` and `cloud/azure/deploy.sh` then give their
+agents a verify-full DSN to that address (`bus-agent-secrets.sh`). A run
+without `BUS_PUBLIC=1` removes the NLB again.
 `down.sh [up|down]` scales the nodegroup (`NODEGROUP`, default `work5`) to
 zero or back to two, keeping the cluster and the bus's volume; when the demo
 user may not update the nodegroup it prints the command for CloudShell.

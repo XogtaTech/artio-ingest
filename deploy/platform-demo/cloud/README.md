@@ -6,7 +6,7 @@ Vault (`vault/put.sh cloud/<cloud> …`) and reach the tools by reference.
 
 | Directory | Holds |
 |---|---|
-| `aws/` | `policy-this-machine.json`, the IAM policy for this machine's principal (Run 1); for EKS (Run 2) `deploy.sh`, `down.sh`, the values for Artio Orchestra's master and agent charts (`master-values.yaml`, `agent-values.yaml`), the agent image with artio-etl in it (`agent.Dockerfile`) and the namespace, storage class and bus manifests under `k8s/` |
+| `aws/` | `policy-this-machine.json`, the IAM policy for this machine's principal (Run 1); for EKS (Run 2) `deploy.sh`, `down.sh`, the values for Artio Orchestra's master and agent charts (`master-values.yaml`, `agent-values.yaml`), the agent image with artio-etl in it (`agent.Dockerfile`), the bus secrets for agents in other clusters (`bus-agent-secrets.sh`) and the namespace, storage class and bus manifests under `k8s/` |
 | `gcp/` | the Cloud Shell commands for the service account, the bucket and the BigLake catalog (Run 1) and for the GKE cluster and its workload-identity binding (Run 2) in its README; `deploy.sh` and `agent-values.yaml` for the agent chart on GKE |
 | `teardown-all.sh` | Delete the estate in every cloud. Read-only by default; `--delete` removes the clusters and the NAT gateways, load balancers, volumes and elastic IPs that keep billing after them; `--nuke` removes the containing GCP project, the Azure resource groups and the eksctl CloudFormation stacks. AWS has no delete-all below closing the account, which is why the three modes differ per cloud. |
 | `azure/` | a note on the service principal and the Polaris catalog it would use; no scripts or values yet |
@@ -20,7 +20,8 @@ its tools expect:
     secret/artio/cloud/azure      the keys azure/README.md names; nothing reads them yet
 
 `vault/env.sh cloud/<cloud>` logs in with the artio-run AppRole and exports
-that secret's keys into the shell; for GCP it also writes the key file to
+that secret's keys into the shell (typed into bash or zsh; a script, in any
+shell, sources `vault/env.sh` and calls `artio_vault_env cloud/<cloud>`); for GCP it also writes the key file to
 `.state/vault/gcp-key.json` and derives `CATALOG_URI`, `CATALOG_PROPS` and
 `LANDED_PREFIX`. `env.sh` selects the target from `ARTIO_TARGET` or, absent
 that, `.state/target` (local, the default; aws; gcp; azure; or several,
