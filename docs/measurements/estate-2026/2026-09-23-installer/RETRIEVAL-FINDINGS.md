@@ -4,6 +4,22 @@
 > host whose log this analyses, m1, was 2× AMD EPYC 7443 (96 threads), per its
 > `hosts/m1/facts.txt`; the line below names the other seven hosts' CPU.
 
+> **Status since (added 18 December 2026).** The three Artio Custody changes
+> this file asks for landed on 6 November 2026 and are in every Artio Custody
+> release, v1.0.0 onward:
+>
+> - **HMAC client pool**: tokenize sends a batch's chunks through the HMAC
+>   service concurrently, each on its own pooled connection (`-hmac-conns`;
+>   artio-custody commit `3ca2391`).
+> - **Replication gate moved into assignment**: a batch that only looks up
+>   existing tokens no longer waits on the gate, so the per-batch fixed cost in
+>   section 1 is gone (same commit).
+> - **Compaction finished**: `Compact` writes and renames into place and the
+>   index survives a restart, with tests for reopen, merge during compaction,
+>   a failed compaction and compaction under load (commit `a119d96`).
+>
+> The 9 November fleet session ran on that code: see `../2026-11-09-fleet/`.
+
 > **Correction (after deeper analysis).** An earlier version of this file blamed
 > the memory index and quoted "8.57 us per row". That figure came from a
 > least-squares fit that mixed uncontended batches with queued ones and
