@@ -14,6 +14,9 @@ This README is the current record. How it got here, with the measurements
 taken on the way, is under [docs/history/](docs/history/),
 [docs/measurements/](docs/measurements/) and [docs/articles/](docs/articles/).
 
+**Pilots, commercial licences and questions:** contact@xogtatech.com. Part of
+the [Artio data platform](https://github.com/xogtatech/artio).
+
 ## Status
 
 The current release is v1.5.0 ([CHANGELOG.md](CHANGELOG.md)), and every push
