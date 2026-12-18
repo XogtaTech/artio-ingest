@@ -29,9 +29,9 @@ admits `hostssl` only — with a server certificate that `deploy.sh` issues
 from a CA of its own (Secret `artio-orchestra-bus-tls`; the CA's key is
 discarded after issuance, the CA certificate is the Secret
 `artio-orchestra-bus-ca`). The master and every agent connect with
-`sslmode=verify-full` against that CA, which the charts' `postgresTls`
-option mounts where the DSN's `sslrootcert` names it (Artio Orchestra's
-master and agent charts with `postgresTls`).
+`sslmode=verify-full` against that CA, which the `postgresTls` option of
+Artio Orchestra's master and agent charts mounts where the DSN's
+`sslrootcert` names it.
 For agents in other clouds, run
 
     BUS_PUBLIC=1 BUS_SOURCE_RANGES=<their egress CIDRs, comma-separated> cloud/aws/deploy.sh
