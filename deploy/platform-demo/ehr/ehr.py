@@ -283,14 +283,37 @@ def contract_doc(kind: str, table: str) -> dict:
     return c
 
 
-def _toolchain_digest() -> str:
+def _runner_identity() -> dict:
+    """The artio-run the jobs run: its digest and the version it reports.
+
+    On this machine there is no image, so the binary's digest is what
+    container_image_digest pins; the context also carries it as
+    runner_digest, which artio-run checks against itself before it moves any
+    data. Without a binary that can name itself there is nothing true to
+    record, so the contracts are not written (as the Onboard schema page's
+    registration refuses, artio-ingest-api orchestra.runner_identity).
+    """
     import hashlib
+    import subprocess
     binary = pathlib.Path(os.environ.get("ARTIO_BIN") or pathlib.Path.home() / ".artio" / "bin") / "artio-run"
+    if not binary.is_file():
+        sys.exit(f"ehr.py: artio-run is not at {binary}, so the runs' contexts cannot name it; "
+                 f"run ./setup.sh, or set ARTIO_BIN to the directory holding the artio-run the jobs run")
     h = hashlib.sha256()
-    with open(binary, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return "sha256:" + h.hexdigest()
+    try:
+        with open(binary, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        out = subprocess.run([str(binary), "version"], capture_output=True, text=True,
+                             timeout=30, check=True).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        sys.exit(f"ehr.py: artio-run at {binary} could not be identified: {e}")
+    m = re.match(r"\s*artio-run\s+(\S+)(?:\s+\(([0-9A-Za-z]+)\))?(\s+\(modified\))?", out)
+    version = ("artio-run/" + m.group(1) + (f"+{m.group(2)}" if m.group(2) else "")
+               + (".modified" if m.group(3) else "")) if m else ""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~+/-]*", version):
+        sys.exit(f"ehr.py: artio-run at {binary} did not report a usable version: {out.strip()[:200]!r}")
+    return {"digest": "sha256:" + h.hexdigest(), "component_version": version}
 
 
 def _ehr_only(what: str) -> None:
@@ -302,28 +325,32 @@ def _ehr_only(what: str) -> None:
 def contracts(kind: str) -> None:
     _ehr_only("contracts")
     import yaml
+    import hashlib
+    runner = _runner_identity()
     CONTRACTS.mkdir(parents=True, exist_ok=True)
     CONTEXTS.mkdir(parents=True, exist_ok=True)
     for table in S.TABLES:
         name = S.pipeline_name(kind, table)
         doc = contract_doc(kind, table)
-        (CONTRACTS / f"{name}.yaml").write_text(
-            f"# From deploy/scale/artifacts/contracts/{S.pipeline_name(BORROWED.get(kind, kind), table)}.yaml"
-            " by ehr/ehr.py; do not edit.\n"
-            + yaml.safe_dump(doc, sort_keys=False, width=100))
+        text = (f"# From deploy/scale/artifacts/contracts/{S.pipeline_name(BORROWED.get(kind, kind), table)}.yaml"
+                " by ehr/ehr.py; do not edit.\n"
+                + yaml.safe_dump(doc, sort_keys=False, width=100))
+        (CONTRACTS / f"{name}.yaml").write_text(text)
         (CONTEXTS / f"context-{name}.json").write_text(json.dumps({
             "tenant_id": "xogta", "project_id": PROJECT,
             "dataset_id": doc["destination"]["table"],
             "correlation_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "artio:ehr:" + name)),
             "environment_id": "platform-demo",
             "identity_audit_handle": "ehr@platform-demo",
-            "component_version": "artio-run/0.1.0",
-            "definition_version": f"{name}/1",
+            "component_version": runner["component_version"],
+            # Changes when the contract does.
+            "definition_version": f"{name}/{hashlib.sha256(text.encode()).hexdigest()[:16]}",
             "retention_class": "standard",
             "classification": "phi",
             # What ran it: on this machine no image, so the digest of the
             # artio-run binary the job runs, which is what the field pins.
-            "container_image_digest": _toolchain_digest(),
+            "container_image_digest": runner["digest"],
+            "runner_digest": runner["digest"],
         }, indent=1))
     print(f"  {kind:<9} {len(S.TABLES)} contracts")
 
