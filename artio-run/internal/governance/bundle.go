@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -46,6 +47,13 @@ type Context struct {
 	ParentAttemptID    string `json:"parent_attempt_id,omitempty"`
 	RetentionClass     string `json:"retention_class,omitempty"`
 	Classification     string `json:"classification,omitempty"`
+
+	// RunnerDigest is the sha256 of the artio-run binary the job was
+	// registered for, when whoever registered it pinned one. The run checks
+	// it against its own executable before it moves any data (VerifyRunner),
+	// so a host with a different build refuses rather than producing
+	// evidence that names a build it was not.
+	RunnerDigest string `json:"runner_digest,omitempty"`
 }
 
 func LoadContext(path string) (*Context, error) {
@@ -98,11 +106,40 @@ func (context *Context) Validate() error {
 			"Artio Orchestra context container_image_digest must be sha256:<64 lowercase hex>, got %q",
 			context.ContainerImageDigest)
 	}
+	if context.RunnerDigest != "" && !imageDigest.MatchString(context.RunnerDigest) {
+		return fmt.Errorf(
+			"Artio Orchestra context runner_digest must be sha256:<64 lowercase hex>, got %q",
+			context.RunnerDigest)
+	}
 	if context.RetentionClass == "" {
 		context.RetentionClass = "audit-7y"
 	}
 	if context.Classification == "" {
 		context.Classification = "INTERNAL"
+	}
+	return nil
+}
+
+// VerifyRunner checks the binary at executable against the runner_digest
+// the context pins. A context that pins none passes: contexts written
+// before the field, and ones Orchestra writes for a container image.
+func (context *Context) VerifyRunner(executable string) error {
+	if context.RunnerDigest == "" {
+		return nil
+	}
+	f, err := os.Open(executable)
+	if err != nil {
+		return fmt.Errorf("Artio Orchestra context pins runner %s, and this runner cannot read itself to check: %w",
+			context.RunnerDigest, err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return fmt.Errorf("hash runner %s: %w", executable, err)
+	}
+	if got := "sha256:" + hex.EncodeToString(h.Sum(nil)); got != context.RunnerDigest {
+		return fmt.Errorf("this artio-run (%s, %s) is not the build the job was registered for (%s); "+
+			"refusing to run: install that build here, or register the job again", executable, got, context.RunnerDigest)
 	}
 	return nil
 }

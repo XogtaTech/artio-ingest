@@ -305,6 +305,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	gauges := newRunGauges(opts.Metrics)
 	var extractM *extractManifest
 	log.InfoContext(ctx, "run started", "flow", c.Flow(), "run_dir", runDir)
+	// On stdout, which an orchestrator keeps with its own run: the id that
+	// run.json records, so the two can be matched without guessing by time.
+	fmt.Printf("artio-run: run %s started — %s\n", runID, runDir)
 
 	cSHA, err := fileSHA256(contractPath)
 	if err != nil {

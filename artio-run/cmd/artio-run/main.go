@@ -268,6 +268,21 @@ func runRun(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
+		// Before anything moves: the build the job was registered for, when
+		// its context pins one, has to be the one running.
+		if artioOrchestraContext.RunnerDigest != "" {
+			exe, err := os.Executable()
+			if err == nil {
+				exe, err = filepath.EvalSymlinks(exe)
+			}
+			if err == nil {
+				err = artioOrchestraContext.VerifyRunner(exe)
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "run:", err)
+				return 2
+			}
+		}
 	} else if *evidenceOut != "" {
 		fmt.Fprintln(os.Stderr, "-evidence-out requires -artio-orchestra-context")
 		return 2

@@ -165,7 +165,11 @@ hints from contracts. A Artio Orchestra execution supplies non-secret run contex
 `component_version` must be a URI path, because it becomes the OpenLineage
 producer. `schedule_instance_id`, `attempt_id`, `attempt_number` and
 `parent_attempt_id` are carried when present. `retention_class` and
-`classification` default as shown.
+`classification` default as shown. `runner_digest`, when present, is the
+`sha256:<64 hex>` of the artio-run binary the job was registered for: the run
+hashes its own executable and refuses, before any data moves, if they differ.
+`artio-run version` prints the build that a registration records as
+`component_version`.
 
 ```bash
 artio-run run contracts/customer.yaml \
