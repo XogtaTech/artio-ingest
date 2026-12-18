@@ -1,7 +1,12 @@
 # The Artio Orchestra bus: one PostgreSQL in the cluster, the same transport the laptop
-# runs. The master and both agents speak to it; nothing else does. Its
+# runs. The master and the agents speak to it; nothing else does. Its
 # password is made at deploy time and lives in the Secret artio-orchestra-bus-database,
 # which the charts read by name.
+#
+# Every TCP session is TLS: pg_hba.conf below admits hostssl lines only, and
+# the server's certificate comes from the Secret artio-orchestra-bus-tls,
+# which deploy.sh issues from a CA of its own. The agents verify it
+# (sslmode=verify-full against that CA); the CA's key is never stored.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -13,6 +18,18 @@ spec:
   resources:
     requests:
       storage: 10Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: artio-orchestra-bus-hba
+  namespace: artio-orchestra
+data:
+  pg_hba.conf: |
+    # TYPE   DATABASE  USER  ADDRESS    METHOD
+    local    all       all              trust
+    hostssl  all       all   0.0.0.0/0  scram-sha-256
+    hostssl  all       all   ::/0       scram-sha-256
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -28,10 +45,31 @@ spec:
     metadata:
       labels: { app: artio-orchestra-bus }
     spec:
+      # PostgreSQL takes a private key only when its own user owns it with
+      # mode 0600; a Secret volume is root's, so the key is copied first.
+      initContainers:
+        - name: tls
+          image: postgres:17
+          command: ["sh", "-c", "install -o postgres -g postgres -m 0600 /tls-src/tls.key /tls/tls.key && install -o postgres -g postgres -m 0644 /tls-src/tls.crt /tls/tls.crt"]
+          volumeMounts:
+            - { name: tls-src, mountPath: /tls-src, readOnly: true }
+            - { name: tls, mountPath: /tls }
       containers:
         - name: postgres
           image: postgres:17
-          args: ["-c", "max_connections=200"]
+          args:
+            - "-c"
+            - "max_connections=200"
+            - "-c"
+            - "ssl=on"
+            - "-c"
+            - "ssl_cert_file=/var/run/postgres-tls/tls.crt"
+            - "-c"
+            - "ssl_key_file=/var/run/postgres-tls/tls.key"
+            - "-c"
+            - "ssl_min_protocol_version=TLSv1.2"
+            - "-c"
+            - "hba_file=/etc/postgres-hba/pg_hba.conf"
           env:
             - name: POSTGRES_USER
               value: artio-orchestra
@@ -45,12 +83,20 @@ spec:
           ports: [{ containerPort: 5432, name: pg }]
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: tls, mountPath: /var/run/postgres-tls, readOnly: true }
+            - { name: hba, mountPath: /etc/postgres-hba, readOnly: true }
           readinessProbe:
             exec: { command: ["pg_isready", "-U", "artio-orchestra", "-d", "artio-orchestra"] }
             periodSeconds: 5
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: artio-orchestra-bus-data }
+        - name: tls-src
+          secret: { secretName: artio-orchestra-bus-tls, defaultMode: 0400 }
+        - name: tls
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: hba
+          configMap: { name: artio-orchestra-bus-hba }
 ---
 apiVersion: v1
 kind: Service

@@ -25,12 +25,16 @@ for p in bus api; do [ -f "$ST/forward-$p.pid" ] && { kill "$(cat "$ST/forward-$
 [ -f "$ST/agent.pid" ] && { kill "$(cat "$ST/agent.pid")" 2>/dev/null || true; }
 "$HERE/forward-cloud.sh"
 echo cloud > "$ST/mode"
-# The bus DSN as the cluster's secret holds it, re-addressed to the forward.
-# It carries the password, so it reaches the agent as an owner-only file
-# (NAME_FILE): the agent refuses it as a plain variable.
-DSN_FILE="$ST/cloud-bus-dsn"
-( umask 077; kubectl -n artio-orchestra get secret artio-orchestra-bus-database -o jsonpath='{.data.dsn}' | base64 -d |
-    sed 's#@artio-orchestra-bus.artio-orchestra.svc.cluster.local:5432#@127.0.0.1:5439#' > "$DSN_FILE" ); chmod 600 "$DSN_FILE"
+# The bus DSN to the forward, verifying the bus's certificate (it names
+# 127.0.0.1) against the CA the cluster holds. It carries the password, so
+# it reaches the agent as an owner-only file (NAME_FILE): the agent refuses
+# it as a plain variable.
+DSN_FILE="$ST/cloud-bus-dsn"; CA_FILE="$ST/cloud-bus-ca.pem"
+kubectl -n artio-orchestra get secret artio-orchestra-bus-ca -o jsonpath='{.data.ARTIO_ORCHESTRA_BUS_CA_PEM}' | base64 -d > "$CA_FILE"
+[ -s "$CA_FILE" ] || { echo "the cluster has no bus CA (Secret artio-orchestra-bus-ca); run cloud/aws/deploy.sh" >&2; exit 2; }
+PW=$(kubectl -n artio-orchestra get secret artio-orchestra-bus-database -o jsonpath='{.data.password}' | base64 -d)
+( umask 077; printf 'postgresql://artio-orchestra:%s@127.0.0.1:5439/artio-orchestra?sslmode=verify-full&sslrootcert=%s\n' \
+    "$PW" "$(printf '%s' "$CA_FILE" | sed 's/%/%25/g; s/ /%20/g')" > "$DSN_FILE" ); chmod 600 "$DSN_FILE"; unset PW
 unset ARTIO_ORCHESTRA_BUS_DATABASE ARTIO_ORCHESTRA_JOURNAL_DATABASE
 ( export PYTHONPATH="$PP" ARTIO_ORCHESTRA_TENANT_ID=xogta ARTIO_ORCHESTRA_REPOSITORY_ROOT="$ARTIO_ORCHESTRA" \
     ARTIO_ORCHESTRA_TRANSPORT=postgres ARTIO_ORCHESTRA_BUS_DATABASE_FILE="$DSN_FILE" ARTIO_ORCHESTRA_BUS_LABEL=PostgreSQL \
@@ -39,5 +43,5 @@ unset ARTIO_ORCHESTRA_BUS_DATABASE ARTIO_ORCHESTRA_JOURNAL_DATABASE
     ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE_FILE="$DSN_FILE" \
     ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES=
   nohup "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 & echo $! > "$ST/agent.pid" )
-curl -s http://127.0.0.1:${ARTIO_ORCHESTRA_PORT:-8080}/health/ready; echo
+curl -s "http://127.0.0.1:${ARTIO_ORCHESTRA_PORT:-8080}/health/ready"; echo
 echo "master on the cluster at :${ARTIO_ORCHESTRA_PORT:-8080} (forwarded — the console, register.py and every driver see it where the local one was); bus at :5439 (forwarded); this machine's agent mac-host-agent in platform-demo; logs in $ST/logs"

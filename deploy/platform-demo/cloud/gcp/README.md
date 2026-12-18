@@ -71,13 +71,17 @@ kubeconfig of its own (`.state/vault/gke.kubeconfig`, mode 600), pushes
 the agent image to `$REGION-docker.pkg.dev/$PROJECT/artio-demo` with the
 key as the registry password, and installs the agent chart pointed at the
 master on EKS through the bus's public address
-(`cloud/aws/k8s/bus-public.yaml`, an NLB in front of the bus; password
-authentication, no TLS for the demo). Run it as
+(`cloud/aws/k8s/bus-public.yaml`: an NLB open to named source ranges, TLS
+enforced by the server, and the agent verifying the certificate and name
+with `sslmode=verify-full`; see `cloud/aws/README.md`). Publish the bus
+first with `BUS_PUBLIC=1 BUS_SOURCE_RANGES=<the GKE egress CIDRs>
+cloud/aws/deploy.sh`, then run
 
-    . vault/env.sh cloud/gcp && . vault/env.sh cloud/aws && ARTIO_ORCHESTRA_BUS_PUBLIC_HOST=<the NLB's address> cloud/gcp/deploy.sh
+    . vault/env.sh cloud/gcp && . vault/env.sh cloud/aws && cloud/gcp/deploy.sh
 
-It needs the AWS secret too, to read the bus DSN from the EKS cluster's
-Secret; `GCP_REGION` (default `us-central1`) and `CLUSTER` (default
+It needs the AWS secret too, to read the bus's password and CA from the
+EKS cluster's Secrets (`ARTIO_ORCHESTRA_BUS_PUBLIC_HOST` overrides the
+address `cloud/aws/deploy.sh` recorded); `GCP_REGION` (default `us-central1`) and `CLUSTER` (default
 `artio-demo`) name the cluster; `PUSH=0` leaves the image alone. The image
 it pushes is the local tag `artio-orchestra-agent-artio:gke`, built from
 `cloud/aws/agent.Dockerfile` with `--build-arg CLOUD=gke`, so that

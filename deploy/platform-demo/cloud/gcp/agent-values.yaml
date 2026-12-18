@@ -31,10 +31,16 @@ agent:
   resources:
     requests: { cpu: 500m, memory: 6Gi, ephemeral-storage: 10Gi }
     limits: { cpu: "2", memory: 6800Mi, ephemeral-storage: 10Gi }
+  # The bus's CA, which the image's entrypoint writes to the file the DSN
+  # names (cloud/aws/agent-entrypoint.sh).
+  extraEnvFrom:
+    - secretRef:
+        name: artio-orchestra-bus-ca
 transport: postgres
 bus:
   postgres:
-    secretName: artio-orchestra-bus-database
+    # sslmode=verify-full against the bus's CA (cloud/aws/deploy.sh).
+    secretName: artio-orchestra-bus-agent
     secretKey: dsn
 airflow:
   enabled: false
