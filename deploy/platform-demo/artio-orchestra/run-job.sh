@@ -44,7 +44,8 @@ RUNSTATE=${ARTIO_RUN_STATE:-$D/.state/runs}
 EVIDENCE=${ARTIO_EVIDENCE_DIR:-$D/evidence}
 # Each ingestion's Artio Orchestra context (dataset, definition version,
 # classification): the demo's own beside this script, unless the job names
-# a directory of its own (the EHR set writes one per contract).
+# a directory of its own (the EHR set writes one per contract; a job the
+# Onboard schema page registers names its contract revision's directories).
 CONTEXTS=${ARTIO_CONTEXT_DIR:-$D/artio-orchestra}
 name=$1; shift
 case "$kind" in
