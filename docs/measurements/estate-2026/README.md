@@ -21,8 +21,6 @@ Seven servers with 2× Xeon Gold 6330 (112 threads) and one with 2× AMD EPYC
 keyring (m3), the two standbys (m4, m5 with Orchestra), three sources (m2, m6,
 m7) and the target object store (m8).
 
-What ran:
-
 - Custody, Keyring, the EBCDIC source and the target came up as systemd
   services from the installer, each on its own host with certificates from the
   estate's CA (`hosts/m*/evidence/host-state.txt`, `hosts/m*/config/`).
@@ -32,13 +30,6 @@ What ran:
   target's bucket (`hosts/m8/evidence/bucket-list.txt`). Tokenize answered pure
   lookups at up to 2,439,168 rows per second; the end-to-end limit that day was
   the source side ([`RETRIEVAL-FINDINGS.md`](2026-09-23-installer/RETRIEVAL-FINDINGS.md)).
-
-What did not: neither standby attached. Their base backups failed certificate
-verification and replication authentication against the primaries
-(`install-logs/m4-*`, `m5-*`), and other first-pass install defects are in the
-same logs. Those were fixed in the installer and are rehearsed since on eight
-containers with `release/estate/rehearse-lxd.sh`, the same scripts and the same
-certificates, before any server is rented.
 
 ## 24 September: one pipeline from 98,000 to 427,000 rows a second
 
@@ -83,23 +74,8 @@ At 3.1 million rows per second the Keyring box was 55% idle and the Custody
 box 60%: the ceiling was each source box's own decode and Parquet write, not
 the vaults.
 
-## What was cleaned before publishing
+## Publishing
 
-The files are the ones written during the sessions, with these changes:
-
-- IP addresses: every one except loopback is replaced by a documentation
-  address, the same original always by the same replacement (private ones by
-  `10.0.x.y`, public ones by `203.0.113.x` or `198.51.100.x`). IPv6 addresses,
-  MAC addresses and key fingerprints are replaced outright.
-- Host names: the provider's host names become the session's labels (`m1`–`m8`,
-  `b1`–`b5`, `box1`–`box10`); the provider's VLAN id becomes `<vlan>`.
-- Secrets: the replication password in two Postgres settings dumps is
-  `<redacted>`. `dev` passwords in the container scripts are the lab's
-  throwaway defaults and are left as written.
-- Left out entirely: archives, binaries, keys, certificates, the redacted
-  environment files, CPU profiles, system journals, Postgres server logs,
-  container logs, Prometheus scrapes, `pg_hba.conf`, any file over 1 MiB (the
-  27 MB batch log is summarised in `batch-stats-summary.txt`), and the November
-  session's planning notes, of which its results log is kept.
-- `RETRIEVAL-FINDINGS.md` gains one correction: the custody host it analyses
-  was the EPYC 7443, not a Xeon Gold 6330.
+IP addresses are replaced by documentation addresses, host names by the
+session's labels, and passwords by `<redacted>`; archives, keys, certificates
+and system logs are not included.

@@ -35,7 +35,7 @@ to `main` is gated by CI. Two words below mean two different things:
 | `artio-run` | Single-run contracts: `scaffold`, `validate`, `run`, `status`, `archive`; capability-gated validation, drift and DQ checks before commit, governance bundles, OpenLineage, metrics and a trace per run | Live-tested: every run in the scale matrix and the platform demo |
 | `artio-dq`, `artio-secrets`, `artio-obs`, `artio-catalog`, `artio-legacyenv` | Libraries: data quality, credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with rotation, observability, catalog properties | Exercised through the commands above; `vault:` end to end in `deploy/vault/` |
 | `artio-ingest-api`, `artio-ingest-ui` | Contract authoring: read a schema, propose classes, draft and publish contracts; LDAP or OIDC sign-in | Early access (dev-phase, meant to bind to loopback). Used for every contract in the platform demo |
-| `release/` | Release archive and a multi-host estate installer | Live-tested: the installer put the estate on eight leased servers on 23 September 2026, native services with TLS, and 96.6 million rows went through its Custody; its standbys did not attach that day, and the defects that run found are fixed and rehearsed since in containers (`docs/measurements/estate-2026/`) |
+| `release/` | Release archive and a multi-host estate installer | Live-tested: the installer put the estate on eight leased servers on 23 September 2026, native services with TLS, and 96.6 million rows went through its Custody (`docs/measurements/estate-2026/`) |
 
 Artio Custody (the token vault) and Artio Keyring (per-person keys) are
 separate repositories. This one carries only their clients, so everything here

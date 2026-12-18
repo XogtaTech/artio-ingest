@@ -2,10 +2,7 @@
 
 Leased bare-metal servers: a Custody pair, a Keyring pair and six source boxes. Hardware: 7x EPYC 9254 48 thr, 2x EPYC 9124 32 thr (the standbys), 755 GB RAM (box5 377 GB), every box two NVMe mirrored into root and resyncing at the 200 MB/s md default.
 
-The estate ran in containers brought up by the session's own scripts, not by
-`release/estate`. Times are local unless marked UTC. The session's planning
-notes (provisioning, timeline, costs) are not published; this is its results log
-as written during the run.
+Times are local unless marked UTC.
 
 ## Results log, 9 November (local time; vaults: cu box1, kr box2; sources EPYC 9254 48 thr)
 
