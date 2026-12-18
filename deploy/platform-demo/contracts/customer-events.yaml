@@ -127,7 +127,3 @@ tokenization:
     mode: pseudonymize
     tweak_scope: dataset
     classified_by: values
-  - name: customer_id
-    class: pii
-    mode: none
-    classified_by: values

@@ -163,9 +163,9 @@ are in `contracts/`.
 
 | Pipeline | Protection declared | Destination |
 |---|---|---|
-| customer-profile-kyc | FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 → **encrypt** under the customer's own Artio Keyring key (erasable per person); SSN, ID_DOC_NUMBER → **fpe**; EMAIL → **pseudonymize** (joinable); PHONE_* → **mask** keep 4; POSTAL_CD → mask keep 3; CITY classified, in the clear. One job: its first run is the full load, every later run the watermark delta, and `mode=full` from Artio Orchestra a reload | `raw.customer_profile`, upsert on CUSTOMER_ID, watermark UPDATED_TS |
-| card-txn | card_number → **vault-token** through Artio Custody's batch door; customer_id classified, in the clear (the join key). One contract for the feed: its source is the landing pattern `.state/landing/card_txn_*.dat`, each run takes the oldest file the contract has not ingested, and the contract's `archive_to` moves the file out of the landing directory as the last step of a successful run. Artio Orchestra runs it on arrival: the job's schedule is a file watch, not a clock | `raw.card_txn`, direct-ingest append |
-| branch-lookup | manager_email, manager_name, phone classified, in the clear | `raw.branch`, upsert on branch_code |
+| customer-profile-kyc | FIRST_NAME, MIDDLE_NAME, LAST_NAME, DOB, ADDR_LINE1 → **encrypt** under the customer's own Artio Keyring key (erasable per person); SSN, ID_DOC_NUMBER → **fpe**; EMAIL → **pseudonymize** (joinable); PHONE_* → **mask** keep 4; POSTAL_CD → mask keep 3; CITY not classified (on its own, not personal data). One job: its first run is the full load, every later run the watermark delta, and `mode=full` from Artio Orchestra a reload | `raw.customer_profile`, upsert on CUSTOMER_ID, watermark UPDATED_TS |
+| card-txn | card_number → **vault-token** through Artio Custody's batch door; customer_id not classified (an internal surrogate key, and the join key). One contract for the feed: its source is the landing pattern `.state/landing/card_txn_*.dat`, each run takes the oldest file the contract has not ingested, and the contract's `archive_to` moves the file out of the landing directory as the last step of a successful run. Artio Orchestra runs it on arrival: the job's schedule is a file watch, not a clock | `raw.card_txn`, direct-ingest append |
+| branch-lookup | manager_email → **pseudonymize**; manager_name → **encrypt** under the branch's own key; phone → **mask** keep 4 | `raw.branch`, upsert on branch_code |
 
 What a downstream reader sees of the profile (`etl/probe_customer.pipeline.json`):
 

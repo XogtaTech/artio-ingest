@@ -283,13 +283,12 @@ walk through.
 
 What changes between the two files is what the lake may receive.
 `catalogs/local.json` says `"egress": "permitted"`: the lake is on this
-machine, so the columns the demo classifies and carries in the clear by
-decision (`customer_id` on the card feed and the stream, `CITY` on the
-profile) may land in it. `catalogs/clouds.json` says nothing, and a lake that
-is not a local path is held to `protected`: only protected values leave. A
-cloud run refuses those three contracts before reading a row, naming the
-column, until those columns are protected or the cloud lake is declared
-`permitted` (`artio-run/README.md`, "Destination egress policy").
+machine, so a column classified and carried in the clear may land in it.
+`catalogs/clouds.json` says nothing, and a lake that is not a local path is
+held to `protected`: every classified column leaves protected, and a contract
+that would carry one in the clear is refused before a row is read
+(`artio-run/README.md`, "Destination egress policy"). The four bank
+contracts protect every column they classify, so they run in both.
 
 ### The EHR set: breadth, as many tables as you want to test
 
@@ -384,7 +383,7 @@ platform has is used on this one table:
 | EMAIL | pii | **pseudonymize**, dataset scope | Artio Ingest: the same address gives the same pseudonym across the dataset, so joins survive |
 | PHONE_MOBILE, PHONE_HOME, PHONE_WORK | pii | **mask**, last 4 kept | Artio Ingest |
 | POSTAL_CD | pii | **mask**, last 3 kept | Artio Ingest |
-| CITY | pii | in the clear, by decision | |
+| CITY | not classified | carried as it is: on its own, a city is not personal data | |
 
 ![Classified](evidence/ui/customer-profile-kyc/04-classified.png)
 ![Decisions](evidence/ui/customer-profile-kyc/05-decisions.png)
@@ -718,7 +717,7 @@ table does:
 | ip_address | pii | **mask**, last 3 kept |
 | device | pii | **pseudonymize**, dataset scope |
 | session_id | pii | **pseudonymize**, dataset scope |
-| customer_id | pii | in the clear, by decision: the join key to the dimension |
+| customer_id | not classified | carried as it is: an internal surrogate key, and the join key to the dimension |
 
 ![The stream's decisions](evidence/ui/customer-events/05-decisions.png)
 ![The contract: a topic, a snapshot partitioned by the business day](evidence/ui/customer-events/08-contract.png)
@@ -773,8 +772,8 @@ and last event each holds (`probe_stream_windows`):
 | 2026-09-03 | 1000000 | 2026-09-03T00:00:00Z | 2026-09-03T23:59:59Z |
 
 In the stream's table the email, device and session are pseudonymised, the
-IP address is masked to its last three digits, and the customer id stays
-in the clear for the join.
+IP address is masked to its last three digits, and the customer id, an
+internal surrogate key, is carried as it is for the join.
 
 The gold table, one day per run (`probe_digital_days`): a million events
 a day over fifteen segment-and-channel rows, the failures and the
