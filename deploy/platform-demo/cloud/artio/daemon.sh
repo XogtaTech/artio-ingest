@@ -30,11 +30,15 @@ case "$PRIMARY" in aws|gcp|azure) ;; *) echo "daemon.sh: unknown primary $PRIMAR
 
 # Every cloud's secret, because a daemon on one cloud writes into another and
 # needs that other's credentials. The primary's own side needs none: the pod
-# reaches its own catalog and store with its own identity.
-. "$D/vault/env.sh" cloud/azure
-. "$D/vault/env.sh" cloud/databricks
-. "$D/vault/env.sh" cloud/gcp
-. "$D/vault/env.sh" cloud/aws
+# reaches its own catalog and store with its own identity. Each is named to
+# the function, not as an argument to `.`, which a POSIX sh does not pass;
+# a secret that does not load stops the script (set -e).
+# shellcheck source=SCRIPTDIR/../../vault/env.sh
+. "$D/vault/env.sh"
+artio_vault_env cloud/azure
+artio_vault_env cloud/databricks
+artio_vault_env cloud/gcp
+artio_vault_env cloud/aws
 
 case "$PRIMARY" in
   aws)   aws eks update-kubeconfig --region "${AWS_REGION:?}" --name "${CLUSTER:-artio-demo}" --kubeconfig "$D/.state/vault/eks.kubeconfig" >/dev/null

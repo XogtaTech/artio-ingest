@@ -104,17 +104,21 @@ export ARTIO_S3_PROPS="$CATALOG_PROPS"
 export ARTIO_TARGET="${ARTIO_TARGET:-$(cat "$D/.state/target" 2>/dev/null || echo local)}"
 # The words are walked without touching the positional parameters: a script
 # that sources this file (run-job.sh) still holds its own arguments after.
+# Each cloud's secret is named to artio_vault_env (vault/env.sh): a POSIX sh
+# does not pass arguments after `.`.
 _primary=""; _rest="$ARTIO_TARGET"
+# shellcheck source=vault/env.sh
+case " $_rest " in *" aws "*|*" gcp "*|*" azure "*) . "$D/vault/env.sh" ;; esac
 while [ -n "$_rest" ]; do
   _t="${_rest%% *}"
   case "$_rest" in *" "*) _rest="${_rest#* }" ;; *) _rest="" ;; esac
   case "$_t" in
     local|"") ;;
-    aws|gcp|azure) [ -z "$_primary" ] && _primary="$_t" || . "$D/vault/env.sh" "cloud/$_t" ;;
+    aws|gcp|azure) if [ -z "$_primary" ]; then _primary="$_t"; else artio_vault_env "cloud/$_t"; fi ;;
     *) echo "ARTIO_TARGET=$_t is not local, aws, gcp or azure" >&2 ;;
   esac
 done
-[ -n "$_primary" ] && . "$D/vault/env.sh" "cloud/$_primary"
+[ -n "$_primary" ] && artio_vault_env "cloud/$_primary"
 unset _t _rest _primary
 # Where bank-lake, the lake every contract and pipeline names, is for this
 # target: one catalogs file read by artio-run, artio-etl and the authoring API.
