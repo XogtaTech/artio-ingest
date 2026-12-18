@@ -18,8 +18,8 @@ named next to it.
 Seven servers with 2× Xeon Gold 6330 (112 threads) and one with 2× AMD EPYC
 7443 (96 threads), 251 GB of RAM each, Ubuntu 24.04 (`hosts/m*/facts.txt`).
 `estate.sh` gave each its roles (`hosts/m*/config/estate.conf`): custody (m1),
-keyring (m3), the two standbys (m4, m5 with Orchestra), three sources (m2, m6,
-m7) and the target object store (m8).
+keyring (m3), the two standby hosts (m4, m5 with Orchestra), three sources
+(m2, m6, m7) and the target object store (m8).
 
 - Custody, Keyring, the EBCDIC source and the target came up as systemd
   services from the installer, each on its own host with certificates from the
@@ -73,6 +73,23 @@ in `fleet/`, the fleet table in `fleet/FLEET.txt`):
 At 3.1 million rows per second the Keyring box was 55% idle and the Custody
 box 60%: the ceiling was each source box's own decode and Parquet write, not
 the vaults.
+
+## Standby replication across the sessions
+
+Each vault's PostgreSQL has a synchronous standby on its own server, so a
+committed token or key is on two machines before the caller hears back.
+
+| Session | Custody's standby | Keyring's standby | Evidence |
+|---|---|---|---|
+| 23 September, installer, native services | host provisioned; replication did not attach on this first installer run | the same | `2026-09-23-installer/install-logs/m4-*`, `m5-*` |
+| 25 September, containers | `streaming sync` from the first attempt, `synchronous_commit=on`, 0 bytes behind throughout | `streaming sync`; 128 MB behind on its slower disk until the WAL settings, then 0 | [`MINT-FINDINGS.md`](2026-09-25-mint/MINT-FINDINGS.md) |
+| 9 November, containers | `streaming sync`, `synchronous_commit=on`, on its own server for the whole session | the same | `2026-11-09-fleet/boxes/cu/pg-custody-primary.txt`, `boxes/kr/pg-keyring-primary.txt` |
+
+Every figure in the 25 September and 9 November sessions was measured with
+both vaults committing to a synchronous standby. The installer's certificate
+and replication-authentication fixes from the first run are rehearsed since on
+eight containers with `release/estate/rehearse-lxd.sh` before any server is
+rented.
 
 ## Publishing
 
