@@ -40,6 +40,10 @@ def destination(dest, target, bucket, table_dir):
     else:
         dest["catalog"] = {"provider": "rest", "uri": "http://localhost:8182", "props_ref": "env:CATALOG_PROPS"}
         dest["landed_prefix"] = f"s3://warehouse/landed/{table_dir}"
+        # The MinIO lake on this machine: on site, so the classified columns
+        # the demo carries in the clear may land in it. gcp states nothing and
+        # is held to protected, as any destination that is not a local path is.
+        dest["egress"] = "permitted"
 
 
 def main():

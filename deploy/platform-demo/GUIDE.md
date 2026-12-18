@@ -281,6 +281,16 @@ and nothing here needs a cloud account. The sources are produced in the
 shape today's contracts read, after the schema changes sections 9 and 10
 walk through.
 
+What changes between the two files is what the lake may receive.
+`catalogs/local.json` says `"egress": "permitted"`: the lake is on this
+machine, so the columns the demo classifies and carries in the clear by
+decision (`customer_id` on the card feed and the stream, `CITY` on the
+profile) may land in it. `catalogs/clouds.json` says nothing, and a lake that
+is not a local path is held to `protected`: only protected values leave. A
+cloud run refuses those three contracts before reading a row, naming the
+column, until those columns are protected or the cloud lake is declared
+`permitted` (`artio-run/README.md`, "Destination egress policy").
+
 ### The EHR set: breadth, as many tables as you want to test
 
 Beside the bank's four sources, `ehr/ehr.sh` runs an ambulatory EMR: 18

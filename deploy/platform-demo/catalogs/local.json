@@ -3,6 +3,7 @@
     "kind": "rest",
     "warehouse": "s3://warehouse/",
     "access": "readwrite",
+    "egress": "permitted",
     "properties": {
       "uri": "http://localhost:8182",
       "s3.access-key-id": "minioadmin",

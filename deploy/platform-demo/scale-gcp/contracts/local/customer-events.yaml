@@ -95,6 +95,7 @@ destination:
     mode: snapshot
     partition_by: business_date
   landed_prefix: s3://warehouse/landed/customer_event
+  egress: permitted
   create_if_absent: true
 policy:
   schema_check: fingerprint

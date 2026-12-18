@@ -274,6 +274,11 @@ def run_one(stype: str, table: str) -> dict:
         # 7. Execute.
         env = dict(os.environ)
         env["PATH"] = f"{BIN}:{env.get('PATH', '')}"
+        # The lab's lake is this box's REST catalog over a local warehouse: on
+        # site, so the classified columns the EMR set carries in the clear may
+        # land in it. Nothing in an inline REST contract can show that, so the
+        # run says it; a lake elsewhere is held to protected.
+        env["ARTIO_EGRESS"] = "permitted"
         proc = subprocess.run(
             [str(BIN / "artio-run"), "run", str(contract_path),
              "-state", str(STATE)],

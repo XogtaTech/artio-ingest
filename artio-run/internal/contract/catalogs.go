@@ -57,6 +57,12 @@ type CatalogEntry struct {
 	// one is committed into as well, over a copy of the same files: one load,
 	// several lakes. How many lakes there are is the environment's to say.
 	Also []string `json:"also,omitempty"`
+
+	// Egress is what this lake may receive, protected or permitted, stated
+	// by the environment that knows where the lake is. An on-site object
+	// store says permitted here; a lake left silent is protected unless its
+	// warehouse is a local path. See egress.go.
+	Egress string `json:"egress,omitempty"`
 }
 
 var (

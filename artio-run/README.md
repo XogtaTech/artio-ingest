@@ -28,6 +28,9 @@ chain-of-custody root. Every run directory also holds `openlineage.json`,
 the schema does not define, or asks for something the toolchain cannot do:
 `destination.format: delta` needs `-allow-delta` (validate and run), and
 `load.mode: scd2` is refused outright because artio-load has no such mode.
+It then checks the contract against its destination's egress policy (below)
+and prints the policy and who stated it; a contract its destination does not
+admit is `refused:`, exit 1.
 `scan-secrets` runs the same credential scan over files or directories and
 exits 1 on a finding, so it can gate a commit.
 
@@ -51,8 +54,9 @@ the run; its `data_file` becomes the source and its records, bytes and digests
 are reconciled and recorded under `reconciliation` in `run.json`),
 `-business-date`, `-artio-orchestra-context`, `-evidence-out`, `-events-out` (evidence
 events streamed one JSON object per line as they happen), `-openlineage-url`
-(or `OPENLINEAGE_URL`), `-metrics-push` (or `ARTIO_PUSHGATEWAY`) and
-`-allow-delta`.
+(or `OPENLINEAGE_URL`), `-metrics-push` (or `ARTIO_PUSHGATEWAY`),
+`-egress` (or `ARTIO_EGRESS`: the destination's egress policy for this run,
+`protected` or `permitted`; `validate` takes it too) and `-allow-delta`.
 
 The business date is the day the data is for, `YYYY-MM-DD`, from
 `-business-date`, else `ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE` or
@@ -136,6 +140,61 @@ Vault client; any other reference is resolved here and handed over as
 JSON object (the fields of artio-ship's Vault secret), or for `azure` to a
 bare SAS token; anything else fails the run before the extract (see
 "Credentials from a contract" in `artio-ship/README.md`).
+
+## Destination egress policy
+
+Classification and protection are separate decisions. A contract may
+classify a column and carry it in the clear (`mode: none`; for a pci column
+only with `descoping: none`, `unprotected_reason`, `acknowledged_by` and
+`acknowledged_at`), and such a contract is valid. Whether that column may
+reach the destination is the destination's policy:
+
+| Policy | What the destination admits |
+|---|---|
+| `protected` | Only protected values. Every classified column must be `vault-token`, `fpe`, `pseudonymize`, `mask` or `encrypt` (with `on_unavailable: fail`). A column declared `mode: none`, acknowledged or not, or `encrypt` with `on_unavailable: skip`, is refused. |
+| `permitted` | Classified columns carried in the clear, as the contract declares them. For a lake on the same site as the source. |
+
+The policy can be stated in three places, by whoever knows the answer:
+
+```yaml
+destination:
+    catalog: bank-lake
+    table: raw.customer
+    egress: protected               # protected | permitted
+```
+
+```json
+{"bank-lake": {"kind": "rest", "warehouse": "s3://warehouse/", "egress": "permitted", "...": "..."}}
+```
+
+and on the run, `-egress protected|permitted` or `ARTIO_EGRESS`. `protected`
+stated in any of them wins: a contract cannot loosen a lake whose catalogs
+entry says `protected`, and a run cannot loosen a contract that asked for
+it. `permitted` holds only where nothing states `protected`.
+
+With nothing stated, the destination decides. A run whose every write
+location is a local filesystem path (`file://` or a path with no scheme:
+the landed prefix, every mirror, and the storage behind every catalog
+committed to) is `permitted`. Anything else is `protected`: an object store,
+a catalog that keeps its own storage (an inline REST, Glue, BigLake or Unity
+catalog, a `catalogs_also` entry with `mirror: @table`), a mirror in another
+cloud. An on-site object store cannot be told from a cloud bucket by its
+URL, so it is `protected` until its catalogs entry, the contract or the run
+says `permitted`.
+
+The check runs in `validate` and again as the first thing `run` does: before
+a run directory is created, before the source is opened, and so before any
+row is written to the landed prefix or a mirror or committed to any catalog.
+The refusal names each column, its class and mode, the policy and where the
+policy came from. It cannot carry a value, because none has been read:
+
+    egress policy protected (from the default, as the storage behind catalog
+    bank-lake is not a local path) refuses "customer_id" (pii, mode none): ...
+
+`run.json` records the policy each run was held to under `egress`, beside
+`protection.classified_unprotected`. The policy sees what the contract
+classifies; a sensitive column left out of `tokenization` entirely is not
+classified, and is not something the policy can refuse.
 
 ## Artio Orchestra scheduling
 
