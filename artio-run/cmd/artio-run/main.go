@@ -33,10 +33,11 @@ func usage() {
 
 Usage:
   artio-run scaffold -from-manifest <extract.manifest.json> [-name <n>] [-o <dir>]
-  artio-run validate <contract.yaml>
+  artio-run validate <contract.yaml> [-egress protected|permitted]
   artio-run scan-secrets <contract.yaml|dir> ...
 	artio-run run <contract.yaml> [-incremental] [-state <dir>] [-bin-dir <dir>]
 					 [-artio-orchestra-context <context.json>] [-evidence-out <bundle.json>]
+					 [-egress protected|permitted]
   artio-run status [-state <dir>]
 `)
 }
@@ -124,8 +125,11 @@ func runValidate(args []string) int {
 		"accept destination.format delta (only if the toolchain's loader was built with -tags delta)")
 	catalogsFile := fs.String("catalogs-file", os.Getenv(contract.CatalogsFileEnv),
 		"the catalogs file a contract's named catalog is looked up in, the same one artio-etl reads (default $"+contract.CatalogsFileEnv+")")
+	egress := fs.String("egress", os.Getenv(contract.EgressEnv),
+		"the destination's egress policy for this run: protected (every classified column leaves protected) or permitted (classified columns may be carried in the clear, for a lake on site); protected stated anywhere wins (default $"+contract.EgressEnv+")")
 	_ = fs.Parse(args)
 	contract.SetCatalogsFile(*catalogsFile)
+	contract.SetEgress(*egress)
 	rest := fs.Args()
 	if len(rest) < 1 {
 		fmt.Fprintln(os.Stderr, "validate requires a contract path")
@@ -153,8 +157,16 @@ func runValidate(args []string) int {
 		fmt.Fprintln(os.Stderr, "invalid:", err)
 		return 1
 	}
-	fmt.Printf("valid: %s\n  flow: %s\n  load: %s\n  fields: %d\n  fingerprint: %s\n",
-		c.Name, c.Flow(), c.Destination.Load.Mode, len(c.Schema.Fields), c.Fingerprint())
+	// A valid contract is not yet one its destination admits; validate says
+	// both, so a refusal is met here and not after a run has been scheduled.
+	if err := c.CheckEgress(); err != nil {
+		fmt.Fprintln(os.Stderr, "refused:", err)
+		return 1
+	}
+	egressPolicy, _ := c.Egress()
+	fmt.Printf("valid: %s\n  flow: %s\n  load: %s\n  fields: %d\n  fingerprint: %s\n  egress: %s (%s)\n",
+		c.Name, c.Flow(), c.Destination.Load.Mode, len(c.Schema.Fields), c.Fingerprint(),
+		egressPolicy.Policy, egressPolicy.Source)
 	return 0
 }
 
@@ -209,6 +221,8 @@ func runRun(args []string) int {
 		"the catalogs file a contract's named catalog is looked up in, the same one artio-etl reads (default $"+contract.CatalogsFileEnv+")")
 	// A contract's env:NAME is read from NAME_FILE; the plain variable only
 	// under -allow-env-secrets (secretenv).
+	egress := fs.String("egress", os.Getenv(contract.EgressEnv),
+		"the destination's egress policy for this run: protected (every classified column leaves protected) or permitted (classified columns may be carried in the clear, for a lake on site); protected stated anywhere wins (default $"+contract.EgressEnv+")")
 	applySecretMode := secretenv.AddFlags(fs)
 	_ = fs.Parse(args)
 	contract.SetCatalogsFile(*catalogsFile)
@@ -234,6 +248,8 @@ func runRun(args []string) int {
 		fmt.Fprintln(os.Stderr, "run:", err)
 		return 2
 	}
+	// After the second parse, so -egress after the contract path counts too.
+	contract.SetEgress(*egress)
 	caps := contract.DefaultCapabilities()
 	if *allowDelta {
 		caps.Delta = true

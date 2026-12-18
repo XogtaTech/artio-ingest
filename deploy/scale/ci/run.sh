@@ -116,6 +116,7 @@ secrets() {
     "kind": "rest",
     "warehouse": "s3://warehouse/",
     "access": "readwrite",
+    "egress": "permitted",
     "properties": {
       "uri": "http://127.0.0.1:$CATALOG_PORT",
       "s3.endpoint": "http://127.0.0.1:$LAKE_PORT",

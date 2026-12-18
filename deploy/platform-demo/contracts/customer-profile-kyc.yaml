@@ -290,10 +290,6 @@ tokenization:
   vault: vault-prod
   fail_policy: closed
   columns:
-  - name: CITY
-    class: pii
-    mode: none
-    classified_by: values
   - name: EMAIL
     class: pii
     mode: pseudonymize

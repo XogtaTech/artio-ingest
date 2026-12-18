@@ -529,6 +529,7 @@ destination:
     mode: snapshot
     partition_by: business_date
   landed_prefix: s3://warehouse/landed/card_txn
+  egress: permitted
   create_if_absent: true
   schema_evolution: add
 policy:
@@ -557,9 +558,5 @@ tokenization:
     class: pci
     mode: vault-token
     classified_by: both
-  - name: customer_id
-    class: pii
-    mode: none
-    classified_by: none
 extract:
   decode_workers: 8

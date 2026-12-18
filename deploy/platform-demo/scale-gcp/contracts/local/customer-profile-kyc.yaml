@@ -177,6 +177,7 @@ destination:
     mode: snapshot
     partition_by: business_date
   landed_prefix: s3://warehouse/landed/customer_profile
+  egress: permitted
   create_if_absent: true
   schema_evolution: add
 policy:
@@ -194,10 +195,6 @@ tokenization:
   vault: vault-prod
   fail_policy: closed
   columns:
-  - name: CITY
-    class: pii
-    mode: none
-    classified_by: values
   - name: EMAIL
     class: pii
     mode: pseudonymize

@@ -77,10 +77,6 @@
       "class": "pii",
       "mode": "mask",
       "mask_keep_last": 3
-    },
-    "CITY": {
-      "class": "pii",
-      "mode": "none"
     }
   },
   "destination": {

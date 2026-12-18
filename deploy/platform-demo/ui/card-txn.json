@@ -17,10 +17,6 @@
     "card_number": {
       "class": "pci",
       "mode": "vault-token"
-    },
-    "customer_id": {
-      "class": "pii",
-      "mode": "none"
     }
   },
   "destination": {

@@ -32,10 +32,6 @@
       "class": "pii",
       "mode": "pseudonymize",
       "tweak_scope": "dataset"
-    },
-    "customer_id": {
-      "class": "pii",
-      "mode": "none"
     }
   },
   "destination": {

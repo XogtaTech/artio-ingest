@@ -458,6 +458,14 @@ type Destination struct {
 	// changed and still have the table follow it.
 	SchemaEvolution string     `yaml:"schema_evolution,omitempty"`
 	Lineage         LineageRef `yaml:"lineage"`
+
+	// Egress is what this destination may receive: protected (every
+	// classified column leaves protected) or permitted (classified columns may
+	// be carried in the clear, for a lake on site). Optional; the catalogs
+	// file and the run can state it too, protected wins, and with nothing
+	// stated a destination that is not a local path is protected. See
+	// egress.go.
+	Egress EgressPolicy `yaml:"egress,omitempty"`
 }
 
 type Policy struct {

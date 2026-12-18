@@ -556,7 +556,3 @@ tokenization:
     class: pci
     mode: vault-token
     classified_by: both
-  - name: customer_id
-    class: pii
-    mode: none
-    classified_by: none

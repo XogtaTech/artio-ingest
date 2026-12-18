@@ -122,17 +122,21 @@ type runManifest struct {
 
 	// Environment is which paths this run used. A run that read somewhere
 	// other than what the contract says on its face has to say so.
-	Environment string              `json:"environment,omitempty"`
-	Fingerprint string              `json:"contract_fingerprint"`
-	Steps       []stepRecord        `json:"steps"`
-	DQ          []dqResult          `json:"dq,omitempty"`
-	Protection  *protection         `json:"protection,omitempty"`
-	Outcome     string              `json:"outcome"`
-	StartedAt   string              `json:"started_at"`
-	CompletedAt string              `json:"completed_at"`
-	SelfSHA256  string              `json:"self_sha256"`
-	Labels      map[string]string   `json:"labels,omitempty"`
-	Orchestra   *governance.Context `json:"artio-orchestra,omitempty"`
+	Environment string       `json:"environment,omitempty"`
+	Fingerprint string       `json:"contract_fingerprint"`
+	Steps       []stepRecord `json:"steps"`
+	DQ          []dqResult   `json:"dq,omitempty"`
+	Protection  *protection  `json:"protection,omitempty"`
+	// Egress is the destination policy this run was held to and who stated
+	// it, so the evidence says not only what was written in the clear but
+	// that the destination admitted it.
+	Egress      *contract.EgressDecision `json:"egress,omitempty"`
+	Outcome     string                   `json:"outcome"`
+	StartedAt   string                   `json:"started_at"`
+	CompletedAt string                   `json:"completed_at"`
+	SelfSHA256  string                   `json:"self_sha256"`
+	Labels      map[string]string        `json:"labels,omitempty"`
+	Orchestra   *governance.Context      `json:"artio-orchestra,omitempty"`
 }
 
 type dqResult struct {
@@ -253,6 +257,17 @@ type extractManifest struct {
 
 // Run executes a contract.
 func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
+	// First, before a run directory exists or a source is opened: a column the
+	// destination's egress policy refuses must never be read, let alone
+	// written or mirrored. The refusal names columns and the policy; no value
+	// has been read to appear in it.
+	egress, err := c.Egress()
+	if err != nil {
+		return err
+	}
+	if err := c.CheckEgress(); err != nil {
+		return err
+	}
 	if opts.StateDir == "" {
 		opts.StateDir = "state"
 	}
@@ -338,6 +353,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		Environment: c.Environment,
 		StartedAt:   started.Format(time.RFC3339Nano), Orchestra: opts.Orchestra,
 		Protection: summarizeProtection(c),
+		Egress:     &egress,
 	}
 	opts.RunValues = contract.RunValues{
 		StartedAt: started, RunID: runID, ContractName: c.Name,
