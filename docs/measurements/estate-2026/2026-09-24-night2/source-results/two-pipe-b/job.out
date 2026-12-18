@@ -1,0 +1,2 @@
+snook-extract: 20000000 rows -> s3://landing/two-pipe-b/part.parquet (32 shards) (10032269095 bytes)
+manifest: /w/results/two-pipe-b/manifest.json

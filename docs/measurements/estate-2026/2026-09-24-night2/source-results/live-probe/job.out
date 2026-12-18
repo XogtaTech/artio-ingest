@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> s3://landing/live-probe/part.parquet (96 shards) (49873492674 bytes)
+manifest: /w/results/live-probe/manifest.json

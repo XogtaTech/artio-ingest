@@ -1,0 +1,2 @@
+snook-extract: 20000000 rows -> s3://landing/sweep-w96-win4096/part.parquet (96 shards) (10165443877 bytes)
+manifest: /w/results/sweep-w96-win4096/manifest.json

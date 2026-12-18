@@ -1,0 +1,1 @@
+sw-k64c64w50k-src1 n=1 dw=48 9s rows=10000000 | aggregate flow=1000000/s | per-pipeline=1000000/s | failed=0

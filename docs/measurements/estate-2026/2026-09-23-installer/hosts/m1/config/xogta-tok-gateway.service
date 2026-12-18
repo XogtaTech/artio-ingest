@@ -1,0 +1,26 @@
+[Unit]
+Description=xogtatech custody gateway (the only door off this host)
+After=xogta-tok-tokenize.service
+Requires=xogta-tok-tokenize.service
+
+[Service]
+Type=simple
+User=tok
+Group=tok
+EnvironmentFile=/etc/xogta/custody-runtime.env
+ExecStart=/opt/xogta/custody/current/bin/tok-gateway -addr 10.0.0.1:8443 -admin-addr 10.0.0.1:9464 \
+  -tls-cert /etc/xogta/custody/tls.crt -tls-key /etc/xogta/custody/tls.key -client-ca /etc/xogta/custody/ca.pem \
+  -principals /etc/xogta/custody/gw-principals.json -upstream-credentials /etc/xogta/custody/gw-upstream.json \
+  -tokenize-upstream https://127.0.0.1:8081 \
+  -vault-upstream https://127.0.0.1:8444 \
+  -upstream-ca /etc/xogta/custody/ca.pem -upstream-client-cert /etc/xogta/custody/tls.crt -upstream-client-key /etc/xogta/custody/tls.key
+Restart=on-failure
+RestartSec=5s
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

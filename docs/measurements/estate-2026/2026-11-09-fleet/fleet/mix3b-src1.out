@@ -1,0 +1,1 @@
+mix3b-src1 n=1 dw=48 28s rows=10300000 | aggregate flow=355172/s | per-pipeline=355172/s | failed=0

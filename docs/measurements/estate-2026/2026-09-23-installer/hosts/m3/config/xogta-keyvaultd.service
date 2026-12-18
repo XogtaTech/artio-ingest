@@ -1,0 +1,39 @@
+[Unit]
+Description=xogtatech keyring key vault
+After=network-online.target postgresql@17-keyring.service
+Wants=network-online.target
+Requires=postgresql@17-keyring.service
+
+[Service]
+Type=simple
+User=keyvault
+Group=keyvault
+EnvironmentFile=/etc/xogta/keyring.env
+ExecStart=/opt/xogta/keyring/current/bin/keyvaultd \
+  -addr 10.0.0.2:18090 \
+  -admin-addr 10.0.0.2:18091 \
+  -index /var/lib/keyring/resolve.idx \
+  -tls-cert /var/lib/keyring/tls.crt -tls-key /var/lib/keyring/tls.key -client-ca /var/lib/keyring/ca.pem \
+  -kek-version 1
+Restart=on-failure
+RestartSec=5s
+# keyvaultd locks its heap so keys cannot reach swap or a core dump. Without
+# these two it refuses to start, which is the behaviour we want: it is the
+# difference between a vault and a database with opinions.
+AmbientCapabilities=CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_IPC_LOCK
+LimitMEMLOCK=infinity
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/keyring
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

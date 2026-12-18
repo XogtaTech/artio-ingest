@@ -1,0 +1,2 @@
+snook-extract: 1000000 rows -> s3://landing/m6/smoke-1m/part.parquet (16 shards) (668179672 bytes)
+manifest: /srv/xogta/results/smoke-1m/manifest.json

@@ -1,0 +1,23 @@
+verified xogta-custody-0.1.0-linux-amd64.tar.gz
+installed custody 0.1.0 into /opt/xogta/custody/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.1 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/srv/pg is already a mount: 3.5T on /dev/nvme0n1
+
+== users and directories
+
+== hashicorp vault
+
+== key material and policies
+policies and AppRoles issued: one identity per service
+
+== postgres 17
+/opt/xogta/custody/current/role/setup.sh: 252: pg_tls: not found

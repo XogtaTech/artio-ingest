@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> s3://landing/corecheck/part.parquet (32 shards) (49874421192 bytes)
+manifest: /w/results/corecheck/manifest.json

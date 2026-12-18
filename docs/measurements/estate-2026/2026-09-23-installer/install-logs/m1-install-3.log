@@ -1,0 +1,101 @@
+verified xogta-custody-0.1.0-linux-amd64.tar.gz
+installed custody 0.1.0 into /opt/xogta/custody/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.1 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/srv/pg is already a mount: 3.5T on /dev/nvme0n1
+
+== users and directories
+
+== hashicorp vault
+
+== key material and policies
+policies and AppRoles issued: one identity per service
+
+== postgres 17
+primary on 5432, waiting for the standby on 10.0.0.3 to attach
+
+== schema and shards
+schema for 64 partitions, shard files laid out
+
+== principals
+
+== services
+
+== metrics
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/prometheus-node-exporter.service → /usr/lib/systemd/system/prometheus-node-exporter.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start prometheus-node-exporter.service'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+node exporter on 10.0.0.1:9100
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/prometheus-postgres-exporter.service → /usr/lib/systemd/system/prometheus-postgres-exporter.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start prometheus-postgres-exporter.service'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+postgres exporter on 10.0.0.1:9187
+
+== firewall
+
+== ready
+Sep 23 15:43:39 m1 systemd[1]: Stopping xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host)...
+Sep 23 15:43:39 m1 systemd[1]: xogta-tok-gateway.service: Deactivated successfully.
+Sep 23 15:43:39 m1 systemd[1]: Stopped xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host).
+Sep 23 15:43:39 m1 systemd[1]: Started xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host).
+Sep 23 15:43:39 m1 tok-gateway[159832]: {"time":"2026-09-23T15:43:39.635330383Z","level":"INFO","msg":"admin listening","service":"gateway","addr":"10.0.0.1:9464","paths":"/metrics /live /ready"}
+Sep 23 15:43:39 m1 tok-gateway[159832]: {"time":"2026-09-23T15:43:39.63544397Z","level":"INFO","msg":"gateway listening","service":"gateway","addr":"10.0.0.1:8443","tls":true,"mtls":true,"tokenize_floor":100000000,"tokenize_upstream":"https://127.0.0.1:8081","vault_upstream":"https://127.0.0.1:8444"}
+Sep 23 15:43:44 m1 tok-gateway[159832]: {"time":"2026-09-23T15:43:44.832690388Z","level":"INFO","msg":"shutting down","service":"gateway","signal":"terminated"}
+Sep 23 15:43:44 m1 systemd[1]: Stopping xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host)...
+Sep 23 15:43:44 m1 systemd[1]: xogta-tok-gateway.service: Deactivated successfully.
+Sep 23 15:43:44 m1 systemd[1]: Stopped xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host).
+Sep 23 15:43:44 m1 systemd[1]: Started xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host).
+Sep 23 15:43:44 m1 tok-gateway[159893]: {"time":"2026-09-23T15:43:44.880150772Z","level":"INFO","msg":"admin listening","service":"gateway","addr":"10.0.0.1:9464","paths":"/metrics /live /ready"}
+Sep 23 15:43:44 m1 tok-gateway[159893]: {"time":"2026-09-23T15:43:44.880264229Z","level":"INFO","msg":"gateway listening","service":"gateway","addr":"10.0.0.1:8443","tls":true,"mtls":true,"tokenize_floor":100000000,"tokenize_upstream":"https://127.0.0.1:8081","vault_upstream":"https://127.0.0.1:8444"}
+Sep 23 15:43:50 m1 tok-gateway[159893]: {"time":"2026-09-23T15:43:50.082504684Z","level":"INFO","msg":"shutting down","service":"gateway","signal":"terminated"}
+Sep 23 15:43:50 m1 systemd[1]: Stopping xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host)...
+Sep 23 15:43:50 m1 systemd[1]: xogta-tok-gateway.service: Deactivated successfully.
+Sep 23 15:43:50 m1 systemd[1]: Stopped xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host).
+Sep 23 15:43:50 m1 systemd[1]: Started xogta-tok-gateway.service - xogtatech custody gateway (the only door off this host).
+Sep 23 15:43:50 m1 tok-gateway[159928]: {"time":"2026-09-23T15:43:50.142935813Z","level":"INFO","msg":"admin listening","service":"gateway","addr":"10.0.0.1:9464","paths":"/metrics /live /ready"}
+Sep 23 15:43:50 m1 tok-gateway[159928]: {"time":"2026-09-23T15:43:50.143113959Z","level":"INFO","msg":"gateway listening","service":"gateway","addr":"10.0.0.1:8443","tls":true,"mtls":true,"tokenize_floor":100000000,"tokenize_upstream":"https://127.0.0.1:8081","vault_upstream":"https://127.0.0.1:8444"}
+error: gateway did not become ready

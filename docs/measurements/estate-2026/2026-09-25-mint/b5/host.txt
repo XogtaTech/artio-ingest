@@ -1,0 +1,17 @@
+== host
+b5
+112
+               total        used        free      shared  buff/cache   available
+Mem:             251          37         174          32          73         213
+NAME          SIZE TYPE MOUNTPOINT
+nvme2n1     476.9G disk 
+├─nvme2n1p1   488M part /boot/efi
+└─nvme2n1p2 476.5G part /
+nvme0n1       3.5T disk 
+nvme1n1       3.5T disk /srv
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/nvme1n1    3.5T  108G  3.4T   4% /srv
+Personalities : [raid0] [raid1] [raid6] [raid5] [raid4] [raid10] 
+unused devices: <none>
+== docker
+custody-standby	postgres:17-alpine	Up 4 hours

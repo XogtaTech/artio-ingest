@@ -1,0 +1,107 @@
+verified xogta-source-0.1.0-linux-amd64.tar.gz
+installed source 0.1.0 into /opt/xogta/source/versions/0.1.0
+
+== packages
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart ovs-vswitchd.service ovsdb-server.service packagekit.service ssh.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ user manager service: systemd[6657]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+
+== network
+private network: 10.0.0.8 (vlan, no tunnel)
+
+== workspace
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.timer'
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.service'
+invoke-rc.d: policy-rc.d denied execution of restart.
+/usr/sbin/policy-rc.d returned 101, not running 'restart uuidd.service uuidd.socket'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart packagekit.service polkit.service rsyslog.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service
+
+Service restarts being deferred:
+ systemctl restart ModemManager.service
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #28: sshd[6766]
+ root @ user manager service: systemd[6657]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+striping /dev/nvme0n1 /dev/nvme1n1 into /dev/md0
+/srv/xogta: 7.0T on /dev/md0
+  6.9T free on /srv/xogta
+
+== cpu
+112 threads, 56 physical cores, 2 NUMA nodes
+
+== destination
+destination: s3://landing on https://10.0.0.7:9000
+
+== upstream (kafka)
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #28: sshd[6766]
+ root @ user manager service: systemd[6657]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+curl: (22) The requested URL returned error: 404
+[2026-09-23 15:47:12,105] ERROR Error while reading meta.properties file /srv/xogta/kafka-logs/meta.properties (org.apache.kafka.metadata.properties.MetaPropertiesEnsemble)
+java.nio.file.AccessDeniedException: /srv/xogta/kafka-logs/meta.properties
+	at java.base/sun.nio.fs.UnixException.translateToIOException(UnixException.java:90)
+	at java.base/sun.nio.fs.UnixException.rethrowAsIOException(UnixException.java:106)
+	at java.base/sun.nio.fs.UnixException.rethrowAsIOException(UnixException.java:111)
+	at java.base/sun.nio.fs.UnixFileSystemProvider.newByteChannel(UnixFileSystemProvider.java:261)
+	at java.base/java.nio.file.Files.newByteChannel(Files.java:380)
+	at java.base/java.nio.file.Files.newByteChannel(Files.java:432)
+	at java.base/java.nio.file.spi.FileSystemProvider.newInputStream(FileSystemProvider.java:420)
+	at java.base/java.nio.file.Files.newInputStream(Files.java:160)
+	at org.apache.kafka.metadata.properties.PropertiesUtils.readPropertiesFile(PropertiesUtils.java:77)
+	at org.apache.kafka.metadata.properties.MetaPropertiesEnsemble$Loader.load(MetaPropertiesEnsemble.java:128)
+	at org.apache.kafka.metadata.storage.Formatter.doFormat(Formatter.java:390)
+	at org.apache.kafka.metadata.storage.Formatter.run(Formatter.java:253)
+	at kafka.tools.StorageTool$.runFormatCommand(StorageTool.scala:150)
+	at kafka.tools.StorageTool$.execute(StorageTool.scala:86)
+	at kafka.tools.StorageTool$.main(StorageTool.scala:46)
+	at kafka.tools.StorageTool.main(StorageTool.scala)
+No available log directories to format.

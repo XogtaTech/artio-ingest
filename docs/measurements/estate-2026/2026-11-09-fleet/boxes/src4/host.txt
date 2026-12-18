@@ -1,0 +1,26 @@
+== host
+box7
+48
+               total        used        free      shared  buff/cache   available
+Mem:             755          41         385          26         361         713
+NAME         SIZE TYPE  MOUNTPOINT
+nvme0n1      3.5T disk  
+├─nvme0n1p1  488M part  /boot/efi/ubuntu2
+└─nvme0n1p2  3.5T part  
+  └─md0      3.5T raid1 /
+nvme1n1      3.5T disk  
+├─nvme1n1p1  488M part  /boot/efi
+└─nvme1n1p2  3.5T part  
+  └─md0      3.5T raid1 /
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/md0        3.5T  335G  3.0T  11% /
+Personalities : [raid1] 
+md0 : active raid1 nvme0n1p2[1] nvme1n1p2[0]
+      3750095872 blocks super 1.2 [2/2] [UU]
+      bitmap: 3/28 pages [12KB], 65536KB chunk
+
+unused devices: <none>
+== docker
+rivals5m-pg	postgres:16	Up About an hour
+srcora	gvenzl/oracle-free:23-slim	Up 6 hours
+srcdb	postgres:17-alpine	Up 6 hours

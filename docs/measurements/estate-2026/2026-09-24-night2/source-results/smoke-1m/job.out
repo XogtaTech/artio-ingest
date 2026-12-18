@@ -1,0 +1,2 @@
+snook-extract: 1000000 rows -> s3://landing/smoke-1m/part.parquet (8 shards) (503383076 bytes)
+manifest: /w/results/smoke-1m/manifest.json

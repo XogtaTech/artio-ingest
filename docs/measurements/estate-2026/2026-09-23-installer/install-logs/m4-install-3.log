@@ -1,0 +1,70 @@
+verified xogta-standby-0.1.0-linux-amd64.tar.gz
+installed standby 0.1.0 into /opt/xogta/standby/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.3 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/srv/pg is already a mount: 3.5T on /dev/nvme0n1
+
+== postgres 17
+
+== base backup
+attaching to 10.0.0.1:5432 (retries while the primary finishes installing)
+  waiting for 10.0.0.1:5432 (	Is the server running on that host and accepting TCP/IP connections?)
+
+== metrics
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/prometheus-node-exporter.service → /usr/lib/systemd/system/prometheus-node-exporter.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start prometheus-node-exporter.service'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+node exporter on 10.0.0.3:9100
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/prometheus-postgres-exporter.service → /usr/lib/systemd/system/prometheus-postgres-exporter.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start prometheus-postgres-exporter.service'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+postgres exporter on 10.0.0.3:9187
+
+== firewall
+
+== ready
+error: the primary does not see this standby; check pg_hba on 10.0.0.1 and the replication password

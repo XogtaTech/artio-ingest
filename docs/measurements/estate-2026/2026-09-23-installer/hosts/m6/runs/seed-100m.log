@@ -1,0 +1,3 @@
+
+== seed ebcdic: 100000000 rows, 40000000 cards, 30000000 customers
+wrote /srv/xogta/big.dat: 52G, 56 generators

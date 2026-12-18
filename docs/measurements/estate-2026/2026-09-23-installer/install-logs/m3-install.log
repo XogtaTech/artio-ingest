@@ -1,0 +1,118 @@
+verified xogta-keyring-0.1.0-linux-amd64.tar.gz
+installed keyring 0.1.0 into /opt/xogta/keyring/versions/0.1.0
+
+== packages
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart ovs-vswitchd.service ovsdb-server.service packagekit.service ssh.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ user manager service: systemd[6779]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+
+== network
+private network: 10.0.0.2 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.timer'
+/usr/sbin/policy-rc.d returned 101, not running 'restart fstrim.service'
+invoke-rc.d: policy-rc.d denied execution of restart.
+/usr/sbin/policy-rc.d returned 101, not running 'restart uuidd.service uuidd.socket'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart fwupd.service packagekit.service polkit.service rsyslog.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service udisks2.service upower.service
+
+Service restarts being deferred:
+ systemctl restart ModemManager.service
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #29: sshd[6774]
+ root @ user manager service: systemd[6779]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+using /dev/nvme0n1 for /srv/pg; /dev/nvme1n1 left unused
+/srv/pg: 3.5T on /dev/nvme0n1
+
+== postgres 17
+
+Creating config file /etc/postgresql-common/createcluster.conf with new version
+Building PostgreSQL dictionaries from installed myspell/hunspell packages...
+Removing obsolete dictionary files:
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/postgresql.service → /usr/lib/systemd/system/postgresql.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start postgresql.service'
+Creating new PostgreSQL cluster 17/main ...
+/usr/lib/postgresql/17/bin/initdb -D /var/lib/postgresql/17/main --auth-local peer --auth-host scram-sha-256 --no-instructions
+The files belonging to this database system will be owned by user "postgres".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "en_US.UTF-8".
+The default database encoding has accordingly been set to "UTF8".
+The default text search configuration will be set to "english".
+
+Data page checksums are disabled.
+
+fixing permissions on existing directory /var/lib/postgresql/17/main ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ... 100
+selecting default "shared_buffers" ... 128MB
+selecting default time zone ... Etc/UTC
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+invoke-rc.d: policy-rc.d denied execution of start.
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ session #29: sshd[6774]
+ root @ user manager service: systemd[6779]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+WARNING:  canceling the wait for synchronous replication and terminating connection due to administrator command
+DETAIL:  The transaction has already committed locally, but might not have been replicated to the standby.
+server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
+connection to server was lost

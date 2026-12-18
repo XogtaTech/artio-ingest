@@ -1,0 +1,2 @@
+mint-2b-src1 n=1 dw=24 240s rows=10000000 | flow=41493/s | pans=20786432 (86250/s) | assigned=19383395 (80429/s) | reused=0 | mints=20000000 (82987/s) | failed=0
+  commits: custody 195261 (810/s, 19 per 1k rows) | keyring 4117 (17/s, 0 per 1k rows)

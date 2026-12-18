@@ -1,0 +1,21 @@
+== host
+b3
+112
+               total        used        free      shared  buff/cache   available
+Mem:             251          48         149          32          87         203
+NAME          SIZE TYPE MOUNTPOINT
+nvme2n1     476.9G disk 
+├─nvme2n1p1   488M part /boot/efi
+└─nvme2n1p2 476.5G part /
+nvme1n1       3.5T disk /srv
+nvme0n1       3.5T disk 
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/nvme1n1    3.5T  122G  3.4T   4% /srv
+Personalities : [raid0] [raid1] [raid6] [raid5] [raid4] [raid10] 
+unused devices: <none>
+== docker
+gateway	xogta-custody:local	Up 3 minutes
+tokenize	xogta-custody:local	Up 3 minutes
+vaultsvc	xogta-custody:local	Up 3 minutes
+hmacsvc	xogta-custody:local	Up 3 minutes
+custody-primary	postgres:17-alpine	Up 4 hours

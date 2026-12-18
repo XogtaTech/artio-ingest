@@ -1,0 +1,17 @@
+verified xogta-keyring-0.1.0-linux-amd64.tar.gz
+installed keyring 0.1.0 into /opt/xogta/keyring/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.2 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/srv/pg is already a mount: 3.5T on /dev/nvme0n1
+
+== postgres 17
+primary on 5432, waiting for the standby on 10.0.0.4 to attach
+error: the standby at 10.0.0.4 never attached; keyvaultd would refuse to mint

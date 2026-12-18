@@ -1,0 +1,26 @@
+== host
+box2
+48
+               total        used        free      shared  buff/cache   available
+Mem:             755         366         147          65         336         388
+NAME          SIZE TYPE  MOUNTPOINT
+nvme0n1     894.3G disk  
+├─nvme0n1p1   488M part  /boot/efi/ubuntu2
+└─nvme0n1p2 893.8G part  
+  └─md0     893.6G raid1 /
+nvme1n1     894.3G disk  
+├─nvme1n1p1   488M part  /boot/efi
+└─nvme1n1p2 893.8G part  
+  └─md0     893.6G raid1 /
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/md0        879G  276G  559G  34% /
+Personalities : [raid1] 
+md0 : active raid1 nvme1n1p2[0] nvme0n1p2[1]
+      937049088 blocks super 1.2 [2/2] [UU]
+      bitmap: 2/7 pages [8KB], 65536KB chunk
+
+unused devices: <none>
+== docker
+keyvaultd	xogta-keyring:mapped	Up 2 hours
+keyring-build-index	xogta-keyring:mapped	Exited (0) 2 hours ago
+keyring-primary	postgres:17-alpine	Up 7 hours

@@ -1,0 +1,54 @@
+verified xogta-source-0.1.0-linux-amd64.tar.gz
+installed source 0.1.0 into /opt/xogta/source/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.8 (vlan, no tunnel)
+
+== workspace
+/srv/xogta is already a mount: 7.0T on /dev/md0
+  6.9T free on /srv/xogta
+
+== cpu
+112 threads, 56 physical cores, 2 NUMA nodes
+
+== destination
+destination: s3://landing on https://10.0.0.7:9000
+
+== upstream (kafka)
+broker on 10.0.0.8:9092, 16 partitions per topic
+
+== credentials
+wrote /etc/xogta/source.env
+
+== metrics
+invoke-rc.d: policy-rc.d denied execution of start.
+Created symlink /etc/systemd/system/multi-user.target.wants/prometheus-node-exporter.service → /usr/lib/systemd/system/prometheus-node-exporter.service.
+/usr/sbin/policy-rc.d returned 101, not running 'start prometheus-node-exporter.service'
+
+Running kernel seems to be up-to-date.
+
+The processor microcode seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart NetworkManager.service
+ systemctl restart getty@tty1.service
+ systemctl restart systemd-logind.service
+ systemctl restart wpa_supplicant.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+node exporter on 10.0.0.8:9100
+
+== firewall
+
+== reachability
+warning: cannot reach the keyring at https://10.0.0.2:18090 — install that role first, or check the mesh
+done: source. Run a job with:  set -a; . /etc/xogta/source.env; set +a
+warning: custody gateway answered 401: the credential in secrets.env is not the one installed there

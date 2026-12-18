@@ -1,0 +1,2 @@
+snook-extract: 100000000 rows -> s3://landing/notok-100m/part.parquet (96 shards) (42367972625 bytes)
+manifest: /w/results/notok-100m/manifest.json

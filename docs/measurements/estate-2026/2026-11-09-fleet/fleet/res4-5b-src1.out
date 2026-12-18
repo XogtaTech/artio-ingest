@@ -1,0 +1,1 @@
+res4-5b-src1 n=4 dw=12 98s rows=40000000 | aggregate flow=404040/s | per-pipeline=101010/s | failed=0

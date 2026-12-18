@@ -1,0 +1,27 @@
+verified xogta-standby-0.1.0-linux-amd64.tar.gz
+installed standby 0.1.0 into /opt/xogta/standby/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.3 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/srv/pg is already a mount: 3.5T on /dev/nvme0n1
+
+== postgres 17
+
+== base backup
+attaching to 10.0.0.1:5432 (retries while the primary finishes installing)
+  waiting for 10.0.0.1:5432 (	Is the server running on that host and accepting TCP/IP connections?)
+  waiting for 10.0.0.1:5432 (	Is the server running on that host and accepting TCP/IP connections?)
+  waiting for 10.0.0.1:5432 (	Is the server running on that host and accepting TCP/IP connections?)
+  waiting for 10.0.0.1:5432 (	Is the server running on that host and accepting TCP/IP connections?)
+  waiting for 10.0.0.1:5432 (	Is the server running on that host and accepting TCP/IP connections?)
+  waiting for 10.0.0.1:5432 (	Is the server running on that host and accepting TCP/IP connections?)
+pg_basebackup: error: connection to server at "10.0.0.1", port 5432 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+error: the base backup from 10.0.0.1:5432 did not succeed

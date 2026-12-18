@@ -1,0 +1,31 @@
+[Unit]
+Description=xogtatech target object store (seaweedfs, s3)
+After=network-online.target
+Wants=network-online.target
+# In [Unit], not [Service]: systemd has ignored these in [Service] since v229,
+# and an ignored start limit is how a bad argument became an endless restart
+# loop that looked like a service starting.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=seaweed
+Group=seaweed
+ExecStart=/usr/local/bin/weed -logdir=/srv/target/logs server   -dir=/srv/target/data   -ip=10.0.0.7   -master.port=9333   -volume.max=0   -volume.port=8080   -s3 -s3.port=9000   -s3.config=/srv/target/conf/s3.json   -s3.cert.file=/srv/target/conf/tls.crt   -s3.key.file=/srv/target/conf/tls.key   -metricsPort=9327
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=131072
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/target
+# SeaweedFS puts its master gRPC unix socket in /tmp, and ProtectSystem=strict
+# makes /tmp read-only. Without a writable /tmp the master never creates the
+# socket, no volume server registers, no filer starts, and the S3 port never
+# opens — while systemd still reports the unit active, because glog prints
+# "exiting because of error" and then does not exit.
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

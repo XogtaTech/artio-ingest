@@ -1,0 +1,31 @@
+verified xogta-target-0.1.0-linux-amd64.tar.gz
+installed target 0.1.0 into /opt/xogta/target/versions/0.1.0
+
+== packages
+
+== network
+private network: 10.0.0.7 (vlan, no tunnel)
+
+== host
+host: THP off, swappiness 1, NUMA zone reclaim off, journal persistent and unthrottled, 2 NUMA nodes
+
+== storage
+/srv/target is already a mount: 7.0T on /dev/md0
+
+== object store
+
+== bucket
+object store on https://10.0.0.7:9000, bucket landing
+
+== catalog
+catalog at /srv/target/catalog/estate.db, warehouse s3://landing/warehouse
+
+== metrics
+node exporter on 10.0.0.7:9100
+
+== firewall
+
+== ready
+target ready: https://10.0.0.7:9000 holds:   landing	size:0	logical:0	chunk:0
+snook-load 0.1.0 (49d7b86c57ea)
+done: target

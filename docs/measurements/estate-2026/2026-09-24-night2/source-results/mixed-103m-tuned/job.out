@@ -1,0 +1,2 @@
+snook-extract: 103000000 rows -> s3://landing/mixed-103m-tuned/part.parquet (96 shards) (51489700996 bytes)
+manifest: /w/results/mixed-103m-tuned/manifest.json

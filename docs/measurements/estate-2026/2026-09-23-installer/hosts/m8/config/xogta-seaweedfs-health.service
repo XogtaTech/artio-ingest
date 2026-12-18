@@ -1,0 +1,7 @@
+[Unit]
+Description=restart the object store when its S3 port stops answering
+After=xogta-seaweedfs.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'test "running" = running || exit 0; curl -sk --max-time 5 -o /dev/null https://10.0.0.7:9000 || systemctl restart xogta-seaweedfs.service'

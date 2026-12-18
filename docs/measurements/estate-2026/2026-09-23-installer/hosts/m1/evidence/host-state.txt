@@ -1,0 +1,84 @@
+=== date ===
+Wed Sep 23 09:02:16 PM UTC 2026
+=== uname ===
+Linux m1 6.17.0-23-generic #23~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Tue Apr 14 16:11:48 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+=== cpu ===
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           48 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  96
+On-line CPU(s) list:                     0-95
+Vendor ID:                               AuthenticAMD
+BIOS Vendor ID:                          Advanced Micro Devices, Inc.
+Model name:                              AMD EPYC 7443 24-Core Processor
+BIOS Model name:                         AMD EPYC 7443 24-Core Processor                 Unknown CPU @ 2.8GHz
+BIOS CPU family:                         107
+CPU family:                              25
+Model:                                   1
+Thread(s) per core:                      2
+Core(s) per socket:                      24
+Socket(s):                               2
+Stepping:                                1
+Frequency boost:                         disabled
+CPU(s) scaling MHz:                      39%
+CPU max MHz:                             4035.6440
+=== mem ===
+               total        used        free      shared  buff/cache   available
+Mem:             251          98         118           2          39         153
+Swap:              7           0           7
+=== disk ===
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs            26G  2.7G   23G  11% /run
+efivarfs        128K   65K   59K  53% /sys/firmware/efi/efivars
+/dev/nvme2n1p2  468G   14G  431G   4% /
+tmpfs           126G  1.2M  126G   1% /dev/shm
+tmpfs           5.0M     0  5.0M   0% /run/lock
+/dev/nvme2n1p1  488M  6.2M  481M   2% /boot/efi
+/dev/nvme0n1    3.5T  102G  3.4T   3% /srv/pg
+tmpfs            26G   12K   26G   1% /run/user/0
+NAME        MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+loop0         7:0    0  50.3M  1 loop /snap/snapd/27738
+loop1         7:1    0  66.8M  1 loop /snap/core24/2124
+loop2         7:2    0 115.9M  1 loop /snap/lxd/40585
+nvme2n1     259:0    0 476.9G  0 disk 
+├─nvme2n1p1 259:2    0   488M  0 part /boot/efi
+└─nvme2n1p2 259:3    0 476.5G  0 part /
+nvme1n1     259:1    0   3.5T  0 disk 
+nvme0n1     259:4    0   3.5T  0 disk /srv/pg
+=== services ===
+  UNIT                       LOAD   ACTIVE SUB     DESCRIPTION
+  xogta-thp.service          loaded active exited  disable transparent huge pages (explicit huge pages are used instead)
+  xogta-tok-gateway.service  loaded active running xogtatech custody gateway (the only door off this host)
+  xogta-tok-hmacsvc.service  loaded active running xogtatech custody HMAC service (k_index)
+  xogta-tok-tokenize.service loaded active running xogtatech custody tokenize service
+  xogta-tok-vaultsvc.service loaded active running xogtatech custody vault service (DEK, sealed card numbers)
+  xogta-vault-unseal.service loaded active exited  unseal HashiCorp Vault for the custody services
+
+Legend: LOAD   → Reflects whether the unit definition was properly loaded.
+        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.
+        SUB    → The low-level unit activation state, values depend on unit type.
+
+6 loaded units listed.
+To show all installed unit files use 'systemctl list-unit-files'.
+=== listening ===
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                                                   
+LISTEN 0      4096   127.0.0.53%lo:53        0.0.0.0:*    users:(("systemd-resolve",pid=143215,fd=15))             
+LISTEN 0      4096    10.0.0.1:8443      0.0.0.0:*    users:(("tok-gateway",pid=332906,fd=7))                  
+LISTEN 0      4096    10.0.0.1:9466      0.0.0.0:*    users:(("tok-tokenize",pid=319369,fd=8))                 
+LISTEN 0      4096    10.0.0.1:9464      0.0.0.0:*    users:(("tok-gateway",pid=332906,fd=4))                  
+LISTEN 0      4096    10.0.0.1:9465      0.0.0.0:*    users:(("tok-vaultsvc",pid=319284,fd=8))                 
+LISTEN 0      1000    10.0.0.1:5432      0.0.0.0:*    users:(("postgres",pid=318323,fd=9))                     
+LISTEN 0      4096      127.0.0.54:53        0.0.0.0:*    users:(("systemd-resolve",pid=143215,fd=17))             
+LISTEN 0      4096       127.0.0.1:8200      0.0.0.0:*    users:(("vault",pid=143966,fd=7))                        
+LISTEN 0      4096       127.0.0.1:8201      0.0.0.0:*    users:(("vault",pid=143966,fd=10))                       
+LISTEN 0      4096       127.0.0.1:8444      0.0.0.0:*    users:(("tok-vaultsvc",pid=319284,fd=9))                 
+LISTEN 0      4096       127.0.0.1:8081      0.0.0.0:*    users:(("tok-tokenize",pid=319369,fd=9))                 
+LISTEN 0      1000       127.0.0.1:5432      0.0.0.0:*    users:(("postgres",pid=318323,fd=8))                     
+LISTEN 0      100          0.0.0.0:25        0.0.0.0:*    users:(("master",pid=142423,fd=13))                      
+LISTEN 0      4096         0.0.0.0:22        0.0.0.0:*    users:(("sshd",pid=141930,fd=3),("systemd",pid=1,fd=142))
+LISTEN 0      1000           [::1]:5432         [::]:*    users:(("postgres",pid=318323,fd=7))                     
+LISTEN 0      4096               *:9100            *:*    users:(("prometheus-node",pid=158541,fd=3))              
+LISTEN 0      4096               *:9187            *:*    users:(("prometheus-post",pid=159159,fd=3))              
+LISTEN 0      100             [::]:25           [::]:*    users:(("master",pid=142423,fd=14))                      
+LISTEN 0      4096            [::]:22           [::]:*    users:(("sshd",pid=141930,fd=4),("systemd",pid=1,fd=143))

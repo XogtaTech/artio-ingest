@@ -1,0 +1,28 @@
+[Unit]
+Description=xogtatech custody vault service (DEK, sealed card numbers)
+After=postgresql@17-custody.service xogta-vault-unseal.service
+Requires=xogta-vault-unseal.service
+
+[Service]
+Type=simple
+User=tok
+Group=tok
+EnvironmentFile=/etc/xogta/custody-runtime.env
+ExecStart=/opt/xogta/custody/current/bin/tok-vaultsvc -addr 127.0.0.1:8444 -admin-addr 10.0.0.1:9465 \
+  -principals /etc/xogta/custody/vault-principals.json \
+  -tls-cert /etc/xogta/custody/tls.crt -tls-key /etc/xogta/custody/tls.key -client-ca /etc/xogta/custody/ca.pem \
+  -vault-addr ${VAULT_ADDR} -vault-ca-cert ${VAULT_CACERT} \
+  -vault-role-id ${VAULT_RID} -vault-secret-id ${VAULT_SID}
+Restart=on-failure
+RestartSec=5s
+AmbientCapabilities=CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_IPC_LOCK
+LimitMEMLOCK=infinity
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,5 +1,8 @@
 # Snowflake on each cloud, over that cloud's own catalog
 
+> **Status: planned.** Snowflake already reads tables Artio writes: the August
+> 2026 cloud tests (`docs/history/2026-08-cloud-test-plan.md`).
+
 Three Snowflake accounts, one in each cloud, each pointed at the catalog its
 own cloud already holds: Glue on AWS, BigLake on GCP, Unity on Azure. No
 federation and no cross-cloud reads. The question is narrow and worth asking

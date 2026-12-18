@@ -1,0 +1,29 @@
+convert: shard 0: writing record 8192: tokenize: column txt_01: tokstage: column txt_01: context deadline exceeded
+Command exited with non-zero status 1
+	Command being timed: "/opt/xogta/source/current/bin/snook-extract unload -copybook /srv/xogta/cust.cpy -data /srv/xogta/big-100m.dat -out s3://landing/m6/run-100m-b/part.parquet -manifest /srv/xogta/results/run-100m-b/manifest.json -table bench.wide -decode-workers 56 -vault-window 2048 -custody-concurrency 64 -keyring-concurrency 64 -tokenize [{"name":"card_number","class":"pci","mode":"vault-token"},
+ {"name":"ssn","class":"pii","mode":"fpe","tweak_scope":"column"},
+ {"name":"phone","class":"pii","mode":"pseudonymize","tweak_scope":"dataset"},
+ {"name":"txt_02","class":"pii","mode":"mask","mask_keep_last":2},
+ {"name":"txt_01","class":"pii","mode":"encrypt","subject_column":"cust_id","subject_type":"holder","determinism":"subject","on_unavailable":"fail"}]"
+	User time (seconds): 2629.01
+	System time (seconds): 139.41
+	Percent of CPU this job got: 445%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 10:21.09
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1667396
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 4
+	Minor (reclaiming a frame) page faults: 11676082
+	Voluntary context switches: 1325382
+	Involuntary context switches: 29011
+	Swaps: 0
+	File system inputs: 25305504
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1
