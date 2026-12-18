@@ -1564,7 +1564,7 @@ def register_onboarding(oid: str, payload: TablesIn, request: Request) -> dict:
             def mark(t_, res=res):
                 t_["registered"] = {"job_id": res["job_id"], "at": onboard._now(),
                                     "incremental": res["incremental"], "schedule": res["schedule"],
-                                    "contract": res["contract"]}
+                                    "contract": res["contract"], "revision": res.get("revision")}
             ONBOARDINGS.update_table(oid, t["table"], mark)
     return {"id": oid, "results": results,
             "registered": sum(1 for r in results if r["ok"]),
@@ -1595,7 +1595,11 @@ def run_onboarding(oid: str, payload: TablesIn, request: Request) -> dict:
 
 @app.get("/v1/onboardings/{oid}/runs", tags=["onboarding"])
 def onboarding_runs(oid: str) -> dict:
-    """Each registered pipeline's latest Orchestra run and the rows it read."""
+    """Each registered pipeline's latest Orchestra run and the rows it read.
+
+    The rows are that run's own (matched on artio-run's run id); a run with no
+    matching manifest here has rows null and rows_note saying so, never an
+    earlier run's count."""
     cfg = orchestra.config()
     ob = ONBOARDINGS.get(oid)
     if ob is None:
