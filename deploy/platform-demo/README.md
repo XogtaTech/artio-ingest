@@ -455,7 +455,7 @@ the lifecycle, found these:
 ## Reproducing
 
     ./oracle/load.sh 10000000              # the profile table
-    (cd .. && go run ./deploy/platform-demo/gen-txn -rows 10000000 -day 1 ...)
+    go run ./gen-txn -rows 10000000 -day 1 ...   # its own module, beside the extract
     ./postgres/branches.sql                # via psql into artio-src-pg
     . ./env.sh                             # secrets in .state/, never here
     python3 ui/journey.py ui/<pipeline>.json evidence/ui/<pipeline> contracts/<pipeline>.yaml
