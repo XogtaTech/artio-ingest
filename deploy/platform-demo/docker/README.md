@@ -109,6 +109,11 @@ Run the demo with Colima or any other Docker engine through `run-all.sh`
 ([../README.md](../README.md)), or Artio on Kubernetes or your own cluster,
 and no container is privileged.
 
+This image is built for the demo's synthetic data on a machine you can
+dispose of afterwards, with no real cloud credentials on it. A pilot runs
+Artio's own images instead — each component in its own non-root container,
+with its own manifests and least-privilege credentials.
+
 ## Build it
 
 To build the image yourself instead, from the root of the full-source
