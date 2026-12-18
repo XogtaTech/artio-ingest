@@ -59,10 +59,12 @@ fi
 # The server's certificate: the cluster names, the loopback a port-forward
 # arrives on, and the public address when there is one. Issued again (with a
 # new CA) whenever that list changes; the CA's key exists only for the
-# issuance. Agents read the CA from the Secret artio-orchestra-bus-ca.
+# issuance. The master and the agents read the CA from the Secret
+# artio-orchestra-bus-ca (the charts' postgresTls option mounts it).
 SANS="DNS:$BUS,DNS:artio-orchestra-bus.artio-orchestra.svc,DNS:artio-orchestra-bus,DNS:localhost,IP:127.0.0.1${PUBLIC_HOST:+,DNS:$PUBLIC_HOST}"
 TLS_ISSUED=0
-if [ "$(kubectl -n $NS get secret artio-orchestra-bus-tls -o jsonpath='{.metadata.annotations.artio-orchestra/sans}' 2>/dev/null || true)" != "$SANS" ]; then
+if [ "$(kubectl -n $NS get secret artio-orchestra-bus-tls -o jsonpath='{.metadata.annotations.artio-orchestra/sans}' 2>/dev/null || true)" != "$SANS" ] ||
+   [ -z "$(kubectl -n $NS get secret artio-orchestra-bus-ca -o jsonpath='{.data.ca\.crt}' 2>/dev/null || true)" ]; then
   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -subj "/CN=artio-orchestra bus CA" \
     -keyout "$T/ca.key" -out "$T/ca.crt" 2>/dev/null
@@ -71,19 +73,18 @@ if [ "$(kubectl -n $NS get secret artio-orchestra-bus-tls -o jsonpath='{.metadat
   openssl x509 -req -in "$T/tls.csr" -CA "$T/ca.crt" -CAkey "$T/ca.key" -CAcreateserial -days 825 -extfile "$T/ext" -out "$T/tls.crt" 2>/dev/null
   kubectl -n $NS create secret tls artio-orchestra-bus-tls --cert="$T/tls.crt" --key="$T/tls.key" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl -n $NS annotate secret artio-orchestra-bus-tls --overwrite "artio-orchestra/sans=$SANS" >/dev/null
-  apply_secret artio-orchestra-bus-ca --from-file=ARTIO_ORCHESTRA_BUS_CA_PEM="$T/ca.crt"
+  apply_secret artio-orchestra-bus-ca --from-file=ca.crt="$T/ca.crt"
   rm -rf "$T"; trap - EXIT; TLS_ISSUED=1
   echo "bus certificate issued for $SANS"
 fi
-# The DSNs. The agent's verifies the server against the CA (written to
-# /tmp by the agent image's entrypoint, from the Secret artio-orchestra-bus-ca);
-# the master's chart mounts the DSN alone, so the master encrypts in the
-# cluster without a CA file. The registry and state share the bus's Postgres.
-MASTER_DSN="postgresql://artio-orchestra:$PW@$BUS:5432/artio-orchestra?sslmode=require"
-AGENT_DSN="postgresql://artio-orchestra:$PW@$BUS:5432/artio-orchestra?sslmode=verify-full&sslrootcert=/tmp/artio-orchestra-bus-ca.pem"
-apply_secret artio-orchestra-bus-database --from-literal=password="$PW" --from-literal=dsn="$MASTER_DSN"
-apply_secret artio-orchestra-master-registry --from-literal=dsn="$MASTER_DSN"
-apply_secret artio-orchestra-bus-agent --from-literal=dsn="$AGENT_DSN"
+# The DSN, the same for the master and the agent in the cluster: each
+# verifies the server against the CA its chart mounts (postgresTls in
+# master-values.yaml and agent-values.yaml). The registry and state share
+# the bus's Postgres.
+DSN="postgresql://artio-orchestra:$PW@$BUS:5432/artio-orchestra?sslmode=verify-full&sslrootcert=/var/run/artio-orchestra/postgres-ca/ca.crt"
+apply_secret artio-orchestra-bus-database --from-literal=password="$PW" --from-literal=dsn="$DSN"
+apply_secret artio-orchestra-master-registry --from-literal=dsn="$DSN"
+apply_secret artio-orchestra-bus-agent --from-literal=dsn="$DSN"
 # The notification delivery wants at least one channel, so it gets an inert one.
 apply_secret artio-orchestra-notification-webhooks --from-literal=webhooks.json='{"demo":"http://artio-orchestra-bus.artio-orchestra.svc.cluster.local:9/"}'
 kubectl apply -f "$D/cloud/aws/k8s/bus-postgres.yaml"

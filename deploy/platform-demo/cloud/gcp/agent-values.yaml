@@ -31,11 +31,11 @@ agent:
   resources:
     requests: { cpu: 500m, memory: 6Gi, ephemeral-storage: 10Gi }
     limits: { cpu: "2", memory: 6800Mi, ephemeral-storage: 10Gi }
-  # The bus's CA, which the image's entrypoint writes to the file the DSN
-  # names (cloud/aws/agent-entrypoint.sh).
-  extraEnvFrom:
-    - secretRef:
-        name: artio-orchestra-bus-ca
+# The bus's CA, mounted where the DSN's sslrootcert names it
+# (/var/run/artio-orchestra/postgres-ca/ca.crt).
+postgresTls:
+  caSecretName: artio-orchestra-bus-ca
+  caSecretKey: ca.crt
 transport: postgres
 bus:
   postgres:

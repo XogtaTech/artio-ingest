@@ -15,15 +15,10 @@ USER root
 COPY --from=etl /artio-etl /opt/artio/bin/artio-etl
 COPY artio-ingest/deploy/platform-demo/etl /opt/platform-demo/etl
 COPY artio-ingest/deploy/platform-demo/artio-orchestra/run-job-eks.sh /opt/platform-demo/artio-orchestra/run-job-eks.sh
-COPY artio-ingest/deploy/platform-demo/cloud/aws/agent-entrypoint.sh /opt/platform-demo/agent-entrypoint.sh
-RUN chmod +x /opt/platform-demo/artio-orchestra/run-job-eks.sh /opt/platform-demo/agent-entrypoint.sh /opt/artio/bin/artio-etl && mkdir -p /opt/platform-demo/evidence /tmp/etl-warehouse && chmod -R a+rwX /opt/platform-demo/evidence /tmp/etl-warehouse
+RUN chmod +x /opt/platform-demo/artio-orchestra/run-job-eks.sh /opt/artio/bin/artio-etl && mkdir -p /opt/platform-demo/evidence /tmp/etl-warehouse && chmod -R a+rwX /opt/platform-demo/evidence /tmp/etl-warehouse
 # Which cloud the image serves: the runner takes the pipelines and the
 # catalogs file of that cloud (run-job-eks.sh). eks by default; gke for the
 # image cloud/gcp/deploy.sh pushes.
 ARG CLOUD=eks
 ENV ARTIO_BIN=/opt/artio/bin PLATFORM_DEMO=/opt/platform-demo ARTIO_CLOUD=${CLOUD}
 USER 1000
-# The bus's CA from the environment to the file the DSN names, then the
-# agent (agent-entrypoint.sh). The chart passes the command as args.
-ENTRYPOINT ["/opt/platform-demo/agent-entrypoint.sh"]
-CMD ["python", "-m", "artio_orchestra_agent"]

@@ -963,7 +963,8 @@ DR's Iceberg replicator, every snapshot of every table, in
     every DSN `sslmode=verify-full`, or the agents would meet the master over
     a private link. Now it does: the bus is private unless `BUS_PUBLIC=1`
     with named source ranges, the server admits TLS sessions only, and
-    every agent verifies the certificate and name (`cloud/aws/README.md`).
+    the master and every agent verify the certificate and name
+    (`cloud/aws/README.md`).
 
 50. **An editor without its control plane** (`platform-demo`, `estate.sh`).
     Re-pointing the four pipelines at BigLake in the artio-etl editor failed

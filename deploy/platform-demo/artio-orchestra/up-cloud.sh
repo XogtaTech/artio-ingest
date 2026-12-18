@@ -30,7 +30,7 @@ echo cloud > "$ST/mode"
 # it reaches the agent as an owner-only file (NAME_FILE): the agent refuses
 # it as a plain variable.
 DSN_FILE="$ST/cloud-bus-dsn"; CA_FILE="$ST/cloud-bus-ca.pem"
-kubectl -n artio-orchestra get secret artio-orchestra-bus-ca -o jsonpath='{.data.ARTIO_ORCHESTRA_BUS_CA_PEM}' | base64 -d > "$CA_FILE"
+kubectl -n artio-orchestra get secret artio-orchestra-bus-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > "$CA_FILE"
 [ -s "$CA_FILE" ] || { echo "the cluster has no bus CA (Secret artio-orchestra-bus-ca); run cloud/aws/deploy.sh" >&2; exit 2; }
 PW=$(kubectl -n artio-orchestra get secret artio-orchestra-bus-database -o jsonpath='{.data.password}' | base64 -d)
 ( umask 077; printf 'postgresql://artio-orchestra:%s@127.0.0.1:5439/artio-orchestra?sslmode=verify-full&sslrootcert=%s\n' \
