@@ -215,6 +215,9 @@ Not deployment manifests: the rigs that produced the evidence the docs cite.
   operating it, and who may change what.
 - [docs/packaging.md](docs/packaging.md): why Custody and Keyring are separate.
 - [docs/design-decisions.md](docs/design-decisions.md) and [docs/adr/](docs/adr/).
+- [docs/adr/0004-the-reverse-path.md](docs/adr/0004-the-reverse-path.md): reading
+  protected data back in the clear. Engines prove a workload identity, the
+  vault checks a per-purpose grant, and every reveal is audited without values.
 - `artio-secrets/README.md` for credential references and rotation;
   `deploy/observability/README.md` for logs, metrics and traces.
 - [SECURITY.md](SECURITY.md): report a vulnerability to
