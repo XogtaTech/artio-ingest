@@ -64,7 +64,7 @@ for svc in statestored catalogd impalad_coord_exec; do
 	docker cp "$WORK/impala-site.xml" "$name:/opt/impala/conf/hive-site.xml" >/dev/null
 	docker start "$name" >/dev/null
 done
-wait_for "impalad" 300 sh -c "docker logs $P-impalad 2>&1 | grep -q 'Impala has started'"
+wait_for "impalad" 300 sh -c "docker logs $P-impalad 2>&1 | grep 'Impala has started' >/dev/null"
 
 # impala-shell does not build on a current Python; impyla is the same HS2
 # protocol.
@@ -87,7 +87,7 @@ docker cp "$WORK/impq.py" "$P-impala-client:/impq.py" >/dev/null
 impala() { docker exec "$P-impala-client" python /impq.py "$P-impalad" "$@"; }
 
 log "read: Impala $IMPALA_TAG native Parquet over the landed files"
-impala "SELECT version()" | head -1
+impala "SELECT version()" | sed -n 1p
 impala "INVALIDATE METADATA" \
 	"CREATE EXTERNAL TABLE cdp.raw_accounts (id BIGINT, branch SMALLINT, qty INT, rate FLOAT,
 	  balance DOUBLE, name STRING, photo STRING, opened STRING, amount STRING, load_date DATE,
