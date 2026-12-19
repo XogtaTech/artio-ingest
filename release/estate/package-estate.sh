@@ -22,6 +22,15 @@
 #   XOGTA_ROLES="keyring custody source"      default is all of them
 #   XOGTA_ALLOW_DIRTY=yes                     rehearse from uncommitted trees
 #   XOGTA_SET_LATEST=no                       publish without moving latest.txt
+#   XOGTA_COMPONENT_VERSIONS="artio-ingest=1.6.0.1.0.0.0-1 artio-keyring=..."
+#                                             a platform release: each binary is
+#                                             stamped with its own repository's
+#                                             full version, and XOGTA_VERSION is
+#                                             the platform (1.0.0.0-1). The
+#                                             artio umbrella's platform.py prints
+#                                             this list (components --format
+#                                             stamps). A repository not listed
+#                                             is stamped XOGTA_VERSION
 #   BUNDLE_KAFKA=1                            put Kafka's tarball and its .sha512
 #                                             in the source archive, so a source
 #                                             host needs no download (air-gapped
@@ -92,7 +101,8 @@ if [ "${XOGTA_ALLOW_DIRTY:-no}" != yes ] && command -v git >/dev/null 2>&1; then
 fi
 
 git_head() {
-	if command -v git >/dev/null 2>&1 && [ -d "$1/.git" ]; then
+	# -e, not -d: a submodule's .git is a file.
+	if command -v git >/dev/null 2>&1 && [ -e "$1/.git" ]; then
 		(cd "$1" && git rev-parse HEAD)
 	fi
 }
@@ -142,12 +152,30 @@ trap 'rm -rf "$work"' EXIT INT TERM
 stage="$work/$version"
 mkdir -p "$stage"
 
+# version_of <repository>: the version its binaries are stamped with. In a
+# platform release that is the repository's own full version
+# (<its semver>.<platform>.<service pack>-<build>), so artio-keyringd -version
+# names the keyring release inside the platform drop; otherwise the release
+# being cut.
+version_of() {
+	for pair in ${XOGTA_COMPONENT_VERSIONS:-}; do
+		[ "${pair%%=*}" = "$1" ] && { printf '%s' "${pair#*=}"; return; }
+	done
+	printf '%s' "$version"
+}
+for pair in ${XOGTA_COMPONENT_VERSIONS:-}; do
+	case ${pair#*=} in
+		*[!0-9A-Za-z.+-]* | "" | .* ) echo "BAD_VERSION: '$pair' in XOGTA_COMPONENT_VERSIONS" >&2; exit 1 ;;
+	esac
+done
+
 # The revision stamped into a binary is its own repository's, so a manifest or
 # a -version says which build of that service is running rather than which
-# build of this one.
+# build of this one. The version is its own repository's too (version_of).
 stamp_for() {
 	rev=$(git_head "$estate/$1")
-	printf '%s' "-s -w -X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$version -X main.version=$version${rev:+ -X github.com/xogtatech/artio-ingest/artio-obs/version.Revision=$rev -X main.revision=$rev}"
+	v=$(version_of "$1")
+	printf '%s' "-s -w -X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$v -X main.version=$v${rev:+ -X github.com/xogtatech/artio-ingest/artio-obs/version.Revision=$rev -X main.revision=$rev}"
 }
 
 # The licence and notice files of every repository a role's binaries are built
@@ -359,7 +387,7 @@ for target in $targets; do
 			# not have is ignored, so one flag set covers every tool.
 			( cd "$estate/$dir" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
 				go build -trimpath -buildvcs=false \
-				-ldflags "$(stamp_for "${dir%%/*}") -X github.com/xogtatech/artio-etl/internal/version.Version=$version" \
+				-ldflags "$(stamp_for "${dir%%/*}") -X github.com/xogtatech/artio-etl/internal/version.Version=$(version_of "${dir%%/*}")" \
 				-o "$root/bin/$tool" "$pkg" )
 		done
 
@@ -429,13 +457,24 @@ for target in $targets; do
 			# placeholder no registry holds, so the role used to deploy an
 			# image that could never be pulled. A tagged checkout names its
 			# release; anything else must say which image it means.
-			orch_tag=${XOGTA_ORCHESTRA_IMAGE_TAG:-$(cd "$estate/artio-orchestra" && git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)}
+			# In a platform release the image is the release's own, promoted
+			# to artio-orchestra's full version, and the charts' appVersion
+			# says so.
+			orch_tag=${XOGTA_ORCHESTRA_IMAGE_TAG:-}
+			case " ${XOGTA_COMPONENT_VERSIONS:-} " in
+				*" artio-orchestra="* ) orch_tag=${orch_tag:-$(version_of artio-orchestra)} ;;
+			esac
+			orch_tag=${orch_tag:-$(cd "$estate/artio-orchestra" && git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)}
 			orch_tag=${orch_tag#v}
 			if [ -z "$orch_tag" ]; then
 				echo "ORCHESTRA_UNTAGGED: $estate/artio-orchestra is not at a release tag; check one out or set XOGTA_ORCHESTRA_IMAGE_TAG." >&2
 				exit 1
 			fi
 			printf '%s\n' "$orch_tag" >"$root/role/orchestra-image-tag"
+			for chart in "$root"/role/charts/master; do
+				sed "s/^appVersion:.*/appVersion: \"$orch_tag\"/" "$chart/Chart.yaml" >"$chart/Chart.yaml.new" &&
+					mv "$chart/Chart.yaml.new" "$chart/Chart.yaml"
+			done
 			# The master chart declares Airflow as a dependency, and helm refuses
 			# a chart whose declared dependency is missing from charts/ even when
 			# its condition turns it off. Fetched here, pinned by Chart.lock, so

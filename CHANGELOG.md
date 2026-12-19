@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Platform releases
+
+- `release/estate/package-estate.sh` takes `XOGTA_COMPONENT_VERSIONS`
+  (`artio-ingest=1.6.0.1.0.0.0-1 artio-keyring=...`): each binary is stamped
+  with its own repository's full version in the platform drop, and the
+  orchestra role's image tag and master chart `appVersion` are artio-orchestra's.
+  `XOGTA_VERSION` is then the platform (`1.0.0.0-1`). Without it, every binary
+  is stamped `XOGTA_VERSION` as before.
+- A sibling checked out as a submodule (its `.git` a file) now has its
+  revision stamped too.
+
 ## v1.6.0 — 2026-12-19
 
 Modules released with it: `artio-run/v1.5.0`. Every other module is as at
