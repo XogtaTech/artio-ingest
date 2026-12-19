@@ -25,7 +25,7 @@ func patientContract() *Contract {
 			{Name: "UPDATED_TS", Type: "timestamp", Nullable: true},
 		}},
 		Destination: Destination{
-			Catalog:      Catalog{Type: "rest", URI: "https://cat", PropsRef: "env:P"},
+			Catalog:      Catalog{Provider: "rest", URI: "https://cat", PropsRef: "env:P"},
 			Table:        "raw.patient",
 			LandedPrefix: "s3://landing/patient",
 			Load:         LoadSpec{Mode: "upsert", Keys: []string{"PATIENT_ID"}},
@@ -51,7 +51,7 @@ func TestDestinationFormatCatalogMatrix(t *testing.T) {
 	for _, provider := range []string{"rest", "polaris", "unity", "glue", "sql", "hive"} {
 		c := patientContract()
 		c.Destination.Catalog.Provider = provider
-		c.Destination.Catalog.Type = provider
+		c.Destination.Catalog.Provider = provider
 		if provider == "unity" {
 			// Unity addresses a column as catalog.schema.table.column, so its
 			// table is three-part. See TestAUnityDestinationNeedsAThreePartTable.
@@ -70,7 +70,7 @@ func TestDestinationFormatCatalogMatrix(t *testing.T) {
 	c := patientContract()
 	c.Destination.Format = "delta"
 	c.Destination.Catalog.Provider = "path"
-	c.Destination.Catalog.Type = "path"
+	c.Destination.Catalog.Provider = "path"
 	if err := c.Validate(); err == nil {
 		t.Fatal("delta accepted against default capabilities")
 	}
@@ -117,11 +117,6 @@ func TestInvalidContracts(t *testing.T) {
 		t.Fatal("delta upsert accepted")
 	}
 	c = patientContract()
-	c.Destination.Catalog.Provider = "polaris"
-	if c.Validate() == nil {
-		t.Fatal("conflicting catalog type and provider accepted")
-	}
-	c = patientContract()
 	c.Source.Lineage.Namespace = "db2://prod"
 	if c.Validate() == nil {
 		t.Fatal("partial source lineage identity accepted")
@@ -150,14 +145,6 @@ func TestFlowMatrix(t *testing.T) {
 	c.Transfer = nil
 	if c.Flow() != FlowIngestOnly {
 		t.Fatalf("want %s, got %s", FlowIngestOnly, c.Flow())
-	}
-	c.Run.Flow = "direct"
-	if c.Flow() != FlowExtractIngest {
-		t.Fatalf("legacy direct alias was not normalized: %s", c.Flow())
-	}
-	c.Run.Flow = "ingest"
-	if c.Flow() != FlowIngestOnly {
-		t.Fatalf("legacy ingest alias was not normalized: %s", c.Flow())
 	}
 }
 
@@ -191,7 +178,7 @@ destination:
 		t.Fatalf("load: %v", err)
 	}
 	if c.Policy.SchemaCheck != "fingerprint" || c.Destination.Format != "iceberg" ||
-		c.Destination.Catalog.Provider != "rest" || c.Destination.Catalog.Type != "rest" {
+		c.Destination.Catalog.Provider != "rest" {
 		t.Fatal("defaults not applied")
 	}
 	// A contract that says nothing about flows writes straight to the

@@ -31,9 +31,6 @@ import (
 	"github.com/xogtatech/mainframeconv/config"
 	"github.com/xogtatech/mainframeconv/convert"
 	_ "github.com/xogtatech/mainframeconv/parquetw/fastsnappy"
-
-	// SNOOK_* variables are still honoured; see the package.
-	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
 )
 
 type optionFlags map[string]string

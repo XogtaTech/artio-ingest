@@ -586,26 +586,11 @@ source_put() {
 	mv -f "$SECRETS/.$1.new" "$SECRETS/$1"
 }
 
-# A host installed before the files existed has the key in source.env, as
-# ARTIO_FPE_KEY. It is moved into its file unchanged, never regenerated: a new
-# key would make everything this source already encrypted unreadable. The
-# file is read, not sourced.
-old_fpe=""
-if [ -r /etc/xogta/source.env ]; then
-	old_fpe=$(sed -n "s/^ARTIO_FPE_KEY=//p" /etc/xogta/source.env | tail -n 1 |
-		sed -e "s/^'\\(.*\\)'\$/\\1/")
-fi
 if [ -s "$SECRETS/fpe-key" ]; then
-	[ -z "$old_fpe" ] || [ "$old_fpe" = "$(cat "$SECRETS/fpe-key")" ] ||
-		fail "/etc/xogta/source.env and $SECRETS/fpe-key hold different FF1 keys. Decide which is right by hand; a key must never be replaced by guesswork."
 	say "keeping the FF1 key already in $SECRETS/fpe-key"
-elif [ -n "$old_fpe" ]; then
-	source_put fpe-key "$old_fpe"
-	say "moved the FF1 key out of /etc/xogta/source.env into $SECRETS/fpe-key"
 else
 	source_put fpe-key "$(rand_hex 32)"
 fi
-unset old_fpe
 source_put vault-auth "$CUSTODY_SOURCE_CREDENTIAL"
 if [ -n "${SRC_PASS:-}" ]; then
 	source_put source-pgpass "127.0.0.1:$SRC_PORT:cards:src_app:$SRC_PASS"

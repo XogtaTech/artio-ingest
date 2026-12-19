@@ -26,6 +26,3 @@ ALTER DATABASE "artio-orchestra" OWNER TO artio_orchestra_master;
 REVOKE ALL ON DATABASE "artio-orchestra" FROM PUBLIC;
 GRANT CONNECT ON DATABASE "artio-orchestra" TO artio_orchestra_agent;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
--- A bus from before the roles: its tables were made by the bootstrap login.
-SELECT format('ALTER TABLE public.%I OWNER TO artio_orchestra_master', tablename)
-  FROM pg_tables WHERE schemaname = 'public' AND tableowner <> 'artio_orchestra_master' \gexec

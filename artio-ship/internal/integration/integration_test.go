@@ -1,4 +1,4 @@
-// Package integration contains end-to-end tests for adls-copy.
+// Package integration contains end-to-end tests for artio-ship's Azure path.
 //
 // These tests require external services and are skipped unless
 // ADLS_INTEGRATION=true is set.

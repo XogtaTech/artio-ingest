@@ -37,7 +37,7 @@ func TestIngestArgvCarriesFormatAndCatalogProvider(t *testing.T) {
 	c := testContract(contract.FlowIngestOnly, "/land/input.parquet")
 	c.Destination.Format = "iceberg"
 	c.Destination.Catalog = contract.Catalog{
-		Provider: "polaris", Type: "polaris", URI: "https://polaris.example/api/catalog",
+		Provider: "polaris", URI: "https://polaris.example/api/catalog",
 		PropsRef: "env:CATALOG_PROPS",
 	}
 
@@ -64,7 +64,7 @@ func TestIngestArgvCarriesFormatAndCatalogProvider(t *testing.T) {
 func TestIngestArgvCarriesDeltaPathProvider(t *testing.T) {
 	c := testContract(contract.FlowIngestOnly, "/table/part.parquet")
 	c.Destination.Format = "delta"
-	c.Destination.Catalog = contract.Catalog{Provider: "path", Type: "path", URI: "/table"}
+	c.Destination.Catalog = contract.Catalog{Provider: "path", URI: "/table"}
 	c.Destination.LandedPrefix = "/table/data"
 
 	argv, _, err := ingestArgv(c, contract.RunValues{}, "/run/input.manifest.json", "/run/ingest.manifest.json", false)
@@ -226,7 +226,7 @@ func testContract(flow, inputPath string) *contract.Contract {
 		Schema: contract.Schema{Fields: []contract.Field{{Name: "CUSTOMER_ID", Type: "integer", Nullable: false}}},
 		Destination: contract.Destination{
 			Format:  "iceberg",
-			Catalog: contract.Catalog{Provider: "rest", Type: "rest", URI: "https://catalog.example"},
+			Catalog: contract.Catalog{Provider: "rest", URI: "https://catalog.example"},
 			Table:   "raw.customer", LandedPrefix: "s3://landing/customer",
 			Load: contract.LoadSpec{Mode: "append"},
 		},

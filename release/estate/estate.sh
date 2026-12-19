@@ -84,9 +84,7 @@ fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 # box must not get a certificate, a WireGuard peer, a scrape target, or be
 # returned by role_addr.
 hosts_lines() {
-	printf '%s\n' "$HOSTS" | awk 'NF && $1 !~ /^#/' |
-		# "raaga" was the orchestra role before the Artio rename; old inventories still parse.
-		awk '{ n = split($2, r, ","); s = ""; for (i = 1; i <= n; i++) s = s (i > 1 ? "," : "") (r[i] == "raaga" ? "orchestra" : r[i]); $2 = s; print }'
+	printf '%s\n' "$HOSTS" | awk 'NF && $1 !~ /^#/'
 }
 
 # check_inventory refuses an inventory that would be silently misread. Names
@@ -823,9 +821,8 @@ cmd_watch() {
 #
 # Each host holds the credentials of its own roles and nothing else: its
 # secrets.env names exactly role_secret_names, nothing under /etc/xogta holds a
-# Vault token or the installer's credential, the installer state of earlier
-# releases is gone, and only a custody host with VAULT_UNSEAL=local keeps an
-# unseal key. Read on the host by a script sent over stdin, so no value is
+# Vault token or the installer's credential, and only a custody host with
+# VAULT_UNSEAL=local keeps an unseal key. Read on the host by a script sent over stdin, so no value is
 # ever printed: only names.
 
 # The check run on each host. WANT and UNSEAL come from the command line.
@@ -834,8 +831,7 @@ bad=""
 have=$(sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /etc/xogta/secrets.env 2>/dev/null | sort -u | paste -sd" " -)
 [ "$have" = "$WANT" ] || bad="$bad secrets.env names [$have], its roles use [$WANT];"
 [ "$(stat -c %a /etc/xogta/secrets.env 2>/dev/null)" = 600 ] || bad="$bad secrets.env is not 0600;"
-for f in /etc/xogta/vault-init.env /etc/xogta/custody-creds.env /etc/xogta/custody-approle.env \
-	/run/xogta/vault-operator.env /run/xogta/vault-handoff.env; do
+for f in /run/xogta/vault-operator.env /run/xogta/vault-handoff.env; do
 	[ -e "$f" ] && bad="$bad $f exists;"
 done
 hit=$(grep -rlsE "^(VAULT_ROOT_TOKEN|VAULT_TOKEN|VAULT_UNSEAL_KEY|VAULT_INSTALLER_SECRET_ID|ROTATE_SID|GATEWAY_VAULT_CRED|TOKENIZE_STORE_CRED)=" /etc/xogta | paste -sd" " -)

@@ -104,8 +104,6 @@ main() {
 		esac
 	done
 
-	# "raaga" was the orchestra role before the Artio rename.
-	[ "$role" = raaga ] && role=orchestra
 	case $role in
 		keyring | custody | source | orchestra | standby | target ) ;;
 		"" ) usage >&2; fail "--role is required" ;;

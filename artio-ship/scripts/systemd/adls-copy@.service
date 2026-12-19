@@ -38,14 +38,14 @@ PrivateDevices=true
 ReadWritePaths=/var/log/adls-copy
 
 # The binary
-ExecStart=/usr/local/bin/adls-copy \
+ExecStart=/usr/local/bin/artio-ship \
+    --provider          azure \
     --vault-addr        ${VAULT_ADDR} \
     --vault-auth-method approle \
     --vault-role-id     ${VAULT_ROLE_ID} \
     --vault-secret-id   ${VAULT_SECRET_ID} \
     --vault-secret-path ${VAULT_SECRET_PATH} \
-    --storage-account   ${STORAGE_ACCOUNT} \
-    --container         ${CONTAINER} \
+    --bucket            ${STORAGE_ACCOUNT}/${CONTAINER} \
     --dest-path         ${DEST_PATH} \
     --source            ${SOURCE} \
     --include-pattern   ${INCLUDE_PATTERN:-} \

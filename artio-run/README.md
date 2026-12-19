@@ -96,8 +96,7 @@ destination:
           mirror: gs://mirror/raw/customer/data
 ```
 
-Omitting `format` preserves the Iceberg default. The former `catalog.type`
-field remains a compatibility alias for `catalog.provider`. Iceberg supports
+Omitting `format` preserves the Iceberg default. Iceberg supports
 `append`, atomic copy-on-write `upsert` (`load.keys` required) and `snapshot`
 (`load.partition_by`, usually an added `business_date` column, so a full daily
 snapshot replaces its own partition). The current `iceberg-go` dependency

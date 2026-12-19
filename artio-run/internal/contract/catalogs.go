@@ -143,7 +143,7 @@ func (c *Contract) resolveCatalogs() error {
 	// says where it is would describe a deployment again, and a reviewer
 	// could not tell which of the two a run used.
 	var inline []string
-	if d.Catalog.Provider != "" || d.Catalog.Type != "" || d.Catalog.URI != "" || d.Catalog.PropsRef != "" {
+	if d.Catalog.Provider != "" || d.Catalog.URI != "" || d.Catalog.PropsRef != "" {
 		inline = append(inline, "catalog.provider/uri/props_ref")
 	}
 	if d.LandedPrefix != "" {
@@ -267,7 +267,7 @@ func (e CatalogEntry) resolveInto(c *Catalog, name string) error {
 	if uri == "" && kind != "path" {
 		return fmt.Errorf("catalog %q (%s) needs properties.uri: where the catalog answers", name, kind)
 	}
-	c.Provider, c.Type, c.URI = kind, kind, uri
+	c.Provider, c.URI = kind, uri
 	c.entry = &e
 	return nil
 }

@@ -32,9 +32,6 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/layout"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
-
-	// SNOOK_* variables are still honoured; see the package.
-	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
 )
 
 func usage() {

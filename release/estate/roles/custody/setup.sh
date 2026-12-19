@@ -164,10 +164,6 @@ fi
 #           which feeds the key from the operator's machine over ssh's stdin.
 #           The production choice: a stolen or imaged host cannot open its
 #           vault.
-#
-# Releases before 0.1.5 kept the key and the root token in
-# /etc/xogta/vault-init.env. An install finding that file hands both on as
-# above, revokes the root token and deletes the file.
 VAULT_UNSEAL=${VAULT_UNSEAL:-local}
 case $VAULT_UNSEAL in
 	local | manual ) ;;
@@ -177,18 +173,12 @@ OPERATOR_ENV=/run/xogta/vault-operator.env
 HANDOFF_ENV=/run/xogta/vault-handoff.env
 UNSEAL_CRED=/etc/xogta/vault-unseal.cred
 UNSEAL_PLAIN=/etc/xogta/vault-unseal.key
-LEGACY_INIT=/etc/xogta/vault-init.env
 install -d -m 0700 /run/xogta
 
 VAULT_UNSEAL_KEY="" VAULT_ROOT_TOKEN="" VAULT_INSTALLER_ROLE_ID="" VAULT_INSTALLER_SECRET_ID=""
 handoff=no
 # shellcheck disable=SC1090
 [ -s "$OPERATOR_ENV" ] && . "$OPERATOR_ENV"
-if [ -r "$LEGACY_INIT" ]; then
-	# shellcheck disable=SC1090
-	. "$LEGACY_INIT"
-	handoff=yes
-fi
 
 # unseal_key_here prints the key this host keeps (VAULT_UNSEAL=local), if any.
 unseal_key_here() {
@@ -275,7 +265,6 @@ POLICY
 		fail "the root token still works after revoke-self"
 	fi
 	say "root token revoked; later installs use the xogta-installer AppRole"
-	rm -f "$LEGACY_INIT"
 	VAULT_ROOT_TOKEN=""
 fi
 [ -n "$VAULT_INSTALLER_ROLE_ID" ] && [ -n "$VAULT_INSTALLER_SECRET_ID" ] ||
@@ -392,9 +381,7 @@ printf 'path "secret/data/tokenization/*" { capabilities = ["read"] }\npath "sec
 	vault policy write tok-rotate - >/dev/null
 
 # The services' secret_ids go straight into their files (services, below);
-# nothing else on this host holds them. Earlier releases also kept them, and
-# the rotation tool's, in custody-approle.env.
-rm -f /etc/xogta/custody-approle.env
+# nothing else on this host holds them.
 for role in hmac vault rotate; do
 	vault write "auth/approle/role/tok-$role" \
 		token_policies="tok-$role" token_ttl=1h token_max_ttl=4h >/dev/null
@@ -508,14 +495,9 @@ step "principals"
 # Credentials are generated here and the one a source system uses comes from
 # estate.sh, so the same string is installed on the source box and nowhere else.
 GATEWAY_VAULT_CRED=${GATEWAY_VAULT_CRED:-$(rand_hex 16)}
-# The tokenize service's credential is kept once issued: from its file, or
-# from the environment file a host installed before the files existed.
+# The tokenize service's credential is kept once issued, in its file.
 if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -s "$CONF/tokenize-vault-credential" ]; then
 	TOKENIZE_STORE_CRED=$(cat "$CONF/tokenize-vault-credential")
-fi
-if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -r /etc/xogta/custody-runtime.env ]; then
-	TOKENIZE_STORE_CRED=$(sed -n "s/^VAULT_CREDENTIAL=//p" /etc/xogta/custody-runtime.env |
-		tail -n 1 | sed -e "s/^'\\(.*\\)'\$/\\1/")
 fi
 TOKENIZE_STORE_CRED=${TOKENIZE_STORE_CRED:-$(rand_hex 16)}
 cat >"$CONF/vault-principals.json" <<EOF
@@ -547,9 +529,7 @@ cat >"$CONF/gw-upstream.json" <<EOF
 EOF
 # Each credential lives in the one file the service that uses it reads: the
 # gateway's in gw-upstream.json and vault-principals.json, the tokenize
-# service's in its credential file. Earlier releases also wrote both to
-# custody-creds.env, which nothing read; it is removed.
-rm -f /etc/xogta/custody-creds.env
+# service's in its credential file.
 chown tok:tok "$CONF"/*.json
 chmod 0600 "$CONF"/*.json
 
@@ -559,11 +539,7 @@ step "services"
 # credential in a variable or on its command line is refused rather than
 # read: a variable can be read back from /proc/<pid>/environ, and a command
 # line by anyone who can list processes. The runtime environment file names
-# the DSN files and holds nothing secret. A host installed before this had
-# the DSN, the secret_ids and the store credential in that file; rewriting it
-# here drops them. Nothing is lost: the DSN is rebuilt from custody-pg.env,
-# the secret_ids were issued afresh above, and the store credential was
-# carried into its file in "principals".
+# the DSN files and holds nothing secret.
 custody_put() {
 	(
 		umask 077

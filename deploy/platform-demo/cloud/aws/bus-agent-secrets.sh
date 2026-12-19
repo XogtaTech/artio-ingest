@@ -31,6 +31,4 @@ DSN="postgresql://artio_orchestra_agent:$PW@$HOST:5432/artio-orchestra?sslmode=v
 kubectl get namespace artio-orchestra >/dev/null 2>&1 || kubectl create namespace artio-orchestra
 kubectl -n artio-orchestra create secret generic artio-orchestra-bus-agent --from-literal=dsn="$DSN" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl -n artio-orchestra create secret generic artio-orchestra-bus-ca --from-literal=ca.crt="$CA" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-# The DSN this cluster held before, without TLS, is not left behind.
-kubectl -n artio-orchestra delete secret artio-orchestra-bus-database --ignore-not-found >/dev/null
 echo "bus secrets for an agent at $HOST (verify-full)"

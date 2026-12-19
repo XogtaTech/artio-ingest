@@ -258,9 +258,6 @@ A declared `transfer` keeps the staged shape — a transfer means the bytes go
 elsewhere before being committed, which is the opposite of writing them at the
 destination.
 
-The legacy `"direct"` alias still means extract-ingest. Renaming it would
-quietly change what existing contracts do.
-
 The append guard tests the effective flow now, not the declared field. `Run.Flow`
 is empty whenever a contract does not name a flow, so a scaffolded contract that
 inferred extract-ingest and asked for append walked past the guard written to

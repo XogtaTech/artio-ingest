@@ -68,6 +68,10 @@ import (
 	// Found by running the loader against MinIO rather than a local warehouse,
 	// which is the only difference that would have shown it.
 	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/gocloud"
+	// hdfs:// for the same reason: a Hive Metastore on an on-premises
+	// cluster (Cloudera CDP) keeps its warehouse on HDFS, so a table it
+	// places there is otherwise created and then cannot be written.
+	_ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/hdfs"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 

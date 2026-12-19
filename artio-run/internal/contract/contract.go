@@ -327,7 +327,6 @@ func (c *Contract) SnapshotPartitionValue() string {
 
 type Catalog struct {
 	Provider string `yaml:"provider"`
-	Type     string `yaml:"type"` // deprecated alias for provider
 	URI      string `yaml:"uri"`
 	PropsRef string `yaml:"props_ref"`
 
@@ -374,14 +373,9 @@ func TableRelativeMirror(mirror string) bool {
 	return strings.EqualFold(strings.TrimSpace(mirror), TablePrefix)
 }
 
-// catalogProvider is what a catalog block declares, with the deprecated type
-// standing in when provider is absent.
+// catalogProvider is what a catalog block declares.
 func catalogProvider(cat Catalog) string {
-	p := strings.TrimSpace(cat.Provider)
-	if p == "" {
-		p = strings.TrimSpace(cat.Type)
-	}
-	return strings.ToLower(p)
+	return strings.ToLower(strings.TrimSpace(cat.Provider))
 }
 
 // unityDestination reports whether the catalog this contract's table is
@@ -518,10 +512,6 @@ const (
 	// history-scoped DQ, lineage — and drops only the serialise-to-local-disk
 	// step. The hash is computed as the data is written, so nothing is read
 	// twice.
-	//
-	// Distinct from the legacy "direct" alias below, which has always meant
-	// extract-ingest and still does; renaming that would quietly change what
-	// existing contracts do.
 	FlowDirectIngest = "direct-ingest"
 )
 
@@ -741,21 +731,11 @@ func (c *Contract) applyDefaults() {
 	for i := range c.Destination.CatalogsAlso {
 		a := &c.Destination.CatalogsAlso[i]
 		if a.Catalog.Provider == "" {
-			a.Catalog.Provider = a.Catalog.Type
-		}
-		if a.Catalog.Provider == "" {
 			a.Catalog.Provider = "rest"
 		}
-		a.Catalog.Type = a.Catalog.Provider
-	}
-	if c.Destination.Catalog.Provider == "" {
-		c.Destination.Catalog.Provider = c.Destination.Catalog.Type
 	}
 	if c.Destination.Catalog.Provider == "" {
 		c.Destination.Catalog.Provider = "rest"
-	}
-	if c.Destination.Catalog.Type == "" {
-		c.Destination.Catalog.Type = c.Destination.Catalog.Provider
 	}
 	for i := range c.DQ.Rules {
 		if c.DQ.Rules[i].OnFail == "" {
@@ -1173,10 +1153,6 @@ func (c *Contract) validate(caps Capabilities) error {
 				c.Destination.Catalog.URI, c.Destination.Catalog.Provider)
 		}
 	}
-	if c.Destination.Catalog.Type != "" && c.Destination.Catalog.Provider != "" &&
-		c.Destination.Catalog.Type != c.Destination.Catalog.Provider {
-		return fmt.Errorf("destination.catalog.type and provider conflict")
-	}
 	switch c.Destination.Format {
 	case "iceberg":
 		switch c.Destination.Catalog.Provider {
@@ -1283,7 +1259,7 @@ func (c *Contract) validate(caps Capabilities) error {
 	if f := c.Run.Flow; f != "" {
 		switch f {
 		case FlowExtractIngest, FlowExtractTransferIngest, FlowTransferIngest, FlowIngestOnly,
-			FlowDirectIngest, "direct", "ingest":
+			FlowDirectIngest:
 		default:
 			return fmt.Errorf("run.flow %q invalid", f)
 		}
@@ -1344,10 +1320,6 @@ func validateLineageRef(path string, ref LineageRef) error {
 // Flow returns the effective flow (explicit or inferred).
 func (c *Contract) Flow() string {
 	switch c.Run.Flow {
-	case "direct":
-		return FlowExtractIngest
-	case "ingest":
-		return FlowIngestOnly
 	case FlowExtractIngest, FlowExtractTransferIngest, FlowTransferIngest,
 		FlowIngestOnly, FlowDirectIngest:
 		return c.Run.Flow

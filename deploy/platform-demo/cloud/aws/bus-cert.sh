@@ -46,9 +46,7 @@ new_ca() {
 }
 why=
 if ! valid ca.crt 0 || [ ! -s ca.key ]; then
-  # No CA whose key we hold (a first run, or a bus from before the key was
-  # kept): a new one. A still-valid old CA stays trusted beside it.
-  if valid ca.crt 0 && [ ! -s previous.crt ]; then mv ca.crt previous.crt; fi
+  # No CA whose key we hold (a first run): a new one.
   rm -f ca.crt ca.key next.crt next.key next.since
   new_ca ca; why="a new CA"
   echo "bus CA: issued"

@@ -24,11 +24,6 @@ for k in ca.crt ca.key next.crt next.key next.since previous.crt; do get artio-o
 get artio-orchestra-bus-tls tls.crt tls.crt; get artio-orchestra-bus-tls tls.key tls.key
 get artio-orchestra-bus-ca ca.crt ca-bundle.crt
 kubectl -n $NS get secret artio-orchestra-bus-tls -o jsonpath='{.metadata.annotations.artio-orchestra/sans}' > "$T/sans" 2>/dev/null || rm -f "$T/sans"
-# A bus from before the CA's key was kept: what its clients trust stays in
-# the bundle beside the new CA until it expires.
-if [ ! -s "$T/ca.key" ] && [ -s "$T/ca-bundle.crt" ] && [ ! -s "$T/previous.crt" ]; then
-  openssl x509 -in "$T/ca-bundle.crt" -out "$T/previous.crt" 2>/dev/null || rm -f "$T/previous.crt"
-fi
 "$D/cloud/aws/bus-cert.sh" "$T" "$SANS"
 apply() { kubectl -n $NS create "$@" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; }
 files=; for k in ca.crt ca.key next.crt next.key next.since previous.crt; do [ ! -s "$T/$k" ] || files="$files --from-file=$k=$T/$k"; done

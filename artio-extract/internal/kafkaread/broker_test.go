@@ -37,6 +37,23 @@ func testBroker(t *testing.T) string {
 	return strings.Split(b, ",")[0]
 }
 
+// testDialer connects the way the broker under test is secured:
+// ARTIO_KAFKA_TEST_PROPERTIES names a client.properties (TLS, SASL), read by
+// the same LoadSecurity a run uses. Unset is PLAINTEXT.
+func testDialer(t *testing.T) *kafka.Dialer {
+	t.Helper()
+	sec, err := LoadSecurity(os.Getenv("ARTIO_KAFKA_TEST_PROPERTIES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := sec.Dialer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("connecting with %s", sec)
+	return d
+}
+
 // seedTopic creates a topic of parts partitions through the controller and
 // writes n JSON messages to it with kafka.Writer, as deploy/platform-demo's
 // event generator does.
@@ -44,7 +61,8 @@ func seedTopic(t *testing.T, ctx context.Context, broker string, parts, n int) s
 	t.Helper()
 	topic := fmt.Sprintf("artio-kafkaread-%d", time.Now().UnixNano())
 
-	conn, err := kafka.DialContext(ctx, "tcp", broker)
+	d := testDialer(t)
+	conn, err := d.DialContext(ctx, "tcp", broker)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -53,7 +71,7 @@ func seedTopic(t *testing.T, ctx context.Context, broker string, parts, n int) s
 	if err != nil {
 		t.Fatalf("controller (metadata): %v", err)
 	}
-	cc, err := kafka.DialContext(ctx, "tcp", net.JoinHostPort(ctl.Host, strconv.Itoa(ctl.Port)))
+	cc, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ctl.Host, strconv.Itoa(ctl.Port)))
 	if err != nil {
 		t.Fatalf("dial controller: %v", err)
 	}
@@ -65,6 +83,7 @@ func seedTopic(t *testing.T, ctx context.Context, broker string, parts, n int) s
 	w := &kafka.Writer{
 		Addr: kafka.TCP(broker), Topic: topic, Balancer: &kafka.Hash{},
 		BatchSize: 500, BatchTimeout: 20 * time.Millisecond, RequiredAcks: kafka.RequireAll,
+		Transport: &kafka.Transport{TLS: d.TLS, SASL: d.SASLMechanism},
 	}
 	defer w.Close()
 	msgs := make([]kafka.Message, 0, n)
@@ -98,7 +117,7 @@ func TestBrokerWindowReadsEveryMessage(t *testing.T) {
 	const n, parts = 5000, 4
 	topic := seedTopic(t, ctx, broker, parts, n)
 
-	r, err := New(ctx, Config{Brokers: []string{broker}, Topic: topic, Columns: []string{"id", "pan", "name"}, BatchSize: 700})
+	r, err := New(ctx, Config{Brokers: []string{broker}, Topic: topic, Columns: []string{"id", "pan", "name"}, BatchSize: 700, Dialer: testDialer(t)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -147,7 +166,7 @@ func TestBrokerWindowReadsEveryMessage(t *testing.T) {
 	for _, b := range r.Bounds() {
 		since[b.Partition] = b.Last
 	}
-	r2, err := New(ctx, Config{Brokers: []string{broker}, Topic: topic, Columns: []string{"id"}, Since: since})
+	r2, err := New(ctx, Config{Brokers: []string{broker}, Topic: topic, Columns: []string{"id"}, Since: since, Dialer: testDialer(t)})
 	if err != nil {
 		t.Fatalf("New (continuing): %v", err)
 	}
@@ -163,7 +182,7 @@ func TestBrokerSample(t *testing.T) {
 	defer cancel()
 	topic := seedTopic(t, ctx, broker, 2, 300)
 
-	keys, rows, err := Sample(ctx, []string{broker}, topic, nil, 50)
+	keys, rows, err := Sample(ctx, testDialer(t), []string{broker}, topic, nil, 50)
 	if err != nil {
 		t.Fatalf("Sample: %v", err)
 	}
@@ -190,6 +209,7 @@ func TestBrokerConsumerGroup(t *testing.T) {
 			Brokers: []string{broker}, Topic: topic, GroupID: group,
 			StartOffset: kafka.FirstOffset, HeartbeatInterval: time.Second,
 			SessionTimeout: 10 * time.Second, MaxWait: 250 * time.Millisecond,
+			Dialer: testDialer(t),
 		})
 		defer r.Close()
 		var last int64 = -1

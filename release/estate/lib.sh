@@ -977,7 +977,7 @@ fw_apply() {
 	# the standby role on the same host writes the firewall first.
 	cluster_in="" cluster_fwd=""
 	case ",${THIS_ROLE:-}," in
-		*,orchestra,* | *,raaga,* )
+		*,orchestra,* )
 			cluster_in='iifname { "cni0", "flannel.1" } accept'
 			cluster_fwd='iifname { "cni0", "flannel.1" } accept
 		oifname { "cni0", "flannel.1" } accept' ;;
