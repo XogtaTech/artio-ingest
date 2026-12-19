@@ -38,6 +38,8 @@
   creates take iceberg-go's (zstd, v2 pages). The footer 1.0 / v1 page /
   Snappy settings briefly made for Impala 4.0 and Hive on Apache Hadoop 3.1
   are gone; Impala 4.4 and Hive 3.1.3 through Iceberg 1.5.2 read these files.
+  artio-extract and artio-decode require mainframeconv at 82225ab, whose
+  writer is back on arrow-go's defaults too.
 - artio-load accepts the location a Hive Metastore hands back for a database
   on the default filesystem, `file:/warehouse/db.db` or `hdfs:/warehouse/...`.
   `-object-prefix @table` refused it as "neither a URI nor an absolute path".
@@ -51,15 +53,14 @@
   manifest lists exactly the columns the file holds. Before, the file nested
   the group while the manifest listed its leaves flat, so artio-load refused
   every such load with "input columns not on table". Flat columns suit CDP:
-  - Impala 4.0 leaves struct columns out of `SELECT *` and cannot return a
-    struct as a value.
+  - Impala leaves struct columns out of `SELECT *` by default.
   - Ranger masking and row-filter policies apply to top-level columns.
   - Tokenization, DQ rules, upsert keys, partition columns, `-rename` and
     `-drop` all name a top-level column.
   
   Layout fingerprints change for copybooks with groups. `tests/cdp-compat`
-  loads a copybook with nested groups, and Spark 3.3.2 + Iceberg 1.3.0 and
-  Hive 3.1.3 read it back.
+  loads a copybook with nested groups, and Spark, Hive 3.1.3 and Impala read
+  it back.
 - `artio-extract kafka` reaches a secured cluster. `-kafka-properties` (or
   `ARTIO_KAFKA_PROPERTIES_FILE`) names a Java `client.properties`:
   `security.protocol` PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL;
