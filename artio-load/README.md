@@ -6,12 +6,15 @@ tooling family: artio-decode, artio-extract, artio-ship, artio-load.
 
 ## Modes
 
-- **`artio-load append`**: zero-rewrite ingest. Files the extract left on this
-  machine are pushed to `-object-prefix` through the table's own FileIO and
-  catalog credentials. A file whose bytes are already there (by the
-  manifest's SHA-256) is not pushed again; a name already holding other bytes
-  is left alone and the file lands beside it as `<stem>-<digest>.parquet`.
-  Files that are already landed are referenced where they are.
+- **`artio-load append`**: ingest without re-encoding. Files the extract left
+  on this machine are pushed to `-object-prefix` through the table's own
+  FileIO and catalog credentials, streamed with the table's Iceberg field id
+  stamped on every column and nothing else changed (the same row groups,
+  codec, footer version and key-value metadata). A name already holding other
+  bytes is left alone and the file lands beside it as
+  `<stem>-<digest>.parquet`; so does the stamped copy of a file the extract
+  wrote straight into the table's location. A file that already carries field
+  ids is pushed as it is.
   `-object-prefix @table` names no location: the catalog is asked where the
   destination table's data goes — `write.data.path` when the table names one,
   `<location>/data` otherwise — which is the only prefix a Unity Catalog
@@ -312,11 +315,13 @@ commit that never happened are deleted on the way out rather than left for
   name mapping is brought up to its schema before every commit, because files
   committed by `add_files` carry no field ids and a column missing from the
   mapping reads as null in every engine. A file that does carry field ids is
-  checked against the table's before anything is uploaded. A catalog that
-  refuses the mapping outright leaves the file's own ids as the only way its
-  columns can be named — Unity is one, and a query of a table whose files have
-  none fails outright — so for such a table each file is rewritten as it is
-  pushed, streamed, with the table's field id on every column.
+  checked against the table's before anything is uploaded. Every file is
+  given the table's field ids as it is pushed, whatever the catalog: the
+  Iceberg spec expects data files to carry them and keeps the name mapping as
+  the fallback for files written before the table. Unity refuses the mapping,
+  so a table whose files had none failed every query, and Impala 4.5
+  (Cloudera Base 7.3.5) refuses a partitioned table's files without ids as
+  "migrated". The mapping is still kept up to date for any older file.
 - `-dq '<json rules>'` evaluates the contract's column-scoped artio-dq rules
   over the incoming files before the commit, reading each file from where it
   is (local or through the table's FileIO). A failed rule leaves the table

@@ -111,30 +111,4 @@ queries=()
 while IFS= read -r q; do queries+=("$q"); done < <(grep -v '^--' "$HERE/read.sql" |
 	tr '\n' ' ' | tr ';' '\n' | sed '/^[[:space:]]*$/d')
 impala "${queries[@]}" | tee "$WORK/impala.raw" | answers >"$WORK/impala.tsv" || true
-case $IMPALA_TAG in
-4.4.*) check "impala $IMPALA_TAG" "$WORK/impala.tsv" || { grep '^ERROR' "$WORK/impala.raw"; exit 1; } ;;
-*)
-	# Impala 4.5 (Cloudera Base 7.3.5) treats a data file without Iceberg
-	# field ids as one migrated from a Hive table, and refuses it in a
-	# partitioned table whose partition column is inside the file. The files
-	# artio-extract lands carry no field ids (the table's name mapping names
-	# their columns), so Impala 4.5 reads the unpartitioned tables and not
-	# cdp.daily. README "Supported platforms" states the limit; this holds it
-	# to exactly that, so a change either way shows here.
-	grep -v -E '^daily' "$HERE/expected.tsv" >"$WORK/expected-45.tsv"
-	if diff -u "$WORK/expected-45.tsv" "$WORK/impala.tsv"; then
-		echo "impala $IMPALA_TAG: all $(wc -l <"$WORK/impala.tsv" | tr -d ' ') checks on the unpartitioned tables match expected.tsv"
-	else
-		grep '^ERROR' "$WORK/impala.raw"
-		exit 1
-	fi
-	refused=$(grep -c 'Migrated file file:/warehouse/cdp.db/daily/data/.* has unexpected schema or partitioning' "$WORK/impala.raw" || true)
-	if [ "$refused" = 2 ] && [ "$(grep -c '^ERROR' "$WORK/impala.raw")" = 2 ]; then
-		echo "impala $IMPALA_TAG: cdp.daily refused as documented (landed files without field ids in a partitioned table)"
-	else
-		echo "impala $IMPALA_TAG: cdp.daily no longer fails as documented; update README and this check" >&2
-		grep '^ERROR' "$WORK/impala.raw"
-		exit 1
-	fi
-	;;
-esac
+check "impala $IMPALA_TAG" "$WORK/impala.tsv" || { grep '^ERROR' "$WORK/impala.raw"; exit 1; }

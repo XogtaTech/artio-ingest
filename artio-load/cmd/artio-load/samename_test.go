@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -164,11 +165,12 @@ func TestBatchesWithTheSameFileNameBothLand(t *testing.T) {
 	}
 }
 
-// The case the old skip was for still skips: a file the extract mirrored to
-// the destination in the same pass (or an earlier attempt pushed) is there
-// with the manifest's digest, so it is referenced under its own name rather
-// than uploaded again beside itself.
-func TestAFileAlreadyLandedWithItsBytesIsReferencedInPlace(t *testing.T) {
+// The extract mirrored its file to where the table keeps its data, and that
+// file carries no Iceberg field ids. It is not committed as it is: every file
+// a table references carries the ids (ice.FileFieldIDsRequired), so a stamped
+// copy lands beside it under a name its content makes unique, and the copy is
+// what the table references. The mirror is left exactly as it was.
+func TestAnUnstampedFileAlreadyLandedGetsAStampedCopyBesideIt(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "run1", "extract.parquet")
 	m := extractFile(t, src, []int64{1, 2, 3}, []string{"aa", "bb", "cc"})
@@ -180,7 +182,8 @@ func TestAFileAlreadyLandedWithItsBytesIsReferencedInPlace(t *testing.T) {
 	if err := os.MkdirAll(landed, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(landed, "extract.parquet"), data, 0o600); err != nil {
+	mirror := filepath.Join(landed, "extract.parquet")
+	if err := os.WriteFile(mirror, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -190,16 +193,8 @@ func TestAFileAlreadyLandedWithItsBytesIsReferencedInPlace(t *testing.T) {
 		"-table", "raw.people", "-input-manifest", m, "-object-prefix", "@table", "-create-if-absent"}); rc != 0 {
 		t.Fatalf("append exited %d", rc)
 	}
-	entries, err := os.ReadDir(landed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	if !slices.Equal(names, []string{"extract.parquet"}) {
-		t.Errorf("data directory holds %v; the file already there should have been used as it is", names)
+	if after, err := os.ReadFile(mirror); err != nil || !bytes.Equal(after, data) {
+		t.Errorf("the mirrored file was changed (err %v)", err)
 	}
 	h, err := ice.Open(context.Background(), "sql", catalogURI, "raw.people", map[string]string{
 		"sql.driver": "sqlite", "sql.dialect": "sqlite",
@@ -212,7 +207,56 @@ func TestAFileAlreadyLandedWithItsBytesIsReferencedInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || !strings.HasSuffix(files[0].Path, "/raw.db/people/data/extract.parquet") {
-		t.Errorf("the table references %+v, want the one file already landed", files)
+	if len(files) != 1 || files[0].RecordCount != 3 ||
+		strings.HasSuffix(files[0].Path, "/extract.parquet") ||
+		!strings.Contains(files[0].Path, "/raw.db/people/data/extract-") {
+		t.Fatalf("the table references %+v, want one stamped copy beside the mirror", files)
+	}
+	f, err := os.Open(strings.TrimPrefix(files[0].Path, "file://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if missing, err := ice.FieldIDsMissing(f); err != nil || missing {
+		t.Errorf("the referenced file carries no field ids (err %v)", err)
+	}
+}
+
+// The extract wrote its file straight into the table's data directory, so the
+// file is already where it would be pushed to. It is still not committed
+// without field ids: a stamped copy lands beside it.
+func TestAFileWrittenWhereTheTableKeepsItsDataIsStampedBesideIt(t *testing.T) {
+	dir := t.TempDir()
+	landed := filepath.Join(dir, "warehouse", "raw.db", "people", "data")
+	src := filepath.Join(landed, "extract.parquet")
+	m := extractFile(t, src, []int64{1, 2}, []string{"aa", "bb"})
+
+	catalogURI := "file:" + filepath.Join(dir, "catalog.db")
+	if rc := runAppend([]string{"-catalog-provider", "sql", "-catalog-uri", catalogURI,
+		"-catalog-props", "sql.driver=sqlite,sql.dialect=sqlite,warehouse=file://" + filepath.Join(dir, "warehouse"),
+		"-table", "raw.people", "-input-manifest", m, "-object-prefix", "@table", "-create-if-absent"}); rc != 0 {
+		t.Fatalf("append exited %d", rc)
+	}
+	h, err := ice.Open(context.Background(), "sql", catalogURI, "raw.people", map[string]string{
+		"sql.driver": "sqlite", "sql.dialect": "sqlite",
+		"warehouse": "file://" + filepath.Join(dir, "warehouse"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := h.PlanDataFiles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].RecordCount != 2 || strings.HasSuffix(files[0].Path, "/extract.parquet") {
+		t.Fatalf("the table references %+v, want one stamped copy beside the extract's file", files)
+	}
+	f, err := os.Open(strings.TrimPrefix(files[0].Path, "file://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if missing, err := ice.FieldIDsMissing(f); err != nil || missing {
+		t.Errorf("the referenced file carries no field ids (err %v)", err)
 	}
 }
