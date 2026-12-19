@@ -41,7 +41,8 @@ Orchestra v1.4.0.
   - `run.json` (`kind: reverse`) records the identity's claims, the purpose,
     each column's grant, the egress decision, counts, and every vault
     request id and engine run id, which join the run to the vaults'
-    `reveal` audit lines. It never records a value or the token.
+    `reveal` audit lines, every refused request among them. It never records
+    a value or the token.
   - Platform demo: estate phase 6 (Custody, Keyring and a settlement
     Postgres), reverse contracts in `reverse/`, the vaults' grants in
     `reverse/grants.json`, and Artio Orchestra minting a workload token per
