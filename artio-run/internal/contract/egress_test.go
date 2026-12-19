@@ -268,3 +268,212 @@ func TestLocalPath(t *testing.T) {
 		}
 	}
 }
+
+// onSiteLakeWith is the on-site lake, permitted by its own entry, committing
+// every load into a further catalog that says nothing about itself.
+func onSiteLakeWith(also string, entry map[string]any) map[string]any {
+	lake := map[string]any{
+		"kind": "rest", "warehouse": "s3://warehouse/", "egress": "permitted", "also": []string{also},
+		"properties": map[string]string{"uri": "http://localhost:8182"},
+	}
+	return map[string]any{"bank-lake": lake, also: entry}
+}
+
+var (
+	unlabelledCloudMirror = map[string]any{
+		"kind": "biglake", "warehouse": "gs://cloud-lake/",
+	}
+	unlabelledCloudCatalog = map[string]any{
+		"kind": "unity", "warehouse": "main", "landing": "@table",
+		"properties": map[string]string{"uri": "https://unity.example/api"},
+	}
+)
+
+func destinationNamed(t *testing.T, d EgressDecision, name string) EgressDestination {
+	t.Helper()
+	for _, x := range d.Destinations {
+		if x.Destination == name {
+			return x
+		}
+	}
+	t.Fatalf("no destination %q in %+v", name, d.Destinations)
+	return EgressDestination{}
+}
+
+// An on-site lake's permitted entry speaks for that lake. The cloud mirror and
+// the further catalog written beside it state nothing, so each is held to the
+// protected default, and the run, writing the same columns to all of them, is
+// held to protected: the clear column is refused before a row is read.
+func TestAnOnSiteExceptionDoesNotCoverACloudMirrorOrCatalog(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		also    map[string]any
+		offSite string
+	}{
+		{"mirror", unlabelledCloudMirror, "the storage behind catalog cloud"},
+		{"catalog", unlabelledCloudCatalog, "the table storage catalog cloud keeps for itself"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetEgress(t)
+			c := loadWithTokenization(t, "", onSiteLakeWith("cloud", tc.also))
+			d, err := c.Egress()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Policy != EgressProtected || !strings.Contains(d.Source, tc.offSite) {
+				t.Fatalf("permitted lake plus unlabelled cloud %s resolved as %+v", tc.name, d)
+			}
+			if p := destinationNamed(t, d, "catalog bank-lake"); p.Policy != EgressPermitted ||
+				!strings.Contains(p.Source, `catalog "bank-lake" in the catalogs file`) {
+				t.Errorf("the on-site lake lost its own exception: %+v", p)
+			}
+			if m := destinationNamed(t, d, "catalog cloud (also)"); m.Policy != EgressProtected ||
+				!strings.HasPrefix(m.Source, "the default") {
+				t.Errorf("the cloud %s borrowed the lake's exception: %+v", tc.name, m)
+			}
+			err = c.CheckEgress()
+			if err == nil || !strings.Contains(err.Error(), `"CUSTOMER_ID"`) {
+				t.Fatalf("a clear column reached a cloud %s on the strength of an on-site lake's entry: %v", tc.name, err)
+			}
+		})
+	}
+}
+
+// The cloud catalog can speak for itself, and then the run is permitted on
+// both entries, each recorded against its own destination.
+func TestEachCatalogStatesItsOwnException(t *testing.T) {
+	resetEgress(t)
+	cloud := map[string]any{"kind": "biglake", "warehouse": "gs://cloud-lake/", "egress": "permitted"}
+	c := loadWithTokenization(t, "", onSiteLakeWith("cloud", cloud))
+	d, err := c.Egress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Policy != EgressPermitted {
+		t.Fatalf("two lakes each permitted by their own entry resolved as %+v", d)
+	}
+	if m := destinationNamed(t, d, "catalog cloud (also)"); !strings.Contains(m.Source, `catalog "cloud"`) {
+		t.Errorf("the further catalog's policy is not recorded as its own: %+v", m)
+	}
+}
+
+// A run-level or contract-level permitted is the operator's choice for the
+// whole run. It still covers every destination, and the decision records that
+// it did, destination by destination.
+func TestAWholeRunPermittedCoversAndRecordsEveryDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra, run, source string
+	}{
+		{"run", "", "permitted", "the run's -egress"},
+		{"contract", "  egress: permitted\n", "", "destination.egress"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetEgress(t)
+			c := loadWithTokenization(t, tc.extra, onSiteLakeWith("cloud", unlabelledCloudMirror))
+			if tc.run != "" {
+				SetEgress(tc.run)
+			}
+			d, err := c.Egress()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Policy != EgressPermitted || d.Source != tc.source {
+				t.Fatalf("a whole-run permitted resolved as %+v", d)
+			}
+			if len(d.Destinations) != 2 {
+				t.Fatalf("want the lake and the mirror recorded, got %+v", d.Destinations)
+			}
+			for _, x := range d.Destinations {
+				if x.Policy != EgressPermitted || x.Source != tc.source {
+					t.Errorf("destination %q not recorded as covered by %s: %+v", x.Destination, tc.source, x)
+				}
+			}
+			if err := c.CheckEgress(); err != nil {
+				t.Fatalf("a whole-run permitted was not honoured: %v", err)
+			}
+		})
+	}
+}
+
+// A protected entry on any one catalog still holds the whole run, whatever
+// the run or the contract says.
+func TestAProtectedFurtherCatalogHoldsTheRun(t *testing.T) {
+	resetEgress(t)
+	cloud := map[string]any{"kind": "biglake", "warehouse": "gs://cloud-lake/", "egress": "protected"}
+	c := loadWithTokenization(t, "  egress: permitted\n", onSiteLakeWith("cloud", cloud))
+	err := c.CheckEgress()
+	if err == nil || !strings.Contains(err.Error(), `catalog "cloud" in the catalogs file`) {
+		t.Fatalf("a further catalog pinned protected was loosened: %v", err)
+	}
+}
+
+// Every destination on this machine needs no exception at all.
+func TestALocalOnlyRunWithAFurtherCatalogIsPermitted(t *testing.T) {
+	resetEgress(t)
+	lakes := map[string]any{
+		"bank-lake": map[string]any{
+			"kind": "rest", "warehouse": "file:///srv/lake", "also": []string{"second"},
+			"properties": map[string]string{"uri": "http://localhost:8182"},
+		},
+		"second": map[string]any{
+			"kind": "rest", "warehouse": "/srv/second",
+			"landing":    "file:///srv/second/landed",
+			"properties": map[string]string{"uri": "http://localhost:8183"},
+		},
+	}
+	c := loadWithTokenization(t, "", lakes)
+	d, err := c.Egress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Policy != EgressPermitted || d.Source != "the default, as every location written is a local path" {
+		t.Fatalf("a local-only run resolved as %+v", d)
+	}
+	if err := c.CheckEgress(); err != nil {
+		t.Fatalf("a local-only run was refused: %v", err)
+	}
+}
+
+// An inline mirror and a transfer bucket are destinations too, with no entry
+// to speak for them.
+func TestInlineMirrorsAndTheTransferBucketCount(t *testing.T) {
+	resetEgress(t)
+	c := patientContract()
+	c.Tokenization = acknowledgedClearCard()
+	c.Destination.Catalog = Catalog{Provider: "path", URI: "/srv/lake"}
+	c.Destination.LandedPrefix = "/srv/lake/landed"
+	c.Destination.Mirrors = []string{"/srv/copy", "s3://elsewhere/copy"}
+	d, err := c.Egress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Policy != EgressProtected || !strings.Contains(d.Source, "s3://elsewhere/copy") {
+		t.Fatalf("an off-site inline mirror resolved as %+v", d)
+	}
+
+	c.Destination.Mirrors = nil
+	c.Run.Flow = FlowExtractTransferIngest
+	c.Transfer = &Transfer{Provider: "gcs", Bucket: "landing", DestPath: "patients"}
+	d, err = c.Egress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Policy != EgressProtected || !strings.Contains(d.Source, "gcs://landing/patients") {
+		t.Fatalf("a transfer to a bucket resolved as %+v", d)
+	}
+}
+
+// An environment that moves the landed prefix off the lake's own landing has
+// written somewhere the lake's entry does not describe.
+func TestALandedPrefixMovedByAnEnvironmentIsItsOwnDestination(t *testing.T) {
+	resetEgress(t)
+	c := loadWithTokenization(t, "", onSiteLake)
+	c.Destination.LandedPrefix = "gs://elsewhere/landed/customer"
+	d, err := c.Egress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Policy != EgressProtected || !strings.Contains(d.Source, "gs://elsewhere/landed/customer") {
+		t.Fatalf("a moved landed prefix borrowed the lake's exception: %+v", d)
+	}
+}

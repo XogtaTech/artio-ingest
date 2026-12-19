@@ -61,7 +61,8 @@ type CatalogEntry struct {
 	// Egress is what this lake may receive, protected or permitted, stated
 	// by the environment that knows where the lake is. An on-site object
 	// store says permitted here; a lake left silent is protected unless its
-	// warehouse is a local path. See egress.go.
+	// warehouse is a local path. It covers this lake only, not the further
+	// catalogs or mirrors a load into it also writes. See egress.go.
 	Egress string `json:"egress,omitempty"`
 }
 
@@ -183,6 +184,7 @@ func (c *Contract) resolveCatalogs() error {
 		return fmt.Errorf("catalog %q lands its files under each table (landing @table), which a load can only do as a further catalog, not the first", name)
 	}
 	d.LandedPrefix = landing + "/" + dir
+	d.Catalog.landed = d.LandedPrefix
 	seen := map[string]bool{name: true}
 	for _, also := range entry.Also {
 		if seen[also] {
