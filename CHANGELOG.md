@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## v1.6.0 — 2026-12-19
+
+Modules released with it: `artio-run/v1.5.0`. Every other module is as at
+v1.5.3. Pipeline registration needs Artio Orchestra v1.3.0 or later.
+
+### Estate installer: a verified fence before promotion
+
+- `estate.sh promote` promotes a standby only after it has verified, on the
+  old primary's host, that the vault's services are inactive, no postgres
+  process remains in the cluster's data directory and nothing answers on
+  its port. If any check fails, nothing is promoted and the services are
+  restarted on the old primary.
+- An unreachable old primary is refused. `--old-primary-is-down=powered-off`
+  or `=isolated` is the operator's statement that it is fenced; it is
+  recorded in `estate-state/fence-audit.log` before anything changes, and
+  refused if the old primary answers.
+- `estate.sh rejoin <vault>` rebuilds a returning old primary as the
+  synchronous standby of the current one.
 
 ### artio-run: egress is resolved per destination
 
@@ -22,8 +39,8 @@
 
 ### artio-ingest-api: registering a pipeline with Artio Orchestra
 
-- **Needs an Artio Orchestra with `PUT /jobs/{job_id}/registration`** (after
-  v1.2.2). The Onboard schema page now writes a pipeline's job and its
+- **Needs an Artio Orchestra with `PUT /jobs/{job_id}/registration`** (v1.3.0
+  or later). The Onboard schema page now writes a pipeline's job and its
   schedule in that one request, each at the version read, and Orchestra
   applies both or neither, so a refused schedule can no longer leave the old
   schedule dispatching the new job. An older Orchestra is refused with a
@@ -54,7 +71,7 @@
   (`bus-agent-secrets.sh`), as `artio_orchestra_agent`, which can claim
   work, keep its journal and report outcomes and nothing else (no DDL, no
   role changes, no master table). `pg_hba.conf` refuses the bootstrap login
-  over the network. Needs the Artio Orchestra release that creates the
+  over the network. Needs Artio Orchestra v1.3.0, which creates the
   agents' journal as the master and ships `deploy/postgres/bus-agent-grants.sql`.
 - The bus's certificate is renewed before it expires (`bus-renew.sh`, which
   `deploy.sh` runs and cron can): reissued from the same CA within 30 days
