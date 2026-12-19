@@ -52,7 +52,6 @@
 - `docs/measurements/2026-12-19-reveal`: detokenize and decrypt at 1M and 10M
   rows on the rehearsal estate, with the no-reveal control, the client and
   gateway sweeps, vault CPU and latency, and the audit reconciled per run.
-
 - ADR 0004, the reverse path. It decides how protected data is read back in
   the clear across the platform. Re-identification is a grant held by the
   vault, naming a principal, a purpose, columns and classes, ceilings per
