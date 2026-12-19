@@ -40,6 +40,23 @@
   `-object-prefix @table` refused it as "neither a URI nor an absolute path".
 - artio-load reads and writes `hdfs://` warehouses: the fork's HDFS FileIO is
   now linked, so a Hive Metastore on HDFS is usable as a destination.
+- A copybook group is written as one column per leaf, named by its path,
+  through mainframeconv's new `flatten_groups` (artio-extract and
+  artio-decode require mainframeconv at its main-branch pseudo-version). For
+  example, `05 CUST-ADDR. 10 CITY` becomes `cust_addr_city`, not a
+  `cust_addr` struct. A group that OCCURS stays one list column. The
+  manifest lists exactly the columns the file holds. Before, the file nested
+  the group while the manifest listed its leaves flat, so artio-load refused
+  every such load with "input columns not on table". Flat columns suit CDP:
+  - Impala 4.0 leaves struct columns out of `SELECT *` and cannot return a
+    struct as a value.
+  - Ranger masking and row-filter policies apply to top-level columns.
+  - Tokenization, DQ rules, upsert keys, partition columns, `-rename` and
+    `-drop` all name a top-level column.
+  
+  Layout fingerprints change for copybooks with groups. `tests/cdp-compat`
+  loads a copybook with nested groups, and Spark 3.3.2 + Iceberg 1.3.0 and
+  Hive 3.1.3 read it back.
 - `artio-extract kafka` reaches a secured cluster. `-kafka-properties` (or
   `ARTIO_KAFKA_PROPERTIES_FILE`) names a Java `client.properties`:
   `security.protocol` PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL;
@@ -91,6 +108,25 @@
   a wrong keytab and an unknown principal are refused by artio-load and
   artio-extract. artio-etl's CI runs the same script, with its own read and
   write step, from a pinned commit of this repository.
+
+### Fixed
+
+- artio-load no longer loads one batch's file in place of another's. It used
+  to treat an object at the destination with the same name and size as the
+  file it was about to push, and skip the push. When the size differed, it
+  replaced the object, even though an earlier snapshot still referenced it.
+  Two batches whose files shared a name, such as `extract.parquet` from two
+  runs, therefore lost data:
+  - a snapshot reload of a day kept the first load's rows and exited 0;
+  - an append referenced or overwrote the first batch's file.
+  
+  An object at the name is now reused only when its SHA-256 matches the
+  input manifest's digest for the file. That covers a mirror written in the
+  same pass, or a retried push. Otherwise the file lands beside it as
+  `<stem>-<digest>.parquet`, and the commit, the DQ check and the ingest
+  manifest all name where it went. `TestBatchesWithTheSameFileNameBothLand`
+  reproduces both cases, and `tests/cdp-compat` loads two batches named
+  `cust.parquet`.
 
 ### Removed: compatibility with earlier Artio releases
 

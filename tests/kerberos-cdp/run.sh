@@ -108,7 +108,7 @@ spark_sql() {
 		--conf spark.ui.enabled=false "$@"
 }
 
-answers() { grep -E '^(accounts|daily|daily_1219|mf_types)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+answers() { grep -E '^(accounts|daily|daily_1219|mf_types|mf_groups)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 
 # expect_refusal <what> <want> <command...>: the command must fail, saying want.
 expect_refusal() {
@@ -133,7 +133,7 @@ for m in artio-extract artio-load; do
 	(cd "$ROOT/$m" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o "$WORK/stage/bin/$m" "./cmd/$m")
 done
 python3 "$ROOT/tests/cdp-compat/seed.py" "$WORK/stage/fixtures/src.db"
-cp "$ROOT"/artio-decode/testdata/types.{cpy,dat} "$WORK/stage/fixtures/"
+cp "$ROOT"/artio-decode/testdata/types.{cpy,dat} "$ROOT"/tests/cdp-compat/groups.cpy "$ROOT"/tests/cdp-compat/groups-{1,2}.dat "$WORK/stage/fixtures/"
 cp "$ROOT/tests/cdp-compat/write.sh" "$ROOT/tests/cdp-compat/read.sql" "$WORK/stage/"
 
 log "fetch Iceberg $ICEBERG's Spark runtime"

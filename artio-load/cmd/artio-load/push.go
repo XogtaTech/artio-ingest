@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/xogtatech/artio-ingest/artio-load/internal/ice"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 )
 
 // The push is the product. A regulated site cannot hand its database
@@ -87,8 +90,81 @@ func joinPrefix(prefix, name string) string {
 	return u.String()
 }
 
-// pushFiles copies a batch's files to the landed prefix through the table's
-// FileIO and returns how many moved. Files already in place are left alone.
+// landing is where one file of a batch is referenced by the table, and
+// whether it has to be copied there first.
+type landing struct {
+	src  string // where the extract left it
+	path string // where the table reads it
+	dst  string // the same place, as the FileIO is asked for it
+	push bool
+}
+
+// landBatch decides where each of a batch's files lands under prefix.
+//
+// A file lands under its own name unless that name is taken by different
+// bytes. The name alone never was evidence of anything: a file called
+// extract.parquet from today and one from yesterday are two batches. This
+// used to skip the push when an object of the same name and size was already
+// there, and replace it when the size differed. Two batches whose files
+// shared a name and a size therefore committed the first batch's data twice
+// and the second's never; with different sizes, the second overwrote a file
+// the first batch's snapshot still referenced. Both silently.
+//
+// So an object already at the name is reused only when its content is the
+// manifest's: the same SHA-256 the extract recorded for the file. That is the
+// case the skip existed for — the extract mirrored the file there in the same
+// pass, or an earlier attempt at this batch pushed it before failing — and
+// there the copy is still saved. Anything else at the name is somebody else's
+// file and is left alone; this one lands beside it under a name its content
+// makes unique (<stem>-<digest>.parquet, or the batch's input manifest digest
+// when the extract recorded none), which a retry of the same batch finds again.
+//
+// What is landed for a table whose files must be stamped with its field ids
+// (FileFieldIDsRequired) is not the file the manifest describes, so its digest
+// says nothing about an object there: such a file is pushed every time, under
+// its own name when that is free and the unique one otherwise.
+func landBatch(ctx context.Context, h *ice.Handle, prefix, batchDigest string, parts []inmanifest.Part) []landing {
+	comparable := !h.FileFieldIDsRequired()
+	var out []landing
+	for _, p := range parts {
+		name := filepath.Base(p.Path)
+		l := landing{src: p.Path, path: prefix + "/" + name, dst: joinPrefix(prefix, name)}
+		if samePlace(l.src, l.dst) {
+			out = append(out, l)
+			continue
+		}
+		switch h.Holds(ctx, l.dst, p, comparable) {
+		case ice.HoldsNothing:
+			l.push = true
+		case ice.HoldsThis:
+		case ice.HoldsOther:
+			name = uniqueName(name, p, batchDigest)
+			l.path, l.dst = prefix+"/"+name, joinPrefix(prefix, name)
+			l.push = h.Holds(ctx, l.dst, p, comparable) != ice.HoldsThis
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// uniqueName is name with its content's digest in it, or, when the extract
+// recorded none, the digest of the batch's input manifest and the file's path:
+// the same for every attempt at one batch, and different from every other.
+func uniqueName(name string, p inmanifest.Part, batchDigest string) string {
+	tag := strings.TrimPrefix(p.SHA256, "sha256:")
+	if tag == "" {
+		sum := sha256.Sum256([]byte(batchDigest + "\x00" + p.Path))
+		tag = hex.EncodeToString(sum[:])
+	}
+	if len(tag) > 16 {
+		tag = tag[:16]
+	}
+	ext := filepath.Ext(name)
+	return strings.TrimSuffix(name, ext) + "-" + tag + ext
+}
+
+// pushFiles copies the batch's files that landBatch said must move, through
+// the table's FileIO, and returns how many moved.
 //
 // A source is read from wherever it actually is. Usually that is this machine,
 // because this usually runs beside the extract — but not always: a further
@@ -104,57 +180,41 @@ func joinPrefix(prefix, name string) string {
 // the largest data file, which on an unsharded extract is the entire extract —
 // and the source system this runs on is somebody's database host, not a machine
 // sized for holding a copy of their table.
-func pushFiles(ctx context.Context, h *ice.Handle, props map[string]string, prefix string, srcs []string) (int, error) {
+func pushFiles(ctx context.Context, h *ice.Handle, props map[string]string, landings []landing) (int, error) {
 	pushed := 0
-	for _, src := range srcs {
-		dst := joinPrefix(prefix, filepath.Base(src))
-		if samePlace(src, dst) {
+	for _, l := range landings {
+		if !l.push {
+			if !samePlace(l.src, l.dst) {
+				fmt.Fprintf(os.Stderr, "artio-load: %s already at %s with the same content, not pushed again\n",
+					filepath.Base(l.src), l.dst)
+			}
 			continue
 		}
-		moved, err := pushOne(ctx, h, props, src, dst)
-		if err != nil {
+		if err := pushOne(ctx, h, props, l.src, l.dst); err != nil {
 			return pushed, err
 		}
-		if moved {
-			pushed++
-		}
+		pushed++
 	}
 	return pushed, nil
 }
 
-// pushOne copies a single file, and reports whether it moved.
+// pushOne copies a single file.
 //
 // Its own function so that the opened source and the rewritten copy of it are
 // closed when this file is done rather than when the batch is.
-func pushOne(ctx context.Context, h *ice.Handle, props map[string]string, src, dst string) (bool, error) {
-	f, size, err := ice.OpenSource(ctx, props, src)
+func pushOne(ctx context.Context, h *ice.Handle, props map[string]string, src, dst string) error {
+	f, _, err := ice.OpenSource(ctx, props, src)
 	if err != nil {
-		return false, fmt.Errorf("push %s: %w", filepath.Base(src), err)
+		return fmt.Errorf("push %s: %w", filepath.Base(src), err)
 	}
 	defer f.Close()
-	// Already there, the same size: the extract mirrored it in the same pass
-	// as the primary, and this load is a further catalog being told about that
-	// copy. Uploading it again would cost the transfer and change nothing; a
-	// different size is a different file, and is replaced. A store that will
-	// not say how big the source is (size < 0) is not evidence of a match, so
-	// the copy goes ahead.
-	//
-	// Not asked at all of a table whose files must be stamped with its field
-	// ids: what would land is not the file that is here, so the two sizes have
-	// nothing to say to each other.
-	if size >= 0 && !h.FileFieldIDsRequired() {
-		if have, ok := h.ObjectSize(ctx, dst); ok && have == size {
-			fmt.Fprintf(os.Stderr, "artio-load: %s already at %s, not pushed again\n", filepath.Base(src), dst)
-			return false, nil
-		}
-	}
 	// What is uploaded is usually the file itself. It is a rewrite of it when
 	// the destination table can only name a file's columns by the Iceberg
 	// field ids in it and this file has none — Unity, today — and the rewrite
 	// streams alongside the upload rather than landing anywhere first.
 	body, stamped, err := h.SourceForPush(ctx, filepath.Base(src), f)
 	if err != nil {
-		return false, fmt.Errorf("push %s: %w", filepath.Base(src), err)
+		return fmt.Errorf("push %s: %w", filepath.Base(src), err)
 	}
 	defer body.Close()
 	if stamped {
@@ -162,7 +222,7 @@ func pushOne(ctx context.Context, h *ice.Handle, props map[string]string, src, d
 			filepath.Base(src))
 	}
 	if _, err := h.WriteFrom(ctx, dst, body); err != nil {
-		return false, fmt.Errorf("push %s to %s: %w", filepath.Base(src), dst, err)
+		return fmt.Errorf("push %s to %s: %w", filepath.Base(src), dst, err)
 	}
-	return true, nil
+	return nil
 }

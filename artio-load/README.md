@@ -8,8 +8,10 @@ tooling family: artio-decode, artio-extract, artio-ship, artio-load.
 
 - **`artio-load append`**: zero-rewrite ingest. Files the extract left on this
   machine are pushed to `-object-prefix` through the table's own FileIO and
-  catalog credentials (a file already there at the same size is not pushed
-  again); files that are already landed are referenced where they are.
+  catalog credentials. A file whose bytes are already there (by the
+  manifest's SHA-256) is not pushed again; a name already holding other bytes
+  is left alone and the file lands beside it as `<stem>-<digest>.parquet`.
+  Files that are already landed are referenced where they are.
   `-object-prefix @table` names no location: the catalog is asked where the
   destination table's data goes — `write.data.path` when the table names one,
   `<location>/data` otherwise — which is the only prefix a Unity Catalog

@@ -654,6 +654,16 @@ func runAppendLike(mode string, args []string) int {
 		}
 		return paths, appendable, pushable
 	}
+	// nonEmpty is the parts a commit can reference; see layout.
+	nonEmpty := func(parts []inmanifest.Part) []inmanifest.Part {
+		var out []inmanifest.Part
+		for _, p := range parts {
+			if p.Rows > 0 {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
 	var paths, appendable, pushable []string
 	if !tableRelative {
 		paths, appendable, pushable = layout(prefix)
@@ -790,15 +800,38 @@ func runAppendLike(mode string, args []string) int {
 		// earlier — and the check still happens before the copy, which is the
 		// property that matters: a batch that fails its rules must not leave
 		// the source system.
+		//
+		// Where each file lands is settled first: a name already holding other
+		// bytes moves this batch's file to a name of its own (landBatch), and
+		// the commit, the check and the ingest manifest all name where it went.
+		landings := landBatch(ctx, h, prefix, im.InputSHA256, nonEmpty(m.DataFiles()))
+		appendable = appendable[:0]
+		for _, l := range landings {
+			appendable = append(appendable, l.path)
+		}
 		dqPaths, dqOpen := appendable, mixedOpener(ctx, h, readableLocally(pushable))
 		if tableRelative {
 			dqPaths, dqOpen = pushable, sourceOpener(ctx, props, readableLocally(pushable))
+		} else {
+			// A file still to be pushed is read where it is now, as the push
+			// will read it; one already in place, where the table will.
+			dqPaths = dqPaths[:0:0]
+			toPush := map[string]bool{}
+			for _, l := range landings {
+				if l.push {
+					dqPaths = append(dqPaths, l.src)
+					toPush[l.src] = true
+				} else {
+					dqPaths = append(dqPaths, l.path)
+				}
+			}
+			dqOpen = eitherOpener(toPush, sourceOpener(ctx, props, readableLocally(pushable)), dqOpen)
 		}
 		if err := checkDQ(c.dq, dqPaths, dqOpen); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		pushed, err := pushFiles(ctx, h, props, prefix, pushable)
+		pushed, err := pushFiles(ctx, h, props, landings)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1

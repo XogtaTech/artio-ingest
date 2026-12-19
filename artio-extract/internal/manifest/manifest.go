@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/xogtatech/gomainframe/copybook"
+	"github.com/xogtatech/mainframeconv/parquetw"
 )
 
 // Field is one leaf column as seen at the source.
@@ -264,39 +265,30 @@ var Version = version.Version
 
 // ── Schema derivation ─────────────────────────────────────────────────
 
-// FieldsFromNode flattens the leaf fields of a parsed schema tree (from
-// db2.Parse or a copybook parse) into manifest Fields, in layout order.
+// FieldsFromColumns describes the columns a mainframe file is written with
+// (parquetw.Columns, from a copybook, a LOAD card or a layout), in order.
 //
-// Names are sanitized the way the Parquet writer sanitizes them, and for one
-// reason: the manifest must describe the file that was actually written.
+// The names are the writer's own, because the manifest must describe the file
+// that was actually written. It did not, twice. The writer emitted customer_id
+// while the manifest said CUSTOMER-ID, and an upsert key named in the contract
+// could not be found in the batch. Then a group: the writer nested its leaves
+// in a struct while the manifest listed them flat, and every load of such a
+// copybook was refused with "input columns not on table". Taking the names from
+// the writer's own column list leaves nothing to drift.
 //
-// It did not. The writer emits customer_id while the manifest said CUSTOMER-ID,
-// so a single run produced two contradictory descriptions of one dataset. Drift
-// detection compared against the manifest while the load step read the Parquet,
-// and an upsert key named in the contract could not be found in the batch:
-// `key column "CUSTOMER-ID" not in batch`. A manifest that disagrees with its
-// own output is worse than no manifest, because it is evidence of the wrong
-// thing.
-func FieldsFromNode(root *copybook.Node) []Field {
-	var out []Field
-	var walk func(n *copybook.Node)
-	walk = func(n *copybook.Node) {
-		if len(n.Children) == 0 {
-			if n.Drop || n.Name == "" {
-				return
-			}
-			out = append(out, Field{
-				Name:     SanitizeName(n.Name),
-				Type:     typeDesc(n),
-				Nullable: n.HasNullInd,
-			})
-			return
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
+// Type is the copybook item's SOURCE descriptor (what the layout declared);
+// PhysicalType and IcebergType are what the column is written as.
+func FieldsFromColumns(cols []parquetw.Column) []Field {
+	out := make([]Field, 0, len(cols))
+	for _, c := range cols {
+		out = append(out, Field{
+			Name:         c.Name,
+			Type:         typeDesc(c.Node),
+			Nullable:     c.Node.HasNullInd,
+			PhysicalType: PhysicalType(c.Type),
+			IcebergType:  IcebergType(c.Type),
+		})
 	}
-	walk(root)
 	return out
 }
 
@@ -306,6 +298,27 @@ func FieldsFromNode(root *copybook.Node) []Field {
 // the SOURCE schema changes, independent of writer mapping choices.
 func typeDesc(n *copybook.Node) string {
 	var b strings.Builder
+	if n.IsGroup() {
+		// A group written whole (one that OCCURS is a list of structs): its
+		// members are part of its layout, so they are part of its descriptor.
+		b.WriteString("group{")
+		first := true
+		for _, c := range n.Children {
+			if c.Drop {
+				continue
+			}
+			if !first {
+				b.WriteString(",")
+			}
+			first = false
+			fmt.Fprintf(&b, "%s=%s", SanitizeName(c.Name), typeDesc(c))
+		}
+		b.WriteString("}")
+		if n.Occurs > 1 {
+			fmt.Fprintf(&b, ":occurs%d", n.Occurs)
+		}
+		return b.String()
+	}
 	switch n.Usage {
 	case copybook.Display:
 		b.WriteString("display")
