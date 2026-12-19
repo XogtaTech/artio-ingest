@@ -43,7 +43,8 @@ postgresTls:
 transport: postgres
 bus:
   postgres:
-    # sslmode=verify-full against the bus's CA (cloud/aws/deploy.sh).
+    # The agents' role, which holds only the rows an agent needs, with
+    # sslmode=verify-full against the bus's CA bundle (cloud/aws/deploy.sh).
     secretName: artio-orchestra-bus-agent
     secretKey: dsn
 airflow:

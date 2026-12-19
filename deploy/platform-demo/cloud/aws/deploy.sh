@@ -27,10 +27,23 @@ kubectl apply -f "$D/cloud/aws/k8s/namespace-and-storage.yaml"
 NS=artio-orchestra; BUS=artio-orchestra-bus.artio-orchestra.svc.cluster.local
 # apply_secret NAME ARGS...: create or replace a generic Secret.
 apply_secret() { n=$1; shift; kubectl -n $NS create secret generic "$n" "$@" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; }
-if ! kubectl -n $NS get secret artio-orchestra-bus-database >/dev/null 2>&1; then
-  kubectl -n $NS create secret generic artio-orchestra-bus-database --from-literal=password="$(openssl rand -hex 16)" >/dev/null
+# secret_password NAME: the password in Secret NAME, made the first time.
+secret_password() {
+  kubectl -n $NS get secret "$1" >/dev/null 2>&1 ||
+    kubectl -n $NS create secret generic "$1" --from-literal=password="$(openssl rand -hex 16)" >/dev/null
+  kubectl -n $NS get secret "$1" -o jsonpath='{.data.password}' | base64 -d
+}
+# Three logins. The bootstrap superuser's password only starts PostgreSQL;
+# the network refuses that login (k8s/bus-postgres.yaml). The master's role
+# owns the database, the agents' holds rows (k8s/bus-roles.sql).
+BOOT_PW=$(secret_password artio-orchestra-bus-database)
+# A bus from before the roles kept the shared login's DSN beside it: gone.
+if [ -n "$(kubectl -n $NS get secret artio-orchestra-bus-database -o jsonpath='{.data.dsn}')" ]; then
+  kubectl -n $NS create secret generic artio-orchestra-bus-database --from-literal=password="$BOOT_PW" --dry-run=client -o yaml | kubectl replace -f - >/dev/null
 fi
-PW=$(kubectl -n $NS get secret artio-orchestra-bus-database -o jsonpath='{.data.password}' | base64 -d)
+unset BOOT_PW
+MASTER_PW=$(secret_password artio-orchestra-bus-master-role)
+AGENT_PW=$(secret_password artio-orchestra-bus-agent-role)
 # The public listener: only on request, only to named peers.
 PUBLIC_HOST=
 if [ "${BUS_PUBLIC:-0}" = 1 ]; then
@@ -57,45 +70,62 @@ else
   rm -f "$D/.state/artio-orchestra/bus-public.host"
 fi
 # The server's certificate: the cluster names, the loopback a port-forward
-# arrives on, and the public address when there is one. Issued again (with a
-# new CA) whenever that list changes; the CA's key exists only for the
-# issuance. The master and the agents read the CA from the Secret
-# artio-orchestra-bus-ca (the charts' postgresTls option mounts it).
+# arrives on, and the public address when there is one. bus-renew.sh issues
+# it from a CA that stays the same across renewals, reissues it when this
+# list changes or it nears expiry, and rotates the CA with an overlap in
+# which both are trusted (bus-cert.sh). The master and the agents read the
+# bundle from the Secret artio-orchestra-bus-ca (the charts' postgresTls
+# option mounts it); between deploys, bus-renew.sh alone renews.
 SANS="DNS:$BUS,DNS:artio-orchestra-bus.artio-orchestra.svc,DNS:artio-orchestra-bus,DNS:localhost,IP:127.0.0.1${PUBLIC_HOST:+,DNS:$PUBLIC_HOST}"
-TLS_ISSUED=0
-if [ "$(kubectl -n $NS get secret artio-orchestra-bus-tls -o jsonpath='{.metadata.annotations.artio-orchestra/sans}' 2>/dev/null || true)" != "$SANS" ] ||
-   [ -z "$(kubectl -n $NS get secret artio-orchestra-bus-ca -o jsonpath='{.data.ca\.crt}' 2>/dev/null || true)" ]; then
-  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-  openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 -subj "/CN=artio-orchestra bus CA" \
-    -keyout "$T/ca.key" -out "$T/ca.crt" 2>/dev/null
-  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$BUS" -keyout "$T/tls.key" -out "$T/tls.csr" 2>/dev/null
-  printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nkeyUsage=digitalSignature\n' "$SANS" > "$T/ext"
-  openssl x509 -req -in "$T/tls.csr" -CA "$T/ca.crt" -CAkey "$T/ca.key" -CAcreateserial -days 825 -extfile "$T/ext" -out "$T/tls.crt" 2>/dev/null
-  kubectl -n $NS create secret tls artio-orchestra-bus-tls --cert="$T/tls.crt" --key="$T/tls.key" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  kubectl -n $NS annotate secret artio-orchestra-bus-tls --overwrite "artio-orchestra/sans=$SANS" >/dev/null
-  apply_secret artio-orchestra-bus-ca --from-file=ca.crt="$T/ca.crt"
-  rm -rf "$T"; trap - EXIT; TLS_ISSUED=1
-  echo "bus certificate issued for $SANS"
-fi
-# The DSN, the same for the master and the agent in the cluster: each
-# verifies the server against the CA its chart mounts (postgresTls in
-# master-values.yaml and agent-values.yaml). The registry and state share
-# the bus's Postgres.
-DSN="postgresql://artio-orchestra:$PW@$BUS:5432/artio-orchestra?sslmode=verify-full&sslrootcert=/var/run/artio-orchestra/postgres-ca/ca.crt"
-apply_secret artio-orchestra-bus-database --from-literal=password="$PW" --from-literal=dsn="$DSN"
-apply_secret artio-orchestra-master-registry --from-literal=dsn="$DSN"
-apply_secret artio-orchestra-bus-agent --from-literal=dsn="$DSN"
+BUS_SANS="$SANS" "$D/cloud/aws/bus-renew.sh"
+# Each DSN verifies the server against the bundle its chart mounts
+# (postgresTls in master-values.yaml and agent-values.yaml). The master's
+# state, its registry and its end of the bus are one database, the master's.
+CA_PATH=/var/run/artio-orchestra/postgres-ca/ca.crt
+MASTER_DSN="postgresql://artio_orchestra_master:$MASTER_PW@$BUS:5432/artio-orchestra?sslmode=verify-full&sslrootcert=$CA_PATH"
+AGENT_DSN="postgresql://artio_orchestra_agent:$AGENT_PW@$BUS:5432/artio-orchestra?sslmode=verify-full&sslrootcert=$CA_PATH"
+MASTER_DSN_BEFORE=$(kubectl -n $NS get secret artio-orchestra-master-postgres -o jsonpath='{.data.dsn}' 2>/dev/null || true)
+AGENT_DSN_BEFORE=$(kubectl -n $NS get secret artio-orchestra-bus-agent -o jsonpath='{.data.dsn}' 2>/dev/null || true)
+apply_secret artio-orchestra-master-postgres --from-literal=dsn="$MASTER_DSN"
+apply_secret artio-orchestra-master-bus --from-literal=dsn="$MASTER_DSN"
+apply_secret artio-orchestra-bus-agent --from-literal=dsn="$AGENT_DSN"
+# Secrets of the single shared login this replaces.
+kubectl -n $NS delete secret artio-orchestra-master-registry --ignore-not-found >/dev/null
 # The notification delivery wants at least one channel, so it gets an inert one.
 apply_secret artio-orchestra-notification-webhooks --from-literal=webhooks.json='{"demo":"http://artio-orchestra-bus.artio-orchestra.svc.cluster.local:9/"}'
+HBA_BEFORE=$(kubectl -n $NS get configmap artio-orchestra-bus-hba -o jsonpath='{.data}' 2>/dev/null || true)
 kubectl apply -f "$D/cloud/aws/k8s/bus-postgres.yaml"
-[ "$TLS_ISSUED" = 0 ] || kubectl -n $NS rollout restart deployment/artio-orchestra-bus >/dev/null
+if [ -n "$HBA_BEFORE" ] && [ "$HBA_BEFORE" != "$(kubectl -n $NS get configmap artio-orchestra-bus-hba -o jsonpath='{.data}')" ]; then
+  kubectl -n $NS rollout restart deployment/artio-orchestra-bus >/dev/null
+fi
 kubectl -n $NS rollout status deployment/artio-orchestra-bus --timeout=180s
+# bus_psql ARGS...: psql in the bus's pod, as the bootstrap login over the
+# local socket; the script comes on stdin.
+bus_psql() { kubectl -n $NS exec -i deployment/artio-orchestra-bus -c postgres -- psql -X -q -U artio-orchestra -d artio-orchestra -v ON_ERROR_STOP=1 "$@"; }
+{ printf '\\set master_password %s\n\\set agent_password %s\n' "$MASTER_PW" "$AGENT_PW"; cat "$D/cloud/aws/k8s/bus-roles.sql"; } | bus_psql >/dev/null
+echo "bus roles: artio_orchestra_master (owner), artio_orchestra_agent"
 sed "s/REPLACE_ACCOUNT/$ACCOUNT/g; s/REPLACE_REGION/$AWS_REGION/g" "$D/cloud/aws/master-values.yaml" > /tmp/artio-orchestra-master-values.yaml
 sed "s/REPLACE_ACCOUNT/$ACCOUNT/g; s/REPLACE_REGION/$AWS_REGION/g" "$D/cloud/aws/agent-values.yaml" > /tmp/artio-orchestra-agent-values.yaml
 helm dependency build "$ARTIO_ORCHESTRA/deploy/helm/master" >/dev/null 2>&1 || true
 helm dependency build "$ARTIO_ORCHESTRA/deploy/helm/agent" >/dev/null 2>&1 || true
+# A process reads its DSN at start: a release already running when its
+# DSN changed (the move from the shared login to the roles) is restarted.
+restart_if_changed() {
+  [ "$1" = "$(kubectl -n $NS get secret "$2" -o jsonpath='{.data.dsn}')" ] ||
+    kubectl -n $NS rollout restart deployment -l "app.kubernetes.io/instance=$3" >/dev/null 2>&1 || true
+}
 helm upgrade --install artio-orchestra-master "$ARTIO_ORCHESTRA/deploy/helm/master" -n artio-orchestra -f /tmp/artio-orchestra-master-values.yaml --wait --timeout 10m
+restart_if_changed "$MASTER_DSN_BEFORE" artio-orchestra-master-postgres artio-orchestra-master
+kubectl -n $NS rollout status deployment -l app.kubernetes.io/instance=artio-orchestra-master --timeout=10m >/dev/null 2>&1 || true
+# The master has made every table, the agents' journal among them; the
+# agents' role gets its rows (artio-orchestra's deploy/postgres/bus-agent-grants.sql).
+for _ in $(seq 1 60); do
+  [ "$(echo "SELECT to_regclass('agent_consumer_retries') IS NOT NULL" | bus_psql -tA)" = t ] && break; sleep 5
+done
+bus_psql -v agent_role=artio_orchestra_agent < "$ARTIO_ORCHESTRA/deploy/postgres/bus-agent-grants.sql" >/dev/null
+echo "bus grants: artio_orchestra_agent may claim work, keep its journal and report outcomes"
 helm upgrade --install artio-orchestra-agent "$ARTIO_ORCHESTRA/deploy/helm/agent" -n artio-orchestra -f /tmp/artio-orchestra-agent-values.yaml --wait --timeout 10m
+restart_if_changed "$AGENT_DSN_BEFORE" artio-orchestra-bus-agent artio-orchestra-agent
 rm -f /tmp/artio-orchestra-master-values.yaml /tmp/artio-orchestra-agent-values.yaml
 kubectl -n artio-orchestra get pods
 echo "master API: kubectl -n artio-orchestra port-forward svc/artio-orchestra-master-api 8090:8080   bus: kubectl -n artio-orchestra port-forward svc/artio-orchestra-bus 5439:5432"

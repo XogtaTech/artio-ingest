@@ -1,4 +1,4 @@
-# Artio Orchestra master on EKS for the demo: SQLite state on gp3, the Postgres bus in
+# Artio Orchestra master on EKS for the demo: its state and the Postgres bus in
 # the cluster, header auth as the laptop's console uses, no Airflow.
 master:
   tenantId: xogta
@@ -9,11 +9,11 @@ master:
   # Two nodes, no room for a second master beside the first: the old pod
   # goes before the new one comes (finding 65).
   updateStrategy: Recreate
-  registry:
-    postgres:
-      enabled: true
-      secretName: artio-orchestra-master-registry
-      secretKey: dsn
+  # The master's database (state, registry, its end of the bus) as the
+  # role that owns it (cloud/aws/k8s/bus-roles.sql); deploy.sh makes the DSN.
+  postgres:
+    secretName: artio-orchestra-master-postgres
+    secretKey: dsn
   serviceAccount:
     create: true
     name: artio-orchestra-master
@@ -45,7 +45,8 @@ postgresTls:
 transport: postgres
 bus:
   postgres:
-    secretName: artio-orchestra-bus-database
+    # The master's role, like its database: it owns the bus's tables.
+    secretName: artio-orchestra-master-bus
     secretKey: dsn
 airflow:
   enabled: false
