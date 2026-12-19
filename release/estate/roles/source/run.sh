@@ -12,21 +12,31 @@
 # that is the same shape whichever source this host reads from. estate.sh
 # harvest copies that directory home.
 #
-# The three source kinds differ only in how rows arrive:
+# The four source kinds differ only in how rows arrive:
 #
 #   ebcdic    a fixed-length file, generated here in parallel
 #   postgres  a table on this host, filled with generate_series
 #   kafka     a topic on this host, filled with JSON messages
+#   db2       a table in this host's Db2, filled by LOAD from a generated file
 #
 # What happens after that — the contract, the five protections, both vaults,
 # the manifest, the destination — is identical, which is the point of running
-# all three against one estate.
+# all of them against one estate.
+#
+# XOGTA_RUN_KIND=ebcdic runs the file source on a host installed as another
+# kind: every source archive carries the generator and its copybook, so a db2
+# or postgres host is an EBCDIC source as well without reinstalling.
 set -eu
 
+run_kind=${XOGTA_RUN_KIND:-}
 # shellcheck disable=SC1091
 set -a; . /etc/xogta/source.env; set +a
 : "${XOGTA_WORK_DIR:?source.env must set XOGTA_WORK_DIR}"
 KIND=${XOGTA_SOURCE_KIND:-ebcdic}
+case ${run_kind:-$KIND} in
+	"$KIND" | ebcdic ) KIND=${run_kind:-$KIND} ;;
+	* ) printf 'error: XOGTA_RUN_KIND=%s: this host is installed as %s, and only ebcdic runs anywhere\n' "$run_kind" "$KIND" >&2; exit 1 ;;
+esac
 WORK=$XOGTA_WORK_DIR
 RESULTS=$WORK/results
 BIN=${XOGTA_BIN_DIR:-/usr/local/bin}
@@ -143,6 +153,66 @@ SQL
 	say "seeded $(psql "$dsn" -qAtc 'SELECT count(*) FROM cards') rows in the source database"
 }
 
+seed_db2() {
+	rows=$1 cards=$2 customers=$3
+	data=${XOGTA_DB2_DATA:?source.env has no XOGTA_DB2_DATA}
+	# The rows go in through LOAD from a delimited file, the way a Db2 shop
+	# bulk-loads: minimally logged, so 100M rows do not fill the transaction
+	# log as an INSERT ... SELECT would. NONRECOVERABLE leaves no backup
+	# pending. The file is under the database's own directory, which the
+	# container sees as /database, and is removed once loaded.
+	#
+	# The names are quoted lower case so that the extract's columns, and the
+	# Iceberg table they land in, are the same as every other source's; an
+	# unquoted name in Db2 folds to upper case.
+	seed=$data/seed
+	install -d -m 0755 "$seed"
+	python3 - "$rows" "$cards" "$customers" >"$seed/cards.del" <<'PY'
+import sys
+rows, cards, customers = (int(x) for x in sys.argv[1:4])
+w = sys.stdout.write
+for s in range(rows):
+    a = s % 100000
+    w("%d,%016d,%09d,%010d,T%05d,U%05d,%d.%02d,%d\n"
+      % (s % customers, 4111111111110000 + s % cards, 100000000 + s % 800000000,
+         2125550000 + s % 9000000, s % 1000000, s % 1000000, a // 100, a % 100, s))
+PY
+	chmod 0644 "$seed/cards.del"
+	cat >"$seed/load.sql" <<'SQL'
+CONNECT TO CARDS;
+CREATE TABLE "cards" (
+  "cust_id"     BIGINT        NOT NULL,
+  "card_number" VARCHAR(16)   NOT NULL,
+  "ssn"         VARCHAR(9)    NOT NULL,
+  "phone"       VARCHAR(10)   NOT NULL,
+  "txt_01"      VARCHAR(8)    NOT NULL,
+  "txt_02"      VARCHAR(8)    NOT NULL,
+  "amount"      DECIMAL(12,2) NOT NULL,
+  "seq"         BIGINT        NOT NULL
+);
+LOAD FROM /database/seed/cards.del OF DEL INSERT INTO "cards" NONRECOVERABLE;
+CREATE INDEX "cards_seq" ON "cards" ("seq");
+RUNSTATS ON TABLE "cards" AND INDEXES ALL;
+CONNECT RESET;
+SQL
+	chmod 0644 "$seed/load.sql"
+	docker exec xogta-db2 su - db2inst1 -c 'db2 connect to CARDS >/dev/null && db2 "DROP TABLE \"cards\"" >/dev/null' || true
+	# The CLP exits 0, 1 (no rows) or 2 (a warning, which LOAD always gives
+	# for its summary); 4 and 8 are errors.
+	set +e
+	docker exec xogta-db2 su - db2inst1 -c 'db2 -tvf /database/seed/load.sql' >"$seed/load.out" 2>&1
+	rc=$?
+	set -e
+	rm -f "$seed/cards.del"
+	if [ "$rc" -ge 4 ]; then
+		cat "$seed/load.out"
+		fail "the Db2 load failed (db2 rc $rc)"
+	fi
+	grep -E 'Number of rows (read|loaded|rejected)' "$seed/load.out" | sed 's/^ */  /'
+	n=$(docker exec xogta-db2 su - db2inst1 -c 'db2 connect to CARDS >/dev/null && db2 -x "SELECT COUNT(*) FROM \"cards\""' | tr -d ' ')
+	say "seeded $n rows in the source Db2"
+}
+
 seed_kafka() {
 	rows=$1 cards=$2 customers=$3
 	brokers=${XOGTA_SOURCE_BROKERS:?source.env has no XOGTA_SOURCE_BROKERS}
@@ -253,6 +323,23 @@ do_job() {
 				-transform-workers "${XOGTA_TRANSFORM_WORKERS:-8}" -in-flight "${XOGTA_IN_FLIGHT:-16}" \
 				-tokenize "$(tokspec)" "$@"
 			;;
+		db2 )
+			# As postgres, with IBM's driver: the Db2 build of the extractor,
+			# and the DSN (which carries the password) from its 0400 file
+			# rather than the command line.
+			read_mode="-partition-column seq -parallel $WORKERS"
+			case $out in s3://* ) read_mode="" ;; esac
+			# shellcheck disable=SC2086
+			record "$label" job env PARQ_DSN_FILE="${XOGTA_SOURCE_DSN_FILE:?source.env has no XOGTA_SOURCE_DSN_FILE}" \
+				"$BIN/artio-extract-db2" sql -driver db2 \
+				-from-table cards $read_mode \
+				-out "$out" -manifest "$d/manifest.json" -table "$TABLE" \
+				-vault-window "${XOGTA_VAULT_WINDOW:-20000}" \
+				-custody-concurrency "${XOGTA_CUSTODY_CONC:-16}" \
+				-keyring-concurrency "${XOGTA_KEYRING_CONC:-16}" \
+				-transform-workers "${XOGTA_TRANSFORM_WORKERS:-8}" -in-flight "${XOGTA_IN_FLIGHT:-16}" \
+				-tokenize "$(tokspec)" "$@"
+			;;
 		kafka )
 			record "$label" job "$BIN/artio-extract" kafka \
 				-brokers "${XOGTA_SOURCE_BROKERS}" -topic "${XOGTA_TOPIC:-cards}" \
@@ -308,6 +395,7 @@ case ${1:-} in
 			ebcdic )   seed_ebcdic "$rows" "$cards" "$customers" ;;
 			postgres ) seed_postgres "$rows" "$cards" "$customers" ;;
 			kafka )    seed_kafka "$rows" "$cards" "$customers" ;;
+			db2 )      seed_db2 "$rows" "$cards" "$customers" ;;
 		esac
 		;;
 	premint )

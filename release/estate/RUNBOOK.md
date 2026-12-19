@@ -248,7 +248,8 @@ without reloading the vault.
 | A2 | kr-sb | standby,orchestra | keyring's standby, Artio Orchestra, Prometheus and Grafana |
 | A3 | cu | custody | gateway, tokenize, vaultsvc, hmacsvc, Vault, Postgres primary |
 | A4 | cu-sb | standby | custody's standby |
-| A5–A8 | src1–src4 | source (ebcdic) | the mainframe file and its jobs, one box each |
+| A5–A7 | src1–src3 | source (ebcdic) | the mainframe file and its jobs, one box each |
+| A8 | src4 | source (db2, and ebcdic) | the Db2 database and its jobs; the mainframe file and its jobs |
 | A9 | src5 | source (postgres) | the source database and its jobs |
 | A10 | src6 | source (kafka) | the broker, the topic and its jobs |
 | A11 | tgt | target | SeaweedFS (S3), the catalog |
@@ -272,6 +273,8 @@ open P-A until they are as stated:
 Every source box runs the same slice shape: the same seed arguments, so every
 box holds an identical file and the per-box numbers are comparable. The ebcdic
 boxes (src1–src4) seed and premint as in P3; src5 and src6 seed their own kind.
+src4 is installed as the Db2 source, so its EBCDIC commands carry
+`XOGTA_RUN_KIND=ebcdic` in front of `run.sh`, and its Db2 runs leave it off.
 
 Evidence lives where the run script puts it, `/srv/xogta/results/<label>/` on
 each source box, and vault-side evidence under `/srv/xogta/results/<label>/` on

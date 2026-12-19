@@ -55,13 +55,24 @@ done
 GATEWAY_PORT=${GATEWAY_PORT:-8443}
 KEYRING_PORT=${KEYRING_PORT:-18090}
 WORK=${SOURCE_WORK_DIR:-/srv/xogta}
-# What this source system reads. One estate, three readers: the same contract
-# and the same two vaults, from a mainframe file, a database and a topic.
+# What this source system reads. One estate, four readers: the same contract
+# and the same two vaults, from a mainframe file, two databases and a topic.
 SOURCE_KIND=${SOURCE_KIND:-ebcdic}
 case $SOURCE_KIND in
-	ebcdic | postgres | kafka ) ;;
-	* ) fail "SOURCE_KIND must be ebcdic, postgres or kafka, not '$SOURCE_KIND'" ;;
+	ebcdic | postgres | kafka | db2 ) ;;
+	* ) fail "SOURCE_KIND must be ebcdic, postgres, kafka or db2, not '$SOURCE_KIND'" ;;
 esac
+# Db2 is IBM's: the server is Db2 Community Edition and the extract reaches it
+# through IBM's CLI driver, both under IBM's licence. Choosing the kind is not
+# taken as accepting it; the inventory says so in as many words. Both checks
+# come before anything is downloaded.
+if [ "$SOURCE_KIND" = db2 ]; then
+	[ "${DB2_LICENSE:-}" = accept ] ||
+		fail "SOURCE_KIND=db2 installs IBM Db2 Community Edition and IBM's CLI driver, under IBM's licence; set DB2_LICENSE=accept in the inventory to accept it"
+	DB2_EXTRACT="$here/../bin/artio-extract-db2"
+	[ -x "$DB2_EXTRACT" ] ||
+		fail "this release has no artio-extract-db2 (the Db2 build of the extractor); build the estate release with ARTIO_WITH_DB2=1 sh release/estate/package-estate.sh"
+fi
 
 tls_prepare
 
@@ -404,6 +415,149 @@ EOF
 		SOURCE_BROKERS="$THIS_BIND_IP:$KAFKA_PORT"
 		say "broker on $SOURCE_BROKERS, ${KAFKA_PARTITIONS:-16} partitions per topic"
 		;;
+	db2 )
+		# A Db2 database on this host: IBM Db2 Community Edition, which IBM
+		# publishes as a container image and not as a package, so Docker runs
+		# it. Host networking: the database is on this host's loopback with
+		# no NAT and no forwarding, so Docker needs no part of the firewall,
+		# and the firewall step below admits nothing new.
+		DB2_IMAGE=${DB2_IMAGE:-icr.io/db2_community/db2:12.1.6.0}
+		DB2_DATA=$WORK/db2
+		if ! command -v docker >/dev/null 2>&1; then
+			pkg_install docker.io
+			# A Docker installed here for Db2 stays out of the firewall:
+			# without these it adds iptables chains and a bridge that the
+			# estate's nftables table neither needs nor expects.
+			install -d -m 0755 /etc/docker
+			[ -s /etc/docker/daemon.json ] ||
+				printf '{\n  "iptables": false,\n  "ip6tables": false,\n  "bridge": "none"\n}\n' >/etc/docker/daemon.json
+			systemctl restart docker
+		fi
+		# Behind a proxy, the daemon pulls through it too: it does not read the
+		# environment this script runs in. Without one, nothing is written.
+		if [ -n "${https_proxy:-${HTTPS_PROXY:-}}" ]; then
+			install -d -m 0755 /etc/systemd/system/docker.service.d
+			cat >/etc/systemd/system/docker.service.d/xogta-proxy.conf <<PROXY
+[Service]
+Environment="HTTP_PROXY=${http_proxy:-${HTTP_PROXY:-}}" "HTTPS_PROXY=${https_proxy:-${HTTPS_PROXY:-}}" "NO_PROXY=${no_proxy:-${NO_PROXY:-}}"
+PROXY
+			systemctl daemon-reload
+			systemctl restart docker
+		fi
+		# The image: DB2_IMAGE_TAR (a docker save of it, for a host with no
+		# route to icr.io), or a pull, retried. About 1.6 GB compressed.
+		if ! docker image inspect "$DB2_IMAGE" >/dev/null 2>&1; then
+			if [ -n "${DB2_IMAGE_TAR:-}" ]; then
+				[ -r "$DB2_IMAGE_TAR" ] || fail "DB2_IMAGE_TAR=$DB2_IMAGE_TAR is not readable"
+				say "  loading $DB2_IMAGE from $DB2_IMAGE_TAR"
+				docker load -i "$DB2_IMAGE_TAR" >/dev/null
+				docker image inspect "$DB2_IMAGE" >/dev/null 2>&1 ||
+					fail "$DB2_IMAGE_TAR does not hold $DB2_IMAGE"
+			else
+				say "  pulling $DB2_IMAGE"
+				n=0
+				until docker pull -q "$DB2_IMAGE" >/dev/null; do
+					n=$((n + 1))
+					[ "$n" -lt 4 ] || fail "could not pull $DB2_IMAGE; set DB2_IMAGE_TAR to a docker save of it"
+					say "  pull try $n failed; retrying"
+				done
+			fi
+		fi
+		if [ -r /etc/xogta/source-db2.env ]; then
+			# shellcheck disable=SC1091
+			. /etc/xogta/source-db2.env
+		else
+			DB2INST1_PASSWORD=$(rand_hex 24)
+			write_secret_env /etc/xogta/source-db2.env "DB2INST1_PASSWORD=$DB2INST1_PASSWORD"
+		fi
+		install -d -m 0755 "$DB2_DATA"
+		# The container is the service: systemd starts it, restarts it, and
+		# stops it with time for Db2 to close cleanly. The database lives in
+		# $DB2_DATA, so a new container finds the instance and the data the
+		# last one left. The password reaches it from the environment, never
+		# the command line.
+		install_unit xogta-db2.service <<UNIT
+[Unit]
+Description=xogtatech source Db2 (IBM Db2 Community Edition)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/xogta/source-db2.env
+ExecStartPre=-/usr/bin/docker rm -f xogta-db2
+ExecStart=/usr/bin/docker run --rm --name xogta-db2 --privileged --network host \\
+  -e LICENSE=accept -e DB2INSTANCE=db2inst1 -e DB2INST1_PASSWORD \\
+  -e DBNAME=CARDS -e SAMPLEDB=false -e ARCHIVE_LOGS=false -e AUTOCONFIG=false \\
+  -e PERSISTENT_HOME=true -v $DB2_DATA:/database $DB2_IMAGE
+ExecStop=/usr/bin/docker stop -t 120 xogta-db2
+TimeoutStartSec=300
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+		systemctl is-active -q xogta-db2.service || systemctl restart xogta-db2.service
+		# First boot creates the instance and the database: minutes, with a
+		# log full of messages that look worse than they are. The database
+		# answering is the test, not the log.
+		say "  waiting for database CARDS (first boot takes several minutes)"
+		up=no
+		for _ in $(seq 1 180); do
+			if docker exec xogta-db2 su - db2inst1 -c "db2 connect to CARDS" >/dev/null 2>&1; then up=yes; break; fi
+			systemctl is-failed -q xogta-db2.service && break
+			sleep 10
+		done
+		if [ "$up" != yes ]; then
+			journalctl -u xogta-db2 -n 40 --no-pager || true
+			fail "Db2 never opened database CARDS"
+		fi
+
+		# IBM's CLI driver, which artio-extract-db2 is linked against (its
+		# rpath is /opt/xogta/db2/clidriver/lib). It is IBM's to publish and is
+		# not in the release; first of: DB2_CLIDRIVER_TGZ, a file already on
+		# this host; one in /opt/xogta/release; IBM's download.
+		CLI=/opt/xogta/db2/clidriver
+		if [ ! -e "$CLI/lib/libdb2.so.1" ]; then
+			cli_tgz=linuxx64_odbc_cli.tar.gz
+			src=""
+			for f in "${DB2_CLIDRIVER_TGZ:-}" "/opt/xogta/release/$cli_tgz"; do
+				[ -n "$f" ] && [ -r "$f" ] && { src=$f; break; }
+			done
+			[ -z "$src" ] && [ -n "${DB2_CLIDRIVER_TGZ:-}" ] && fail "DB2_CLIDRIVER_TGZ=$DB2_CLIDRIVER_TGZ is not readable"
+			if [ -z "$src" ]; then
+				url=${DB2_CLIDRIVER_URL:-https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$cli_tgz}
+				say "  fetching IBM's CLI driver from ${url%/*}/"
+				src=/tmp/$cli_tgz
+				n=0
+				until curl -fsSL -C - --connect-timeout 20 --retry 3 --max-time 3600 -o "$src" "$url"; do
+					n=$((n + 1))
+					[ "$n" -lt 4 ] || fail "could not download $url; set DB2_CLIDRIVER_TGZ to a copy on this host"
+					say "  try $n stopped; resuming"
+				done
+			fi
+			gzip -t "$src" || fail "$src is not a complete gzip archive"
+			install -d -m 0755 /opt/xogta/db2
+			rm -rf "$CLI"
+			tar -xzf "$src" -C /opt/xogta/db2
+			[ "$src" = "/tmp/$cli_tgz" ] && rm -f "$src"
+			[ -e "$CLI/lib/libdb2.so.1" ] || fail "$src did not contain clidriver/lib/libdb2.so.1"
+		fi
+		# The driver's one library an Ubuntu server may lack.
+		pkg_install libxml2
+		missing=$(ldd "$DB2_EXTRACT" 2>/dev/null | awk '/not found/ {print $1}' | tr '\n' ' ')
+		[ -z "$missing" ] || fail "artio-extract-db2 cannot load: $missing"
+		# The password travels in the DSN, which lives in a 0400 file the
+		# extract reads through PARQ_DSN_FILE (the credentials step). On this
+		# host's loopback, AUTHENTICATION=SERVER sends it without the
+		# encrypted logon, whose crypto library can spin forever seeding
+		# itself on some AMD processors (docs/native-drivers.md).
+		SOURCE_DB2_DSN="HOSTNAME=127.0.0.1;PORT=50000;DATABASE=CARDS;UID=db2inst1;PWD=$DB2INST1_PASSWORD;AUTHENTICATION=SERVER;"
+		say "Db2 on 127.0.0.1:50000, database CARDS ($DB2_IMAGE)"
+		;;
 esac
 
 step "credentials"
@@ -458,6 +612,11 @@ if [ -n "${SRC_PASS:-}" ]; then
 else
 	rm -f "$SECRETS/source-pgpass"
 fi
+if [ -n "${SOURCE_DB2_DSN:-}" ]; then
+	source_put source-dsn "$SOURCE_DB2_DSN"
+else
+	rm -f "$SECRETS/source-dsn"
+fi
 source_put keyring-auth "$ARTIO_KEYRING_API_TOKEN"
 if [ -n "${S3_PROPS:-}" ]; then
 	source_put s3-props "$S3_PROPS"
@@ -481,6 +640,8 @@ write_secret_env /etc/xogta/source.env \
 	"XOGTA_SOURCE_KIND=$SOURCE_KIND" \
 	"XOGTA_SOURCE_DSN=${SOURCE_DSN:-}" \
 	"XOGTA_SOURCE_BROKERS=${SOURCE_BROKERS:-}" \
+	"XOGTA_SOURCE_DSN_FILE=${SOURCE_DB2_DSN:+$SECRETS/source-dsn}" \
+	"XOGTA_DB2_DATA=${DB2_DATA:-}" \
 	"XOGTA_KAFKA_HOME=${KAFKA_HOME:-}" \
 	"XOGTA_DECODE_WORKERS=$CORES" \
 	"XOGTA_S3_BUCKET=${BUCKET:-}" \
@@ -489,6 +650,15 @@ write_secret_env /etc/xogta/source.env \
 	"SSL_CERT_FILE=$TLS/ca.pem" \
 	"$TARGET_ENV"
 say "wrote /etc/xogta/source.env"
+
+if [ "$SOURCE_KIND" = db2 ]; then
+	step "db2 client"
+	# The extract's own connect, through IBM's driver, with the credential
+	# as a job will read it: what the first job would otherwise find out.
+	PARQ_DSN_FILE=$SECRETS/source-dsn timeout 120 "$DB2_EXTRACT" sql -driver db2 -list-tables >/dev/null ||
+		fail "artio-extract-db2 could not list the tables of CARDS through IBM's CLI driver"
+	say "artio-extract-db2 connects to CARDS"
+fi
 
 step "metrics"
 metrics_node
