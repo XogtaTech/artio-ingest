@@ -167,6 +167,11 @@ func runValidate(args []string) int {
 	fmt.Printf("valid: %s\n  flow: %s\n  load: %s\n  fields: %d\n  fingerprint: %s\n  egress: %s (%s)\n",
 		c.Name, c.Flow(), c.Destination.Load.Mode, len(c.Schema.Fields), c.Fingerprint(),
 		egressPolicy.Policy, egressPolicy.Source)
+	if len(egressPolicy.Destinations) > 1 {
+		for _, d := range egressPolicy.Destinations {
+			fmt.Printf("    %s %s: %s (%s)\n", d.Destination, d.Location, d.Policy, d.Source)
+		}
+	}
 	return 0
 }
 

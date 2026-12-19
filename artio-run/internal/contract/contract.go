@@ -336,6 +336,11 @@ type Catalog struct {
 	// the catalogs file, and entry is what they came from. See catalogs.go.
 	Name  string        `yaml:"-"`
 	entry *CatalogEntry `yaml:"-"`
+
+	// landed is the landed prefix the entry gave a primary catalog, so an
+	// environment that later points landed_prefix elsewhere is seen to have
+	// written somewhere the entry does not describe. See egress.go.
+	landed string
 }
 
 // AlsoCatalog is a further catalog the same load is committed into, over
@@ -461,10 +466,10 @@ type Destination struct {
 
 	// Egress is what this destination may receive: protected (every
 	// classified column leaves protected) or permitted (classified columns may
-	// be carried in the clear, for a lake on site). Optional; the catalogs
-	// file and the run can state it too, protected wins, and with nothing
-	// stated a destination that is not a local path is protected. See
-	// egress.go.
+	// be carried in the clear, for a lake on site). Optional, and it speaks
+	// for every place the run writes; the run can state it too, a catalogs
+	// entry for its own lake, protected wins, and with nothing stated a
+	// destination that is not a local path is protected. See egress.go.
 	Egress EgressPolicy `yaml:"egress,omitempty"`
 }
 

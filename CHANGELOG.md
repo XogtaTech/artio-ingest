@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### artio-run: egress is resolved per destination
+
+- A catalogs-file entry's `"egress"` now covers that catalog's own storage
+  and nothing else. Before, an on-site lake's `"egress": "permitted"` (as in
+  the platform demo's `catalogs/local.json`) also admitted clear classified
+  columns to a cloud mirror or a further catalog committed beside it with no
+  policy of its own. Each destination (the primary catalog and its landed
+  prefix, each also-catalog and its mirror, any other mirror, a landed
+  prefix an environment moved, the transfer bucket) is now resolved on its
+  own, and the run is held to the strictest: a cloud destination with
+  nothing stated is `protected`, so such a run is refused before the source
+  is opened. The contract's `destination.egress` and the run's `-egress` /
+  `ARTIO_EGRESS` stay whole-run statements, and `protected` stated anywhere
+  still wins. A run whose every destination is local is unchanged.
+- `run.json` records `egress.destinations`: each destination, its location,
+  its policy and who stated it, so a run-wide `permitted` shows what it
+  covered. `artio-run validate` lists them when there is more than one.
+
 ## v1.5.3 — 2026-12-19
 
 Every module is as at v1.5.1; this release is the installed estate

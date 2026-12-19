@@ -3,6 +3,7 @@ package contract
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -24,18 +25,32 @@ import (
 //	permitted  classified columns may be carried in the clear, as the
 //	           contract says. For a lake that is on site.
 //
-// Three places can state it, because three different people know the answer:
-// the contract (destination.egress), the catalogs file entry for the lake
-// ("egress", the environment's own description of where that lake is), and
-// the run (-egress, or ARTIO_EGRESS). Protected from any of them wins: a
-// permitted contract cannot loosen a lake pinned protected, and a run cannot
-// loosen a contract that asked for it.
+// Three places can state it, because three different people know the answer,
+// and they do not speak for the same thing:
 //
-// With nothing stated, the destination decides. A run whose every write
-// location is a local filesystem path is permitted; anything else (an object
-// store, a catalog that chooses its own storage, a mirror in another cloud) is
-// protected. An on-site object store is indistinguishable from a cloud bucket
-// by its URL, so it is protected until someone says otherwise, explicitly.
+//	the contract (destination.egress) and the run (-egress, or ARTIO_EGRESS)
+//	           speak for the whole run: every place it writes.
+//	the catalogs file entry for a lake ("egress")
+//	           speaks for that lake only: the environment's own description of
+//	           where that one catalog's storage is. It says nothing about a
+//	           mirror, a further catalog or a transfer bucket the same run
+//	           also writes to.
+//
+// Each place a run writes is resolved on its own. Protected stated for it
+// wins (by the contract, the run or its own entry); then permitted stated for
+// it; and with nothing stated, a destination that is a local filesystem path
+// is permitted and anything else (an object store, a catalog that chooses its
+// own storage, a mirror in another cloud, a transfer bucket) is protected. An
+// on-site object store is indistinguishable from a cloud bucket by its URL,
+// so it is protected until someone says otherwise, explicitly.
+//
+// Every destination receives the same columns, so the run is held to the
+// strictest of them: one protected destination makes the run protected, and
+// protected from any of the three places wins. A permitted contract cannot
+// loosen a lake pinned protected, a run cannot loosen a contract that asked
+// for it, and an on-site lake's permitted entry cannot loosen the cloud
+// mirror written beside it. The run manifest records each destination, its
+// policy and who stated it.
 
 // EgressPolicy is what a destination may receive.
 type EgressPolicy string
@@ -73,10 +88,24 @@ func runEgress() (string, string) {
 	return strings.TrimSpace(os.Getenv(EgressEnv)), EgressEnv
 }
 
-// EgressDecision is the policy a run is held to and where it came from.
+// EgressDecision is the policy a run is held to and where it came from, and
+// the same for each place the run writes.
 type EgressDecision struct {
-	Policy EgressPolicy `json:"policy"`
-	Source string       `json:"source"`
+	Policy       EgressPolicy        `json:"policy"`
+	Source       string              `json:"source"`
+	Destinations []EgressDestination `json:"destinations,omitempty"`
+}
+
+// EgressDestination is one place a run writes and the policy it is held to.
+type EgressDestination struct {
+	// Destination says what it is: the primary catalog, a further catalog,
+	// a mirror, the landed prefix an environment set, the transfer bucket.
+	Destination string `json:"destination"`
+	// Location is where the files go, or @table for a catalog that keeps
+	// its table's storage itself.
+	Location string       `json:"location,omitempty"`
+	Policy   EgressPolicy `json:"policy"`
+	Source   string       `json:"source"`
 }
 
 type egressStatement struct {
@@ -84,43 +113,120 @@ type egressStatement struct {
 	source string
 }
 
-// Egress resolves the policy this contract's destination is held to.
-func (c *Contract) Egress() (EgressDecision, error) {
-	stated := []egressStatement{{string(c.Destination.Egress), "destination.egress"}}
-	if e := c.Destination.Catalog.entry; e != nil {
-		stated = append(stated, egressStatement{e.Egress,
-			fmt.Sprintf("catalog %q in the catalogs file", c.Destination.Catalog.Name)})
-	}
-	for _, a := range c.Destination.CatalogsAlso {
-		if a.Catalog.entry != nil {
-			stated = append(stated, egressStatement{a.Catalog.entry.Egress,
-				fmt.Sprintf("catalog %q in the catalogs file", a.Name)})
-		}
-	}
-	v, src := runEgress()
-	stated = append(stated, egressStatement{v, src})
+func (s egressStatement) policy() EgressPolicy {
+	return EgressPolicy(strings.TrimSpace(s.value))
+}
 
-	var permitted *egressStatement
-	for i, s := range stated {
-		switch EgressPolicy(strings.TrimSpace(s.value)) {
-		case "":
-		case EgressProtected:
-			return EgressDecision{EgressProtected, s.source}, nil
-		case EgressPermitted:
-			if permitted == nil {
-				permitted = &stated[i]
-			}
-		default:
-			return EgressDecision{}, fmt.Errorf("%s %q invalid (protected|permitted)", s.source, s.value)
+func (s egressStatement) check() error {
+	switch s.policy() {
+	case "", EgressProtected, EgressPermitted:
+		return nil
+	}
+	return fmt.Errorf("%s %q invalid (protected|permitted)", s.source, s.value)
+}
+
+// egressTarget is one place a run writes, before it is resolved.
+type egressTarget struct {
+	name, location string
+	// own is what this destination's catalogs-file entry states, if it has
+	// one: the only statement scoped to a single destination.
+	own *egressStatement
+	// offSite names why the destination is not a local path, or "" when it is.
+	offSite string
+}
+
+// Egress resolves the policy this contract's destinations are held to.
+func (c *Contract) Egress() (EgressDecision, error) {
+	v, src := runEgress()
+	whole := []egressStatement{
+		{string(c.Destination.Egress), "destination.egress"},
+		{v, src},
+	}
+	for _, s := range whole {
+		if err := s.check(); err != nil {
+			return EgressDecision{}, err
 		}
 	}
-	if permitted != nil {
-		return EgressDecision{EgressPermitted, permitted.source}, nil
+	targets := c.egressTargets()
+	for _, t := range targets {
+		if t.own != nil {
+			if err := t.own.check(); err != nil {
+				return EgressDecision{}, err
+			}
+		}
 	}
-	if where := c.firstOffSiteLocation(); where != "" {
-		return EgressDecision{EgressProtected, "the default, as " + where + " is not a local path"}, nil
+
+	// The whole run's statements first, then the destination's own: protected
+	// from either, then permitted from either, then the default.
+	stated := func(t egressTarget, p EgressPolicy) *egressStatement {
+		for i := range whole {
+			if whole[i].policy() == p {
+				return &whole[i]
+			}
+		}
+		if t.own != nil && t.own.policy() == p {
+			return t.own
+		}
+		return nil
 	}
-	return EgressDecision{EgressPermitted, "the default, as every location written is a local path"}, nil
+	out := EgressDecision{Destinations: make([]EgressDestination, 0, len(targets))}
+	for _, t := range targets {
+		d := EgressDestination{Destination: t.name, Location: t.location}
+		if s := stated(t, EgressProtected); s != nil {
+			d.Policy, d.Source = EgressProtected, s.source
+		} else if s := stated(t, EgressPermitted); s != nil {
+			d.Policy, d.Source = EgressPermitted, s.source
+		} else if t.offSite != "" {
+			d.Policy, d.Source = EgressProtected, "the default, as "+t.offSite+" is not a local path"
+		} else {
+			d.Policy, d.Source = EgressPermitted, "the default, as "+t.location+" is a local path"
+		}
+		out.Destinations = append(out.Destinations, d)
+	}
+
+	// The run is held to its strictest destination. A protected someone
+	// stated is named before a protected that is only the default, so the
+	// refusal says who decided.
+	var protected *EgressDestination
+	for i, d := range out.Destinations {
+		if d.Policy != EgressProtected {
+			continue
+		}
+		explicit := !strings.HasPrefix(d.Source, "the default")
+		if protected == nil || explicit && strings.HasPrefix(protected.Source, "the default") {
+			protected = &out.Destinations[i]
+		}
+	}
+	if protected != nil {
+		out.Policy, out.Source = EgressProtected, protected.Source
+		return out, nil
+	}
+	out.Policy = EgressPermitted
+	for _, w := range whole {
+		if w.policy() == EgressPermitted {
+			out.Source = w.source // stated for the whole run, so it covers each
+			return out, nil
+		}
+	}
+	var sources []string
+	defaults := 0
+	for _, d := range out.Destinations {
+		switch {
+		case strings.HasPrefix(d.Source, "the default"):
+			defaults++
+		case !slices.Contains(sources, d.Source):
+			sources = append(sources, d.Source)
+		}
+	}
+	switch {
+	case len(sources) == 0:
+		out.Source = "the default, as every location written is a local path"
+	case defaults > 0:
+		out.Source = strings.Join(sources, "; ") + "; the default for the local paths"
+	default:
+		out.Source = strings.Join(sources, "; ")
+	}
+	return out, nil
 }
 
 // CheckEgress refuses a contract whose destination policy does not admit a
@@ -147,9 +253,10 @@ func (c *Contract) CheckEgress() error {
 		"egress policy %s (from %s) refuses %s: under it every classified column "+
 			"leaves protected, and %s would write the value in the clear. Protect "+
 			"the column (vault-token, fpe, pseudonymize, mask or encrypt), or, for a "+
-			"lake on this site, state egress permitted on the contract "+
-			"(destination.egress), the lake's catalogs-file entry or the run "+
-			"(-egress, %s) — which holds only where nothing states protected",
+			"lake on this site, state egress permitted on that lake's catalogs-file "+
+			"entry (which covers that lake only), or for the whole run on the contract "+
+			"(destination.egress) or the run (-egress, %s) — which holds only where "+
+			"nothing states protected",
 		d.Policy, d.Source, strings.Join(refused, ", "), pluralThis(len(refused)), EgressEnv)
 }
 
@@ -175,35 +282,98 @@ func clearOnEgress(col TokenColumn) string {
 	return ""
 }
 
-// firstOffSiteLocation names the first place this run writes that is not a
-// local filesystem path, or "" when every one is.
+// egressTargets is every place this run writes classified columns to.
 //
 // The table's own storage counts: the loader writes metadata there, and an
 // Iceberg manifest carries column bounds, which are values. A catalog is local
 // only when the contract can see that it is: the path provider over a local
 // directory, or a catalogs-file entry whose warehouse is one.
-func (c *Contract) firstOffSiteLocation() string {
+//
+// A catalogs-file entry's statement belongs to its own catalog and the files
+// it lands, and to nothing else: a further catalog has its own entry, and a
+// mirror, a landed prefix an environment moved, or a transfer bucket has none.
+func (c *Contract) egressTargets() []egressTarget {
 	d := c.Destination
-	if !localCatalog(d.Catalog) {
-		return "the storage behind catalog " + catalogLabel(d.Catalog)
+	var out []egressTarget
+	entryOf := func(cat Catalog, name string) *egressStatement {
+		if cat.entry == nil {
+			return nil
+		}
+		return &egressStatement{cat.entry.Egress,
+			fmt.Sprintf("catalog %q in the catalogs file", name)}
 	}
-	if l := strings.TrimSpace(d.LandedPrefix); l != "" && !LocalPath(l) {
-		return "destination.landed_prefix " + l
+
+	primary := egressTarget{name: "catalog " + catalogLabel(d.Catalog), own: entryOf(d.Catalog, d.Catalog.Name)}
+	landed := strings.TrimSpace(d.LandedPrefix)
+	moved := d.Catalog.entry != nil && landed != "" && landed != d.Catalog.landed
+	primary.location = landed
+	if moved || landed == "" {
+		primary.location = catalogStorage(d.Catalog)
+	}
+	switch {
+	case !localCatalog(d.Catalog):
+		primary.offSite = "the storage behind catalog " + catalogLabel(d.Catalog)
+	case !moved && landed != "" && !LocalPath(landed):
+		primary.offSite = "destination.landed_prefix " + landed
+	}
+	out = append(out, primary)
+	if moved {
+		t := egressTarget{name: "destination.landed_prefix, set by environment " + c.Environment, location: landed}
+		if !LocalPath(landed) {
+			t.offSite = "destination.landed_prefix " + landed
+		}
+		out = append(out, t)
+	}
+
+	claimed := map[string]bool{}
+	for _, a := range d.CatalogsAlso {
+		t := egressTarget{name: "catalog " + a.Name + " (also)", own: entryOf(a.Catalog, a.Name)}
+		mirror := strings.TrimSuffix(strings.TrimSpace(a.Mirror), "/")
+		t.location = mirror
+		switch {
+		case TableRelativeMirror(mirror):
+			t.location = TablePrefix
+			t.offSite = "the table storage catalog " + a.Name + " keeps for itself"
+		case !localCatalog(a.Catalog):
+			t.offSite = "the storage behind catalog " + a.Name
+		case !LocalPath(mirror):
+			t.offSite = "destination.mirrors " + mirror
+		}
+		if !TableRelativeMirror(mirror) {
+			claimed[mirror] = true
+		}
+		out = append(out, t)
 	}
 	for _, m := range d.Mirrors {
+		m = strings.TrimSuffix(strings.TrimSpace(m), "/")
+		if claimed[m] {
+			continue
+		}
+		t := egressTarget{name: "mirror", location: m}
 		if !LocalPath(m) {
-			return "destination.mirrors " + strings.TrimSpace(m)
+			t.offSite = "destination.mirrors " + m
+		}
+		out = append(out, t)
+	}
+
+	if tr := c.Transfer; tr != nil {
+		if f := c.Flow(); f == FlowExtractTransferIngest || f == FlowTransferIngest {
+			loc := fmt.Sprintf("%s://%s/%s", strings.TrimSpace(tr.Provider), strings.TrimSpace(tr.Bucket),
+				strings.TrimPrefix(strings.TrimSpace(tr.DestPath), "/"))
+			out = append(out, egressTarget{name: "transfer bucket", location: loc,
+				offSite: "the transfer bucket " + loc})
 		}
 	}
-	for _, a := range d.CatalogsAlso {
-		if TableRelativeMirror(a.Mirror) {
-			return "the table storage catalog " + a.Name + " keeps for itself"
-		}
-		if !localCatalog(a.Catalog) {
-			return "the storage behind catalog " + a.Name
-		}
+	return out
+}
+
+// catalogStorage is where a catalog keeps its tables, as far as the contract
+// can see: its entry's warehouse, or its URI.
+func catalogStorage(c Catalog) string {
+	if c.entry != nil && strings.TrimSpace(c.entry.Warehouse) != "" {
+		return strings.TrimSpace(c.entry.Warehouse)
 	}
-	return ""
+	return strings.TrimSpace(c.URI)
 }
 
 func localCatalog(c Catalog) bool {
