@@ -68,6 +68,13 @@ location and temporary storage credentials before invoking `artio-load`; pass
 the location as `delta.table-uri` in catalog properties. The Unity endpoint
 remains `-catalog-uri` for identity and audit.
 
+A `hive` catalog on a kerberised cluster (a Cloudera CDP one) takes the
+gateway's client configuration directory and a keytab in `-catalog-props`:
+`hadoop.conf-dir`, `kerberos.principal`, `kerberos.keytab` and
+`kerberos.krb5-conf`. The metastore is then reached over SASL and HDFS with
+Kerberos, through an HA nameservice and into encryption zones; the root
+README's *Supported platforms* says what is read and what is refused.
+
 **Delta is a separate build.** `rivian/delta-go` depends on `arrow/go/v14`
 and the Iceberg path on `arrow-go/v18`; both register `Flight.proto` and
 linking them together panics at process start. The default binary therefore

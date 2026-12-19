@@ -1,4 +1,4 @@
-# iceberg-go v0.8.0, with two patches and one addition
+# iceberg-go v0.8.0, with three patches and two additions
 
 `github.com/apache/iceberg-go` at v0.8.0 (2026-11-27), source only (its tests
 and test data are not copied; `io/hdfs/hdfs_test.go` is the fork's own).
@@ -83,12 +83,14 @@ is the case the kind exists for. Supporting the catalog and not its storage
 would be support in name only.
 
 `io/hdfs` implements `IO`, `ReadFileIO`, `WriteFileIO` and `ListableIO` over
-`github.com/colinmarc/hdfs/v2`, and registers the `hdfs` scheme from an
+artio-dr's fork of colinmarc/hdfs v2.12.0
+(`github.com/xogtatech/artio-dr/third_party/hdfs`, MIT, required at its
+tagged version `v0.12.0-artio.1`; see that directory's `PATCHES.md`), and registers the `hdfs` scheme from an
 `init`. Import it for the side effect, as `io/gocloud` is imported:
 
     import _ "github.com/xogtatech/artio-ingest/third_party/iceberg-go/io/hdfs"
 
-Four things in it are worth knowing.
+Five things in it are worth knowing.
 
 **Clients are cached for the life of the process**, keyed by user and
 namenode. A connection per file would be untenable — a scan opens every data
@@ -110,14 +112,13 @@ the same file. Getting this wrong is silent rather than loud: a namenode asked
 for a path beginning `hdfs:` treats it as a relative name under the user's
 home directory.
 
-### What it does not do
+**Reads are serialised per file.** The client's `ReadAt` is a seek and a
+read on one shared block reader, and a Parquet reader calls `ReadAt` from a
+goroutine per column. Unguarded, two columns closed each other's block
+reader mid-read: a copy-on-write upsert reading the file it rewrites crashed.
+Each open file's calls take a mutex.
 
-Kerberos is not wired up: `ClientOptions.KerberosClient` is left nil, so this
-speaks to a cluster with simple authentication only. Nor does it write into an
-HDFS encryption zone — that needs the EDEK path in `artio-dr/third_party/hdfs`,
-which is a fork of the same client carrying exactly that change. Both are the
-next things to add if a deployment asks for them, and neither is pretended at
-in the meantime.
+Kerberos, HA nameservices and encryption zones are section 4.
 
 ## 3. The config response's capability list (`catalog/rest/rest.go`)
 
@@ -140,6 +141,48 @@ The field is optional, so `nil` means the catalog said nothing, not that it
 supports nothing. Anything reading this has to keep the two apart; the
 accessor's documentation says so, and the tests on the artio-etl side cover
 absence, an empty list and an unparseable one.
+
+## 4. Kerberos for the Hive catalog and the HDFS FileIO (`internal/hadoopsec/`, new; `catalog/hive/client.go`, `catalog/hive/hive.go`, `catalog/hive/options.go`; `io/hdfs/`)
+
+Upstream's Hive catalog connects with gohive's `NOSASL` transport, and its
+only Kerberos path is gohive's, which binds MIT libgssapi through cgo. A
+Cloudera cluster is kerberised as a rule, so neither the catalog nor the HDFS
+FileIO could reach one.
+
+`internal/hadoopsec` reads what a cluster administrator hands a client, from
+catalog properties: `hadoop.conf-dir` (the directory with `core-site.xml`,
+`hdfs-site.xml` and `hive-site.xml`), `kerberos.principal`,
+`kerberos.keytab` and `kerberos.krb5-conf` (default `$KRB5_CONFIG`, then
+`/etc/krb5.conf`). Of the XML files it keeps only the settings the two
+clients use (listed in its package documentation), and a property of the
+same name overrides a file. It refuses by name what neither client can
+honour: TLS or HTTP transport to the metastore, an authentication method
+other than simple or kerberos, an unknown protection level, a SASL metastore
+without its principal. One gokrb5 login per principal and keytab is cached
+for the process and shared by the metastore, the NameNodes and the KMS; a
+login the KDC refuses is reported as what to fix (a wrong or stale keytab, an
+unknown principal, a keytab without the principal's key).
+
+- **The Hive catalog.** With `hive.metastore.sasl.enabled`, the connection
+  (and the lock-renewal connection) is Kerberos SASL through
+  `github.com/xogtatech/thriftsasl` (pure Go) to
+  `hive.metastore.kerberos.principal`, at the levels `hadoop.rpc.protection`
+  allows. `uri` may list several metastores, comma-separated, as
+  `hive.metastore.uris` does; each is tried in order. Without a `uri`
+  property, `hive.metastore.uris` is used, and without `warehouse`,
+  `hive.metastore.warehouse.dir`, as Java's HiveCatalog does.
+- **The HDFS FileIO.** `hadoop.security.authentication=kerberos` logs in;
+  `dfs.namenode.kerberos.principal`, `dfs.data.transfer.protection` and the
+  rest of `hdfs-site.xml` go to the client through its
+  `ClientOptionsFromConf`. An authority that is a nameservice in
+  `dfs.nameservices` reaches its NameNodes (an HA pair fails over to the
+  active one); an empty authority, `fs.defaultFS`. In an encryption zone the
+  client's own KMS path decrypts each file's data key, at the KMS the
+  NameNode names, over SPNEGO with the same login.
+
+Verified by `tests/kerberos-cdp` in CI (Hadoop 3.1.4 and 3.4.2, Hive 3.1.3, Java
+17, `privacy` protection, an HA nameservice with the standby listed first,
+the warehouse an encryption zone) and by `internal/hadoopsec`'s unit tests.
 
 ## Patches dropped at earlier rebases
 

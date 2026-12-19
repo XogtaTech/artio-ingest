@@ -53,7 +53,7 @@ func runKafka(args []string) int {
 	partitionReaders := fs.Int("partition-readers", 0, "partitions read concurrently (0: all of them)")
 	propsFile := fs.String("kafka-properties", os.Getenv("ARTIO_KAFKA_PROPERTIES_FILE"),
 		"a Kafka client.properties file for a secured cluster: security.protocol, sasl.mechanism "+
-			"(PLAIN, SCRAM-SHA-256, SCRAM-SHA-512), sasl.jaas.config, PEM ssl.truststore.location / "+
+			"(GSSAPI, PLAIN, SCRAM-SHA-256, SCRAM-SHA-512), sasl.jaas.config, sasl.kerberos.service.name, PEM ssl.truststore.location / "+
 			"ssl.keystore.location (default ${ARTIO_KAFKA_PROPERTIES_FILE}; none: PLAINTEXT)")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
 	shardBytes := fs.Int64("shard-bytes", 0,

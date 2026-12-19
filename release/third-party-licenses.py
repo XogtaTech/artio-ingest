@@ -35,10 +35,13 @@ TARGETS = [("linux", "amd64", TOOLS), ("linux", "arm64", TOOLS),
            ("linux", "ppc64le", TOOLS), ("darwin", "amd64", TOOLS),
            ("darwin", "arm64", TOOLS), ("aix", "ppc64", ["artio-decode", "artio-ship"])]
 
-# The licensor's own modules are not third-party; its copy of Apache Iceberg Go
-# (third_party/iceberg-go) is, whatever its module path says.
+# The licensor's own modules are not third-party; its copies of others' code
+# are, whatever their module paths say: Apache Iceberg Go (this repository's
+# third_party/iceberg-go) and colinmarc/hdfs (artio-dr's third_party/hdfs,
+# which that copy's HDFS FileIO links).
 FIRST_PARTY = "github.com/xogtatech/"
-VENDORED = "github.com/xogtatech/artio-ingest/third_party/"
+VENDORED = ("github.com/xogtatech/artio-ingest/third_party/",
+            "github.com/xogtatech/artio-dr/third_party/")
 LICENCE_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "UNLICENSE")
 NOTICE_PREFIXES = ("NOTICE",)
 NOT_TEXT = (".go", ".s", ".c", ".h", ".sh", ".py", ".json", ".yml", ".yaml")

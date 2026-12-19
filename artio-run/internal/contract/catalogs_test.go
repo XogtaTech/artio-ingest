@@ -97,6 +97,48 @@ func TestANamedCatalogIsTheEnvironmentsLake(t *testing.T) {
 	}
 }
 
+// A kerberised CDP lake: the client configuration directory and the keytab
+// login reach artio-load as the catalogs file has them, the keytab's path a
+// path and not a secret.
+func TestAKerberisedHiveCatalogsPropertiesReachTheLoader(t *testing.T) {
+	cdp := map[string]any{
+		"bank-lake": map[string]any{
+			"kind": "hive", "warehouse": "hdfs://nameservice1/warehouse", "access": "readwrite", "landing": "hdfs://nameservice1/warehouse/landed",
+			"properties": map[string]string{
+				"uri":                "thrift://hms1.example.com:9083,thrift://hms2.example.com:9083",
+				"hadoop.conf-dir":    "/etc/hive/conf",
+				"kerberos.principal": "artio@EXAMPLE.COM",
+				"kerberos.keytab":    "/etc/security/keytabs/artio.keytab",
+				"kerberos.krb5-conf": "/etc/krb5.conf",
+			},
+		},
+	}
+	c, err := loadNamed(t, "", cdp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Destination.Catalog.Provider != "hive" || !strings.HasPrefix(c.Destination.Catalog.URI, "thrift://hms1") {
+		t.Fatalf("catalog resolved as %+v", c.Destination.Catalog)
+	}
+	props, err := CatalogProps(context.Background(), c.Destination.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte(props), &got); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{
+		"hadoop.conf-dir": "/etc/hive/conf", "kerberos.principal": "artio@EXAMPLE.COM",
+		"kerberos.keytab": "/etc/security/keytabs/artio.keytab", "kerberos.krb5-conf": "/etc/krb5.conf",
+		"warehouse": "hdfs://nameservice1/warehouse",
+	} {
+		if got[k] != want {
+			t.Errorf("%s = %q, want %q", k, got[k], want)
+		}
+	}
+}
+
 // The same contract in another environment: three lakes, one load.
 func TestTheSameContractLandsInEveryLakeTheEnvironmentNames(t *testing.T) {
 	t.Setenv("TEST_UNITY_CREDENTIAL", "id:secret,with,commas")

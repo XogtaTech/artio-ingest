@@ -126,15 +126,17 @@ The on-premises floor is **Cloudera CDP Private Cloud Base 7.1.9** (Runtime
 read by the engines that release ships, at their versions. Cloudera's binaries
 are not public, so CI proves it against the Apache releases of the same
 versions, in containers ([tests/cdp-compat](tests/cdp-compat/run.sh),
-[tests/kafka-cdp](tests/kafka-cdp/run.sh)).
+[tests/kafka-cdp](tests/kafka-cdp/run.sh), and
+[tests/kerberos-cdp](tests/kerberos-cdp/run.sh) for a kerberised cluster).
 
 | CDP 7.1.9 component | What Artio Ingest does with it | Proven against |
 |---|---|---|
-| Hive Metastore (Hive 3.1.3000) | `artio-load -catalog-provider hive` creates and commits Iceberg tables through it, with Iceberg's Hive storage handler, at `file:`, `hdfs:` or object-store locations | Apache Hive 3.1.3's metastore, and Cloudera's own Hive 3.1.3000 metastore build (the one Apache Impala's quickstart ships) |
+| Hive Metastore (Hive 3.1.3000) | `artio-load -catalog-provider hive` creates and commits Iceberg tables through it, with Iceberg's Hive storage handler, at `file:`, `hdfs:` or object-store locations; over Kerberos SASL at the `authentication`, `integrity` or `privacy` protection | Apache Hive 3.1.3's metastore, and Cloudera's own Hive 3.1.3000 metastore build (the one Apache Impala's quickstart ships); kerberised Hive 3.1.3 at `privacy` |
+| HDFS (Hadoop 3.1.1) | artio-load writes data and metadata files to HDFS: Kerberos, `privacy` RPC and data transfer protection, an HA nameservice (`hdfs://nameservice1`, failing over to the active NameNode), and transparent encryption zones (data keys decrypted by the KMS over SPNEGO) | Apache Hadoop 3.1.4 (the 3.1 line) and 3.4.2 (Cloudera 7.3.5's): two NameNodes in HA with the standby listed first, a KMS, `/warehouse` an encryption zone; every file written is checked to be encrypted on disk, and Spark 3.5.4 with Iceberg 1.5.2, logged in from a keytab, reads every value back |
 | Iceberg 1.3.0 | Tables are created at format version 2 with `write.parquet.compression-codec=snappy` and `write.parquet.page-version=1`, so the files Iceberg itself writes on an upsert match the extract's | Spark 3.3.2 with `iceberg-spark-runtime-3.3_2.12` 1.3.0 reads appends, snapshot partition replaces, copy-on-write upserts and packed decimals with the expected values; Hive 3.1.3 with `iceberg-hive-runtime` and `iceberg-hive3` 1.3.0 reads every row back |
 | Parquet 1.10.99 | Every file the `sql`, `files`, `kafka` and `connect` extracts land is Snappy, Parquet format 1.0, v1 data pages, with converted-type annotations (`INT_16`, `DATE`, `TIMESTAMP_MICROS`, `DECIMAL`, `UTF8`) | Hive 3.1.3's own Parquet reader (parquet-hadoop-bundle 1.10) and Impala 4.0.0's, over the landed files as plain Parquet tables. A copybook `unload` file (written by mainframeconv) and a file an upsert rewrites (written by iceberg-go) still record format version 2 in the footer: Spark and Hive read them through Iceberg, and Apache Impala 4.0.0 refuses them as plain Parquet |
 | Spark 3.3.2 (3.5 from SP2 CHF4) | Reads the tables through the Hive catalog | As above |
-| Kafka 3.4.1 on ZooKeeper 3.8.1 | `artio-extract kafka` over PLAINTEXT, SSL, and SASL (PLAIN, SCRAM-SHA-256, SCRAM-SHA-512) on PLAINTEXT or SSL, configured by the Java `client.properties` a CDP client already has (`-kafka-properties`, or `ARTIO_KAFKA_PROPERTIES_FILE`), with PEM trust and key stores | Apache Kafka 3.4.1 with TLS and SASL_SSL SCRAM-SHA-512: the broker tests and an `artio-extract kafka` run on each listener, and a wrong password refused |
+| Kafka 3.4.1 on ZooKeeper 3.8.1 | `artio-extract kafka` over PLAINTEXT, SSL, and SASL (GSSAPI, PLAIN, SCRAM-SHA-256, SCRAM-SHA-512) on PLAINTEXT or SSL, configured by the Java `client.properties` a CDP client already has (`-kafka-properties`, or `ARTIO_KAFKA_PROPERTIES_FILE`), with PEM trust and key stores | Apache Kafka 3.4.1 with TLS, SASL_SSL SCRAM-SHA-512 and SASL_SSL GSSAPI: the broker tests and an `artio-extract kafka` run on each TLS and SCRAM listener, an `artio-extract kafka` run over GSSAPI, and a wrong password, a wrong keytab and an unknown principal refused |
 | Impala 4.0.0 | Reads what Artio lands | Apache Impala 4.0.0 reads the landed files. Its Iceberg library is 0.9.1, older than the format v2 table metadata every Iceberg 1.x engine writes, so Apache's 4.0.0 cannot open an Iceberg v2 table at all, a Java-written one included; Cloudera's 7.1.9 build carries Iceberg 1.3.0. Apache Impala 4.4.1 (the Impala of CDP 7.3.1) reads the Iceberg tables, upserted one included, with the same answers as Spark |
 
 The commands are static Go binaries and need no JVM or Python on the hosts
@@ -144,16 +146,77 @@ not Spark 2, not RHEL 7.9, not PostgreSQL below 14.
 
 What a CDP deployment needs to know:
 
-- **Kerberos is not supported yet.** The Hive Metastore client connects
-  without SASL, HDFS uses simple authentication (`hdfs.user`), and Kafka's
-  GSSAPI mechanism is refused by name. A kerberised cluster needs a gateway
-  that is not, for now.
+- **Kerberos** is configured with what a CDP administrator hands a client
+  (see [Kerberos](#kerberos) below). The login is pure Go, from a keytab:
+  no libkrb5, no `kinit`, no ticket cache.
 - **The Hive Metastore is the catalog.** artio-load does not offer Iceberg's
   HadoopCatalog as a destination: its commit needs an atomic rename the
   pure-Go HDFS client does not expose.
 - A plain (non-Iceberg) Hive 3.1 table over the landed files cannot read their
   timestamp columns: Hive 3.1 reads only INT96 timestamps from Parquet
   (HIVE-21215, fixed in Hive 4). Through the Iceberg table it reads them.
+
+### Kerberos
+
+The Hive Metastore and HDFS take the client configuration directory of a CDP
+gateway host and a keytab, as catalog properties (`-catalog-props`, or a
+catalogs-file entry's `properties`, which artio-run and artio-etl pass through
+as they are):
+
+| Property | Value |
+|---|---|
+| `hadoop.conf-dir` | The directory holding `core-site.xml`, `hdfs-site.xml` and `hive-site.xml` (`/etc/hive/conf` on a gateway) |
+| `kerberos.principal` | The principal to log in as, `artio@EXAMPLE.COM` (the realm may be left to `krb5.conf`) |
+| `kerberos.keytab` | The keytab holding its keys |
+| `kerberos.krb5-conf` | The realm's `krb5.conf`; default `$KRB5_CONFIG`, then `/etc/krb5.conf` |
+
+```
+artio-load append -catalog-provider hive -catalog-uri thrift://hms1.example.com:9083 \
+  -catalog-props hadoop.conf-dir=/etc/hive/conf,kerberos.principal=artio@EXAMPLE.COM,kerberos.keytab=/etc/security/keytabs/artio.keytab \
+  -table cdp.accounts -object-prefix @table ...
+```
+
+From the files, only these are read, and a catalog property of the same name
+overrides a file:
+
+- `core-site.xml`: `fs.defaultFS`, `hadoop.security.authentication`
+  (`kerberos` turns Kerberos on for HDFS), `hadoop.rpc.protection`.
+- `hdfs-site.xml`: `dfs.nameservices`, `dfs.ha.namenodes.*`,
+  `dfs.namenode.rpc-address.*` (an `hdfs://nameservice1/...` location reaches
+  whichever NameNode of the pair is active), `dfs.namenode.kerberos.principal`
+  (`hdfs/_HOST@REALM`), `dfs.data.transfer.protection`,
+  `dfs.encrypt.data.transfer`, `dfs.client.use.datanode.hostname`,
+  `dfs.client.socket-timeout`.
+- `hive-site.xml`: `hive.metastore.uris` (several are tried in order),
+  `hive.metastore.sasl.enabled`, `hive.metastore.kerberos.principal`
+  (`hive/_HOST@REALM`), `hive.metastore.warehouse.dir`.
+
+In an encryption zone, a file's data key is decrypted by the KMS the NameNode
+names (`hadoop.security.key.provider.path` on the cluster), over SPNEGO as
+`HTTP/<kms host>` with the same login; an HTTPS KMS is trusted through the
+system's CA store (`SSL_CERT_FILE` names another). Refused by name, rather
+than ignored: `hive.metastore.use.SSL=true`, a `hive.metastore.transport.mode`
+other than `binary`, a `hadoop.security.authentication` other than `simple`
+or `kerberos`, and a protection level other than `authentication`,
+`integrity` or `privacy`. A login the KDC refuses says why: a keytab whose key
+is not the principal's current one, or a principal the KDC does not know.
+
+`artio-extract kafka` reads the `client.properties` a CDP Kafka client has:
+
+```
+security.protocol=SASL_SSL
+sasl.mechanism=GSSAPI
+sasl.kerberos.service.name=kafka
+sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required \
+    useKeyTab=true storeKey=true keyTab="/etc/security/keytabs/artio.keytab" \
+    principal="artio@EXAMPLE.COM";
+ssl.truststore.type=PEM
+ssl.truststore.location=/etc/security/certs/ca.pem
+```
+
+with the realm's `krb5.conf` from `$KRB5_CONFIG`, or `/etc/krb5.conf`.
+`useTicketCache=true`, and a login module other than
+`com.sun.security.auth.module.Krb5LoginModule`, are refused by name.
 
 ## Install
 
