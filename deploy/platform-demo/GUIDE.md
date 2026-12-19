@@ -284,6 +284,8 @@ walk through.
 What changes between the two files is what the lake may receive.
 `catalogs/local.json` says `"egress": "permitted"`: the lake is on this
 machine, so a column classified and carried in the clear may land in it.
+That entry speaks for `bank-lake` only: a cloud catalog added beside it
+(`also`) is held to its own entry, or to `protected`.
 `catalogs/clouds.json` says nothing, and a lake that is not a local path is
 held to `protected`: every classified column leaves protected, and a contract
 that would carry one in the clear is refused before a row is read

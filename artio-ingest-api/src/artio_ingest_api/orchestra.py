@@ -31,10 +31,26 @@ Every job that names a watermark runs with -incremental. artio-run treats the
 first such run, with nothing loaded yet, as the full load, and every later one
 as the rows past the watermark the destination records — so one job is the
 initial load and the daily delta both, and nobody has to remember to switch it.
+
+Registration needs an Orchestra with PUT /jobs/{job_id}/registration, which
+writes a job and its schedule in one transaction, each at the version read.
+An older Orchestra is refused with a message saying so; there is no fallback
+to writing them one after the other.
+
+Revisions and their retention. Each registration publishes
+contracts/<name>/<rev>/ (the contract and its run context, named by their
+content) with one rename, and the job names that directory. A revision is
+never rewritten and never removed because a registration was refused or its
+outcome is unknown. After Orchestra accepts a new revision, older ones are
+removed only when Orchestra reports no dispatch of the job still without an
+outcome, and the revision the job ran just before (always kept, with the new
+one) had been current for PRUNE_GRACE_SECONDS; otherwise a later registration
+removes them. See _prune.
 """
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -44,6 +60,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -179,38 +196,81 @@ def _context_problems(ctx: dict) -> list[str]:
     return problems
 
 
-def _stage(d: dict[str, pathlib.Path], name: str, rev: str, yaml_text: str, context_text: str) -> tuple[pathlib.Path, pathlib.Path, bool]:
-    """Write one revision's contract and context where nothing reads them yet.
+def _revision_files(name: str, yaml_text: str, context_text: str) -> dict[str, str]:
+    return {f"{name}.yaml": yaml_text, f"context-{name}.json": context_text}
 
-    A revision is named by its content and never rewritten: each pair is put
-    together in a scratch directory and renamed into place whole, so a run
-    that names a revision finds both files of it or neither, and one that
-    names an earlier revision keeps reading what it was registered with.
-    Returns the two directories and whether this call created them.
+
+def _holds(directory: pathlib.Path, files: dict[str, str]) -> bool:
+    """Whether a published revision directory holds exactly this pair."""
+    try:
+        return (sorted(p.name for p in directory.iterdir()) == sorted(files)
+                and all((directory / f).read_text() == text for f, text in files.items()))
+    except OSError:
+        return False
+
+
+def _stage(d: dict[str, pathlib.Path], name: str, rev: str, yaml_text: str,
+           context_text: str) -> tuple[pathlib.Path, pathlib.Path]:
+    """Publish one revision, contracts/<name>/<rev>/, holding its contract
+    and its run context, where nothing reads it until a job names it.
+
+    Both files are written and synced in a scratch directory that is then
+    renamed into place in one step, so a reader finds the whole pair or no
+    directory. A revision is named by its content and never rewritten: an
+    existing one (a registration of the same content got there first) is
+    accepted only after checking that it holds this very pair. Every other
+    failure is raised here, before Orchestra is asked to run anything.
+
+    Returns the directories the job's ARTIO_CONTRACTS_DIR and
+    ARTIO_CONTEXT_DIR name: the same one, or, for a revision published
+    before one directory held both, its two directories.
     """
-    created = False
-    for kind, fname, text in (("contracts", f"{name}.yaml", yaml_text),
-                              ("contexts", f"context-{name}.json", context_text)):
-        final = d[kind] / name / rev
-        if (final / fname).is_file():
-            continue
+    files = _revision_files(name, yaml_text, context_text)
+    final = d["contracts"] / name / rev
+    if final.exists():
+        if _holds(final, files):
+            return final, final
+        legacy = d["contexts"] / name / rev
+        if (_holds(final, {f"{name}.yaml": yaml_text})
+                and _holds(legacy, {f"context-{name}.json": context_text})):
+            return final, legacy
+        raise OrchestraError(f"{name}: revision {rev} at {final} does not hold this contract and context; "
+                             f"it is left as it is and nothing is registered")
+    tmp = None
+    try:
         final.parent.mkdir(parents=True, exist_ok=True)
         tmp = pathlib.Path(tempfile.mkdtemp(dir=final.parent, prefix=f".{rev}-"))
-        (tmp / fname).write_text(text)
+        for fname, text in files.items():
+            with open(tmp / fname, "w") as f:
+                f.write(text)
+                f.flush()
+                os.fsync(f.fileno())
         try:
             os.rename(tmp, final)
-            created = True
-        except OSError:
-            # Another registration of the same content got there first: the
-            # same bytes, by construction of the name.
-            (tmp / fname).unlink(missing_ok=True)
-            tmp.rmdir()
-    return d["contracts"] / name / rev, d["contexts"] / name / rev, created
+            tmp = None
+        except OSError as e:
+            # Only "it is already there" can be a concurrent registration
+            # of the same revision, and only if what is there is this pair.
+            if e.errno not in (errno.EEXIST, errno.ENOTEMPTY) or not _holds(final, files):
+                raise
+        _fsync_dir(final.parent)
+    except OSError as e:
+        raise OrchestraError(f"{name}: revision {rev} could not be written to {final}: {e}; "
+                             f"nothing is registered") from e
+    finally:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
+    if not _holds(final, files):
+        raise OrchestraError(f"{name}: revision {rev} at {final} is incomplete after publishing; nothing is registered")
+    return final, final
 
 
-def _unstage(d: dict[str, pathlib.Path], name: str, rev: str) -> None:
-    for kind in ("contracts", "contexts"):
-        shutil.rmtree(d[kind] / name / rev, ignore_errors=True)
+def _fsync_dir(path: pathlib.Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def current_revision(cfg: dict, name: str) -> str | None:
@@ -232,29 +292,115 @@ def _promote(d: dict[str, pathlib.Path], name: str, rev: str, yaml_text: str, co
     _write(d["contexts"] / f"context-{name}.json", context_text)
 
 
-def _input(view: dict, fields: tuple[str, ...]) -> dict:
-    return {k: v for k, v in view.items() if k not in fields}
+# How long a revision must have been current before the ones older than it
+# may be removed: far longer than a scheduler pass takes between reading a
+# job and recording its dispatch.
+PRUNE_GRACE_SECONDS = 15 * 60
+
+
+def _job_revision(job: dict | None, name: str) -> str | None:
+    """The revision a job's launch spec names, if it names one."""
+    env = ((job or {}).get("launch_spec") or {}).get("env") or {}
+    path = pathlib.PurePath(env.get("ARTIO_CONTRACTS_DIR") or "")
+    return path.name if path.parent.name == name else None
+
+
+def _prune(d: dict[str, pathlib.Path], name: str, *, current: str, before: str | None,
+           previous: str | None, previous_since: float | None, inflight: int | None,
+           now: float) -> list[str]:
+    """Remove the revisions no dispatched or running run can still read.
+
+    Called only after Orchestra has accepted the job on `current`. Nothing is
+    removed unless all of these hold:
+
+      - the revision is not `current`, not the one the job named just before
+        (`before`, as Orchestra reported it), and not the one CURRENT named
+        (`previous`);
+      - Orchestra reported no dispatch of the job without a final outcome,
+        read after the change committed: anything dispatched on an older
+        revision and not finished is counted there;
+      - `previous` is the revision the job named before and had been current
+        for PRUNE_GRACE_SECONDS: a scheduler pass that read the job before
+        that, and had not yet recorded its dispatch, is not still pending.
+
+    Otherwise nothing is removed this time, and a later registration does
+    it. A refused or uncertain registration never removes anything.
+    Returns the revisions removed.
+    """
+    if (inflight != 0 or previous is None or before != previous or previous_since is None
+            or now - previous_since < PRUNE_GRACE_SECONDS):
+        return []
+    keep = {current, previous}
+    removed = []
+    for kind in ("contracts", "contexts"):   # contexts/<name>/<rev>/: revisions before one directory held both
+        base = d[kind] / name
+        if not base.is_dir():
+            continue
+        for entry in base.iterdir():
+            if not entry.is_dir() or entry.name in keep:
+                continue
+            if entry.name.startswith("."):
+                # A scratch directory a staging left behind: only if no
+                # staging could still be using it.
+                try:
+                    if now - entry.stat().st_mtime < PRUNE_GRACE_SECONDS:
+                        continue
+                except OSError:
+                    continue
+            shutil.rmtree(entry, ignore_errors=True)
+            if not entry.name.startswith("."):
+                removed.append(entry.name)
+    return sorted(set(removed))
+
+
+REGISTRATION = "/jobs/{jid}/registration"
+
+
+def _registration(cfg: dict, jid: str) -> dict:
+    """The job, its schedule and their registration id, as Orchestra holds them.
+
+    Registration needs Orchestra's job-and-schedule endpoint, which writes
+    both in one transaction. An Orchestra without it answers 404 here, and
+    registration stops: writing the job and then the schedule as two
+    requests is what let a refused schedule leave the old one dispatching
+    the new job, so there is no falling back to it.
+    """
+    s, out = _call(cfg, "GET", REGISTRATION.format(jid=jid))
+    if s == 404:
+        raise OrchestraError(
+            f"Artio Orchestra at {cfg['url']} cannot register a job and its schedule together "
+            f"(GET {REGISTRATION.format(jid=jid)} answered 404): upgrade it to a release with "
+            f"/jobs/{{job_id}}/registration; nothing is registered")
+    if s != 200 or not isinstance(out, dict):
+        raise OrchestraError(f"{jid}: its registration could not be read ({s}): {out}")
+    return out
 
 
 def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: list[dict],
              incremental: bool, confirmed_by: str | None, description: str,
              cron: str | None) -> dict:
-    """Stage a contract revision and its run context, and make the pipeline a job on it.
+    """Publish a contract revision and its run context, and make the pipeline a job on it.
 
-    Each registration is a revision, contracts/<name>/<rev>/ and
-    contexts/<name>/<rev>/, named by its content and never rewritten. The job
-    is pointed at the revision in the same update Orchestra accepts or
-    refuses, so until it accepts, the job runs what it ran before; only then
-    does the revision become current. Registering again updates the one job
-    rather than adding a second, and a schedule is created when there is none
-    and otherwise updated at the version read, never deleted to make room.
-    A schedule Orchestra refuses puts the job back on the revision it had.
+    Each registration is a revision, contracts/<name>/<rev>/ holding the
+    contract and the context, named by its content and never rewritten. The
+    job and its schedule are then written to Orchestra in one request, which
+    compares each at the version read and applies both or neither: until it
+    is accepted the job runs what it ran before, with the schedule it had.
+    Only then does the revision become current, and revisions that nothing
+    can still read are removed (see _prune).
+
+    Each request carries a registration id. If its response is lost, the
+    pair is read back: the id there means it was applied; another means it
+    was not; no answer means it is not known, which is said, and nothing is
+    removed or marked current.
     """
     s, out = _call(cfg, "GET", f"/resources/{LANE}")
     if s != 200:
         raise OrchestraError(
             f"Artio Orchestra's project {cfg['project']} has no {LANE} resource ({s}); "
             f"its administrator creates it, with a capacity of how many ingestions may run at once")
+    jid = job_id(name)
+    existing = _registration(cfg, jid)
     runner = runner_identity()
     d = dirs(cfg)
     ctx = {
@@ -275,72 +421,61 @@ def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: lis
     if problems:
         raise OrchestraError(f"{name}: the run context would be refused by artio-run: {'; '.join(problems)}")
     context_text = json.dumps(ctx, indent=1)
-    contracts_dir, contexts_dir, staged = _stage(d, name, rev, yaml_text, context_text)
+    contracts_dir, contexts_dir = _stage(d, name, rev, yaml_text, context_text)
 
-    jid = job_id(name)
     command = shlex.split(cfg["runner"]) + [name] + (["-incremental"] if incremental else [])
     env = {"ARTIO_CONTRACTS_DIR": str(contracts_dir), "ARTIO_CONTEXT_DIR": str(contexts_dir),
            "ARTIO_RUN_STATE": str(d["runs"]), "ARTIO_EVIDENCE_DIR": str(d["evidence"])}
     if os.environ.get("ARTIO_BIN"):
         env["ARTIO_BIN"] = os.environ["ARTIO_BIN"]
-    body = {"job_id": jid, "name": description[:200], "job_type": "batch",
-            "launch_spec": {"runtime_type": "SHELL", "target_environment_ref": cfg["environment"],
-                            "execution_mode": "LOCAL_POD", "image": "host",
-                            "command": command, "env": env, "resources": {"max_concurrent": 1}},
-            "dependencies": [], "priority": 0, "retries": 0, "timeout_seconds": 3600,
-            "extra_attributes_base64": "", "enabled": True}
-
-    def refused(msg: str):
-        if staged and current_revision(cfg, name) != rev:
-            _unstage(d, name, rev)
-        return OrchestraError(msg)
-
-    s, prev_job = _call(cfg, "GET", f"/jobs/{jid}")
-    if s == 404:
-        prev_job = None
-        s, out = _call(cfg, "POST", "/jobs", body)
-        if s != 201:
-            raise refused(f"{jid}: could not be registered ({s}): {out}")
-    elif s == 200 and isinstance(prev_job, dict):
-        s, out = _call(cfg, "PUT", f"/jobs/{jid}?expected_version={prev_job['version']}", body)
-        if s != 200:
-            raise refused(f"{jid}: could not be updated ({s}): {out}")
-    else:
-        raise refused(f"{jid}: could not be read ({s}): {prev_job}")
-    new_job_version = out.get("version") if isinstance(out, dict) else None
-
+    job = {"job_id": jid, "name": description[:200], "job_type": "batch",
+           "launch_spec": {"runtime_type": "SHELL", "target_environment_ref": cfg["environment"],
+                           "execution_mode": "LOCAL_POD", "image": "host",
+                           "command": command, "env": env, "resources": {"max_concurrent": 1}},
+           "dependencies": [], "priority": 0, "retries": 0, "timeout_seconds": 3600,
+           "extra_attributes_base64": "", "enabled": True}
     sched = {"tenant_id": cfg["tenant"], "child_airflow_ref": "none",
              "environment_name": cfg["environment"], "dependencies": [], "dependency_logic": "ALL",
              "local_trigger_details": {}, "actions": [], "misfire_policy": "SKIP",
              "global_resource": {"resource": LANE, "amount": 1},
              "time_trigger": {"time_zone": "UTC", "cron": cron or NEVER, "run_times": []}}
-    s, cur = _call(cfg, "GET", f"/jobs/{jid}/schedule")
+    prior_job, prior_schedule = existing.get("job"), existing.get("schedule")
+    registration_id = str(uuid.uuid4())
+    body = {"registration_id": registration_id, "job": job, "schedule": sched,
+            "expected_job_version": (prior_job or {}).get("version"),
+            "expected_schedule_version": (prior_schedule or {}).get("version")}
+    unchanged = f"nothing changed: the job runs revision {_job_revision(prior_job, name) or '(none)'} as before"
+    try:
+        s, out = _call(cfg, "PUT", REGISTRATION.format(jid=jid), body)
+    except OrchestraError as e:
+        s, out = None, str(e)
     if s == 404:
-        s, out = _call(cfg, "POST", f"/jobs/{jid}/schedule", sched)
-        ok = s == 201
-    elif s == 200 and isinstance(cur, dict) and cur.get("version"):
-        s, out = _call(cfg, "PUT", f"/jobs/{jid}/schedule?expected_version={cur['version']}", sched)
-        ok = s == 200
-    else:
-        ok, out = False, cur
-    if not ok:
-        msg = f"{jid}: schedule refused ({s}): {out}"
-        if prev_job is None:
-            # A new job with no schedule cannot be dispatched or run on
-            # request; registering again picks it up.
-            raise refused(msg + "; the job is registered but has no schedule, so it does not run")
-        rs, rout = (None, None)
-        if new_job_version is not None:
-            rs, rout = _call(cfg, "PUT", f"/jobs/{jid}?expected_version={new_job_version}",
-                             _input(prev_job, ("project_id", "version")))
-        if rs == 200:
-            raise refused(msg + "; the job is back on the revision it had, and its schedule is unchanged")
-        # The job may still name this revision: keep its files.
-        raise OrchestraError(msg + f"; putting the job back on its previous revision failed too ({rs}): {rout}")
+        raise OrchestraError(f"Artio Orchestra at {cfg['url']} has no /jobs/{{job_id}}/registration; {unchanged}")
+    if s is not None and 400 <= s < 500:
+        raise OrchestraError(f"{jid}: Orchestra refused the job and schedule ({s}): {out}; {unchanged}")
+    if s != 200 or not isinstance(out, dict) or out.get("registration_id") != registration_id:
+        # No answer, a server error, or an answer that is not this change:
+        # what Orchestra holds now says whether it was applied.
+        try:
+            out = _registration(cfg, jid)
+        except OrchestraError as e:
+            raise OrchestraError(
+                f"{jid}: whether Orchestra applied revision {rev} is not known ({s}: {out}; reading it back: {e}); "
+                f"revision {rev} is kept and not made current: register again to settle it") from e
+        if out.get("registration_id") != registration_id:
+            raise OrchestraError(f"{jid}: Orchestra did not apply revision {rev} ({s}); {unchanged}")
+
+    previous = current_revision(cfg, name)
+    try:
+        previous_since = (d["contracts"] / name / "CURRENT").stat().st_mtime
+    except OSError:
+        previous_since = None
     _promote(d, name, rev, yaml_text, context_text)
+    pruned = _prune(d, name, current=rev, before=_job_revision(prior_job, name), previous=previous,
+                    previous_since=previous_since, inflight=out.get("inflight"), now=time.time())
     return {"job_id": jid, "contract": str(contracts_dir / f"{name}.yaml"), "revision": rev,
             "definition_version": ctx["definition_version"], "component_version": ctx["component_version"],
-            "incremental": incremental, "schedule": cron or "on request"}
+            "incremental": incremental, "schedule": cron or "on request", "pruned": pruned}
 
 
 def run(cfg: dict, name: str, operator: str) -> dict:

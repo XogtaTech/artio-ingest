@@ -154,7 +154,9 @@ reach the destination is the destination's policy:
 | `protected` | Only protected values. Every classified column must be `vault-token`, `fpe`, `pseudonymize`, `mask` or `encrypt` (with `on_unavailable: fail`). A column declared `mode: none`, acknowledged or not, or `encrypt` with `on_unavailable: skip`, is refused. |
 | `permitted` | Classified columns carried in the clear, as the contract declares them. For a lake on the same site as the source. |
 
-The policy can be stated in three places, by whoever knows the answer:
+The policy can be stated in three places, by whoever knows the answer, and
+they do not cover the same ground. The contract and the run speak for the
+whole run, every place it writes:
 
 ```yaml
 destination:
@@ -163,24 +165,36 @@ destination:
     egress: protected               # protected | permitted
 ```
 
+and `-egress protected|permitted` or `ARTIO_EGRESS`. A catalogs-file entry
+speaks for that one lake, the environment's description of where its storage
+is:
+
 ```json
 {"bank-lake": {"kind": "rest", "warehouse": "s3://warehouse/", "egress": "permitted", "...": "..."}}
 ```
 
-and on the run, `-egress protected|permitted` or `ARTIO_EGRESS`. `protected`
-stated in any of them wins: a contract cannot loosen a lake whose catalogs
-entry says `protected`, and a run cannot loosen a contract that asked for
-it. `permitted` holds only where nothing states `protected`.
+Each place a run writes is resolved on its own: the primary catalog with its
+landed prefix, each `catalogs_also` (or catalogs-file `also`) catalog with
+its mirror, each other mirror, a landed prefix an environment moved away from
+the lake's own landing, and the transfer bucket of a `*-transfer-*` flow.
+`protected` stated for a destination wins, then `permitted`, then the
+default. A lake's `permitted` entry covers that lake only: a cloud mirror or
+a further catalog committed beside it is resolved by its own entry, or by
+the default. Every destination receives the same columns, so the run is held
+to the strictest of them, and `protected` stated anywhere wins: a contract
+cannot loosen a lake whose catalogs entry says `protected`, a run cannot
+loosen a contract that asked for it, and an on-site lake's exception cannot
+loosen the cloud written beside it.
 
-With nothing stated, the destination decides. A run whose every write
-location is a local filesystem path (`file://` or a path with no scheme:
-the landed prefix, every mirror, and the storage behind every catalog
-committed to) is `permitted`. Anything else is `protected`: an object store,
-a catalog that keeps its own storage (an inline REST, Glue, BigLake or Unity
-catalog, a `catalogs_also` entry with `mirror: @table`), a mirror in another
-cloud. An on-site object store cannot be told from a cloud bucket by its
-URL, so it is `protected` until its catalogs entry, the contract or the run
-says `permitted`.
+With nothing stated, each destination decides. One that is a local
+filesystem path (`file://` or a path with no scheme, for both its files and
+the storage behind its catalog) is `permitted`. Anything else is
+`protected`: an object store, a catalog that keeps its own storage (an
+inline REST, Glue, BigLake or Unity catalog, a `catalogs_also` entry with
+`mirror: @table`), a mirror in another cloud, a transfer bucket. An on-site
+object store cannot be told from a cloud bucket by its URL, so it is
+`protected` until its catalogs entry, the contract or the run says
+`permitted`.
 
 The check runs in `validate` and again as the first thing `run` does: before
 a run directory is created, before the source is opened, and so before any
@@ -192,7 +206,10 @@ policy came from. It cannot carry a value, because none has been read:
     bank-lake is not a local path) refuses "customer_id" (pii, mode none): ...
 
 `run.json` records the policy each run was held to under `egress`, beside
-`protection.classified_unprotected`. The policy sees what the contract
+`protection.classified_unprotected`, and under `egress.destinations` each
+place the run wrote, its policy and who stated it, so a run-wide
+`permitted` shows which destinations it covered. `validate` lists them when
+there is more than one. The policy sees what the contract
 classifies; a sensitive column left out of `tokenization` entirely is not
 classified, and is not something the policy can refuse.
 
