@@ -84,11 +84,19 @@ if [ ! -x /usr/local/bin/weed ]; then
 		grep -m1 '"tag_name"' | sed 's/.*: *"//;s/".*//')}
 	[ -n "$tag" ] || tag=4.47
 	# About 50 MB. Two minutes was not enough on a slow link (a rehearsal
-	# behind a proxy got a fifth of it), so the limit is the source role's for
-	# Kafka, and a transient failure is retried.
-	curl -fsSL --max-time 900 --retry 3 --retry-delay 5 -o /tmp/weed.tgz \
-		"https://github.com/seaweedfs/seaweedfs/releases/download/$tag/linux_$arch.tar.gz" ||
-		fail "could not download seaweedfs $tag"
+	# behind a proxy got a fifth of it), and neither was 15 when GitHub served
+	# it at 30 KB/s and every retry started again from nothing. Each try now
+	# resumes where the last stopped; an HTTP error (no such release) is final.
+	rm -f /tmp/weed.tgz
+	url="https://github.com/seaweedfs/seaweedfs/releases/download/$tag/linux_$arch.tar.gz"
+	n=0
+	until curl -fsSL -C - --connect-timeout 20 --max-time 900 -o /tmp/weed.tgz "$url"; do
+		rc=$?
+		n=$((n + 1))
+		[ "$rc" -ne 22 ] && [ "$n" -lt 8 ] || fail "could not download seaweedfs $tag (curl $rc)"
+		say "  seaweedfs: try $n stopped at $(du -h /tmp/weed.tgz 2>/dev/null | cut -f1) (curl $rc); resuming"
+		sleep 5
+	done
 	tar xzf /tmp/weed.tgz -C /tmp
 	install -m 0755 /tmp/weed /usr/local/bin/weed
 	rm -f /tmp/weed.tgz /tmp/weed

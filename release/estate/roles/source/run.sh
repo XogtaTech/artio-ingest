@@ -162,9 +162,10 @@ seed_db2() {
 	# pending. The file is under the database's own directory, which the
 	# container sees as /database, and is removed once loaded.
 	#
-	# The names are quoted lower case so that the extract's columns, and the
+	# The columns are quoted lower case so that the extract's columns, and the
 	# Iceberg table they land in, are the same as every other source's; an
-	# unquoted name in Db2 folds to upper case.
+	# unquoted name in Db2 folds to upper case. The table is not: -from-table
+	# names it as written, unquoted, so it is CARDS, as a Db2 table would be.
 	seed=$data/seed
 	install -d -m 0755 "$seed"
 	python3 - "$rows" "$cards" "$customers" >"$seed/cards.del" <<'PY'
@@ -180,7 +181,7 @@ PY
 	chmod 0644 "$seed/cards.del"
 	cat >"$seed/load.sql" <<'SQL'
 CONNECT TO CARDS;
-CREATE TABLE "cards" (
+CREATE TABLE cards (
   "cust_id"     BIGINT        NOT NULL,
   "card_number" VARCHAR(16)   NOT NULL,
   "ssn"         VARCHAR(9)    NOT NULL,
@@ -190,13 +191,13 @@ CREATE TABLE "cards" (
   "amount"      DECIMAL(12,2) NOT NULL,
   "seq"         BIGINT        NOT NULL
 );
-LOAD FROM /database/seed/cards.del OF DEL INSERT INTO "cards" NONRECOVERABLE;
-CREATE INDEX "cards_seq" ON "cards" ("seq");
-RUNSTATS ON TABLE "cards" AND INDEXES ALL;
+LOAD FROM /database/seed/cards.del OF DEL INSERT INTO cards NONRECOVERABLE;
+CREATE INDEX cards_seq ON cards ("seq");
+RUNSTATS ON TABLE db2inst1.cards AND INDEXES ALL;
 CONNECT RESET;
 SQL
 	chmod 0644 "$seed/load.sql"
-	docker exec xogta-db2 su - db2inst1 -c 'db2 connect to CARDS >/dev/null && db2 "DROP TABLE \"cards\"" >/dev/null' || true
+	docker exec xogta-db2 su - db2inst1 -c 'db2 connect to CARDS >/dev/null && db2 "DROP TABLE cards" >/dev/null' || true
 	# The CLP exits 0, 1 (no rows) or 2 (a warning, which LOAD always gives
 	# for its summary); 4 and 8 are errors.
 	set +e
@@ -209,7 +210,7 @@ SQL
 		fail "the Db2 load failed (db2 rc $rc)"
 	fi
 	grep -E 'Number of rows (read|loaded|rejected)' "$seed/load.out" | sed 's/^ */  /'
-	n=$(docker exec xogta-db2 su - db2inst1 -c 'db2 connect to CARDS >/dev/null && db2 -x "SELECT COUNT(*) FROM \"cards\""' | tr -d ' ')
+	n=$(docker exec xogta-db2 su - db2inst1 -c 'db2 connect to CARDS >/dev/null && db2 -x "SELECT COUNT(*) FROM cards"' | tr -d ' ')
 	say "seeded $n rows in the source Db2"
 }
 

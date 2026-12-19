@@ -437,11 +437,11 @@ On the host the role:
    ([native-drivers.md](native-drivers.md)).
 
 `run.sh seed` writes a delimited file of the same rows the other sources
-hold and `LOAD`s it into a table `"cards"` (minimally logged and
-`NONRECOVERABLE`, so a 100M-row seed does not fill the transaction log). The
-table and its columns are quoted lower case, so the extract's columns, the
-contract and the Iceberg table are the same as for every other source. `run.sh
-job` reads it with `artio-extract-db2 sql -driver db2 -from-table cards`.
+hold and `LOAD`s it into the table `CARDS` (minimally logged and
+`NONRECOVERABLE`, so a 100M-row seed does not fill the transaction log). Its
+columns are quoted lower case, so the extract's columns, the contract and the
+Iceberg table are the same as for every other source. `run.sh job` reads it
+with `artio-extract-db2 sql -driver db2 -from-table cards`.
 
 Every source archive carries the EBCDIC generator, so a db2 host is an EBCDIC
 source too: `XOGTA_RUN_KIND=ebcdic sh run.sh seed|premint|job ...` runs the
