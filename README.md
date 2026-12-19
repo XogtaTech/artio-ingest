@@ -19,7 +19,7 @@ the [Artio data platform](https://github.com/xogtatech/artio).
 
 ## Status
 
-The current release is v1.5.0 ([CHANGELOG.md](CHANGELOG.md)), and every push
+The current release is v1.5.1 ([CHANGELOG.md](CHANGELOG.md)), and every push
 to `main` is gated by CI. Two words below mean two different things:
 
 - **Live-tested**: run end to end against real servers or files in a recorded
@@ -125,15 +125,15 @@ Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed). Each
 command installs on its own from its module path; there is no checkout to
 make and no `replace` to resolve:
 
-    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.4.0
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.4.1
+    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.4.1
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.4.2
     go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.3.0
     go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.2.1
     go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.3.0
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.5.0 ships artio-extract v1.4.1 and artio-run v1.4.0, and the rest as they
+v1.5.1 ships artio-extract v1.4.2 and artio-run v1.4.1, and the rest as they
 were. Each release in [CHANGELOG.md](CHANGELOG.md) lists the module versions
 it ships, and those above are the current ones.
 
