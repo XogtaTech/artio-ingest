@@ -37,6 +37,7 @@
 #   src1    source          203.0.113.15  10.0.0.15  SOURCE_KIND=ebcdic
 #   src2    source          203.0.113.16  10.0.0.16  SOURCE_KIND=postgres
 #   src3    source          203.0.113.17  10.0.0.17  SOURCE_KIND=kafka
+#   src4    source          203.0.113.19  10.0.0.19  SOURCE_KIND=db2
 #   tgt     target          203.0.113.18  10.0.0.18
 #   "
 #
@@ -92,7 +93,7 @@ hosts_lines() {
 # used. source may repeat, each with its SOURCE_KIND; standby repeats once per
 # vault, each with its own STANDBY_OF.
 check_inventory() {
-	hosts_lines | awk '
+	hosts_lines | awk -v db2_license="${DB2_LICENSE:-}" '
 		{
 			if (NF < 4) { printf "host %s: need name, role, public and private address\n", $1; bad = 1 }
 			if (seen_name[$1]++) { printf "host name %s appears twice\n", $1; bad = 1 }
@@ -110,8 +111,15 @@ check_inventory() {
 					kind = ""
 					for (j = 5; j <= NF; j++) if ($j ~ /^SOURCE_KIND=/) kind = substr($j, 13)
 					# Absent means ebcdic, as the source role defaults it.
-					if (kind != "" && kind !~ /^(ebcdic|postgres|kafka)$/) {
-						printf "source %s: SOURCE_KIND must be ebcdic, postgres or kafka\n", $1; bad = 1
+					if (kind != "" && kind !~ /^(ebcdic|postgres|kafka|db2)$/) {
+						printf "source %s: SOURCE_KIND must be ebcdic, postgres, kafka or db2\n", $1; bad = 1
+					}
+					# The IBM licence, accepted at the top of the inventory or
+					# on the line of the host: refused here, before any push.
+					if (kind == "db2") {
+						lic = db2_license
+						for (j = 5; j <= NF; j++) if ($j ~ /^DB2_LICENSE=/) lic = substr($j, 13)
+						if (lic != "accept") { printf "source %s: SOURCE_KIND=db2 needs DB2_LICENSE=accept (IBM Db2 Community Edition and IBM\047s CLI driver are under IBM\047s licence)\n", $1; bad = 1 }
 					}
 					sources++
 				}
@@ -330,7 +338,10 @@ write_host_conf() {
 		# tarball"): the operator's mirror, a tarball already on the hosts, a
 		# release other than the default, its digest for an air-gapped host.
 		if has_role "$role" source; then
-			for k in APACHE_MIRROR KAFKA_TGZ KAFKA_VERSION KAFKA_SHA512; do
+			# And Db2's (the same role, "db2"): the licence, the image or a
+			# docker save of it, and IBM's CLI driver.
+			for k in APACHE_MIRROR KAFKA_TGZ KAFKA_VERSION KAFKA_SHA512 \
+				DB2_LICENSE DB2_IMAGE DB2_IMAGE_TAR DB2_CLIDRIVER_TGZ DB2_CLIDRIVER_URL; do
 				eval "v=\${$k:-}"
 				[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
 			done

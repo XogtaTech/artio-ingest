@@ -17,19 +17,19 @@ Five roles, as many hosts as the estate has:
 | `orchestra` | k3s, the Artio Orchestra master chart, Prometheus and Grafana — usually rides on a standby host (`standby,orchestra`) | an operator |
 | `target` | SeaweedFS (S3), an Iceberg catalog and the loader | the source systems |
 
-A source host declares `SOURCE_KIND=ebcdic`, `postgres` or `kafka`, and the
-role installs the upstream to match: the generator, a source database, or a
-single-node broker. The contract, the five protections and both vaults are the
-same whichever it reads — which is the point of running all three against one
-estate.
+A source host declares `SOURCE_KIND=ebcdic`, `postgres`, `kafka` or `db2`,
+and the role installs the upstream to match: the generator, a Postgres source
+database, a single-node broker, or an IBM Db2 database. The contract, the five
+protections and both vaults are the same whichever it reads — which is the
+point of running all four against one estate.
 
 `standby` and `source` may appear more than once — one standby per vault, and
 as many source systems as there are machines to spare. Several sources at once
 is worth measuring: a vault that is fast for one caller and slow for five is a
 vault nobody has measured. The 11-box estate
-(`release/estate/estate.inventory.11box`) runs `source` six times — four
-`ebcdic`, one `postgres`, one `kafka` — beside custody, keyring, their two
-standbys and a target. `keyring`, `custody`, `target` and `orchestra` are found by
+(`release/estate/estate.inventory.11box`) runs `source` six times — three
+`ebcdic`, one `db2` that runs EBCDIC jobs as well, one `postgres`, one
+`kafka` — beside custody, keyring, their two standbys and a target. `keyring`, `custody`, `target` and `orchestra` are found by
 role and may each appear once; `estate.sh` refuses an inventory that repeats
 one, or repeats a host name or private address.
 
@@ -390,6 +390,67 @@ The extractor's client (segmentio/kafka-go) is tested against 4.1, 4.3 and
 4.4 brokers in CI (the `kafka-broker` job), because Kafka 4.0 removed the
 oldest protocol versions (KIP-896) and a client that still sends one fails
 only on the wire.
+
+## Db2 on a source host
+
+A source host with `SOURCE_KIND=db2` runs IBM Db2 Community Edition and the
+extract reads it through IBM's CLI driver. Both are IBM's, under IBM's
+licence, so the inventory accepts it in so many words, `DB2_LICENSE=accept`
+at the top (or on the host's own line); `estate.sh` refuses a db2 source
+without it before anything is pushed.
+
+The extractor reaches Db2 through cgo, so the release carries a second build
+of it, `artio-extract-db2` (`-tags db2sql`), made when the release is:
+
+    ARTIO_WITH_DB2=1 XOGTA_VERSION=0.1.15 sh release/estate/package-estate.sh ./dist-estate
+
+It is linux/amd64 only and is linked against IBM's driver, whose
+`linuxx64_odbc_cli.tar.gz` comes from `ARTIO_DB2_CLIDRIVER_TGZ` or
+`~/.artio/db2/` (fetched from IBM once if absent). On a Linux amd64 machine
+with a C compiler it builds natively; anywhere else, a Mac included, it builds
+in a `linux/amd64` Go container, so Docker must be running. The driver is not
+put in the archive; the host installs its own, below. A db2 host refuses a
+release built without `ARTIO_WITH_DB2=1`, and says which flag it needs.
+
+On the host the role:
+
+1. installs Docker (`docker.io`) if the host has none, kept out of the firewall
+   (`iptables` off, no bridge), and passes a proxy in the install's
+   environment on to the daemon;
+2. runs `icr.io/db2_community/db2:12.1.6.0` (`DB2_IMAGE`) as
+   `xogta-db2.service`, with host networking on port 50000 and its data in
+   `/srv/xogta/db2`, so a restarted container finds its instance and
+   database. A host with no route to icr.io loads the image from
+   `DB2_IMAGE_TAR`, a `docker save` of it. The pull is about 1.6 GB, and the
+   first boot creates the instance and the `CARDS` database in a few minutes;
+   the role waits for the database to answer;
+3. installs IBM's CLI driver in `/opt/xogta/db2/clidriver`, where
+   `artio-extract-db2` looks for it, from `DB2_CLIDRIVER_TGZ` (a copy on the
+   host), `/opt/xogta/release/linuxx64_odbc_cli.tar.gz`, or IBM's download
+   (`DB2_CLIDRIVER_URL`), resumed across tries;
+4. writes the DSN, password included, to
+   `/etc/xogta/source-secrets/source-dsn` (0400), which the job hands the
+   extract as `PARQ_DSN_FILE`, and connects with the extract itself
+   (`-list-tables`) before it calls the install done. The DSN says
+   `AUTHENTICATION=SERVER`, which on this loopback connection avoids the
+   driver's crypto start-up that spins on some AMD processors
+   ([native-drivers.md](native-drivers.md)).
+
+`run.sh seed` writes a delimited file of the same rows the other sources
+hold and `LOAD`s it into the table `CARDS` (minimally logged and
+`NONRECOVERABLE`, so a 100M-row seed does not fill the transaction log). Its
+columns are quoted lower case, so the extract's columns, the contract and the
+Iceberg table are the same as for every other source. `run.sh job` reads it
+with `artio-extract-db2 sql -driver db2 -from-table cards`.
+
+Every source archive carries the EBCDIC generator, so a db2 host is an EBCDIC
+source too: `XOGTA_RUN_KIND=ebcdic sh run.sh seed|premint|job ...` runs the
+file source there without reinstalling. That is how `estate.inventory.11box`
+uses src4.
+
+`DB2_LICENSE`, `DB2_IMAGE`, `DB2_IMAGE_TAR`, `DB2_CLIDRIVER_TGZ` and
+`DB2_CLIDRIVER_URL` go at the top of the inventory, or after one host's private
+address, as Kafka's do.
 
 ## Rehearsing in containers
 

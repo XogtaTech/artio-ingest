@@ -41,6 +41,11 @@ PARTITIONS=64
 # tarball already on the hosts (an air-gapped estate), to need no internet:
 #APACHE_MIRROR=https://artifactory.example.com/artifactory/apache
 #KAFKA_TGZ=/opt/xogta/release/kafka_2.13-4.3.2.tgz
+# Db2 for the db2 source (see "Db2 on a source host" in ESTATE.md): IBM Db2
+# Community Edition and IBM's CLI driver, both under IBM's licence, which this
+# line accepts. The release must be built with ARTIO_WITH_DB2=1. src4 is the
+# Db2 source and runs EBCDIC jobs as well (XOGTA_RUN_KIND=ebcdic).
+DB2_LICENSE=accept
 
 # name    role            public          private        extras
 HOSTS="
@@ -51,7 +56,7 @@ kr-sb   standby,orchestra   203.0.113.13    10.0.0.13      STANDBY_OF=keyring
 src1    source          203.0.113.21    10.0.0.21      SOURCE_KIND=ebcdic
 src2    source          203.0.113.22    10.0.0.22      SOURCE_KIND=ebcdic
 src3    source          203.0.113.23    10.0.0.23      SOURCE_KIND=ebcdic
-src4    source          203.0.113.24    10.0.0.24      SOURCE_KIND=ebcdic
+src4    source          203.0.113.24    10.0.0.24      SOURCE_KIND=db2
 src5    source          203.0.113.25    10.0.0.25      SOURCE_KIND=postgres
 src6    source          203.0.113.26    10.0.0.26      SOURCE_KIND=kafka
 tgt     target          203.0.113.30    10.0.0.30

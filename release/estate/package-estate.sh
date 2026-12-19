@@ -29,6 +29,19 @@
 #                                             bundles a tarball you already have;
 #                                             KAFKA_VERSION and APACHE_MIRROR as
 #                                             for the role (default 4.3.2)
+#   ARTIO_WITH_DB2=1                          add artio-extract-db2 to the source
+#                                             archive (linux/amd64): the extractor
+#                                             built with -tags db2sql against IBM's
+#                                             CLI driver, which a SOURCE_KIND=db2
+#                                             host needs. Building it accepts IBM's
+#                                             licence for the driver on this
+#                                             machine, as ARTIO_WITH_DB2=1 ./setup.sh
+#                                             does. The driver comes from
+#                                             ARTIO_DB2_CLIDRIVER_TGZ or
+#                                             ~/.artio/db2/linuxx64_odbc_cli.tar.gz,
+#                                             fetched from IBM once if absent, and
+#                                             is not put in the archive: the host
+#                                             installs its own (roles/source/setup.sh)
 set -eu
 
 version=${XOGTA_VERSION:?set XOGTA_VERSION to the release being cut, e.g. 0.1.0}
@@ -265,6 +278,62 @@ bundle_kafka() {
 	printf '  %-14s %-8s %s\n' "bundled" source "$ktgz (SHA-512 checked)"
 }
 
+# build_db2_extract <out> <os> <arch>: artio-extract with -tags db2sql, linked
+# against IBM's CLI driver with its rpath at /opt/xogta/db2/clidriver/lib, where
+# the source role puts the driver on a db2 host. cgo cannot cross-compile, so
+# on anything but a Linux amd64 machine with a C compiler the build runs in a
+# linux/amd64 Go container, the sources, their vendored modules and the driver
+# streamed in and the binary streamed out (no bind mount, which Docker Desktop
+# does not share from every directory). The modules are vendored here, from
+# this machine's module cache, so the container needs no network; its build
+# cache is a named volume, so a second build reuses it.
+build_db2_extract() {
+	[ "$2/$3" = linux/amd64 ] ||
+		{ echo "DB2_PLATFORM: the Db2 build is linux/amd64 only (IBM's CLI driver); not for $2/$3" >&2; exit 1; }
+	cli_tgz=${ARTIO_DB2_CLIDRIVER_TGZ:-$HOME/.artio/db2/linuxx64_odbc_cli.tar.gz}
+	if [ ! -s "$cli_tgz" ]; then
+		mkdir -p "$(dirname "$cli_tgz")"
+		cli_url=${DB2_CLIDRIVER_URL:-https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/linuxx64_odbc_cli.tar.gz}
+		echo "  db2: fetching IBM's CLI driver into $cli_tgz"
+		curl -fsSL -C - --connect-timeout 20 --retry 5 -o "$cli_tgz.part" "$cli_url" &&
+			mv "$cli_tgz.part" "$cli_tgz" ||
+			{ echo "DB2_CLIDRIVER: could not fetch $cli_url" >&2; exit 1; }
+	fi
+	gzip -t "$cli_tgz" || { echo "DB2_CLIDRIVER: $cli_tgz is not a complete archive" >&2; exit 1; }
+	db2_ld="$(stamp_for artio-ingest)"
+	db2_cgo_ld="-L/opt/clidriver/lib -Wl,-rpath,/opt/xogta/db2/clidriver/lib"
+	if [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] && command -v cc >/dev/null 2>&1; then
+		rm -rf "$work/db2cli"; mkdir -p "$work/db2cli"
+		tar -xzf "$cli_tgz" -C "$work/db2cli"
+		( cd "$here/artio-extract" && CGO_ENABLED=1 CGO_CFLAGS="-I$work/db2cli/clidriver/include" \
+			CGO_LDFLAGS="-L$work/db2cli/clidriver/lib -Wl,-rpath,/opt/xogta/db2/clidriver/lib" \
+			go build -tags db2sql -trimpath -buildvcs=false -ldflags "$db2_ld" -o "$1" ./cmd/artio-extract )
+	else
+		command -v docker >/dev/null 2>&1 ||
+			{ echo "NO_DOCKER: the Db2 build needs cgo on linux/amd64; run this on such a machine, or install Docker" >&2; exit 1; }
+		rm -rf "$work/db2src"; mkdir -p "$work/db2src"
+		cp "$cli_tgz" "$work/db2src/clidriver.tar.gz"
+		( cd "$here/artio-extract" && go mod vendor -o "$work/db2src/vendor" )
+		# shellcheck disable=SC2086
+		tar $tarflags -cf - -C "$here" artio-extract -C "$work/db2src" clidriver.tar.gz vendor |
+			docker run -i --rm --platform linux/amd64 --network none \
+				-v artio-estate-db2-gocache:/root/.cache \
+				-e GOTOOLCHAIN=local -e GOFLAGS="-buildvcs=false -mod=vendor" \
+				-e DB2_LD="$db2_ld" -e DB2_CGO_LD="$db2_cgo_ld" \
+				"${ARTIO_DB2_BUILD_IMAGE:-golang:1.26-bookworm}" sh -c '
+				set -e
+				mkdir -p /src /out && cd /src
+				tar --warning=no-unknown-keyword -xf -
+				tar -xzf clidriver.tar.gz -C /opt
+				mv vendor artio-extract/vendor
+				cd artio-extract
+				CGO_ENABLED=1 CGO_CFLAGS=-I/opt/clidriver/include CGO_LDFLAGS="$DB2_CGO_LD" \
+					go build -tags db2sql -trimpath -ldflags "$DB2_LD" -o /out/artio-extract-db2 ./cmd/artio-extract >&2
+				tar -C /out -cf - artio-extract-db2' | tar -C "$(dirname "$1")" -xf -
+	fi
+	[ -s "$1" ] || { echo "DB2_BUILD: artio-extract-db2 was not built" >&2; exit 1; }
+}
+
 echo "estate release $version -> $out/$version"
 for target in $targets; do
 	os=${target%/*}
@@ -306,6 +375,10 @@ for target in $targets; do
 			( cd "$genmod" && go mod init xogtagen >/dev/null 2>&1 &&
 				CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$root/bin/xogta-gen" . )
 			printf '  %-14s %-8s %s\n' "$target" "$role" "xogta-gen"
+			if [ "${ARTIO_WITH_DB2:-0}" = 1 ]; then
+				build_db2_extract "$root/bin/artio-extract-db2" "$os" "$arch"
+				printf '  %-14s %-8s %s\n' "$target" "$role" "artio-extract-db2 (db2sql, IBM CLI driver not included)"
+			fi
 		fi
 
 		# -trimpath should leave no trace of the build machine. Checked rather
