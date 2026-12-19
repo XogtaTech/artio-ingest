@@ -186,9 +186,15 @@ jobs:
           cache-dependency-path: |
             artio-extract/go.sum
             artio-load/go.sum
+      # Maven Central rate-limits; the Iceberg jars never change for a version.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/iceberg-jars
+          key: iceberg-jars-1.3.0
       - name: Write with artio-load, read with Spark, Hive and Impala
         env:
           CDP_IMPALA: "1"
+          CDP_JAR_DIR: ${{ runner.temp }}/iceberg-jars
           CDP_IMPALA_TAG: ${{ matrix.impala }}
         run: tests/cdp-compat/run.sh
 

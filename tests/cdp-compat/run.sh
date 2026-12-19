@@ -107,7 +107,7 @@ cp "$HERE/write.sh" "$HERE/read.sql" "$WORK/stage/"
 log "fetch Iceberg $ICEBERG runtimes"
 for a in iceberg-spark-runtime-3.3_2.12 iceberg-hive-runtime iceberg-hive3; do
 	[ -s "$JARS/$a-$ICEBERG.jar" ] ||
-		curl -fsSL -o "$JARS/$a-$ICEBERG.jar" "$MAVEN/$a/$ICEBERG/$a-$ICEBERG.jar"
+		curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$JARS/$a-$ICEBERG.jar" "$MAVEN/$a/$ICEBERG/$a-$ICEBERG.jar"
 done
 
 log "start the Hive Metastore ($HIVE_IMAGE)"
