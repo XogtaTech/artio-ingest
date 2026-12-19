@@ -26,8 +26,8 @@ load() { # load <mode> <table> <manifest> [args...]
 		-table "$table" "$@"
 }
 
-# Every batch's file has its own name, as artio-run's run directories give
-# it: artio-load lands a part at <prefix>/<basename>.
+# Every batch's file has its own name here, as artio-run's run directories
+# give it; section 4 is the case where they do not.
 extract_sql() { # extract_sql <table> <out dir> <added columns>
 	"$BIN/artio-extract" sql -driver sqlite -dsn "$FIX/src.db" \
 		-from-table "$1" -table "$1" -out "$2/$2.parquet" -add "$3"
@@ -59,5 +59,17 @@ load snapshot cdp.daily d2/d2.parquet.manifest.json -object-prefix @table \
 "$BIN/artio-extract" unload -copybook "$FIX/types.cpy" -data "$FIX/types.dat" \
 	-table mf_types -out mf1/mf1.parquet
 load append cdp.mf_types mf1/mf1.parquet.manifest.json -object-prefix @table -create-if-absent
+
+# 4. mf_groups: a copybook with groups, one inside another. Each leaf lands
+#    as a column named by its path (cust_addr_post_zip), and the manifest
+#    names the same columns. Two batches, both unloaded to a file called
+#    cust.parquet: artio-load must land the second beside the first, not take
+#    the first for it.
+"$BIN/artio-extract" unload -copybook "$FIX/groups.cpy" -data "$FIX/groups-1.dat" \
+	-table mf_groups -out g1/cust.parquet
+load append cdp.mf_groups g1/cust.parquet.manifest.json -object-prefix @table -create-if-absent
+"$BIN/artio-extract" unload -copybook "$FIX/groups.cpy" -data "$FIX/groups-2.dat" \
+	-table mf_groups -out g2/cust.parquet
+load append cdp.mf_groups g2/cust.parquet.manifest.json -object-prefix @table
 
 echo "write.sh: all loads committed"

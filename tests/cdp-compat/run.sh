@@ -91,7 +91,7 @@ check() { # check <engine> <answers file>
 }
 
 # The answer rows, whatever else a CLI prints around them.
-answers() { grep -E '^(accounts|daily|daily_1219|mf_types|raw_accounts)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+answers() { grep -E '^(accounts|daily|daily_1219|mf_types|mf_groups|raw_accounts)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 
 log "build artio-extract and artio-load for linux/$(docker version -f '{{.Server.Arch}}')"
 JARS=${CDP_JAR_DIR:-$WORK/jars}
@@ -101,7 +101,7 @@ for m in artio-extract artio-load; do
 	(cd "$ROOT/$m" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o "$WORK/stage/bin/$m" "./cmd/$m")
 done
 python3 "$HERE/seed.py" "$WORK/stage/fixtures/src.db"
-cp "$ROOT"/artio-decode/testdata/types.{cpy,dat} "$WORK/stage/fixtures/"
+cp "$ROOT"/artio-decode/testdata/types.{cpy,dat} "$HERE"/groups.cpy "$HERE"/groups-{1,2}.dat "$WORK/stage/fixtures/"
 cp "$HERE/write.sh" "$HERE/read.sql" "$WORK/stage/"
 
 log "fetch Iceberg $ICEBERG runtimes"
@@ -160,7 +160,7 @@ beeline() { docker exec "$P-hs2" beeline -u jdbc:hive2://localhost:10000 --silen
 wait_for "HiveServer2" 300 beeline -e 'SELECT 1'
 # Row by row through fetch tasks; hive-read.sql says why not aggregates.
 docker cp "$HERE/hive-read.sql" "$P-hs2:/tmp/hive-read.sql" >/dev/null
-beeline -f /tmp/hive-read.sql 2>"$WORK/hive.err" | grep -E '^(accounts|daily|mf_types)[[:space:]]' |
+beeline -f /tmp/hive-read.sql 2>"$WORK/hive.err" | grep -E '^(accounts|daily|mf_types|mf_groups)[[:space:]]' |
 	tr -d '\r' | LC_ALL=C sort >"$WORK/hive.tsv" || true
 if diff -u "$HERE/hive-expected.tsv" "$WORK/hive.tsv"; then
 	echo "hive: all $(wc -l <"$WORK/hive.tsv" | tr -d ' ') rows match hive-expected.tsv"

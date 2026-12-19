@@ -28,3 +28,11 @@ SELECT 'mf_types', count(*),
   sum(f_zoned_u), sum(f_zoned_s), sum(f_bin_h), sum(f_bin_d),
   sum(CASE WHEN f_text = 'ACME TOOLS' AND f_packed_s = 1234.56 THEN 1 ELSE 0 END)
 FROM cdp.mf_types;
+
+-- mf_groups: a copybook with nested groups, flattened to one column per leaf
+-- and loaded in two batches whose files had the same name. Rows, sum(id),
+-- sum of the doubly nested zip, the balances in cents, one row by two leaves.
+SELECT 'mf_groups', count(*), sum(cust_id), sum(cust_addr_post_zip),
+  CAST(sum(balance) * 100 AS BIGINT),
+  sum(CASE WHEN cust_name_last_name = 'TURING' AND cust_addr_city = 'WILMSLOW' THEN 1 ELSE 0 END)
+FROM cdp.mf_groups;
