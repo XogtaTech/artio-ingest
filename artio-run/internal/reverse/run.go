@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -394,9 +395,14 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 				}
 			}
 			m.AuditJoin.VaultRequestIDs = append(m.AuditJoin.VaultRequestIDs, rv.RequestIDs...)
-			// The refused request is audited too, under its own id.
+			// Refused requests are audited too, each under its own id;
+			// several batches can be refused at once.
+			refused := rv.Refused
+			if f := rv.Failure; f != nil && f.RequestID != "" && !slices.Contains(refused, f.RequestID) {
+				refused = append(refused, f.RequestID)
+			}
+			m.AuditJoin.VaultRequestIDs = append(m.AuditJoin.VaultRequestIDs, refused...)
 			if f := rv.Failure; f != nil && f.RequestID != "" {
-				m.AuditJoin.VaultRequestIDs = append(m.AuditJoin.VaultRequestIDs, f.RequestID)
 				for i := range m.Columns {
 					if m.Columns[i].Name == rv.Name {
 						m.Columns[i].Refused = &RefusedRecord{Code: f.Code, Status: f.Status, Reason: f.Reason, RequestID: f.RequestID}
@@ -446,6 +452,7 @@ type etlResult struct {
 		Values     int64    `json:"values"`
 		RequestIDs []string `json:"requestIds"`
 		Truncated  bool     `json:"requestIdsTruncated"`
+		Refused    []string `json:"refusedRequestIds"`
 		Failure    *struct {
 			Code      string `json:"code"`
 			Status    int    `json:"status"`
