@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Added
+
+- ADR 0004, the reverse path. It decides how protected data is read back in
+  the clear across the platform. Re-identification is a grant held by the
+  vault, naming a principal, a purpose, columns and classes, ceilings per
+  request and per window, and an expiry, with two approvers for bulk.
+  Engines prove a workload identity (an RS256 token from Artio Orchestra's
+  issuer or the platform's) and never hold a vault credential or a key.
+  Every reveal is audited at the vault without values. The ADR also covers:
+  - which protections reverse: `vault-token` and `encrypt` do; `fpe` will,
+    through Custody; `pseudonymize` and `mask` never do;
+  - the artio-etl, Spark SQL and warehouse surfaces;
+  - batching and fail-closed behaviour;
+  - the designs for reverse pipelines with egress in reverse, and for the
+    scale measurement.
+
+
+## Unreleased
+
 ### Platform releases
 
 - `release/estate/package-estate.sh` takes `XOGTA_COMPONENT_VERSIONS`
