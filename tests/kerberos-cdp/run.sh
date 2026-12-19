@@ -67,7 +67,7 @@ cleanup() {
 	local rc=$?
 	if [ "$rc" -ne 0 ]; then
 		for c in cluster kafka spark; do
-			docker ps -a --format '{{.Names}}' | grep -qx "$P-$c" || continue
+			docker ps -a --format '{{.Names}}' | grep -x "$P-$c" >/dev/null || continue
 			echo "--- last lines of $P-$c"
 			docker logs --tail 60 "$P-$c" 2>&1 | grep -v -E '^SLF4J|^\s+at |^NOTE: Picked' || true
 		done
@@ -148,7 +148,7 @@ docker build -q --label "$LABEL" --build-arg HADOOP_VERSION="$HADOOP_VERSION" \
 
 log "start the kerberised cluster (protection $QOP)"
 docker run -d --name "$P-cluster" --label "$LABEL" -e ARTIO_QOP="$QOP" "$P-cluster:test" >/dev/null
-wait_for "the cluster" 420 sh -c "docker logs $P-cluster 2>&1 | grep -q CLUSTER_READY"
+wait_for "the cluster" 420 sh -c "docker logs $P-cluster 2>&1 | grep CLUSTER_READY >/dev/null"
 docker logs "$P-cluster" 2>&1 | grep -E '^(KDC|HDFS|KMS):|\[hms\] HMS:'
 # What a CDP administrator hands a client: the configuration directory, the
 # realm's krb5.conf and keytabs. Test keys, for this run only.
@@ -194,9 +194,9 @@ cp "$WORK/kafka/server.properties" "$WORK/kafka/broker.p12" "$WORK/kconf/"
 mkdir -p "$WORK/kconf/kafka" && mv "$WORK/kconf/server.properties" "$WORK/kconf/broker.p12" "$WORK/kconf/kafka/"
 docker cp "$WORK/kconf" "$P-kafka:/conf" >/dev/null
 docker start "$P-kafka" >/dev/null
-wait_for "the broker" 240 sh -c "docker logs $P-kafka 2>&1 | grep -q 'started (kafka.server.KafkaServer)'"
+wait_for "the broker" 240 sh -c "docker logs $P-kafka 2>&1 | grep 'started (kafka.server.KafkaServer)' >/dev/null"
 kafka_version=$(docker exec "$P-kafka" /opt/bitnami/kafka/bin/kafka-topics.sh --version 2>/dev/null)
-echo "broker: Kafka $(echo "$kafka_version" | head -1)"
+echo "broker: Kafka $(echo "$kafka_version" | sed -n 1p)"
 docker exec "$P-kafka" /opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:19092 --create \
 	--topic cdp-events --partitions 2 --replication-factor 1 >/dev/null
 printf '{"id":"1","pan":"4111111111111111","name":"Ada"}\n{"id":"2","pan":"5500000000000004","name":"Zo\xc3\xab"}\n{"id":"3","name":"Eve"}\n' |
@@ -214,7 +214,7 @@ docker cp "$WORK/conf" "$P-spark:/conf" >/dev/null
 docker cp "$WORK/kafka/ca.pem" "$P-spark:/conf/kafka-ca.pem" >/dev/null
 docker cp "$JARS/$a-$ICEBERG.jar" "$P-spark:/opt/spark/jars/" >/dev/null
 java_version=$(in_spark java -version 2>&1)
-echo "spark: Java $(echo "$java_version" | grep version | head -1)"
+echo "spark: Java $(echo "$java_version" | grep version | sed -n 1p)"
 
 # The catalog properties: the client configuration directory and the login.
 # artio-run passes a catalogs-file entry's properties through as they are.
@@ -230,7 +230,7 @@ docker exec "$P-cluster" java -Djava.security.krb5.conf=/conf/krb5.conf -cp '/cl
 	"hdfs/localhost@$REALM" /warehouse/cdp.db landing-key 2>&1 | grep -E '^(ENCRYPTION_ZONE|NOT_ENCRYPTED|PLAINTEXT)'
 
 spark_version=$(in_spark /opt/spark/bin/spark-submit --version 2>&1 || true)
-log "read: Spark $(echo "$spark_version" | grep -o 'version [0-9.]*' | head -1) + Iceberg $ICEBERG, Kerberos as artio@$REALM"
+log "read: Spark $(echo "$spark_version" | grep -o 'version [0-9.]*' | sed -n 1p) + Iceberg $ICEBERG, Kerberos as artio@$REALM"
 spark_sql -f /work/read.sql 2>"$WORK/spark.err" | answers >"$WORK/spark.tsv" || { tail -40 "$WORK/spark.err"; exit 1; }
 if diff -u "$ROOT/tests/cdp-compat/expected.tsv" "$WORK/spark.tsv"; then
 	echo "spark: all $(wc -l <"$WORK/spark.tsv" | tr -d ' ') checks match tests/cdp-compat/expected.tsv"

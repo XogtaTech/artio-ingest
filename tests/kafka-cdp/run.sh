@@ -93,11 +93,11 @@ docker cp "$WORK/certs" "$P-kafka:/opt/bitnami/kafka/config/certs" >/dev/null
 docker start "$P-kafka" >/dev/null
 
 start=$SECONDS
-until docker logs "$P-kafka" 2>&1 | grep -q 'started (kafka.server.KafkaServer)'; do
+until docker logs "$P-kafka" 2>&1 | grep 'started (kafka.server.KafkaServer)' >/dev/null; do
 	if [ $((SECONDS - start)) -ge 180 ]; then echo "broker did not start" >&2; exit 1; fi
 	sleep 2
 done
-docker exec "$P-kafka" kafka-topics.sh --version 2>/dev/null | head -1 | sed 's/^/broker: Kafka /'
+docker exec "$P-kafka" kafka-topics.sh --version 2>/dev/null | sed -n 1p | sed 's/^/broker: Kafka /'
 
 cat >"$WORK/scram.properties" <<EOF
 security.protocol=SASL_SSL
@@ -130,7 +130,7 @@ for case in plain:19092 scram:19093 tls:19094; do
 		grep -E '^(--- |ok|FAIL)|connecting with' | sort -u
 	ARTIO_KAFKA_PROPERTIES_FILE="$WORK/$name.properties" "$WORK/artio-extract" kafka \
 		-brokers "localhost:$port" -topic cdp-events -columns id,pan,name \
-		-out "$WORK/$name/out.parquet" | head -1 | tee "$WORK/$name.out"
+		-out "$WORK/$name/out.parquet" | sed -n 1p | tee "$WORK/$name.out"
 	grep -q 'cdp-events 3 messages' "$WORK/$name.out"
 done
 
