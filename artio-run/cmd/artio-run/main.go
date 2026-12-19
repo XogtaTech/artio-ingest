@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"github.com/xogtatech/artio-ingest/artio-obs/version"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/xogtatech/artio-ingest/artio-obs/logx"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/reverse"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/runner"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/scaffold"
 
@@ -31,6 +34,7 @@ func usage() {
 Usage:
   artio-run scaffold -from-manifest <extract.manifest.json> [-name <n>] [-o <dir>]
   artio-run validate <contract.yaml> [-egress protected|permitted]
+                    [-connections-file <file>] [-reveal-token-file <file>]   (reverse contracts)
   artio-run scan-secrets <contract.yaml|dir> ...
 	artio-run run <contract.yaml> [-incremental] [-state <dir>] [-bin-dir <dir>]
 					 [-artio-orchestra-context <context.json>] [-evidence-out <bundle.json>]
@@ -124,6 +128,11 @@ func runValidate(args []string) int {
 		"the catalogs file a contract's named catalog is looked up in, the same one artio-etl reads (default $"+contract.CatalogsFileEnv+")")
 	egress := fs.String("egress", os.Getenv(contract.EgressEnv),
 		"the destination's egress policy for this run: protected (every classified column leaves protected) or permitted (classified columns may be carried in the clear, for a lake on site); protected stated anywhere wins (default $"+contract.EgressEnv+")")
+	connectionsFile := fs.String("connections-file", os.Getenv(reverse.ConnectionsFileEnv),
+		"reverse contracts: the connections file the destination is named in, the same one artio-etl reads (default $"+reverse.ConnectionsFileEnv+")")
+	revealToken := fs.String("reveal-token-file", os.Getenv(reverse.EnvTokenFile),
+		"reverse contracts: the workload identity token the vaults are asked with; without one the grants are not checked (default $"+reverse.EnvTokenFile+")")
+	args = reorderFlags(args)
 	_ = fs.Parse(args)
 	contract.SetCatalogsFile(*catalogsFile)
 	contract.SetEgress(*egress)
@@ -148,6 +157,12 @@ func runValidate(args []string) int {
 		}
 		fmt.Fprintln(os.Stderr, "invalid: a contract holds credential references (env:, file:, vault:, awssm:, azkv:), never values")
 		return 1
+	}
+	if isRev, err := reverse.IsReverse(rest[0]); err != nil {
+		fmt.Fprintln(os.Stderr, "invalid:", err)
+		return 1
+	} else if isRev {
+		return validateReverse(rest[0], *catalogsFile, *connectionsFile, *egress, *revealToken)
 	}
 	c, err := contract.LoadWithCapabilities(rest[0], caps)
 	if err != nil {
@@ -225,6 +240,10 @@ func runRun(args []string) int {
 	// under -allow-env-secrets (secretenv).
 	egress := fs.String("egress", os.Getenv(contract.EgressEnv),
 		"the destination's egress policy for this run: protected (every classified column leaves protected) or permitted (classified columns may be carried in the clear, for a lake on site); protected stated anywhere wins (default $"+contract.EgressEnv+")")
+	connectionsFile := fs.String("connections-file", os.Getenv(reverse.ConnectionsFileEnv),
+		"reverse contracts: the connections file the destination is named in (default $"+reverse.ConnectionsFileEnv+")")
+	revealToken := fs.String("reveal-token-file", os.Getenv(reverse.EnvTokenFile),
+		"reverse contracts: the run's workload identity token (default $"+reverse.EnvTokenFile+"; Artio Orchestra sets it)")
 	applySecretMode := secretenv.AddFlags(fs)
 	_ = fs.Parse(args)
 	contract.SetCatalogsFile(*catalogsFile)
@@ -249,6 +268,16 @@ func runRun(args []string) int {
 	if err := applySecretMode(); err != nil {
 		fmt.Fprintln(os.Stderr, "run:", err)
 		return 2
+	}
+	if isRev, err := reverse.IsReverse(contractPath); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	} else if isRev {
+		return runReverse(contractPath, reverse.Options{
+			StateDir: *stateDir, BinDir: *binDir, CatalogsFile: *catalogsFile, ConnectionsFile: *connectionsFile,
+			Egress: *egress, TokenFile: *revealToken, BusinessDate: *businessDate,
+			OrchestraContext: *artioOrchestraContextPath,
+		})
 	}
 	// After the second parse, so -egress after the contract path counts too.
 	contract.SetEgress(*egress)
@@ -391,4 +420,62 @@ func firstEnv(names ...string) string {
 		}
 	}
 	return ""
+}
+
+// reorderFlags lets validate take its flags after the contract path, as run
+// does: Go's flag package stops at the first non-flag argument.
+func reorderFlags(args []string) []string {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return args
+	}
+	return append(append([]string{}, args[1:]...), args[0])
+}
+
+func validateReverse(path, catalogsFile, connectionsFile, egress, tokenFile string) int {
+	c, err := reverse.Load(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "invalid:", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	checked, err := reverse.Validate(ctx, c, reverse.Options{
+		CatalogsFile: catalogsFile, ConnectionsFile: connectionsFile, Egress: egress, TokenFile: tokenFile,
+	}, false)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "refused:", err)
+		return 1
+	}
+	fmt.Printf("valid: %s (reverse)\n  source: %s %s\n  purpose: %s\n  destination: %s\n  egress: %s (%s)\n",
+		c.Name, c.Source.Catalog, c.Source.Table, c.Purpose, checked.Egress.Destination,
+		checked.Egress.Policy, checked.Egress.Source)
+	for _, col := range c.SealedColumns() {
+		fmt.Printf("  sealed: %s, to %s through Artio Custody's sealed export\n", col.Name, c.Sealed.Recipient)
+	}
+	if checked.Identity == nil {
+		fmt.Printf("  grants: not checked: no workload identity token ($%s or -reveal-token-file); run checks them before any row is read\n", reverse.EnvTokenFile)
+		return 0
+	}
+	fmt.Printf("  identity: %s (issuer %s)\n", checked.Identity.Principal, checked.Identity.Issuer)
+	for _, g := range checked.Grants {
+		fmt.Printf("  grant: %s -> %s %s (%s, %s), expires %s, %d of %d values left in the window\n",
+			g.Column, g.Vault, g.Grant, g.GrantColumn, g.Class, g.NotAfter, g.Remaining, g.MaxRows)
+	}
+	return 0
+}
+
+func runReverse(path string, opts reverse.Options) int {
+	c, err := reverse.Load(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	opts.Log = logx.FromEnv("artio-run")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := reverse.Run(ctx, c, path, opts); err != nil {
+		fmt.Fprintln(os.Stderr, "run failed:", err)
+		return 1
+	}
+	return 0
 }

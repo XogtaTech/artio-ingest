@@ -117,7 +117,9 @@ H = {"X-Artio-Orchestra-Project-ID": "retail-banking", "X-Artio-Orchestra-Operat
 def get(path):
     req = urllib.request.Request(f"http://127.0.0.1:{port}/projects/retail-banking{path}", headers=H)
     return json.load(urllib.request.urlopen(req, timeout=30))
-jobs = [j["job_id"] for j in get("/jobs")]
+# The day's jobs: reverse pipelines run on their own clock in phase 6 and
+# are not part of the day.
+jobs = [j["job_id"] for j in get("/jobs") if not j["job_id"].startswith("reverse-")]
 shown, t0 = {}, time.time()
 while True:
     latest = {}

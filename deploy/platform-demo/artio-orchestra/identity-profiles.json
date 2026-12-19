@@ -1,0 +1,34 @@
+{
+  "profiles": {
+    "reveal-chargeback": {
+      "$comment": "Reverse pipelines that reconcile chargebacks: the token is for both vaults and pinned to the purpose chargeback.",
+      "provider": "artio-vault",
+      "environments": ["platform-demo"],
+      "projects": ["retail-banking"],
+      "purpose": "chargeback",
+      "token_ttl_seconds": 1800
+    },
+    "reveal-settlement": {
+      "provider": "artio-vault",
+      "environments": ["platform-demo"],
+      "projects": ["retail-banking"],
+      "purpose": "settlement",
+      "token_ttl_seconds": 1800
+    },
+    "reveal-kyc-review": {
+      "provider": "artio-vault",
+      "environments": ["platform-demo"],
+      "projects": ["retail-banking"],
+      "purpose": "kyc-review",
+      "token_ttl_seconds": 1800
+    },
+    "reveal-marketing": {
+      "$comment": "Pinned to marketing: a job holding it cannot reveal for chargeback whatever its contract says.",
+      "provider": "artio-vault",
+      "environments": ["platform-demo"],
+      "projects": ["retail-banking"],
+      "purpose": "marketing",
+      "token_ttl_seconds": 1800
+    }
+  }
+}

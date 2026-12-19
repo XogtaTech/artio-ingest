@@ -1,0 +1,23 @@
+# A KYC review extract: customers' names, opened by Artio Keyring under the
+# grant kyc-review, as a CSV file in the review team's directory on site.
+contract: 1
+kind: reverse
+name: kyc-review-file
+description: Names of the customers under review, revealed from Keyring, as a CSV file on site.
+purpose: kyc-review
+source:
+  catalog: bank-lake
+  table: raw.customer_profile
+  filter: "business_date = '${business_date}' AND BRANCH_CODE = 'BR001'"
+columns:
+  - {name: CUSTOMER_ID, type: bigint}
+  - {name: FIRST_NAME, type: string, reveal: {protection: encrypt, class: pii, subject_column: CUSTOMER_ID, subject_type: customer}}
+  - {name: LAST_NAME, type: string, reveal: {protection: encrypt, class: pii, subject_column: CUSTOMER_ID, subject_type: customer}}
+  - {name: BRANCH_CODE, type: string}
+  - {name: business_date, type: date}
+destination:
+  connection: review_files
+  kind: file
+  path: kyc-review/${business_date}.csv
+  format: csv
+  mode: replace

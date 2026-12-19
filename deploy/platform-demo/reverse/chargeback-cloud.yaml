@@ -1,0 +1,19 @@
+# Refused at validate: the destination is a cloud bucket, and clear card
+# numbers go only to a destination the environment states is on site.
+contract: 1
+kind: reverse
+name: chargeback-cloud
+purpose: chargeback
+source:
+  catalog: bank-lake
+  table: raw.card_txn
+  filter: "business_date = '${business_date}' AND txn_type = 'RETURN'"
+columns:
+  - {name: txn_id, type: bigint}
+  - {name: card_number, type: string, reveal: {protection: vault-token, class: pci}}
+destination:
+  connection: partner_bucket
+  kind: file
+  path: chargebacks/${business_date}.csv
+  format: csv
+  mode: create

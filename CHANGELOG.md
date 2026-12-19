@@ -4,6 +4,40 @@
 
 ### Added
 
+- Reverse pipelines (ADR 0004, section 7). A contract with `kind: reverse`
+  reads a lake table, reveals the columns it names under a vault grant and
+  delivers clear values on premises: a database table, a CSV, fixed-width or
+  Parquet file (local or SFTP), or a Kafka topic. artio-etl's delivery
+  targets do the reading and writing; artio-run decides whether the run may
+  happen at all, then drives it.
+  - Egress in reverse: clear values go only to a destination the
+    environment's connections entry states is on premises (`"egress":
+    "permitted"`), or to a local directory. A contract can only tighten
+    this. A cloud destination is refused at `validate`, naming each clear
+    column.
+  - Grants before data: `validate` and `run` ask each column's vault
+    (`POST /v1/reveal/check` on Custody's gateway and on Keyring) whether a
+    grant covers the run's workload identity, purpose, column and class.
+    A refusal, a missing token or an unreachable vault stops the run before
+    a run directory exists.
+  - Card numbers in bulk: above Custody's per-run threshold (`bulk_above`,
+    10,000) the per-batch reveal is refused. `sealed_export` delivers the
+    card numbers through Custody's sealed export instead: HPKE to the
+    recipient's key, with two approvers on the grant above 10,000 rows. The
+    data file keeps the token.
+  - Fail closed: the delivery is staged and committed (one transaction, a
+    renamed staging file, or one Kafka transaction). The sealed file is
+    committed only after the delivery has committed, and removed if the run
+    fails.
+  - `run.json` (`kind: reverse`) records the identity's claims, the purpose,
+    each column's grant, the egress decision, counts, and every vault
+    request id and engine run id, which join the run to the vaults'
+    `reveal` audit lines. It never records a value or the token.
+  - Platform demo: estate phase 6 (Custody, Keyring and a settlement
+    Postgres), reverse contracts in `reverse/`, the vaults' grants in
+    `reverse/grants.json`, and Artio Orchestra minting a workload token per
+    run for jobs whose identity is a vault profile.
+
 - ADR 0004, the reverse path. It decides how protected data is read back in
   the clear across the platform. Re-identification is a grant held by the
   vault, naming a principal, a purpose, columns and classes, ceilings per

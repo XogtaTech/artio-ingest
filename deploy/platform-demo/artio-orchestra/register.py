@@ -208,6 +208,67 @@ JOBS = [
      ["etl-customer-txn-summary", "etl-branch-performance", "etl-digital-engagement"]),
 ]
 
+# Reverse pipelines (reverse/*.yaml): the lake read back, values revealed
+# under a vault grant and delivered on site. Each job's identity is a vault
+# workload profile (identity-profiles.json): Artio Orchestra mints a token
+# per run whose sub is retail-banking/<job> and whose artio_purpose is the
+# profile's, and hands it to the job as ARTIO_REVEAL_TOKEN_FILE. The grants
+# that admit these principals are reverse/grants.json. They run in estate
+# phase 6 (./estate.sh 6: Custody, Keyring and the settlement Postgres up).
+#
+#   (id, name, contract, identity profile, cron or None for Run now only)
+# The chargeback grant is rate-limited (400 card numbers a second, 400 a
+# request), so that job reveals in batches of 400, one at a time.
+REVERSE_ENV = {"reverse-chargeback-pg": {"ARTIO_REVEAL_BATCH": "400", "ARTIO_REVEAL_CONCURRENCY": "1"}}
+REVERSE_CRON = os.environ.get("ARTIO_REVERSE_CRON", "*/10 * * * *")
+REVERSE = [
+    ("reverse-chargeback-pg", "Reverse: the day's returns with card numbers, into the settlement Postgres (purpose chargeback)",
+     "chargeback-pg", "reveal-chargeback", REVERSE_CRON),
+    ("reverse-kyc-file", "Reverse: names of a branch's customers from Keyring, as a CSV file on site (purpose kyc-review)",
+     "kyc-review-file", "reveal-kyc-review", REVERSE_CRON),
+    ("reverse-settlement-sealed", "Reverse: the acquirer's settlement file, card numbers sealed to the acquirer's key (purpose settlement)",
+     "settlement-sealed", "reveal-settlement", None),
+    ("reverse-settlement-unsealed", "Reverse: the settlement data with card numbers revealed per batch; refused above Custody's per-run threshold",
+     "settlement-unsealed", "reveal-settlement", None),
+    ("reverse-chargeback-nogrant", "Reverse: the chargeback contract run by a job no grant names; refused by the vault",
+     "chargeback-pg", "reveal-chargeback", None),
+    ("reverse-chargeback-marketing", "Reverse: the chargeback contract under an identity pinned to the purpose marketing; refused by the vault",
+     "chargeback-pg", "reveal-marketing", None),
+]
+
+
+def register_reverse():
+    for profile in sorted({r[3] for r in REVERSE}):
+        ref = f"oidc-exchange:{profile}"
+        s, _ = call("POST", f"/projects/{P}/environments/platform-demo/delegation-grants", {"identity_ref": ref})
+        print(f"identity {ref}: {'granted to platform-demo' if s in (200, 201, 204) else f'not granted ({s})'}")
+    for jid, name, contract, profile, cron in REVERSE:
+        body = {"job_id": jid, "name": name, "job_type": "batch",
+                "launch_spec": {"runtime_type": "SHELL", "target_environment_ref": "platform-demo",
+                                "execution_mode": "LOCAL_POD", "image": "host",
+                                "command": [os.path.join(D, "artio-orchestra", "run-job.sh"), "reverse", contract],
+                                "env": {"ARTIO_BIN": BIN, **REVERSE_ENV.get(jid, {})},
+                                "runtime_identity_ref": f"oidc-exchange:{profile}",
+                                "resources": {"max_concurrent": 1}},
+                "dependencies": [], "priority": 0, "retries": 0, "timeout_seconds": 3600,
+                "extra_attributes_base64": "", "enabled": True}
+        s, _ = call("POST", f"/projects/{P}/jobs", body)
+        if s != 201:
+            _, current = call("GET", f"/projects/{P}/jobs/{jid}")
+            s, _ = call("PUT", f"/projects/{P}/jobs/{jid}?expected_version={current['version']}", body)
+        sched = schedule(jid, [])
+        if cron:
+            sched["time_trigger"] = {"time_zone": "UTC", "cron": cron, "run_times": []}
+        s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", sched)
+        if s2 != 201:
+            _, current = call("GET", f"/projects/{P}/jobs/{jid}/schedule")
+            version = current.get("version") if isinstance(current, dict) else None
+            call("DELETE", f"/projects/{P}/jobs/{jid}/schedule" + (f"?expected_version={version}" if version else ""))
+            s2, _ = call("POST", f"/projects/{P}/jobs/{jid}/schedule", sched)
+        print(f"{jid}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, "
+              f"schedule {'registered' if s2 == 201 else f'kept ({s2})'}{' (' + cron + ')' if cron else ''}, identity {profile}")
+
+
 if __name__ == "__main__":
     s, _ = call("PUT", f"/projects/{P}/resources/{ESTATE_RESOURCE}", {"capacity": 1})
     print(f"resource {ESTATE_RESOURCE}: capacity 1 ({s})")
@@ -299,3 +360,4 @@ if __name__ == "__main__":
                 call("DELETE", f"/projects/{P}/jobs/{jid2}/schedule" + (f"?expected_version={version}" if version else ""))
                 s2, _ = call("POST", f"/projects/{P}/jobs/{jid2}/schedule", schedule(jid2, deps2, f"pod-{env_id}"))
             print(f"{jid2}: job {'registered' if s == 201 else 'updated' if s == 200 else f'kept ({s})'}, schedule {'registered' if s2 == 201 else f'kept ({s2})'}")
+    register_reverse()

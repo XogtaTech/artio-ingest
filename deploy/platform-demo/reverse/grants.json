@@ -1,0 +1,33 @@
+{
+  "$comment": "The reveal grants the demo's vaults load (ADR 0004). Each principal is an Artio Orchestra job, <project>/<job>, as its workload token's sub says. A grant is code-reviewed configuration: adding a consumer, or a second approver, is a change to this file, applied by ./estate.sh up custody keyring. not_after is written as an offset from when the estate applies the policy.",
+  "custody": {
+    "bulk_above": 10000,
+    "grants": [
+      {"id": "chargeback-recon", "principal": "retail-banking/reverse-chargeback-pg", "purposes": ["chargeback"],
+       "columns": ["raw.card_txn.card_number"], "classes": ["pci"],
+       "max_rows_per_request": 400, "max_rows": 50000, "window": "24h",
+       "rate_per_second": 400, "burst": 400, "cde_attested": true, "not_after": "+7d"},
+      {"id": "chargeback-marketing", "principal": "retail-banking/reverse-chargeback-marketing", "purposes": ["chargeback"],
+       "columns": ["raw.card_txn.card_number"], "classes": ["pci"],
+       "max_rows_per_request": 4096, "max_rows": 50000, "window": "24h",
+       "rate_per_second": 100000, "cde_attested": true, "not_after": "+7d"},
+      {"id": "acquirer-settlement", "principal": "retail-banking/reverse-settlement-sealed", "purposes": ["settlement"],
+       "columns": ["raw.card_txn.card_number"], "classes": ["pci"],
+       "max_rows_per_request": 4096, "max_rows": 100000, "window": "24h",
+       "rate_per_second": 100000, "cde_attested": true, "not_after": "+7d",
+       "approved_by": ["settlement-operations-lead", "card-risk-officer"]},
+      {"id": "acquirer-settlement-unsealed", "principal": "retail-banking/reverse-settlement-unsealed", "purposes": ["settlement"],
+       "columns": ["raw.card_txn.card_number"], "classes": ["pci"],
+       "max_rows_per_request": 4096, "max_rows": 100000, "window": "24h",
+       "rate_per_second": 100000, "cde_attested": true, "not_after": "+7d"}
+    ]
+  },
+  "keyring": {
+    "grants": [
+      {"id": "kyc-review", "principal": "retail-banking/reverse-kyc-file", "purposes": ["kyc-review"],
+       "columns": ["raw.customer_profile.FIRST_NAME", "raw.customer_profile.LAST_NAME"], "classes": ["pii"],
+       "max_rows_per_request": 4096, "max_rows": 100000, "window": "24h",
+       "rate_per_second": 100000, "not_after": "+7d"}
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+# Chargeback reconciliation: the day's returns, with their card numbers in
+# the clear, into the settlement team's Postgres table on site. Scheduled by
+# Artio Orchestra as reverse-chargeback-pg; its identity token is pinned to
+# the purpose "chargeback" and Custody's grant chargeback-recon allows it.
+contract: 1
+kind: reverse
+name: chargeback-pg
+description: The day's returned card transactions, card numbers revealed, for chargeback reconciliation.
+purpose: chargeback
+source:
+  catalog: bank-lake
+  table: raw.card_txn
+  filter: "business_date = '${business_date}' AND txn_type = 'RETURN'"
+columns:
+  - {name: txn_id, type: bigint}
+  - {name: customer_id, type: bigint}
+  - {name: card_number, type: string, reveal: {protection: vault-token, class: pci}}
+  - {name: txn_type, type: string}
+  - {name: txn_amount, type: "decimal(11,2)"}
+  - {name: merchant_name, type: string}
+  - {name: business_date, type: date}
+destination:
+  connection: settlement_pg
+  kind: database
+  table: settlement.chargebacks
+  mode: replace

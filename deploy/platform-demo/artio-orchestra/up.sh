@@ -46,6 +46,26 @@ if ! "$VENV/bin/python" -c 'import socket, sys; s = socket.socket(); s.setsockop
   exit 1
 fi
 common
+# Workload identity for reverse pipelines (ADR 0004): the master signs a
+# short-lived token per run (RS256) and the agent hands it to the job as a
+# file, ARTIO_REVEAL_TOKEN_FILE. The vaults trust this issuer through its
+# JWKS, which estate.sh puts in their reveal policies. Which purpose a job's
+# token is pinned to is a profile in identity-profiles.json, chosen by the
+# job's runtime_identity_ref (register.py). The signing key is generated
+# once, owner-only, and never leaves this directory; the issuer URL is a name
+# the vaults match, not an address anything fetches.
+ID="$ST/identity"; mkdir -p "$ID/runs"; chmod 700 "$ID" "$ID/runs"
+if [ ! -f "$ID/issuer-key.pem" ]; then
+  ( umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$ID/issuer-key.pem" 2>/dev/null )
+fi
+openssl pkey -in "$ID/issuer-key.pem" -pubout -out "$ID/issuer-public.pem" 2>/dev/null
+"$VENV/bin/python" -m artio_orchestra_identity.oidc_issuer publish "$ID/published" \
+  --issuer https://orchestra.platform-demo.local/identity --public-keys "$ID/issuer-public.pem" >/dev/null
+cp "$ID/published/.well-known/jwks.json" "$ID/jwks.json"
+cp "$HERE/identity-profiles.json" "$ID/profiles.json"
+export ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_FILE="$ID/profiles.json" \
+  ARTIO_ORCHESTRA_IDENTITY_ISSUER_URL=https://orchestra.platform-demo.local/identity \
+  ARTIO_ORCHESTRA_IDENTITY_ISSUER_KEY_FILE="$ID/issuer-key.pem"
 # nohup: these outlive the terminal that started them. Without it, closing the
 # terminal (or, on Windows, the WSL session ending) hangs them up, and the
 # next day finds Artio Orchestra gone.
@@ -64,7 +84,8 @@ nohup "$VENV/bin/python" -m artio_orchestra_master outcome-consumer > "$ST/logs/
 sleep 3
 ( export ARTIO_ORCHESTRA_AGENT_ID=mac-host-agent ARTIO_ORCHESTRA_PROJECT_ID=retail-banking ARTIO_ORCHESTRA_CHILD_AIRFLOW_REF=none \
     ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE_FILE="$DSN_FILE" \
-    ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES=
+    ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES= \
+    ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_ENABLED=true ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_DIRECTORY="$ID/runs"
   nohup "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 < /dev/null & echo $! > "$ST/agent.pid" )
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:$PORT/health/ready >/dev/null 2>&1 && break; sleep 1; done
 curl -s http://127.0.0.1:$PORT/health/ready; echo

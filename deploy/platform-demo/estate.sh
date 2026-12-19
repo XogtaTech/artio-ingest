@@ -7,6 +7,7 @@
 #   ./estate.sh 3        + Artio Custody                 (the card feed)
 #   ./estate.sh 4        + the branch Postgres     (aggregation, the dimension)
 #   ./estate.sh 5        the constant plane without the authoring UI (evidence)
+#   ./estate.sh 6        + Artio Custody, Artio Keyring and the settlement Postgres (reverse pipelines)
 #   ./estate.sh 0        nothing at all
 #   ./estate.sh status   what is up, and what it costs
 #
@@ -44,10 +45,11 @@ phase_services() {
     3) echo "artio-orchestra-db lake obs lineage artio-orchestra vault authoring custody" ;;
     4) echo "artio-orchestra-db lake obs lineage artio-orchestra vault authoring src-pg kafka keyring" ;;
     5) echo "artio-orchestra-db lake obs lineage artio-orchestra vault" ;;
+    6) echo "artio-orchestra-db lake obs lineage artio-orchestra vault custody keyring settlement" ;;
     *) echo "estate.sh: no phase $1" >&2; exit 2 ;;
   esac
 }
-ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody src-pg kafka mysql mariadb mssql db2 sybase hana mongodb"
+ALL="artio-orchestra-db lake obs lineage artio-orchestra vault authoring oracle keyring custody settlement src-pg kafka mysql mariadb mssql db2 sybase hana mongodb"
 has() { case " $1 " in *" $2 "*) return 0;; esac; return 1; }
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
@@ -69,6 +71,7 @@ service_ports() {
     keyring)    echo "artio-keyringd $ARTIO_KEYRING_PG_PORT $ARTIO_KEYRING_PG_STANDBY_PORT $ARTIO_KEYRING_PORT $ARTIO_KEYRING_ADMIN_PORT" ;;
     custody)    echo "tok-gateway $ARTIO_CUSTODY_BATCH_PORT $ARTIO_CUSTODY_VAULT_PORT $ARTIO_CUSTODY_GATEWAY_PORT $ARTIO_CUSTODY_ADMIN_PORT" ;;
     src-pg)     echo "artio-src-pg $ARTIO_SRC_PG_PORT" ;;
+    settlement) echo "artio-settlement-pg $ARTIO_SETTLEMENT_PG_PORT" ;;
     kafka)      echo "artio-src-kafka $ARTIO_KAFKA_PORT" ;;
     mysql)      echo "artio-src-mysql $ARTIO_MYSQL_PORT" ;;
     mariadb)    echo "artio-src-mariadb $ARTIO_MARIADB_PORT" ;;
@@ -523,12 +526,26 @@ up_keyring() {
     keyring_secrets
     docker run --rm --network artio-keyring-dr -v artio-keyring-cred:/run/secrets:ro --user 65532:65532 $KEYRING_SECRET_ENV \
       "$KEYRING_IMAGE" -migrate >/dev/null
+    docker volume create artio-keyring-reveal >/dev/null
+    reveal_policies && put_reveal artio-keyring-reveal "$ST/reverse/keyring-policy.json" || true
     docker run -d --name artio-keyringd --network artio-keyring-dr -p "127.0.0.1:$ARTIO_KEYRING_PORT:18090" -p "127.0.0.1:$ARTIO_KEYRING_ADMIN_PORT:18091" -v artio-keyring-index:/idx \
-      -v artio-keyring-cred:/run/secrets:ro \
+      -v artio-keyring-cred:/run/secrets:ro -v artio-keyring-reveal:/run/reveal:ro \
       --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 --memory "$KEYRING_MEM" $KEYRING_SECRET_ENV \
       "$KEYRING_IMAGE" -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version "$(cat "$ST/keyring-kek-version" 2>/dev/null || echo 1)" \
+      $( [ -f "$ST/reverse/keyring-policy.json" ] && echo -reveal-policy /run/reveal/reveal-policy.json ) \
       -dev-allow-plaintext >/dev/null   # one host, published on 127.0.0.1 only; a deployment passes -tls-cert/-tls-key
-  else start_if artio-keyringd; fi
+  else
+    # The policy is rendered afresh at every start (grants are time-boxed);
+    # a daemon started before reverse pipelines is recreated with it.
+    if reveal_policies; then
+      put_reveal artio-keyring-reveal "$ST/reverse/keyring-policy.json"
+      if ! docker inspect -f '{{join .Args " "}}' artio-keyringd | grep -q -- -reveal-policy; then
+        docker rm -f artio-keyringd >/dev/null; up_keyring; return
+      fi
+      running artio-keyringd && docker restart artio-keyringd >/dev/null
+    fi
+    start_if artio-keyringd
+  fi
   for _ in $(seq 1 120); do curl -sf "http://127.0.0.1:$ARTIO_KEYRING_PORT/readyz" | grep -q '"ready":true' && return 0; sleep 2; done
   echo "  keyring not ready" >&2; return 1
 }
@@ -563,7 +580,10 @@ keyring_secrets() {
 # Desktop folder until it is granted in System Settings — a worktree of the
 # same commit is checked out under ~/.artio/src, which the VM can read.
 custody_src() {
-  if docker run --rm -v "$CUSTODY":/x alpine ls /x >/dev/null 2>&1; then echo "$CUSTODY"; return; fi
+  # A directory the VM is not given (Desktop without the privacy grant, or
+  # /tmp under Docker Desktop) mounts as an empty one rather than failing, so
+  # the check is for a file the checkout has.
+  if docker run --rm -v "$CUSTODY":/x alpine test -f /x/go.work >/dev/null 2>&1; then echo "$CUSTODY"; return; fi
   W="$HOME/.artio/src/artio-custody"
   if [ ! -d "$W" ]; then mkdir -p "$HOME/.artio/src"; git -C "$CUSTODY" worktree add --detach "$W" HEAD >/dev/null 2>&1; fi
   echo "  custody: $CUSTODY is not readable by the VM (Desktop access); using worktree $W" >&2
@@ -601,8 +621,64 @@ up_custody() {
   # wait on the batch door the extracts actually use.
   [ "$(docker inspect -f '{{.State.Running}}' tok-tokenize 2>/dev/null)" = true ] || docker start tok-tokenize >/dev/null 2>&1 || true
   wait_http "http://127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT/health" custody-batch-door 60
+  # The gateway's reveal policy: the demo's grants and Artio Orchestra's
+  # issuer, in place of the test environment's own.
+  if reveal_policies; then
+    put_reveal tok-conf "$ST/reverse/custody-policy.json"
+    docker restart tok-gateway >/dev/null
+    wait_http "http://127.0.0.1:$ARTIO_CUSTODY_GATEWAY_PORT/health" custody 60
+  fi
 }
 down_custody() { stop_if tok-batch-fwd tok-gateway tok-tokenize tok-vaultsvc tok-hmac tok-pg-standby tok-pg tok-vault; }
+
+# ------------------------------------------------------------ reverse path --
+# Reverse pipelines (reverse/, artio-run's kind: reverse) read the lake back
+# and deliver clear values on site. The vaults grant them per job and
+# purpose: reverse/grants.json, rendered into each vault's reveal policy with
+# Artio Orchestra's issuer (artio-orchestra/up.sh keeps its key and JWKS in
+# .state/artio-orchestra/identity) as the one trusted issuer. The policy is
+# rendered again every time a vault comes up, so a grant never lapses on an
+# estate that was stopped for a week, and a change to grants.json (a second
+# approver, a new consumer) takes effect at the next ./estate.sh up custody
+# keyring.
+IDENTITY="$ST/artio-orchestra/identity"
+ISSUER_URL=https://orchestra.platform-demo.local/identity
+reveal_policies() {
+  [ -f "$IDENTITY/jwks.json" ] || { echo "  reveal: no Artio Orchestra issuer yet (bring up artio-orchestra first); the vaults keep their own policy" >&2; return 1; }
+  mkdir -p "$ST/reverse"; chmod 700 "$ST/reverse"
+  python3 "$D/reverse/policies.py" "$D/reverse/grants.json" "$ST/reverse" "$ISSUER_URL" orchestra-jwks.json
+}
+# Into a volume a daemon mounts read-only, owned by its uid, mode 0600: the
+# policy names principals and the JWKS is public, but a vault refuses a
+# policy anyone else could rewrite.
+put_reveal() {  # <volume> <policy file>
+  put_file() { docker run --rm -i -v "$1":/v alpine sh -c 'cat > "/v/$1" && chown 65532:65532 /v "/v/$1" && chmod 0600 "/v/$1"' put "$2" < "$3" >/dev/null; }
+  put_file "$1" reveal-policy.json "$2"
+  put_file "$1" orchestra-jwks.json "$IDENTITY/jwks.json"
+}
+
+# The settlement team's Postgres: the on-site database a reverse pipeline
+# delivers chargebacks into. Its connections entry (env.sh) says it is on
+# premises; its password is generated once into .state/settlement-dsn.
+up_settlement() {
+  if [ ! -f "$ST/settlement.env" ]; then
+    (umask 077; echo "SETTLEMENT_PG_PASSWORD=$(openssl rand -hex 16)" > "$ST/settlement.env")
+  fi
+  pw=$(sed -n 's/^SETTLEMENT_PG_PASSWORD=//p' "$ST/settlement.env")
+  (umask 077; echo "postgres://settlement:$pw@127.0.0.1:$ARTIO_SETTLEMENT_PG_PORT/settlement?sslmode=disable" > "$ST/settlement-dsn")
+  if ! exists artio-settlement-pg; then
+    printf '%s' "$pw" | docker run --rm -i -v artio-settlement-pg-pw:/s alpine sh -c 'cat > /s/pw && chmod 0444 /s/pw' >/dev/null
+    docker run -d --name artio-settlement-pg -p "127.0.0.1:$ARTIO_SETTLEMENT_PG_PORT:5432" \
+      -v artio-settlement-pg:/var/lib/postgresql/data -v artio-settlement-pg-pw:/run/pw:ro \
+      -e POSTGRES_USER=settlement -e POSTGRES_DB=settlement -e POSTGRES_PASSWORD_FILE=/run/pw/pw \
+      postgres:17-alpine >/dev/null
+  else start_if artio-settlement-pg; fi
+  for _ in $(seq 1 60); do docker exec artio-settlement-pg pg_isready -h 127.0.0.1 -U settlement -q 2>/dev/null && break; sleep 1; done
+  # The table belongs to the settlement team, not to the pipeline: a reverse
+  # pipeline writes rows into a table that exists, and creates nothing.
+  docker exec -i artio-settlement-pg psql -q -U settlement -d settlement -v ON_ERROR_STOP=1 < "$D/reverse/settlement.sql"
+}
+down_settlement() { stop_if artio-settlement-pg; }
 
 # ------------------------------------------------------------------ status --
 status() {
@@ -624,10 +700,10 @@ purge() {
   # -v: a container started with `docker run` keeps its data in an anonymous
   # volume, and `rm -f` alone leaves that behind — which is how a purge once
   # kept Artio Orchestra's whole run history.
-  docker rm -f -v artio-orchestra-pg artio-keyringd tok-batch-fwd >/dev/null 2>&1 || true
+  docker rm -f -v artio-orchestra-pg artio-keyringd tok-batch-fwd artio-settlement-pg >/dev/null 2>&1 || true
   (cd "$KEYRING" && sh deploy/testenv/down.sh >/dev/null 2>&1) || true
   (cd "$CUSTODY" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
-  docker volume rm -f artio-keyring-index artio-keyring-cred artio-orchestra-pg >/dev/null 2>&1 || true
+  docker volume rm -f artio-keyring-index artio-keyring-cred artio-keyring-reveal artio-orchestra-pg artio-settlement-pg >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_OBS" down -v >/dev/null 2>&1 || true
   # Only the demo's own volumes, by name or with its compose projects above:
@@ -660,7 +736,7 @@ case "${1:-}" in
   # phases' (scale-gcp/ brings its own Postgres profile in place of Oracle).
   up)     shift; reserve_ports; for s in "$@"; do check_ports "$s"; "up_$(echo "$s" | tr - _)"; echo "  up $s"; done; exit 0 ;;
   down)   shift; for s in "$@"; do "down_$(echo "$s" | tr - _)"; done; exit 0 ;;
-  0|1|2|3|4|5) ;;
+  0|1|2|3|4|5|6) ;;
   *) sed -n 2,20p "$0"; exit 2 ;;
 esac
 want=$(phase_services "$1")
