@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.7.1 — 2026-12-19
+
+Modules released with it: `artio-run/v1.6.1`. Every other module is as at
+v1.7.0.
+
+### Fixed
+
+- artio-run: a reverse run's `run.json` joins every refused vault request to
+  the vaults' audit, not only the first, when several batches are refused at
+  once.
+- CI: the CDP and Kafka test scripts no longer fail on SIGPIPE under
+  `pipefail` (`head -1` and `grep -q` replaced by readers that consume their
+  input).
+
 ## v1.7.0 — 2026-12-19
 
 Modules released with it: `artio-decode/v1.3.0`, `artio-extract/v1.5.0`,
@@ -41,8 +55,7 @@ Orchestra v1.4.0.
   - `run.json` (`kind: reverse`) records the identity's claims, the purpose,
     each column's grant, the egress decision, counts, and every vault
     request id and engine run id, which join the run to the vaults'
-    `reveal` audit lines, every refused request among them. It never records
-    a value or the token.
+    `reveal` audit lines. It never records a value or the token.
   - Platform demo: estate phase 6 (Custody, Keyring and a settlement
     Postgres), reverse contracts in `reverse/`, the vaults' grants in
     `reverse/grants.json`, and Artio Orchestra minting a workload token per
