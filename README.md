@@ -19,7 +19,7 @@ the [Artio data platform](https://github.com/xogtatech/artio).
 
 ## Status
 
-The current release is v1.6.0 ([CHANGELOG.md](CHANGELOG.md)), and every push
+The current release is v1.7.0 ([CHANGELOG.md](CHANGELOG.md)), and every push
 to `main` is gated by CI. Two words below mean two different things:
 
 - **Live-tested**: run end to end against real servers or files in a recorded
@@ -244,16 +244,17 @@ Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed). Each
 command installs on its own from its module path; there is no checkout to
 make and no `replace` to resolve:
 
-    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.5.0
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.4.2
-    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.3.0
-    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.2.1
-    go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.3.0
+    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.6.0
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.5.0
+    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.4.0
+    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.0
+    go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.4.0
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.6.0 ships artio-extract v1.4.2 and artio-run v1.5.0, and the rest as they
-were. Each release in [CHANGELOG.md](CHANGELOG.md) lists the module versions
+v1.7.0 ships artio-decode v1.3.0, artio-extract v1.5.0, artio-load v1.4.0,
+artio-run v1.6.0, artio-secrets v1.4.0 and artio-ship v1.4.0, and the rest as
+they were. Each release in [CHANGELOG.md](CHANGELOG.md) lists the module versions
 it ships, and those above are the current ones.
 
 From a checkout, `sh docs/install.sh [prefix]` builds all of them and
@@ -279,7 +280,7 @@ Every module's path is where it lives
 directive. The commands require the libraries (and the iceberg-go fork in
 `third_party/`) at tagged module versions (`artio-dq/v1.1.1` is
 `github.com/xogtatech/artio-ingest/artio-dq@v1.1.1`; the fork is
-`third_party/iceberg-go/v0.8.0-artio.1`), so a command builds against the
+`third_party/iceberg-go/v0.8.0-artio.2`), so a command builds against the
 library as of its pin, not the working tree. To change a library and a
 command together, work in a local `go.work` (`go work init ./artio-dq
 ./artio-extract`, ignored by git); to ship it, push and tag the library, then
