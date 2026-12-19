@@ -1,5 +1,59 @@
 # Changelog
 
+## v1.5.1 — 2026-12-19
+
+Modules released with it: `artio-run/v1.4.1` and `artio-extract/v1.4.2`.
+Every other module is as at v1.5.0.
+
+### artio-run: a destination's egress policy
+
+- Every destination is held to an egress policy, `protected` or `permitted`.
+  Under `protected`, each column the contract classifies as PII, PHI or PCI
+  must leave protected (`vault-token`, `fpe`, `pseudonymize`, `mask`, or
+  `encrypt` with `on_unavailable: fail`); a run that would write one in the
+  clear is refused before the source is opened, naming the column, its class
+  and the policy, never a value. `protected` is the default for any lake
+  that is not a local path; a local lake is `permitted`. The policy can be
+  set in the contract (`destination.egress`), the catalogs file
+  (`"egress"`) or the run (`-egress`, `ARTIO_EGRESS`), and `protected`
+  anywhere wins. `run.json` records the policy and where it came from.
+- A run context can pin the runner's digest (`runner_digest`); artio-run
+  checks its own executable against it and stops before moving data on a
+  mismatch. It prints its run id when a run starts, so a scheduler's record
+  of the run can be matched to its evidence.
+
+### artio-extract
+
+- go-jose 4.1.9.
+
+### Authoring API: registering a pipeline with Artio Orchestra
+
+- A changed schedule is updated in place with a version check; a refused
+  change leaves the previous schedule running, and nothing is deleted.
+- Each registration stages its contract and run context as one revision,
+  and the job moves to it only after Orchestra accepts the job and its
+  schedule; a refused registration leaves the job on the previous revision.
+- The run context records the runner's own version and digest and a
+  definition version per revision; registration stops if `artio-run` is
+  not installed.
+- A run's row count is the one its own run recorded; a run with no
+  evidence yet shows none.
+
+### Platform demo
+
+- Cross-cloud bus: private by default; a public bus takes named source
+  ranges only; the bus Postgres accepts TLS only, and the master and every
+  agent verify its certificate (`verify-full`).
+- `vault/env.sh` is a function (`artio_vault_env cloud/<x>`) that behaves the
+  same in every shell, loads keys without `eval`, and on a failed fetch
+  clears that profile and stops the caller.
+- `ehr.py` records the `artio-run` that will run each contract, and stops if
+  it is not installed.
+- `customer_id` and `CITY` are not classified, so the cloud demo runs under
+  the `protected` policy.
+- Dependencies: klauspost/compress 1.20.5, x/net 0.65.0, x/crypto 0.62.0,
+  and vite 6.4.6 in the authoring UI.
+
 ## v1.5.0 — 2026-12-16
 
 Modules released with it: `artio-run/v1.4.0` and `artio-extract/v1.4.1`.
