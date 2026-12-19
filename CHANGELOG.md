@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.5.3 — 2026-12-19
+
+Every module is as at v1.5.1; this release is the installed estate
+(`release/estate`).
+
+### Estate installer: a Db2 source
+
+- A source host can be `SOURCE_KIND=db2`. The source role runs IBM Db2
+  Community Edition as `xogta-db2.service`, installs IBM's Db2 driver,
+  seeds the bench table and confirms the extractor connects before it
+  reports done. A db2 source needs `DB2_LICENSE=accept` in the inventory;
+  `estate.sh` checks this before it pushes anything. `DB2_IMAGE_TAR` and
+  `DB2_CLIDRIVER_TGZ` install a box without reaching IBM.
+- `ARTIO_WITH_DB2=1 sh release/estate/package-estate.sh` adds
+  `artio-extract-db2` to the source archive (linux/amd64). IBM's driver is
+  not redistributed.
+- The 11-box inventory runs src4 as Db2, and src4 still runs EBCDIC jobs
+  with `XOGTA_RUN_KIND=ebcdic`. See "Db2 on a source host" in
+  `docs/ESTATE.md`.
+- The target role's SeaweedFS download resumes across retries.
+
 ## v1.5.2 — 2026-12-19
 
 Every module is as at v1.5.1; this release is the installed estate
