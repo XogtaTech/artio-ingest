@@ -77,6 +77,12 @@ an engine's whole request in one fetch (`REVEAL_UPSTREAM_BATCH` and
 `REVEAL_FETCH_MAX` 4,096). Fetches in flight per request (1, 4, 16) made no
 difference: the gateway was CPU-bound, not waiting.
 
+**Two jobs at once share the vaults.** On the final release, one job on the
+target and one on the source host (reading a copy of the target's catalog),
+both revealing the same 1M-row table, ran at 131k and 137k rows/s, 268k
+together, against 222k for one alone: a shared resource, the vault hosts'
+CPU, not a per-pipeline limit. Both reconciled.
+
 ## Not run: 100M
 
 The extract that writes the 100M-row table mints 40M card tokens and 30M
