@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The kerberised cluster at Cloudera CDP 7.1.9's floor: a KDC, a KMS and an
+  The kerberised cluster at the Cloudera 7.3.1 SP3 floor: a KDC, a KMS and an
   HDFS with an HA nameservice (two NameNodes) and one DataNode, from Apache
-  Hadoop 3.1.4's MiniKdc, MiniKMS and MiniDFSCluster, built for and run on
-  Java 17. 3.1.4 is the newest Apache Hadoop 3.1 release; CDP 7.1.9 ships
-  3.1.1 with backports. The approach and versions are artio-dr's secure
-  fixture (artio-drd/integration/secure-hadoop/cdp-floor).
+  Hadoop's MiniKdc, MiniKMS and MiniDFSCluster, built for and run on Java 17.
+  3.1.4 is the newest Apache Hadoop 3.1 release; Cloudera 7.3.1 ships 3.1.1
+  with backports. -Dhadoop.version=3.4.2 builds it on Cloudera 7.3.5's line.
+  The approach and versions are artio-dr's secure fixture
+  (artio-drd/integration/secure-hadoop/cdp-floor).
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

@@ -49,7 +49,7 @@
   against Kafka 3.4.1 on ZooKeeper 3.8.1 over PLAINTEXT, SSL and SASL_SSL
   SCRAM-SHA-512, and a wrong password is refused.
 
-### Kerberos on a CDP 7.1.9 cluster
+### Kerberos on a Cloudera cluster
 
 - artio-load reaches a kerberised Hive Metastore and HDFS. A catalog takes
   the client configuration directory of a CDP gateway host and a keytab:
@@ -80,12 +80,13 @@
   client's `ReadAt` is not safe for concurrent use; the FileIO serialises
   each file's reads.
 - `tests/kerberos-cdp`, run in CI: a KDC, a KMS and HDFS from Hadoop 3.1.4
-  (two NameNodes in HA, the standby listed first, `/warehouse` an encryption
-  zone) and Hive 3.1.3's metastore, all on Java 17 at `privacy` protection,
+  (the floor's 3.1 line) and, in a second job, 3.4.2 (Cloudera 7.3.5's line),
+  two NameNodes in HA with the standby listed first and `/warehouse` an
+  encryption zone, and Hive 3.1.3's metastore, all on Java 17 at `privacy`,
   with Kafka 3.4.1 on a SASL_SSL GSSAPI listener, after artio-dr's secure
   fixture. artio-load commits `tests/cdp-compat/write.sh`'s tables through
-  it, every file is checked to be encrypted on disk, Spark 3.3.2 with
-  Iceberg 1.3.0 (keytab login, Java 17) answers `tests/cdp-compat/read.sql`
+  it, every file is checked to be encrypted on disk, Spark 3.5.4 with
+  Iceberg 1.5.2 (keytab login, Java 17) answers `tests/cdp-compat/read.sql`
   with `expected.tsv`, `artio-extract kafka` reads a topic over GSSAPI, and
   a wrong keytab and an unknown principal are refused by artio-load and
   artio-extract. artio-etl's CI runs the same script, with its own read and

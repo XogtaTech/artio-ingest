@@ -53,7 +53,7 @@ import org.apache.kerby.kerberos.kerb.type.base.EncryptionType;
 import org.apache.kerby.kerberos.kerb.type.base.PrincipalName;
 
 /**
- * A kerberised cluster shaped like a CDP 7.1.9 one, for artio-ingest's and
+ * A kerberised cluster shaped like a Cloudera 7.3.1 one, for artio-ingest's and
  * artio-etl's Kerberos tests: a KDC, a KMS, an HDFS nameservice
  * ("nameservice1") of two NameNodes in HA with one DataNode, and a kerberised
  * Hive 3.1.3 metastore (forked, on its own classpath). RPC and data transfer

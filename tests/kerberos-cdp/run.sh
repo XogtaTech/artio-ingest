@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Kerberos at Cloudera CDP 7.1.9's floor: the ingest path against a
+# Kerberos at the Cloudera floor (Cloudera Base 7.3.1 SP3): the ingest path against a
 # kerberised cluster shaped like a CDP one, every protection at privacy.
 #
-#   cluster  Hadoop 3.1.4 KDC, KMS and HDFS: nameservice1, two NameNodes in HA
+#   cluster  Hadoop 3.1.4 KDC, KMS and HDFS (the floor's Hadoop 3.1; HADOOP_VERSION
+#            builds it on another, 3.4.2 for Cloudera 7.3.5): nameservice1, two NameNodes in HA
 #            (nn1 standby, nn2 active), one DataNode; hadoop.rpc.protection
 #            and dfs.data.transfer.protection privacy; /warehouse an
 #            encryption zone. Hive 3.1.3's metastore over SASL at privacy.
 #            All on Java 17 (cluster/, after artio-dr's secure fixture).
 #   kafka    Apache Kafka 3.4.1 on ZooKeeper 3.8.1, a SASL_SSL GSSAPI listener.
-#   spark    Spark 3.3.2 with Iceberg 1.3.0 on Java 17, logged in from a keytab.
+#   spark    Spark 3.5.4 with Iceberg 1.5.2 on Java 17, logged in from a keytab.
 #
 # What it proves, with the client configuration a CDP administrator hands
 # out (core-site.xml, hdfs-site.xml, hive-site.xml, krb5.conf, a keytab, a
@@ -41,16 +42,17 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 P=${KRB_PREFIX:-artio-krb}
 LABEL="artio.test=$P"
-SPARK_IMAGE=${SPARK_IMAGE:-apache/spark:v3.3.2}
+SPARK_IMAGE=${SPARK_IMAGE:-apache/spark:3.5.4-java17}
+HADOOP_VERSION=${HADOOP_VERSION:-3.1.4}
 KAFKA_IMAGE=${KAFKA_IMAGE:-bitnamilegacy/kafka:3.4.1}
 ZK_IMAGE=${ZK_IMAGE:-zookeeper:3.8.1}
-ICEBERG=1.3.0
+ICEBERG=1.5.2
 MAVEN=https://repo1.maven.org/maven2/org/apache/iceberg
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/artio-krb.XXXXXX")
 JARS=${CDP_JAR_DIR:-$WORK/jars}
 QOP=${ARTIO_QOP:-privacy}
 PULLED=()
-BUILT=("$P-cluster:test" "$P-spark:test")
+BUILT=("$P-cluster:test")
 
 log() { printf '\n== %s\n' "$*"; }
 
@@ -94,7 +96,7 @@ wait_for() { # wait_for <what> <seconds> <command...>
 
 in_spark() { docker exec "$P-spark" "$@"; }
 
-# Spark as a CDP user runs it: the client configuration directory, the
+# Spark as a Cloudera user runs it: the client configuration directory, the
 # realm's krb5.conf, and a keytab login (spark-submit --principal --keytab).
 spark_sql() {
 	docker exec -e HADOOP_CONF_DIR=/conf/hadoop -e SPARK_SUBMIT_OPTS=-Djava.security.krb5.conf=/conf/krb5.conf \
@@ -135,14 +137,14 @@ cp "$ROOT"/artio-decode/testdata/types.{cpy,dat} "$WORK/stage/fixtures/"
 cp "$ROOT/tests/cdp-compat/write.sh" "$ROOT/tests/cdp-compat/read.sql" "$WORK/stage/"
 
 log "fetch Iceberg $ICEBERG's Spark runtime"
-a=iceberg-spark-runtime-3.3_2.12
+a=iceberg-spark-runtime-3.5_2.12
 [ -s "$JARS/$a-$ICEBERG.jar" ] ||
 	curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$JARS/$a-$ICEBERG.jar" "$MAVEN/$a/$ICEBERG/$a-$ICEBERG.jar"
 
-log "build the cluster (Hadoop 3.1.4, Hive 3.1.3, Java 17) and Spark 3.3.2 on Java 17"
+log "build the cluster (Hadoop $HADOOP_VERSION, Hive 3.1.3, Java 17)"
 for i in maven:3.9.9-eclipse-temurin-17 eclipse-temurin:17-jre-jammy "$SPARK_IMAGE" "$KAFKA_IMAGE" "$ZK_IMAGE"; do pull "$i"; done
-docker build -q --label "$LABEL" -t "$P-cluster:test" -f "$HERE/cluster/Dockerfile" "$HERE" >/dev/null
-docker build -q --label "$LABEL" --build-arg SPARK_IMAGE="$SPARK_IMAGE" -t "$P-spark:test" "$HERE/spark" >/dev/null
+docker build -q --label "$LABEL" --build-arg HADOOP_VERSION="$HADOOP_VERSION" \
+	-t "$P-cluster:test" -f "$HERE/cluster/Dockerfile" "$HERE" >/dev/null
 
 log "start the kerberised cluster (protection $QOP)"
 docker run -d --name "$P-cluster" --label "$LABEL" -e ARTIO_QOP="$QOP" "$P-cluster:test" >/dev/null
@@ -193,20 +195,26 @@ mkdir -p "$WORK/kconf/kafka" && mv "$WORK/kconf/server.properties" "$WORK/kconf/
 docker cp "$WORK/kconf" "$P-kafka:/conf" >/dev/null
 docker start "$P-kafka" >/dev/null
 wait_for "the broker" 240 sh -c "docker logs $P-kafka 2>&1 | grep -q 'started (kafka.server.KafkaServer)'"
-docker exec "$P-kafka" /opt/bitnami/kafka/bin/kafka-topics.sh --version 2>/dev/null | head -1 | sed 's/^/broker: Kafka /'
+kafka_version=$(docker exec "$P-kafka" /opt/bitnami/kafka/bin/kafka-topics.sh --version 2>/dev/null)
+echo "broker: Kafka $(echo "$kafka_version" | head -1)"
 docker exec "$P-kafka" /opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:19092 --create \
 	--topic cdp-events --partitions 2 --replication-factor 1 >/dev/null
 printf '{"id":"1","pan":"4111111111111111","name":"Ada"}\n{"id":"2","pan":"5500000000000004","name":"Zo\xc3\xab"}\n{"id":"3","name":"Eve"}\n' |
 	docker exec -i "$P-kafka" /opt/bitnami/kafka/bin/kafka-console-producer.sh --bootstrap-server 127.0.0.1:19092 --topic cdp-events
 
-log "start Spark 3.3.2 on Java 17"
-docker run -d --name "$P-spark" --label "$LABEL" --network "container:$P-cluster" -u 0 "$P-spark:test" >/dev/null
+log "start Spark ($SPARK_IMAGE)"
+# Hadoop's Kerberos code reads the JDK's default realm through
+# sun.security.krb5, which Java 17 closes unless opened.
+docker run -d --name "$P-spark" --label "$LABEL" --network "container:$P-cluster" -u 0 \
+	-e JDK_JAVA_OPTIONS="--add-exports=java.security.jgss/sun.security.krb5=ALL-UNNAMED --add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED" \
+	--entrypoint sleep "$SPARK_IMAGE" infinity >/dev/null
 in_spark mkdir -p /work
 docker cp "$WORK/stage/." "$P-spark:/work/" >/dev/null
 docker cp "$WORK/conf" "$P-spark:/conf" >/dev/null
 docker cp "$WORK/kafka/ca.pem" "$P-spark:/conf/kafka-ca.pem" >/dev/null
 docker cp "$JARS/$a-$ICEBERG.jar" "$P-spark:/opt/spark/jars/" >/dev/null
-in_spark java -version 2>&1 | grep -m1 version | sed 's/^/spark: Java /'
+java_version=$(in_spark java -version 2>&1)
+echo "spark: Java $(echo "$java_version" | grep version | head -1)"
 
 # The catalog properties: the client configuration directory and the login.
 # artio-run passes a catalogs-file entry's properties through as they are.
@@ -221,7 +229,8 @@ docker exec "$P-cluster" java -Djava.security.krb5.conf=/conf/krb5.conf -cp '/cl
 	com.xogtatech.artio.kerberos.SecureCdpCluster verify /conf/hadoop /cluster/services.keytab \
 	"hdfs/localhost@$REALM" /warehouse/cdp.db landing-key 2>&1 | grep -E '^(ENCRYPTION_ZONE|NOT_ENCRYPTED|PLAINTEXT)'
 
-log "read: Spark $(in_spark /opt/spark/bin/spark-submit --version 2>&1 | grep -o 'version [0-9.]*' | head -1) + Iceberg $ICEBERG, Kerberos as artio@$REALM"
+spark_version=$(in_spark /opt/spark/bin/spark-submit --version 2>&1 || true)
+log "read: Spark $(echo "$spark_version" | grep -o 'version [0-9.]*' | head -1) + Iceberg $ICEBERG, Kerberos as artio@$REALM"
 spark_sql -f /work/read.sql 2>"$WORK/spark.err" | answers >"$WORK/spark.tsv" || { tail -40 "$WORK/spark.err"; exit 1; }
 if diff -u "$ROOT/tests/cdp-compat/expected.tsv" "$WORK/spark.tsv"; then
 	echo "spark: all $(wc -l <"$WORK/spark.tsv" | tr -d ' ') checks match tests/cdp-compat/expected.tsv"
@@ -281,4 +290,4 @@ else
 	log "artio-etl's read-and-write step is not run here: artio-etl's CI runs this script with its own (KRB_EXTRA_STEP)"
 fi
 
-log "Kerberos at CDP 7.1.9's floor (protection $QOP, HA nameservice, encryption zone): passed"
+log "Kerberos at the Cloudera 7.3.1 SP3 floor (Hadoop $HADOOP_VERSION, protection $QOP, HA nameservice, encryption zone): passed"

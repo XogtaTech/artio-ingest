@@ -180,7 +180,7 @@ unknown principal, a keytab without the principal's key).
   client's own KMS path decrypts each file's data key, at the KMS the
   NameNode names, over SPNEGO with the same login.
 
-Verified by `tests/kerberos-cdp` in CI (Hadoop 3.1.4 and Hive 3.1.3 on Java
+Verified by `tests/kerberos-cdp` in CI (Hadoop 3.1.4 and 3.4.2, Hive 3.1.3, Java
 17, `privacy` protection, an HA nameservice with the standby listed first,
 the warehouse an encryption zone) and by `internal/hadoopsec`'s unit tests.
 
