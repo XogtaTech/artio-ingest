@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Cloudera CDP 7.1.9 compatibility: what Artio lands in the lake, read by the
-# engines CDP 7.1.9 ships, at their CDP versions. Cloudera's own binaries are
-# not public, so the Apache releases of the same versions stand in:
+# Cloudera Base on premises compatibility: what Artio lands in the lake, read
+# by the engines the platform floor (7.3.1 SP3, 7.3.1.500) ships, at their
+# Cloudera versions. Cloudera's own binaries are not public, so the Apache
+# releases of the same versions stand in:
 #
-#   Hive Metastore + HiveServer2   apache/hive:3.1.3 (CDP: Hive 3.1.3000)
-#   Spark 3.3.2 + Iceberg 1.3.0    apache/spark:v3.3.2 + iceberg-spark-runtime-3.3_2.12-1.3.0
-#   Hive's Iceberg storage handler iceberg-hive-runtime-1.3.0 + iceberg-hive3-1.3.0
-#   Impala 4.0.0                   apache/impala:4.0.0-* (CDP_IMPALA=1)
+#   Hive Metastore + HiveServer2   apache/hive:3.1.3 (Cloudera: Hive 3.1.3000)
+#   Spark 3.5.4 + Iceberg 1.5.2    apache/spark:3.5.4-scala2.12-java17-ubuntu
+#                                  + iceberg-spark-runtime-3.5_2.12-1.5.2
+#   Hive's Iceberg storage handler iceberg-hive-runtime-1.5.2 + iceberg-hive3-1.5.2
+#   Impala 4.4                     apache/impala:4.4.1-* (CDP_IMPALA=1)
+#
+# 7.3.5.0 is the same run with CDP_SPARK_IMAGE (3.5.8), CDP_ICEBERG_VERSION
+# (1.10.1) and CDP_IMPALA_TAG (4.5.0). Iceberg stopped publishing a Hive
+# runtime after 1.6, so Hive always reads through CDP_HIVE_ICEBERG_VERSION's
+# (1.5.2); CDP_HIVE=0 leaves Hive out where a run would only repeat it.
 #
 # artio-extract and artio-load (built from this checkout) write through the
 # Hive Metastore catalog; each engine then answers read.sql, and its answers
@@ -16,7 +23,7 @@
 # rather than the Parquet Iceberg shades.
 #
 #   tests/cdp-compat/run.sh            # write, then Spark and Hive
-#   CDP_IMPALA=1 tests/cdp-compat/run.sh   # and Impala 4.0 too
+#   CDP_IMPALA=1 tests/cdp-compat/run.sh   # and Impala too
 #   CDP_KEEP=1 ...                     # leave the containers up afterwards
 #   CDP_JAR_DIR=<dir>                  # keep the Iceberg jars between runs
 #
@@ -30,9 +37,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 P=${CDP_PREFIX:-artio-cdp}
 HIVE_IMAGE=${CDP_HIVE_IMAGE:-apache/hive:3.1.3}
-SPARK_IMAGE=${CDP_SPARK_IMAGE:-apache/spark:v3.3.2}
-IMPALA_TAG=${CDP_IMPALA_TAG:-4.0.0}
-ICEBERG=${CDP_ICEBERG_VERSION:-1.3.0}
+SPARK_IMAGE=${CDP_SPARK_IMAGE:-apache/spark:3.5.4-scala2.12-java17-ubuntu}
+IMPALA_TAG=${CDP_IMPALA_TAG:-4.4.1}
+ICEBERG=${CDP_ICEBERG_VERSION:-1.5.2}
+HIVE_ICEBERG=${CDP_HIVE_ICEBERG_VERSION:-1.5.2}
+HIVE=${CDP_HIVE:-1}
 MAVEN=https://repo1.maven.org/maven2/org/apache/iceberg
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/artio-cdp.XXXXXX")
 PULLED=()
@@ -104,11 +113,13 @@ python3 "$HERE/seed.py" "$WORK/stage/fixtures/src.db"
 cp "$ROOT"/artio-decode/testdata/types.{cpy,dat} "$HERE"/groups.cpy "$HERE"/groups-{1,2}.dat "$WORK/stage/fixtures/"
 cp "$HERE/write.sh" "$HERE/read.sql" "$WORK/stage/"
 
-log "fetch Iceberg $ICEBERG runtimes"
-for a in iceberg-spark-runtime-3.3_2.12 iceberg-hive-runtime iceberg-hive3; do
-	[ -s "$JARS/$a-$ICEBERG.jar" ] ||
-		curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$JARS/$a-$ICEBERG.jar" "$MAVEN/$a/$ICEBERG/$a-$ICEBERG.jar"
-done
+log "fetch the Iceberg runtimes: Spark $ICEBERG, Hive $HIVE_ICEBERG"
+fetch() { # fetch <artifact> <version>
+	[ -s "$JARS/$1-$2.jar" ] ||
+		curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$JARS/$1-$2.jar" "$MAVEN/$1/$2/$1-$2.jar"
+}
+fetch iceberg-spark-runtime-3.5_2.12 "$ICEBERG"
+for a in iceberg-hive-runtime iceberg-hive3; do fetch "$a" "$HIVE_ICEBERG"; done
 
 log "start the Hive Metastore ($HIVE_IMAGE)"
 pull "$HIVE_IMAGE"
@@ -130,14 +141,14 @@ docker create --name "$P-hs2" --network "$P-net" --platform linux/amd64 \
 # without it Hive 3 fails on any date or timestamptz value inside a Tez task
 # (ClassCastException: LocalDate / OffsetDateTime), whoever wrote the table.
 for a in iceberg-hive-runtime iceberg-hive3; do
-	docker cp "$JARS/$a-$ICEBERG.jar" "$P-hs2:/opt/hive/lib/" >/dev/null
+	docker cp "$JARS/$a-$HIVE_ICEBERG.jar" "$P-hs2:/opt/hive/lib/" >/dev/null
 done
 
 docker run -d --name "$P-spark" --network "$P-net" -u 0 -v "$P-wh:/warehouse" \
 	--entrypoint sleep "$SPARK_IMAGE" infinity >/dev/null
 docker exec "$P-spark" mkdir -p /work
 docker cp "$WORK/stage/." "$P-spark:/work/" >/dev/null
-docker cp "$JARS/iceberg-spark-runtime-3.3_2.12-$ICEBERG.jar" "$P-spark:/opt/spark/jars/" >/dev/null
+docker cp "$JARS/iceberg-spark-runtime-3.5_2.12-$ICEBERG.jar" "$P-spark:/opt/spark/jars/" >/dev/null
 wait_for "the metastore" 300 docker exec "$P-hms" bash -c 'exec 3<>/dev/tcp/127.0.0.1/9083'
 
 log "write: artio-extract + artio-load through the Hive Metastore catalog"
@@ -153,45 +164,47 @@ docker exec "$P-spark" /opt/spark/bin/spark-sql -S \
 	-f /work/read.sql 2>"$WORK/spark.err" | answers >"$WORK/spark.tsv" || { cat "$WORK/spark.err"; exit 1; }
 check "spark" "$WORK/spark.tsv"
 
-log "read: Hive 3.1.3 through the Iceberg storage handler"
-docker start "$P-hs2" >/dev/null
-beeline() { docker exec "$P-hs2" beeline -u jdbc:hive2://localhost:10000 --silent=true \
-	--showHeader=false --outputformat=tsv2 "$@"; }
-wait_for "HiveServer2" 300 beeline -e 'SELECT 1'
-# Row by row through fetch tasks; hive-read.sql says why not aggregates.
-docker cp "$HERE/hive-read.sql" "$P-hs2:/tmp/hive-read.sql" >/dev/null
-beeline -f /tmp/hive-read.sql 2>"$WORK/hive.err" | grep -E '^(accounts|daily|mf_types|mf_groups)[[:space:]]' |
-	tr -d '\r' | LC_ALL=C sort >"$WORK/hive.tsv" || true
-if diff -u "$HERE/hive-expected.tsv" "$WORK/hive.tsv"; then
-	echo "hive: all $(wc -l <"$WORK/hive.tsv" | tr -d ' ') rows match hive-expected.tsv"
-else
-	grep -v -E '^SLF4J|^\s+at ' "$WORK/hive.err" | tail -40
-	exit 1
-fi
+if [ "$HIVE" = 1 ]; then
+	log "read: Hive 3.1.3 through Iceberg $HIVE_ICEBERG's storage handler"
+	docker start "$P-hs2" >/dev/null
+	beeline() { docker exec "$P-hs2" beeline -u jdbc:hive2://localhost:10000 --silent=true \
+		--showHeader=false --outputformat=tsv2 "$@"; }
+	wait_for "HiveServer2" 300 beeline -e 'SELECT 1'
+	# Row by row through fetch tasks; hive-read.sql says why not aggregates.
+	docker cp "$HERE/hive-read.sql" "$P-hs2:/tmp/hive-read.sql" >/dev/null
+	beeline -f /tmp/hive-read.sql 2>"$WORK/hive.err" | grep -E '^(accounts|daily|mf_types|mf_groups)[[:space:]]' |
+		tr -d '\r' | LC_ALL=C sort >"$WORK/hive.tsv" || true
+	if diff -u "$HERE/hive-expected.tsv" "$WORK/hive.tsv"; then
+		echo "hive: all $(wc -l <"$WORK/hive.tsv" | tr -d ' ') rows match hive-expected.tsv"
+	else
+		grep -v -E '^SLF4J|^\s+at ' "$WORK/hive.err" | tail -40
+		exit 1
+	fi
 
-# The same data files as a plain Hive Parquet table: Hive 3.1's own Parquet
-# reader (parquet-hadoop-bundle 1.10), no Iceberg involved. Columns resolve
-# by name; every file in the directory is read, including the one the second
-# snapshot load replaced, which only Iceberg knows is gone. loaded_at is left
-# out: Hive 3.1 reads only INT96 timestamps from a plain Parquet table
-# (HIVE-21215, fixed in Hive 4), and an Iceberg file stores INT64 micros.
-log "read: Hive 3.1.3 native Parquet (Parquet 1.10) over the landed files"
-beeline -e "CREATE EXTERNAL TABLE cdp.raw_accounts (id BIGINT, branch SMALLINT, qty INT,
-	rate FLOAT, balance DOUBLE, name STRING, photo BINARY, opened STRING, amount STRING,
-	load_date DATE) STORED AS PARQUET
-	LOCATION 'file:///warehouse/cdp.db/daily/data'" >/dev/null 2>&1
-beeline -e "SELECT 'raw_accounts', count(*), sum(id),
-	sum(CASE WHEN name = 'Zoë' AND branch = 20 THEN 1 ELSE 0 END),
-	sum(CASE WHEN branch = -32768 AND qty = 2147483647 AND balance = 1e300 THEN 1 ELSE 0 END),
-	count(DISTINCT load_date), sum(length(photo))
-	FROM cdp.raw_accounts" 2>"$WORK/hive-raw.err" | answers >"$WORK/hive-raw.tsv" || true
-want=$(printf 'raw_accounts\t15\t45\t3\t3\t2\t12')
-if [ "$(cat "$WORK/hive-raw.tsv")" = "$want" ]; then
-	echo "hive (parquet 1.10): $(cat "$WORK/hive-raw.tsv")"
-else
-	echo "hive (parquet 1.10): got '$(cat "$WORK/hive-raw.tsv")', want '$want'" >&2
-	grep -v -E '^SLF4J|^\s+at ' "$WORK/hive-raw.err" | tail -40
-	exit 1
+	# The same data files as a plain Hive Parquet table: Hive 3.1's own Parquet
+	# reader (parquet-hadoop-bundle 1.10), no Iceberg involved. Columns resolve
+	# by name; every file in the directory is read, including the one the second
+	# snapshot load replaced, which only Iceberg knows is gone. loaded_at is left
+	# out: Hive 3.1 reads only INT96 timestamps from a plain Parquet table
+	# (HIVE-21215, fixed in Hive 4), and an Iceberg file stores INT64 micros.
+	log "read: Hive 3.1.3 native Parquet (Parquet 1.10) over the landed files"
+	beeline -e "CREATE EXTERNAL TABLE cdp.raw_accounts (id BIGINT, branch SMALLINT, qty INT,
+		rate FLOAT, balance DOUBLE, name STRING, photo BINARY, opened STRING, amount STRING,
+		load_date DATE) STORED AS PARQUET
+		LOCATION 'file:///warehouse/cdp.db/daily/data'" >/dev/null 2>&1
+	beeline -e "SELECT 'raw_accounts', count(*), sum(id),
+		sum(CASE WHEN name = 'Zoë' AND branch = 20 THEN 1 ELSE 0 END),
+		sum(CASE WHEN branch = -32768 AND qty = 2147483647 AND balance = 1e300 THEN 1 ELSE 0 END),
+		count(DISTINCT load_date), sum(length(photo))
+		FROM cdp.raw_accounts" 2>"$WORK/hive-raw.err" | answers >"$WORK/hive-raw.tsv" || true
+	want=$(printf 'raw_accounts\t15\t45\t3\t3\t2\t12')
+	if [ "$(cat "$WORK/hive-raw.tsv")" = "$want" ]; then
+		echo "hive (parquet 1.10): $(cat "$WORK/hive-raw.tsv")"
+	else
+		echo "hive (parquet 1.10): got '$(cat "$WORK/hive-raw.tsv")', want '$want'" >&2
+		grep -v -E '^SLF4J|^\s+at ' "$WORK/hive-raw.err" | tail -40
+		exit 1
+	fi
 fi
 
 if [ -n "${CDP_IMPALA:-}" ]; then
@@ -199,4 +212,4 @@ if [ -n "${CDP_IMPALA:-}" ]; then
 	. "$HERE/impala.sh"
 fi
 
-log "CDP 7.1.9 compatibility: passed"
+log "Cloudera Base compatibility: passed"

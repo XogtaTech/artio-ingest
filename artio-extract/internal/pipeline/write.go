@@ -24,25 +24,6 @@ type ParquetWriter struct {
 	fw   *pqarrow.FileWriter
 }
 
-// WriterProperties is how every Parquet file the extract writes is encoded:
-// Snappy, data page v1, and format version 1.0 in the footer.
-//
-// The version is the one that matters to an older reader. arrow-go's default
-// (2.6) records version 2 in the file footer, and Impala 4.0 — the Impala of
-// Cloudera CDP 7.1.9 — refuses such a file outright ("is of an unsupported
-// version. file version: 2") before reading a page. Version 1.0 is what
-// parquet-mr itself writes, and it costs nothing here: every type the extract
-// produces (integers with their width annotations, float, double, string,
-// binary, date, decimal, microsecond timestamps) is expressible in it, and
-// Iceberg reads the same logical types either way.
-func WriterProperties() *parquet.WriterProperties {
-	return parquet.NewWriterProperties(
-		parquet.WithCompression(compress.Codecs.Snappy),
-		parquet.WithVersion(parquet.V1_0),
-		parquet.WithDataPageVersion(parquet.DataPageV1),
-	)
-}
-
 // NewParquetWriter creates the output file.
 func NewParquetWriter(path string, schema *arrow.Schema) (*ParquetWriter, error) {
 	f, err := createPrivate(path)
@@ -52,7 +33,8 @@ func NewParquetWriter(path string, schema *arrow.Schema) (*ParquetWriter, error)
 	// Buffered: Parquet writes in small pieces, and unbuffered that is a write
 	// syscall each. See writeBuffer in shard.go for what it measured.
 	buf := bufio.NewWriterSize(f, writeBuffer)
-	fw, err := pqarrow.NewFileWriter(schema, buf, WriterProperties(), pqarrow.DefaultWriterProps())
+	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
+	fw, err := pqarrow.NewFileWriter(schema, buf, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		f.Close()
 		return nil, fmt.Errorf("parquet writer: %w", err)

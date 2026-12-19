@@ -380,10 +380,7 @@ func RewriteDrop(ctx context.Context, data []byte, ks *KeySet) (out []byte, kept
 	defer rr.Release()
 
 	var buf bytes.Buffer
-	// Format version 1.0 and v1 data pages, as the extract writes them:
-	// Impala 4.0 (Cloudera CDP 7.1.9) refuses a version 2 footer.
-	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy),
-		parquet.WithVersion(parquet.V1_0), parquet.WithDataPageVersion(parquet.DataPageV1))
+	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
 	fw, err := pqarrow.NewFileWriter(schema, &buf, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		return nil, 0, 0, err

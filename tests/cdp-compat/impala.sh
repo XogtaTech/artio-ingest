@@ -1,23 +1,15 @@
-# Sourced by run.sh when CDP_IMPALA=1: Impala 4.0.0, the Impala of Cloudera
-# CDP 7.1.9, reading what artio-extract and artio-load wrote.
+# Sourced by run.sh when CDP_IMPALA=1: Impala 4.4 (Cloudera Base 7.3.1 SP3;
+# 4.5 for 7.3.5) reading what artio-extract and artio-load wrote, through the
+# Iceberg tables and, with Impala's own C++ Parquet reader, as plain Parquet.
 #
-# Impala 4.0's metastore client speaks the Cloudera Hive 3.1.3000 API
+# Impala's metastore client speaks the Cloudera Hive 3.1.3000 API
 # (get_database_req), which Apache Hive 3.1.3's metastore does not have, so
 # this stage writes again through the metastore Impala's own quickstart ships:
-# Cloudera's Hive 3.1.3000.7.2.9 build. artio-load committing through it is
-# itself a check: the metastore a CDP cluster runs, not Apache's.
+# Cloudera's Hive 3.1.3000 build. artio-load committing through it is itself
+# a check: the metastore a Cloudera cluster runs, not Apache's.
 #
-# What Apache's Impala 4.0.0 image can and cannot be asked:
-#   - Its Parquet reader is Impala's own C++ one, the same code path CDP's
-#     Impala uses for an Iceberg table's data files. The landed files are
-#     read through plain Parquet tables (columns by name).
-#   - Its Iceberg library is 0.9.1, which predates format v2 table metadata
-#     (it reads "schema", not "schemas") and fails on every v2 table with a
-#     NullPointerException in SchemaParser, Java-written ones included.
-#     Cloudera's 7.1.9 build of Impala 4.0 carries Iceberg 1.3.0; Apache's
-#     does not, so the Iceberg tables are probed and reported, not asserted.
-#   - It has no BINARY type (Impala 4.1 added it); a binary column is read as
-#     STRING, which is how Impala 4.0 itself maps an unannotated BYTE_ARRAY.
+# The binary column is read as STRING in the plain table, the way Impala maps
+# an unannotated BYTE_ARRAY; the Iceberg tables carry it as BINARY.
 
 IMPALA_HMS_IMAGE=apache/impala:$IMPALA_TAG-impala_quickstart_hms
 IMPALA_CLIENT_IMAGE=${CDP_PYTHON_IMAGE:-python:3.11-slim}
@@ -114,16 +106,9 @@ else
 	exit 1
 fi
 
-if [ "$IMPALA_TAG" = 4.0.0 ]; then
-	log "probe: Impala $IMPALA_TAG on the Iceberg tables (reported, not asserted)"
-	impala "SELECT 'accounts', count(*) FROM cdp.accounts" "SELECT 'daily', count(*) FROM cdp.daily"
-else
-	# A later Impala (CDP 7.3.1 ships 4.4) carries an Iceberg that reads v2
-	# tables, so it answers read.sql like the other engines.
-	log "read: Impala $IMPALA_TAG through the Iceberg tables"
-	queries=()
-	while IFS= read -r q; do queries+=("$q"); done < <(grep -v '^--' "$HERE/read.sql" |
-		tr '\n' ' ' | tr ';' '\n' | sed '/^[[:space:]]*$/d')
-	impala "${queries[@]}" | answers >"$WORK/impala.tsv" || true
-	check "impala $IMPALA_TAG" "$WORK/impala.tsv"
-fi
+log "read: Impala $IMPALA_TAG through the Iceberg tables"
+queries=()
+while IFS= read -r q; do queries+=("$q"); done < <(grep -v '^--' "$HERE/read.sql" |
+	tr '\n' ' ' | tr ';' '\n' | sed '/^[[:space:]]*$/d')
+impala "${queries[@]}" | answers >"$WORK/impala.tsv" || true
+check "impala $IMPALA_TAG" "$WORK/impala.tsv"
