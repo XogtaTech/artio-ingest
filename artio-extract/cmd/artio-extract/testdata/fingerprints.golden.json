@@ -94,13 +94,13 @@
     ]
   },
   "artio-decode/testdata/ms.cpy": {
-    "fingerprint": "sha256:ba738f1050d6860a8c5a7f02bd874dc63066ab2a79268edf45cef0aac1fd9f63",
+    "fingerprint": "sha256:0cc2825c2472732707be84de4cb902c04bc24b887fe1ed30e7f55ec252d05bcc",
     "types": [
       "ms_type display:cat0:x1",
-      "ms_cname display:cat0:x6",
-      "ms_cid display:cat1:d4.s0",
-      "ms_pname display:cat0:x4",
-      "ms_page display:cat1:d2.s0"
+      "ms_company_ms_cname display:cat0:x6",
+      "ms_company_ms_cid display:cat1:d4.s0",
+      "ms_person_ms_pname display:cat0:x4",
+      "ms_person_ms_page display:cat1:d2.s0"
     ]
   },
   "artio-decode/testdata/nest.cpy": {
@@ -111,10 +111,10 @@
     ]
   },
   "artio-decode/testdata/nonterm.cpy": {
-    "fingerprint": "sha256:d399852015f2c9f156dcc077d68cf10a58c4fbde2f855c351582043d47b8a992",
+    "fingerprint": "sha256:edcfb3df0d7ef33f06341eaeb2028554aae5ae158707ccea55383e4894a4f732",
     "types": [
-      "nt_a display:cat0:x2",
-      "nt_b display:cat0:x2",
+      "nt_grp_nt_a display:cat0:x2",
+      "nt_grp_nt_b display:cat0:x2",
       "nt_c display:cat1:d1.s0"
     ]
   },
@@ -127,21 +127,20 @@
     ]
   },
   "artio-decode/testdata/occurs_group.cpy": {
-    "fingerprint": "sha256:488257ff455b2557fa14a1f8750560a46fbdd2a3478f0683c3a8edb3703daa31",
+    "fingerprint": "sha256:89d2ba67ce43d2d5988528c2c752c0514b70c7c823e541c51b95722f2552cd3b",
     "types": [
       "og_id display:cat1:d4.s0",
-      "og_street display:cat0:x12",
-      "og_zip display:cat1:d5.s0",
+      "og_addr_og_street display:cat0:x12",
+      "og_addr_og_zip display:cat1:d5.s0",
       "og_codes display:cat0:x3:occurs4",
       "og_amts usage2:cat1:d7.s2:signed:occurs3"
     ]
   },
   "artio-decode/testdata/odo.cpy": {
-    "fingerprint": "sha256:c7e37b04ab9551fec2408d2a4c2141f15deec0c68d617283949b0838a497e79b",
+    "fingerprint": "sha256:fce4628cf352f65e5d4c8323dc8737fe533263ca13262e2df703310fcff9acb8",
     "types": [
       "odo_count display:cat1:d2.s0",
-      "odo_code display:cat0:x3",
-      "odo_qty usage2:cat1:d4.s0"
+      "odo_item group{odo_code=display:cat0:x3,odo_qty=usage2:cat1:d4.s0}:occurs5"
     ]
   },
   "artio-decode/testdata/pscale.cpy": {

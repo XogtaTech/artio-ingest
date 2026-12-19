@@ -15,7 +15,6 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-tokstage"
 	"github.com/xogtatech/gomainframe/copybook"
 
-	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
@@ -105,7 +104,8 @@ func runPremint(args []string) int {
 	// Every column but the collected ones is dropped, so it is never decoded.
 	var drop []string
 	found := map[string]bool{}
-	for _, f := range manifest.FieldsFromNode(root) {
+	shape, _ := cfgFor("", "", "", "")
+	for _, f := range writtenFields(root, shape) {
 		keep := false
 		for _, c := range collect {
 			if strings.EqualFold(f.Name, c) {

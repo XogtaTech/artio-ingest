@@ -13,8 +13,6 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 	"github.com/xogtatech/gomainframe/copybook"
 	"github.com/xogtatech/mainframeconv/config"
-
-	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
 )
 
 type nopCloser struct{ io.Writer }
@@ -79,8 +77,7 @@ func TestPScaleThroughTheExtractDecode(t *testing.T) {
 	if err := copybook.Layout(root); err != nil {
 		t.Fatal(err)
 	}
-	fields := manifest.FieldsFromNode(root)
-	annotateWrittenTypes(fields, root, config.Default())
+	fields := writtenFields(root, config.Default())
 	types := map[string]string{}
 	for _, f := range fields {
 		types[f.Name] = f.IcebergType
