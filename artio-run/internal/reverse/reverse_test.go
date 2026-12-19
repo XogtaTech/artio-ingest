@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,6 +49,15 @@ func write(t *testing.T, dir, name, body string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// connsFile writes a connections file whose settlement entry is a local
+// directory, with the path JSON-encoded (a Windows path has backslashes).
+func connsFile(t *testing.T, dir, base string) string {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"connections": map[string]any{
+		"settlement": map[string]string{"driver": "file", "basePath": base}}})
+	return write(t, dir, "conns.json", string(b))
 }
 
 func load(t *testing.T, body string) (*Contract, error) {
@@ -202,7 +212,7 @@ func fakeVault(t *testing.T, refuse map[string]string) *httptest.Server {
 func TestValidateChecksTheGrantPerColumn(t *testing.T) {
 	dir := t.TempDir()
 	c, _ := load(t, baseContract)
-	conns := write(t, dir, "conns.json", `{"connections": {"settlement": {"driver": "file", "basePath": "`+dir+`"}}}`)
+	conns := connsFile(t, dir, dir)
 	tok := fakeToken(t, dir, map[string]any{"sub": "payments/chargeback-recon", "iss": "https://o", "run_id": "r1", "artio_purpose": "chargeback"})
 
 	ok := fakeVault(t, nil)
@@ -252,6 +262,9 @@ func TestPlaintextOnlyToLoopback(t *testing.T) {
 // fakeETL is an artio-etl stand-in: it writes the result the test gives it
 // and, for the tokens step, a CSV of tokens.
 func fakeETL(t *testing.T, binDir, deliverResult string, deliverExit int) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the artio-etl stand-in is a shell script")
+	}
 	script := `#!/bin/sh
 doc=""; wh=""
 while [ $# -gt 0 ]; do
@@ -279,7 +292,7 @@ func TestRunRecordsTheAuditJoin(t *testing.T) {
 	c, _ := load(t, baseContract)
 	path := write(t, dir, "c.yaml", baseContract)
 	out := filepath.Join(dir, "out")
-	conns := write(t, dir, "conns.json", `{"connections": {"settlement": {"driver": "file", "basePath": "`+out+`"}}}`)
+	conns := connsFile(t, dir, out)
 	tok := fakeToken(t, dir, map[string]any{"sub": "payments/chargeback-recon", "iss": "https://o", "run_id": "orch-1"})
 	v := fakeVault(t, nil)
 	defer v.Close()
@@ -316,7 +329,7 @@ func TestSealedPartialRemovedWhenDeliveryFails(t *testing.T) {
 	}
 	path := write(t, dir, "c.yaml", body)
 	base := filepath.Join(dir, "dest")
-	conns := write(t, dir, "conns.json", `{"connections": {"settlement": {"driver": "file", "basePath": "`+base+`"}}}`)
+	conns := connsFile(t, dir, base)
 	tok := fakeToken(t, dir, map[string]any{"sub": "p/j", "iss": "https://o"})
 	var exported []string
 	v := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
