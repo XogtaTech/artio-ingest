@@ -8,9 +8,12 @@
 #   sh estate.sh verify    check each host holds only its roles' secrets
 #   sh estate.sh unseal    unseal the custody host's Vault (VAULT_UNSEAL=manual)
 #   sh estate.sh harvest   copy every log, metric and artifact to this machine
-#   sh estate.sh promote custody|keyring
+#   sh estate.sh promote custody|keyring [--old-primary-is-down=powered-off|isolated]
 #                          fail a vault's database over to its standby (see
 #                          "promote" below); run it again to fail back
+#   sh estate.sh rejoin custody|keyring
+#                          rebuild the side the vault does not use as its
+#                          synchronous standby (after a forced promote)
 #   sh estate.sh replication custody|keyring
 #                          pg_stat_replication as the vault's primary sees it
 #
@@ -939,6 +942,18 @@ cmd_status() { load_inventory; hosts_each status_one; }
 # reached is not rebuilt; the vault then serves lookups and refuses to mint
 # until a standby attaches, which is the guarantee working, not a fault.
 #
+# Fencing fails closed. The old primary is stopped and then checked: no
+# postmaster, no postgres process left in its data directory, nothing
+# answering on its port. Until that check passes nothing is promoted, and when
+# it fails with the old primary still serving, the services go back to it.
+# An old primary that cannot be reached cannot be checked, and an SSH timeout
+# says nothing about whether its Postgres still takes writes, so promote
+# refuses. The operator may fence it some other way (power it off, cut it from
+# the network) and say so with --old-primary-is-down=powered-off|isolated; that
+# statement is appended to $STATE/fence-audit.log before anything changes. The
+# new primary then has no standby, so the vault does not mint until
+# "estate.sh rejoin <vault>" rebuilds the returned host as its standby.
+#
 # What it does not cover: losing the vault host itself. The services and
 # custody's HashiCorp Vault live there only, so a dead vault host is a
 # reinstall (estate.sh install) against the promoted database, not this.
@@ -955,6 +970,41 @@ command -v pg_create_standby >/dev/null 2>&1 || { echo "no installed role carrie
 . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
 q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
+# pg_down: true only when cluster CL is verifiably not running. WHY says what
+# is still there when it is not.
+pg_down() {
+	WHY=""
+	if pg_lsclusters -h 2>/dev/null | awk -v c="$CL" "\$2 == c && \$4 !~ /^down/" | grep -q .; then
+		WHY="pg_lsclusters reports $CL online"; return 1
+	fi
+	data=$(pg_lsclusters -h 2>/dev/null | awk -v c="$CL" "\$2 == c { print \$6 }")
+	if [ -n "$data" ]; then
+		data=$(readlink -f "$data")
+		if [ -s "$data/postmaster.pid" ]; then
+			pid=$(head -1 "$data/postmaster.pid")
+			if [ -n "$pid" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = postgres ]; then
+				WHY="postmaster $pid is alive"; return 1
+			fi
+		fi
+		# A postmaster killed with -9 leaves its backends running, and they
+		# can still commit; each one works in the data directory.
+		for p in $(pgrep -u postgres 2>/dev/null || true); do
+			if [ "$(readlink -f "/proc/$p/cwd" 2>/dev/null)" = "$data" ]; then
+				WHY="postgres process $p still runs in $data"; return 1
+			fi
+		done
+	fi
+	for h in /var/run/postgresql 127.0.0.1 "$THIS_BIND_IP"; do
+		rc=0; pg_isready -q -h "$h" -p "$PORT" >/dev/null 2>&1 || rc=$?
+		[ "$rc" -eq 2 ] || { WHY="something answers on $h:$PORT"; return 1; }
+	done
+}
+start_units() {
+	systemctl ${START_VERB:-start} $UNITS
+	for p in $READY_PORTS; do
+		wait_http "http://$THIS_BIND_IP:$p/ready" 120 || fail "nothing ready on $THIS_BIND_IP:$p"
+	done
+}
 case $ACT in
 state )
 	if pg_lsclusters -h 2>/dev/null | awk -v c="$CL" "\$2 == c && \$4 ~ /^online/" | grep -q .; then
@@ -964,11 +1014,22 @@ state )
 	fi ;;
 fence )
 	# The services first, so nothing writes while the database changes hands.
-	if [ -n "$UNITS" ]; then systemctl stop $UNITS 2>/dev/null || true; echo "stopped: $UNITS"; fi
+	# Neither half reports success it has not checked: the exit status of a
+	# stop is only a hint, what is still running afterwards is the answer.
+	if [ -n "$UNITS" ]; then
+		systemctl stop $UNITS >/dev/null 2>&1 || true
+		for u in $UNITS; do
+			if systemctl is-active --quiet "$u"; then fail "$u is still active after systemctl stop"; fi
+		done
+		echo "stopped: $UNITS"
+	fi
 	if [ -n "$CL" ]; then
 		pg_ctlcluster "$PG_VERSION" "$CL" stop -m fast >/dev/null 2>&1 ||
 			pg_ctlcluster "$PG_VERSION" "$CL" stop -m immediate >/dev/null 2>&1 || true
-		echo "fenced: $CL stopped"
+		n=0; until pg_down; do
+			n=$((n + 1)); [ $n -lt 15 ] || fail "$CL is not verifiably stopped: $WHY"; sleep 1
+		done
+		echo "fenced: $CL is down (no live postmaster, no postgres process in its data directory, nothing answers on port $PORT)"
 	fi ;;
 promote )
 	pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null
@@ -1019,11 +1080,21 @@ repoint )
 		chmod --reference="$f" "$f.new"; chown --reference="$f" "$f.new"
 		mv -f "$f.new" "$f"
 	done
-	systemctl start $UNITS
-	for p in $READY_PORTS; do
-		wait_http "http://$THIS_BIND_IP:$p/ready" 120 || fail "nothing ready on $THIS_BIND_IP:$p after the repoint"
-	done
-	echo "repointed: the vault uses $DSN_HOST:$DSN_PORT and is ready" ;;
+	if [ -n "$READY_PORTS" ]; then
+		start_units
+		echo "repointed: the vault uses $DSN_HOST:$DSN_PORT and is ready"
+	else
+		# No standby: custody refuses to start and the keyring to mint until
+		# one is synchronous, so readiness is not waited for here.
+		systemctl start $UNITS || true
+		echo "repointed: the vault uses $DSN_HOST:$DSN_PORT; it has no standby yet"
+	fi ;;
+start )
+	start_units
+	echo "started: $UNITS" ;;
+dsn )
+	set -- $DSN_FILES
+	sed -n "s#.*@\([^/@]*\)/.*#\1#p" "$1" | head -1 ;;
 replication )
 	q "SELECT application_name, client_addr, state, sync_state, replay_lag FROM pg_stat_replication" ;;
 esac
@@ -1077,49 +1148,144 @@ promote_sides() {
 
 side_state() { promote_on "$1" ACT=state CL="$2" PORT="$3" 2>/dev/null || echo unreachable; }
 
+# A note in $STATE/fence-audit.log, made before the action it records, so a
+# forced promotion is on file even when what follows fails.
+audit() {
+	printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${USER:-unknown}" "$*" >>"$STATE/fence-audit.log" ||
+		fail "could not write $STATE/fence-audit.log; nothing has been changed"
+}
+
 cmd_promote() {
 	load_inventory
-	promote_sides "${1:-}"
+	want="" down=""
+	for arg in "$@"; do
+		case $arg in
+			--old-primary-is-down=* ) down=${arg#*=} ;;
+			-* ) fail "usage: estate.sh promote custody|keyring [--old-primary-is-down=powered-off|isolated]" ;;
+			* ) [ -z "$want" ] || fail "usage: estate.sh promote custody|keyring"; want=$arg ;;
+		esac
+	done
+	case $down in
+		"" | powered-off | isolated ) ;;
+		* ) fail "--old-primary-is-down takes powered-off or isolated: how the old primary was fenced" ;;
+	esac
+	promote_sides "$want"
 	a=$(side_state "$A_PUB" "$A_CL" "$A_PORT")
 	b=$(side_state "$B_PUB" "$B_CL" "$B_PORT")
 	say "$vault: $A_NAME/$A_CL is $a, $B_NAME/$B_CL is $b"
 	if [ "$b" = standby ]; then
 		# Fail over: the standby side becomes the primary.
-		N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
-		O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT O_STATE=$a O_PEER=$A_PEER_IP
+		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
+		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT O_STATE=$a O_PEER=$A_PEER_IP
 		DSN_HOST=$B_IP; [ "$B_IP" = 127.0.0.1 ] && DSN_HOST=localhost
 		APP_FROM=$A_IP; [ "$B_IP" = 127.0.0.1 ] && APP_FROM=""
 	elif [ "$a" = standby ]; then
 		# Fail back: the vault host's own cluster becomes the primary again.
-		N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
-		O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT O_STATE=$b O_PEER=$B_IP
+		N_NAME=$A_NAME N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
+		O_NAME=$B_NAME O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT O_STATE=$b O_PEER=$B_IP
 		DSN_HOST=localhost APP_FROM=""
+	elif [ "$a" = primary ] && [ "$b" = primary ]; then
+		fail "$vault: both sides are primaries; run estate.sh rejoin $vault to rebuild the one the vault does not use"
 	else
 		fail "$vault: neither side is a standby ($A_NAME $a, $B_NAME $b); nothing to promote"
 	fi
 	DSN_PORT=$N_PORT
-	step "$vault: stop the vault services and fence the old primary"
-	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" ||
-		warn "could not stop the services on $A_NAME"
-	if [ "$O_STATE" != unreachable ]; then
-		promote_on "$O_PUB" ACT=fence CL="$O_CL" UNITS="''" || fail "could not fence $O_CL"
+	# The vault host is the old primary's host on a fail-over; on a fail-back
+	# it is the new primary's and was reachable a moment ago.
+	if [ "$O_STATE" = unreachable ]; then
+		[ -n "$down" ] || fail "$vault: the old primary $O_NAME/$O_CL cannot be reached, so it cannot be stopped or checked.
+  An unreachable host may still be taking writes; promoting now risks two primaries.
+  Nothing has been changed. Fence $O_NAME yourself (power it off, or cut it from
+  the network), then state how and run again:
+    estate.sh promote $vault --old-primary-is-down=powered-off   # or =isolated
+  The statement is recorded in $STATE/fence-audit.log."
+		audit "promote $vault: $O_NAME/$O_CL unreachable, operator states it is $down; promoting $N_NAME/$N_CL without fencing it"
+		warn "$O_NAME/$O_CL is unreachable; promoting on your statement that it is $down (recorded in $STATE/fence-audit.log)"
+		if [ "$O_PUB" != "$A_PUB" ]; then
+			step "$vault: stop the vault services"
+			promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" ||
+				fail "$vault: the services on $A_NAME did not stop; nothing has been promoted"
+		fi
 	else
-		warn "the old primary is unreachable and cannot be fenced; make sure it stays down"
+		[ -z "$down" ] || fail "$vault: $O_NAME/$O_CL answers ($O_STATE), so it is fenced by stopping it, not by --old-primary-is-down; run without it"
+		step "$vault: stop the vault services and fence the old primary"
+		promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" ||
+			fail "$vault: the services on $A_NAME did not stop; nothing has been promoted"
+		if ! promote_on "$O_PUB" ACT=fence CL="$O_CL" PORT="$O_PORT" UNITS="''"; then
+			if [ "$(side_state "$O_PUB" "$O_CL" "$O_PORT")" = primary ]; then
+				promote_on "$A_PUB" ACT=start UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" ||
+					warn "the services on $A_NAME did not come back; start them by hand"
+				fail "$vault: $O_NAME/$O_CL could not be fenced and is still the primary; the services are back on it and nothing has been promoted"
+			fi
+			fail "$vault: $O_NAME/$O_CL could not be verified stopped; nothing has been promoted and the services on $A_NAME are stopped. Stop it, or power the host off and use --old-primary-is-down"
+		fi
 	fi
 	step "$vault: promote $N_CL"
 	promote_on "$N_PUB" ACT=promote CL="$N_CL" PORT="$N_PORT" PEER="$O_PEER" \
 		DB="$DB" APPROLE="$APPROLE" APP_FROM="'$APP_FROM'" || fail "the promotion failed"
-	if [ "$O_STATE" != unreachable ]; then
-		step "$vault: rebuild $O_CL as the synchronous standby"
-		promote_on "$O_PUB" ACT=rebuild CL="$O_CL" PORT="$O_PORT" PEER="$N_IP" PEERPORT="$N_PORT" \
-			REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed"
-		promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous"
-	else
-		warn "$vault has no standby now: it will serve lookups and refuse to mint until one attaches"
+	if [ "$O_STATE" = unreachable ]; then
+		if [ "$O_PUB" = "$A_PUB" ]; then
+			warn "$vault: the vault host $A_NAME is the one that is down: reinstall it against $N_NAME/$N_CL (estate.sh install)"
+			return 0
+		fi
+		step "$vault: point the services at the new primary"
+		promote_on "$A_PUB" ACT=repoint DSN_FILES="'$DSN_FILES'" DSN_HOST="$DSN_HOST" DSN_PORT="$DSN_PORT" \
+			UNITS="'$START_UNITS'" READY_PORTS="''" || fail "the services could not be repointed"
+		warn "$vault has no standby: it does not mint until $O_NAME is back and estate.sh rejoin $vault has run"
+		return 0
 	fi
+	step "$vault: rebuild $O_CL as the synchronous standby"
+	promote_on "$O_PUB" ACT=rebuild CL="$O_CL" PORT="$O_PORT" PEER="$N_IP" PEERPORT="$N_PORT" \
+		REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed"
+	promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous"
 	step "$vault: point the services at the new primary"
 	promote_on "$A_PUB" ACT=repoint DSN_FILES="'$DSN_FILES'" DSN_HOST="$DSN_HOST" DSN_PORT="$DSN_PORT" \
 		UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "the services did not come back"
+	cmd_replication_on "$N_PUB" "$N_PORT"
+}
+
+# cmd_rejoin <vault>: after a promote that could not fence the old primary,
+# rebuild that side as the standby of the one the vault's DSN files name. The
+# DSN files decide, not the database: a host that comes back after a forced
+# promote may well start as a primary too, and it is the stale one.
+cmd_rejoin() {
+	load_inventory
+	promote_sides "${1:-}"
+	dsn=$(promote_on "$A_PUB" ACT=dsn DSN_FILES="'$DSN_FILES'") || fail "could not read the vault's DSN on $A_NAME"
+	host=${dsn%:*} port=${dsn##*:}
+	if [ "$B_IP" != 127.0.0.1 ] && [ "$host" = "$B_IP" ]; then
+		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
+		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT
+	elif [ "$port" = "$A_PORT" ]; then
+		N_NAME=$A_NAME N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
+		O_NAME=$B_NAME O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT
+	elif [ "$port" = "$B_PORT" ]; then
+		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
+		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT
+	else
+		fail "$vault: the DSN names $dsn, which is neither side"
+	fi
+	n=$(side_state "$N_PUB" "$N_CL" "$N_PORT")
+	o=$(side_state "$O_PUB" "$O_CL" "$O_PORT")
+	say "$vault: the vault uses $N_NAME/$N_CL ($n); $O_NAME/$O_CL is $o"
+	[ "$n" = primary ] || fail "$vault: $N_NAME/$N_CL is $n, not a primary; nothing to rejoin to"
+	[ "$o" != unreachable ] || fail "$vault: $O_NAME is still unreachable"
+	if [ "$o" = standby ]; then
+		say "$vault: $O_NAME/$O_CL is already a standby; nothing to do"
+		cmd_replication_on "$N_PUB" "$N_PORT"
+		return 0
+	fi
+	audit "rejoin $vault: rebuilding $O_NAME/$O_CL ($o) as the standby of $N_NAME/$N_CL"
+	step "$vault: fence $O_CL"
+	promote_on "$O_PUB" ACT=fence CL="$O_CL" PORT="$O_PORT" UNITS="''" ||
+		fail "$vault: $O_NAME/$O_CL could not be verified stopped; nothing has been rebuilt"
+	step "$vault: rebuild $O_CL as the synchronous standby"
+	promote_on "$O_PUB" ACT=rebuild CL="$O_CL" PORT="$O_PORT" PEER="$N_IP" PEERPORT="$N_PORT" \
+		REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed"
+	promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous"
+	step "$vault: restart the services"
+	promote_on "$A_PUB" ACT=start START_VERB=restart UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" ||
+		fail "the services did not come back"
 	cmd_replication_on "$N_PUB" "$N_PORT"
 }
 
@@ -1149,6 +1315,7 @@ case ${1:-} in
 	harvest ) shift; cmd_harvest "$@" ;;
 	watch )   shift; cmd_watch "$@" ;;
 	promote ) shift; cmd_promote "$@" ;;
+	rejoin )  shift; cmd_rejoin "$@" ;;
 	replication ) shift; cmd_replication "$@" ;;
 	* ) sed -n '2,40p' "$0"; exit 2 ;;
 esac

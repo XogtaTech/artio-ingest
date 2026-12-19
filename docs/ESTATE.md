@@ -485,13 +485,42 @@ It stops the vault's services, fences the old primary, promotes the standby
 application role over TLS), rebuilds the old primary as the new synchronous
 standby from a fresh base backup, points the services' DSN files at the new
 primary and waits for them to be ready. Both vaults refuse to mint without a
-synchronous standby, so minting resumes once the rebuild is synchronous; a
-side that cannot be reached is not rebuilt, and the vault serves lookups until
-a standby attaches. Running the same command again fails back.
+synchronous standby, so minting resumes once the rebuild is synchronous.
+Running the same command again fails back.
+
+**Fencing fails closed.** After stopping the services and the old primary's
+cluster, `promote` checks on that host that the services are inactive and the
+cluster is down: no live postmaster, no postgres process left in its data
+directory, nothing answering on its port. Nothing is promoted until that check
+passes. If it fails and the old primary is still serving, the services are
+started again against it and the vault is as it was; the standby stays a
+standby.
+
+**An unreachable old primary is refused.** A host that does not answer SSH may
+still be accepting writes, and promoting beside it would leave two primaries.
+`promote` changes nothing and says so. Fence the host by other means — power it
+off, or cut it from the network — and then state which:
+
+    sh estate.sh promote custody --old-primary-is-down=powered-off   # or =isolated
+
+The statement, the time and the operator's user name are appended to
+`estate-state/fence-audit.log` before anything changes. The standby is then
+promoted without a standby of its own, so the vault does not mint (custody's
+tokenizer does not start) until one attaches. When the old host is back — it
+may come up as a primary, and it is the stale one — rebuild it as the standby
+of the side the vault's DSN files name:
+
+    sh estate.sh rejoin custody
+
+`rejoin` fences that side with the same check, rebuilds it, waits for it to be
+synchronous, restarts the services and records itself in the same log. The
+override is only accepted for an old primary that cannot be reached; one that
+answers is fenced by stopping it.
 
 The vault services and custody's HashiCorp Vault live on the vault host, so
 this covers the loss of the vault's database, not of the vault host itself:
-a lost vault host is a reinstall of that host against the promoted database.
+a lost vault host is a reinstall of that host against the promoted database
+(the override promotes the standby and stops there).
 The rebuild copies the whole database, and the old primary's data directory
 is kept beside it as `<cluster>.stale-<time>`; budget the disk for both.
 
