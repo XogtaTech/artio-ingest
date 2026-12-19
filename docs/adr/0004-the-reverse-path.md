@@ -219,11 +219,10 @@ They are JVM functions, not Python UDFs:
 - **Batching.** A Spark extension lifts them out of a projection at analysis.
   An operator then reveals a partition's values in batches through the jar's
   HTTP client, under the same rules as the engines' clients.
-- **No Python.** No Python worker or pickling is involved, so the functions
-  behave the same on Spark 3.3, 3.5 and 4, whatever the Python version. This
-  matters on the platform floor (Cloudera CDP 7.1.9: Python 3.11, Java 17,
-  Spark 3.3 or 3.5), because Python UDFs on Apache Spark 3.3 with Python 3.11
-  are broken upstream (cloudpickle).
+- **No Python.** No Python worker or pickling is involved, and no value goes
+  through Python, so the functions behave the same on every Spark line the jar
+  is built for (Spark 3.5 and 4), whatever the Python version. The platform
+  floor is Cloudera Base 7.3.1 SP3: Spark 3.5.4, Python 3.11, JDK 17.
 - **The engine uses them too.** The PySpark engine's pipeline step builds its
   columns with these functions, so the step and SQL reveal the same way.
 - **Registration.** A session gets them from its configuration
