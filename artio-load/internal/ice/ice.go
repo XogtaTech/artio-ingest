@@ -19,6 +19,8 @@ package ice
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +30,7 @@ import (
 	"time"
 
 	"github.com/xogtatech/artio-ingest/artio-load/internal/catalogprofile"
+	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
 
@@ -781,6 +784,57 @@ func (h *Handle) ObjectSize(ctx context.Context, path string) (int64, bool) {
 		return 0, false
 	}
 	return st.Size(), true
+}
+
+// Holding is what an object store holds at a name a file is about to land
+// under.
+type Holding int
+
+const (
+	HoldsNothing Holding = iota // no object there
+	HoldsThis                   // the file's own bytes, by the manifest's digest
+	HoldsOther                  // something else, or something it cannot vouch for
+)
+
+// Holds reports what is at path, measured against the manifest's record of
+// the file about to land there. Only a matching SHA-256 is HoldsThis: a name
+// and a size are not evidence of content. The size is compared first, so an
+// object that differs in it is not read. comparable is false when what lands
+// is not the file the manifest describes (a field-id stamped rewrite), and
+// then anything there is HoldsOther.
+func (h *Handle) Holds(ctx context.Context, path string, file inmanifest.Part, comparable bool) Holding {
+	size, ok := h.ObjectSize(ctx, path)
+	if !ok {
+		return HoldsNothing
+	}
+	if !comparable || file.SHA256 == "" || (file.Bytes > 0 && size != file.Bytes) {
+		return HoldsOther
+	}
+	if _, digest, ok := h.ObjectSHA256(ctx, path); ok && digest == file.SHA256 {
+		return HoldsThis
+	}
+	return HoldsOther
+}
+
+// ObjectSHA256 reports the size and "sha256:<hex>" digest of an object the
+// table's FileIO can reach, streamed rather than read in, and false when
+// there is no such object or it cannot be read.
+func (h *Handle) ObjectSHA256(ctx context.Context, path string) (int64, string, bool) {
+	fs, err := h.Tbl.FS(ctx)
+	if err != nil {
+		return 0, "", false
+	}
+	f, err := fs.Open(ctx, path)
+	if err != nil {
+		return 0, "", false
+	}
+	defer f.Close()
+	sum := sha256.New()
+	n, err := io.Copy(sum, f)
+	if err != nil {
+		return 0, "", false
+	}
+	return n, "sha256:" + hex.EncodeToString(sum.Sum(nil)), true
 }
 
 func (h *Handle) ReadFile(ctx context.Context, path string) ([]byte, error) {

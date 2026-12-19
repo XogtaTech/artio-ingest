@@ -73,6 +73,17 @@ func sourceOpener(ctx context.Context, props map[string]string, localPaths []str
 	}
 }
 
+// eitherOpener reads the paths in first with one opener and every other path
+// with the other.
+func eitherOpener(first map[string]bool, a, b dq.Opener) dq.Opener {
+	return func(path string) (parquet.ReaderAtSeeker, io.Closer, error) {
+		if first[path] {
+			return a(path)
+		}
+		return b(path)
+	}
+}
+
 // checkDQ evaluates the contract's column-scoped rules over the files about to
 // be committed, and reports whether the load must stop.
 //
