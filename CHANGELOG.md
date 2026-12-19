@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.5.2 — 2026-12-19
+
+Every module is as at v1.5.1; this release is the installed estate
+(`release/estate`).
+
+### Estate installer
+
+- `estate.sh promote custody|keyring` fails a vault over to its standby:
+  it fences the old primary, promotes the standby, rebuilds the old primary
+  as its synchronous standby, repoints the vault services and waits for them
+  to report ready. Running it again fails back. `estate.sh replication
+  <vault>` shows the current primary's replication state. Drilled with the
+  primary killed mid-run: promoted in under 20 seconds, and the re-run
+  completed against the new primary. See "Failing a vault over" in
+  `docs/ESTATE.md`.
+- The target role writes catalog settings artio-load reads, and
+  `roles/target/load.sh` commits a job's Parquet to Iceberg and checks the
+  table's row count against the job's manifest.
+- `rehearse-lxd.sh smoke` runs every source in the inventory, whatever its
+  kind, and commits each one to Iceberg.
+
 ## v1.5.1 — 2026-12-19
 
 Modules released with it: `artio-run/v1.4.1` and `artio-extract/v1.4.2`.

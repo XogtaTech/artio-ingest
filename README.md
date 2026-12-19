@@ -19,7 +19,7 @@ the [Artio data platform](https://github.com/xogtatech/artio).
 
 ## Status
 
-The current release is v1.5.1 ([CHANGELOG.md](CHANGELOG.md)), and every push
+The current release is v1.5.2 ([CHANGELOG.md](CHANGELOG.md)), and every push
 to `main` is gated by CI. Two words below mean two different things:
 
 - **Live-tested**: run end to end against real servers or files in a recorded
@@ -133,7 +133,7 @@ make and no `replace` to resolve:
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.5.1 ships artio-extract v1.4.2 and artio-run v1.4.1, and the rest as they
+v1.5.2 ships artio-extract v1.4.2 and artio-run v1.4.1, and the rest as they
 were. Each release in [CHANGELOG.md](CHANGELOG.md) lists the module versions
 it ships, and those above are the current ones.
 
