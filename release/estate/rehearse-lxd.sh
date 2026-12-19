@@ -3,7 +3,10 @@
 #
 #   sh rehearse-lxd.sh up        make the containers and write an inventory
 #   sh rehearse-lxd.sh install   run estate.sh push + install against them
-#   sh rehearse-lxd.sh smoke     a 1M-row run through every source, into Iceberg
+#   sh rehearse-lxd.sh smoke     a 1M-row run through every source, into Iceberg,
+#                                and the first source's table read back to clear
+#                                values under the reveal grant (REHEARSE_REVEAL=no
+#                                skips that)
 #   sh rehearse-lxd.sh reboot cu restart a container, prove its services return
 #   sh rehearse-lxd.sh down      delete the containers
 #   sh rehearse-lxd.sh purge     delete the containers, the network and the profile
@@ -379,6 +382,16 @@ cmd_smoke() {
 			"sh /opt/xogta/target/current/role/load.sh /srv/xogta/loads/$h-$label.json bench.${label}_$t" </dev/null ||
 			{ say "  load failed for $h"; failed="$failed $h"; }
 	done
+	# The reverse path: the first source's table read back on the target,
+	# card numbers through Custody and the sealed column through Keyring,
+	# under the estate's grant, and matched to the vaults' audit.
+	first=$(printf '%s\n' "$srcs" | awk 'NR == 1 {print $1}')
+	if [ -n "$tgt" ] && [ "${REHEARSE_REVEAL:-yes}" != no ]; then
+		step "$tgt: reveal $first's $label"
+		t=$(printf '%s' "$first" | tr -c 'A-Za-z0-9_\n' _)
+		sh "$HERE/estate.sh" reveal "$tgt" "bench.${label}_$t" "$label-reveal" both ||
+			{ say "  reveal failed"; failed="$failed reveal"; }
+	fi
 	step "harvest"
 	sh "$HERE/estate.sh" harvest
 	[ -z "$failed" ] || fail "smoke failed on:$failed"

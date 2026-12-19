@@ -437,6 +437,9 @@ for target in $targets; do
 		# a benchmark on a fresh host needs nothing copied by hand.
 		if [ "$role" = source ]; then
 			cp "$here/docs/measurements/100m-ebcdic/harness/cust100.cpy" "$root/role/cust100.cpy"
+			# The reveal job runs on a source host as well as the target (estate.sh
+			# reveal): the same script, reading a copy of the target's catalog.
+			cp "$here/release/estate/roles/target/reveal.sh" "$root/role/reveal.sh"
 			[ "${BUNDLE_KAFKA:-}" = "" ] || [ "${BUNDLE_KAFKA:-}" = 0 ] || bundle_kafka "$root/role"
 		fi
 		# The artio-orchestra role carries the charts rather than binaries: the control

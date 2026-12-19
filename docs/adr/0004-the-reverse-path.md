@@ -253,8 +253,11 @@ They are JVM functions, not Python UDFs:
   answering positional `{"values": [...]}`. Engines deduplicate within a
   batch and send up to `ARTIO_REVEAL_BATCH` values per request (default
   4,096). The Go engine keeps `ARTIO_REVEAL_CONCURRENCY` requests in flight
-  (default 2, the extract's default for the same reason: two vaults, one
-  host). On Spark, the requests in flight are the tasks. The gateway splits a request
+  across the run (default 8: on the rehearsal estate two left both vaults
+  idle between answers, and past eight only the answer times grew;
+  [measurements/2026-12-19-reveal](../measurements/2026-12-19-reveal/README.md)),
+  reading ahead so a block's batches and their columns are revealed at once.
+  On Spark, the requests in flight are the tasks. The gateway splits a request
   into vaultsvc fetches no larger than its own vault principal's ceiling.
 - **Fail closed.** A refusal, an unreachable vault, a timeout, a missing
   token (422) or an erased subject (410) fails the run or the query. A

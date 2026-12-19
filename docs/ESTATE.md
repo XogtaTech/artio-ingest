@@ -161,6 +161,11 @@ only what its roles' setup reads; `estate.sh init` writes one per host into
 | target | `S3_ACCESS_KEY`, `S3_SECRET_KEY` |
 | orchestra | `GHCR_USERNAME`, `GHCR_TOKEN`, when the inventory gives them |
 
+One more key is not in `secrets.env`: the workload identity issuer's signing
+key ("Reading data back", below). It goes to the orchestra host alone, in
+`/etc/xogta/reveal/issuer.key`, and `verify` fails any other host that holds
+one. The vault hosts get the issuer's public keys and their reveal policy.
+
 A host with several roles gets the union. `sh estate.sh verify` (run by `up`
 and by the rehearsal) checks every host: its `secrets.env` names exactly its
 roles' set, nothing under `/etc/xogta` holds a Vault token, the unseal key, the
@@ -510,6 +515,78 @@ a lost vault host is a reinstall of that host against the promoted database
 (the override promotes the standby and stops there).
 The rebuild copies the whole database, and the old primary's data directory
 is kept beside it as `<cluster>.stale-<time>`; budget the disk for both.
+
+## Reading data back: reveal
+
+The extract protects on the way in; a job that needs clear values back (a
+chargeback reconciliation, a regulator's extract) asks the vaults that
+protected them. The design is
+[ADR 0004, "the reverse path"](adr/0004-the-reverse-path.md): the job presents
+a short-lived workload identity token, names a purpose, a column and a class,
+and each vault answers only what a grant in its reveal policy allows. Custody's
+gateway detokenises card numbers (`POST /v1/reveal/detokenize`), Keyring opens
+values sealed under a subject's key (`POST /v1/reveal/decrypt`), and each writes
+one `"msg":"reveal"` audit line per request, allowed or refused, without values.
+
+**What `init` sets up** (in `estate-state/reveal/`):
+
+| | |
+|---|---|
+| `issuer.key` | the workload identity issuer's RSA signing key. With Orchestra in the estate it is pushed to the orchestra host only, where it becomes the Secret `artio-orchestra-identity-issuer` in Orchestra's namespace, and each run's token is signed by Orchestra's issuer (`artio_orchestra_identity.oidc_issuer`, from the master image) in a short-lived pod that mounts it: the key never leaves the cluster. Without Orchestra, `estate.sh` signs the token itself. |
+| `jwks.json` | the issuer's public key, which both vaults trust |
+| `policy-custody.json`, `policy-keyring.json` | one grant each, for `REVEAL_PRINCIPAL` (default `estate/reveal`): purposes `REVEAL_PURPOSES` (default `reconciliation`), every column of class `pci` (Custody, CDE-attested) or `pii` (Keyring), `REVEAL_MAX_ROWS` values per 24 h, `REVEAL_MAX_PER_REQUEST` (65,536) in one request, `REVEAL_RATE` values a second, expiring `REVEAL_DAYS` (14) after `init`, approved by the two names in `REVEAL_APPROVERS`. An estate with grants of its own sets `REVEAL_POLICY_CUSTODY=<file>` and `REVEAL_POLICY_KEYRING=<file>` in the inventory, naming `jwks.json` as their issuer's `jwks_file`. |
+
+Both vaults take the audience `REVEAL_AUDIENCE` (default `artio-reveal`): a run
+presents one token to both, and Orchestra's issuer signs one audience per
+token. The custody role adds `-reveal-policy` and `-reveal-audience` to the
+gateway, and `-reveal-upstream-batch` and `-reveal-upstream-concurrency` from
+`/etc/xogta/custody-reveal.env` (`REVEAL_UPSTREAM_BATCH`, default 4,096, an
+engine's whole request in one fetch, and `REVEAL_UPSTREAM_CONCURRENCY`, default
+4); vaultsvc allows the gateway fetches of up to `REVEAL_FETCH_MAX` (default
+4,096) tokens. The keyring role adds
+`-reveal-policy` and `-reveal-audience` to artio-keyringd. The gateway,
+vaultsvc and artio-keyringd run with `LogRateLimitIntervalSec=0`: their audit
+lines are a record, and journald's default limit (10,000 lines in 30 seconds a
+service) would drop some under a bulk reveal. `REVEAL=off` in the inventory
+leaves the reveal routes off everywhere.
+
+**Running a reveal job.** From the operator's machine:
+
+    sh estate.sh reveal tgt bench.smoke_src1 recon-1 both
+
+reads the Iceberg table `bench.smoke_src1` (what the smoke run committed for
+`src1`) on `tgt` with artio-etl's Go engine and the `reveal` column property
+(artio-etl `docs/REVEAL.md`): `card_number` detokenised by Custody, `txt_01`
+opened by Keyring under its holder's key. The last word is `card` or `subject`
+for one vault alone, or `none` for the control: the same read and the same
+Parquet write with nothing revealed. The job runs on a target host against its
+catalog, or on a source host against a copy of it taken at the start. It:
+
+1. has the issuer sign a token for `REVEAL_PRINCIPAL` (Orchestra's issuer in a
+   pod of its own, or this machine) and puts it in the host's `/run/xogta/reveal/token`,
+   renewed every `REVEAL_TOKEN_REFRESH` seconds (1,200) for a long run;
+2. samples, every second, the CPU of the gateway, vaultsvc, artio-keyringd and
+   Postgres on the vault hosts;
+3. runs `role/reveal.sh` on the host: artio-etl with `ARTIO_VAULT_URI`,
+   `ARTIO_KEYRING_URI`, the token file and the host's estate certificate for
+   mutual TLS. `ARTIO_REVEAL_BATCH` and `ARTIO_REVEAL_CONCURRENCY` pass through.
+   The clear Parquet is counted and removed (`REVEAL_KEEP_OUTPUT=yes` keeps it);
+4. copies the vaults' reveal lines for the run home and matches them to the
+   engine's own counts: requests to allowed lines, values sent to the lines'
+   `requested` and `returned`, and every row of the table revealed.
+
+Everything lands in `estate-results/reveal/<label>/` (the run, the audit lines,
+the CPU samples, `summary.json`), and one line per run is appended to
+`estate-results/reveal/summary.tsv`: rows/s, values/s, the engine's CPU, the
+vault processes' average/peak cores, p50/p99 request latency at each vault (the
+audit lines' `duration`), and whether the audit reconciled.
+
+    sh estate.sh reveal-upstream 1000 8
+
+changes how the gateway resolves one reveal request through vaultsvc (tokens
+per fetch, fetches at once) and restarts it, raising the gateway's ceiling at
+vaultsvc when the batch exceeds it. `rehearse-lxd.sh smoke` ends with a reveal
+of the first source's table on the target.
 
 ## Verifying an installation
 

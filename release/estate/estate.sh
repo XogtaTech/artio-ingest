@@ -16,6 +16,12 @@
 #                          synchronous standby (after a forced promote)
 #   sh estate.sh replication custody|keyring
 #                          pg_stat_replication as the vault's primary sees it
+#   sh estate.sh reveal <host> <namespace.table> <label> [both|card|subject|none]
+#                          read a protected Iceberg table back to clear values
+#                          under the estate's reveal grant, and match the run to
+#                          the vaults' audit (see "reveal" below)
+#   sh estate.sh reveal-upstream <batch> <concurrency>
+#                          the custody gateway's fetches per reveal request
 #
 # Any of these takes ONLY="name name" to act on some hosts and not others:
 #
@@ -331,6 +337,17 @@ write_host_conf() {
 			printf 'STANDBY_OF=%s\nSTANDBY_PRIMARY_IP=%s\n' "$of" "$(primary_addr_of "$of")"
 		fi
 		tgt=$(role_addr target); [ -n "$tgt" ] && printf 'TARGET_BIND_IP=%s\n' "$tgt"
+		# The workload identity the vaults' reveal routes accept (see
+		# reveal_init): who issues it and the audience it names.
+		if reveal_enabled; then
+			printf 'REVEAL_ISSUER=%s\nREVEAL_AUDIENCE=%s\n' "$(reveal_issuer)" "$(reveal_audience)"
+			if has_role "$role" custody; then
+				for k in REVEAL_FETCH_MAX REVEAL_UPSTREAM_BATCH REVEAL_UPSTREAM_CONCURRENCY; do
+					eval "v=\${$k:-}"
+					[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
+				done
+			fi
+		fi
 		[ -n "${PARTITIONS:-}" ] && printf 'PARTITIONS=%s\n' "$PARTITIONS"
 		[ -n "${PG_VERSION:-}" ] && printf 'PG_VERSION=%s\n' "$PG_VERSION"
 		[ -n "${PG_DATA_ROOT:-}" ] && printf 'PG_DATA_ROOT=%s\n' "$PG_DATA_ROOT"
@@ -404,6 +421,9 @@ cmd_init() {
 		chmod 600 "$STATE/secrets.env"
 		say "issued the vault credentials and replication passwords"
 	fi
+
+	step "workload identity and reveal grants"
+	reveal_init
 
 	step "per-host configuration"
 	hosts_each write_host_conf
@@ -494,6 +514,7 @@ push_host() {
 	# separately from the estate it describes is a target list that goes stale.
 	[ -r "$STATE/prometheus.yml" ] && has_role "$roles" orchestra &&
 		scp -q "$STATE/prometheus.yml" "$SSH_USER@$public:/etc/xogta/prometheus.yml"
+	push_reveal "$name" "$roles" "$public"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; true"
 }
@@ -817,6 +838,453 @@ cmd_watch() {
 	done
 }
 
+# -------------------------------------------------------------------- reveal
+#
+# Authorised reads (artio-ingest ADR 0004). A job that needs clear values back
+# presents a short-lived workload identity token, and each vault answers only
+# what a grant in its reveal policy allows: Custody's gateway detokenises card
+# numbers, Keyring opens values sealed under a subject's key. Every request is
+# one "reveal" line on the vault's own log.
+#
+# What init sets up, in $STATE/reveal:
+#
+#   issuer.key       the workload identity issuer's RSA signing key. With
+#                    Orchestra in the estate it goes to the orchestra host
+#                    alone and becomes Orchestra's per-run issuer; without, it
+#                    stays here and estate.sh signs the token itself. A vault
+#                    host never holds it (verify checks).
+#   jwks.json        its public half, which both vaults trust
+#   policy-custody.json, policy-keyring.json
+#                    the grants: one for REVEAL_PRINCIPAL (default
+#                    estate/reveal), purposes REVEAL_PURPOSES (default
+#                    reconciliation), every column of class pci (Custody) or
+#                    pii (Keyring), REVEAL_MAX_ROWS per 24 h, at most
+#                    REVEAL_MAX_PER_REQUEST in one request, REVEAL_RATE values a
+#                    second, expiring REVEAL_DAYS (default 14) from init, and
+#                    approved by the two names in REVEAL_APPROVERS. An estate
+#                    with grants of its own names them instead:
+#                    REVEAL_POLICY_CUSTODY=<file> and REVEAL_POLICY_KEYRING=<file>
+#                    (their issuers' jwks_file is "jwks.json").
+#
+# Both vaults take the same audience, REVEAL_AUDIENCE (default artio-reveal):
+# a run presents one token, and Orchestra's issuer signs one audience per
+# token. REVEAL=off in the inventory leaves the reveal routes off everywhere.
+
+reveal_enabled() {
+	[ "${REVEAL:-on}" != off ] && { [ -n "$(role_addr custody)" ] || [ -n "$(role_addr keyring)" ]; }
+}
+reveal_audience() { printf '%s' "${REVEAL_AUDIENCE:-artio-reveal}"; }
+reveal_issuer() {
+	if [ -n "${REVEAL_ISSUER:-}" ]; then
+		printf '%s' "$REVEAL_ISSUER"
+	elif [ -n "$(role_addr orchestra)" ]; then
+		printf 'https://orchestra.%s/identity' "$ESTATE_NAME"
+	else
+		printf 'https://estate.%s/identity' "$ESTATE_NAME"
+	fi
+}
+
+reveal_init() {
+	if ! reveal_enabled; then
+		say "no reveal grants (REVEAL=off, or no vault in the inventory)"
+		return 0
+	fi
+	d="$STATE/reveal"
+	mkdir -p "$d"; chmod 700 "$d"
+	if [ ! -s "$d/issuer.key" ]; then
+		(umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$d/issuer.key" 2>/dev/null) ||
+			fail "could not generate the identity issuer's key"
+		say "issued the workload identity issuer's signing key"
+	fi
+	openssl pkey -in "$d/issuer.key" -pubout -out "$d/public-keys.pem" 2>/dev/null
+	openssl rsa -in "$d/issuer.key" -noout -text 2>/dev/null | grep -q 'publicExponent: 65537' ||
+		fail "$d/issuer.key: the issuer's key must have exponent 65537"
+	modulus=$(openssl rsa -in "$d/issuer.key" -noout -modulus 2>/dev/null | sed 's/^Modulus=//')
+	REVEAL_PRINCIPAL=${REVEAL_PRINCIPAL:-estate/reveal} \
+	REVEAL_PURPOSES=${REVEAL_PURPOSES:-reconciliation} \
+	REVEAL_APPROVERS=${REVEAL_APPROVERS:-estate-owner,security-officer} \
+	REVEAL_MAX_ROWS=${REVEAL_MAX_ROWS:-100000000000} \
+	REVEAL_MAX_PER_REQUEST=${REVEAL_MAX_PER_REQUEST:-65536} \
+	REVEAL_RATE=${REVEAL_RATE:-50000000} \
+	REVEAL_DAYS=${REVEAL_DAYS:-14} \
+	python3 - "$d" "$modulus" "$(reveal_issuer)" <<'PY' || fail "could not write the reveal policies"
+import base64, datetime, hashlib, json, os, sys
+d, modulus, issuer = sys.argv[1:]
+b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+jwk = {"e": "AQAB", "kty": "RSA", "n": b64(bytes.fromhex(modulus))}
+# RFC 7638: the key id Orchestra's issuer puts in every token it signs.
+kid = b64(hashlib.sha256(json.dumps(jwk, separators=(",", ":"), sort_keys=True).encode()).digest())
+jwk.update(kid=kid, use="sig", alg="RS256")
+json.dump({"keys": [jwk]}, open(os.path.join(d, "jwks.json"), "w"), indent=1)
+env = os.environ
+principal = env["REVEAL_PRINCIPAL"]
+approvers = [a.strip() for a in env["REVEAL_APPROVERS"].split(",") if a.strip()]
+if len(set(approvers)) < 2 or principal in approvers:
+    sys.exit("REVEAL_APPROVERS needs two distinct names, neither of them the principal")
+not_after = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=int(env["REVEAL_DAYS"]))).strftime("%Y-%m-%dT%H:%M:%SZ")
+for vault, cls in (("custody", "pci"), ("keyring", "pii")):
+    grant = {
+        "id": "estate-reveal", "principal": principal,
+        "purposes": [p.strip() for p in env["REVEAL_PURPOSES"].split(",") if p.strip()],
+        "columns": ["*"], "classes": [cls],
+        "max_rows_per_request": int(env["REVEAL_MAX_PER_REQUEST"]),
+        "max_rows": int(env["REVEAL_MAX_ROWS"]), "window": "24h",
+        "rate_per_second": float(env["REVEAL_RATE"]), "burst": int(float(env["REVEAL_RATE"])),
+        "not_after": not_after, "approved_by": approvers,
+    }
+    if vault == "custody":
+        grant["cde_attested"] = True
+    policy = {"issuers": [{"issuer": issuer, "jwks_file": "jwks.json"}], "grants": [grant]}
+    json.dump(policy, open(os.path.join(d, "policy-%s.json" % vault), "w"), indent=1)
+PY
+	for vault in custody keyring; do
+		eval "own=\${REVEAL_POLICY_$(printf '%s' "$vault" | tr a-z A-Z):-}"
+		if [ -n "$own" ]; then
+			[ -r "$own" ] || fail "REVEAL_POLICY_$(printf '%s' "$vault" | tr a-z A-Z)=$own is not readable"
+			cp "$own" "$d/policy-$vault.json"
+			say "$vault: the estate's own reveal policy, $own"
+		fi
+	done
+	say "issuer $(reveal_issuer), audience $(reveal_audience); grants for ${REVEAL_PRINCIPAL:-estate/reveal} in $d"
+}
+
+# push_reveal <name> <roles> <public>: the policy and the issuer's public keys
+# to each vault host, the signing key to the orchestra host and nowhere else.
+push_reveal() {
+	reveal_enabled || return 0
+	d="$STATE/reveal"
+	files=""
+	has_role "$2" custody && files="$files $d/policy-custody.json $d/jwks.json"
+	has_role "$2" keyring && files="$files $d/policy-keyring.json $d/jwks.json"
+	has_role "$2" orchestra && files="$files $d/issuer.key $d/public-keys.pem"
+	if [ -z "$files" ]; then
+		ssh "$SSH_USER@$3" "rm -rf /etc/xogta/reveal"
+		return 0
+	fi
+	# shellcheck disable=SC2086
+	ssh "$SSH_USER@$3" "rm -rf /etc/xogta/reveal && install -d -m 0700 /etc/xogta/reveal" &&
+		scp -q $(printf '%s\n' $files | sort -u) "$SSH_USER@$3:/etc/xogta/reveal/" &&
+		ssh "$SSH_USER@$3" "chmod 600 /etc/xogta/reveal/*" || fail "$1: could not push the reveal files"
+}
+
+# reveal_token <run id>: a workload identity token for REVEAL_PRINCIPAL, on
+# stdout, for both vaults' audience. With Orchestra in the estate it is signed
+# by Orchestra's issuer (artio_orchestra_identity.oidc_issuer, from the master
+# image) in a pod of its own that mounts the issuer secret, the key never
+# leaving the cluster; otherwise it is signed here. Never printed: the caller
+# pipes it to the host that runs.
+REVEAL_MINT_PY='
+import os, sys
+from pathlib import Path
+from artio_orchestra_identity.oidc_issuer import OidcTokenIssuer
+sub, aud, ttl, run_id = sys.argv[1:5]
+issuer = OidcTokenIssuer.from_file(os.environ["ARTIO_ORCHESTRA_IDENTITY_ISSUER_URL"],
+                                   Path(os.environ["ARTIO_ORCHESTRA_IDENTITY_ISSUER_KEY_FILE"]))
+project, _, job = sub.partition("/")
+sys.stdout.write(issuer.issue(sub, aud, int(ttl), {"project": project, "job": job or project, "run_id": run_id}).token)
+'
+reveal_token() {
+	sub=${REVEAL_PRINCIPAL:-estate/reveal}
+	ttl=${REVEAL_TOKEN_TTL:-3600}
+	orch=$(hosts_lines | awk '{ n = split($2, r, ","); for (i = 1; i <= n; i++) if (r[i] == "orchestra") { print $3; exit } }')
+	if [ -n "$orch" ]; then
+		ns=${ARTIO_ORCHESTRA_NS:-artio-orchestra}
+		overrides=$(python3 - "$REVEAL_MINT_PY" "$sub" "$(reveal_audience)" "$ttl" "$1" "$(reveal_issuer)" <<'PY'
+import json, sys
+code, sub, aud, ttl, run_id, iss = sys.argv[1:]
+key = "/var/run/artio-orchestra/identity-issuer"
+print(json.dumps({"spec": {
+    "securityContext": {"runAsNonRoot": True, "fsGroup": 10001},
+    "containers": [{
+        "name": "mint", "image": "IMAGE", "command": ["python", "-c", code, sub, aud, ttl, run_id],
+        "env": [{"name": "ARTIO_ORCHESTRA_IDENTITY_ISSUER_URL", "value": iss},
+                {"name": "ARTIO_ORCHESTRA_IDENTITY_ISSUER_KEY_FILE", "value": key + "/signing-key.pem"}],
+        "volumeMounts": [{"name": "issuer", "mountPath": key, "readOnly": True}]}],
+    "volumes": [{"name": "issuer", "secret": {"secretName": "artio-orchestra-identity-issuer",
+                 "defaultMode": 288, "items": [{"key": "signing-key.pem", "path": "signing-key.pem"}]}}]}}))
+PY
+)
+		# shellcheck disable=SC2029,SC2016
+		printf '%s' "$overrides" | ssh "$SSH_USER@$orch" "
+			set -e
+			k() { k3s kubectl -n $ns \"\$@\"; }
+			img=\$(k get deploy artio-orchestra-master-control -o jsonpath='{.spec.template.spec.containers[?(@.name==\"scheduler\")].image}')
+			o=\$(sed \"s|IMAGE|\$img|\")
+			name=reveal-mint-\$(date +%s%N | tail -c 9)
+			k run \$name --image=\"\$img\" --restart=Never --quiet --attach --rm --overrides=\"\$o\" 2>/dev/null"
+		return
+	fi
+	d="$STATE/reveal"
+	b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+	kid=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["keys"][0]["kid"])' "$d/jwks.json")
+	now=$(date +%s)
+	head=$(printf '{"alg":"RS256","kid":"%s","typ":"JWT"}' "$kid" | b64url)
+	body=$(printf '{"aud":"%s","exp":%s,"iat":%s,"iss":"%s","job":"%s","jti":"%s","nbf":%s,"project":"%s","run_id":"%s","sub":"%s"}' \
+		"$(reveal_audience)" $((now + ttl)) "$now" "$(reveal_issuer)" "${sub#*/}" "$(openssl rand -hex 16)" "$now" \
+		"${sub%%/*}" "$1" "$sub" | b64url)
+	sig=$(printf '%s.%s' "$head" "$body" | openssl dgst -sha256 -sign "$d/issuer.key" -binary | b64url)
+	printf '%s.%s.%s' "$head" "$body" "$sig"
+}
+
+# reveal_token_to <public> <run id>: a fresh token into the host's
+# /run/xogta/reveal/token, replaced atomically: the engine reads the file for
+# every request, as it would a projected token rotated in place.
+reveal_token_to() {
+	tok=$(reveal_token "$2") || fail "the identity issuer did not sign a token"
+	[ -n "$tok" ] || fail "the identity issuer returned no token"
+	printf '%s' "$tok" | ssh "$SSH_USER@$1" \
+		'install -d -m 0700 /run/xogta/reveal && (umask 077; cat >/run/xogta/reveal/token.new) && mv -f /run/xogta/reveal/token.new /run/xogta/reveal/token'
+	tok=""
+}
+
+# The sampler a vault host runs for the length of a reveal: every second, the
+# CPU ticks each vault process and Postgres has used, until its flag file goes.
+REVEAL_SAMPLER='
+flag=$1
+mkdir -p "$(dirname "$flag")" && touch "$flag"
+echo "clk $(getconf CLK_TCK)"
+n=0
+while [ -e "$flag" ] && [ "$n" -lt 43200 ]; do
+	n=$((n + 1))
+	t=$(date +%s.%N)
+	for name in tok-gateway tok-vaultsvc artio-keyringd postgres; do
+		ticks=0
+		for pid in $(pgrep -x "$name"); do
+			ticks=$((ticks + $(awk "{print \$14 + \$15}" "/proc/$pid/stat" 2>/dev/null || echo 0)))
+		done
+		echo "$t $name $ticks"
+	done
+	echo "$t host $(awk "/^cpu / {print \$2+\$3+\$4+\$7+\$8}" /proc/stat)"
+	sleep 1
+done
+'
+
+cmd_reveal() {
+	load_inventory
+	host=${1:?usage: estate.sh reveal <host> <namespace.table> <label> [both|card|subject|none]}
+	table=${2:?usage: estate.sh reveal <host> <namespace.table> <label> [both|card|subject|none]}
+	label=${3:?usage: estate.sh reveal <host> <namespace.table> <label> [both|card|subject|none]}
+	mode=${4:-both}
+	case $label in *[!A-Za-z0-9_.-]* ) fail "label '$label': letters, digits, . _ - only" ;; esac
+	reveal_enabled || fail "reveal is off in this estate (REVEAL=off, or no vault)"
+	line=$(hosts_lines | awk -v h="$host" '$1 == h')
+	[ -n "$line" ] || fail "no host $host in $INVENTORY"
+	roles=$(printf '%s' "$line" | awk '{print $2}')
+	public=$(printf '%s' "$line" | awk '{print $3}')
+	if has_role "$roles" target; then rdir=/opt/xogta/target/current/role
+	elif has_role "$roles" source; then rdir=/opt/xogta/source/current/role
+	else fail "$host is neither a target nor a source host; the reveal job runs on one of those"; fi
+	pub_of() { hosts_lines | awk -v r="$1" '{ n = split($2, a, ","); for (i = 1; i <= n; i++) if (a[i] == r) { print $3; exit } }'; }
+	cu=$(pub_of custody); kr=$(pub_of keyring); tg=$(pub_of target)
+	out="$RESULTS/reveal/$label"
+	rm -rf "$out"; mkdir -p "$out"
+
+	# The catalog lives on the target. Another host reads a copy of it,
+	# taken now: the table's current snapshot is what the job reads.
+	if ! has_role "$roles" target; then
+		[ -n "$tg" ] || fail "no target in the inventory: there is no catalog to read"
+		# shellcheck disable=SC2016
+		ssh "$SSH_USER@$tg" '. /etc/xogta/target.env; cat "${XOGTA_CATALOG_URI#file:}"' |
+			ssh "$SSH_USER@$public" 'install -d -m 0755 /srv/xogta/reveal && cat >/srv/xogta/reveal/catalog.db' ||
+			fail "could not copy the catalog from the target to $host"
+	fi
+
+	run_id="$label-$(date -u +%Y%m%dT%H%M%SZ)"
+	refresher=""
+	if [ "$mode" != none ]; then
+		reveal_token_to "$public" "$run_id"
+		# A run can outlive a token: a fresh one every REVEAL_TOKEN_REFRESH
+		# seconds (default 1200), as a projected token is rotated in place.
+		# Its output goes nowhere: a sleep outliving it must not hold this
+		# command's stdout open.
+		(
+			trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+			while :; do
+				sleep "${REVEAL_TOKEN_REFRESH:-1200}" &
+				nap=$!
+				wait "$nap"
+				reveal_token_to "$public" "$run_id"
+			done
+		) >/dev/null 2>&1 &
+		refresher=$!
+	fi
+
+	# CPU on the vault hosts, sampled every second for the length of the run.
+	samplers=""
+	for vh in $(printf '%s\n%s\n' "$cu" "$kr" | sort -u); do
+		[ -n "$vh" ] || continue
+		# shellcheck disable=SC2029
+		printf '%s' "$REVEAL_SAMPLER" | ssh "$SSH_USER@$vh" "sh -s /run/xogta/reveal-sampler.$label" \
+			>"$out/cpu-$vh.txt" 2>/dev/null &
+		samplers="$samplers $!"
+	done
+
+	step "$host: reveal $table ($mode) as $label"
+	rc=0
+	# shellcheck disable=SC2029
+	ssh "$SSH_USER@$public" "ARTIO_REVEAL_BATCH='${ARTIO_REVEAL_BATCH:-}' ARTIO_REVEAL_CONCURRENCY='${ARTIO_REVEAL_CONCURRENCY:-}' \
+		ARTIO_REVEAL_TIMEOUT='${ARTIO_REVEAL_TIMEOUT:-}' REVEAL_PURPOSE='${REVEAL_PURPOSE:-${REVEAL_PURPOSES:-reconciliation}}' \
+		REVEAL_KEEP_OUTPUT='${REVEAL_KEEP_OUTPUT:-no}' sh $rdir/reveal.sh '$table' '$label' '$mode'" \
+		>"$out/run.json" 2>"$out/run.err" || rc=$?
+	[ -z "$refresher" ] || kill "$refresher" 2>/dev/null || true
+	ssh "$SSH_USER@$public" 'rm -f /run/xogta/reveal/token' || true
+	for vh in $(printf '%s\n%s\n' "$cu" "$kr" | sort -u); do
+		[ -n "$vh" ] && ssh "$SSH_USER@$vh" "rm -f /run/xogta/reveal-sampler.$label" || true
+	done
+	# shellcheck disable=SC2086
+	[ -z "$samplers" ] || wait $samplers 2>/dev/null || true
+
+	# The vaults' side: every reveal line since the run started. No value,
+	# token or subject is on them, so they are copied home whole.
+	since=$(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1]))["started"]) - 1)' "$out/run.json" 2>/dev/null || date +%s)
+	[ -n "$cu" ] && ssh "$SSH_USER@$cu" "journalctl -u xogta-tok-gateway --since @$since -o cat --no-pager" 2>/dev/null |
+		grep '"msg":"reveal"' >"$out/audit-custody.jsonl" || true
+	[ -n "$kr" ] && ssh "$SSH_USER@$kr" "journalctl -u xogta-artio-keyringd --since @$since -o cat --no-pager" 2>/dev/null |
+		grep '"msg":"reveal"' >"$out/audit-keyring.jsonl" || true
+	# On its own line, and off stdin: an ssh expanded beside the heredoc
+	# below would read the program meant for python.
+	upstream=$(reveal_upstream_now "$cu" </dev/null)
+	ARTIO_REVEAL_UPSTREAM=$upstream REVEAL_CU=$cu REVEAL_KR=$kr \
+		python3 - "$out" "$RESULTS/reveal/summary.tsv" <<'PY'
+import glob, json, os, sys
+out, tsv = sys.argv[1:]
+run = json.load(open(os.path.join(out, "run.json")))
+
+def dur_ms(v):
+    if isinstance(v, (int, float)):
+        return v / 1e6
+    s = str(v)
+    for unit, f in (("ms", 1), ("µs", 1e-3), ("us", 1e-3), ("ns", 1e-6), ("s", 1e3)):
+        if s.endswith(unit):
+            return float(s[: -len(unit)]) * f
+    return float(s)
+
+def pct(xs, p):
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(p / 100 * len(xs)))], 1) if xs else 0
+
+audit = {}
+for vault in ("custody", "keyring"):
+    lines = []
+    try:
+        for l in open(os.path.join(out, "audit-%s.jsonl" % vault)):
+            try:
+                e = json.loads(l)
+            except ValueError:
+                continue
+            if e.get("query_id") == run.get("run_id"):
+                lines.append(e)
+    except FileNotFoundError:
+        pass
+    ok = [e for e in lines if e.get("outcome") == "allowed"]
+    audit[vault] = {
+        "lines": len(lines), "allowed": len(ok), "other": len(lines) - len(ok),
+        "requested": sum(e.get("requested", 0) for e in ok),
+        "returned": sum(e.get("returned", 0) for e in ok),
+        "p50_ms": pct([dur_ms(e["duration"]) for e in ok], 50),
+        "p99_ms": pct([dur_ms(e["duration"]) for e in ok], 99),
+        "principal": sorted({e.get("principal", "") for e in lines}),
+        "token_run_id": sorted({e.get("run_id", "") for e in lines}),
+    }
+
+# The engine's counts against the vaults': requests are allowed lines, values
+# sent are the lines' "requested" and "returned", and every row was revealed.
+checks = []
+for c in run.get("reveal") or []:
+    a = audit[c["vault"]]
+    checks.append(c["requests"] == a["allowed"] and c["sent"] == a["requested"] == a["returned"]
+                  and c["cells"] == run["rows"] and a["other"] == 0)
+reconciled = "yes" if checks and all(checks) else ("n/a" if not run.get("reveal") else "NO")
+
+cpu = {}
+for f in glob.glob(os.path.join(out, "cpu-*.txt")):
+    clk, series = 100.0, {}
+    for l in open(f):
+        p = l.split()
+        if p[0] == "clk":
+            clk = float(p[1]); continue
+        if len(p) == 3:
+            series.setdefault(p[1], []).append((float(p[0]), int(p[2])))
+    for name, pts in series.items():
+        if len(pts) < 2:
+            continue
+        rates = [(b[1] - a[1]) / clk / (b[0] - a[0]) for a, b in zip(pts, pts[1:]) if b[0] > a[0]]
+        # Postgres and the host's total are per vault host: custody's and
+        # keyring's, which are one host when the estate is one box.
+        host = os.path.basename(f)[4:-4]
+        where = "+".join(v for v, ip in (("custody", os.environ.get("REVEAL_CU")), ("keyring", os.environ.get("REVEAL_KR"))) if ip == host)
+        key = name if name not in ("host", "postgres") else "%s@%s" % (name, where or host)
+        avg = (pts[-1][1] - pts[0][1]) / clk / (pts[-1][0] - pts[0][0])
+        if avg > 0.005 or name == "host":
+            cpu[key] = {"avg": round(avg, 2), "peak": round(max(rates), 2)}
+
+summary = dict(run, audit=audit, reconciled=reconciled, vault_cpu_cores=cpu,
+               upstream=os.environ.get("ARTIO_REVEAL_UPSTREAM", ""))
+json.dump(summary, open(os.path.join(out, "summary.json"), "w"), indent=1)
+cols = ["label", "mode", "rows", "seconds", "rows_per_s", "values_per_s", "batch", "concurrency", "upstream",
+        "client_cpu_s", "gateway_cores", "vaultsvc_cores", "custody_pg_cores", "keyringd_cores", "keyring_pg_cores",
+        "custody_host_cores", "keyring_host_cores",
+        "custody_p50_ms", "custody_p99_ms", "keyring_p50_ms", "keyring_p99_ms", "custody_requests",
+        "keyring_requests", "reconciled", "status"]
+def c(name):
+    return "%s/%s" % (cpu[name]["avg"], cpu[name]["peak"]) if name in cpu else "-"
+row = [run["label"], run["mode"], run["rows"], run["seconds"], run["rows_per_s"], run["values_per_s"],
+       run["batch"], run["concurrency"], summary["upstream"], round(run["cpu_user_s"] + run["cpu_sys_s"], 1),
+       c("tok-gateway"), c("tok-vaultsvc"), c("postgres@custody") if "postgres@custody" in cpu else c("postgres@custody+keyring"),
+       c("artio-keyringd"), c("postgres@keyring"), c("host@custody") if "host@custody" in cpu else c("host@custody+keyring"),
+       c("host@keyring"),
+       audit["custody"]["p50_ms"], audit["custody"]["p99_ms"], audit["keyring"]["p50_ms"], audit["keyring"]["p99_ms"],
+       audit["custody"]["allowed"], audit["keyring"]["allowed"], reconciled, run["status"]]
+new = not os.path.exists(tsv)
+with open(tsv, "a") as f:
+    if new:
+        f.write("\t".join(cols) + "\n")
+    f.write("\t".join(str(x) for x in row) + "\n")
+for k, v in zip(cols, row):
+    print("  %-16s %s" % (k, v))
+PY
+	[ "$rc" -eq 0 ] || { tail -5 "$out/run.err" >&2; fail "the reveal job failed on $host (see $out)"; }
+}
+
+# reveal_upstream_now <custody public>: the gateway's current fetch batch and
+# concurrency, as "<batch>x<concurrency>".
+reveal_upstream_now() {
+	[ -n "$1" ] || return 0
+	ssh "$SSH_USER@$1" '. /etc/xogta/custody-reveal.env 2>/dev/null; printf "%sx%s" "${REVEAL_UPSTREAM_BATCH:-}" "${REVEAL_UPSTREAM_CONCURRENCY:-}"' 2>/dev/null || true
+}
+
+# reveal-upstream <batch> <concurrency>: how the custody gateway resolves one
+# reveal request through vaultsvc, without a reinstall. A batch above the
+# gateway's ceiling at vaultsvc raises that ceiling too (vaultsvc restarts).
+cmd_reveal_upstream() {
+	load_inventory
+	batch=${1:?usage: estate.sh reveal-upstream <batch> <concurrency>}
+	conc=${2:?usage: estate.sh reveal-upstream <batch> <concurrency>}
+	case "$batch$conc" in *[!0-9]* ) fail "batch and concurrency are positive integers" ;; esac
+	cu=$(hosts_lines | awk '{ n = split($2, r, ","); for (i = 1; i <= n; i++) if (r[i] == "custody") { print $3; exit } }')
+	[ -n "$cu" ] || fail "no custody host in $INVENTORY"
+	# shellcheck disable=SC2029,SC2016
+	ssh "$SSH_USER@$cu" "B=$batch C=$conc sh -s" <<'REMOTE' || fail "could not change the gateway's upstream"
+set -eu
+env=/etc/xogta/custody-reveal.env
+[ -e "$env" ] || { echo "no $env: this gateway has no reveal policy" >&2; exit 1; }
+p=/etc/xogta/custody/vault-principals.json
+have=$(jq '[.[] | select(.Name == "gateway") | .MaxRows][0]' "$p")
+if [ "$B" -gt "$have" ]; then
+	jq --argjson m "$B" 'with_entries(if .value.Name == "gateway" then .value.MaxRows = $m else . end)' "$p" >"$p.new"
+	chown tok:tok "$p.new"; chmod 0600 "$p.new"; mv -f "$p.new" "$p"
+	systemctl restart xogta-tok-vaultsvc.service
+	echo "gateway's ceiling at vaultsvc raised from $have to $B"
+fi
+(umask 077; printf 'REVEAL_UPSTREAM_BATCH=%s\nREVEAL_UPSTREAM_CONCURRENCY=%s\n' "$B" "$C" >"$env")
+systemctl restart xogta-tok-gateway.service
+. /etc/xogta/estate.conf
+for _ in $(seq 1 60); do curl -fs -o /dev/null "http://$THIS_BIND_IP:9464/ready" && break; sleep 1; done
+curl -fs -o /dev/null "http://$THIS_BIND_IP:9464/ready" || { echo "the gateway is not ready" >&2; exit 1; }
+echo "gateway: $B tokens per vaultsvc fetch, $C at once"
+REMOTE
+}
+
 # -------------------------------------------------------------------- verify
 #
 # Each host holds the credentials of its own roles and nothing else: its
@@ -842,6 +1310,8 @@ case $UNSEAL in
 		[ -e /etc/xogta/vault-unseal.key ] && echo "(unseal key is a plain 0400 file: no systemd-creds here)" ;;
 	* ) [ $key = no ] || bad="$bad an unseal key is on a host that must not keep one;" ;;
 esac
+key=no; [ -e /etc/xogta/reveal/issuer.key ] && key=yes
+[ "$key" = "$ISSUER" ] || bad="$bad the identity issuer signing key is here: $key, should be: $ISSUER;"
 if [ -n "$bad" ]; then echo "FAIL$bad"; else echo "ok: [$have]"; fi
 '
 
@@ -850,9 +1320,11 @@ verify_host() {
 	want=$(role_secret_names "$roles" "$extras" | paste -sd' ' -)
 	unseal=none
 	if has_role "$roles" custody; then unseal=$VAULT_UNSEAL; fi
+	issuer=no
+	if reveal_enabled && has_role "$roles" orchestra; then issuer=yes; fi
 	# shellcheck disable=SC2029
 	out=$(printf '%s' "$VERIFY_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
-		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal sh -s" 2>&1) || out="FAIL unreachable: $out"
+		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal ISSUER=$issuer sh -s" 2>&1) || out="FAIL unreachable: $out"
 	printf '  %-8s %-18s %s\n' "$name" "$roles" "$out"
 	case $out in *FAIL*) echo "$name" >>"$STATE/.verify-failed" ;; esac
 	true
@@ -1313,5 +1785,7 @@ case ${1:-} in
 	promote ) shift; cmd_promote "$@" ;;
 	rejoin )  shift; cmd_rejoin "$@" ;;
 	replication ) shift; cmd_replication "$@" ;;
-	* ) sed -n '2,40p' "$0"; exit 2 ;;
+	reveal )  shift; cmd_reveal "$@" ;;
+	reveal-upstream ) shift; cmd_reveal_upstream "$@" ;;
+	* ) sed -n '2,46p' "$0"; exit 2 ;;
 esac
