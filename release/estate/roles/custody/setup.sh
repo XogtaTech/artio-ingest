@@ -491,6 +491,41 @@ chown -R tok:tok "$STATE/shards"
 pg_grant_app "$PG_PORT" tokenization tok_app
 say "schema for $PARTITIONS partitions, shard files laid out"
 
+step "reveal"
+# Authorised reads (artio-ingest ADR 0004): the gateway serves
+# POST /v1/reveal/detokenize when estate.sh has given this host a reveal
+# policy, the grants for this estate's reveal principal and the issuer whose
+# workload tokens it trusts (Artio Orchestra's when the estate has one). The
+# policy and the issuer's public keys only: the signing key is never here.
+#
+# The gateway resolves a reveal through vaultsvc's fetch, in batches of
+# REVEAL_UPSTREAM_BATCH tokens, REVEAL_UPSTREAM_CONCURRENCY at once per
+# request. Both are in custody-reveal.env, which the gateway's unit reads, so
+# "estate.sh reveal-upstream" can change them without a reinstall. vaultsvc
+# allows the gateway's principal fetches of up to REVEAL_FETCH_MAX tokens
+# (section 13's row ceiling for that principal), so the batch is held under it.
+# 4,096 is an engine's whole request in one fetch: on the rehearsal estate it
+# detokenised 9% faster than the gateway's own default of 1,000, and 250 was
+# 18% slower (docs/measurements/2026-12-19-reveal).
+REVEAL_FETCH_MAX=${REVEAL_FETCH_MAX:-4096}
+REVEAL_UPSTREAM_BATCH=${REVEAL_UPSTREAM_BATCH:-4096}
+REVEAL_UPSTREAM_CONCURRENCY=${REVEAL_UPSTREAM_CONCURRENCY:-4}
+[ "$REVEAL_UPSTREAM_BATCH" -le "$REVEAL_FETCH_MAX" ] ||
+	fail "REVEAL_UPSTREAM_BATCH ($REVEAL_UPSTREAM_BATCH) exceeds REVEAL_FETCH_MAX ($REVEAL_FETCH_MAX), the gateway's ceiling at vaultsvc"
+reveal_args=""
+if [ -s /etc/xogta/reveal/policy-custody.json ]; then
+	install -o tok -g tok -m 0640 /etc/xogta/reveal/policy-custody.json "$CONF/reveal-policy.json"
+	install -o tok -g tok -m 0644 /etc/xogta/reveal/jwks.json "$CONF/jwks.json"
+	write_secret_env /etc/xogta/custody-reveal.env \
+		"REVEAL_UPSTREAM_BATCH=$REVEAL_UPSTREAM_BATCH" "REVEAL_UPSTREAM_CONCURRENCY=$REVEAL_UPSTREAM_CONCURRENCY"
+	reveal_args="-reveal-policy $CONF/reveal-policy.json -reveal-audience ${REVEAL_AUDIENCE:-artio-custody} \\
+  -reveal-upstream-batch \${REVEAL_UPSTREAM_BATCH} -reveal-upstream-concurrency \${REVEAL_UPSTREAM_CONCURRENCY}"
+	say "reveal policy installed: audience ${REVEAL_AUDIENCE:-artio-custody}, upstream $REVEAL_UPSTREAM_BATCH x $REVEAL_UPSTREAM_CONCURRENCY"
+else
+	rm -f "$CONF/reveal-policy.json" "$CONF/jwks.json" /etc/xogta/custody-reveal.env
+	say "no reveal policy for this host; /v1/reveal/detokenize stays off"
+fi
+
 step "principals"
 # Credentials are generated here and the one a source system uses comes from
 # estate.sh, so the same string is installed on the source box and nowhere else.
@@ -510,7 +545,7 @@ cat >"$CONF/vault-principals.json" <<EOF
   "$GATEWAY_VAULT_CRED": {
     "Name": "gateway",
     "Capabilities": ["vault:fetch", "vault:attributes", "vault:attributes:bin"],
-    "MaxRows": 1000, "CDEAttested": true
+    "MaxRows": $REVEAL_FETCH_MAX, "CDEAttested": true
   }
 }
 EOF
@@ -603,6 +638,10 @@ User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
 Environment=GOGC=$XOGTA_GOGC
+# Its fetch audit lines are the record of who decrypted what; journald's
+# default rate limit (10,000 lines in 30 s per service) would drop them
+# under a bulk reveal, so it is off for the services that audit.
+LogRateLimitIntervalSec=0
 ExecStart=$BIN/tok-vaultsvc -addr 127.0.0.1:$VAULTSVC_PORT -admin-addr $THIS_BIND_IP:9465 \\
   -principals $CONF/vault-principals.json \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
@@ -669,12 +708,16 @@ Type=simple
 User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
+EnvironmentFile=-/etc/xogta/custody-reveal.env
+# One reveal audit line per request, allowed or refused: none may be dropped.
+LogRateLimitIntervalSec=0
 ExecStart=$BIN/tok-gateway -addr $THIS_BIND_IP:$GATEWAY_PORT -admin-addr $THIS_BIND_IP:9464 \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
   -principals $CONF/gw-principals.json -upstream-credentials $CONF/gw-upstream.json \\
   -tokenize-upstream https://127.0.0.1:$TOKENIZE_PORT \\
   -vault-upstream https://127.0.0.1:$VAULTSVC_PORT \\
-  -upstream-ca $CONF/ca.pem -upstream-client-cert $CONF/tls.crt -upstream-client-key $CONF/tls.key
+  -upstream-ca $CONF/ca.pem -upstream-client-cert $CONF/tls.crt -upstream-client-key $CONF/tls.key ${reveal_args:+\\
+  $reveal_args}
 Restart=on-failure
 RestartSec=5s
 LimitCORE=0

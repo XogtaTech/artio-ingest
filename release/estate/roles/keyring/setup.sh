@@ -261,6 +261,22 @@ keyringd_once -migrate
 keyringd_once -index "$STATE/resolve.idx" -build-index
 chown keyvault:keyvault "$STATE/resolve.idx"
 
+step "reveal"
+# Authorised reads (artio-ingest ADR 0004): POST /v1/reveal/decrypt, routed
+# when estate.sh has given this host a reveal policy, the grants for this
+# estate's reveal principal and the issuer whose workload tokens it trusts.
+# Public keys only: the issuer's signing key is never on a vault host.
+reveal_args=""
+if [ -s /etc/xogta/reveal/policy-keyring.json ]; then
+	install -o keyvault -g keyvault -m 0640 /etc/xogta/reveal/policy-keyring.json "$STATE/reveal-policy.json"
+	install -o keyvault -g keyvault -m 0644 /etc/xogta/reveal/jwks.json "$STATE/jwks.json"
+	reveal_args="-reveal-policy $STATE/reveal-policy.json -reveal-audience ${REVEAL_AUDIENCE:-artio-keyring}"
+	say "reveal policy installed: audience ${REVEAL_AUDIENCE:-artio-keyring}"
+else
+	rm -f "$STATE/reveal-policy.json" "$STATE/jwks.json"
+	say "no reveal policy for this host; /v1/reveal/decrypt stays off"
+fi
+
 step "service"
 install_unit xogta-artio-keyringd.service <<EOF
 [Unit]
@@ -275,12 +291,15 @@ User=keyvault
 Group=keyvault
 EnvironmentFile=$ENVFILE
 Environment=GOGC=$XOGTA_GOGC
+# Its reveal audit lines, one per request, are the record of who opened what;
+# journald's default rate limit would drop them under a bulk reveal.
+LogRateLimitIntervalSec=0
 ExecStart=$XOGTA_INSTALL_DIR/current/bin/artio-keyringd \\
   -addr $THIS_BIND_IP:$KEYRING_PORT \\
   -admin-addr $THIS_BIND_IP:$KEYRING_ADMIN_PORT \\
   -index $STATE/resolve.idx \\
   -tls-cert $STATE/tls.crt -tls-key $STATE/tls.key -client-ca $STATE/ca.pem \\
-  -kek-version 1 -require-secret-files
+  -kek-version 1 -require-secret-files${reveal_args:+ $reveal_args}
 Restart=on-failure
 RestartSec=5s
 # artio-keyringd locks its heap so keys cannot reach swap or a core dump. Without

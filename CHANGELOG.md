@@ -37,6 +37,21 @@
     Postgres), reverse contracts in `reverse/`, the vaults' grants in
     `reverse/grants.json`, and Artio Orchestra minting a workload token per
     run for jobs whose identity is a vault profile.
+- The installed estate reads protected data back (ADR 0004). `estate.sh init`
+  issues a workload identity issuer key and one grant per vault for
+  `REVEAL_PRINCIPAL`; the custody and keyring roles load the reveal policy,
+  the issuer's public keys and a shared audience; with Orchestra in the
+  estate the signing key goes to its host alone and Orchestra's issuer signs
+  each run's token. `estate.sh reveal <host> <table> <label> [both|card|
+  subject|none]` runs artio-etl over a protected Iceberg table on a target or
+  source host, samples the vaults' CPU, and matches the run's counts to the
+  vaults' reveal audit lines; `estate.sh reveal-upstream` tunes the gateway's
+  fetch. The gateway, vaultsvc and artio-keyringd log without journald's rate
+  limit, which would drop audit lines under a bulk reveal. `rehearse-lxd.sh
+  smoke` ends with a reveal. docs/ESTATE.md, "Reading data back: reveal".
+- `docs/measurements/2026-12-19-reveal`: detokenize and decrypt at 1M and 10M
+  rows on the rehearsal estate, with the no-reveal control, the client and
+  gateway sweeps, vault CPU and latency, and the audit reconciled per run.
 
 - ADR 0004, the reverse path. It decides how protected data is read back in
   the clear across the platform. Re-identification is a grant held by the

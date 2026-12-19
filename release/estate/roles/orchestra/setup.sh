@@ -202,6 +202,22 @@ EOF
 if [ -n "$pull_secret" ]; then
 	printf '  imagePullSecrets:\n    - name: %s\n' "$pull_secret" >>"$values"
 fi
+# The estate's workload identity issuer (artio-ingest ADR 0004): Orchestra's
+# issuer signs each reveal run's identity token, and the vaults' reveal
+# policies trust its public key. estate.sh issues the key pair and sends the
+# signing key to this host alone; here it becomes a Secret in Orchestra's
+# namespace, and "estate.sh reveal" has Orchestra's issuer
+# (artio_orchestra_identity.oidc_issuer, in the master image) sign with it in
+# a pod of its own. The chart's identityExchange is not switched on: it
+# exists to exchange the token with a cloud and requires a cloud profile,
+# and the vaults verify the token themselves.
+if [ -s /etc/xogta/reveal/issuer.key ] && [ -n "${REVEAL_ISSUER:-}" ]; then
+	kc create secret generic artio-orchestra-identity-issuer \
+		--from-file=signing-key.pem=/etc/xogta/reveal/issuer.key \
+		--from-file=public-keys.pem=/etc/xogta/reveal/public-keys.pem \
+		--dry-run=client -o yaml | kc apply -f - >/dev/null
+	say "workload identity issuer $REVEAL_ISSUER: signing key in secret artio-orchestra-identity-issuer"
+fi
 helm upgrade --install artio-orchestra-master "$CHARTS/master" \
 	--namespace "$ARTIO_ORCHESTRA_NS" -f "$values" --wait --timeout 15m >/dev/null ||
 	{ kc get pods; fail "the master chart did not become ready"; }
