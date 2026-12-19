@@ -110,5 +110,5 @@ log "read: Impala $IMPALA_TAG through the Iceberg tables"
 queries=()
 while IFS= read -r q; do queries+=("$q"); done < <(grep -v '^--' "$HERE/read.sql" |
 	tr '\n' ' ' | tr ';' '\n' | sed '/^[[:space:]]*$/d')
-impala "${queries[@]}" | answers >"$WORK/impala.tsv" || true
-check "impala $IMPALA_TAG" "$WORK/impala.tsv"
+impala "${queries[@]}" | tee "$WORK/impala.raw" | answers >"$WORK/impala.tsv" || true
+check "impala $IMPALA_TAG" "$WORK/impala.tsv" || { grep '^ERROR' "$WORK/impala.raw"; exit 1; }
