@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### third_party/iceberg-go: golang.org/x dependencies
+
+- The fork's go.mod moves `golang.org/x/net` v0.62.0 -> v0.64.0
+  (CVE-2026-97044, CVE-2026-97047) and `golang.org/x/crypto` v0.58.0 ->
+  v0.60.0 (GO-2026-5932), with `x/sys` v0.50.0, `x/text` v0.44.0 and
+  `x/term` v0.48.0 following. artio-load, the only consumer, already
+  selected these versions (x/net v0.64.0, x/crypto v0.60.0), so no shipped
+  binary changes; the fork's own manifest now matches. No upstream rebase.
+
 ## v1.5.3 — 2026-12-19
 
 Every module is as at v1.5.1; this release is the installed estate
