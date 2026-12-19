@@ -1,12 +1,17 @@
 # The Artio Orchestra bus: one PostgreSQL in the cluster, the same transport the laptop
-# runs. The master and the agents speak to it; nothing else does. Its
-# password is made at deploy time and lives in the Secret artio-orchestra-bus-database,
-# which the charts read by name.
+# runs. The master and the agents speak to it; nothing else does.
+#
+# Each speaks as its own role (k8s/bus-roles.sql): the master's owns the
+# database, an agent's holds only the rows it needs. The bootstrap login
+# below (POSTGRES_USER, a superuser, its password in the Secret
+# artio-orchestra-bus-database) is refused over the network; deploy.sh uses it
+# only through the pod's local socket, to make the roles and grants.
 #
 # Every TCP session is TLS: pg_hba.conf below admits hostssl lines only, and
 # the server's certificate comes from the Secret artio-orchestra-bus-tls,
-# which deploy.sh issues from a CA of its own. The agents verify it
-# (sslmode=verify-full against that CA); the CA's key is never stored.
+# which bus-renew.sh issues from a CA of its own and renews before it
+# expires. The master and the agents verify it (sslmode=verify-full against
+# the bundle in artio-orchestra-bus-ca).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -26,10 +31,12 @@ metadata:
   namespace: artio-orchestra
 data:
   pg_hba.conf: |
-    # TYPE   DATABASE  USER  ADDRESS    METHOD
-    local    all       all              trust
-    hostssl  all       all   0.0.0.0/0  scram-sha-256
-    hostssl  all       all   ::/0       scram-sha-256
+    # TYPE   DATABASE           USER                                          ADDRESS    METHOD
+    local    all                all                                                      trust
+    hostssl  all                artio-orchestra                               0.0.0.0/0  reject
+    hostssl  all                artio-orchestra                               ::/0       reject
+    hostssl  "artio-orchestra"  artio_orchestra_master,artio_orchestra_agent  0.0.0.0/0  scram-sha-256
+    hostssl  "artio-orchestra"  artio_orchestra_master,artio_orchestra_agent  ::/0       scram-sha-256
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -45,6 +45,25 @@
   that revision and the new one are always kept. Otherwise a later
   registration removes them.
 
+### Platform demo: the cloud bus's roles and certificate renewal
+
+- The EKS bus (`deploy/platform-demo/cloud/aws`) no longer hands out its
+  bootstrap login. The master connects as `artio_orchestra_master`, which
+  owns the database; every agent, in EKS, on this machine
+  (`artio-orchestra/up-cloud.sh`) and in other clouds
+  (`bus-agent-secrets.sh`), as `artio_orchestra_agent`, which can claim
+  work, keep its journal and report outcomes and nothing else (no DDL, no
+  role changes, no master table). `pg_hba.conf` refuses the bootstrap login
+  over the network. Needs the Artio Orchestra release that creates the
+  agents' journal as the master and ships `deploy/postgres/bus-agent-grants.sql`.
+- The bus's certificate is renewed before it expires (`bus-renew.sh`, which
+  `deploy.sh` runs and cron can): reissued from the same CA within 30 days
+  of expiry, so clients' bundles keep verifying, and the CA rotates with an
+  overlap in which both CAs are in the bundle. A re-run changes nothing
+  that does not need it.
+- The master's DSN goes to the Secret its chart reads
+  (`artio-orchestra-master-postgres`).
+
 ## v1.5.3 — 2026-12-19
 
 Every module is as at v1.5.1; this release is the installed estate

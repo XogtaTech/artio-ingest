@@ -15,31 +15,58 @@ the bucket and those four databases, nothing else. Put the credentials in Vault:
 `. vault/env.sh cloud/aws && cloud/aws/deploy.sh` against the cluster
 `CLUSTER` (default `artio-demo`): it pushes the images to ECR, applies
 `k8s/namespace-and-storage.yaml` (namespace `artio-orchestra`, storage class `gp3`)
-and `k8s/bus-postgres.yaml` (the Postgres bus, its password made once into
-the Secret `artio-orchestra-bus-database`), and installs Artio Orchestra's master and agent
+and `k8s/bus-postgres.yaml` (the Postgres bus), and installs Artio Orchestra's master and agent
 charts from the artio-orchestra repository. `master-values.yaml` keeps every durable
-thing in the bus's Postgres (`storageBackend: postgres`), header auth, no
+thing in the bus's Postgres, header auth, no
 Airflow, and `updateStrategy: Recreate`, since two nodes have no room for a
 second master beside the first (finding 65).
 
 **The bus.** Private by default: a ClusterIP Service, reached by the agent
 in the cluster and by this machine through `kubectl port-forward`
 (`artio-orchestra/up-cloud.sh`). Every TCP session is TLS — `pg_hba.conf`
-admits `hostssl` only — with a server certificate that `deploy.sh` issues
-from a CA of its own (Secret `artio-orchestra-bus-tls`; the CA's key is
-discarded after issuance, the CA certificate is the Secret
-`artio-orchestra-bus-ca`). The master and every agent connect with
-`sslmode=verify-full` against that CA, which the `postgresTls` option of
-Artio Orchestra's master and agent charts mounts where the DSN's
-`sslrootcert` names it.
+admits `hostssl` only — and the master and every agent connect with
+`sslmode=verify-full` against the CA bundle in the Secret
+`artio-orchestra-bus-ca`, which the `postgresTls` option of Artio
+Orchestra's master and agent charts mounts where the DSN's `sslrootcert`
+names it.
+
+*Roles.* Each side has its own login (`k8s/bus-roles.sql`, passwords made
+once into the Secrets `artio-orchestra-bus-master-role` and
+`artio-orchestra-bus-agent-role`):
+
+| Role | Can | DSN Secret |
+|---|---|---|
+| `artio_orchestra_master` | owns the database and every table: the master's state and registry, the bus, the agents' journal; runs the migrations | `artio-orchestra-master-postgres`, `artio-orchestra-master-bus` |
+| `artio_orchestra_agent` | claims work, keeps its journal, reports outcomes and heartbeats (artio-orchestra's `deploy/postgres/bus-agent-grants.sql`); no DDL, no temporary tables, no role changes, no master table, cannot delete or rewrite a published message | `artio-orchestra-bus-agent` (in EKS), and what `bus-agent-secrets.sh` gives other clusters |
+
+The bootstrap login (`POSTGRES_USER`, Secret `artio-orchestra-bus-database`)
+is refused over the network; `deploy.sh` uses it only through the pod's
+local socket to make the roles and the grants. A bus from before the roles
+moves over on the next `deploy.sh`: its tables pass to the master's role
+and the master and agents restart onto their own DSNs.
+
+*Certificates.* `bus-renew.sh` keeps the server's certificate
+(`artio-orchestra-bus-tls`) and its CA (keys in
+`artio-orchestra-bus-ca-key`, mounted by nothing); `deploy.sh` runs it, and
+it needs only kubectl, so it can also run from cron. The certificate lives
+365 days and is reissued from the same CA within 30 days of expiry or when
+its names change, so a client's bundle keeps verifying; the bus restarts
+onto it. The CA lives ten years; within a year of its expiry a next CA joins
+the bundle, the server stays on the current one for 30 days while every
+agent is given the new bundle (`bus-agent-secrets.sh`; `bus-renew.sh` says
+when), then the next CA signs and the old one stays trusted until it
+expires. The windows are `BUS_CERT_DAYS`, `BUS_CERT_RENEW_DAYS`,
+`BUS_CA_DAYS`, `BUS_CA_RENEW_DAYS` and `BUS_CA_OVERLAP_DAYS`
+(`bus-cert.sh`). A bus from before the CA's key was kept gets a new CA once,
+with the old one left in the bundle.
 For agents in other clouds, run
 
     BUS_PUBLIC=1 BUS_SOURCE_RANGES=<their egress CIDRs, comma-separated> cloud/aws/deploy.sh
 
 which adds the NLB of `k8s/bus-public.yaml`, open only to those ranges
 (an open range such as `0.0.0.0/0` is refused), records its address in
-`.state/artio-orchestra/bus-public.host` and re-issues the certificate to
-name it. `cloud/gcp/deploy.sh` and `cloud/azure/deploy.sh` then give their
+`.state/artio-orchestra/bus-public.host` and re-issues the certificate, from
+the same CA, to name it. `cloud/gcp/deploy.sh` and `cloud/azure/deploy.sh` then give their
 agents a verify-full DSN to that address (`bus-agent-secrets.sh`). A run
 without `BUS_PUBLIC=1` removes the NLB again.
 `down.sh [up|down]` scales the nodegroup (`NODEGROUP`, default `work5`) to

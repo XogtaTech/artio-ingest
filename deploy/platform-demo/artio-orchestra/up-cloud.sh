@@ -26,14 +26,15 @@ for p in bus api; do [ -f "$ST/forward-$p.pid" ] && { kill "$(cat "$ST/forward-$
 "$HERE/forward-cloud.sh"
 echo cloud > "$ST/mode"
 # The bus DSN to the forward, verifying the bus's certificate (it names
-# 127.0.0.1) against the CA the cluster holds. It carries the password, so
+# 127.0.0.1) against the CA bundle the cluster holds, as the agents' role
+# (cloud/aws/k8s/bus-roles.sql), not the master's. It carries the password, so
 # it reaches the agent as an owner-only file (NAME_FILE): the agent refuses
 # it as a plain variable.
 DSN_FILE="$ST/cloud-bus-dsn"; CA_FILE="$ST/cloud-bus-ca.pem"
 kubectl -n artio-orchestra get secret artio-orchestra-bus-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > "$CA_FILE"
 [ -s "$CA_FILE" ] || { echo "the cluster has no bus CA (Secret artio-orchestra-bus-ca); run cloud/aws/deploy.sh" >&2; exit 2; }
-PW=$(kubectl -n artio-orchestra get secret artio-orchestra-bus-database -o jsonpath='{.data.password}' | base64 -d)
-( umask 077; printf 'postgresql://artio-orchestra:%s@127.0.0.1:5439/artio-orchestra?sslmode=verify-full&sslrootcert=%s\n' \
+PW=$(kubectl -n artio-orchestra get secret artio-orchestra-bus-agent-role -o jsonpath='{.data.password}' | base64 -d)
+( umask 077; printf 'postgresql://artio_orchestra_agent:%s@127.0.0.1:5439/artio-orchestra?sslmode=verify-full&sslrootcert=%s\n' \
     "$PW" "$(printf '%s' "$CA_FILE" | sed 's/%/%25/g; s/ /%20/g')" > "$DSN_FILE" ); chmod 600 "$DSN_FILE"; unset PW
 unset ARTIO_ORCHESTRA_BUS_DATABASE ARTIO_ORCHESTRA_JOURNAL_DATABASE
 ( export PYTHONPATH="$PP" ARTIO_ORCHESTRA_TENANT_ID=xogta ARTIO_ORCHESTRA_REPOSITORY_ROOT="$ARTIO_ORCHESTRA" \
