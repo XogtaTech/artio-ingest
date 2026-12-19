@@ -703,7 +703,7 @@ purge() {
   docker rm -f -v artio-orchestra-pg artio-keyringd tok-batch-fwd artio-settlement-pg >/dev/null 2>&1 || true
   (cd "$KEYRING" && sh deploy/testenv/down.sh >/dev/null 2>&1) || true
   (cd "$CUSTODY" && bash deploy/testenv/down.sh >/dev/null 2>&1) || true
-  docker volume rm -f artio-keyring-index artio-keyring-cred artio-keyring-reveal artio-orchestra-pg artio-settlement-pg >/dev/null 2>&1 || true
+  docker volume rm -f artio-keyring-index artio-keyring-cred artio-keyring-reveal artio-orchestra-pg artio-settlement-pg artio-settlement-pg-pw >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_SRC" down -v >/dev/null 2>&1 || true
   $COMPOSE -f "$COMPOSE_OBS" down -v >/dev/null 2>&1 || true
   # Only the demo's own volumes, by name or with its compose projects above:
