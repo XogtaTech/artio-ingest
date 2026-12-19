@@ -8,6 +8,11 @@
 #   sh estate.sh verify    check each host holds only its roles' secrets
 #   sh estate.sh unseal    unseal the custody host's Vault (VAULT_UNSEAL=manual)
 #   sh estate.sh harvest   copy every log, metric and artifact to this machine
+#   sh estate.sh promote custody|keyring
+#                          fail a vault's database over to its standby (see
+#                          "promote" below); run it again to fail back
+#   sh estate.sh replication custody|keyring
+#                          pg_stat_replication as the vault's primary sees it
 #
 # Any of these takes ONLY="name name" to act on some hosts and not others:
 #
@@ -903,6 +908,225 @@ status_one() {
 
 cmd_status() { load_inventory; hosts_each status_one; }
 
+# -------------------------------------------------------------------- promote
+#
+# A vault's database fails over to its standby, and the vault follows it.
+#
+# The vault services (artio-keyringd; custody's vaultsvc and tokenize) run on
+# the vault host and reach Postgres through a DSN file. Each pair has two
+# sides: the vault host's own cluster (<vault>, on <VAULT>_PG_PORT) and the
+# standby's (<vault>_standby, on the standby host, or beside the primary on
+# <VAULT>_PG_STANDBY_PORT when the inventory gives the vault no standby host).
+# Whichever side is in recovery is promoted; the other is fenced, rebuilt as
+# its synchronous standby, and the DSN files are pointed at the new primary.
+# Run it again to fail back: the sides have simply swapped.
+#
+# The rebuilt side gets a fresh base backup. That is the whole database over
+# the network: minutes for a rehearsal, longer for a vault holding hundreds of
+# millions of keys, and the vault does not mint until it is done, because both
+# vaults refuse to mint without a synchronous standby. A side that cannot be
+# reached is not rebuilt; the vault then serves lookups and refuses to mint
+# until a standby attaches, which is the guarantee working, not a fault.
+#
+# What it does not cover: losing the vault host itself. The services and
+# custody's HashiCorp Vault live there only, so a dead vault host is a
+# reinstall (estate.sh install) against the promoted database, not this.
+
+# PROMOTE_SCRIPT runs on one side, as root, with ACT and the side's settings
+# in the environment. lib.sh comes from whichever role installed this host.
+# shellcheck disable=SC2016
+PROMOTE_SCRIPT='
+set -eu
+for r in custody keyring standby; do
+	if [ -r /opt/xogta/$r/current/role/lib.sh ]; then . /opt/xogta/$r/current/role/lib.sh; break; fi
+done
+command -v pg_create_standby >/dev/null 2>&1 || { echo "no installed role carries lib.sh" >&2; exit 1; }
+. /etc/xogta/estate.conf
+: "${PG_VERSION:=17}"
+q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
+case $ACT in
+state )
+	if pg_lsclusters -h 2>/dev/null | awk -v c="$CL" "\$2 == c && \$4 ~ /^online/" | grep -q .; then
+		case $(q "SELECT pg_is_in_recovery()") in t ) echo standby ;; f ) echo primary ;; * ) echo down ;; esac
+	else
+		echo down
+	fi ;;
+fence )
+	# The services first, so nothing writes while the database changes hands.
+	if [ -n "$UNITS" ]; then systemctl stop $UNITS 2>/dev/null || true; echo "stopped: $UNITS"; fi
+	if [ -n "$CL" ]; then
+		pg_ctlcluster "$PG_VERSION" "$CL" stop -m fast >/dev/null 2>&1 ||
+			pg_ctlcluster "$PG_VERSION" "$CL" stop -m immediate >/dev/null 2>&1 || true
+		echo "fenced: $CL stopped"
+	fi ;;
+promote )
+	pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null
+	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
+		n=$((n + 1)); [ $n -lt 60 ] || fail "$CL did not leave recovery"; sleep 1
+	done
+	# A promoted standby serves the estate certificate, answers on the
+	# private address, and admits its new standby and (when the services are
+	# on another host) the vault application role, all over TLS.
+	pg_tls "$CL"
+	conf=/etc/postgresql/$PG_VERSION/$CL/conf.d/40-xogta-promoted.conf
+	if [ "$PEER" != 127.0.0.1 ]; then
+		printf "listen_addresses = '"'"'localhost,%s'"'"'\n" "$THIS_BIND_IP" >"$conf"
+	else
+		: >"$conf"
+	fi
+	chmod 0644 "$conf"
+	hba=/etc/postgresql/$PG_VERSION/$CL/pg_hba.conf
+	sed -i "/# xogta promoted/,\$d" "$hba"
+	{
+		printf "# xogta promoted\n"
+		printf "host replication replicator 127.0.0.1/32 scram-sha-256\n"
+		[ "$PEER" = 127.0.0.1 ] || printf "hostssl replication replicator %s/32 scram-sha-256\n" "$PEER"
+		[ -z "$APP_FROM" ] || printf "hostssl %s %s %s/32 scram-sha-256\n" "$DB" "$APPROLE" "$APP_FROM"
+	} >>"$hba"
+	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
+	q "SELECT 1 FROM pg_replication_slots WHERE slot_name='"'"'standby1'"'"'" | grep -q 1 ||
+		q "SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')" >/dev/null
+	echo "promoted: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
+rebuild )
+	. /etc/xogta/secrets.env
+	eval "pass=\${${REPL_VAR}:-}"
+	[ -n "$pass" ] || fail "secrets.env has no $REPL_VAR"
+	pg_create_standby "$CL" "$PORT" "$PEER" "$PEERPORT" "$pass"
+	# TLS too, so the local exporter (and an operator) can still read it.
+	pg_tls "$CL"
+	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
+	echo "rebuilt: $CL on $THIS_BIND_IP:$PORT follows $PEER:$PEERPORT" ;;
+sync )
+	pg_wait_attached "$PORT" 150 || fail "the rebuilt standby never attached"
+	pg_enable_sync "$CL" "$PORT"
+	pg_wait_sync "$PORT" 120 || fail "the rebuilt standby attached but is not synchronous"
+	echo "synchronous: standby1 on $CL" ;;
+repoint )
+	for f in $DSN_FILES; do
+		[ -s "$f" ] || fail "no DSN file $f"
+		sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f" >"$f.new"
+		chmod --reference="$f" "$f.new"; chown --reference="$f" "$f.new"
+		mv -f "$f.new" "$f"
+	done
+	systemctl start $UNITS
+	for p in $READY_PORTS; do
+		wait_http "http://$THIS_BIND_IP:$p/ready" 120 || fail "nothing ready on $THIS_BIND_IP:$p after the repoint"
+	done
+	echo "repointed: the vault uses $DSN_HOST:$DSN_PORT and is ready" ;;
+replication )
+	q "SELECT application_name, client_addr, state, sync_state, replay_lag FROM pg_stat_replication" ;;
+esac
+'
+
+# promote_on <public> <env assignments...>: run PROMOTE_SCRIPT on a host.
+promote_on() {
+	h=$1; shift
+	# shellcheck disable=SC2029
+	printf '%s' "$PROMOTE_SCRIPT" | ssh -o ConnectTimeout=10 "$SSH_USER@$h" "env $* sh -s"
+}
+
+# promote_sides <vault>: sets the two sides and what the vault host runs.
+promote_sides() {
+	vault=$1
+	case $vault in
+		custody )
+			DB=tokenization APPROLE=tok_app REPL_VAR=CUSTODY_REPL_PASS
+			UNITS="xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc"
+			START_UNITS="xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway"
+			DSN_FILES="/etc/xogta/custody/tokenize-dsn /etc/xogta/custody/vaultsvc-dsn"
+			READY_PORTS="9465 9466 9464" ;;
+		keyring )
+			DB=keyring APPROLE=keyvault_app REPL_VAR=KEYRING_REPL_PASS
+			UNITS="xogta-artio-keyringd" START_UNITS=$UNITS
+			DSN_FILES=/etc/xogta/keyring/dsn
+			READY_PORTS=${KEYRING_ADMIN_PORT:-18091} ;;
+		* ) fail "usage: estate.sh promote custody|keyring" ;;
+	esac
+	VU=$(printf '%s' "$vault" | tr a-z A-Z)
+	line=$(hosts_lines | awk -v r="$vault" '{ n = split($2, a, ","); for (i = 1; i <= n; i++) if (a[i] == r) { print; exit } }')
+	[ -n "$line" ] || fail "no $vault host in $INVENTORY"
+	set -- $line
+	A_NAME=$1 A_PUB=$3 A_IP=$4 A_CL=$vault
+	A_PORT=$(printf '%s\n' "$@" | sed -n "s/^${VU}_PG_PORT=//p"); A_PORT=${A_PORT:-5432}
+	line=$(hosts_lines | awk -v w="STANDBY_OF=$vault" '$2 ~ /(^|,)standby(,|$)/ { for (i = 5; i <= NF; i++) if ($i == w) { print; exit } }')
+	if [ -n "$line" ]; then
+		set -- $line
+		B_NAME=$1 B_PUB=$3 B_IP=$4
+		B_PORT=$(printf '%s\n' "$@" | sed -n 's/^STANDBY_PG_PORT=//p'); B_PORT=${B_PORT:-5432}
+	else
+		# The pair shares the vault host: same host, loopback between them.
+		B_NAME=$A_NAME B_PUB=$A_PUB B_IP=127.0.0.1
+		B_PORT=$(hosts_lines | awk -v n="$A_NAME" '$1 == n' | tr ' ' '\n' | sed -n "s/^${VU}_PG_STANDBY_PORT=//p")
+		B_PORT=${B_PORT:-5433}
+	fi
+	B_CL=${vault}_standby
+	# Seen from the other side: a local pair talks over loopback.
+	if [ "$B_IP" = 127.0.0.1 ]; then A_PEER_IP=127.0.0.1; else A_PEER_IP=$A_IP; fi
+}
+
+side_state() { promote_on "$1" ACT=state CL="$2" PORT="$3" 2>/dev/null || echo unreachable; }
+
+cmd_promote() {
+	load_inventory
+	promote_sides "${1:-}"
+	a=$(side_state "$A_PUB" "$A_CL" "$A_PORT")
+	b=$(side_state "$B_PUB" "$B_CL" "$B_PORT")
+	say "$vault: $A_NAME/$A_CL is $a, $B_NAME/$B_CL is $b"
+	if [ "$b" = standby ]; then
+		# Fail over: the standby side becomes the primary.
+		N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
+		O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT O_STATE=$a O_PEER=$A_PEER_IP
+		DSN_HOST=$B_IP; [ "$B_IP" = 127.0.0.1 ] && DSN_HOST=localhost
+		APP_FROM=$A_IP; [ "$B_IP" = 127.0.0.1 ] && APP_FROM=""
+	elif [ "$a" = standby ]; then
+		# Fail back: the vault host's own cluster becomes the primary again.
+		N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
+		O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT O_STATE=$b O_PEER=$B_IP
+		DSN_HOST=localhost APP_FROM=""
+	else
+		fail "$vault: neither side is a standby ($A_NAME $a, $B_NAME $b); nothing to promote"
+	fi
+	DSN_PORT=$N_PORT
+	step "$vault: stop the vault services and fence the old primary"
+	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" ||
+		warn "could not stop the services on $A_NAME"
+	if [ "$O_STATE" != unreachable ]; then
+		promote_on "$O_PUB" ACT=fence CL="$O_CL" UNITS="''" || fail "could not fence $O_CL"
+	else
+		warn "the old primary is unreachable and cannot be fenced; make sure it stays down"
+	fi
+	step "$vault: promote $N_CL"
+	promote_on "$N_PUB" ACT=promote CL="$N_CL" PORT="$N_PORT" PEER="$O_PEER" \
+		DB="$DB" APPROLE="$APPROLE" APP_FROM="'$APP_FROM'" || fail "the promotion failed"
+	if [ "$O_STATE" != unreachable ]; then
+		step "$vault: rebuild $O_CL as the synchronous standby"
+		promote_on "$O_PUB" ACT=rebuild CL="$O_CL" PORT="$O_PORT" PEER="$N_IP" PEERPORT="$N_PORT" \
+			REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed"
+		promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous"
+	else
+		warn "$vault has no standby now: it will serve lookups and refuse to mint until one attaches"
+	fi
+	step "$vault: point the services at the new primary"
+	promote_on "$A_PUB" ACT=repoint DSN_FILES="'$DSN_FILES'" DSN_HOST="$DSN_HOST" DSN_PORT="$DSN_PORT" \
+		UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "the services did not come back"
+	cmd_replication_on "$N_PUB" "$N_PORT"
+}
+
+cmd_replication_on() {
+	step "pg_stat_replication on the primary (port $2)"
+	promote_on "$1" ACT=replication CL=- PORT="$2"
+}
+
+cmd_replication() {
+	load_inventory
+	promote_sides "${1:-}"
+	if [ "$(side_state "$A_PUB" "$A_CL" "$A_PORT")" = primary ]; then
+		cmd_replication_on "$A_PUB" "$A_PORT"
+	else
+		cmd_replication_on "$B_PUB" "$B_PORT"
+	fi
+}
+
 case ${1:-} in
 	init )    shift; cmd_init "$@" ;;
 	push )    shift; cmd_push "$@" ;;
@@ -913,5 +1137,7 @@ case ${1:-} in
 	unseal )  shift; cmd_unseal "$@" ;;
 	harvest ) shift; cmd_harvest "$@" ;;
 	watch )   shift; cmd_watch "$@" ;;
+	promote ) shift; cmd_promote "$@" ;;
+	replication ) shift; cmd_replication "$@" ;;
 	* ) sed -n '2,40p' "$0"; exit 2 ;;
 esac

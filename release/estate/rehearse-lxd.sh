@@ -3,7 +3,7 @@
 #
 #   sh rehearse-lxd.sh up        make the containers and write an inventory
 #   sh rehearse-lxd.sh install   run estate.sh push + install against them
-#   sh rehearse-lxd.sh smoke     a 1M-row run through all three sources
+#   sh rehearse-lxd.sh smoke     a 1M-row run through every source, into Iceberg
 #   sh rehearse-lxd.sh reboot cu restart a container, prove its services return
 #   sh rehearse-lxd.sh down      delete the containers
 #   sh rehearse-lxd.sh purge     delete the containers, the network and the profile
@@ -329,28 +329,59 @@ cmd_reboot() {
 # lxc list would print both interfaces' addresses.
 public_of() { awk -v n="$1" '$1 == n { print $3 }' "$INVENTORY"; }
 
+# sources_of: the source hosts in the inventory, in order, as "name kind".
+sources_of() {
+	awk '$2 ~ /(^|,)source(,|$)/ {
+		k = "ebcdic"; for (i = 5; i <= NF; i++) if ($i ~ /^SOURCE_KIND=/) k = substr($i, 13)
+		print $1, k }' "$INVENTORY"
+}
+# role_host <role>: the first host carrying it.
+role_host() { awk -v r="$1" '{ n = split($2, a, ","); for (i = 1; i <= n; i++) if (a[i] == r) { print $1; exit } }' "$INVENTORY"; }
+
 cmd_smoke() {
 	# Small enough to finish in minutes on one box, large enough that every
 	# stage runs: seeding, minting, the five protections, the manifest, the
-	# delivery to the object store.
+	# delivery to the object store, and the commit to the target's Iceberg
+	# catalog with the rows read back. Every source host in the inventory
+	# runs, whatever it is called; the ebcdic ones premint first.
 	rows=${1:-1000000}
+	label=${2:-smoke}
 	cards=$((rows * 2 / 5)); customers=$((rows * 3 / 10))
-	for h in src1 src2 src3; do
-		step "$h: seed $rows"
+	srcs=$(sources_of)
+	[ -n "$srcs" ] || fail "no source hosts in $INVENTORY"
+	tgt=$(role_host target)
+	failed=""
+	printf '%s\n' "$srcs" | while read -r h kind; do
+		step "$h ($kind): seed $rows"
 		ssh -o StrictHostKeyChecking=accept-new "root@$(public_of "$h")" \
-			"sh /opt/xogta/source/current/role/run.sh seed $rows $cards $customers" || say "  seed failed on $h"
+			"sh /opt/xogta/source/current/role/run.sh seed $rows $cards $customers" </dev/null ||
+			say "  seed failed on $h"
+		if [ "$kind" = ebcdic ]; then
+			step "$h: premint"
+			ssh "root@$(public_of "$h")" \
+				"sh /opt/xogta/source/current/role/run.sh premint $rows $cards $customers" </dev/null ||
+				say "  premint failed on $h"
+		fi
 	done
-	step "src1: premint"
-	ssh "root@$(public_of src1)" \
-		"sh /opt/xogta/source/current/role/run.sh premint $rows $cards $customers" || say "  premint failed"
-	for h in src1 src2 src3; do
-		step "$h: job"
-		ssh "root@$(public_of "$h")" \
-			"sh /opt/xogta/source/current/role/run.sh job smoke $rows && \
-			 sh /opt/xogta/source/current/role/run.sh verify smoke" || say "  job failed on $h"
+	for h in $(printf '%s\n' "$srcs" | awk '{print $1}'); do
+		step "$h: job $label"
+		if ! ssh "root@$(public_of "$h")" \
+			"sh /opt/xogta/source/current/role/run.sh job $label $rows && \
+			 sh /opt/xogta/source/current/role/run.sh verify $label" </dev/null; then
+			say "  job failed on $h"; failed="$failed $h"; continue
+		fi
+		[ -n "$tgt" ] || continue
+		step "$tgt: commit $h's $label to Iceberg and read it back"
+		t=$(printf '%s' "$h" | tr -c 'A-Za-z0-9_\n' _)
+		ssh "root@$(public_of "$h")" "cat /srv/xogta/results/$label/manifest.json" </dev/null |
+			ssh "root@$(public_of "$tgt")" "mkdir -p /srv/xogta/loads && cat >/srv/xogta/loads/$h-$label.json" &&
+		ssh "root@$(public_of "$tgt")" \
+			"sh /opt/xogta/target/current/role/load.sh /srv/xogta/loads/$h-$label.json bench.${label}_$t" </dev/null ||
+			{ say "  load failed for $h"; failed="$failed $h"; }
 	done
 	step "harvest"
 	sh "$HERE/estate.sh" harvest
+	[ -z "$failed" ] || fail "smoke failed on:$failed"
 }
 
 cmd_down() {

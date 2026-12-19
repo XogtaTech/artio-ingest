@@ -401,7 +401,7 @@ release as `dist-estate/` (or point `ESTATE_DIST` at it):
       sh rehearse-lxd.sh up && sh rehearse-lxd.sh install    # one box first
     sh rehearse-lxd.sh down
     sh rehearse-lxd.sh up && sh rehearse-lxd.sh install      # then the eight
-    sh rehearse-lxd.sh smoke 100000
+    sh rehearse-lxd.sh smoke 100000                         # every source, into Iceberg, read back
     sh rehearse-lxd.sh purge                                 # containers, network, profile, proxy
 
 `REHEARSE_BOXES` replaces the eight-box set (`name:roles:extras`, extras
@@ -410,6 +410,29 @@ artio-keyringd and Vault need. On a machine that also runs Docker, Docker's
 `FORWARD` policy drops the bridge's traffic to the internet; the rehearsal
 detects that and points the containers at `rehearse-proxy.py`, a forward proxy
 on the bridge address that needs no root. `purge` stops it.
+
+## Failing a vault over
+
+When a vault's Postgres primary is lost, one command moves the vault onto its
+standby:
+
+    sh estate.sh promote custody      # or keyring
+    sh estate.sh replication custody  # pg_stat_replication on the new primary
+
+It stops the vault's services, fences the old primary, promotes the standby
+(which then serves the estate certificate and admits the vault host's
+application role over TLS), rebuilds the old primary as the new synchronous
+standby from a fresh base backup, points the services' DSN files at the new
+primary and waits for them to be ready. Both vaults refuse to mint without a
+synchronous standby, so minting resumes once the rebuild is synchronous; a
+side that cannot be reached is not rebuilt, and the vault serves lookups until
+a standby attaches. Running the same command again fails back.
+
+The vault services and custody's HashiCorp Vault live on the vault host, so
+this covers the loss of the vault's database, not of the vault host itself:
+a lost vault host is a reinstall of that host against the promoted database.
+The rebuild copies the whole database, and the old primary's data directory
+is kept beside it as `<cluster>.stale-<time>`; budget the disk for both.
 
 ## Verifying an installation
 
@@ -437,6 +460,5 @@ this document describes.
   than half-installed.
 - **One estate per operator directory.** `estate-state` is the estate; two of
   them need two directories.
-- **A standby is not promoted automatically.** These scripts build the pair and
-  prove it is synchronous; a failover is still an operator with `pg_ctl
-  promote` and a DSN to change.
+- **A standby is not promoted automatically.** An operator decides, then runs
+  `estate.sh promote` (see "Failing a vault over").

@@ -219,13 +219,27 @@ install -d -o root -g root -m 0700 /etc/xogta/target-secrets
 )
 chmod 0400 /etc/xogta/target-secrets/.s3-props.new
 mv -f /etc/xogta/target-secrets/.s3-props.new /etc/xogta/target-secrets/s3-props
+# artio-load reads its catalog properties, the S3 credentials among them, from
+# the file PUSHPARQ_CATALOG_PROPS_FILE names, and its sql catalog needs the
+# driver and dialect said there. The catalog URI is the SQLite file itself
+# (file:), which is what the driver opens; "sqlite://..." is not, and the
+# loader failed with "unable to open database file" on every estate until this.
+(
+	umask 077
+	printf '%s,sql.driver=sqlite,sql.dialect=sqlite,warehouse=s3://%s/warehouse\n' \
+		"$(cat /etc/xogta/target-secrets/s3-props)" "$BUCKET" >/etc/xogta/target-secrets/.catalog-props.new
+)
+chmod 0400 /etc/xogta/target-secrets/.catalog-props.new
+mv -f /etc/xogta/target-secrets/.catalog-props.new /etc/xogta/target-secrets/catalog-props
 write_secret_env /etc/xogta/target.env \
 	"ARTIO_S3_PROPS_FILE=/etc/xogta/target-secrets/s3-props" \
+	"PUSHPARQ_CATALOG_PROPS_FILE=/etc/xogta/target-secrets/catalog-props" \
 	"AWS_REGION=us-east-1" \
 	"AWS_CA_BUNDLE=$TLS/ca.pem" \
 	"SSL_CERT_FILE=$TLS/ca.pem" \
 	"XOGTA_S3_BUCKET=$BUCKET" \
-	"XOGTA_CATALOG_URI=sqlite://$DATA/catalog/estate.db" \
+	"XOGTA_CATALOG_PROVIDER=sql" \
+	"XOGTA_CATALOG_URI=file:$DATA/catalog/estate.db" \
 	"XOGTA_WAREHOUSE=s3://$BUCKET/warehouse"
 say "catalog at $DATA/catalog/estate.db, warehouse s3://$BUCKET/warehouse"
 
