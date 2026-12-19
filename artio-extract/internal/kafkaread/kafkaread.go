@@ -69,6 +69,16 @@ type Config struct {
 	// all of them, which is what the broker can serve; fewer is for a box
 	// that should not open that many connections.
 	PartitionReaders int
+	// Dialer connects to the brokers: TLS and SASL for a secured cluster
+	// (see Security). Nil is PLAINTEXT.
+	Dialer *kafka.Dialer
+}
+
+func dialerOr(d *kafka.Dialer) *kafka.Dialer {
+	if d == nil {
+		return kafka.DefaultDialer
+	}
+	return d
 }
 
 // Reader consumes a bounded window of a topic as record batches.
@@ -120,7 +130,8 @@ func New(ctx context.Context, cfg Config) (*Reader, error) {
 				"fingerprint; declare schema.fields in the contract")
 	}
 
-	parts, err := kafka.LookupPartitions(ctx, "tcp", cfg.Brokers[0], cfg.Topic)
+	d := dialerOr(cfg.Dialer)
+	parts, err := d.LookupPartitions(ctx, "tcp", cfg.Brokers[0], cfg.Topic)
 	if err != nil {
 		return nil, fmt.Errorf("kafka: look up partitions: %w", err)
 	}
@@ -128,7 +139,7 @@ func New(ctx context.Context, cfg Config) (*Reader, error) {
 
 	var bounds []Bound
 	for _, p := range parts {
-		first, last, err := offsets(ctx, cfg.Brokers[0], cfg.Topic, p.ID)
+		first, last, err := offsets(ctx, d, cfg.Brokers[0], cfg.Topic, p.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +148,7 @@ func New(ctx context.Context, cfg Config) (*Reader, error) {
 		}
 		bounds = append(bounds, Bound{Partition: p.ID, First: first, Last: last})
 	}
-	return newReader(cfg, bounds, brokerOpener(cfg.Brokers, cfg.Topic)), nil
+	return newReader(cfg, bounds, brokerOpener(d, cfg.Brokers, cfg.Topic)), nil
 }
 
 // newReader is New after the broker has been asked: it takes the window and a
@@ -169,8 +180,8 @@ func newReader(cfg Config, bounds []Bound, open opener) *Reader {
 	return r
 }
 
-func offsets(ctx context.Context, broker, topic string, partition int) (int64, int64, error) {
-	conn, err := kafka.DialLeader(ctx, "tcp", broker, topic, partition)
+func offsets(ctx context.Context, d *kafka.Dialer, broker, topic string, partition int) (int64, int64, error) {
+	conn, err := d.DialLeader(ctx, "tcp", broker, topic, partition)
 	if err != nil {
 		return 0, 0, fmt.Errorf("kafka: dial partition %d: %w", partition, err)
 	}
@@ -449,14 +460,15 @@ func (r *Reader) DroppedSummary() string {
 // consume; a reviewer's are whatever the messages carry, which is the only
 // way to decide what to declare and what to protect. The same reader, the
 // same decoding, so what the reviewer sees is what the run will read.
-func Sample(ctx context.Context, brokers []string, topic string, since map[int]int64, max int64) ([]string, []map[string]string, error) {
+func Sample(ctx context.Context, dialer *kafka.Dialer, brokers []string, topic string, since map[int]int64, max int64) ([]string, []map[string]string, error) {
 	if len(brokers) == 0 || topic == "" {
 		return nil, nil, fmt.Errorf("kafka: brokers and topic are required")
 	}
 	if max <= 0 {
 		max = 200
 	}
-	parts, err := kafka.LookupPartitions(ctx, "tcp", brokers[0], topic)
+	d := dialerOr(dialer)
+	parts, err := d.LookupPartitions(ctx, "tcp", brokers[0], topic)
 	if err != nil {
 		return nil, nil, fmt.Errorf("kafka: look up partitions: %w", err)
 	}
@@ -468,7 +480,7 @@ func Sample(ctx context.Context, brokers []string, topic string, since map[int]i
 		if int64(len(rows)) >= max {
 			break
 		}
-		first, last, err := offsets(ctx, brokers[0], topic, p.ID)
+		first, last, err := offsets(ctx, d, brokers[0], topic, p.ID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -478,7 +490,7 @@ func Sample(ctx context.Context, brokers []string, topic string, since map[int]i
 		if first >= last {
 			continue
 		}
-		kr := kafka.NewReader(kafka.ReaderConfig{Brokers: brokers, Topic: topic, Partition: p.ID, MinBytes: 1, MaxBytes: 10 << 20})
+		kr := kafka.NewReader(kafka.ReaderConfig{Brokers: brokers, Topic: topic, Partition: p.ID, MinBytes: 1, MaxBytes: 10 << 20, Dialer: d})
 		if err := kr.SetOffset(first); err != nil {
 			kr.Close()
 			return nil, nil, fmt.Errorf("kafka: seek partition %d: %w", p.ID, err)

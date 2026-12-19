@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# deploy_edlr.sh — Deploy adls-copy to EDLR edge nodes
+# deploy_edlr.sh — Deploy artio-ship to EDLR edge nodes
 # =============================================================================
 # Copies the linux-amd64 binary to one or more EDLR edge nodes,
 # sets up the Vault AppRole credentials, and verifies the install.
@@ -48,7 +48,7 @@ deploy_node() {
     if [[ "$DRY_RUN" == "true" ]]; then
         warn "[DRY RUN] Would scp $BINARY → $SSH_USER@$node:$INSTALL_PATH"
         warn "[DRY RUN] Would create $LOG_DIR on $node"
-        warn "[DRY RUN] Would verify adls-copy --version on $node"
+        warn "[DRY RUN] Would verify artio-ship --version on $node"
         return 0
     fi
 

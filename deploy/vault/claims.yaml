@@ -22,7 +22,7 @@ schema:                       # generated from run evidence —
 
 destination:
   catalog:
-    type: rest
+    provider: rest
     uri: http://localhost:8181
   table: raw.claims
   load:

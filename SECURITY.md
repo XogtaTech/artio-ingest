@@ -20,8 +20,7 @@ yet, so `main` is the supported version):
 
 - the commands `artio-decode`, `artio-extract`, `artio-ship`, `artio-load`
   and `artio-run`, and the libraries beside them (`artio-tokstage` and its
-  `tokclient`, `artio-dq`, `artio-secrets`, `artio-obs`, `artio-catalog`,
-  `artio-legacyenv`);
+  `tokclient`, `artio-dq`, `artio-secrets`, `artio-obs`, `artio-catalog`);
 - the authoring API and UI (`artio-ingest-api`, `artio-ingest-ui`);
 - the fork of apache/iceberg-go in `third_party/iceberg-go`, for what this
   repository changed (see its `PATCHES.md`); a flaw in upstream code is

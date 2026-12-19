@@ -309,8 +309,33 @@ func Create(ctx context.Context, cat catalog.Catalog, ident string, schema *iceb
 			}
 		}
 	}
+	opts = append([]catalog.CreateTableOpt{catalog.WithProperties(CreateProperties())}, opts...)
 	if _, err := cat.CreateTable(ctx, parts, schema, opts...); err != nil {
 		return fmt.Errorf("create table %s: %w", ident, err)
 	}
 	return nil
+}
+
+// CreateProperties are the table properties a table this loader creates
+// starts with: how every Parquet file Iceberg itself writes into it is encoded.
+//
+// The files the extract lands are Snappy. The files a commit writes on its
+// own — the rewritten survivors of a copy-on-write upsert, the delete files
+// of a merge-on-read one — follow write.parquet.compression-codec, whose
+// default in iceberg-go (as in Iceberg Java from 1.4) is zstd. Readers built
+// on Hadoop's codecs decode ZSTD only through libhadoop's native zstd, which
+// Apache Hadoop 3.1 (the HDFS of Cloudera CDP 7.1.9) does not always carry:
+// Hive 3.1.3 read the 5 Snappy rows of an upserted table and failed on the 4
+// rewritten ones with "native zStandard library not available". Snappy is
+// read by every engine the platform supports, so a table gets one codec.
+//
+// The format version is left to iceberg-go, whose default is 2 — the version
+// Iceberg 1.3 (CDP 7.1.9) reads and writes. A test holds it there.
+func CreateProperties() iceberg.Properties {
+	return iceberg.Properties{
+		table.ParquetCompressionKey:       "snappy",
+		table.DeleteParquetCompressionKey: "snappy",
+		table.ParquetPageVersionKey:       "1",
+		table.DeleteParquetPageVersionKey: "1",
+	}
 }

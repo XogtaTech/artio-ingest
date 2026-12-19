@@ -41,9 +41,7 @@ once into the Secrets `artio-orchestra-bus-master-role` and
 
 The bootstrap login (`POSTGRES_USER`, Secret `artio-orchestra-bus-database`)
 is refused over the network; `deploy.sh` uses it only through the pod's
-local socket to make the roles and the grants. A bus from before the roles
-moves over on the next `deploy.sh`: its tables pass to the master's role
-and the master and agents restart onto their own DSNs.
+local socket to make the roles and the grants.
 
 *Certificates.* `bus-renew.sh` keeps the server's certificate
 (`artio-orchestra-bus-tls`) and its CA (keys in
@@ -57,8 +55,7 @@ agent is given the new bundle (`bus-agent-secrets.sh`; `bus-renew.sh` says
 when), then the next CA signs and the old one stays trusted until it
 expires. The windows are `BUS_CERT_DAYS`, `BUS_CERT_RENEW_DAYS`,
 `BUS_CA_DAYS`, `BUS_CA_RENEW_DAYS` and `BUS_CA_OVERLAP_DAYS`
-(`bus-cert.sh`). A bus from before the CA's key was kept gets a new CA once,
-with the old one left in the bundle.
+(`bus-cert.sh`).
 For agents in other clouds, run
 
     BUS_PUBLIC=1 BUS_SOURCE_RANGES=<their egress CIDRs, comma-separated> cloud/aws/deploy.sh

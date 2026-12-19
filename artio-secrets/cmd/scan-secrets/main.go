@@ -13,9 +13,6 @@ import (
 	"strings"
 
 	"github.com/xogtatech/artio-ingest/artio-secrets/scan"
-
-	// SNOOK_* variables are still honoured; see the package.
-	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
 )
 
 func main() {

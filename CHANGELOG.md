@@ -18,6 +18,61 @@
   - the designs for reverse pipelines with egress in reverse, and for the
     scale measurement.
 
+### Cloudera CDP 7.1.9 is the on-premises floor
+
+- What the platform lands and commits is read by the engines CDP 7.1.9 ships.
+  `tests/cdp-compat` proves it in CI against the Apache releases of the same
+  versions: artio-extract and artio-load write through a Hive Metastore, then
+  Spark 3.3.2 with Iceberg 1.3.0 and Hive 3.1.3 with Iceberg 1.3.0's handler
+  read the tables back value by value. Hive's own Parquet 1.10 reader and
+  Impala 4.0.0 read the landed files. The commits also go through Cloudera's
+  Hive 3.1.3000 metastore build. README "Supported platforms" has the table.
+- artio-extract writes Parquet format 1.0 with v1 data pages
+  (`pipeline.WriterProperties`). arrow-go's default footer says version 2,
+  and Impala 4.0 refuses such a file before reading a page.
+- artio-load creates tables with `write.parquet.compression-codec=snappy` and
+  `write.parquet.page-version=1` (and the delete-file equivalents), and its
+  own rewrites write format 1.0. The files an upsert rewrites were zstd, which
+  Hive 3.1 on Apache Hadoop 3.1 could not decode ("native zStandard library
+  not available"), with v2 data pages, which Impala 4.0 does not read.
+- artio-load accepts the location a Hive Metastore hands back for a database
+  on the default filesystem, `file:/warehouse/db.db` or `hdfs:/warehouse/...`.
+  `-object-prefix @table` refused it as "neither a URI nor an absolute path".
+- artio-load reads and writes `hdfs://` warehouses: the fork's HDFS FileIO is
+  now linked, so a Hive Metastore on HDFS is usable as a destination.
+- `artio-extract kafka` reaches a secured cluster. `-kafka-properties` (or
+  `ARTIO_KAFKA_PROPERTIES_FILE`) names a Java `client.properties`:
+  `security.protocol` PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL;
+  `sasl.mechanism` PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512 with
+  `sasl.jaas.config`; PEM trust and key stores. GSSAPI, JKS and PKCS12 are
+  refused by name. `tests/kafka-cdp` runs the broker tests and an extract
+  against Kafka 3.4.1 on ZooKeeper 3.8.1 over PLAINTEXT, SSL and SASL_SSL
+  SCRAM-SHA-512, and a wrong password is refused.
+
+### Removed: compatibility with earlier Artio releases
+
+Artio has no installed base to carry forward, so code that existed only for
+earlier Artio releases is gone:
+
+- `artio-legacyenv`, which copied pre-rename `SNOOK_*` variables to
+  `ARTIO_*`, and its import in every command; the ingest API's copy of the
+  same.
+- artio-load's `-catalog-type` alias for `-catalog-provider`, and artio-run's
+  `destination.catalog.type` alias for `provider` (a contract with `type:` is
+  now refused as an unknown field).
+- artio-run's flow aliases `direct` and `ingest`.
+- artio-ship's `adls-copy` wrapper; the systemd unit runs `artio-ship`.
+- The ingest API's reuse of the two-directory revision layout
+  (`contracts/<name>/<rev>` beside a separate context directory), the flat
+  `<name>.yaml` and `context-<name>.json` copies only pre-revision jobs read,
+  and its refusal path for an Orchestra without `/registration`.
+- The AWS cloud demo's bus migration from the previous deploy's layout
+  (shared-login DSN scrub, registry delete, table owner changes, the old
+  non-TLS DSN secret) and its CA rotation from a discarded key.
+- The estate installer's upgrade-in-place steps for pre-0.1.5 files and the
+  `raaga` role alias.
+- `deploy/migrations/`, the one-off migrations of the old authoring store.
+
 
 ## Unreleased
 

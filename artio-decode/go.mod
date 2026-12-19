@@ -6,7 +6,6 @@ toolchain go1.26.12
 
 require (
 	github.com/apache/arrow-go/v18 v18.9.0
-	github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1
 	github.com/xogtatech/gomainframe v1.3.0
 	github.com/xogtatech/mainframeconv v1.1.1
 )

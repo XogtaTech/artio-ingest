@@ -16,8 +16,6 @@ mkdir -p "$D/.state"
 if [ ! -f "$D/.state/fpe.env" ]; then     # generated once, never printed
   (umask 077; echo "ARTIO_FPE_KEY=$(openssl rand -hex 32)" > "$D/.state/fpe.env")
 fi
-# A key file from before the rename names the old variable: same key, new name.
-grep -q '^SNOOK_FPE_KEY=' "$D/.state/fpe.env" && sed -i.bak 's/^SNOOK_FPE_KEY=/ARTIO_FPE_KEY=/' "$D/.state/fpe.env" && rm -f "$D/.state/fpe.env.bak"
 # SAP HANA's master password (the SYSTEM user's), for the EHR and bank sets'
 # hana kind: generated once, never printed. HANA wants upper and lower case
 # and a digit; estate.sh hands it to the container as its password file.

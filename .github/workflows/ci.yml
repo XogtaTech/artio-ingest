@@ -46,7 +46,6 @@ jobs:
           - artio-tokstage
           - artio-obs
           - artio-secrets
-          - artio-legacyenv
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -162,6 +161,59 @@ jobs:
           ARTIO_KAFKA_TEST_BROKERS: localhost:9092
         run: go test ./internal/kafkaread/ -run Broker -count=1 -v -timeout=300s
 
+  # Cloudera CDP 7.1.9 is the on-premises floor (README, Supported
+  # platforms). artio-extract and artio-load write through a Hive Metastore;
+  # Spark 3.3.2 + Iceberg 1.3.0, Hive 3.1.3 + Iceberg 1.3.0's handler, Hive's
+  # own Parquet 1.10 reader and Impala 4.0.0 read the result back. The
+  # Apache releases of CDP's versions, in containers; the script removes what
+  # it starts.
+  # Impala 4.0.0 is CDP 7.1.9's; Apache's build of it predates Iceberg v2
+  # metadata, so 4.4.1 (CDP 7.3.1's) reads the Iceberg tables.
+  cdp-compat:
+    name: cdp readers (impala ${{ matrix.impala }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        impala: ["4.0.0", "4.4.1"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: |
+            artio-extract/go.sum
+            artio-load/go.sum
+      # Maven Central rate-limits; the Iceberg jars never change for a version.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/iceberg-jars
+          key: iceberg-jars-1.3.0
+      - name: Write with artio-load, read with Spark, Hive and Impala
+        env:
+          CDP_IMPALA: "1"
+          CDP_JAR_DIR: ${{ runner.temp }}/iceberg-jars
+          CDP_IMPALA_TAG: ${{ matrix.impala }}
+        run: tests/cdp-compat/run.sh
+
+  # The Kafka source against CDP 7.1.9's Kafka (3.4.1 on ZooKeeper 3.8.1),
+  # secured as CDP secures it: TLS, and SASL SCRAM over TLS.
+  kafka-cdp:
+    name: kafka 3.4.1 tls and sasl
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: artio-extract/go.sum
+      - name: PLAINTEXT, SSL and SASL_SSL SCRAM-SHA-512
+        run: tests/kafka-cdp/run.sh
+
   # No credential in any contract, fixture or artifact. The scanner reports
   # a literal in a credential field, a password in a connection URL, or a
   # provider token format, and never repeats what it found.
@@ -245,7 +297,6 @@ jobs:
           - artio-tokstage
           - artio-obs
           - artio-secrets
-          - artio-legacyenv
     defaults:
       run:
         working-directory: ${{ matrix.module }}

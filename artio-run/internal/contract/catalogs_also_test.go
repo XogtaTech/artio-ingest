@@ -24,7 +24,7 @@ func TestACatalogAlsoParsesAndDefaultsItsProvider(t *testing.T) {
 		t.Fatalf("catalogs_also: %+v", c.Destination.CatalogsAlso)
 	}
 	a := c.Destination.CatalogsAlso[0]
-	if a.Name != "gcp" || a.Catalog.Provider != "rest" || a.Catalog.Type != "rest" || a.Mirror != "gs://landing-gcp/customer" {
+	if a.Name != "gcp" || a.Catalog.Provider != "rest" || a.Mirror != "gs://landing-gcp/customer" {
 		t.Fatalf("parsed: %+v", a)
 	}
 }

@@ -1,4 +1,2 @@
-github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.0 h1:mvzNaVjoGH1IiOhIgN0FopMOkDlYd6AGNSXfWNJspXU=
-github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.0/go.mod h1:Ef6C6dsoso/CmiFAbj1sBBni/Md6x3AzNIGcmYxkFJU=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
 golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=

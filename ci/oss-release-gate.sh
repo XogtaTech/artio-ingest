@@ -41,11 +41,11 @@ private="artio-keyring artio-custody artio-orchestra"
 # rather than a rewrite.
 # artio-connect, artio-hana and artio-connector-mongodb were extracted to their
 # own public repositories (each with its own CI) and are required here by tag.
-apache_dirs="artio-ingest/artio-decode artio-ingest/artio-legacyenv"
+apache_dirs="artio-ingest/artio-decode"
 
 # Module path prefixes, so a require can be traced to the tier it belongs to.
 # Case matters: these are Go module paths, not GitHub URLs.
-apache_mods="github.com/xogtatech/gomainframe github.com/xogtatech/thriftsasl github.com/xogtatech/mainframeconv github.com/xogtatech/artio-connect github.com/xogtatech/artio-ingest/artio-decode github.com/xogtatech/artio-ingest/artio-legacyenv github.com/xogtatech/artio-hana"
+apache_mods="github.com/xogtatech/gomainframe github.com/xogtatech/thriftsasl github.com/xogtatech/mainframeconv github.com/xogtatech/artio-connect github.com/xogtatech/artio-ingest/artio-decode github.com/xogtatech/artio-hana"
 closed_mods="github.com/xogtatech/artio-keyring github.com/xogtatech/artio-custody github.com/xogtatech/artio-etl github.com/xogtatech/artio-dr github.com/xogtatech/artio-ingest/artio-catalog github.com/xogtatech/artio-ingest/artio-dq github.com/xogtatech/artio-ingest/artio-extract github.com/xogtatech/artio-ingest/artio-load github.com/xogtatech/artio-ingest/artio-obs github.com/xogtatech/artio-ingest/artio-run github.com/xogtatech/artio-ingest/artio-secrets github.com/xogtatech/artio-ingest/artio-ship github.com/xogtatech/artio-ingest/artio-tokstage"
 
 pass=0

@@ -51,6 +51,10 @@ func runKafka(args []string) int {
 	emit := fs.String("emit", "", "json: print up to -max-messages decoded messages as a JSON array and stop; "+
 		"a sample for whoever is authoring the contract, with the columns the messages carry. No Parquet, no manifest")
 	partitionReaders := fs.Int("partition-readers", 0, "partitions read concurrently (0: all of them)")
+	propsFile := fs.String("kafka-properties", os.Getenv("ARTIO_KAFKA_PROPERTIES_FILE"),
+		"a Kafka client.properties file for a secured cluster: security.protocol, sasl.mechanism "+
+			"(PLAIN, SCRAM-SHA-256, SCRAM-SHA-512), sasl.jaas.config, PEM ssl.truststore.location / "+
+			"ssl.keystore.location (default ${ARTIO_KAFKA_PROPERTIES_FILE}; none: PLAINTEXT)")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
 	shardBytes := fs.Int64("shard-bytes", 0,
 		"roll to a new output file at about this many bytes (default 128MB)")
@@ -64,6 +68,17 @@ func runKafka(args []string) int {
 	_ = fs.Parse(args)
 	applyPipelineFlags()
 
+	security, err := kafkaread.LoadSecurity(*propsFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	dialer, err := security.Dialer()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+
 	if *emit == "json" {
 		// A sample is read the way a run reads, and printed the way
 		// artio-decode prints one: a JSON array of objects on stdout.
@@ -71,7 +86,7 @@ func runKafka(args []string) int {
 			fmt.Fprintln(os.Stderr, "kafka -emit json requires -brokers and -topic")
 			return 2
 		}
-		keys, rows, err := kafkaread.Sample(context.Background(), strings.Split(*brokers, ","), *topic, nil, *maxMessages)
+		keys, rows, err := kafkaread.Sample(context.Background(), dialer, strings.Split(*brokers, ","), *topic, nil, *maxMessages)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -167,7 +182,7 @@ func runKafka(args []string) int {
 	r, err := kafkaread.New(ctx, kafkaread.Config{
 		Brokers: strings.Split(*brokers, ","), Topic: *topic, Columns: cols,
 		Since: start, MaxMessages: *maxMessages, BatchSize: *batch,
-		PartitionReaders: *partitionReaders,
+		PartitionReaders: *partitionReaders, Dialer: dialer,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

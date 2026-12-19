@@ -34,9 +34,9 @@ to `main` is gated by CI. Two words below mean two different things:
 | `artio-extract` | `unload` (mainframe files), `sql` (Postgres, MySQL/MariaDB, SQL Server, Oracle, Sybase, SQLite in pure Go; DB2 with `-tags db2sql`; any ODBC source with `-tags odbcsql`), `files` (CSV, JSONL, Avro, Parquet), `kafka`, `connect` (any [artio-connect](https://github.com/xogtatech/artio-connect) connector); column data quality and protection in the stream; watermark deltas; manifests | Live-tested over 13 source kinds in the scale matrix (`deploy/scale/artifacts/SCALE-REPORT.md`) and 16 in the platform demo, including SAP HANA and MongoDB through connectors. ODBC: early access |
 | `artio-tokstage` | The protection modes: `vault-token` (Artio Custody's batch client, `tokclient`), `encrypt` (per-subject keys from Artio Keyring), FF1 `fpe` (NIST-vector tested), `pseudonymize`, `mask` | Live-tested: ten million rows, cold and warm, against a real Custody and Keyring (`deploy/blogstack/RESULTS.md`) |
 | `artio-ship` | Transfer to S3, GCS and Azure: azcopy, rclone or a native SDK backend | Early access: unit-tested and cross-compiled for every target (AIX included) in CI, with no recorded live transfer in the committed evidence. The platform demo's cloud runs wrote to S3, GCS and ADLS with the extract's own object-store output (`-out s3://…`, `-mirror`) instead |
-| `artio-load` | Iceberg `append` (zero-rewrite), `snapshot`, copy-on-write `upsert`; catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; gated schema evolution; replay guard | Live-tested against local REST catalogs, Glue and BigLake (platform demo, `evidence/cloud/`), and Polaris on Azure and Unity Catalog (findings 67-75 in `deploy/platform-demo/README.md`). Snowflake read the tables it committed, and the Delta adapter appended into Unity Catalog, in the August 2026 cloud tests (`docs/history/2026-08-cloud-test-plan.md`, `docs/articles/push-not-pull.md`). The `sql` and `hive` catalogs: no recorded live commit |
+| `artio-load` | Iceberg `append` (zero-rewrite), `snapshot`, copy-on-write `upsert`; catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; gated schema evolution; replay guard | Live-tested against local REST catalogs, Glue and BigLake (platform demo, `evidence/cloud/`), and Polaris on Azure and Unity Catalog (findings 67-75 in `deploy/platform-demo/README.md`). Snowflake read the tables it committed, and the Delta adapter appended into Unity Catalog, in the August 2026 cloud tests (`docs/history/2026-08-cloud-test-plan.md`, `docs/articles/push-not-pull.md`). The `hive` catalog commits in CI against Apache Hive 3.1.3's metastore and Cloudera's Hive 3.1.3000 build, read back by Spark 3.3.2, Hive 3.1.3 and Impala 4.0.0 (see Supported platforms). The `sql` catalog: no recorded live commit |
 | `artio-run` | Single-run contracts: `scaffold`, `validate`, `run`, `status`, `archive`; capability-gated validation, drift and DQ checks before commit, governance bundles, OpenLineage, metrics and a trace per run | Live-tested: every run in the scale matrix and the platform demo |
-| `artio-dq`, `artio-secrets`, `artio-obs`, `artio-catalog`, `artio-legacyenv` | Libraries: data quality, credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with rotation, observability, catalog properties | Exercised through the commands above; `vault:` end to end in `deploy/vault/` |
+| `artio-dq`, `artio-secrets`, `artio-obs`, `artio-catalog` | Libraries: data quality, credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with rotation, observability, catalog properties | Exercised through the commands above; `vault:` end to end in `deploy/vault/` |
 | `artio-ingest-api`, `artio-ingest-ui` | Contract authoring: read a schema, propose classes, draft and publish contracts; LDAP or OIDC sign-in | Early access (dev-phase, meant to bind to loopback). Used for every contract in the platform demo |
 | `release/` | Release archive and a multi-host estate installer | Live-tested: the installer put the estate on eight leased servers on 23 September 2026, native services with TLS, and 96.6 million rows went through its Custody (`docs/measurements/estate-2026/`) |
 
@@ -118,6 +118,42 @@ built into `artio-load`, and artio-etl requires the same copy.
 upstream status checked against each release, how to re-sync, and how the pin
 is checked; [ARTIO-PATCHES.md](third_party/iceberg-go/ARTIO-PATCHES.md) has
 the full account.
+
+## Supported platforms
+
+The on-premises floor is **Cloudera CDP Private Cloud Base 7.1.9** (Runtime
+7.1.9.0-387 and its service packs): what Artio Ingest lands and commits is
+read by the engines that release ships, at their versions. Cloudera's binaries
+are not public, so CI proves it against the Apache releases of the same
+versions, in containers ([tests/cdp-compat](tests/cdp-compat/run.sh),
+[tests/kafka-cdp](tests/kafka-cdp/run.sh)).
+
+| CDP 7.1.9 component | What Artio Ingest does with it | Proven against |
+|---|---|---|
+| Hive Metastore (Hive 3.1.3000) | `artio-load -catalog-provider hive` creates and commits Iceberg tables through it, with Iceberg's Hive storage handler, at `file:`, `hdfs:` or object-store locations | Apache Hive 3.1.3's metastore, and Cloudera's own Hive 3.1.3000 metastore build (the one Apache Impala's quickstart ships) |
+| Iceberg 1.3.0 | Tables are created at format version 2 with `write.parquet.compression-codec=snappy` and `write.parquet.page-version=1`, so the files Iceberg itself writes on an upsert match the extract's | Spark 3.3.2 with `iceberg-spark-runtime-3.3_2.12` 1.3.0 reads appends, snapshot partition replaces, copy-on-write upserts and packed decimals with the expected values; Hive 3.1.3 with `iceberg-hive-runtime` and `iceberg-hive3` 1.3.0 reads every row back |
+| Parquet 1.10.99 | Every file the `sql`, `files`, `kafka` and `connect` extracts land is Snappy, Parquet format 1.0, v1 data pages, with converted-type annotations (`INT_16`, `DATE`, `TIMESTAMP_MICROS`, `DECIMAL`, `UTF8`) | Hive 3.1.3's own Parquet reader (parquet-hadoop-bundle 1.10) and Impala 4.0.0's, over the landed files as plain Parquet tables. A copybook `unload` file (written by mainframeconv) and a file an upsert rewrites (written by iceberg-go) still record format version 2 in the footer: Spark and Hive read them through Iceberg, and Apache Impala 4.0.0 refuses them as plain Parquet |
+| Spark 3.3.2 (3.5 from SP2 CHF4) | Reads the tables through the Hive catalog | As above |
+| Kafka 3.4.1 on ZooKeeper 3.8.1 | `artio-extract kafka` over PLAINTEXT, SSL, and SASL (PLAIN, SCRAM-SHA-256, SCRAM-SHA-512) on PLAINTEXT or SSL, configured by the Java `client.properties` a CDP client already has (`-kafka-properties`, or `ARTIO_KAFKA_PROPERTIES_FILE`), with PEM trust and key stores | Apache Kafka 3.4.1 with TLS and SASL_SSL SCRAM-SHA-512: the broker tests and an `artio-extract kafka` run on each listener, and a wrong password refused |
+| Impala 4.0.0 | Reads what Artio lands | Apache Impala 4.0.0 reads the landed files. Its Iceberg library is 0.9.1, older than the format v2 table metadata every Iceberg 1.x engine writes, so Apache's 4.0.0 cannot open an Iceberg v2 table at all, a Java-written one included; Cloudera's 7.1.9 build carries Iceberg 1.3.0. Apache Impala 4.4.1 (the Impala of CDP 7.3.1) reads the Iceberg tables, upserted one included, with the same answers as Spark |
+
+The commands are static Go binaries and need no JVM or Python on the hosts
+that run them. Where the platform does need them, the floor is **JDK 17** and
+**Python 3.11** (the only Python CDP 7.1.9 SP2 supports). Nothing Cloudera has deprecated or removed is supported:
+not Spark 2, not RHEL 7.9, not PostgreSQL below 14.
+
+What a CDP deployment needs to know:
+
+- **Kerberos is not supported yet.** The Hive Metastore client connects
+  without SASL, HDFS uses simple authentication (`hdfs.user`), and Kafka's
+  GSSAPI mechanism is refused by name. A kerberised cluster needs a gateway
+  that is not, for now.
+- **The Hive Metastore is the catalog.** artio-load does not offer Iceberg's
+  HadoopCatalog as a destination: its commit needs an atomic rename the
+  pure-Go HDFS client does not expose.
+- A plain (non-Iceberg) Hive 3.1 table over the landed files cannot read their
+  timestamp columns: Hive 3.1 reads only INT96 timestamps from Parquet
+  (HIVE-21215, fixed in Hive 4). Through the Iceberg table it reads them.
 
 ## Install
 
@@ -205,7 +241,6 @@ Not deployment manifests: the rigs that produced the evidence the docs cite.
 | `deploy/vault/` | A HashiCorp Vault with a rotated secret; `verify.sh` runs a `vault:` contract through the rotation |
 | `deploy/observability/` | Prometheus, Pushgateway, OpenTelemetry, Tempo and Grafana with the provisioned dashboard; `smoke.sh` |
 | `deploy/marquez/` | An OpenLineage collector for reading emitted bundles back |
-| `deploy/migrations/` | One-off migrations for the authoring store |
 
 ## More
 
@@ -234,6 +269,5 @@ commercial licence from Xogta Technologies Limited, and no use under the grant
 may offer it to third parties as a hosted or managed service whose primary
 value is its functionality. See [LICENSE](LICENSE).
 
-Two modules are the exception and ship under the **Apache License 2.0**, each
-with its own `LICENSE` and `NOTICE`: `artio-decode`, and `artio-legacyenv`,
-which artio-decode requires.
+One module is the exception and ships under the **Apache License 2.0**, with
+its own `LICENSE` and `NOTICE`: `artio-decode`.

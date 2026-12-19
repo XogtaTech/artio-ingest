@@ -1,7 +1,0 @@
-artio-legacyenv
-Copyright 2026 Xogta Technologies Limited
-
-This product includes software developed at Xogta Technologies Limited.
-
-artio-legacyenv uses nothing beyond the Go standard library. No third-party
-source is used or copied.

@@ -29,7 +29,7 @@ schema:                       # generated from run evidence —
 
 destination:
   catalog:
-    type: rest
+    provider: rest
     uri: https://catalog.example.com   # TODO: your catalog endpoint
     props_ref: env:CATALOG_PROPS
   table: raw.hard10m

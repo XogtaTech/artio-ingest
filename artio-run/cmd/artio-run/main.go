@@ -22,9 +22,6 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-run/internal/runner"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/scaffold"
 
-	// SNOOK_* variables are still honoured; see the package.
-	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
-
 	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 

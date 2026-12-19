@@ -456,12 +456,11 @@ VAULT_TOKEN=$TOKEN \
 ./scripts/deploy_edlr.sh edge01.edlr.internal edge02.edlr.internal
 ```
 
-The systemd unit `scripts/systemd/adls-copy@.service` predates the rename: it
-execs `/usr/local/bin/adls-copy` with the legacy `--storage-account` and
-`--container` flags and loads `/etc/adls-copy/profiles/<profile>.env`
-(`scripts/systemd/profiles/landing-daily.env.example`). `cmd/adls-copy` is a
-wrapper that translates those flags and execs `artio-ship --provider azure`
-from the same directory or PATH, so install both binaries next to each other:
+The systemd unit `scripts/systemd/adls-copy@.service` runs
+`/usr/local/bin/artio-ship --provider azure` with the profile
+`/etc/adls-copy/profiles/<profile>.env`
+(`scripts/systemd/profiles/landing-daily.env.example`), whose
+`STORAGE_ACCOUNT` and `CONTAINER` make its `--bucket`:
 
 ```bash
 sudo systemctl start adls-copy@landing-daily
@@ -475,8 +474,7 @@ journalctl -u adls-copy@landing-daily -f
 ```
 artio-ship/
 ├── cmd/
-│   ├── artio-ship/main.go             CLI entry point + pipeline
-│   └── adls-copy/main.go              Legacy Azure-only wrapper, execs artio-ship
+│   └── artio-ship/main.go             CLI entry point + pipeline
 ├── internal/
 │   ├── provider/                      Cloud storage provider interface
 │   │   ├── provider.go                Registry, Credentials, DestURL, CopyOptions
@@ -496,7 +494,7 @@ artio-ship/
 │   ├── transfer/                      Checksummer, manifest, retry
 │   │   ├── checksummer.go             Streaming SHA-256, files_hash
 │   │   ├── manifest.go                JSON manifest + self-SHA-256 + trigger_ready
-│   │   ├── uploader.go, runner.go     Pre-backend azcopy runner and uploader (kept for adls-copy tests)
+│   │   ├── uploader.go, runner.go     Pre-backend azcopy runner and uploader (used by the integration test)
 │   │   ├── env.go                     Minimal subprocess environment
 │   │   ├── abfss.go                   ABFSS → HTTPS converter
 │   │   └── retry.go                   Exponential backoff

@@ -33,7 +33,6 @@ class FakeMaster:
         self.inflight = 0
         self.runs: dict[str, list] = {}
         self.calls: list[tuple[str, str]] = []
-        self.has_registration = True
         self.refuse_cron: set[str] = set()
         self.during_put = None        # runs while the master handles the PUT
         self.lose_response = False    # apply the PUT, then drop the answer
@@ -59,8 +58,6 @@ class FakeMaster:
         if parts == ["resources", orchestra.LANE]:
             return 200, {"resource": orchestra.LANE}
         if parts == ["jobs", JID, "registration"]:
-            if not self.has_registration:
-                return 404, '{"detail":"Not Found"}'
             if method == "GET":
                 if self.reads_fail:
                     raise orchestra.OrchestraError("Artio Orchestra did not answer: timed out")
@@ -151,9 +148,6 @@ def test_registration_pins_a_revision_and_the_runner(cfg, master, bin_dir):
     assert context["runner_digest"] == context["container_image_digest"]
     assert orchestra.current_revision(cfg, "onb-a") == r["revision"]
     assert master.schedule["time_trigger"]["cron"] == "0 2 * * *"
-    # The flat pair, for jobs registered before revisions, is the current one.
-    flat = orchestra.dirs(cfg)
-    assert (flat["contracts"] / "onb-a.yaml").read_text() == YAML_A
     # Job and schedule went in one request; nothing wrote them separately.
     assert [m for m, p in master.calls if m in ("POST", "PUT")] == ["PUT"]
 
@@ -164,15 +158,6 @@ def test_registration_pins_a_revision_and_the_runner(cfg, master, bin_dir):
     assert (orchestra.dirs(cfg)["contracts"] / "onb-a" / r["revision"] / "onb-a.yaml").read_text() == YAML_A
 
 
-def test_an_orchestra_without_the_registration_endpoint_is_refused(cfg, master, bin_dir):
-    master.has_registration = False
-    with pytest.raises(orchestra.OrchestraError, match="upgrade it to a release with /jobs/{job_id}/registration"):
-        register(cfg)
-    assert master.job is None and master.schedule is None
-    assert not any(m in ("POST", "PUT") for m, _ in master.calls)
-    assert revisions(cfg) == []
-
-
 def test_a_refused_schedule_leaves_the_old_pair_and_revision(cfg, master, bin_dir):
     first = register(cfg)
     before = master.view()
@@ -181,7 +166,7 @@ def test_a_refused_schedule_leaves_the_old_pair_and_revision(cfg, master, bin_di
         register(cfg, YAML_B, cron="not a cron")
     assert master.view() == before
     assert orchestra.current_revision(cfg, "onb-a") == first["revision"]
-    assert (orchestra.dirs(cfg)["contracts"] / "onb-a.yaml").read_text() == YAML_A
+    assert (orchestra.dirs(cfg)["contracts"] / "onb-a" / first["revision"] / "onb-a.yaml").read_text() == YAML_A
     # Refused, not deleted: the files of a revision are never removed on a refusal.
     assert len(revisions(cfg)) == 2
 
@@ -220,7 +205,7 @@ def test_a_lost_response_after_the_master_applied_it_is_reconciled(cfg, master, 
     master.lose_response = False
     assert orchestra.current_revision(cfg, "onb-a") == r["revision"]
     assert pathlib.Path(job_env(master)["ARTIO_CONTRACTS_DIR"]).name == r["revision"]
-    assert (orchestra.dirs(cfg)["contracts"] / "onb-a.yaml").read_text() == YAML_B
+    assert (orchestra.dirs(cfg)["contracts"] / "onb-a" / r["revision"] / "onb-a.yaml").read_text() == YAML_B
 
 
 def test_a_lost_request_the_master_never_applied_changes_nothing(cfg, master, bin_dir):
@@ -313,20 +298,6 @@ def test_two_registrations_of_the_same_revision_share_it(cfg, master, bin_dir, m
     assert sorted(p.name for p in rev_dir.iterdir()) == ["context-onb-a.json", "onb-a.yaml"]
     assert (rev_dir / "onb-a.yaml").read_text() == YAML_B
     assert not [p for p in (d["contracts"] / "onb-a").iterdir() if p.name.startswith(".")]
-
-
-def test_a_revision_published_before_one_directory_held_both_is_reused(cfg, master, bin_dir):
-    first = register(cfg)
-    d = orchestra.dirs(cfg)
-    rev = first["revision"]
-    # Lay it out as an earlier release did: contracts/<name>/<rev>/ and contexts/<name>/<rev>/.
-    rev_dir = d["contracts"] / "onb-a" / rev
-    legacy = d["contexts"] / "onb-a" / rev
-    legacy.mkdir(parents=True)
-    (rev_dir / "context-onb-a.json").rename(legacy / "context-onb-a.json")
-    register(cfg)
-    env = job_env(master)
-    assert (env["ARTIO_CONTRACTS_DIR"], env["ARTIO_CONTEXT_DIR"]) == (str(rev_dir), str(legacy))
 
 
 def test_old_revisions_are_pruned_only_when_nothing_can_still_read_them(cfg, master, bin_dir):

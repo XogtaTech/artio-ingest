@@ -93,7 +93,7 @@ func TestTablePrefixWithNoTableIsRefused(t *testing.T) {
 }
 
 func TestTablePrefixNeedsALocationWorthWriting(t *testing.T) {
-	for _, loc := range []string{"", "   ", "main.raw.customers"} {
+	for _, loc := range []string{"", "   ", "main.raw.customers", "file:warehouse/db", "hdfs:"} {
 		_, err := LandingPrefix("@table", fakeTableLocation{loc: loc})
 		if err == nil {
 			t.Errorf("a table located at %q was accepted", loc)
@@ -111,6 +111,11 @@ func TestALocalWarehouseLocationResolves(t *testing.T) {
 	for in, want := range map[string]string{
 		"file:///tmp/warehouse/db/tbl": "file:///tmp/warehouse/db/tbl/data",
 		"/tmp/warehouse/db/tbl":        "/tmp/warehouse/db/tbl/data",
+		// A Hive Metastore spells a location on the default filesystem the
+		// way Hadoop does, with no authority.
+		"file:/warehouse/db.db/tbl":                  "file:/warehouse/db.db/tbl/data",
+		"hdfs:/warehouse/tablespace/external/db/tbl": "hdfs:/warehouse/tablespace/external/db/tbl/data",
+		"hdfs://nameservice1/warehouse/db/tbl":       "hdfs://nameservice1/warehouse/db/tbl/data",
 	} {
 		got, err := LandingPrefix("@table", fakeTableLocation{loc: in})
 		if err != nil {

@@ -59,8 +59,7 @@ a future opt-in strategy, not the current one.
 | Delta | `path` (`-catalog-uri` is a `file` or `s3` table URI) | Yes | No | No |
 | Delta | `unity` with resolved `delta.table-uri` | Yes | No | No |
 
-`-catalog-type` is a deprecated alias for `-catalog-provider`; the default is
-`rest`. Polaris and Unity Catalog's Iceberg interfaces are normalized to the
+The default `-catalog-provider` is `rest`. Polaris and Unity Catalog's Iceberg interfaces are normalized to the
 Iceberg REST protocol while their provider identity remains in the ingest
 manifest. For Unity Delta, a trusted catalog adapter must resolve the table
 location and temporary storage credentials before invoking `artio-load`; pass

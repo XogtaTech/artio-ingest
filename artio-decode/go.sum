@@ -38,8 +38,6 @@ github.com/stretchr/testify v1.7.1/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/
 github.com/stretchr/testify v1.7.5/go.mod h1:yNjHg4UonilssWZ8iaSj1OCr/vHnekPRkoO+kdMU+MU=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1 h1:es5I3JpgArJa+IB6S7QHVdTL7hmsro3bqyFFY2JM39I=
-github.com/xogtatech/artio-ingest/artio-legacyenv v1.1.1/go.mod h1:Ef6C6dsoso/CmiFAbj1sBBni/Md6x3AzNIGcmYxkFJU=
 github.com/xogtatech/gomainframe v1.3.0 h1:K2Irg0wglIZBG5+M4vXMPZpEbsJItHtGqoAdp2JRxuk=
 github.com/xogtatech/gomainframe v1.3.0/go.mod h1:gtBOOIaXj1RltWrdn71K2Fojh0C8DPomakuM/EV9Vus=
 github.com/xogtatech/mainframeconv v1.1.1 h1:iN+bDMHZpO7W81GqB4JYCjdu3qIdP/0fMzBR3rI/kwc=

@@ -47,9 +47,9 @@ type connFetcher struct {
 	last int64
 }
 
-func brokerOpener(brokers []string, topic string) opener {
+func brokerOpener(d *kafka.Dialer, brokers []string, topic string) opener {
 	return func(ctx context.Context, partition int, first, last int64) (fetcher, error) {
-		conn, err := kafka.DialLeader(ctx, "tcp", brokers[0], topic, partition)
+		conn, err := d.DialLeader(ctx, "tcp", brokers[0], topic, partition)
 		if err != nil {
 			return nil, fmt.Errorf("kafka: dial partition %d: %w", partition, err)
 		}

@@ -27,9 +27,6 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-load/internal/inmanifest"
 	"github.com/xogtatech/artio-ingest/artio-load/internal/unity"
 
-	// SNOOK_* variables are still honoured; see the package.
-	_ "github.com/xogtatech/artio-ingest/artio-legacyenv"
-
 	"github.com/xogtatech/artio-ingest/artio-secrets/secretenv"
 )
 
@@ -48,7 +45,6 @@ Common options:
 	                          sql is an Iceberg catalog in a database, and needs
 	                          sql.driver and sql.dialect in -catalog-props;
 	                          "sqlite" for both gives a catalog in a local file
-	-catalog-type string      deprecated alias for -catalog-provider
   -catalog-uri string    catalog endpoint
   -catalog-props string  extra catalog properties: k=v[,k=v...] (credentials etc.)
 						 defaults to PUSHPARQ_CATALOG_PROPS
@@ -107,8 +103,8 @@ func main() {
 // ── shared plumbing ───────────────────────────────────────────────────
 
 type commonFlags struct {
-	tableFormat, catalogProvider, catalogType string
-	catalogURI, catalogProps                  string
+	tableFormat, catalogProvider string
+	catalogURI, catalogProps     string
 	// createIfAbsent is only ever set because a contract asked for it.
 	// Creating a table in a governed catalog is a decision, not a
 	// convenience the loader takes on its own.
@@ -149,7 +145,6 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 		"what to do when the file has columns the table lacks: none (fail), "+
 			"add (append them), force (also permit incompatible changes)")
 	fs.StringVar(&c.catalogProvider, "catalog-provider", "", "catalog provider")
-	fs.StringVar(&c.catalogType, "catalog-type", "", "deprecated alias for catalog provider")
 	fs.StringVar(&c.catalogURI, "catalog-uri", "", "catalog endpoint")
 	fs.BoolVar(&c.createIfAbsent, "create-if-absent", false,
 		"create the destination table from the written file when the catalog does not have it")
@@ -262,12 +257,6 @@ func (c *commonFlags) validate() error {
 				"PUSHPARQ_CATALOG_PROPS instead; the flag is for settings such as s3.endpoint "+
 				"and s3.path-style-access", secret)
 	}
-	if c.catalogProvider != "" && c.catalogType != "" && c.catalogProvider != c.catalogType {
-		return fmt.Errorf("-catalog-provider and -catalog-type conflict")
-	}
-	if c.catalogProvider == "" {
-		c.catalogProvider = c.catalogType
-	}
 	if c.catalogProvider == "" {
 		c.catalogProvider = "rest"
 	}
@@ -304,10 +293,7 @@ func (c *commonFlags) icebergConfig() (string, map[string]string, error) {
 // "rest" — and that is precisely the distinction that decides whether there is
 // a native column-tag API this platform is not writing to.
 func (c *commonFlags) declaredProvider() string {
-	if c.catalogProvider != "" {
-		return c.catalogProvider
-	}
-	return c.catalogType
+	return c.catalogProvider
 }
 
 func (c *commonFlags) deltaTableURI() (string, error) {

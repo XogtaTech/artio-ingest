@@ -150,9 +150,7 @@ replication passwords — and, per custody host, `<host>/vault-operator.env`
 
 Each host gets a `secrets.env` (`/etc/xogta/secrets.env`, 0600 root) holding
 only what its roles' setup reads; `estate.sh init` writes one per host into
-`estate-state/<host>/secrets.env` and `push` replaces the host's file with it,
-which also takes away anything an earlier release's push (every credential to
-every host) left there.
+`estate-state/<host>/secrets.env` and `push` replaces the host's file with it.
 
 | role | names in its `secrets.env` |
 |---|---|
@@ -166,9 +164,7 @@ every host) left there.
 A host with several roles gets the union. `sh estate.sh verify` (run by `up`
 and by the rehearsal) checks every host: its `secrets.env` names exactly its
 roles' set, nothing under `/etc/xogta` holds a Vault token, the unseal key, the
-installer's credential or the custody service credentials, the installer state
-of earlier releases (`vault-init.env`, `custody-creds.env`,
-`custody-approle.env`) is gone, and only a custody host with
+installer's credential or the custody service credentials, and only a custody host with
 `VAULT_UNSEAL=local` keeps an unseal credential. It prints names, never values.
 
 ## Vault on the custody host
@@ -212,15 +208,6 @@ Changing it is an inventory edit, `estate.sh init`, `push`, and
 `ONLY=<custody host> estate.sh install`. `sh rehearse-lxd.sh reboot cu`
 restarts the custody container and proves the choice: back by itself with
 `local`, waiting until `estate.sh unseal` with `manual`.
-
-A host installed by an earlier release has `/etc/xogta/vault-init.env`, the
-unseal key and root token in plain text. Its next install hands both on as
-above, issues the installer AppRole, revokes the root token and deletes the
-file, and also deletes `custody-creds.env` (the gateway's and tokenize
-service's credentials, which no service read: each service reads its own copy
-from its 0400 file under `/etc/xogta/custody`) and `custody-approle.env`
-(the services' secret_ids, which live in their own files, and the rotation
-tool's, which is now issued when a rotation runs rather than kept).
 
 ## What each host generates for itself
 

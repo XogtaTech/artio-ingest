@@ -74,11 +74,11 @@ mkdir -p dist
 CGO_ENABLED=0 go build \
     -ldflags="-s -w" \
     -trimpath \
-    -o dist/adls-copy \
-    ./cmd/adls-copy
+    -o dist/artio-ship \
+    ./cmd/artio-ship
 
-BINARY_SIZE=$(du -sh dist/adls-copy | cut -f1)
-ok "Binary: dist/adls-copy ($BINARY_SIZE) ✓"
+BINARY_SIZE=$(du -sh dist/artio-ship | cut -f1)
+ok "Binary: dist/artio-ship ($BINARY_SIZE) ✓"
 
 # ── Summary ────────────────────────────────────────────────────────────────────
 echo ""

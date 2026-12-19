@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The writes the CDP readers are asked to read, made with the released CLI
+# commands only: artio-extract lands Parquet, artio-load commits it to Iceberg
+# tables registered in a Hive Metastore.
+#
+# Runs inside the reader container (run.sh copies it there), so the warehouse
+# path in every metadata file is the path every engine sees.
+#
+#   write.sh <metastore thrift URI> <warehouse URI>
+set -euo pipefail
+
+HMS=$1
+WH=$2
+BIN=/work/bin
+FIX=/work/fixtures
+OUT=/work/out
+mkdir -p "$OUT"
+cd "$OUT"
+
+load() { # load <mode> <table> <manifest> [args...]
+	local mode=$1 table=$2 manifest=$3
+	shift 3
+	"$BIN/artio-load" "$mode" -input-manifest "$manifest" \
+		-catalog-provider hive -catalog-uri "$HMS" \
+		-catalog-props "warehouse=$WH" \
+		-table "$table" "$@"
+}
+
+# Every batch's file has its own name, as artio-run's run directories give
+# it: artio-load lands a part at <prefix>/<basename>.
+extract_sql() { # extract_sql <table> <out dir> <added columns>
+	"$BIN/artio-extract" sql -driver sqlite -dsn "$FIX/src.db" \
+		-from-table "$1" -table "$1" -out "$2/$2.parquet" -add "$3"
+}
+
+added() { echo "load_date:date=$1,loaded_at:timestamp=$1T06:30:00Z"; }
+
+# 1. accounts: an append that creates the table, then a copy-on-write upsert
+#    that renames id 2 and adds id 6.
+extract_sql accounts acc1 "$(added 2026-12-18)"
+load append cdp.accounts acc1/acc1.parquet.manifest.json -object-prefix @table -create-if-absent
+extract_sql accounts_change acc2 "$(added 2026-12-19)"
+load upsert cdp.accounts acc2/acc2.parquet.manifest.json -object-prefix @table -key id
+
+# 2. daily: a table partitioned by day (identity on a date column), loaded
+#    with snapshot semantics. The same day loaded twice is one day's rows.
+extract_sql accounts d1 "$(added 2026-12-18)"
+load snapshot cdp.daily d1/d1.parquet.manifest.json -object-prefix @table -create-if-absent \
+	-partition-column load_date -partition-value 2026-12-18
+extract_sql accounts d1b "$(added 2026-12-18)"
+load snapshot cdp.daily d1b/d1b.parquet.manifest.json -object-prefix @table \
+	-partition-column load_date -partition-value 2026-12-18
+extract_sql accounts d2 "$(added 2026-12-19)"
+load snapshot cdp.daily d2/d2.parquet.manifest.json -object-prefix @table \
+	-partition-column load_date -partition-value 2026-12-19
+
+# 3. mainframe: a COBOL copybook unload, with packed and zoned decimals and
+#    binary integers.
+"$BIN/artio-extract" unload -copybook "$FIX/types.cpy" -data "$FIX/types.dat" \
+	-table mf_types -out mf1/mf1.parquet
+load append cdp.mf_types mf1/mf1.parquet.manifest.json -object-prefix @table -create-if-absent
+
+echo "write.sh: all loads committed"

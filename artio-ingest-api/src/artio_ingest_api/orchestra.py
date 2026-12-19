@@ -177,8 +177,7 @@ def _write(path: pathlib.Path, text: str) -> None:
 
 def dirs(cfg: dict) -> dict[str, pathlib.Path]:
     root = pathlib.Path(cfg["pipelines_dir"]).expanduser()
-    return {"contracts": root / "contracts", "contexts": root / "contexts",
-            "runs": root / "runs", "evidence": root / "evidence"}
+    return {"contracts": root / "contracts", "runs": root / "runs", "evidence": root / "evidence"}
 
 
 def _context_problems(ctx: dict) -> list[str]:
@@ -210,7 +209,7 @@ def _holds(directory: pathlib.Path, files: dict[str, str]) -> bool:
 
 
 def _stage(d: dict[str, pathlib.Path], name: str, rev: str, yaml_text: str,
-           context_text: str) -> tuple[pathlib.Path, pathlib.Path]:
+           context_text: str) -> pathlib.Path:
     """Publish one revision, contracts/<name>/<rev>/, holding its contract
     and its run context, where nothing reads it until a job names it.
 
@@ -221,19 +220,14 @@ def _stage(d: dict[str, pathlib.Path], name: str, rev: str, yaml_text: str,
     accepted only after checking that it holds this very pair. Every other
     failure is raised here, before Orchestra is asked to run anything.
 
-    Returns the directories the job's ARTIO_CONTRACTS_DIR and
-    ARTIO_CONTEXT_DIR name: the same one, or, for a revision published
-    before one directory held both, its two directories.
+    Returns the directory the job's ARTIO_CONTRACTS_DIR and
+    ARTIO_CONTEXT_DIR both name.
     """
     files = _revision_files(name, yaml_text, context_text)
     final = d["contracts"] / name / rev
     if final.exists():
         if _holds(final, files):
-            return final, final
-        legacy = d["contexts"] / name / rev
-        if (_holds(final, {f"{name}.yaml": yaml_text})
-                and _holds(legacy, {f"context-{name}.json": context_text})):
-            return final, legacy
+            return final
         raise OrchestraError(f"{name}: revision {rev} at {final} does not hold this contract and context; "
                              f"it is left as it is and nothing is registered")
     tmp = None
@@ -262,7 +256,7 @@ def _stage(d: dict[str, pathlib.Path], name: str, rev: str, yaml_text: str,
             shutil.rmtree(tmp, ignore_errors=True)
     if not _holds(final, files):
         raise OrchestraError(f"{name}: revision {rev} at {final} is incomplete after publishing; nothing is registered")
-    return final, final
+    return final
 
 
 def _fsync_dir(path: pathlib.Path) -> None:
@@ -281,15 +275,9 @@ def current_revision(cfg: dict, name: str) -> str | None:
         return None
 
 
-def _promote(d: dict[str, pathlib.Path], name: str, rev: str, yaml_text: str, context_text: str) -> None:
-    """Orchestra has accepted the job on `rev`: make it the current revision.
-
-    The flat <name>.yaml and context-<name>.json are kept as the current
-    pair's copies, which is what a job registered before revisions reads.
-    """
+def _promote(d: dict[str, pathlib.Path], name: str, rev: str) -> None:
+    """Orchestra has accepted the job on `rev`: make it the current revision."""
     _write(d["contracts"] / name / "CURRENT", rev + "\n")
-    _write(d["contracts"] / f"{name}.yaml", yaml_text)
-    _write(d["contexts"] / f"context-{name}.json", context_text)
 
 
 # How long a revision must have been current before the ones older than it
@@ -332,10 +320,8 @@ def _prune(d: dict[str, pathlib.Path], name: str, *, current: str, before: str |
         return []
     keep = {current, previous}
     removed = []
-    for kind in ("contracts", "contexts"):   # contexts/<name>/<rev>/: revisions before one directory held both
-        base = d[kind] / name
-        if not base.is_dir():
-            continue
+    base = d["contracts"] / name
+    if base.is_dir():
         for entry in base.iterdir():
             if not entry.is_dir() or entry.name in keep:
                 continue
@@ -359,18 +345,9 @@ REGISTRATION = "/jobs/{jid}/registration"
 def _registration(cfg: dict, jid: str) -> dict:
     """The job, its schedule and their registration id, as Orchestra holds them.
 
-    Registration needs Orchestra's job-and-schedule endpoint, which writes
-    both in one transaction. An Orchestra without it answers 404 here, and
-    registration stops: writing the job and then the schedule as two
-    requests is what let a refused schedule leave the old one dispatching
-    the new job, so there is no falling back to it.
+    Orchestra's job-and-schedule endpoint writes both in one transaction.
     """
     s, out = _call(cfg, "GET", REGISTRATION.format(jid=jid))
-    if s == 404:
-        raise OrchestraError(
-            f"Artio Orchestra at {cfg['url']} cannot register a job and its schedule together "
-            f"(GET {REGISTRATION.format(jid=jid)} answered 404): upgrade it to a release with "
-            f"/jobs/{{job_id}}/registration; nothing is registered")
     if s != 200 or not isinstance(out, dict):
         raise OrchestraError(f"{jid}: its registration could not be read ({s}): {out}")
     return out
@@ -421,10 +398,10 @@ def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: lis
     if problems:
         raise OrchestraError(f"{name}: the run context would be refused by artio-run: {'; '.join(problems)}")
     context_text = json.dumps(ctx, indent=1)
-    contracts_dir, contexts_dir = _stage(d, name, rev, yaml_text, context_text)
+    rev_dir = _stage(d, name, rev, yaml_text, context_text)
 
     command = shlex.split(cfg["runner"]) + [name] + (["-incremental"] if incremental else [])
-    env = {"ARTIO_CONTRACTS_DIR": str(contracts_dir), "ARTIO_CONTEXT_DIR": str(contexts_dir),
+    env = {"ARTIO_CONTRACTS_DIR": str(rev_dir), "ARTIO_CONTEXT_DIR": str(rev_dir),
            "ARTIO_RUN_STATE": str(d["runs"]), "ARTIO_EVIDENCE_DIR": str(d["evidence"])}
     if os.environ.get("ARTIO_BIN"):
         env["ARTIO_BIN"] = os.environ["ARTIO_BIN"]
@@ -449,8 +426,6 @@ def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: lis
         s, out = _call(cfg, "PUT", REGISTRATION.format(jid=jid), body)
     except OrchestraError as e:
         s, out = None, str(e)
-    if s == 404:
-        raise OrchestraError(f"Artio Orchestra at {cfg['url']} has no /jobs/{{job_id}}/registration; {unchanged}")
     if s is not None and 400 <= s < 500:
         raise OrchestraError(f"{jid}: Orchestra refused the job and schedule ({s}): {out}; {unchanged}")
     if s != 200 or not isinstance(out, dict) or out.get("registration_id") != registration_id:
@@ -470,10 +445,10 @@ def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: lis
         previous_since = (d["contracts"] / name / "CURRENT").stat().st_mtime
     except OSError:
         previous_since = None
-    _promote(d, name, rev, yaml_text, context_text)
+    _promote(d, name, rev)
     pruned = _prune(d, name, current=rev, before=_job_revision(prior_job, name), previous=previous,
                     previous_since=previous_since, inflight=out.get("inflight"), now=time.time())
-    return {"job_id": jid, "contract": str(contracts_dir / f"{name}.yaml"), "revision": rev,
+    return {"job_id": jid, "contract": str(rev_dir / f"{name}.yaml"), "revision": rev,
             "definition_version": ctx["definition_version"], "component_version": ctx["component_version"],
             "incremental": incremental, "schedule": cron or "on request", "pruned": pruned}
 

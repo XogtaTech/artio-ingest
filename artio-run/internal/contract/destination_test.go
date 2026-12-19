@@ -14,7 +14,7 @@ func destContract(table, uri, provider string) *Contract {
 	c.Destination.Table = table
 	c.Destination.Catalog.URI = uri
 	c.Destination.Catalog.Provider = provider
-	c.Destination.Catalog.Type = provider
+	c.Destination.Catalog.Provider = provider
 	return c
 }
 
@@ -129,7 +129,7 @@ func TestAUnityCatalogAlsoTakesTheNameEveryRESTCatalogTakes(t *testing.T) {
 	c.Destination.Mirrors = []string{"abfss://landing@acct.dfs.core.windows.net/customer"}
 	c.Destination.CatalogsAlso = []AlsoCatalog{{
 		Name:    "databricks",
-		Catalog: Catalog{Provider: "unity", Type: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
+		Catalog: Catalog{Provider: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
 		Mirror:  "abfss://landing@acct.dfs.core.windows.net/customer",
 	}}
 	if err := c.Validate(); err != nil {
@@ -144,7 +144,7 @@ func TestACatalogAlsoMayDeferToItsTablesOwnLocation(t *testing.T) {
 	c := destContract("main.raw.customers", "https://cat", "rest")
 	c.Destination.CatalogsAlso = []AlsoCatalog{{
 		Name:    "databricks",
-		Catalog: Catalog{Provider: "unity", Type: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
+		Catalog: Catalog{Provider: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
 		Mirror:  TablePrefix,
 	}}
 	// Deliberately no destination.mirrors: @table names no location the run
@@ -159,7 +159,7 @@ func TestALiteralMirrorStillHasToBeOneThatIsWritten(t *testing.T) {
 	c := destContract("main.raw.customers", "https://cat", "rest")
 	c.Destination.CatalogsAlso = []AlsoCatalog{{
 		Name:    "databricks",
-		Catalog: Catalog{Provider: "unity", Type: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
+		Catalog: Catalog{Provider: "unity", URI: "https://w.cloud.databricks.com/api/2.1/unity-catalog/iceberg"},
 		Mirror:  "abfss://landing@acct.dfs.core.windows.net/customer",
 	}}
 	err := c.Validate()

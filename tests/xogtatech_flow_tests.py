@@ -165,8 +165,7 @@ def contract_validate(c):
 
 def infer_flow(c):
     if c.get("run", {}).get("flow"):
-        return {"direct": "extract-ingest", "ingest": "ingest-only"}.get(
-            c["run"]["flow"], c["run"]["flow"])
+        return c["run"]["flow"]
     if c["source"]["kind"] == "files":
         return "transfer-ingest" if c.get("transfer") else "ingest-only"
     return "extract-ingest" if not c.get("transfer") else "extract-transfer-ingest"
@@ -436,8 +435,8 @@ def engine_manifest(engine):
 def scaffold_emulate(m, name):
     """Port of parq scaffold.FromManifest -> contract dict."""
     c = {"contract": 1, "name": name, "schema": {"fields": m["schema"]["fields"]},
-         "destination": {"catalog": {"type": "rest", "uri": "TODO",
-                                     "props_ref": "env:CATALOG_PROPS"},
+         "destination": {"catalog": {"provider": "rest", "uri": "TODO",
+                                         "props_ref": "env:CATALOG_PROPS"},
                          "table": f"raw.{name}",
                          "load": {"mode": "append"}},
          "policy": {"schema_check": "fingerprint", "on_drift": "fail"},

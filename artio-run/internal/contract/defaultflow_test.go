@@ -26,15 +26,6 @@ func TestATransferKeepsTheStagedShape(t *testing.T) {
 	}
 }
 
-// Left alone on purpose: renaming it would change what existing contracts do.
-func TestTheLegacyDirectAliasStillMeansExtractIngest(t *testing.T) {
-	c := patientContract()
-	c.Run.Flow = "direct"
-	if got := c.Flow(); got != FlowExtractIngest {
-		t.Fatalf("legacy alias %q now means %q", "direct", got)
-	}
-}
-
 // scd2 used to validate, run the whole extract, then stop at the ingest step on
 // a refusal no input could have avoided.
 func TestScd2IsRefusedAtAuthorTime(t *testing.T) {

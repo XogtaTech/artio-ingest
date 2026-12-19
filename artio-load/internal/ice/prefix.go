@@ -3,6 +3,7 @@ package ice
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
@@ -68,7 +69,7 @@ func LandingPrefix(prefix string, tbl DataLocator) (string, error) {
 	// A location that is neither a URI nor an absolute path is not somewhere
 	// a file can be written, and joining names onto it would produce paths
 	// that fail one at a time during the push rather than once, here.
-	if !strings.Contains(loc, "://") && !strings.HasPrefix(loc, "/") {
+	if !isLocation(loc) {
 		return "", fmt.Errorf(
 			"-object-prefix %s: the catalog reports the table's location as %q, "+
 				"which is neither a URI nor an absolute path", TablePrefix, loc)
@@ -79,6 +80,25 @@ func LandingPrefix(prefix string, tbl DataLocator) (string, error) {
 			"-object-prefix %s: the table at %s reports no data location", TablePrefix, loc)
 	}
 	return landed, nil
+}
+
+// isLocation reports whether loc names somewhere files can be written: an
+// absolute path, or a URI with a scheme and either an authority
+// (s3://bucket/..., hdfs://nameservice1/...) or an absolute path.
+//
+// The last form is Hadoop's own spelling of a path with no authority, and a
+// Hive Metastore hands it back as a database's location whenever the
+// warehouse is on the default filesystem: file:/warehouse/db.db, or
+// hdfs:/warehouse/... on a cluster whose fs.defaultFS supplies the namenode.
+func isLocation(loc string) bool {
+	if strings.HasPrefix(loc, "/") {
+		return true
+	}
+	u, err := url.Parse(loc)
+	if err != nil || u.Scheme == "" {
+		return false
+	}
+	return u.Host != "" || strings.HasPrefix(u.Path, "/")
 }
 
 // IsTableNotFound reports whether err is the catalog saying it has no such

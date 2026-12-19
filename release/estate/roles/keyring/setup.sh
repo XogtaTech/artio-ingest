@@ -154,12 +154,6 @@ install -d -o keyvault -g keyvault -m 0750 "$STATE"
 # an image without $SECRETS and every wrapped key in the database is scrap.
 # Back that directory up the way an HSM partition would be backed up.
 #
-# A host installed before the files existed has every secret in $ENVFILE. Each
-# is split out into its file unchanged — never regenerated: a new KEK would
-# turn every wrapped key in the database into scrap — and only then is
-# $ENVFILE rewritten without them. A re-run finds the files and keeps them; a
-# file and a leftover variable that disagree stop the install rather than pick
-# one.
 SECRETS=/etc/xogta/keyring
 install -d -o keyvault -g keyvault -m 0700 "$SECRETS"
 
@@ -194,20 +188,7 @@ keyring_put() {
 	mv -f "$SECRETS/.$1.new" "$SECRETS/$1"
 }
 
-# 1. Split out whatever the old env file still holds.
-printf '%s\n' "$KEYRING_SECRETS" | while IFS=: read -r name var; do
-	old=$(envfile_get "$ENVFILE" "$var")
-	[ -n "$old" ] || continue
-	if [ -s "$SECRETS/$name" ]; then
-		[ "$old" = "$(cat "$SECRETS/$name")" ] ||
-			fail "$ENVFILE and $SECRETS/$name hold different $var. Decide which is right by hand; a KEK must never be replaced by guesswork."
-	else
-		keyring_put "$name" "$old"
-		say "moved $var out of $ENVFILE into $SECRETS/$name"
-	fi
-done
-
-# 2. What a new host does not have yet. The KEKs only on a host that has never
+# 1. What a new host does not have yet. The KEKs only on a host that has never
 # had any: an env file without them, or one KEK without the other, means
 # something was lost, and generating would hide it.
 if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
@@ -236,7 +217,7 @@ esac
 [ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$dsn" ] || keyring_put dsn "$newdsn"
 unset dsn newdsn
 
-# 3. The env file: a *_FILE for each secret file there is, and every other
+# 2. The env file: a *_FILE for each secret file there is, and every other
 # setting carried as it was. Written last, so an install stopped part-way
 # still has each secret in one place or the other.
 (
