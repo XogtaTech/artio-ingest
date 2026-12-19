@@ -1,0 +1,31 @@
+# The acquirer's settlement file: every card transaction of the day. That is
+# card numbers in bulk, so they leave only through Artio Custody's sealed
+# export: the data file keeps the token, and the token-to-card-number file
+# is sealed to the acquirer's public key, which only the acquirer can open.
+# Above 10,000 card numbers the export needs two approvers on the grant.
+contract: 1
+kind: reverse
+name: settlement-sealed
+description: The day's card transactions for the acquirer; card numbers sealed to the acquirer's key.
+purpose: settlement
+source:
+  catalog: bank-lake
+  table: raw.card_txn
+  filter: "business_date = '${business_date}'"
+columns:
+  - {name: txn_id, type: bigint}
+  - {name: card_number, type: string, reveal: {protection: vault-token, class: pci}}
+  - {name: txn_amount, type: "decimal(11,2)"}
+  - {name: acquirer_id, type: string}
+  - {name: business_date, type: date}
+destination:
+  connection: settlement_files
+  kind: file
+  path: acquirer/settlement-${business_date}.csv
+  format: csv
+  mode: create
+sealed_export:
+  recipient: acquirer-demo
+  recipient_key: ../.state/reverse/acquirer.pub
+  path: acquirer/settlement-${business_date}.pan.sealed
+  ttl: 24h

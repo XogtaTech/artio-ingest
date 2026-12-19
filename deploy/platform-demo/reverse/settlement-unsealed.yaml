@@ -1,0 +1,23 @@
+# The same settlement data with the card numbers revealed one batch at a
+# time. Custody refuses it above 10,000 card numbers per run (bulk_above):
+# card numbers in bulk leave only through the sealed export.
+contract: 1
+kind: reverse
+name: settlement-unsealed
+description: Refused by design above Custody's per-run threshold; see settlement-sealed.
+purpose: settlement
+source:
+  catalog: bank-lake
+  table: raw.card_txn
+  filter: "business_date = '${business_date}'"
+columns:
+  - {name: txn_id, type: bigint}
+  - {name: card_number, type: string, reveal: {protection: vault-token, class: pci}}
+  - {name: txn_amount, type: "decimal(11,2)"}
+  - {name: business_date, type: date}
+destination:
+  connection: settlement_files
+  kind: file
+  path: acquirer/unsealed-${business_date}.csv
+  format: csv
+  mode: create

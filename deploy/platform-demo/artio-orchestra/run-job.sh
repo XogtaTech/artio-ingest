@@ -7,6 +7,9 @@
 #   run-job.sh ingest <contract name> [args]     artio-run, with Artio Orchestra evidence; a table source continues
 #                                                from its last run (the first run is the full load) unless
 #                                                the run parameter mode=full asks for a reload
+#   run-job.sh reverse <contract name> [args]    a reverse pipeline (reverse/<name>.yaml): artio-run reads the lake,
+#                                                the vaults reveal under the job's grant, the values go on site;
+#                                                the job's identity token is Artio Orchestra's (ARTIO_REVEAL_TOKEN_FILE)
 #   run-job.sh etl <pipeline name> [--param k=v] artio-etl; a value of @first-append names the
 #                                                first append snapshot of raw.customer_profile
 #   run-job.sh oracle-day2                       apply a day's changes to the KYC profile, in the
@@ -66,6 +69,17 @@ case "$kind" in
     exec artio-run run "$(contract_file "$name")" -state "$RUNSTATE" -bin-dir "${ARTIO_BIN:-$HOME/.artio/bin}" \
       -artio-orchestra-context "$CONTEXTS/context-$name.json" -evidence-out "$out/artio-orchestra-evidence.json" \
       -metrics-push "$ARTIO_PUSHGATEWAY" "$@" ;;
+  reverse)
+    # The gateway, not the batch door: the reveal routes check a grant.
+    export ARTIO_VAULT_URI="$ARTIO_REVEAL_CUSTODY_URI"
+    unset ARTIO_VAULT_PATH ARTIO_VAULT_AUTH ARTIO_KEYRING_AUTH ARTIO_KEYRING_AUTH_FILE
+    # The day to deliver: the run's parameter when Artio Orchestra passed one,
+    # else the latest day the lake was loaded for (a scheduled run delivers
+    # the newest day).
+    bd=${ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE:-$(cat "$RUNSTATE"/*/latest/run.json 2>/dev/null | sed -n 's/^ *"business_date": "\([0-9-]*\)".*/\1/p' | sort | tail -1)}
+    echo "business date: ${bd:-(none)}"
+    exec artio-run run "$D/reverse/$name.yaml" -state "$RUNSTATE" -bin-dir "${ARTIO_BIN:-$HOME/.artio/bin}" \
+      ${bd:+-business-date "$bd"} "$@" ;;
   etl)
     out="$D/evidence/etl/$name"; mkdir -p "$out"
     # A snapshot named by role rather than by id, because the id does not

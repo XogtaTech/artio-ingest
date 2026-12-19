@@ -1242,3 +1242,72 @@ Replication egress is the only line that scales with the data, and the
 section on the replicas explains what governs it. Everything else is
 either fixed or trivial at this size; the clusters are the expensive part
 and only while they are up.
+
+## 16. Reverse pipelines: the lake read back, on site
+
+Everything above protects data on its way out. A reverse pipeline is the way
+back: it reads a protected lake table, asks the vaults to reveal the columns it
+names, and delivers the clear values to a destination on site. The design is
+ADR 0004 in artio-ingest. The contracts are in `reverse/`, and the grants that
+admit them are in `reverse/grants.json`.
+
+| Job | Contract | Identity profile | Delivers |
+|---|---|---|---|
+| `reverse-chargeback-pg` (every 10 minutes) | `chargeback-pg` | `reveal-chargeback` | the day's returns, card numbers revealed by Custody, into `settlement.chargebacks` in the settlement Postgres |
+| `reverse-kyc-file` (every 10 minutes) | `kyc-review-file` | `reveal-kyc-review` | one branch's customers, names opened by Keyring, as a CSV under `.state/delivered/review` |
+| `reverse-settlement-sealed` | `settlement-sealed` | `reveal-settlement` | every card transaction of the day to the acquirer, card numbers sealed to the acquirer's key |
+| `reverse-settlement-unsealed` | `settlement-unsealed` | `reveal-settlement` | refused: card numbers in bulk do not leave one batch at a time |
+| `reverse-chargeback-nogrant` | `chargeback-pg` | `reveal-chargeback` | refused: no grant names this job |
+| `reverse-chargeback-marketing` | `chargeback-pg` | `reveal-marketing` | refused: its token is pinned to the purpose marketing |
+
+Artio Orchestra mints each run a workload token: `sub` is
+`retail-banking/<job>`, and `artio_purpose` is the profile's purpose
+(`artio-orchestra/identity-profiles.json`). The agent hands the token to the job
+as `ARTIO_REVEAL_TOKEN_FILE`. The vaults trust Orchestra's issuer through the
+JWKS that `artio-orchestra/up.sh` publishes, and `estate.sh` renders the grants
+into each vault's reveal policy whenever Custody or Keyring comes up.
+
+After a day has run:
+
+```bash
+./estate.sh 6                       # Custody, Keyring and the settlement Postgres up
+"${ARTIO_BIN:-$HOME/.artio/bin}/envtool" -keygen -pub .state/reverse/acquirer.pub -priv .state/reverse/acquirer.key
+                                    # the acquirer's key pair; in production the acquirer sends the public half
+(. ./env.sh && ARTIO_VAULT_URI=$ARTIO_REVEAL_CUSTODY_URI "${ARTIO_BIN:-$HOME/.artio/bin}/artio-run" validate reverse/chargeback-cloud.yaml)
+```
+
+The scheduled jobs then run on their own. Start any job with Run now in the
+console, or with `POST /projects/retail-banking/jobs/<job>/runs`. Each run's
+`run.json` is in `.state/runs/<contract>/runs/<time>/`.
+
+Before any row is read, `artio-run` checks the destination's egress in reverse.
+It then asks each column's vault whether a grant covers the run's identity,
+purpose, column and class. The delivery stages and commits:
+
+- the database delivery is one transaction;
+- the file is written beside its final name and renamed into place;
+- the sealed file is committed only after the data has committed.
+
+A refusal or failure leaves the destination as it was.
+
+What this machine showed (100,000 customers, day 1):
+
+| What | Result |
+|---|---|
+| `reverse-chargeback-pg`, fired by its schedule | 2,504 rows in `settlement.chargebacks`; 2,309 distinct card numbers revealed in 6 requests, every one a valid card number |
+| `reverse-kyc-file` | 1,622 rows; 3,244 names opened by Keyring, none left as `enc:` |
+| `chargeback-cloud` at validate | `refused: egress in reverse: ... "s3://partner-drop/chargebacks" is not a local directory ... "card_number" (pci, revealed from vault-token)` |
+| `reverse-chargeback-nogrant` | `artio-custody refused (HTTP 403, reason no-grant)`, before any row |
+| `reverse-chargeback-marketing` | `artio-custody refused (HTTP 403, reason purpose): the identity token is bound to another purpose` |
+| `reverse-settlement-unsealed` | 8,192 card numbers revealed, then `REVEAL_REFUSED ... reason bulk` at Custody's 10,000 per run; no file |
+| `reverse-settlement-sealed`, grant without approvers | `reason approval: export requires two approvers on the grant above 10000 rows`; no file, no partial |
+| the same, after two approvers were added to `grants.json` and `./estate.sh up custody` | 20,000 rows delivered with the token; 11,455 card numbers sealed to the acquirer; `envtool -open` with the acquirer's key opens all 11,455, and every row's token is in the sealed map; any other key is refused |
+| `tok-gateway` stopped after the first allowed batch of a chargeback run | `REVEAL_FAILED ... the vault could not be reached`; `settlement.chargebacks` keeps the same 2,504 rows and digest |
+| a delivered customer erased (`ARTIO_DEMO_ERASE=<id> ./keys/keys.sh`), then `reverse-kyc-file` | `REVEAL_REFUSED ... HTTP 410, reason erased`; the earlier file is unchanged, and there is no partial |
+
+Every request id in `run.json`'s `audit_join` matches a `reveal` line in the
+gateway's or Keyring's log, with the same principal and token `run_id`. The
+reveal lines carry the engine's run id as `query_id`, and Custody's are joined
+to vaultsvc's `vault access` lines by the same id. The refused requests are
+there too. A scan of every vault and Orchestra log and every run directory
+found none of the 11,491 values delivered.

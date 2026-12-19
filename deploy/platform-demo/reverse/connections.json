@@ -1,0 +1,9 @@
+{
+  "$comment": "Where reverse pipelines deliver, in artio-etl's connections format. env.sh renders it into .state/connections.reverse.json with this machine's paths. \"egress\" is the environment's statement that a destination is on premises; artio-run admits clear values only to those (a local directory needs no statement). partner_bucket is a cloud drop, there to be refused.",
+  "connections": {
+    "settlement_pg":    {"driver": "postgres", "urlRef": "file:@STATE@/settlement-dsn", "egress": "permitted"},
+    "review_files":     {"driver": "file", "basePath": "@STATE@/delivered/review"},
+    "settlement_files": {"driver": "file", "basePath": "@STATE@/delivered/settlement"},
+    "partner_bucket":   {"driver": "file", "basePath": "s3://partner-drop/chargebacks"}
+  }
+}

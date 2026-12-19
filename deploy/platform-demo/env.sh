@@ -132,6 +132,17 @@ if [ -z "${ARTIO_CATALOGS_FILE:-}" ]; then
   esac
 fi
 export ARTIO_CATALOGS_FILE
+# Reverse pipelines: where they deliver (reverse/connections.json, with this
+# machine's paths) and the vault doors they read back through. The forward
+# extracts use Custody's batch door; a reverse pipeline asks the gateway, the
+# one door that checks a grant. The run's identity token comes from Artio
+# Orchestra (ARTIO_REVEAL_TOKEN_FILE), never from here.
+export ARTIO_CONNECTIONS_FILE="$D/.state/connections.reverse.json"
+# The on-site directories the file connections name: the review team's and
+# the settlement team's, owner-only, as a directory of clear values should be.
+(umask 077; mkdir -p "$D/.state/delivered/review" "$D/.state/delivered/settlement")
+sed "s#@STATE@#$D/.state#g" "$D/reverse/connections.json" > "$ARTIO_CONNECTIONS_FILE.tmp" && mv -f "$ARTIO_CONNECTIONS_FILE.tmp" "$ARTIO_CONNECTIONS_FILE"
+export ARTIO_REVEAL_CUSTODY_URI="http://127.0.0.1:$ARTIO_CUSTODY_GATEWAY_PORT"
 export ARTIO_LAKE_S3_ENDPOINT="http://localhost:$ARTIO_LAKE_PORT"   # catalogs/local.json reads it
 export ARTIO_STATE_DIR="$D/.state/artio-ingest-api"
 export ARTIO_BROWSE_ROOTS="$D"

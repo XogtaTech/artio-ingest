@@ -212,6 +212,153 @@ there is more than one. The policy sees what the contract
 classifies; a sensitive column left out of `tokenization` entirely is not
 classified, and is not something the policy can refuse.
 
+## Reverse pipelines
+
+A reverse pipeline reads protected lake data, reveals it under a vault grant
+and delivers clear values on premises: a chargeback team's table, a
+regulator's file, an acquirer's settlement file. The design is
+[ADR 0004](../docs/adr/0004-the-reverse-path.md), section 7. A reverse
+contract says `kind: reverse`; `validate` and `run` take it like any other.
+
+```yaml
+contract: 1
+kind: reverse
+name: chargeback-pg
+purpose: chargeback                  # the vault's grant must allow it
+source:
+  catalog: bank-lake                 # a name in the catalogs file
+  table: raw.card_txn
+  filter: "business_date = '${business_date}' AND txn_type = 'RETURN'"
+columns:                             # delivered, in this order
+  - {name: txn_id, type: bigint}
+  - {name: card_number, type: string,
+     reveal: {protection: vault-token, class: pci}}       # column: raw.card_txn.card_number by default
+  - {name: first_name, type: string,
+     reveal: {protection: encrypt, class: pii, subject_column: customer_id, subject_type: customer}}
+destination:
+  connection: settlement_pg          # a name in the connections file
+  kind: database                     # database | file | kafka
+  table: settlement.chargebacks
+  mode: replace                      # database: append | replace; file: create | replace
+```
+
+A `file` destination takes `path` (relative to the connection's base,
+`${business_date}` allowed), `format` (`csv`, `fixed-width` with `widths`
+for every column, or `parquet`) and `mode`; a `kafka` destination takes
+`topic` and an optional `key` column. `vault-token` and `encrypt` can be
+revealed; `pseudonymize` and `mask` are refused (there is no clear value),
+and `fpe` is refused until Custody serves its reveal.
+
+The data plane is artio-etl's: `run` writes the artio-etl document the
+contract translates to into the run directory and execs `artio-etl run`,
+which reads the table, reveals each column where it is read and writes the
+destination through its delivery targets (artio-etl's `docs/DELIVER.md`). The
+run needs `artio-etl` (PATH or `-bin-dir`), the catalogs file, the
+connections file (`-connections-file` or `ARTIO_CONNECTIONS_FILE`, artio-etl's
+format) and the vault environment the engine reads: `ARTIO_VAULT_URI`
+(Custody's gateway), `ARTIO_KEYRING_URI` and `ARTIO_REVEAL_TOKEN_FILE`, the
+run's workload identity token. Artio Orchestra sets the token file for a job
+whose `runtime_identity_ref` is a vault workload profile (`provider:
+artio-vault` in its identity exchange profiles; artio-orchestra's
+docs/design/identity-exchange.md). The profile pins the token's
+`artio_purpose`, so a job cannot reveal for a purpose its profile does not
+name, whatever its contract says. The token's `sub` is `<project>/<job>`,
+which is the principal a grant names.
+
+### Egress in reverse
+
+Clear values go only to a destination on premises, the forward policy's
+`permitted` side:
+
+| Destination | Policy |
+|---|---|
+| a connections entry that says `"egress": "permitted"` | permitted |
+| a `file` connection whose base is a local directory, entry silent | permitted |
+| a database, SFTP host or Kafka cluster whose entry is silent | protected |
+| a cloud location (`s3://`, `gs://`, `abfss://`, ...) whose entry is silent | protected |
+| `protected` stated by the entry, the contract's `destination.egress` or the run's `-egress` | protected |
+
+Only the environment's entry can say a destination is on premises; the
+contract, written by whoever wants the values, can only tighten it, and so
+can the run. A protected destination is refused at `validate`, naming each
+clear column:
+
+    refused: egress in reverse: file chargebacks/${business_date}.csv on connection
+    partner_bucket is protected (from the default, as "s3://partner/drop" is not a
+    local directory); clear values go only to a destination on premises, and this one
+    would receive "card_number" (pci, revealed from vault-token)
+
+### Grants, checked before any row
+
+Every revealed column needs a grant for the run's identity and purpose
+(ADR 0004, section 1). `validate` asks each column's vault with the
+read-only `POST /v1/reveal/check` (Custody's gateway for `vault-token`,
+Keyring for `encrypt`) and prints the grant, its expiry and what is left of
+its window; a refusal names the column and the vault's reason code
+(`no-grant`, `purpose`, `column`, `class`, `expired`, `identity`). Without a
+token (`-reveal-token-file` or `ARTIO_REVEAL_TOKEN_FILE`) `validate` says the
+grants were not checked; `run` always checks them, first, and a run with no
+token, an unreachable vault or a refusal stops before a run directory exists.
+
+### Card numbers in bulk: the sealed export
+
+Custody serves at most `bulk_above` card numbers (10,000 by default) to one
+run through the per-batch reveal; above it the run is refused with reason
+`bulk`. Card numbers in bulk leave only through the sealed export:
+
+```yaml
+sealed_export:
+  recipient: acquirer-x
+  recipient_key: keys/acquirer-x.pub   # MLKEM768-X25519 public key, beside the contract
+  path: acquirer/settlement-${business_date}.pan.sealed
+  ttl: 24h
+```
+
+With it, the contract's `vault-token` column is delivered as the token it is
+in the lake, and the run first lists the column's distinct tokens (an
+artio-etl step that reads only tokens) and asks Custody's
+`POST /v1/reveal/export` to seal token-to-card-number rows to the
+recipient's key (HPKE, ML-KEM-768 + X25519). The grant must allow the
+purpose and column, and above Custody's export threshold (10,000 rows) the
+grant must name two approvers other than the principal: the grant file is
+the approval record. The recipient opens the file with their private key
+(artio-custody's `envtool -open`); nothing else in the estate can. The
+sealed file goes to a local directory connection.
+
+### Fail closed
+
+A refusal, an erased subject (410), an unreachable vault, a token or grant
+expiring mid-run, or any other failure stops the run, and nothing is left
+at the destination under its final name:
+
+- the delivery is staged and committed by artio-etl: one transaction for a
+  database, a staging file renamed into place for a file or SFTP, one Kafka
+  transaction (consumers read with `isolation.level=read_committed`);
+- the sealed file is written beside its final name as
+  `.<name>.artio-partial-<run id>`, committed after the delivery has
+  committed (link, never overwrite), and removed when the run fails.
+
+The one partial state: if the delivery has committed and linking the sealed
+file into place then fails (a local filesystem error), the data is
+delivered and the sealed file is not; `run.json` says so
+(`destination.committed: true`, `sealed_export.committed: false`) and the
+run fails. A process killed outright can leave a `.…artio-partial-…` file,
+never a file under its final name.
+
+### run.json
+
+A reverse run's `run.json` (`kind: reverse`) records who ran (the token's
+`sub`, issuer, `artio_purpose`, `run_id`, `jti`, expiry: the claims, never
+the token), the purpose, each column's grant and vault, the egress decision,
+the destination and whether it committed, rows read and delivered, values
+revealed and vault requests per column, the sealed export (its request id,
+rows, bytes and SHA-256), every step's argv and exit code, and
+`audit_join`: every vault request id (the grant checks, each reveal batch,
+the export) and the engine run ids the vaults record as `query_id`. An
+auditor joins the run to the vaults' `msg = reveal` lines by `request_id`,
+and to Orchestra's run by the token's `run_id`. No value, token or subject
+is written to run.json or to a log.
+
 ## Artio Orchestra scheduling
 
 Artio Orchestra owns schedules, retries, calendars, dependencies, backfills, identities,
