@@ -3,6 +3,7 @@ package ice
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/apache/arrow-go/v18/parquet"
+	"github.com/apache/arrow-go/v18/parquet/compress"
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 )
@@ -203,9 +205,9 @@ func TestAFileThatAlreadyCarriesIDsIsNotRewritten(t *testing.T) {
 	}
 }
 
-func TestATableThatCanNameColumnsWithoutIDsIsLeftAlone(t *testing.T) {
-	// A catalog that takes a name mapping: nothing is inspected, nothing is
-	// rewritten, and the push is the one it has always been.
+func TestAFileBoundForAMappedTableIsStampedToo(t *testing.T) {
+	// A catalog that takes a name mapping still gets files that carry the
+	// ids: Impala 4.5 reads a file without them as one migrated from Hive.
 	src := writeBranchParquet(t, nil)
 	in, err := os.Open(src)
 	if err != nil {
@@ -214,16 +216,113 @@ func TestATableThatCanNameColumnsWithoutIDsIsLeftAlone(t *testing.T) {
 	defer in.Close()
 
 	h := mappedHandle(t)
-	if h.FileFieldIDsRequired() {
-		t.Fatal("a table with a name mapping was said to need field ids in its files")
-	}
 	body, stamped, err := h.SourceForPush(context.Background(), "branch.parquet", in)
 	if err != nil {
 		t.Fatalf("SourceForPush: %v", err)
 	}
 	defer body.Close()
-	if stamped {
-		t.Fatal("a file bound for a table with a name mapping was rewritten")
+	if !stamped {
+		t.Fatal("a file without field ids, bound for a table with a name mapping, was pushed unchanged")
+	}
+	got, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := readBack(t, bytes.NewReader(got))
+	for _, tf := range unityHandleTable {
+		if ids[tf.Name] != tf.ID {
+			t.Errorf("%s carries id %d, want %d", tf.Name, ids[tf.Name], tf.ID)
+		}
+	}
+}
+
+// The stamp changes the ids and nothing else the extract decided: the row
+// groups and their rows, the codec, the footer's format version, the
+// key-value metadata and every value.
+func TestStampKeepsTheFilesLayout(t *testing.T) {
+	sch := arrow.NewSchema([]arrow.Field{
+		{Name: "branch_id", Type: arrow.BinaryTypes.String, Nullable: true},
+		{Name: "name", Type: arrow.BinaryTypes.String, Nullable: true},
+		{Name: "phone", Type: arrow.BinaryTypes.String, Nullable: true},
+	}, nil)
+	p := filepath.Join(t.TempDir(), "groups.parquet")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := parquet.NewWriterProperties(
+		parquet.WithCompression(compress.Codecs.Zstd),
+		parquet.WithVersion(parquet.V1_0),
+		parquet.WithMaxRowGroupLength(3),
+	)
+	w, err := pqarrow.NewFileWriter(sch, f, props, pqarrow.DefaultWriterProps())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AppendKeyValueMetadata("artio.batch", "b-42"); err != nil {
+		t.Fatal(err)
+	}
+	// Seven rows in groups of three: 3, 3, 1.
+	for n := 0; n < 7; n++ {
+		b := array.NewRecordBuilder(memory.DefaultAllocator, sch)
+		for i := range sch.Fields() {
+			b.Field(i).(*array.StringBuilder).Append(fmt.Sprintf("%s-%d", sch.Field(i).Name, n))
+		}
+		rec := b.NewRecordBatch()
+		if err := w.WriteBuffered(rec); err != nil {
+			t.Fatal(err)
+		}
+		rec.Release()
+		b.Release()
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	in, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	var out bytes.Buffer
+	if err := StampFieldIDs(context.Background(), &out, in, unityHandleTable); err != nil {
+		t.Fatalf("StampFieldIDs: %v", err)
+	}
+
+	layout := func(r parquet.ReaderAtSeeker) (rows []int64, codec compress.Compression, v parquet.Version, kv string) {
+		pf, err := file.NewParquetReader(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		md := pf.MetaData()
+		for g := 0; g < md.NumRowGroups(); g++ {
+			rows = append(rows, md.RowGroup(g).NumRows())
+		}
+		cc, err := md.RowGroup(0).ColumnChunk(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := md.KeyValueMetadata().FindValue("artio.batch"); got != nil {
+			kv = *got
+		}
+		return rows, cc.Compression(), md.Version(), kv
+	}
+	wantRows, wantCodec, wantV, wantKV := layout(in)
+	gotRows, gotCodec, gotV, gotKV := layout(bytes.NewReader(out.Bytes()))
+	if fmt.Sprint(gotRows) != fmt.Sprint(wantRows) || fmt.Sprint(wantRows) != "[3 3 1]" {
+		t.Errorf("row groups %v, want %v ([3 3 1])", gotRows, wantRows)
+	}
+	if gotCodec != wantCodec || gotV != wantV || gotKV != wantKV || wantKV != "b-42" {
+		t.Errorf("codec %v version %v metadata %q, want %v %v %q", gotCodec, gotV, gotKV, wantCodec, wantV, wantKV)
+	}
+	ids, values := readBack(t, bytes.NewReader(out.Bytes()))
+	for _, tf := range unityHandleTable {
+		if ids[tf.Name] != tf.ID {
+			t.Errorf("%s carries id %d, want %d", tf.Name, ids[tf.Name], tf.ID)
+		}
+		if len(values[tf.Name]) != 7 || values[tf.Name][6] != tf.Name+"-6" {
+			t.Errorf("%s values %v", tf.Name, values[tf.Name])
+		}
 	}
 }
 

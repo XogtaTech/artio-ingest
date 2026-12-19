@@ -30,9 +30,17 @@
   Impala 4.4.1 read the tables back value by value; Hive's own Parquet reader
   and Impala read the landed files. A second cell runs 7.3.5's Spark 3.5.8
   with Iceberg 1.10.1 and Impala 4.5.0. The commits also go through
-  Cloudera's Hive 3.1.3000 metastore build. Impala 4.5 refuses the landed
-  files of a partitioned table, which carry no Iceberg field ids; the README
-  states the limit and the cell holds it.
+  Cloudera's Hive 3.1.3000 metastore build.
+- artio-load stamps the table's Iceberg field ids into every file it
+  registers, for every catalog, not only Unity. The Iceberg spec expects data
+  files to carry them; the name mapping is the fallback for files written
+  before the table. Without them Impala 4.5 (Cloudera Base 7.3.5) took the
+  extract's files for migrated ones and refused a partitioned table ("Migrated
+  file ... has unexpected schema or partitioning"); the 7.3.5 cell now reads
+  every table. The stamp streams alongside the push and changes nothing else:
+  the same row groups, codec, footer version and key-value metadata. A file
+  the extract wrote straight into the table's location, or mirrored there,
+  gets a stamped copy beside it instead of being referenced as it is.
 - The writers keep their modern defaults: artio-extract lands Snappy on
   arrow-go's defaults (format 2.6 footer, v1 pages), and tables artio-load
   creates take iceberg-go's (zstd, v2 pages). The footer 1.0 / v1 page /

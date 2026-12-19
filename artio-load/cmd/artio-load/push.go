@@ -120,9 +120,11 @@ type landing struct {
 // when the extract recorded none), which a retry of the same batch finds again.
 //
 // What is landed for a table whose files must be stamped with its field ids
-// (FileFieldIDsRequired) is not the file the manifest describes, so its digest
-// says nothing about an object there: such a file is pushed every time, under
-// its own name when that is free and the unique one otherwise.
+// (FileFieldIDsRequired, which is every table) is not the file the manifest
+// describes, so its digest says nothing about an object there: such a file is
+// pushed every time, under its own name when that is free and the unique one
+// otherwise, and a file the extract wrote straight into the table's location
+// gets a stamped copy beside it.
 func landBatch(ctx context.Context, h *ice.Handle, prefix, batchDigest string, parts []inmanifest.Part) []landing {
 	comparable := !h.FileFieldIDsRequired()
 	var out []landing
@@ -130,6 +132,15 @@ func landBatch(ctx context.Context, h *ice.Handle, prefix, batchDigest string, p
 		name := filepath.Base(p.Path)
 		l := landing{src: p.Path, path: prefix + "/" + name, dst: joinPrefix(prefix, name)}
 		if samePlace(l.src, l.dst) {
+			if comparable {
+				out = append(out, l)
+				continue
+			}
+			// The file is already where the table keeps its data, as the
+			// extract wrote it. A stamped copy lands beside it; the original
+			// is not rewritten in place.
+			name = uniqueName(name, p, batchDigest)
+			l.path, l.dst, l.push = prefix+"/"+name, joinPrefix(prefix, name), true
 			out = append(out, l)
 			continue
 		}
@@ -208,10 +219,10 @@ func pushOne(ctx context.Context, h *ice.Handle, props map[string]string, src, d
 		return fmt.Errorf("push %s: %w", filepath.Base(src), err)
 	}
 	defer f.Close()
-	// What is uploaded is usually the file itself. It is a rewrite of it when
-	// the destination table can only name a file's columns by the Iceberg
-	// field ids in it and this file has none — Unity, today — and the rewrite
-	// streams alongside the upload rather than landing anywhere first.
+	// What is uploaded is the file rewritten with the table's Iceberg field
+	// ids when it carries none (the extract's never do), and the file itself
+	// when it does. The rewrite streams alongside the upload rather than
+	// landing anywhere first.
 	body, stamped, err := h.SourceForPush(ctx, filepath.Base(src), f)
 	if err != nil {
 		return fmt.Errorf("push %s: %w", filepath.Base(src), err)

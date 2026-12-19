@@ -17,29 +17,30 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/file"
 	"github.com/apache/arrow-go/v18/parquet/metadata"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
-	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 )
 
 // Stamping a batch's files with the table's field ids, on the way out.
 //
 // A reader names a data file's columns one of two ways: by the Iceberg field
 // ids written into the Parquet schema, or — for a file that has none —
-// through the table's name mapping. The extract's files have never carried
-// ids, and every catalog so far has accepted the mapping, so the mapping has
-// always been the answer.
+// through the table's name mapping. The spec expects data files to carry the
+// ids; the mapping is the fallback for files written before the table
+// existed (a table migrated from Hive). The extract's files carry none, so
+// every file is given them as it is pushed, whatever the catalog:
 //
-// Unity Catalog does not accept it (see SuppressDefaultNameMapping in Open),
-// which leaves the ids as the only way the columns can be named. The commit
-// still succeeds without them — nothing in the write path looks — and then
-// every Databricks query of the table fails with "Spark read schema expects
-// field Ids, but Parquet file schema doesn't contain any field Ids". So the
-// file is rewritten as it is pushed, with each column carrying the id the
-// destination table gives that name.
+//   - Unity Catalog refuses the mapping (see SuppressDefaultNameMapping in
+//     Open), and without ids every Databricks query fails with "Spark read
+//     schema expects field Ids, but Parquet file schema doesn't contain any
+//     field Ids".
+//   - Impala 4.5 (Cloudera Base 7.3.5) treats a file without ids as a
+//     migrated one, and refuses it in a partitioned table whose partition
+//     column is inside the file ("Migrated file ... has unexpected schema or
+//     partitioning").
 //
-// It is asked as "does this file have ids, and does this table still need
-// them" rather than "is this Unity", because that is the actual condition: a
-// file that already carries ids is pushed untouched, and a table whose
-// mapping is there or is coming needs nothing.
+// The rewrite changes nothing else: the same row groups, codec, footer
+// version and key-value metadata, with each column carrying the id the
+// destination table gives that name. A file that already carries ids is
+// pushed untouched.
 
 // fieldIDMetaKey is the Arrow field-metadata key that pqarrow reads a
 // Parquet field id from, and writes one to.
@@ -56,22 +57,11 @@ const (
 )
 
 // FileFieldIDsRequired reports whether files committed to this table have to
-// carry Iceberg field ids of their own.
-//
-// True when there is no name mapping on the table and none is coming: the
-// client suppresses the write (Unity forbids the property), so nothing else
-// will ever be able to name the file's columns. Every other catalog gets the
-// mapping iceberg-go writes at the first commit, and the answer is false —
-// which is what keeps this off the path for every destination but Unity
-// without naming Unity here.
+// carry Iceberg field ids of their own: for every table. The name mapping
+// iceberg-go writes (on every catalog but Unity) stays as the fallback the
+// spec makes it, not as the way the extract's files are read.
 func (h *Handle) FileFieldIDsRequired() bool {
-	if h == nil || h.Tbl == nil {
-		return false
-	}
-	if h.Tbl.NameMapping() != nil {
-		return false
-	}
-	return table.SuppressDefaultNameMapping
+	return h != nil && h.Tbl != nil
 }
 
 // noClose hides an io.Closer from the Parquet reader.
@@ -129,17 +119,55 @@ func StampFieldIDs(ctx context.Context, w io.Writer, r parquet.ReaderAtSeeker, f
 		return err
 	}
 	// The rewrite is a rewrite, not a re-encoding decision: the file keeps
-	// the compression it arrived with, so a run does not quietly turn a zstd
-	// extract into a snappy one on its way to the table.
+	// the compression and the footer's format version it arrived with, its
+	// row groups, and its key-value metadata, so the only difference is the
+	// ids.
+	md := pf.MetaData()
+	maxRows := int64(stampRowGroupRows)
+	for g := 0; g < md.NumRowGroups(); g++ {
+		if n := md.RowGroup(g).NumRows(); n > maxRows {
+			maxRows = n
+		}
+	}
 	props := parquet.NewWriterProperties(
-		parquet.WithCompression(sourceCompression(pf.MetaData())),
-		parquet.WithMaxRowGroupLength(stampRowGroupRows),
+		parquet.WithCompression(sourceCompression(md)),
+		parquet.WithVersion(md.Version()),
+		parquet.WithMaxRowGroupLength(maxRows),
 	)
 	fw, err := pqarrow.NewFileWriter(stamped, w, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		return fmt.Errorf("write the stamped file: %w", err)
 	}
-	rr, err := rdr.GetRecordReader(ctx, nil, nil)
+	if kv := md.KeyValueMetadata(); kv != nil {
+		for i, k := range kv.Keys() {
+			// The Arrow schema pqarrow may have stored is the one without
+			// ids; the Parquet schema is what carries them.
+			if k == "ARROW:schema" {
+				continue
+			}
+			if err := fw.AppendKeyValueMetadata(k, kv.Values()[i]); err != nil {
+				return fmt.Errorf("write the stamped file: %w", err)
+			}
+		}
+	}
+	for g := 0; g < md.NumRowGroups(); g++ {
+		if g > 0 {
+			fw.NewBufferedRowGroup()
+		}
+		if err := copyRowGroup(ctx, rdr, g, stamped, fw); err != nil {
+			return err
+		}
+	}
+	if err := fw.Close(); err != nil {
+		return fmt.Errorf("write the stamped file: %w", err)
+	}
+	return nil
+}
+
+// copyRowGroup writes row group g of rdr into fw's current row group, under
+// the stamped schema.
+func copyRowGroup(ctx context.Context, rdr *pqarrow.FileReader, g int, stamped *arrow.Schema, fw *pqarrow.FileWriter) error {
+	rr, err := rdr.GetRecordReader(ctx, nil, []int{g})
 	if err != nil {
 		return fmt.Errorf("read the file to stamp its field ids: %w", err)
 	}
@@ -147,7 +175,7 @@ func StampFieldIDs(ctx context.Context, w io.Writer, r parquet.ReaderAtSeeker, f
 	for {
 		rec, err := rr.Read()
 		if errors.Is(err, io.EOF) {
-			break
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("read the file to stamp its field ids: %w", err)
@@ -161,10 +189,6 @@ func StampFieldIDs(ctx context.Context, w io.Writer, r parquet.ReaderAtSeeker, f
 			return fmt.Errorf("write the stamped file: %w", err)
 		}
 	}
-	if err := fw.Close(); err != nil {
-		return fmt.Errorf("write the stamped file: %w", err)
-	}
-	return nil
 }
 
 // StampedFieldIDs returns a reader over the file in r rewritten with the

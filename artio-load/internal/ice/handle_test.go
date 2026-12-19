@@ -134,19 +134,24 @@ func TestDataFilesFallBackToTheTablesOwnLocation(t *testing.T) {
 	}
 }
 
-func TestFieldIDsAreRequiredOnlyWhenNothingElseCanNameTheColumns(t *testing.T) {
+func TestFieldIDsAreRequiredForEveryTable(t *testing.T) {
+	// Whatever else could name a file's columns, the file carries the ids:
+	// the spec expects them, and the name mapping is the fallback for files
+	// written before the table existed.
 	if !unityLikeHandle(t, nil).FileFieldIDsRequired() {
-		t.Error("a table with no name mapping, and a client that will not write one, was said not to need field ids")
+		t.Error("a table with no name mapping, and none coming, was said not to need field ids")
 	}
-	if mappedHandle(t).FileFieldIDsRequired() {
-		t.Error("a table that already carries a name mapping was said to need field ids in its files")
+	if !mappedHandle(t).FileFieldIDsRequired() {
+		t.Error("a table that carries a name mapping was said not to need field ids in its files")
 	}
-	// The client left to write the mapping itself, which is every catalog but
-	// Unity: the file's own ids are not the only way its columns are named.
 	was := table.SuppressDefaultNameMapping
 	table.SuppressDefaultNameMapping = false
 	t.Cleanup(func() { table.SuppressDefaultNameMapping = was })
-	if handleFrom(t, "s3://warehouse/precheck/branch", "").FileFieldIDsRequired() {
-		t.Error("a table whose name mapping is still coming was said to need field ids in its files")
+	if !handleFrom(t, "s3://warehouse/precheck/branch", "").FileFieldIDsRequired() {
+		t.Error("a table whose name mapping is still coming was said not to need field ids in its files")
+	}
+	var none *Handle
+	if none.FileFieldIDsRequired() {
+		t.Error("no table at all was said to need field ids")
 	}
 }
