@@ -59,7 +59,7 @@ cleanup() {
 	local rc=$?
 	if [ "$rc" -ne 0 ]; then
 		for c in hms hs2 spark cdphms writer impala-catalogd impala-statestored impalad; do
-			docker ps -a --format '{{.Names}}' | grep -qx "$P-$c" || continue
+			docker ps -a --format '{{.Names}}' | grep -x "$P-$c" >/dev/null || continue
 			echo "--- last lines of $P-$c"
 			docker logs --tail 40 "$P-$c" 2>&1 | grep -v -E '^SLF4J|^\s+at ' || true
 		done
@@ -154,7 +154,7 @@ wait_for "the metastore" 300 docker exec "$P-hms" bash -c 'exec 3<>/dev/tcp/127.
 log "write: artio-extract + artio-load through the Hive Metastore catalog"
 docker exec "$P-spark" bash /work/write.sh "thrift://$P-hms:9083" file:///warehouse
 
-log "read: Spark $(docker exec "$P-spark" /opt/spark/bin/spark-submit --version 2>&1 | grep -o 'version [0-9.]*' | head -1) + Iceberg $ICEBERG"
+log "read: Spark $(docker exec "$P-spark" /opt/spark/bin/spark-submit --version 2>&1 | grep -o 'version [0-9.]*' | sed -n 1p) + Iceberg $ICEBERG"
 docker exec "$P-spark" /opt/spark/bin/spark-sql -S \
 	--conf spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions \
 	--conf spark.sql.catalog.spark_catalog=org.apache.iceberg.spark.SparkSessionCatalog \
