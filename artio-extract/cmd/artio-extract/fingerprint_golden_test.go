@@ -21,6 +21,11 @@ import (
 // (ScaleUp) joined the type descriptor, from every copybook and LOAD card in
 // this repository: a layout without trailing P must keep exactly the
 // fingerprint it had, and only one with trailing P may move.
+//
+// The four layouts with groups (ms, nonterm, occurs_group, odo) were moved
+// once, deliberately, when the manifest started naming the columns the writer
+// produces: a group's leaves by their path (og_addr_og_street), and a group
+// that OCCURS as the one list column it is written as.
 
 var updateFingerprints = flag.Bool("update-fingerprints", false, "rewrite testdata/fingerprints.golden.json")
 
@@ -41,7 +46,7 @@ type goldenSchema struct {
 }
 
 // schemaOf derives the fields the way a run does: parse, resolve fillers with
-// the run's defaults, then FieldsFromNode.
+// the run's defaults, then writtenFields.
 func schemaOf(t *testing.T, path string) (goldenSchema, bool) {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -59,7 +64,7 @@ func schemaOf(t *testing.T, path string) (goldenSchema, bool) {
 	}
 	cfg, _ := cfgFor("", "", "", "")
 	copybook.ResolveFillers(root, cfg.DropGroupFillers, cfg.DropValueFillers)
-	fields := manifest.FieldsFromNode(root)
+	fields := writtenFields(root, cfg)
 	var g goldenSchema
 	trailingP := false
 	for _, f := range fields {
@@ -154,7 +159,8 @@ func fingerprintOf(t *testing.T, cb string) (string, []manifest.Field) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields := manifest.FieldsFromNode(root)
+	cfg, _ := cfgFor("", "", "", "")
+	fields := writtenFields(root, cfg)
 	return manifest.Fingerprint(fields), fields
 }
 

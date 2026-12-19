@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/xogtatech/mainframeconv/config"
 	"github.com/xogtatech/mainframeconv/convert"
 	"github.com/xogtatech/mainframeconv/parquetw"
@@ -355,9 +354,8 @@ func runUnload(args []string) int {
 	// and filler_2 was refused by every loader for every copybook with a
 	// FILLER in it, which is most of them.
 	copybook.ResolveFillers(root, decodeCfg.DropGroupFillers, decodeCfg.DropValueFillers)
-	m.Schema.Fields = manifest.FieldsFromNode(root)
+	m.Schema.Fields = writtenFields(root, decodeCfg)
 	m.Schema.Fingerprint = manifest.Fingerprint(m.Schema.Fields)
-	annotateWrittenTypes(m.Schema.Fields, root, decodeCfg)
 
 	renames, err := parseRenames(*renameSpec)
 	if err != nil {
@@ -764,12 +762,11 @@ func unloadSchemaOnly(loadcard, copybookPath, layoutSpec string) int {
 // was described. The authoring tool compares what it stores against what a run
 // produces, and a difference here is drift on the first run.
 func emitSchema(root *copybook.Node) int {
-	fields := manifest.FieldsFromNode(root)
 	// The authoring UI needs the destination type, and the source descriptor
 	// cannot answer that: display:cat0:x10 is what the copybook declared, not
-	// what the table will hold.
+	// what the table will hold. writtenFields records both.
 	schemaCfg, _ := cfgFor("", "", "", "")
-	annotateWrittenTypes(fields, root, schemaCfg)
+	fields := writtenFields(root, schemaCfg)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(map[string]any{
@@ -906,37 +903,28 @@ func artioDecodeDefaults(cfg *config.Config) {
 	}
 	cfg.ParquetSkip = true
 	cfg.KeepFailedOutput = true
+	// A group's leaves are columns of their own, cust_addr_city, not one
+	// struct column. Every engine of Cloudera CDP 7.1.9 reads a struct, but
+	// Impala 4.0 leaves one out of SELECT * and cannot return it as a value,
+	// Ranger masks and filters top-level columns, and the pipeline's own
+	// stages — tokenization, DQ rules, upsert keys, partition columns,
+	// -rename and -drop — all name a top-level column.
+	cfg.FlattenGroups = true
 }
 
-// annotateWrittenTypes fills in the physical and Iceberg types from the schema
-// the Parquet writer builds, matching on the sanitised name it will use.
+// writtenFields is the manifest's field list for a mainframe file: the columns
+// the writer will produce, under its names, with their source descriptors and
+// the types they are written as — all from the writer's own column list
+// (parquetw.Columns) rather than from a second copy of its rules.
 //
-// A column the writer does not emit keeps empty types rather than a guess: the
-// honest report for "what type will this be in the table" is unknown, and a
-// plausible-looking wrong type is worse than an admitted gap.
-func annotateWrittenTypes(fields []manifest.Field, root *copybook.Node, cfg config.Config) {
-	schema := parquetw.BuildSchema(root, cfg.StrictIntegralPrecision, cfg.DisplayPicAlwaysString)
-	byName := map[string]arrow.DataType{}
-	var collect func(prefix string, fs []arrow.Field)
-	collect = func(prefix string, fs []arrow.Field) {
-		for _, f := range fs {
-			if st, ok := f.Type.(*arrow.StructType); ok {
-				collect(prefix, st.Fields())
-				continue
-			}
-			byName[f.Name] = f.Type
-		}
-	}
-	collect("", schema.Fields())
-
-	for i := range fields {
-		dt, ok := byName[fields[i].Name]
-		if !ok {
-			continue
-		}
-		fields[i].PhysicalType = manifest.PhysicalType(dt)
-		fields[i].IcebergType = manifest.IcebergType(dt)
-	}
+// A column the writer does not emit is not listed; the honest report for "what
+// will this be in the table" is that it will not be there.
+func writtenFields(root *copybook.Node, cfg config.Config) []manifest.Field {
+	return manifest.FieldsFromColumns(parquetw.Columns(root, parquetw.Behaviour{
+		StrictDecimal: cfg.StrictIntegralPrecision,
+		DisplayString: cfg.DisplayPicAlwaysString,
+		FlattenGroups: cfg.FlattenGroups,
+	}))
 }
 
 // parseList reads a comma-separated flag value, ignoring blanks.
