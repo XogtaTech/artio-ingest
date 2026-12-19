@@ -18,23 +18,26 @@
   - the designs for reverse pipelines with egress in reverse, and for the
     scale measurement.
 
-### Cloudera CDP 7.1.9 is the on-premises floor
+### Cloudera Base on premises 7.3.1 SP3 is the on-premises floor
 
-- What the platform lands and commits is read by the engines CDP 7.1.9 ships.
-  `tests/cdp-compat` proves it in CI against the Apache releases of the same
+- The floor is Cloudera Base on premises 7.3.1 SP3 (7.3.1.500 or later),
+  tested up to 7.3.5.0. CDP 7.1.9 and 7.3.1 before SP3 are not supported
+  (Impala 4.0, Spark 3.4 or older); the path is an upgrade to 7.3.1 SP3.
+  README "Supported platforms" has the component table and the known limits.
+- `tests/cdp-compat` proves it in CI against the Apache releases of the same
   versions: artio-extract and artio-load write through a Hive Metastore, then
-  Spark 3.3.2 with Iceberg 1.3.0 and Hive 3.1.3 with Iceberg 1.3.0's handler
-  read the tables back value by value. Hive's own Parquet 1.10 reader and
-  Impala 4.0.0 read the landed files. The commits also go through Cloudera's
-  Hive 3.1.3000 metastore build. README "Supported platforms" has the table.
-- artio-extract writes Parquet format 1.0 with v1 data pages
-  (`pipeline.WriterProperties`). arrow-go's default footer says version 2,
-  and Impala 4.0 refuses such a file before reading a page.
-- artio-load creates tables with `write.parquet.compression-codec=snappy` and
-  `write.parquet.page-version=1` (and the delete-file equivalents), and its
-  own rewrites write format 1.0. The files an upsert rewrites were zstd, which
-  Hive 3.1 on Apache Hadoop 3.1 could not decode ("native zStandard library
-  not available"), with v2 data pages, which Impala 4.0 does not read.
+  Spark 3.5.4 with Iceberg 1.5.2, Hive 3.1.3 with Iceberg 1.5.2's handler and
+  Impala 4.4.1 read the tables back value by value; Hive's own Parquet reader
+  and Impala read the landed files. A second cell runs 7.3.5's Spark 3.5.8
+  with Iceberg 1.10.1 and Impala 4.5.0. The commits also go through
+  Cloudera's Hive 3.1.3000 metastore build. Impala 4.5 refuses the landed
+  files of a partitioned table, which carry no Iceberg field ids; the README
+  states the limit and the cell holds it.
+- The writers keep their modern defaults: artio-extract lands Snappy on
+  arrow-go's defaults (format 2.6 footer, v1 pages), and tables artio-load
+  creates take iceberg-go's (zstd, v2 pages). The footer 1.0 / v1 page /
+  Snappy settings briefly made for Impala 4.0 and Hive on Apache Hadoop 3.1
+  are gone; Impala 4.4 and Hive 3.1.3 through Iceberg 1.5.2 read these files.
 - artio-load accepts the location a Hive Metastore hands back for a database
   on the default filesystem, `file:/warehouse/db.db` or `hdfs:/warehouse/...`.
   `-object-prefix @table` refused it as "neither a URI nor an absolute path".
