@@ -20,6 +20,31 @@
   its policy and who stated it, so a run-wide `permitted` shows what it
   covered. `artio-run validate` lists them when there is more than one.
 
+### artio-ingest-api: registering a pipeline with Artio Orchestra
+
+- **Needs an Artio Orchestra with `PUT /jobs/{job_id}/registration`** (after
+  v1.2.2). The Onboard schema page now writes a pipeline's job and its
+  schedule in that one request, each at the version read, and Orchestra
+  applies both or neither, so a refused schedule can no longer leave the old
+  schedule dispatching the new job. An older Orchestra is refused with a
+  message saying to upgrade it; there is no fallback to the two-request path.
+- Each request carries a registration id. When its response is lost, the
+  pair is read back: the id there means it was applied and the revision is
+  made current; another means it was not; no answer is reported as unknown,
+  with nothing removed or made current.
+- A revision is one directory, `contracts/<name>/<rev>/`, holding the
+  contract and its run context, published with one rename after both files
+  are synced. An existing revision is reused only after checking it holds the
+  same pair; any other storage error stops registration before Orchestra is
+  asked to run anything. Revisions published by earlier releases (contract
+  and context in two directories) are still reused.
+- Revision retention: a refused or uncertain registration never removes a
+  revision. After Orchestra accepts a new one, older revisions are removed
+  only when Orchestra reports no dispatch of the job still without an outcome
+  and the revision the job ran just before had been current for 15 minutes;
+  that revision and the new one are always kept. Otherwise a later
+  registration removes them.
+
 ## v1.5.3 — 2026-12-19
 
 Every module is as at v1.5.1; this release is the installed estate
