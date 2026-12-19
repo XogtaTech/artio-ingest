@@ -18544,10 +18544,10 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.1.0.20261219173336-43e127560250
+github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.2
 Licence: Apache-2.0
 Used by: artio-load
-Source: https://pkg.go.dev/github.com/xogtatech/artio-ingest/third_party/iceberg-go@v0.8.0-artio.1.0.20261219173336-43e127560250
+Source: https://pkg.go.dev/github.com/xogtatech/artio-ingest/third_party/iceberg-go@v0.8.0-artio.2
 ------------------------------------------------------------------------------
 
 --- LICENSE ---

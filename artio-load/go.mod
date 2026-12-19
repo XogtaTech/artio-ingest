@@ -14,7 +14,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.114.9
 	github.com/rivian/delta-go v0.0.0-20250505155909-2bc9f0a2fdda
 	github.com/xogtatech/artio-ingest/artio-secrets v1.3.0
-	github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.1.0.20261219173336-43e127560250
+	github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.2
 	modernc.org/sqlite v1.61.1
 )
 

@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## v1.7.0 — 2026-12-19
+
+Modules released with it: `artio-decode/v1.3.0`, `artio-extract/v1.5.0`,
+`artio-load/v1.4.0`, `artio-run/v1.6.0`, `artio-secrets/v1.4.0`,
+`artio-ship/v1.4.0` and the iceberg-go fork
+`third_party/iceberg-go/v0.8.0-artio.2`. Every other module is as at v1.6.0.
+artio-extract and artio-decode require mainframeconv v1.3.0, and artio-load
+the fork at `v0.8.0-artio.2`, in place of pseudo-versions. Reverse pipelines
+and reveal need Artio Custody v1.4.0, Artio Keyring v1.4.0 and Artio
+Orchestra v1.4.0.
 
 ### Added
 
@@ -211,9 +220,6 @@ earlier Artio releases is gone:
 - The estate installer's upgrade-in-place steps for pre-0.1.5 files and the
   `raaga` role alias.
 - `deploy/migrations/`, the one-off migrations of the old authoring store.
-
-
-## Unreleased
 
 ### Platform releases
 
