@@ -205,9 +205,8 @@ function, so the registry still contains no network-calling or
 credential-bearing function (ADR 0002 in artio-etl's PySpark docs), and a
 pipeline still cannot carry key material.
 
-**Spark SQL.** The PySpark engine registers two SQL functions, also callable
-from plain Spark (a Databricks notebook, `spark-sql`) after one
-`register(spark)` call:
+**Spark SQL.** The Artio reveal jar (artio-etl's `jvm/reveal`) gives Spark
+two SQL functions, callable from `spark-sql`, a notebook or a BI connection:
 
 ```sql
 SELECT artio_detokenize(card_number, 'chargeback', 'raw.card_txn.card_number') AS pan,
@@ -216,9 +215,20 @@ SELECT artio_detokenize(card_number, 'chargeback', 'raw.card_txn.card_number') A
 FROM raw.card_txn
 ```
 
-They are vectorised (pandas UDFs over Arrow batches) and call the vault in
-batches through the same client the pipeline step uses. They are registered
-per session by the caller, never added to the transform registry.
+They are JVM functions, not Python UDFs:
+- **Batching.** A Spark extension lifts them out of a projection at analysis.
+  An operator then reveals a partition's values in batches through the jar's
+  HTTP client, under the same rules as the engines' clients.
+- **No Python.** No Python worker or pickling is involved, so the functions
+  behave the same on Spark 3.3, 3.5 and 4, whatever the Python version. This
+  matters on the platform floor (Cloudera CDP 7.1.9: Python 3.11, Java 17,
+  Spark 3.3 or 3.5), because Python UDFs on Apache Spark 3.3 with Python 3.11
+  are broken upstream (cloudpickle).
+- **The engine uses them too.** The PySpark engine's pipeline step builds its
+  columns with these functions, so the step and SQL reveal the same way.
+- **Registration.** A session gets them from its configuration
+  (`spark.sql.extensions`) or from a `register(spark)` call. They are never
+  added to the transform registry.
 
 **Snowflake and other warehouses.** Two routes, in order of preference:
 
@@ -242,9 +252,10 @@ per session by the caller, never added to the transform registry.
 - **Batches, not rows.** Reveal endpoints take arrays: Custody's
   `{"tokens": [...]}` and Keyring's `{"subjects": [...], "values": [...]}`,
   answering positional `{"values": [...]}`. Engines deduplicate within a
-  batch, send up to `ARTIO_REVEAL_BATCH` values per request (default 4,096)
-  with `ARTIO_REVEAL_CONCURRENCY` in flight (default 2, the extract's default
-  for the same reason: two vaults, one host). The gateway splits a request
+  batch and send up to `ARTIO_REVEAL_BATCH` values per request (default
+  4,096). The Go engine keeps `ARTIO_REVEAL_CONCURRENCY` requests in flight
+  (default 2, the extract's default for the same reason: two vaults, one
+  host). On Spark, the requests in flight are the tasks. The gateway splits a request
   into vaultsvc fetches no larger than its own vault principal's ceiling.
 - **Fail closed.** A refusal, an unreachable vault, a timeout, a missing
   token (422) or an erased subject (410) fails the run or the query. A
