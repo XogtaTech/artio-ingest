@@ -34,7 +34,7 @@ to `main` is gated by CI. Two words below mean two different things:
 | `artio-extract` | `unload` (mainframe files), `sql` (Postgres, MySQL/MariaDB, SQL Server, Oracle, Sybase, SQLite in pure Go; DB2 with `-tags db2sql`; any ODBC source with `-tags odbcsql`), `files` (CSV, JSONL, Avro, Parquet), `kafka`, `connect` (any [artio-connect](https://github.com/xogtatech/artio-connect) connector); column data quality and protection in the stream; watermark deltas; manifests | Live-tested over 13 source kinds in the scale matrix (`deploy/scale/artifacts/SCALE-REPORT.md`) and 16 in the platform demo, including SAP HANA and MongoDB through connectors. ODBC: early access |
 | `artio-tokstage` | The protection modes: `vault-token` (Artio Custody's batch client, `tokclient`), `encrypt` (per-subject keys from Artio Keyring), FF1 `fpe` (NIST-vector tested), `pseudonymize`, `mask` | Live-tested: ten million rows, cold and warm, against a real Custody and Keyring (`deploy/blogstack/RESULTS.md`) |
 | `artio-ship` | Transfer to S3, GCS and Azure: azcopy, rclone or a native SDK backend | Early access: unit-tested and cross-compiled for every target (AIX included) in CI, with no recorded live transfer in the committed evidence. The platform demo's cloud runs wrote to S3, GCS and ADLS with the extract's own object-store output (`-out s3://…`, `-mirror`) instead |
-| `artio-load` | Iceberg `append` (zero-rewrite), `snapshot`, copy-on-write `upsert`; catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; gated schema evolution; replay guard | Live-tested against local REST catalogs, Glue and BigLake (platform demo, `evidence/cloud/`), and Polaris on Azure and Unity Catalog (findings 67-75 in `deploy/platform-demo/README.md`). Snowflake read the tables it committed, and the Delta adapter appended into Unity Catalog, in the August 2026 cloud tests (`docs/history/2026-08-cloud-test-plan.md`, `docs/articles/push-not-pull.md`). The `hive` catalog commits in CI against Apache Hive 3.1.3's metastore and Cloudera's Hive 3.1.3000 build, read back by Spark 3.3.2, Hive 3.1.3 and Impala 4.0.0 (see Supported platforms). The `sql` catalog: no recorded live commit |
+| `artio-load` | Iceberg `append` (zero-rewrite), `snapshot`, copy-on-write `upsert`; catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; gated schema evolution; replay guard | Live-tested against local REST catalogs, Glue and BigLake (platform demo, `evidence/cloud/`), and Polaris on Azure and Unity Catalog (findings 67-75 in `deploy/platform-demo/README.md`). Snowflake read the tables it committed, and the Delta adapter appended into Unity Catalog, in the August 2026 cloud tests (`docs/history/2026-08-cloud-test-plan.md`, `docs/articles/push-not-pull.md`). The `hive` catalog commits in CI against Apache Hive 3.1.3's metastore and Cloudera's Hive 3.1.3000 build, read back by Spark 3.5.4 and 3.5.8, Hive 3.1.3 and Impala 4.4.1 and 4.5.0 (see Supported platforms). The `sql` catalog: no recorded live commit |
 | `artio-run` | Single-run contracts: `scaffold`, `validate`, `run`, `status`, `archive`; capability-gated validation, drift and DQ checks before commit, governance bundles, OpenLineage, metrics and a trace per run | Live-tested: every run in the scale matrix and the platform demo |
 | `artio-dq`, `artio-secrets`, `artio-obs`, `artio-catalog` | Libraries: data quality, credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with rotation, observability, catalog properties | Exercised through the commands above; `vault:` end to end in `deploy/vault/` |
 | `artio-ingest-api`, `artio-ingest-ui` | Contract authoring: read a schema, propose classes, draft and publish contracts; LDAP or OIDC sign-in | Early access (dev-phase, meant to bind to loopback). Used for every contract in the platform demo |
@@ -121,30 +121,48 @@ the full account.
 
 ## Supported platforms
 
-The on-premises floor is **Cloudera CDP Private Cloud Base 7.1.9** (Runtime
-7.1.9.0-387 and its service packs): what Artio Ingest lands and commits is
-read by the engines that release ships, at their versions. Cloudera's binaries
-are not public, so CI proves it against the Apache releases of the same
-versions, in containers ([tests/cdp-compat](tests/cdp-compat/run.sh),
+The on-premises floor is **Cloudera Base on premises 7.3.1 SP3** (build
+7.3.1.500 or later), and the platform is tested up to **7.3.5.0**, the newest
+release. What Artio Ingest lands and commits is read by the engines those
+releases ship, at their versions. Cloudera's binaries are not public, so CI
+proves it against the Apache releases of the same versions, in containers
+([tests/cdp-compat](tests/cdp-compat/run.sh),
 [tests/kafka-cdp](tests/kafka-cdp/run.sh), and
 [tests/kerberos-cdp](tests/kerberos-cdp/run.sh) for a kerberised cluster).
 
-| CDP 7.1.9 component | What Artio Ingest does with it | Proven against |
+| Component | 7.3.1 SP3 (7.3.1.500+) | 7.3.5.0 |
 |---|---|---|
-| Hive Metastore (Hive 3.1.3000) | `artio-load -catalog-provider hive` creates and commits Iceberg tables through it, with Iceberg's Hive storage handler, at `file:`, `hdfs:` or object-store locations; over Kerberos SASL at the `authentication`, `integrity` or `privacy` protection | Apache Hive 3.1.3's metastore, and Cloudera's own Hive 3.1.3000 metastore build (the one Apache Impala's quickstart ships); kerberised Hive 3.1.3 at `privacy` |
+| Hadoop | 3.1.1 | 3.4.2 |
+| Hive | 3.1.3000 | 3.1.3000 |
+| Spark 3 | 3.5.4 | 3.5.8 |
+| Impala | 4.4.0 | 4.5.0 |
+| Iceberg | 1.5.2 | 1.10.1 |
+| Parquet | 1.12.3 | 1.16.0 |
+| ORC | 1.8.3 | 2.0.3 |
+| Kafka | 3.4.1 | 3.9.2 |
+| ZooKeeper | 3.8.1 | 3.8.5 |
+
+| Component | What Artio Ingest does with it | Proven against |
+|---|---|---|
+| Hive Metastore (Hive 3.1.3000) | `artio-load -catalog-provider hive` creates and commits Iceberg tables through it at `file:`, `hdfs:` or object-store locations; over Kerberos SASL at the `authentication`, `integrity` or `privacy` protection | Apache Hive 3.1.3's metastore, and Cloudera's own Hive 3.1.3000 metastore build (the one Apache Impala's quickstart ships); kerberised Hive 3.1.3 at `privacy` |
 | HDFS (Hadoop 3.1.1) | artio-load writes data and metadata files to HDFS: Kerberos, `privacy` RPC and data transfer protection, an HA nameservice (`hdfs://nameservice1`, failing over to the active NameNode), and transparent encryption zones (data keys decrypted by the KMS over SPNEGO) | Apache Hadoop 3.1.4 (the 3.1 line) and 3.4.2 (Cloudera 7.3.5's): two NameNodes in HA with the standby listed first, a KMS, `/warehouse` an encryption zone; every file written is checked to be encrypted on disk, and Spark 3.5.4 with Iceberg 1.5.2, logged in from a keytab, reads every value back |
-| Iceberg 1.3.0 | Tables are created at format version 2 with `write.parquet.compression-codec=snappy` and `write.parquet.page-version=1`, so the files Iceberg itself writes on an upsert match the extract's | Spark 3.3.2 with `iceberg-spark-runtime-3.3_2.12` 1.3.0 reads appends, snapshot partition replaces, copy-on-write upserts and packed decimals with the expected values; Hive 3.1.3 with `iceberg-hive-runtime` and `iceberg-hive3` 1.3.0 reads every row back |
-| Parquet 1.10.99 | Every file the `sql`, `files`, `kafka` and `connect` extracts land is Snappy, Parquet format 1.0, v1 data pages, with converted-type annotations (`INT_16`, `DATE`, `TIMESTAMP_MICROS`, `DECIMAL`, `UTF8`) | Hive 3.1.3's own Parquet reader (parquet-hadoop-bundle 1.10) and Impala 4.0.0's, over the landed files as plain Parquet tables. A copybook `unload` file (written by mainframeconv) and a file an upsert rewrites (written by iceberg-go) still record format version 2 in the footer: Spark and Hive read them through Iceberg, and Apache Impala 4.0.0 refuses them as plain Parquet |
-| Spark 3.3.2 (3.5 from SP2 CHF4) | Reads the tables through the Hive catalog | As above |
-| Kafka 3.4.1 on ZooKeeper 3.8.1 | `artio-extract kafka` over PLAINTEXT, SSL, and SASL (GSSAPI, PLAIN, SCRAM-SHA-256, SCRAM-SHA-512) on PLAINTEXT or SSL, configured by the Java `client.properties` a CDP client already has (`-kafka-properties`, or `ARTIO_KAFKA_PROPERTIES_FILE`), with PEM trust and key stores | Apache Kafka 3.4.1 with TLS, SASL_SSL SCRAM-SHA-512 and SASL_SSL GSSAPI: the broker tests and an `artio-extract kafka` run on each TLS and SCRAM listener, an `artio-extract kafka` run over GSSAPI, and a wrong password, a wrong keytab and an unknown principal refused |
-| Impala 4.0.0 | Reads what Artio lands | Apache Impala 4.0.0 reads the landed files. Its Iceberg library is 0.9.1, older than the format v2 table metadata every Iceberg 1.x engine writes, so Apache's 4.0.0 cannot open an Iceberg v2 table at all, a Java-written one included; Cloudera's 7.1.9 build carries Iceberg 1.3.0. Apache Impala 4.4.1 (the Impala of CDP 7.3.1) reads the Iceberg tables, upserted one included, with the same answers as Spark |
+| Iceberg | Tables are created at format version 2 with iceberg-go's defaults (zstd, v2 data pages for the files Iceberg itself writes on an upsert) | Spark 3.5.4 with `iceberg-spark-runtime-3.5_2.12` 1.5.2, and Spark 3.5.8 with 1.10.1, read appends, snapshot partition replaces, copy-on-write upserts and packed decimals with the expected values; Hive 3.1.3 with `iceberg-hive-runtime` and `iceberg-hive3` 1.5.2 reads every row back, the upsert's zstd rewrites included |
+| Parquet | The `sql`, `files`, `kafka` and `connect` extracts land Snappy files on arrow-go's defaults (format 2.6 footer, v1 data pages) | Hive 3.1.3's own Parquet reader and Impala's, over the landed files as plain Parquet tables |
+| Impala 4.4 / 4.5 | Reads the Iceberg tables and the landed files | Apache Impala 4.4.1 answers the same checks as Spark through the Iceberg tables, upserted one included, and reads the landed files as plain Parquet. Apache Impala 4.5.0 does the same for the unpartitioned tables and the plain Parquet; for partitioned tables see the limits below |
+| Kafka 3.4.1 on ZooKeeper 3.8.1 | `artio-extract kafka` over PLAINTEXT, SSL, and SASL (GSSAPI, PLAIN, SCRAM-SHA-256, SCRAM-SHA-512) on PLAINTEXT or SSL, configured by the Java `client.properties` a Cloudera client already has (`-kafka-properties`, or `ARTIO_KAFKA_PROPERTIES_FILE`), with PEM trust and key stores | Apache Kafka 3.4.1 with TLS, SASL_SSL SCRAM-SHA-512 and SASL_SSL GSSAPI: the broker tests and an `artio-extract kafka` run on each TLS and SCRAM listener, an `artio-extract kafka` run over GSSAPI, and a wrong password, a wrong keytab and an unknown principal refused |
 
 The commands are static Go binaries and need no JVM or Python on the hosts
-that run them. Where the platform does need them, the floor is **JDK 17** and
-**Python 3.11** (the only Python CDP 7.1.9 SP2 supports). Nothing Cloudera has deprecated or removed is supported:
-not Spark 2, not RHEL 7.9, not PostgreSQL below 14.
+that run them. Where the platform does need them, it runs on **JDK 17** and
+**Python 3.11** only, as 7.3.1 SP3 does.
 
-What a CDP deployment needs to know:
+**Not supported: CDP 7.1.9 (every service pack) and 7.3.1 before SP3.** CDP
+7.1.9 ships Impala 4.0, which refuses a Parquet file whose footer records
+format version 2, and both ship Spark 3.4
+or older. Artio does not write down to them: upgrade the cluster to **7.3.1
+SP3 (7.3.1.500)** or later. Nothing Cloudera has deprecated is supported
+either: not Spark 2, not RHEL 7.9, not PostgreSQL below 14.
+
+What a Cloudera deployment needs to know:
 
 - **Kerberos** is configured with what a CDP administrator hands a client
   (see [Kerberos](#kerberos) below). The login is pure Go, from a keytab:
@@ -152,9 +170,19 @@ What a CDP deployment needs to know:
 - **The Hive Metastore is the catalog.** artio-load does not offer Iceberg's
   HadoopCatalog as a destination: its commit needs an atomic rename the
   pure-Go HDFS client does not expose.
-- A plain (non-Iceberg) Hive 3.1 table over the landed files cannot read their
-  timestamp columns: Hive 3.1 reads only INT96 timestamps from Parquet
-  (HIVE-21215, fixed in Hive 4). Through the Iceberg table it reads them.
+- **On 7.3.5, read partitioned tables in Impala only once their files carry
+  Iceberg field ids.** Impala 4.5 treats a data file without field ids as one
+  migrated from Hive, and refuses it in a partitioned table whose partition
+  column is inside the file ("Migrated file ... has unexpected schema or
+  partitioning"). The files artio-extract lands carry no field ids; the
+  table's name mapping names their columns, which Spark, Hive and Impala 4.4
+  (7.3.1 SP3) all use. On 7.3.5, read such a table with Spark or Hive;
+  unpartitioned tables read in Impala 4.5 as they do in 4.4.
+- **Read timestamps in Hive through the Iceberg table.** A plain
+  (non-Iceberg) Hive 3.1 table over the landed files cannot read their
+  timestamp columns: Hive 3.1's Parquet reader takes only INT96 timestamps
+  (HIVE-21215, fixed in Hive 4, which no Cloudera release ships). Through the
+  Iceberg table Hive reads them, as Spark and Impala do either way.
 
 ### Kerberos
 

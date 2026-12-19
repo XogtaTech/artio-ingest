@@ -134,10 +134,6 @@ func StampFieldIDs(ctx context.Context, w io.Writer, r parquet.ReaderAtSeeker, f
 	props := parquet.NewWriterProperties(
 		parquet.WithCompression(sourceCompression(pf.MetaData())),
 		parquet.WithMaxRowGroupLength(stampRowGroupRows),
-		// Format version 1.0 and v1 data pages, as the extract writes them:
-		// Impala 4.0 (Cloudera CDP 7.1.9) refuses a version 2 footer.
-		parquet.WithVersion(parquet.V1_0),
-		parquet.WithDataPageVersion(parquet.DataPageV1),
 	)
 	fw, err := pqarrow.NewFileWriter(stamped, w, props, pqarrow.DefaultWriterProps())
 	if err != nil {

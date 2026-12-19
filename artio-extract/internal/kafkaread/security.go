@@ -19,7 +19,7 @@ import (
 // How a secured cluster is reached.
 //
 // A Kafka cluster in a bank is rarely PLAINTEXT. Cloudera CDP's own Kafka
-// (3.4.1 in CDP 7.1.9) is secured with TLS and SASL, and the client
+// (3.4.1 in Cloudera Base 7.3.1 SP3) is secured with TLS and SASL, and the client
 // configuration an operator already has for it is a Java client.properties
 // file. So that file is what this reads, with the same keys and meanings, and
 // the password stays where the operator already keeps it — in a file, never

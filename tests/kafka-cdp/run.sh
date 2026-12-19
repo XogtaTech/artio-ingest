@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Kafka source against the Kafka of Cloudera CDP 7.1.9: Apache Kafka
+# The Kafka source against the Kafka of Cloudera Base 7.3.1 SP3: Apache Kafka
 # 3.4.1 on ZooKeeper 3.8.1, secured the way a CDP cluster is: TLS, and SASL
 # SCRAM over it. Apache publishes no image for 3.4.1 (apache/kafka starts at
 # 3.7), so the broker is Bitnami's build of the Apache release; ZooKeeper is

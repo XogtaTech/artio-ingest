@@ -161,22 +161,24 @@ jobs:
           ARTIO_KAFKA_TEST_BROKERS: localhost:9092
         run: go test ./internal/kafkaread/ -run Broker -count=1 -v -timeout=300s
 
-  # Cloudera CDP 7.1.9 is the on-premises floor (README, Supported
-  # platforms). artio-extract and artio-load write through a Hive Metastore;
-  # Spark 3.3.2 + Iceberg 1.3.0, Hive 3.1.3 + Iceberg 1.3.0's handler, Hive's
-  # own Parquet 1.10 reader and Impala 4.0.0 read the result back. The
-  # Apache releases of CDP's versions, in containers; the script removes what
-  # it starts.
-  # Impala 4.0.0 is CDP 7.1.9's; Apache's build of it predates Iceberg v2
-  # metadata, so 4.4.1 (CDP 7.3.1's) reads the Iceberg tables.
+  # Cloudera Base on premises 7.3.1 SP3 (7.3.1.500) is the on-premises floor
+  # (README, Supported platforms); 7.3.5.0 is the newest release. artio-extract
+  # and artio-load write through a Hive Metastore; Spark + Iceberg, Hive 3.1.3
+  # + Iceberg 1.5.2's handler, Hive's own Parquet reader and Impala (through
+  # the Iceberg tables and as plain Parquet) read the result back. The Apache
+  # releases of Cloudera's versions, in containers; the script removes what it
+  # starts. Iceberg publishes no Hive runtime after 1.6, so Hive reads only in
+  # the 7.3.1 SP3 cell, where it is the same Hive 3.1 as 7.3.5's.
   cdp-compat:
-    name: cdp readers (impala ${{ matrix.impala }})
+    name: ${{ matrix.cdp }} readers (spark ${{ matrix.spark }}, iceberg ${{ matrix.iceberg }}, impala ${{ matrix.impala }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        impala: ["4.0.0", "4.4.1"]
+        include:
+          - { cdp: "CDP 7.3.1 SP3", spark: "3.5.4", iceberg: "1.5.2", impala: "4.4.1", hive: "1" }
+          - { cdp: "CDP 7.3.5", spark: "3.5.8", iceberg: "1.10.1", impala: "4.5.0", hive: "0" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -190,16 +192,19 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/iceberg-jars
-          key: iceberg-jars-1.3.0
+          key: iceberg-jars-${{ matrix.iceberg }}-hive-1.5.2
       - name: Write with artio-load, read with Spark, Hive and Impala
         env:
           CDP_IMPALA: "1"
+          CDP_HIVE: ${{ matrix.hive }}
           CDP_JAR_DIR: ${{ runner.temp }}/iceberg-jars
+          CDP_SPARK_IMAGE: apache/spark:${{ matrix.spark }}-scala2.12-java17-ubuntu
+          CDP_ICEBERG_VERSION: ${{ matrix.iceberg }}
           CDP_IMPALA_TAG: ${{ matrix.impala }}
         run: tests/cdp-compat/run.sh
 
-  # The Kafka source against CDP 7.1.9's Kafka (3.4.1 on ZooKeeper 3.8.1),
-  # secured as CDP secures it: TLS, and SASL SCRAM over TLS.
+  # The Kafka source against the Kafka of Cloudera Base 7.3.1 SP3 (3.4.1 on
+  # ZooKeeper 3.8.1), secured as Cloudera secures it: TLS, and SASL SCRAM over TLS.
   kafka-cdp:
     name: kafka 3.4.1 tls and sasl
     runs-on: ubuntu-24.04

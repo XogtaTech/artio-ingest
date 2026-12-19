@@ -20,6 +20,12 @@ import (
 // worker can run ahead of a slow one. So the overlapped peak must stay within
 // serial plus a few copies of a batch per batch in flight. Generous on
 // purpose: HeapInuse includes garbage the collector has not yet reached.
+//
+// Each figure is the median of three runs. Where a sampled peak lands depends
+// on when the collector's cycles fire relative to the sampler, and on a
+// Windows runner one run of an unchanged configuration read +7% and the next
+// +32%. One run's peak measures the collector's timing as much as the
+// pipeline; the median of three measures the pipeline.
 func TestOverlapMemoryCost(t *testing.T) {
 	schema, _, recs := buildBatches(t)
 	tok := benchTokenizer(t)
@@ -68,14 +74,23 @@ func TestOverlapMemoryCost(t *testing.T) {
 		}
 	}
 
-	serial := peak(func() { runOnce(t, recs, schema, tok, t.TempDir(), false) })
+	median := func(run func()) uint64 {
+		var got [3]uint64
+		for i := range got {
+			got[i] = peak(run)
+		}
+		slices.Sort(got[:])
+		return got[1]
+	}
+
+	serial := median(func() { runOnce(t, recs, schema, tok, t.TempDir(), false) })
 	for _, opt := range []pipeline.Options{
 		{}, // auto
 		{TransformWorkers: 4, InFlight: 8},
 	} {
 		res := opt.Resolved()
-		overlapped := peak(func() { runOnceWith(t, recs, schema, tok, t.TempDir(), opt) })
-		t.Logf("peak HeapInuse (workers=%d in-flight=%d): serial %.1f MiB, overlapped %.1f MiB (%+.1f%%)",
+		overlapped := median(func() { runOnceWith(t, recs, schema, tok, t.TempDir(), opt) })
+		t.Logf("median peak HeapInuse of 3 runs (workers=%d in-flight=%d): serial %.1f MiB, overlapped %.1f MiB (%+.1f%%)",
 			res.TransformWorkers, res.InFlight,
 			float64(serial)/(1<<20), float64(overlapped)/(1<<20),
 			100*(float64(overlapped)-float64(serial))/float64(serial))

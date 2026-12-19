@@ -9,6 +9,8 @@ import (
 	"io"
 
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/parquet"
+	"github.com/apache/arrow-go/v18/parquet/compress"
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 )
 
@@ -138,7 +140,8 @@ func (s *ShardedWriter) open() error {
 	// so they still describe exactly the bytes the shard receives.
 	s.count = &countingWriter{w: w, h: s.digest}
 	s.buf = bufio.NewWriterSize(s.count, writeBuffer)
-	fw, err := pqarrow.NewFileWriter(s.schema, s.buf, WriterProperties(), pqarrow.DefaultWriterProps())
+	props := parquet.NewWriterProperties(parquet.WithCompression(compress.Codecs.Snappy))
+	fw, err := pqarrow.NewFileWriter(s.schema, s.buf, props, pqarrow.DefaultWriterProps())
 	if err != nil {
 		w.Close()
 		return fmt.Errorf("parquet writer: %w", err)
