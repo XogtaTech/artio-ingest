@@ -49,6 +49,48 @@
   against Kafka 3.4.1 on ZooKeeper 3.8.1 over PLAINTEXT, SSL and SASL_SSL
   SCRAM-SHA-512, and a wrong password is refused.
 
+### Kerberos on a CDP 7.1.9 cluster
+
+- artio-load reaches a kerberised Hive Metastore and HDFS. A catalog takes
+  the client configuration directory of a CDP gateway host and a keytab:
+  `hadoop.conf-dir` (`core-site.xml`, `hdfs-site.xml`, `hive-site.xml`),
+  `kerberos.principal`, `kerberos.keytab` and `kerberos.krb5-conf`, in
+  `-catalog-props` or a catalogs-file entry (artio-run passes them through).
+  The login is pure Go, from the keytab. README "Supported platforms",
+  *Kerberos*, lists what is read and what is refused by name.
+  - The metastore is reached over Kerberos SASL (`xogtatech/thriftsasl`) at
+    the protection `hadoop.rpc.protection` allows, up to `privacy`;
+    `hive.metastore.uris` may list several metastores, tried in order.
+  - HDFS is reached with Kerberos at `privacy` RPC and data transfer
+    protection, through an HA nameservice (`hdfs://nameservice1/...` reaches
+    whichever NameNode is active), and writes into transparent encryption
+    zones, the data keys decrypted by the KMS over SPNEGO. The fork's HDFS
+    FileIO now uses artio-dr's HDFS client (`artio-dr/third_party/hdfs`,
+    colinmarc/hdfs v2.12.0 with the Kerberos layer and sealed wrap-token
+    patches) in place of colinmarc/hdfs v2.4.0.
+  - A login the KDC refuses says why (`KERBEROS_LOGIN:`): a keytab whose key
+    is not the principal's, a principal the KDC does not know, a keytab that
+    holds no key for the principal (named before the KDC is asked).
+- `artio-extract kafka` speaks SASL GSSAPI: `sasl.mechanism=GSSAPI`,
+  `sasl.kerberos.service.name` and a `Krb5LoginModule` keytab entry in
+  `sasl.jaas.config`, as a CDP Kafka client's `client.properties` has them.
+  `useTicketCache=true` and other login modules are refused by name.
+- Fixed: a copy-on-write upsert into a table on HDFS crashed reading the file
+  it rewrites. The Parquet reader reads columns concurrently, and the HDFS
+  client's `ReadAt` is not safe for concurrent use; the FileIO serialises
+  each file's reads.
+- `tests/kerberos-cdp`, run in CI: a KDC, a KMS and HDFS from Hadoop 3.1.4
+  (two NameNodes in HA, the standby listed first, `/warehouse` an encryption
+  zone) and Hive 3.1.3's metastore, all on Java 17 at `privacy` protection,
+  with Kafka 3.4.1 on a SASL_SSL GSSAPI listener, after artio-dr's secure
+  fixture. artio-load commits `tests/cdp-compat/write.sh`'s tables through
+  it, every file is checked to be encrypted on disk, Spark 3.3.2 with
+  Iceberg 1.3.0 (keytab login, Java 17) answers `tests/cdp-compat/read.sql`
+  with `expected.tsv`, `artio-extract kafka` reads a topic over GSSAPI, and
+  a wrong keytab and an unknown principal are refused by artio-load and
+  artio-extract. artio-etl's CI runs the same script, with its own read and
+  write step, from a pinned commit of this repository.
+
 ### Removed: compatibility with earlier Artio releases
 
 Artio has no installed base to carry forward, so code that existed only for

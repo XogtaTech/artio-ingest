@@ -26,8 +26,11 @@ import (
 // on a command line:
 //
 //	security.protocol   PLAINTEXT | SSL | SASL_PLAINTEXT | SASL_SSL
-//	sasl.mechanism      PLAIN | SCRAM-SHA-256 | SCRAM-SHA-512
+//	sasl.mechanism      GSSAPI | PLAIN | SCRAM-SHA-256 | SCRAM-SHA-512
 //	sasl.jaas.config    ...ScramLoginModule required username="u" password="p";
+//	                    or, for GSSAPI, ...Krb5LoginModule required useKeyTab=true
+//	                    keyTab="/path/artio.keytab" principal="artio@REALM";
+//	sasl.kerberos.service.name   the brokers' principal name (GSSAPI; kafka on CDP)
 //	ssl.truststore.location   a PEM file of CA certificates
 //	ssl.keystore.location     a PEM file with the client certificate and key
 //	                          (or ssl.keystore.certificate.location and
@@ -36,8 +39,8 @@ import (
 //
 // Java's JKS and PKCS12 stores are refused by name, with the PEM conversion
 // to make: Kafka itself has read PEM stores since 2.7, so the same file then
-// serves both clients. GSSAPI (Kerberos) and OAUTHBEARER are refused the same
-// way, rather than connecting unauthenticated.
+// serves both clients. GSSAPI (Kerberos) is described in gssapi.go.
+// OAUTHBEARER is refused by name, rather than connecting unauthenticated.
 
 // Security is a parsed client.properties.
 type Security struct {
@@ -46,6 +49,8 @@ type Security struct {
 	Username  string
 	password  string
 	TLS       *tls.Config
+
+	kerberos *kerberosLogin
 }
 
 // String says what a run connected with, never the password.
@@ -72,6 +77,12 @@ func (s *Security) Dialer() (*kafka.Dialer, error) {
 	}
 	var mech sasl.Mechanism
 	switch s.Mechanism {
+	case "GSSAPI":
+		krb, err := s.kerberos.login()
+		if err != nil {
+			return nil, err
+		}
+		mech = gssapiMechanism{client: krb, service: s.kerberos.service}
 	case "PLAIN":
 		mech = plain.Mechanism{Username: s.Username, Password: s.password}
 	case "SCRAM-SHA-256", "SCRAM-SHA-512":
@@ -128,10 +139,18 @@ func securityFrom(props map[string]string, path string) (*Security, error) {
 		}
 		switch s.Mechanism {
 		case "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512":
+		case "GSSAPI":
+			krb, err := kerberosFrom(props, path)
+			if err != nil {
+				return nil, err
+			}
+			s.kerberos, s.Username = krb, krb.principal
 		default:
 			return nil, fmt.Errorf("kafka properties %s: sasl.mechanism %s is not supported; "+
-				"use PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512", path, s.Mechanism)
+				"use GSSAPI, PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512", path, s.Mechanism)
 		}
+	}
+	if useSASL && s.Mechanism != "GSSAPI" {
 		for _, m := range jaasOption.FindAllStringSubmatch(props["sasl.jaas.config"], -1) {
 			v := strings.ReplaceAll(strings.ReplaceAll(m[2], `\"`, `"`), `\\`, `\`)
 			switch m[1] {

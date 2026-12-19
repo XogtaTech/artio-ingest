@@ -135,7 +135,10 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   `-since-manifest`, continues from the recorded offsets. Columns come from
   the contract (`-columns`): a topic cannot be re-read to discover them.
   `-emit json` prints up to `-max-messages` decoded messages for whoever is
-  authoring the contract.
+  authoring the contract. A secured cluster is reached with the Java
+  `client.properties` its clients already have (`-kafka-properties`): TLS,
+  and SASL GSSAPI (Kerberos, from a keytab), PLAIN or SCRAM; see the root
+  README's *Supported platforms*.
 
 - **`artio-extract verify`**: re-checks a manifest: every output/part
   digest and size, the manifest's own self hash, and with `-prev-manifest`

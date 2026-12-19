@@ -149,14 +149,19 @@ published as the module
 `github.com/xogtatech/artio-ingest/third_party/iceberg-go`. Apache Iceberg Go
 is distributed under the Apache License 2.0; its `LICENSE` and `NOTICE` are
 kept unchanged in that directory. The modifications (a switch for Unity
-Catalog's name-mapping restriction, an HDFS FileIO, and an accessor for a REST
-catalog's endpoint list) and the reason for each are listed in
-`third_party/iceberg-go/PATCHES.md`.
+Catalog's name-mapping restriction, an HDFS FileIO, an accessor for a REST
+catalog's endpoint list, and Kerberos for the Hive catalog and HDFS) and the
+reason for each are listed in `third_party/iceberg-go/PATCHES.md`.
 
 Source and license: https://github.com/apache/iceberg-go
 
-The HDFS FileIO in that copy uses `github.com/colinmarc/hdfs/v2` v2.4.0,
-unmodified, distributed under the MIT License.
+The HDFS FileIO in that copy uses artio-dr's modified copy of
+`github.com/colinmarc/hdfs/v2` v2.12.0, published as the module
+`github.com/xogtatech/artio-dr/third_party/hdfs` (v0.12.0-artio.1) and
+distributed under the MIT License; its `LICENSE.txt` and the list of its
+changes (`PATCHES.md`) are in that module.
+
+Source and license: https://github.com/colinmarc/hdfs
 
 ## Every other Go dependency
 

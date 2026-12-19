@@ -30,6 +30,7 @@ import (
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/internal"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal/hadoopsec"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/metrics"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/table/maintenance"
@@ -68,6 +69,21 @@ func NewCatalog(ctx context.Context, props iceberg.Properties, opts ...Option) (
 
 	for _, opt := range opts {
 		opt(o)
+	}
+
+	// ARTIO PATCH: the Hadoop client configuration and Kerberos credentials
+	// (internal/hadoopsec). hive-site.xml supplies the metastore URIs and the
+	// warehouse when the properties do not, as for Java's HiveCatalog.
+	sec, err := hadoopsec.Load(o.props)
+	if err != nil {
+		return nil, err
+	}
+	o.sec = sec
+	if o.URI == "" {
+		o.URI = sec.Conf["hive.metastore.uris"]
+	}
+	if o.Warehouse == "" {
+		o.Warehouse = sec.Conf["hive.metastore.warehouse.dir"]
 	}
 
 	if o.URI == "" {

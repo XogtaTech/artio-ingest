@@ -7,6 +7,9 @@
 # path in every metadata file is the path every engine sees.
 #
 #   write.sh <metastore thrift URI> <warehouse URI>
+#
+# CDP_CATALOG_PROPS adds catalog properties (k=v,k=v): tests/kerberos-cdp
+# passes the Hadoop configuration directory and the Kerberos login there.
 set -euo pipefail
 
 HMS=$1
@@ -22,7 +25,7 @@ load() { # load <mode> <table> <manifest> [args...]
 	shift 3
 	"$BIN/artio-load" "$mode" -input-manifest "$manifest" \
 		-catalog-provider hive -catalog-uri "$HMS" \
-		-catalog-props "warehouse=$WH" \
+		-catalog-props "warehouse=$WH${CDP_CATALOG_PROPS:+,$CDP_CATALOG_PROPS}" \
 		-table "$table" "$@"
 }
 

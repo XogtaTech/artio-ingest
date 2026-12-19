@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go"
+	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/internal/hadoopsec"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/io"
 )
 
@@ -82,6 +83,10 @@ type HiveOptions struct {
 	props     iceberg.Properties
 
 	ioRegistry *io.Registry
+
+	// sec is the Hadoop client configuration and Kerberos credentials
+	// (ARTIO PATCH, internal/hadoopsec), resolved by NewCatalog.
+	sec *hadoopsec.Settings
 
 	// Lock configuration for atomic commits
 	LockMinWaitTime       time.Duration
