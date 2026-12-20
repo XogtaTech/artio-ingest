@@ -119,6 +119,7 @@ step_image() {
 	ARTIO_DOWNLOAD_TOKEN=$(gcloud auth print-access-token) docker buildx build --platform linux/amd64 \
 		-f "$H/gke/agent.Dockerfile" --build-context artio-orchestra="$X/artio-orchestra" --build-context demo="$DEMO" \
 		--build-arg RELEASE_URL="$RELEASE_URL" --build-arg ARTIO_VERSION="$VERSION" \
+		--build-arg INSTALL_SHA256="$(shasum -a 256 "$H/.release/install.sh" | awk '{print $1}')" \
 		--secret id=artio_token,env=ARTIO_DOWNLOAD_TOKEN -t "$REPO/artio-orchestra-agent:$VERSION" --push "$H/gke"
 }
 
