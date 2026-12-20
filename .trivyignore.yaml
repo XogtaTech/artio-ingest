@@ -1,0 +1,103 @@
+# Trivy: advisories left in the Kerberos test cluster's POMs (tests/kerberos-cdp),
+# each scoped to the POMs it was found in. Everything those POMs only carry along
+# is at a patched release; what is listed here is the floor under test or has no
+# published fix. The fixture is test-only: ci/no-test-jars.sh refuses any release
+# archive carrying its libraries. Pass with: trivy fs --ignorefile .trivyignore.yaml .
+vulnerabilities:
+  - id: CVE-2018-11798
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.thrift:libthrift 0.9.3. Hive 3.1's metastore protocol is generated against libthrift 0.9.3; the metastore under test is the floor's. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2018-1320
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.thrift:libthrift 0.9.3. Hive 3.1's metastore protocol is generated against libthrift 0.9.3; the metastore under test is the floor's. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2019-0205
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.thrift:libthrift 0.9.3. Hive 3.1's metastore protocol is generated against libthrift 0.9.3; the metastore under test is the floor's. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2019-10172
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.codehaus.jackson:jackson-mapper-asl 1.9.2. Jackson 1 is end of life with no fixed release, and Hadoop 3.1 calls it. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2019-10202
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.codehaus.jackson:jackson-mapper-asl 1.9.2. Jackson 1 is end of life with no fixed release, and Hadoop 3.1 calls it. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2020-13949
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.thrift:libthrift 0.9.3. Hive 3.1's metastore protocol is generated against libthrift 0.9.3; the metastore under test is the floor's. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2021-22569
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "com.google.protobuf:protobuf-java 2.5.0. Hadoop 3.1's RPC classes are generated against protobuf-java 2.5.0 and do not load with 3.x, so it stays with the Hadoop release under test. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2021-37404
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.hadoop:hadoop-common 3.1.4. The Hadoop release under test (the floor's 3.1 line); moving it would stop testing the floor. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2022-25168
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.hadoop:hadoop-common 3.1.4. The Hadoop release under test (the floor's 3.1 line); moving it would stop testing the floor. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2022-3171
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "com.google.protobuf:protobuf-java 2.5.0. Hadoop 3.1's RPC classes are generated against protobuf-java 2.5.0 and do not load with 3.x, so it stays with the Hadoop release under test. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2022-46337
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.derby:derby 10.14.2.0. The metastore's embedded database. 10.14.2.0 is the newest release whose derby jar still holds the embedded driver Hive 3.1 loads; the fixed 10.14.2.1, 10.15.2.1 and 10.16.1.2 are not on Maven Central. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2024-23454
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.hadoop:hadoop-common 3.1.4. The Hadoop release under test (the floor's 3.1 line); moving it would stop testing the floor. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2024-6763
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.eclipse.jetty:jetty-http 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in releases not on Central or in Jetty 10-12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2024-7254
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "com.google.protobuf:protobuf-java 2.5.0. Hadoop 3.1's RPC classes are generated against protobuf-java 2.5.0 and do not load with 3.x, so it stays with the Hadoop release under test. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2025-48924
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "commons-lang:commons-lang 2.6. Hadoop 3.1 calls commons-lang 2, and no 2.x release carries a fix. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2026-10050
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.eclipse.jetty:jetty-security 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in releases not on Central or in Jetty 10-12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2026-2332
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.eclipse.jetty:jetty-http 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in releases not on Central or in Jetty 10-12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2026-43869
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.thrift:libthrift 0.9.3. Hive 3.1's metastore protocol is generated against libthrift 0.9.3; the metastore under test is the floor's. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2026-43871
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.thrift:libthrift 0.9.3. Hive 3.1's metastore protocol is generated against libthrift 0.9.3; the metastore under test is the floor's. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2026-48586
+    paths:
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.apache.thrift:libthrift 0.9.3. Hive 3.1's metastore protocol is generated against libthrift 0.9.3; the metastore under test is the floor's. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+  - id: CVE-2026-6790
+    paths:
+      - "tests/kerberos-cdp/cluster/pom.xml"
+      - "tests/kerberos-cdp/hms/pom.xml"
+    statement: "org.eclipse.jetty:jetty-server 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in Jetty 12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."

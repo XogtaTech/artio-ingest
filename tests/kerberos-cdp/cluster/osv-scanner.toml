@@ -1,0 +1,56 @@
+# OSV-Scanner: advisories left in this test fixture's POM, each with its reason.
+# Everything the POM only carries along is at a patched release; these are the
+# floor under test or have no published fix. The fixture is test-only and never
+# shipped (ci/no-test-jars.sh).
+
+[[IgnoredVulns]]
+id = "GHSA-2fvj-hgj9-j2gr"
+reason = "org.eclipse.jetty:jetty-security 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in releases not on Central or in Jetty 10-12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-355h-qmc2-wpwf"
+reason = "org.eclipse.jetty:jetty-http 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in releases not on Central or in Jetty 10-12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-735f-pc8j-v9w8"
+reason = "com.google.protobuf:protobuf-java 2.5.0. Hadoop 3.1's RPC classes are generated against protobuf-java 2.5.0 and do not load with 3.x, so it stays with the Hadoop release under test. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-7p3p-8qv8-m2vh"
+reason = "org.eclipse.jetty:jetty-server 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in Jetty 12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-8wm5-8h9c-47pc"
+reason = "org.apache.hadoop:hadoop-common 3.1.4. The Hadoop release under test (the floor's 3.1 line); moving it would stop testing the floor. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-c27h-mcmw-48hv"
+reason = "org.codehaus.jackson:jackson-mapper-asl 1.9.2. Jackson 1 is end of life with no fixed release, and Hadoop 3.1 calls it. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-f5fw-25gw-5m92"
+reason = "org.apache.hadoop:hadoop-common 3.1.4. The Hadoop release under test (the floor's 3.1 line); moving it would stop testing the floor. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-h4h5-3hr4-j3g2"
+reason = "com.google.protobuf:protobuf-java 2.5.0. Hadoop 3.1's RPC classes are generated against protobuf-java 2.5.0 and do not load with 3.x, so it stays with the Hadoop release under test. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-j288-q9x7-2f5v"
+reason = "commons-lang:commons-lang 2.6. Hadoop 3.1 calls commons-lang 2, and no 2.x release carries a fix. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-qh8g-58pp-2wxh"
+reason = "org.eclipse.jetty:jetty-http 9.4.58.v20250814. Hadoop 3.1's NameNode and KMS HTTP servers run on Jetty 9.4; 9.4.58.v20250814 is the newest 9.4 release on Maven Central, and the fix is published only in releases not on Central or in Jetty 10-12, a different API. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-r6j9-8759-g62w"
+reason = "org.codehaus.jackson:jackson-mapper-asl 1.9.2. Jackson 1 is end of life with no fixed release, and Hadoop 3.1 calls it. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-rmpj-7c96-mrg8"
+reason = "org.apache.hadoop:hadoop-common 3.1.4. The Hadoop release under test (the floor's 3.1 line); moving it would stop testing the floor. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."
+
+[[IgnoredVulns]]
+id = "GHSA-wrvw-hg22-4m67"
+reason = "com.google.protobuf:protobuf-java 2.5.0. Hadoop 3.1's RPC classes are generated against protobuf-java 2.5.0 and do not load with 3.x, so it stays with the Hadoop release under test. Test fixture at the Cloudera 7.3.1 SP3 floor (tests/kerberos-cdp): only the kerberos-cdp CI job builds it, inside a throwaway container; no release build reads this POM, and ci/no-test-jars.sh checks every release archive for the fixture's libraries."

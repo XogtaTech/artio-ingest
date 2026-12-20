@@ -16,16 +16,20 @@ import (
 // widthDB is a SQLite table with each signed integer width declared. SQLite
 // stores any integer whatever the declared type, so it can also hold values
 // that do not fit the declaration.
-func widthDB(t *testing.T, rows string) *sql.DB {
+func widthDB(t *testing.T, rows ...[3]int64) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "w.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if _, err := db.Exec(`CREATE TABLE acct (s SMALLINT, i INTEGER, b BIGINT);
-		INSERT INTO acct VALUES ` + rows); err != nil {
+	if _, err := db.Exec(`CREATE TABLE acct (s SMALLINT, i INTEGER, b BIGINT)`); err != nil {
 		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if _, err := db.Exec(`INSERT INTO acct VALUES (?, ?, ?)`, r[0], r[1], r[2]); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return db
 }
@@ -34,8 +38,9 @@ func widthDB(t *testing.T, rows string) *sql.DB {
 // SMALLINT column only from INT32 annotated INT(16), and an INT only from
 // INT32. The extremes of each width survive.
 func TestDeclaredIntegerWidthsReachParquet(t *testing.T) {
-	db := widthDB(t, `(-32768, -2147483648, -9223372036854775808),
-		(32767, 2147483647, 9223372036854775807)`)
+	db := widthDB(t,
+		[3]int64{math.MinInt16, math.MinInt32, math.MinInt64},
+		[3]int64{math.MaxInt16, math.MaxInt32, math.MaxInt64})
 	out := filepath.Join(t.TempDir(), "out.parquet")
 	if _, _, _, err := Extract(db, "SELECT s, i, b FROM acct", out, 100, nil); err != nil {
 		t.Fatal(err)
@@ -93,21 +98,24 @@ func TestDeclaredIntegerWidthsReachParquet(t *testing.T) {
 // and INTEGER 3000000000 became -1294967296, with nothing to say so. It is
 // refused, naming the column, one past each end of each width.
 func TestAnOutOfRangeIntegerIsRefusedNotWrapped(t *testing.T) {
-	for _, tc := range []struct{ row, col string }{
-		{"(32768, 0, 0)", `"s"`},
-		{"(-32769, 0, 0)", `"s"`},
-		{"(0, 2147483648, 0)", `"i"`},
-		{"(0, -2147483649, 0)", `"i"`},
+	for _, tc := range []struct {
+		row [3]int64
+		col string
+	}{
+		{[3]int64{32768, 0, 0}, `"s"`},
+		{[3]int64{-32769, 0, 0}, `"s"`},
+		{[3]int64{0, 2147483648, 0}, `"i"`},
+		{[3]int64{0, -2147483649, 0}, `"i"`},
 	} {
 		db := widthDB(t, tc.row)
 		out := filepath.Join(t.TempDir(), "out.parquet")
 		_, _, _, err := Extract(db, "SELECT s, i, b FROM acct", out, 100, nil)
 		if err == nil {
-			t.Errorf("%s: extracted without error; the value was wrapped", tc.row)
+			t.Errorf("%v: extracted without error; the value was wrapped", tc.row)
 			continue
 		}
 		if !strings.Contains(err.Error(), "does not fit") || !strings.Contains(err.Error(), tc.col) {
-			t.Errorf("%s: %v", tc.row, err)
+			t.Errorf("%v: %v", tc.row, err)
 		}
 	}
 }
