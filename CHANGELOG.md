@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v1.7.2 — 2026-12-20
+
+Modules released with it: `artio-run/v1.6.2`. Every other module is as at
+v1.7.1.
 
 ### Changed
 
