@@ -25,8 +25,9 @@ layout under its base URL:
 
     <base>/install.sh
     <base>/latest.txt                                    one line: the default version
-    <base>/<version>/SHA256SUMS
+    <base>/<version>/SHA256SUMS                          archives and inventories
     <base>/<version>/artio-<version>-<os>-<arch>.tar.gz
+    <base>/<version>/artio-<version>-<os>-<arch>.BUILDINFO.txt
 
 The default base URL is `https://downloads.xogtatech.com/artio`, set in
 `install.sh`. Never overwrite a published `<version>/`: customers who
@@ -47,11 +48,27 @@ then upload `install.sh` and `latest.txt`. (macOS's `rsync` is openrsync,
 which reports success here without copying anything.) The site's CDN caches
 for a while, so purge it after changing `latest.txt`.
 
-Each archive contains `bin/`, `LICENSE`, `THIRD_PARTY_NOTICES.md`,
-`THIRD_PARTY_LICENSES.txt` and `VERSION`. It contains no source.
+Each archive contains `bin/`, `BUILDINFO.txt`, `SHA256SUMS`, `LICENSE`,
+`THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt` and `VERSION`. It
+contains no source.
+
+`BUILDINFO.txt` is the resolved module inventory of every binary in `bin/`:
+`go version -m` per binary (`release/buildinfo.sh`), so the Go version and
+each dependency's version and sum come from the binary itself, not from a
+source pin a module selection could have raised. Which Connect is inside the
+shipped extractor:
+
+    grep artio-connect BUILDINFO.txt
+
+The archive's own `SHA256SUMS` covers `bin/*` and `BUILDINFO.txt`
+(`sha256sum -c SHA256SUMS` inside the unpacked archive), and the inventory is
+also published beside the archive and listed in the version's `SHA256SUMS`, so
+it can be read before anything is downloaded and unpacked.
 
 The estate archives (`release/estate/package-estate.sh`) carry the same
-`LICENSE` and `VERSION`, and under `notices/<repository>/` the LICENSE, NOTICE
+`LICENSE`, `VERSION`, `BUILDINFO.txt` and archive `SHA256SUMS` (a role with
+no binaries says so in its inventory), each inventory is published beside
+its archive, and under `notices/<repository>/` the LICENSE, NOTICE
 and third-party notice files of every repository whose binaries or charts the
 role ships, copied from the checkouts they were built from.
 

@@ -9,7 +9,13 @@
 #   <outdir>/install.sh
 #   <outdir>/latest.txt                                  the default version
 #   <outdir>/<version>/artio-<version>-<os>-<arch>.tar.gz
-#   <outdir>/<version>/SHA256SUMS
+#   <outdir>/<version>/artio-<version>-<os>-<arch>.BUILDINFO.txt
+#   <outdir>/<version>/SHA256SUMS                         archives and inventories
+#
+# Each archive carries BUILDINFO.txt (`go version -m` per binary: the module
+# versions actually linked) and its own SHA256SUMS over bin/* and that file;
+# the inventory is also published beside the archive, so which Connect is in
+# the shipped extractor can be read without unpacking anything.
 #
 # Upload <outdir> as it is. A published version directory is never rewritten:
 # an admin who installed 1.4.0 last month and installs it again today must get
@@ -156,6 +162,10 @@ echo "$targets" | while IFS=: read -r target wanted; do
 		fi
 	done
 
+	# The resolved module inventory, per binary, and the archive's own sums.
+	sh "$here/release/buildinfo.sh" "$root"
+	cp "$root/BUILDINFO.txt" "$stage/$name.BUILDINFO.txt"
+
 	cp "$here/LICENSE" "$root/LICENSE"
 	cp "$here/THIRD_PARTY_NOTICES.md" "$root/THIRD_PARTY_NOTICES.md"
 	cp "$here/THIRD_PARTY_LICENSES.txt" "$root/THIRD_PARTY_LICENSES.txt"
@@ -170,7 +180,7 @@ done
 # Nothing from the Kerberos test cluster (tests/kerberos-cdp) is released.
 sh "$here/ci/no-test-jars.sh" "$stage"/*.tar.gz
 
-( cd "$stage" && sha256 *.tar.gz >SHA256SUMS )
+( cd "$stage" && sha256 *.tar.gz *.BUILDINFO.txt >SHA256SUMS )
 
 mv "$stage" "$out/$version"
 cp "$here/release/install.sh" "$out/install.sh"

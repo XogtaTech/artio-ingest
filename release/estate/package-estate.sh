@@ -12,7 +12,11 @@
 #   <outdir>/install.sh
 #   <outdir>/latest.txt                                       the default version
 #   <outdir>/<version>/xogta-<role>-<version>-<os>-<arch>.tar.gz
-#   <outdir>/<version>/SHA256SUMS
+#   <outdir>/<version>/xogta-<role>-<version>-<os>-<arch>.BUILDINFO.txt
+#   <outdir>/<version>/SHA256SUMS                         archives and inventories
+#
+# Each archive carries BUILDINFO.txt (`go version -m` per binary) and its own
+# SHA256SUMS over bin/* and that file; see release/buildinfo.sh.
 #
 # Usage:  XOGTA_VERSION=0.1.0 sh release/estate/package-estate.sh [outdir]
 #
@@ -509,6 +513,12 @@ for target in $targets; do
 			copy_notices "artio-orchestra/deploy/helm/master:-:-
 artio-orchestra/deploy/helm/postgres:-:-" "$root"
 		fi
+		# The resolved module inventory, per binary (`go version -m`), and the
+		# archive's own sums over bin/* and it; published beside the archive
+		# too, so what a role ships can be read without unpacking it.
+		sh "$here/release/buildinfo.sh" "$root"
+		cp "$root/BUILDINFO.txt" "$stage/$name.BUILDINFO.txt"
+
 		cp "$here/LICENSE" "$root/LICENSE"
 		[ -n "$tools" ] && copy_notices "$tools" "$root"
 		printf '%s\n' "$version" >"$root/VERSION"
@@ -521,7 +531,7 @@ done
 # Nothing from the Kerberos test cluster (tests/kerberos-cdp) is released.
 sh "$here/ci/no-test-jars.sh" "$stage"/*.tar.gz
 
-( cd "$stage" && sha256 *.tar.gz >SHA256SUMS )
+( cd "$stage" && sha256 *.tar.gz *.BUILDINFO.txt >SHA256SUMS )
 
 mv "$stage" "$out/$version"
 cp "$here/release/estate/install.sh" "$out/install.sh"

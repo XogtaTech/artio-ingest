@@ -544,6 +544,12 @@ def latest_runs(cfg: dict, names: list[str]) -> dict[str, dict]:
     directory's run.json records it. A run with no such evidence here (still
     pending, failed before extracting, run elsewhere) has rows None and says
     so, rather than borrowing an earlier run's count.
+
+    Each run also carries what artio-run recorded about it beyond the
+    Orchestra status: ``delivery`` (data, checkpoint and evidence states, and
+    whether the rows must not be resent — a FAILED run whose rows committed
+    says so here) and ``dq`` (each verdict with its reason, so a check that
+    did not apply or could not compare is not shown as a pass).
     """
     out: dict[str, dict] = {}
     for n in names:
@@ -560,10 +566,12 @@ def latest_runs(cfg: dict, names: list[str]) -> dict[str, dict]:
     runs_dir = dirs(cfg)["runs"]
     for n, r in out.items():
         ids, run_dirs = _run_refs(r.pop("_stdout"))
-        native, rows = _rows_read(runs_dir / n, ids, run_dirs)
+        native, rows, record = _rows_read(runs_dir / n, ids, run_dirs)
         r["native_run_id"] = native
         r["rows"] = rows
         r["rows_note"] = None if rows is not None else "not available for this run"
+        r["delivery"] = record.get("delivery")
+        r["dq"] = record.get("dq") or []
     return out
 
 
@@ -577,26 +585,56 @@ def _run_refs(stdout: str) -> tuple[set[str], set[str]]:
             {m.strip() for m in _SUCCEEDED.findall(stdout)})
 
 
-def _rows_read(pipeline_runs: pathlib.Path, ids: set[str], run_dirs: set[str]) -> tuple[str | None, int | None]:
+_DELIVERY_KEYS = ("data", "checkpoint", "evidence", "rows_must_not_be_resent", "guidance")
+
+
+def _run_record(run_dir: pathlib.Path, manifest: dict) -> dict:
+    """What artio-run recorded about a run beyond its row count.
+
+    run-state.json is the live record (it moves on after run.json is sealed,
+    for instance when evidence is delivered by ``artio-run evidence retry``);
+    run.json's ``delivery`` is the fallback."""
+    delivery = None
+    try:
+        state = json.loads((run_dir / "run-state.json").read_text())
+        if isinstance(state, dict):
+            delivery = state
+    except (OSError, ValueError):
+        sealed = manifest.get("delivery")
+        delivery = sealed if isinstance(sealed, dict) else None
+    dq = manifest.get("dq")
+    return {
+        "delivery": {k: delivery.get(k) for k in _DELIVERY_KEYS} if delivery else None,
+        "dq": [d for d in dq if isinstance(d, dict)] if isinstance(dq, list) else [],
+    }
+
+
+def _rows_read(pipeline_runs: pathlib.Path, ids: set[str],
+               run_dirs: set[str]) -> tuple[str | None, int | None, dict]:
     """Rows extracted by the artio-run run the Orchestra run named, if its
-    manifest is here; (None, None) when it is not."""
+    manifest is here, and what the run recorded about itself; (None, None, {})
+    when it is not here."""
     base = pipeline_runs / "runs"
     if not (ids or run_dirs) or not base.is_dir():
-        return None, None
+        return None, None, {}
     for run_dir in sorted(base.iterdir(), reverse=True):
         try:
-            native = json.loads((run_dir / "run.json").read_text()).get("native_run_id")
-        except (OSError, ValueError, AttributeError):
-            native = None
+            manifest = json.loads((run_dir / "run.json").read_text())
+            if not isinstance(manifest, dict):
+                manifest = {}
+        except (OSError, ValueError):
+            manifest = {}
+        native = manifest.get("native_run_id")
         if not ((native and native.lower() in ids) or str(run_dir) in run_dirs):
             continue
+        record = _run_record(run_dir, manifest)
         try:
             doc = json.loads((run_dir / "extract.manifest.json").read_text())
         except (OSError, ValueError):
-            return native, None
+            return native, None, record
         n = _find(doc, ("rows", "row_count", "records"))
-        return native, (int(n) if n is not None else None)
-    return None, None
+        return native, (int(n) if n is not None else None), record
+    return None, None, {}
 
 
 def _find(o, keys):

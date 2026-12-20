@@ -624,9 +624,30 @@ export type OrchestraState = {
   project: string | null; environment: string | null;
 };
 
+/** What artio-run recorded about a run beyond Orchestra's status. A run can
+ *  be FAILED in Orchestra and still have committed its rows (artio-run exits
+ *  3 when only the evidence or checkpoint is outstanding); this says which. */
+export type RunDelivery = {
+  data: "not_committed" | "incomplete" | "committed" | "nothing_to_commit" | string;
+  checkpoint: "not_applicable" | "pending" | "published" | string;
+  evidence: "not_requested" | "pending" | "delivered" | "failed" | string;
+  rows_must_not_be_resent: boolean;
+  guidance?: string | null;
+};
+
+/** One data-quality verdict. not_applicable is a first run with nothing to
+ *  compare; indeterminate is a comparison that could not be made — never a pass. */
+export type DQVerdict = {
+  check: string;
+  verdict: "pass" | "warn" | "fail" | "not_applicable" | "indeterminate" | string;
+  detail?: string; reason?: string; on_fail?: string;
+};
+
 export type PipelineRun = {
   status: string; started_at: string; finished_at?: string | null;
   correlation_id?: string | null; rows: number | null;
+  delivery?: RunDelivery | null;
+  dq?: DQVerdict[];
 };
 
 export type OnboardingStart = {

@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- artio-run: a run reports its data, checkpoint and evidence separately, in
+  `<run dir>/run-state.json` (and as sealed, in `run.json` under `delivery`),
+  with `rows_must_not_be_resent` and operator guidance. A run whose rows
+  committed and whose checkpoint, evidence or archive did not exits **3**,
+  not 1, with a message saying not to resend the rows and what to run
+  instead. Metrics are published from the persisted record after it is
+  written: `artio_run_last_data_committed`, `artio_run_last_stage_state`, and
+  `artio_run_last_succeeded` (now 1 only when nothing is left to do). The
+  evidence bundle carries `delivery` and `dq` (additive within schema 1.1.0).
+- artio-run: `row_count_delta_pct_max` distinguishes `pass`, `fail`, `warn`,
+  `not_applicable` (a verified first run) and `indeterminate` (a damaged or
+  unreadable prior manifest, a missing checkpoint beside successful runs, or
+  a zero prior count), with a `reason`. An indeterminate result follows the
+  rule's `on_fail`; under `fail` it stops the run. It was recorded as `pass`.
+- artio-ingest UI: the onboarding run column shows when a run's rows are
+  committed (do not resend) though Orchestra marks it failed, and every DQ
+  verdict other than a pass, with its reason.
+- artio-extract requires artio-connect v1.3.0 (was v1.2.0), the Connect
+  release the platform ships.
+
+### Added
+
+- Release archives (`release/package.sh`, `release/estate/package-estate.sh`)
+  carry `BUILDINFO.txt`, the resolved module inventory of every binary
+  (`go version -m`, via `release/buildinfo.sh`), and their own `SHA256SUMS`
+  over `bin/*` and it. Each inventory is also published beside its archive
+  and listed in the version's `SHA256SUMS`. Which Connect version is inside
+  the shipped extractor is read from the binary, not inferred from a tag.
+- `artio-run evidence retry <run-dir|run-id> -contract <contract.yaml>`
+  writes a run's evidence bundle again from its own record, moving no data,
+  and brings `run-state.json` and the run's metrics up to date.
+
+### Fixed
+
+- artio-run: a checkpoint that exists and cannot be used no longer starts an
+  unbounded read. Only a verified first run reads from the beginning; an
+  unreadable or damaged `latest`, one naming a run whose manifest has gone,
+  or a missing `latest` beside successful runs stops the run with the cause.
+  `latest` is published atomically and read back (a symlink, or a regular
+  file written by rename where symlinks are unavailable); a failure is
+  recorded as data committed / checkpoint pending instead of being ignored,
+  and the next run records it before reading, continuing from the committed
+  batch.
+
 ## v1.7.2 — 2026-12-20
 
 Modules released with it: `artio-run/v1.6.2`. Every other module is as at

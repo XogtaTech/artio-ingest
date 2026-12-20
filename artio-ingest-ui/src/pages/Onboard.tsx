@@ -691,6 +691,18 @@ function TableRow({ t, run, open, busy, onToggle, onReview }: {
                     <small className="status-text muted">
                       {run.rows != null ? `${run.rows} rows read · ` : ""}{new Date(run.started_at).toLocaleTimeString()}
                     </small>
+                    {run.delivery?.rows_must_not_be_resent && run.status !== "SUCCESS" && (
+                      // The rows are in the destination; what failed came after them.
+                      <small className="status-text warning" title={run.delivery.guidance ?? undefined}>
+                        rows committed — do not resend · checkpoint {run.delivery.checkpoint} · evidence {run.delivery.evidence}
+                      </small>
+                    )}
+                    {(run.dq ?? []).filter((d) => d.verdict !== "pass").map((d) => (
+                      <small key={d.check} className={`status-text ${d.verdict === "fail" ? "error" : d.verdict === "not_applicable" ? "muted" : "warning"}`}
+                        title={d.detail}>
+                        {d.check}: {d.verdict.replace("_", " ")}{d.reason ? ` (${d.reason.replace(/_/g, " ")})` : ""}
+                      </small>
+                    ))}
                   </>
                 )}
             {t.registered && <small className="status-text muted">{t.registered.incremental ? "incremental" : "full each run"}</small>}

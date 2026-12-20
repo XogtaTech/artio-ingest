@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -38,6 +40,16 @@ type runGauges struct {
 	rows      *metrics.GaugeVec // artio_run_last_rows_extracted
 	tokenized *metrics.GaugeVec // artio_run_last_values_tokenized
 	dq        *metrics.GaugeVec // artio_run_last_dq_checks{verdict}
+	committed *metrics.GaugeVec // artio_run_last_data_committed (1 or 0)
+	stage     *metrics.GaugeVec // artio_run_last_stage_state{stage,state}
+}
+
+// The states each stage can be in, so a gauge for every one is written and
+// a dashboard can select the one that is 1 without guessing what exists.
+var stageStates = map[string][]string{
+	"data":       {DataNotCommitted, DataIncomplete, DataCommitted, DataNothingToCommit},
+	"checkpoint": {CheckpointNotApplicable, CheckpointPending, CheckpointPublished},
+	"evidence":   {EvidenceNotRequested, EvidencePending, EvidenceDelivered, EvidenceFailed},
 }
 
 func newRunGauges(reg *metrics.Registry) *runGauges {
@@ -49,7 +61,14 @@ func newRunGauges(reg *metrics.Registry) *runGauges {
 		duration: reg.NewGauge("artio_run_last_duration_seconds",
 			"How long the last run took, end to end.", "pipeline"),
 		succeeded: reg.NewGauge("artio_run_last_succeeded",
-			"1 if the last run succeeded, 0 if it failed.", "pipeline"),
+			"1 if the last run finished everything: data, checkpoint and evidence. "+
+				"0 otherwise; see artio_run_last_data_committed before acting on a 0.", "pipeline"),
+		committed: reg.NewGauge("artio_run_last_data_committed",
+			"1 if the last run's rows are in the destination (or may be, partly): "+
+				"never resend them. 0 if no destination was asked to commit.", "pipeline"),
+		stage: reg.NewGauge("artio_run_last_stage_state",
+			"The last run's data, checkpoint and evidence states: 1 for the state each is in.",
+			"pipeline", "stage", "state"),
 		stepSecs: reg.NewGauge("artio_run_last_step_seconds",
 			"How long each step of the last run took.", "pipeline", "step"),
 		stepExit: reg.NewGauge("artio_run_last_step_exit_code",
@@ -75,7 +94,7 @@ func (g *runGauges) record(c *contract.Contract, rm *runManifest, started time.T
 		g.succeeded.With(p).Set(0)
 	}
 	for _, st := range rm.Steps {
-		g.stepSecs.With(p, st.Name).Set(st.seconds)
+		g.stepSecs.With(p, st.Name).Set(st.Seconds)
 		g.stepExit.With(p, st.Name).Set(float64(st.ExitCode))
 	}
 	if m != nil {
@@ -84,13 +103,86 @@ func (g *runGauges) record(c *contract.Contract, rm *runManifest, started time.T
 			g.tokenized.With(p).Set(float64(m.Tokenization.ValuesTokenized))
 		}
 	}
-	for _, v := range []string{"pass", "warn", "fail"} {
+	for _, v := range []string{VerdictPass, VerdictWarn, VerdictFail, VerdictNotApplicable, VerdictIndeterminate} {
 		g.dq.With(p, v).Set(0)
 	}
 	for _, d := range rm.DQ {
 		gauge := g.dq.With(p, d.Verdict)
 		gauge.Set(gauge.Value() + 1)
 	}
+}
+
+// recordState fills the stage gauges, and the success gauge from them: a run
+// succeeded when nothing is left to do, and its rows are committed when any
+// destination may hold them.
+func (g *runGauges) recordState(pipeline string, s RunState) {
+	s.settle()
+	for stage, states := range stageStates {
+		current := map[string]string{"data": s.Data, "checkpoint": s.Checkpoint, "evidence": s.Evidence}[stage]
+		for _, st := range states {
+			v := 0.0
+			if st == current {
+				v = 1
+			}
+			g.stage.With(pipeline, stage, st).Set(v)
+		}
+	}
+	if s.RowsMustNotBeResent {
+		g.committed.With(pipeline).Set(1)
+	} else {
+		g.committed.With(pipeline).Set(0)
+	}
+	if s.Complete() {
+		g.succeeded.With(pipeline).Set(1)
+	} else {
+		g.succeeded.With(pipeline).Set(0)
+	}
+}
+
+// recordDurable fills every gauge from what the run persisted — run.json, the
+// run state and the extract manifest in the run directory — so the metrics say
+// what the record says and nothing the process merely believed.
+func (g *runGauges) recordDurable(runDir string) error {
+	rm, err := readRunManifest(runDir)
+	if err != nil {
+		return err
+	}
+	st, err := LoadRunState(runDir)
+	if err != nil {
+		return err
+	}
+	p := rm.Contract
+	g.info.With(p, rm.Flow, rm.NativeRunID, rm.Outcome).Set(1)
+	started, err := time.Parse(time.RFC3339Nano, rm.StartedAt)
+	if err != nil {
+		return fmt.Errorf("run.json started_at: %w", err)
+	}
+	g.started.With(p).Set(float64(started.Unix()))
+	if completed, err := time.Parse(time.RFC3339Nano, rm.CompletedAt); err == nil {
+		g.duration.With(p).Set(completed.Sub(started).Seconds())
+	}
+	for _, step := range rm.Steps {
+		g.stepSecs.With(p, step.Name).Set(step.Seconds)
+		g.stepExit.With(p, step.Name).Set(float64(step.ExitCode))
+	}
+	if data, err := os.ReadFile(filepath.Join(runDir, "extract.manifest.json")); err == nil {
+		var m extractManifest
+		if json.Unmarshal(data, &m) == nil {
+			g.rows.With(p).Set(float64(m.Output.Rows))
+			if m.Tokenization != nil {
+				g.tokenized.With(p).Set(float64(m.Tokenization.ValuesTokenized))
+			}
+		}
+	}
+	for _, v := range []string{VerdictPass, VerdictWarn, VerdictFail, VerdictNotApplicable, VerdictIndeterminate} {
+		g.dq.With(p, v).Set(0)
+	}
+	for _, d := range rm.DQ {
+		gauge := g.dq.With(p, d.Verdict)
+		gauge.Set(gauge.Value() + 1)
+	}
+	g.recordState(p, st)
+	return nil
 }
 
 // publish writes the registry beside the run manifest and pushes it when a
