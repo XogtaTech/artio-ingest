@@ -53,6 +53,12 @@ type Marker struct {
 	Records      *int64            `json:"records,omitempty"`
 	Bytes        *int64            `json:"bytes,omitempty"`
 	Digests      map[string]string `json:"digests,omitempty"`
+
+	// resolved and pinned are the data file dataFileWithin admitted: its
+	// path with every symlink resolved, and the identity of the file it
+	// opened there. Every later open of that path must find the same file.
+	resolved string
+	pinned   os.FileInfo
 }
 
 // Check is one reconciliation: what the marker said against what the run
@@ -187,39 +193,6 @@ func readMarker(path string) (*Marker, error) {
 	return m, nil
 }
 
-// dataFileWithin refuses a data file the contract could not have read
-// anyway. The control file is the sender's, so the name in it is kept to the
-// feed: beside the control file, or the contract's own source (its pattern,
-// or the path itself). An absolute path elsewhere, or one climbing out with
-// .., is refused rather than ingested.
-func (m *Marker) dataFileWithin(source string) error {
-	if m.DataFile == "" {
-		return nil
-	}
-	abs := func(p string) string {
-		if a, err := filepath.Abs(p); err == nil {
-			return a
-		}
-		return filepath.Clean(p)
-	}
-	df := abs(m.DataFile)
-	if rel, err := filepath.Rel(abs(filepath.Dir(m.Path)), df); err == nil &&
-		rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return nil
-	}
-	if source != "" {
-		src := abs(source)
-		if df == src {
-			return nil
-		}
-		if ok, err := filepath.Match(src, df); err == nil && ok {
-			return nil
-		}
-	}
-	return fmt.Errorf("marker %s: data file %s is neither beside the control file nor matched by the contract's source %q",
-		m.Path, m.DataFile, source)
-}
-
 func normalizeDigest(algorithm, value string) string {
 	v := strings.ToLower(strings.TrimSpace(value))
 	return strings.TrimPrefix(v, algorithm+":")
@@ -239,7 +212,7 @@ func (m *Marker) reconcileFile(path string) ([]Check, error) {
 	if !m.promisesFile() {
 		return nil, nil
 	}
-	f, err := os.Open(path) // #nosec G304 -- path is the run's landed file: -source-file, a match of the contract's source pattern, or a -marker data_file that dataFileWithin kept beside the control file or within the contract's source; read only
+	f, err := m.open(path)
 	if err != nil {
 		return nil, err
 	}

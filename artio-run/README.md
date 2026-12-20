@@ -52,7 +52,9 @@ the run directory and must be named explicitly. Legacy values `direct` and
 `paths` block to apply), `-source-file` (the file a file source reads on this
 run), `-marker` (or `ARTIO_ORCHESTRA_MARKER_FILE`: the JSON control file that released
 the run; its `data_file` becomes the source (it must sit beside the control
-file or match the contract's source path or pattern) and its records, bytes and digests
+file or match the contract's source path or pattern, judged on the name and
+again with every symlink resolved, and the file opened then is the one read)
+and its records, bytes and digests
 are reconciled and recorded under `reconciliation` in `run.json`),
 `-business-date`, `-artio-orchestra-context`, `-evidence-out`, `-events-out` (evidence
 events streamed one JSON object per line as they happen), `-openlineage-url`
