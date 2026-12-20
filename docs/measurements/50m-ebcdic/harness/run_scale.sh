@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # How does residency scale with the size of the file?
 #
 # The row-group hypothesis was wrong -- bounding the group changed nothing -- so

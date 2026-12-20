@@ -15,7 +15,8 @@ import urllib.request
 
 
 def get(uri: str, path: str):
-    with urllib.request.urlopen(f"{uri}/v1/{path}", timeout=30) as r:
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
+    with urllib.request.urlopen(f"{uri}/v1/{path}", timeout=30) as r:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
         return json.load(r)
 
 

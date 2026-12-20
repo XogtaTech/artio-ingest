@@ -53,6 +53,7 @@ public final class KerberizedHms {
 
         long deadline = System.currentTimeMillis() + 180_000;
         while (true) {
+            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- test-only: local port probe in the Kerberos test harness
             try (Socket socket = new Socket()) {
                 socket.connect(new InetSocketAddress("localhost", port), 500);
                 break;

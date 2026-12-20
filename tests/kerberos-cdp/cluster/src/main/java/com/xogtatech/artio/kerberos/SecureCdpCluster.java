@@ -377,6 +377,7 @@ public final class SecureCdpCluster {
     static void waitForPort(int port) throws Exception {
         long deadline = System.currentTimeMillis() + 120_000;
         while (System.currentTimeMillis() < deadline) {
+            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket -- test-only: local port probe in the Kerberos test harness
             try (Socket socket = new Socket()) {
                 socket.connect(new InetSocketAddress("localhost", port), 500);
                 return;

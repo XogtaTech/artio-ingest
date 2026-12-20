@@ -3,6 +3,7 @@ package fpe
 import (
 	"bytes"
 	"encoding/hex"
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- test-only: synthetic data, not used for security
 	"math/rand"
 	"testing"
 )

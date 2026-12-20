@@ -14,7 +14,7 @@
 # checkout of artio alone is a legitimate thing to have.
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 
 # artio-orchestra's gate predates this and runs a different set — python, helm, its own
 # schema compatibility check — so it is invoked by the same name and left to

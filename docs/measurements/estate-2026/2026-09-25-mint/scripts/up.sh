@@ -68,7 +68,7 @@ pg_pair() {
 
 cmd_build() {
 	step "images"
-	cd <repo>
+	cd "${REPO_DIR:?set REPO_DIR to the source checkout}"
 	for r in custody keyring source; do
 		say "  building xogta-$r"
 		docker build -q --platform "${PLATFORM:-linux/amd64}" \

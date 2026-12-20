@@ -176,6 +176,7 @@ func securityFrom(props map[string]string, path string) (*Security, error) {
 }
 
 func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
+	// nosemgrep: problem-based-packs.insecure-transport.go-stdlib.bypass-tls-verification.bypass-tls-verification -- Kafka ssl.endpoint.identification.algorithm semantics; the chain is still verified in VerifyConnection
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	for _, key := range []string{"ssl.truststore.type", "ssl.keystore.type"} {
 		if t := strings.ToUpper(props[key]); t != "" && t != "PEM" {

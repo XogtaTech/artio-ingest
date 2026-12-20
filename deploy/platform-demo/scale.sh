@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced, not run: how many customers the demo's bank has.
 #
 # ARTIO_DEMO_CUSTOMERS, 100,000 unless set. Day 1 loads that many profiles

@@ -68,6 +68,31 @@
   and the next run records it before reading, continuing from the committed
   batch.
 
+### Security
+
+- Estate installer: the `orchestra` role no longer pipes helm's install
+  script from its `main` branch, or k3s's from get.k3s.io, into a root shell.
+  It installs helm v3.22.2 from the release tarball and k3s v1.37.3+k3s1 from
+  the release binary plus the install script at that tag, each checked
+  against a sha256 committed in the role. Prometheus's upstream fallback and
+  the `target` role's SeaweedFS (4.57, which was whatever GitHub called
+  latest) are pinned and checked the same way. `HELM_URL`, `K3S_BINARY_URL`,
+  `K3S_INSTALL_SCRIPT_URL`, `PROMETHEUS_VERSION` and `SEAWEEDFS_VERSION`
+  name another release and require its `*_SHA256`; `estate.sh` passes them to
+  the host. `release/estate/test/pinned-downloads-test.sh` (run in CI) proves
+  no role pipes a download into a shell and that a checksum mismatch is
+  refused. See docs/ESTATE.md, "Upstream software the roles install".
+- Demo and qualification manifests: the cloud demo's Postgres buses, Polaris
+  and its database, and the DR replicator run as non-root with a read-only
+  root filesystem, no capabilities, no privilege escalation, the runtime
+  seccomp profile, resource limits, and images pinned by digest; Postgres
+  reads its password from a mounted file rather than the environment, and no
+  pod that does not call the Kubernetes API mounts a service-account token.
+  Images: the quickstart API and its source database have health checks, the
+  source database runs as `postgres`, and the demo appliance reports healthy
+  once its Docker engine answers. What a scanner still reports is suppressed
+  where it is, with the reason.
+
 ## v1.7.2 — 2026-12-20
 
 Modules released with it: `artio-run/v1.6.2`. Every other module is as at

@@ -60,7 +60,8 @@ def api(method: str, path: str, payload=None, timeout=300):
         API + path, method=method,
         data=json.dumps(payload).encode() if payload is not None else None,
         headers={"content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         body = r.read()
         return json.loads(body) if body else None
 
@@ -104,7 +105,8 @@ def provision(target: str, fields: list[dict]) -> str:
     """Create the destination table. Returns 'created', 'exists', or an error."""
     namespace, name = target.split(".", 1)
     try:
-        urllib.request.urlopen(urllib.request.Request(
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        urllib.request.urlopen(urllib.request.Request(  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
             f"{CATALOG}/v1/namespaces", method="POST",
             data=json.dumps({"namespace": [namespace]}).encode(),
             headers={"content-type": "application/json"}), timeout=30)
@@ -118,7 +120,8 @@ def provision(target: str, fields: list[dict]) -> str:
         for i, f in enumerate(fields)]}
     body = {"name": name, "schema": schema}
     try:
-        urllib.request.urlopen(urllib.request.Request(
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        urllib.request.urlopen(urllib.request.Request(  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
             f"{CATALOG}/v1/namespaces/{namespace}/tables", method="POST",
             data=json.dumps(body).encode(),
             headers={"content-type": "application/json"}), timeout=60)

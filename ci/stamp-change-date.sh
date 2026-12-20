@@ -16,7 +16,7 @@
 # ci/oss-release-gate.sh, which starts failing when the stamp goes stale.
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 from=${1:-$(date +%F)}
 
 # Four years, by calendar rather than by 1461 days, so a leap year does not

@@ -12,7 +12,7 @@
 # nobody got to.
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 out=${1:-$root/qualification/evidence}
 KCTX=${ARTIO_QUAL_KUBECONTEXT:-kind-artio-qual}
 mkdir -p "$out"
@@ -455,7 +455,6 @@ else
 		-table qual.customers_k8s 2>/dev/null | sed -n 2p)
 	kmirror=$(artio-load watermark -catalog-provider rest -catalog-uri http://127.0.0.1:8283 \
 		-table qual.customers_k8s 2>/dev/null | sed -n 2p)
-	kmasked=$(grep -o 'values_tokenized[^,]*' "$out/step8.log" | tail -1 | grep -o '[0-9]*$' || true)
 	if [ "$k8s_result" = ok ] && [ -n "$kprimary" ] && [ "$kprimary" = "$kmirror" ]; then
 		record 8 PASS "the same pipeline on Kubernetes" \
 			"a Job on kind ran the same image and contract; both catalogs level at $kprimary"

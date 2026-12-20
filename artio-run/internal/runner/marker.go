@@ -85,8 +85,10 @@ func newDigest(algorithm string) hash.Hash {
 	case "sha256":
 		return sha256.New()
 	case "md5":
+		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- by design: the done-marker digest algorithm is the customer's choice, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 		return md5.New()
 	case "sha1":
+		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- by design: the done-marker digest algorithm is the customer's choice, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 		return sha1.New()
 	case "crc32":
 		return crc32.NewIEEE()

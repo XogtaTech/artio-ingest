@@ -23,6 +23,10 @@ kind: StatefulSet
 metadata:
   name: artio-orchestra-bus
   namespace: artio-orchestra
+  annotations:
+    # Checkov reads its suppressions from here; each says why.
+    checkov.io/skip1: "CKV_K8S_40=uid 999 owns the existing data directory; another uid would not open the cluster"
+    checkov.io/skip2: "CKV2_K8S_6=the scale cluster runs no NetworkPolicy engine, so a policy here would be inert; the laptop reaches the bus by port-forward"
 spec:
   serviceName: artio-orchestra-bus
   replicas: 1
@@ -32,6 +36,7 @@ spec:
     metadata:
       labels: { app: artio-orchestra-bus }
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 999
@@ -39,29 +44,42 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: postgres
-          image: postgres:17-alpine
+          image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          imagePullPolicy: Always
           env:
             - { name: POSTGRES_DB, value: artio-orchestra }
             - { name: POSTGRES_USER, value: artio-orchestra }
-            - name: POSTGRES_PASSWORD
-              valueFrom: { secretKeyRef: { name: artio-orchestra-bus-password, key: password } }
+            # Read from the mounted Secret, not passed in the environment.
+            - { name: POSTGRES_PASSWORD_FILE, value: /var/run/postgres-auth/password }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           ports: [{ containerPort: 5432 }]
           readinessProbe:
             exec: { command: ["pg_isready", "-U", "artio-orchestra", "-d", "artio-orchestra"] }
             periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["pg_isready", "-U", "artio-orchestra", "-d", "artio-orchestra"] }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 6
           resources:
             requests: { cpu: 500m, memory: 1Gi }
             limits: { cpu: "1", memory: 1Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: auth, mountPath: /var/run/postgres-auth, readOnly: true }
             - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
       volumes:
+        - name: auth
+          secret: { secretName: artio-orchestra-bus-password, items: [{ key: password, path: password }], defaultMode: 0440 }
         - name: run
           emptyDir: {}
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
   volumeClaimTemplates:
     - metadata: { name: data }
       spec:

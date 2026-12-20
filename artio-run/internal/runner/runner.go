@@ -1496,6 +1496,7 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 	)
 	defer span.End()
 	opts.Log.InfoContext(ctx, "step started", "step", name, "bin", binPath)
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
 	cmd := exec.Command(binPath, argv...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -2073,6 +2074,7 @@ func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.C
 	if err != nil {
 		return "", "", false, false
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
 	cmd := exec.Command(bin(opts, "artio-load"), argv...)
 	childEnv, cleanup, err := stepEnv(os.Environ(), env)
 	if err != nil {

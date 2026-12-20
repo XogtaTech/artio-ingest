@@ -118,6 +118,7 @@ ours() {  # <host port>
   docker ps --format '{{.Names}} {{.Ports}}' | grep -E '^(artio-|tok-|observability-)' | grep -q -E "[:]$1->"
 }
 check_ports() {  # <service>: refuse to start it on ports another program holds
+  # shellcheck disable=SC2046 # the split is intended: service_ports prints one word per port
   set -- $(service_ports "$1") ; [ $# -gt 0 ] || return 0
   owner=$1; shift
   running "$owner" && return 0
@@ -164,7 +165,7 @@ stale_testenv() {  # <container> <container port> <recorded host port>
 # to the server whatever nohup said: closing the terminal, or on Windows the
 # WSL session ending, took all three down. A session of their own (setsid,
 # where there is one; macOS has none) never receives that hangup.
-if command -v setsid >/dev/null 2>&1; then DETACH=setsid; else DETACH=nohup; fi
+if command -v setsid >/dev/null 2>&1; then DETACH=setsid; else DETACH='nohup'; fi
 # Where the five things a person opens listen: the three consoles, Grafana
 # and Marquez's web UI. This machine's loopback; the demo image sets 0.0.0.0
 # inside its container, which publishes them on the host's loopback only.
@@ -528,6 +529,7 @@ up_keyring() {
       "$KEYRING_IMAGE" -migrate >/dev/null
     docker volume create artio-keyring-reveal >/dev/null
     reveal_policies && put_reveal artio-keyring-reveal "$ST/reverse/keyring-policy.json" || true
+    # shellcheck disable=SC2046 # the $( ) adds the -reveal-policy flag and its value, or nothing; the split is intended
     docker run -d --name artio-keyringd --network artio-keyring-dr -p "127.0.0.1:$ARTIO_KEYRING_PORT:18090" -p "127.0.0.1:$ARTIO_KEYRING_ADMIN_PORT:18091" -v artio-keyring-index:/idx \
       -v artio-keyring-cred:/run/secrets:ro -v artio-keyring-reveal:/run/reveal:ro \
       --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 --memory "$KEYRING_MEM" $KEYRING_SECRET_ENV \

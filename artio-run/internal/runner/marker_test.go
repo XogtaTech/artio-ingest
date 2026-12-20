@@ -73,6 +73,7 @@ func TestMarkerReconcilesSizeAndAnyDigestItNames(t *testing.T) {
 	if err := os.WriteFile(data, body, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- test-only: test harness or fixture, never shipped
 	md := md5.Sum(body)
 	marker := filepath.Join(dir, "feed.ctl")
 	doc := `{"file":"feed.dat","record_count":"7","size":` + strconv.Itoa(len(body)) + `,"checksum":"MD5:` + strings.ToUpper(hex.EncodeToString(md[:])) + `","algorithm":"MD5","crc32":"` + fmt.Sprintf("%08x", crc32.ChecksumIEEE(body)) + `"}`

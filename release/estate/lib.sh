@@ -48,6 +48,37 @@ pkg_install() {
 
 rand_hex() { openssl rand -hex "${1:-32}"; }
 
+# host_arch prints this host's architecture as release archives name it.
+host_arch() {
+	case $(uname -m) in
+		x86_64 | amd64 ) echo amd64 ;;
+		aarch64 | arm64 ) echo arm64 ;;
+		* ) fail "unsupported architecture $(uname -m); the estate installs on amd64 or arm64" ;;
+	esac
+}
+
+# fetch_pinned URL SHA256 DEST downloads URL to DEST and keeps it only if its
+# sha256 is SHA256. Every third-party file a role runs or installs comes
+# through here, at a pinned version whose checksum is written in the role, so
+# a moved branch or a replaced release asset is refused rather than run as
+# root. It returns 1 when the download fails and 2 when the checksum differs
+# (DEST is removed); the caller decides whether that is fatal.
+fetch_pinned() {
+	fp_url=$1 fp_want=$2 fp_dest=$3
+	[ -n "$fp_want" ] || { warn "no sha256 given for $fp_url"; return 2; }
+	curl -fsSL --proto '=https,file' --connect-timeout 20 --retry 3 -o "$fp_dest" "$fp_url" || {
+		rm -f "$fp_dest"
+		warn "could not download $fp_url"
+		return 1
+	}
+	fp_got=$(sha256sum "$fp_dest" | awk '{print $1}')
+	if [ "$fp_got" != "$fp_want" ]; then
+		rm -f "$fp_dest"
+		warn "$fp_url has sha256 $fp_got, not $fp_want"
+		return 2
+	fi
+}
+
 # write_secret_env writes a root-only environment file for a systemd unit.
 # Secrets reach a service through EnvironmentFile and never through a command
 # line, because /proc/<pid>/cmdline is world-readable and `ps` is how a key
@@ -495,7 +526,7 @@ pg_tune() {
 		printf 'logging_collector = on\n'
 		printf "log_directory = 'log'\n"
 		printf "log_filename = 'postgresql-%%Y%%m%%d.log'\n"
-		printf "log_line_prefix = '%%m [%%p] %%q%%u@%%d '\n"
+		printf '%s\n' "log_line_prefix = '%m [%p] %q%u@%d '"
 		printf 'log_checkpoints = on\n'
 		printf 'log_lock_waits = on\n'
 		printf 'log_temp_files = 0\n'
@@ -876,10 +907,22 @@ metrics_server() {
 	elif [ -x /usr/local/bin/prometheus ]; then
 		prom_bin=/usr/local/bin/prometheus
 	else
+		# Pinned and checked like every other upstream download: the sha256s
+		# are those of the release's sha256sums.txt. PROMETHEUS_VERSION
+		# names another release, with PROMETHEUS_SHA256 for this host's
+		# architecture.
 		v=${PROMETHEUS_VERSION:-2.53.2}
-		a=$(uname -m); case $a in x86_64) a=amd64 ;; aarch64) a=arm64 ;; esac
-		curl -fsSL -o /tmp/prom.tgz \
-			"https://github.com/prometheus/prometheus/releases/download/v$v/prometheus-$v.linux-$a.tar.gz" ||
+		a=$(host_arch)
+		if [ -n "${PROMETHEUS_VERSION:-}" ]; then
+			[ -n "${PROMETHEUS_SHA256:-}" ] || fail "PROMETHEUS_VERSION is set: give PROMETHEUS_SHA256, the sha256 of prometheus-$v.linux-$a.tar.gz"
+			want=$PROMETHEUS_SHA256
+		else
+			case $a in
+				amd64 ) want=60c126740c9cf1206b1e72150dd17914f1c3309bb7dc78a31d4670197ed4fa69 ;;
+				arm64 ) want=efe454571f621e755f6d8560e7666bd25e1b6a0c256eec8e01fec29cb0364c4c ;;
+			esac
+		fi
+		fetch_pinned "https://github.com/prometheus/prometheus/releases/download/v$v/prometheus-$v.linux-$a.tar.gz" "$want" /tmp/prom.tgz ||
 			{ warn "could not fetch prometheus; skipping the metrics server"; return 0; }
 		tar xzf /tmp/prom.tgz -C /tmp
 		install -m 0755 "/tmp/prometheus-$v.linux-$a/prometheus" /usr/local/bin/prometheus

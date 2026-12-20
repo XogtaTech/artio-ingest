@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # remote_apply against on, for real this time.
 #
 # The first attempt could not change the setting: the container passes

@@ -21,6 +21,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import importlib
 
+# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
 S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 import make_sources as M
 
@@ -40,7 +41,7 @@ def hdbsql(script: str) -> subprocess.CompletedProcess:
         fh.write(script)
         local = fh.name
     pathlib.Path(local).chmod(0o644)   # read by the HANA user, not by root
-    remote = "/tmp/" + pathlib.Path(local).name
+    remote = "/tmp/" + pathlib.Path(local).name  # nosec B108 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
     try:
         subprocess.run(["docker", "cp", local, f"{CONTAINER}:{remote}"], capture_output=True, check=True)
     finally:
@@ -71,11 +72,11 @@ def sql_type(coltype: str) -> str:
 
 
 def count(name: str) -> int:
-    return scalar(f"SELECT COUNT(*) FROM {name}")
+    return scalar(f"SELECT COUNT(*) FROM {name}")  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
 
 
 def main():
-    if scalar(f"SELECT COUNT(*) FROM SYS.SCHEMAS WHERE SCHEMA_NAME = '{SCHEMA}'") == 0:
+    if scalar(f"SELECT COUNT(*) FROM SYS.SCHEMAS WHERE SCHEMA_NAME = '{SCHEMA}'") == 0:  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         out = hdbsql(f"CREATE SCHEMA {SCHEMA};\n")
         if out.returncode:
             raise SystemExit(f"hana: could not make the schema {SCHEMA}: {(out.stdout + out.stderr)[-300:]}")
@@ -87,7 +88,7 @@ def main():
         name = f"{SCHEMA}.{PREFIX}_{table}".upper()
         defs = ", ".join(f"{n} {sql_type(t)}" + (" NOT NULL" if n == pk else "") for n, t, _, _ in S.TABLES[table])
         drop = ""
-        if scalar(f"SELECT COUNT(*) FROM SYS.TABLES WHERE SCHEMA_NAME = '{SCHEMA}' "
+        if scalar(f"SELECT COUNT(*) FROM SYS.TABLES WHERE SCHEMA_NAME = '{SCHEMA}' "  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
                   f"AND TABLE_NAME = '{PREFIX.upper()}_{table.upper()}'") > 0:
             drop = f"DROP TABLE {name};\n"
         out = hdbsql(f"{drop}CREATE COLUMN TABLE {name} ({defs}, PRIMARY KEY ({pk}));\n")
@@ -98,7 +99,7 @@ def main():
         stmts = []
         for start in range(0, len(rows), BATCH):
             selects = " UNION ALL ".join(
-                "SELECT " + ", ".join(literal(r[c], t) for c, t in types) + " FROM DUMMY"
+                "SELECT " + ", ".join(literal(r[c], t) for c, t in types) + " FROM DUMMY"  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
                 for r in rows[start:start + BATCH])
             stmts.append(f"INSERT INTO {name} ({', '.join(cols)}) {selects};")
         out = hdbsql("\n".join(stmts) + "\n")

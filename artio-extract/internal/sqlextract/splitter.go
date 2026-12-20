@@ -266,10 +266,12 @@ func Paginate(query, orderBy string, offset, fetch int64, dialect string) string
 func Analyze(ctx context.Context, db *sql.DB, query, col string, parts int) (Analysis, error) {
 	a := Analysis{Column: col}
 
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	stats := fmt.Sprintf(
 		"SELECT MIN(%s), MAX(%s), COUNT(DISTINCT %s), COUNT(*) FROM (%s) artio_stats",
 		col, col, col, query)
 	var lo, hi, distinct, total sql.NullInt64
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	if err := db.QueryRowContext(ctx, stats).Scan(&lo, &hi, &distinct, &total); err != nil {
 		// Not fatal on its own: a non-numeric column fails MIN/MAX on some
 		// engines, and pagination is the answer for those anyway.
@@ -303,6 +305,7 @@ func Analyze(ctx context.Context, db *sql.DB, query, col string, parts int) (Ana
 
 func countOnly(ctx context.Context, db *sql.DB, query string) (int64, error) {
 	var n sql.NullInt64
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	err := db.QueryRowContext(ctx,
 		fmt.Sprintf("SELECT COUNT(*) FROM (%s) artio_count", query)).Scan(&n)
 	if err != nil {
@@ -317,6 +320,7 @@ func countOnly(ctx context.Context, db *sql.DB, query string) (int64, error) {
 // expensive statement in the whole design and it runs exactly one time; the
 // per-partition reads that follow carry only literals.
 func percentiles(ctx context.Context, db *sql.DB, query, col string, parts int) ([]int64, error) {
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	stmt := fmt.Sprintf(`
 		SELECT MAX(%s) AS cut FROM (
 			SELECT %s, NTILE(%d) OVER (ORDER BY %s) AS bucket
@@ -326,6 +330,7 @@ func percentiles(ctx context.Context, db *sql.DB, query, col string, parts int) 
 		GROUP BY bucket
 		ORDER BY bucket`, col, col, parts, col, query, col)
 
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	rows, err := db.QueryContext(ctx, stmt)
 	if err != nil {
 		return nil, err

@@ -10,7 +10,7 @@
 # does — so the database comes up as a pair or this script stops.
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$here/lib.sh"
 

@@ -57,6 +57,7 @@ deploy_node() {
     scp -q "$BINARY" "$SSH_USER@$node:/tmp/adls-copy-new"
 
     # Install with correct permissions
+    # shellcheck disable=SC2087 # the values are the deploying host's, expanded here on purpose
     ssh "$SSH_USER@$node" bash << REMOTE
 set -euo pipefail
 sudo install -o root -g root -m 0755 /tmp/adls-copy-new ${INSTALL_PATH}
@@ -111,6 +112,7 @@ provision_approle() {
         | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['secret_id'])")
 
     # Write credentials to node in a secure temp file
+    # shellcheck disable=SC2087 # the values are the deploying host's, expanded here on purpose
     ssh "$SSH_USER@$node" bash << REMOTE
 set -euo pipefail
 sudo mkdir -p /etc/adls-copy

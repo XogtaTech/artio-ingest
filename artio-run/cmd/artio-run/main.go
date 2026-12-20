@@ -436,6 +436,7 @@ func runEvidence(args []string) int {
 	}
 	caps := contract.DefaultCapabilities()
 	caps.Delta = true // the run already happened; this only describes it
+	// nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable -- false positive: caps is a fresh copy used only after the assignment
 	st, err := runner.RetryEvidence(runner.RetryOptions{
 		Run: rest[0], StateDir: *stateDir, ContractPath: *contractPath,
 		Load: func(env string) (*contract.Contract, error) {

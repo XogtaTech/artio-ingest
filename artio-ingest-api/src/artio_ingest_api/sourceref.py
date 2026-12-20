@@ -260,7 +260,7 @@ class SourceRef:
         if self.query:
             return self.query
         if self.table:
-            return f"SELECT * FROM {self.table}"
+            return f"SELECT * FROM {self.table}"  # nosec B608 -- by design: the same caller may submit any query; database credentials bound access (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
         raise SourceError("no table or query")
 
 

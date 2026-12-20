@@ -32,7 +32,8 @@ if not any(isinstance(n, ast.FunctionDef) for n in lifted):
     sys.exit("could not lift _validate_bundle from {}".format(governance_path))
 
 namespace = {"re": __import__("re"), "json": json}
-exec(compile(ast.Module(body=lifted, type_ignores=[]), governance_path, "exec"), namespace)
+# nosemgrep: python.lang.security.audit.exec-detected.exec-detected -- test-only fixture: executes the repo's own governance module to cross-check it
+exec(compile(ast.Module(body=lifted, type_ignores=[]), governance_path, "exec"), namespace)  # nosec B102 -- test-only fixture: executes the repo's own governance module to cross-check it
 
 with open(bundle_path, encoding="utf-8") as stream:
     bundle = json.load(stream)

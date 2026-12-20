@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # What the commit granularity is worth on the minting path.
 #
 # One tokenize request is one transaction, and one transaction is one

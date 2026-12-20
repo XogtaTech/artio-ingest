@@ -21,6 +21,7 @@ set -eu
 set -f
 nl='
 '
+# nosemgrep: bash.lang.security.ifs-tampering.ifs-tampering -- CI check: IFS is set to newline on purpose so lists split only on newlines
 IFS=$nl
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

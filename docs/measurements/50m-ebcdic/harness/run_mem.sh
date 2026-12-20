@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Does bounding the Parquet row group bound the memory?
 #
 # arrow-go's default MaxRowGroupLength is 67,108,864 rows, which for any file

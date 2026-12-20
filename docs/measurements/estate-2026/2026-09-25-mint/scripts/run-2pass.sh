@@ -34,6 +34,7 @@ commits(){ docker run --rm --network host -e PGPASSWORD=dev xogta-custody:local 
 	psql -h "$1" -U postgres -d "$2" -qtAc \
 	"SELECT coalesce(sum(xact_commit),0) FROM pg_stat_database WHERE datname='$2'" 2>/dev/null | tr -d " \n" || echo 0; }
 
+# shellcheck disable=SC2034 # measurement harness: kept as the record of the flags used
 common="-e SNOOK_VAULT_URI=http://$CU:8443 -e SNOOK_VAULT_PATH=/v1/batch/tokenize"
 
 run_phase() {

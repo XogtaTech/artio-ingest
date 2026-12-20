@@ -294,6 +294,7 @@ func (s *oauthServer) handler(t *testing.T) http.HandlerFunc {
 				expires = 3600
 			}
 			w.Header().Set("Content-Type", "application/json")
+			// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter -- test-only: test harness or fixture, never shipped
 			fmt.Fprintf(w, `{"access_token":"minted-%d","token_type":"Bearer","expires_in":%d}`,
 				s.mints, expires)
 			return

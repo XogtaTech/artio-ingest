@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Re-run the eight-worker arm against the 1,000,000-distinct-card file.
 #
 # Card cardinality does not touch the decode path — FF1 here is applied to ssn

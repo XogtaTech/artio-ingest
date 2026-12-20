@@ -17,7 +17,8 @@ PREFIX = "artio.classification."
 
 
 def get(path: str):
-    with urllib.request.urlopen(CATALOG + path, timeout=30) as r:
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    with urllib.request.urlopen(CATALOG + path, timeout=30) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         return json.load(r)
 
 

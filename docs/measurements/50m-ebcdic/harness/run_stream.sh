@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # The single stream, which is the one the design actually specifies.
 #
 # Extract, FF1 and snook-custody tokenization in one pass: a protected value

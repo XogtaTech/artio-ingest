@@ -96,6 +96,7 @@ class ConnectionStore:
     def save(self) -> None:
         d = self.path.parent
         d.mkdir(parents=True, exist_ok=True)
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- false positive: sets 0700 (owner-only) on the state directory
         os.chmod(d, 0o700)
 
         payload = {

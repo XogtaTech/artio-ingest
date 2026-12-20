@@ -21,6 +21,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import importlib
 
+# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
 S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 import make_sources as M
 
@@ -37,7 +38,7 @@ def isql(script: str, db: str | None = None) -> subprocess.CompletedProcess:
     with tempfile.NamedTemporaryFile("w", suffix=".sql", delete=False) as fh:
         fh.write(script)
         local = fh.name
-    remote = "/tmp/" + pathlib.Path(local).name
+    remote = "/tmp/" + pathlib.Path(local).name  # nosec B108 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
     try:
         subprocess.run(["docker", "cp", local, f"{CONTAINER}:{remote}"], capture_output=True, check=True)
     finally:
@@ -71,9 +72,9 @@ def ensure_database(db: str) -> None:
     """The database, on the demo's device, logging truncated at each
     checkpoint: a load is thousands of small transactions, and a log kept
     whole fills a small database long before its data does."""
-    if scalar(f"select count(*) from master..sysdatabases where name = '{db}'") == 1:
+    if scalar(f"select count(*) from master..sysdatabases where name = '{db}'") == 1:  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         return
-    if scalar(f"select count(*) from master..sysdevices where name = '{DEVICE}'") != 1:
+    if scalar(f"select count(*) from master..sysdevices where name = '{DEVICE}'") != 1:  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         out = isql(f"use master\ngo\ndisk init name = '{DEVICE}', "
                    f"physname = '/opt/sybase/data/{DEVICE}.dat', size = '1G'\ngo\n")
         if errors(out):
@@ -82,7 +83,7 @@ def ensure_database(db: str) -> None:
                f"exec sp_dboption {db}, 'trunc log on chkpt', true\ngo\n"
                f"exec sp_dboption {db}, 'allow nulls by default', true\ngo\n"
                f"use {db}\ngo\ncheckpoint\ngo\n")
-    if errors(out) or scalar(f"select count(*) from master..sysdatabases where name = '{db}'") != 1:
+    if errors(out) or scalar(f"select count(*) from master..sysdatabases where name = '{db}'") != 1:  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         raise SystemExit(f"sybase: could not make the database {db}: {errors(out)[:3]}")
 
 
@@ -96,7 +97,7 @@ def literal(v, coltype: str) -> str:
 
 
 def count(name: str) -> int:
-    return scalar(f"select count(*) from {name}", DB)
+    return scalar(f"select count(*) from {name}", DB)  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
 
 
 def main():
@@ -118,7 +119,7 @@ def main():
         rows = M.rows_for(table)
         script = []
         for start in range(0, len(rows), BATCH):
-            script += [f"insert into {name} values({', '.join(literal(r[c], t) for c, t in types)})"
+            script += [f"insert into {name} values({', '.join(literal(r[c], t) for c, t in types)})"  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
                        for r in rows[start:start + BATCH]]
             script.append("go")
         out = isql("\n".join(script) + "\n", DB)

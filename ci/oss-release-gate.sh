@@ -27,7 +27,7 @@
 # The exit status at the end is what fails a build.
 set -u
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 offline=${OSS_GATE_OFFLINE:-0}
 [ "${1:-}" = "--offline" ] && offline=1
 
@@ -45,6 +45,7 @@ apache_dirs="artio-ingest/artio-decode"
 
 # Module path prefixes, so a require can be traced to the tier it belongs to.
 # Case matters: these are Go module paths, not GitHub URLs.
+# shellcheck disable=SC2034 # the open tier, listed beside closed_mods for the reader; the checks use closed_mods only
 apache_mods="github.com/xogtatech/gomainframe github.com/xogtatech/thriftsasl github.com/xogtatech/mainframeconv github.com/xogtatech/artio-connect github.com/xogtatech/artio-ingest/artio-decode github.com/xogtatech/artio-hana"
 closed_mods="github.com/xogtatech/artio-keyring github.com/xogtatech/artio-custody github.com/xogtatech/artio-etl github.com/xogtatech/artio-dr github.com/xogtatech/artio-ingest/artio-catalog github.com/xogtatech/artio-ingest/artio-dq github.com/xogtatech/artio-ingest/artio-extract github.com/xogtatech/artio-ingest/artio-load github.com/xogtatech/artio-ingest/artio-obs github.com/xogtatech/artio-ingest/artio-run github.com/xogtatech/artio-ingest/artio-secrets github.com/xogtatech/artio-ingest/artio-ship github.com/xogtatech/artio-ingest/artio-tokstage"
 
@@ -167,11 +168,13 @@ check_open_tree() {
 	# --- what a stranger needs before the first clone is useful ------------
 	for doc in LICENSE NOTICE README.md CONTRIBUTING.md SECURITY.md; do
 		[ -f "$dir/$doc" ]
+		# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 		ok "$label: $doc" $? "missing"
 	done
 
 	kind=$(licence_of "$dir/LICENSE")
 	[ "$kind" = "apache" ]
+	# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 	ok "$label: LICENSE is Apache-2.0" $? "it is $kind"
 
 	# --- the two that make a published module unbuildable ------------------
@@ -183,6 +186,7 @@ check_open_tree() {
 		# machine and nowhere else. `go get` does not honour it at all.
 		reps=$(awk '/^replace/,0' "$m" | grep -c '=>' || true)
 		[ "${reps:-0}" -eq 0 ]
+		# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 		ok "$label: $short has no replace directives" $? "${reps} found"
 
 		# An open module that needs a closed one cannot be built by the
@@ -203,6 +207,7 @@ check_open_tree() {
 			done
 		done
 		[ -z "$bad" ]
+		# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 		ok "$label: $short requires nothing closed" $? "$bad"
 	done
 
@@ -221,16 +226,19 @@ check_open_tree() {
 
 	leaked=$(scan_files "$repo" "$list" '/Users/\|/home/[a-z]')
 	[ -z "$leaked" ]
+	# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 	ok "$label: no absolute home paths in tracked files" $? "$leaked"
 
 	# A personal address is a different problem from a corporate one: it is
 	# somebody's own inbox, published with the repository and not retractable.
 	mail=$(scan_files "$repo" "$list" '[A-Za-z0-9._%+-]\+@\(gmail\|hotmail\|outlook\|live\|yahoo\|icloud\)\.')
 	[ -z "$mail" ]
+	# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 	ok "$label: no personal email addresses in tracked files" $? "$mail"
 
 	bins=$(binaries_in "$repo" "$list")
 	[ -z "$bins" ]
+	# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 	ok "$label: no compiled binaries committed" $? "$bins"
 	rm -f "$list"
 
@@ -332,6 +340,7 @@ for r in $private; do
 	[ -d "$root/$r" ] || { echo "  skip  $r (absent)"; continue; }
 	kind=$(licence_of "$root/$r/LICENSE")
 	[ "$kind" != "apache" ]
+	# shellcheck disable=SC2319 # $? is the status of the test on the line above, which is what ok reports
 	ok "$r: is not licensed open by accident" $? "it is $kind"
 	remote=$(git -C "$root/$r" remote -v 2>/dev/null | head -1)
 	[ -z "$remote" ]

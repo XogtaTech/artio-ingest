@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Source this before running anything in the platform demo. Secrets come
 # from .state/*.env (mode 600, git-ignored); nothing here is a value. They
 # reach the Artio tools as NAME_FILE, never as the plain variable: the tools
@@ -6,6 +7,7 @@
 # Where this file is: bash and zsh say so, but a POSIX sh (dash on Linux)
 # gives the sourcing script's $0, so a guess that does not hold env.sh falls
 # back to the D its caller already set to this directory.
+# shellcheck disable=SC3028 # BASH_SOURCE where the shell has it (bash as sh); $0 and the fallback below where it does not
 _env_dir="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
 if [ -f "$_env_dir/env.sh" ] && [ -f "$_env_dir/ports.sh" ]; then D=$_env_dir
 elif [ -z "${D:-}" ] || [ ! -f "$D/env.sh" ]; then
@@ -34,6 +36,7 @@ set -a
 # The bank's core database, where the KYC profile lives: oracle, or postgres
 # for a run whose chosen databases leave Oracle out (run-all.sh writes it).
 ARTIO_CORE_DB=${ARTIO_CORE_DB:-$(cat "$D/.state/core-db" 2>/dev/null || echo oracle)}
+# shellcheck source=/dev/null # written at run time by <core>/load.sh
 [ -f "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env" ] && . "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env"  # KYC_DSN: written by <core>/load.sh
 set +a
 export ARTIO_CORE_DB
@@ -43,7 +46,7 @@ export ARTIO_VAULT_AUTH=batch-door-in-cde            # the batch door is inside 
 export ARTIO_VAULT_LICENCE=demo                      # lets the authoring UI offer vault-token
 export ARTIO_KEYRING_URI="http://127.0.0.1:$ARTIO_KEYRING_PORT"
 # Artio Keyring's service token, and nothing else from its env file (which holds the KEKs).
-[ -f "$D/.state/keyring.env" ] && export ARTIO_KEYRING_AUTH="$(sed -n 's/^ARTIO_KEYRING_API_TOKEN=//p' "$D/.state/keyring.env")"
+[ -f "$D/.state/keyring.env" ] && ARTIO_KEYRING_AUTH="$(sed -n 's/^ARTIO_KEYRING_API_TOKEN=//p' "$D/.state/keyring.env")" && export ARTIO_KEYRING_AUTH
 # The EHR set's sources (ehr/ehr.sh): the dev credentials the compose file
 # gives each engine, all on 127.0.0.1.
 export EHR_DSN_PG="postgres://artio:artiopw@127.0.0.1:$ARTIO_SRC_PG_PORT/sourcedb?sslmode=disable"
@@ -60,10 +63,10 @@ export EHR_DSN_DB2="HOSTNAME=127.0.0.1;DATABASE=emr;PORT=$ARTIO_DB2_PORT;PROTOCO
 export EHR_DSN_SYBASE="tds://sa:myPassword@127.0.0.1:$ARTIO_SYBASE_PORT/emr?charset=utf8"
 # HANA is read through its connector, which takes the password alone as its
 # credential; the host and user are the connection's options (ehr/ehr.py).
-export EHR_DSN_HANA="$(sed -n 's/^ARTIO_HANA_PASSWORD=//p' "$D/.state/hana.env")"
+EHR_DSN_HANA="$(sed -n 's/^ARTIO_HANA_PASSWORD=//p' "$D/.state/hana.env")"; export EHR_DSN_HANA
 # MongoDB too, through its out-of-process connector: the password alone;
 # the address, user and auth database are the connection's options.
-export EHR_DSN_MONGODB="$(sed -n 's/^ARTIO_MONGODB_PASSWORD=//p' "$D/.state/mongodb.env")"
+EHR_DSN_MONGODB="$(sed -n 's/^ARTIO_MONGODB_PASSWORD=//p' "$D/.state/mongodb.env")"; export EHR_DSN_MONGODB
 export EHR_DSN_SQLITE="$D/.state/ehr/data/sqlite/emr.db"
 # The bank set's (bank/onboard.sh): the same engines; MySQL and MariaDB keep
 # it in a database of its own (Sybase and MongoDB too), HANA in a schema of its own,

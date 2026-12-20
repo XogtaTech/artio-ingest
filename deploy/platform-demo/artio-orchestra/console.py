@@ -43,7 +43,8 @@ def newest_run_status(job, since, timeout=7200):
     while time.time() < deadline:
         try:
             req = urllib.request.Request(API + f"/projects/{PROJECT}/runs?limit=50", headers=hdr)
-            runs = json.load(urllib.request.urlopen(req, timeout=30))
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
+            runs = json.load(urllib.request.urlopen(req, timeout=30))  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
         except Exception:
             runs = []
         # Only a run that started after Run now was clicked counts: the
