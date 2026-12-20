@@ -36,6 +36,12 @@ import (
 // The check runs in validate and again first thing in run, before a run
 // directory exists and before the vault is asked for anything. It names
 // every clear column; no value has been read to appear in it.
+//
+// artio-etl applies the same rule to every document it runs (artio-etl
+// internal/egress), so the delivery step it runs for a reverse contract
+// answers identically; it is given this run's egress (runETL). The rule's
+// cases are shared: testdata/egress-conformance.json, a copy of artio-etl's
+// testdata/egress/conformance.json, run by both repos.
 
 // ConnectionsFileEnv names the connections file when no -connections-file
 // is given. artio-etl reads the same file (--connections-file).
