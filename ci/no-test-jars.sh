@@ -31,7 +31,10 @@ prop() { sed -n "s:.*<$1>\(.*\)</$1>.*:\1:p" "$2" | sed -n 1p; }
 forbidden_jars() {
 	hadoop=$(prop hadoop.version "$fixture/cluster/pom.xml")
 	hive=$(prop hive.version "$fixture/hms/pom.xml")
-	[ -n "$hadoop" ] && [ -n "$hive" ] || { echo "no-test-jars: no hadoop.version or hive.version in $fixture" >&2; exit 2; }
+	if [ -z "$hadoop" ] || [ -z "$hive" ]; then
+		echo "no-test-jars: no hadoop.version or hive.version in $fixture" >&2
+		exit 2
+	fi
 	cat <<EOF
 derby-*.jar
 derbyclient-*.jar
