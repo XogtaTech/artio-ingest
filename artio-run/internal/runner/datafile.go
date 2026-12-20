@@ -57,7 +57,7 @@ func (m *Marker) dataFileWithin(source string) error {
 	if real, ok := openedPath(f); ok && !inFeed(absPath(real), dir, src) {
 		return refuse("opens %s, which is neither beside the control file nor matched by the contract's source %q", real, source)
 	}
-	if now, err := os.Stat(resolved); err != nil || !os.SameFile(info, now) {
+	if now, err := os.Stat(resolved); err != nil || !sameFile(info, now) {
 		return refuse("changed while it was checked")
 	}
 	m.resolved, m.pinned = resolved, info
@@ -76,7 +76,7 @@ func (m *Marker) open(path string) (*os.File, error) {
 		return nil, fmt.Errorf("marker %s: data file %s: %w", m.Path, path, err)
 	}
 	info, err := f.Stat()
-	if err != nil || !os.SameFile(info, m.pinned) {
+	if err != nil || !sameFile(info, m.pinned) {
 		f.Close()
 		return nil, fmt.Errorf("marker %s: data file %s is not the file that was checked; it was replaced after the check", m.Path, path)
 	}
@@ -150,4 +150,13 @@ func resolvedSource(source string) string {
 		return absPath(source)
 	}
 	return filepath.Join(resolvedDir(filepath.Dir(source)), filepath.Base(source))
+}
+
+// sameFile says whether two stats are of the same, unchanged file. The file
+// identity alone is not enough: a file deleted and replaced can be given the
+// freed inode at once. So the size, the modification time and, where the
+// platform has one, the change time (which no caller can set) must agree too.
+func sameFile(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) &&
+		changeTime(a) == changeTime(b)
 }
