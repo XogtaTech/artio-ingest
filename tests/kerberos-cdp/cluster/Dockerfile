@@ -3,20 +3,25 @@
 # line, or HADOOP_VERSION) and Hive 3.1.3's metastore (KerberizedHms, on its
 # own classpath, Hadoop 3.1.4 libraries), all on Java 17. Built by ../run.sh
 # with tests/kerberos-cdp as the context.
+# Maven fetches from Central inside this build. Central sometimes answers
+# 429/5xx under CI load, so the resolver retries with back-off (codes 429,
+# 502-504 count as "service unavailable"), the whole step is tried up to three
+# times, and -q is gone so a real resolution error reaches the log. The local
+# repository is a BuildKit cache, so later builds do not fetch again.
 FROM maven:3.9.9-eclipse-temurin-17 AS hms
 WORKDIR /build
 COPY hms/pom.xml ./pom.xml
-RUN mvn -B -ntp -q dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 dependency:go-offline && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 COPY hms/src ./src
-RUN mvn -B -ntp -q -DskipTests package dependency:copy-dependencies
+RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -DskipTests package dependency:copy-dependencies && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 
 FROM maven:3.9.9-eclipse-temurin-17 AS cluster
 ARG HADOOP_VERSION=3.1.4
 WORKDIR /build
 COPY cluster/pom.xml ./pom.xml
-RUN mvn -B -ntp -q -Dhadoop.version=${HADOOP_VERSION} dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -Dhadoop.version=${HADOOP_VERSION} dependency:go-offline && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 COPY cluster/src ./src
-RUN mvn -B -ntp -q -Dhadoop.version=${HADOOP_VERSION} -DskipTests package dependency:copy-dependencies
+RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -Dhadoop.version=${HADOOP_VERSION} -DskipTests package dependency:copy-dependencies && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 
 FROM eclipse-temurin:17-jre-jammy
 # Test-only: ../run.sh builds and runs it in CI and it is never shipped
