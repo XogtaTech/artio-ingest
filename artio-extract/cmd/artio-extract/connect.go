@@ -71,6 +71,9 @@ func runConnect(args []string) int {
 	since := fs.String("since-manifest", "", "with -contract=v2: previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
 	sinceColumn := fs.String("since-watermark-column", "", "with -contract=v2: watermark column of the lower bound, when not taking it from a manifest")
 	sinceValue := fs.String("since-watermark-value", "", "with -contract=v2: watermark value of the lower bound (exclusive)")
+	consistencyFlag := fs.String("consistency", "", "snapshot: require one point-in-time view of the source across every "+
+		"split (-contract=v2, a connector that declares snapshot reads), refused before reading otherwise; "+
+		"best_effort or empty: require nothing. The manifest records what the read gave")
 	dqSpec := addDQFlag(fs)
 	tokSpec := addTokenizeFlag(fs)
 	tokWorkers := addTokenizeWorkersFlag(fs)
@@ -133,6 +136,15 @@ func runConnect(args []string) int {
 		// so that is the path taken.
 		fmt.Fprintf(os.Stderr, "connect: %s has no contract v2 side; reading it through v1\n", *kind)
 		version = contractV1
+	}
+	consistency, err := parseConsistency(*consistencyFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "connect:", err)
+		return 2
+	}
+	if err := requireSnapshotPath(consistency, version, *kind); err != nil {
+		fmt.Fprintln(os.Stderr, "connect:", err)
+		return 2
 	}
 	if wantsWatermark && version != contractV2 {
 		fmt.Fprintf(os.Stderr, "connect: an incremental read (-watermark-column, -since-*) needs -contract=v2 "+
@@ -226,6 +238,7 @@ func runConnect(args []string) int {
 			return 2
 		}
 		req.Readers = transformWorkers()
+		req.Consistency = consistency
 		reg2, err := connectv2.Lookup(*kind)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -255,6 +268,7 @@ func runConnect(args []string) int {
 	m.Description = *description
 	m.Source.Driver = *kind
 	m.Source.Query = describeRead(cfg)
+	recordConsistency(m, v2)
 	if v2 != nil {
 		// What bounded the read, as the sql path records its WHERE.
 		if f := v2.read.Request.Filter; len(f) > 0 {

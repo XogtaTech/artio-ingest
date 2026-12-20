@@ -339,6 +339,13 @@ What the host uses, when the connector declares it:
   rows at or below a value already read.
 - **Resume tokens are not used.** A restarted run reads again from the
   start.
+- **Read consistency.** The manifest's `source.consistency` says which state
+  of the source the landed rows represent across every split: `snapshot`,
+  with the snapshot's ID in `source.snapshot` (one point-in-time view, e.g. a
+  MongoDB cluster time), or `best_effort` (each split as the source was when
+  it was read; every v1 read). `-consistency snapshot` requires a snapshot:
+  a connector that does not declare snapshot reads, or a v1 read, is refused
+  before anything is read, and no file or manifest is written.
 
 A connector with no v2 side of its own, compiled in or installed, is read
 through v1 under `-contract=v2`, and the command says so on stderr. An
