@@ -13,7 +13,8 @@ import (
 // or the path itself). An absolute path elsewhere, or one climbing out with
 // .., is refused rather than ingested.
 //
-// The name is judged twice: as written, and with every symlink resolved
+// The name is judged twice: as written, and with every link resolved
+// (resolvePath)
 // against the landing directory and the source resolved the same way, so a
 // link planted in the landing directory cannot reach outside the feed. The
 // file is then opened once, without following a link in its last element,
@@ -32,7 +33,7 @@ func (m *Marker) dataFileWithin(source string) error {
 	if !inFeed(absPath(m.DataFile), absPath(filepath.Dir(m.Path)), absSource(source)) {
 		return refuse("is neither beside the control file nor matched by the contract's source %q", source)
 	}
-	resolved, err := filepath.EvalSymlinks(m.DataFile)
+	resolved, err := resolvePath(m.DataFile)
 	if err != nil {
 		return refuse("cannot be resolved: %w", err)
 	}
@@ -130,7 +131,7 @@ func absSource(source string) string {
 // resolvedDir is dir with its symlinks resolved, or as written when it
 // cannot be.
 func resolvedDir(dir string) string {
-	if r, err := filepath.EvalSymlinks(dir); err == nil {
+	if r, err := resolvePath(dir); err == nil {
 		return absPath(r)
 	}
 	return absPath(dir)
@@ -143,7 +144,7 @@ func resolvedSource(source string) string {
 		return ""
 	}
 	if !isPattern(source) {
-		if r, err := filepath.EvalSymlinks(source); err == nil {
+		if r, err := resolvePath(source); err == nil {
 			return absPath(r)
 		}
 		return absPath(source)
