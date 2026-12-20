@@ -449,6 +449,12 @@ func validateReverse(path, catalogsFile, connectionsFile, egress, tokenFile stri
 	fmt.Printf("valid: %s (reverse)\n  source: %s %s\n  purpose: %s\n  destination: %s\n  egress: %s (%s)\n",
 		c.Name, c.Source.Catalog, c.Source.Table, c.Purpose, checked.Egress.Destination,
 		checked.Egress.Policy, checked.Egress.Source)
+	if checked.Egress.Transport != "" {
+		fmt.Printf("  transport: %s\n", checked.Egress.Transport)
+	}
+	if checked.Egress.TransportNote != "" {
+		fmt.Printf("  warning: %s\n", checked.Egress.TransportNote)
+	}
 	for _, col := range c.SealedColumns() {
 		fmt.Printf("  sealed: %s, to %s through Artio Custody's sealed export\n", col.Name, c.Sealed.Recipient)
 	}

@@ -46,9 +46,10 @@ type Checked struct {
 	Grants   []Grant        `json:"grants,omitempty"`
 }
 
-// Validate checks the contract against its environment: egress in reverse,
-// then the grants. With no workload token the grants are not asked for, and
-// Checked.Grants is empty; Run always asks.
+// Validate checks the contract against its environment: egress in reverse
+// (and, for a Kafka destination, records its transport), then the grants.
+// With no workload token the grants are not asked for, and Checked.Grants
+// is empty; Run always asks.
 func Validate(ctx context.Context, c *Contract, opts Options, requireGrants bool) (*Checked, error) {
 	if opts.ConnectionsFile == "" {
 		return nil, fmt.Errorf("a reverse contract needs the connections file its destination is named in (-connections-file or $%s)", ConnectionsFileEnv)
@@ -62,6 +63,9 @@ func Validate(ctx context.Context, c *Contract, opts Options, requireGrants bool
 		return nil, err
 	}
 	if err := c.CheckEgress(dec); err != nil {
+		return &Checked{Egress: dec}, err
+	}
+	if err := c.CheckTransport(conns, &dec); err != nil {
 		return &Checked{Egress: dec}, err
 	}
 	out := &Checked{Egress: dec}
@@ -235,6 +239,11 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		return err
 	}
 	log := opts.Log.With("pipeline", c.Name, "run_id", runID)
+	if note := checked.Egress.TransportNote; note != "" {
+		// Said, not refused: the broker's transport is its owner's policy.
+		log.Warn("transport", "transport", checked.Egress.Transport, "note", note)
+		fmt.Fprintf(os.Stderr, "artio-run: warning: %s\n", note)
+	}
 	fmt.Printf("artio-run: reverse run %s started — %s\n", runID, runDir)
 	cSHA, err := fileSHA256(contractPath)
 	if err != nil {
