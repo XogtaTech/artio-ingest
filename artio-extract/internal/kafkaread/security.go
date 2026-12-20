@@ -35,7 +35,16 @@ import (
 //	ssl.keystore.location     a PEM file with the client certificate and key
 //	                          (or ssl.keystore.certificate.location and
 //	                          ssl.keystore.key.location, both PEM)
-//	ssl.endpoint.identification.algorithm   https (default) or empty
+//	ssl.endpoint.identification.algorithm   https (the default); empty is refused
+//	artio.ssl.server.name     the name to verify every broker's certificate
+//	                          against, instead of the host each is dialled at
+//
+// TLS to a broker always verifies both the certificate chain and the broker's
+// name; there is no setting that skips either. Kafka's way of skipping the
+// name, ssl.endpoint.identification.algorithm set empty, is refused with what
+// to do instead: put the name or IP address the brokers are reached at in
+// their certificates' subjectAltName, or name the one the certificates carry
+// in artio.ssl.server.name, which is still verified.
 //
 // Java's JKS and PKCS12 stores are refused by name, with the PEM conversion
 // to make: Kafka itself has read PEM stores since 2.7, so the same file then
@@ -176,7 +185,6 @@ func securityFrom(props map[string]string, path string) (*Security, error) {
 }
 
 func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
-	// nosemgrep: problem-based-packs.insecure-transport.go-stdlib.bypass-tls-verification.bypass-tls-verification -- Kafka ssl.endpoint.identification.algorithm semantics; the chain is still verified in VerifyConnection
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	for _, key := range []string{"ssl.truststore.type", "ssl.keystore.type"} {
 		if t := strings.ToUpper(props[key]); t != "" && t != "PEM" {
@@ -210,22 +218,18 @@ func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
 		}
 		cfg.Certificates = []tls.Certificate{cert}
 	}
-	// Kafka's own switch for hostname verification. Empty turns it off; the
-	// chain is still verified against the truststore.
-	if v, set := props["ssl.endpoint.identification.algorithm"]; set && v == "" {
-		roots := cfg.RootCAs
-		cfg.InsecureSkipVerify = true // #nosec G402 -- Kafka's ssl.endpoint.identification.algorithm='' turns off only hostname checks; VerifyConnection below still verifies the chain against the truststore
-		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return fmt.Errorf("kafka: broker presented no certificate")
-			}
-			inter := x509.NewCertPool()
-			for _, c := range cs.PeerCertificates[1:] {
-				inter.AddCert(c)
-			}
-			_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: inter})
-			return err
+	// Kafka's own switch for hostname verification. Only https, which
+	// verifies the name, is accepted.
+	if v, set := props["ssl.endpoint.identification.algorithm"]; set && !strings.EqualFold(v, "https") {
+		return nil, fmt.Errorf("kafka properties %s: ssl.endpoint.identification.algorithm=%q would skip the broker hostname check, "+
+			"and Artio always verifies it; remove the setting and put the name or IP address the brokers are reached at in their "+
+			"certificates' subjectAltName, or set artio.ssl.server.name to the name the certificates carry", path, v)
+	}
+	if name, set := props["artio.ssl.server.name"]; set {
+		if name == "" {
+			return nil, fmt.Errorf("kafka properties %s: artio.ssl.server.name is empty; name the host the brokers' certificates carry, or remove it", path)
 		}
+		cfg.ServerName = name
 	}
 	return cfg, nil
 }

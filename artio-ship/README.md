@@ -291,7 +291,7 @@ and a `validation_note` pointing at Content-MD5.
 | `--vault-secret-path` | *required* | KV v2 data path |
 | `--vault-secret-key-prefix` | | Field prefix in secret |
 | `--vault-namespace` | | Enterprise/HCP namespace |
-| `--vault-skip-verify` | `false` | Skip TLS (dev only) |
+| `--vault-cacert` | `$VAULT_CACERT` | PEM CA that signed the Vault's certificate; the certificate and name are always verified (there is no skip option) |
 
 ### Transfer
 | Flag | Default | Description |

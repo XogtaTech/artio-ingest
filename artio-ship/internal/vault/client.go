@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,14 +32,21 @@ type Client struct {
 }
 
 // NewClient creates a Vault client with TLS 1.3 enforced (ARTIO_TLS_MIN=1.2 lowers it).
+// The Vault's certificate chain and name are always verified, against
+// cfg.VaultCACert when set and the system roots otherwise; there is no
+// setting that skips either.
 func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
-	tlsCfg := &tls.Config{
-		MinVersion: tlsMinVersion(),
-		//nolint:gosec // InsecureSkipVerify is only set when explicitly requested for local dev
-		InsecureSkipVerify: cfg.VaultSkipVerify, // #nosec G402 -- opt-in only, when the operator explicitly sets the skip-verify option for a local dev Vault; off by default
-	}
-	if cfg.VaultSkipVerify {
-		log.Warn("VaultSkipVerify=true — TLS certificate validation disabled. Dev only.")
+	tlsCfg := &tls.Config{MinVersion: tlsMinVersion()}
+	if cfg.VaultCACert != "" {
+		pem, err := os.ReadFile(cfg.VaultCACert) // #nosec G304 -- operator-supplied path (CLI flag or VAULT_CACERT); the tool runs with the operator's own permissions and reads only what that user can
+		if err != nil {
+			return nil, fmt.Errorf("vault: reading CA: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("vault: %s holds no PEM certificate", cfg.VaultCACert)
+		}
+		tlsCfg.RootCAs = pool
 	}
 
 	transport := &http.Transport{TLSClientConfig: tlsCfg}

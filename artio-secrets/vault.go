@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -39,10 +38,10 @@ type Vault struct {
 	K8sRole, K8sTokenFile string
 	// Namespace, for Vault Enterprise.
 	Namespace string
-	// CACertFile pins the CA; InsecureSkipVerify disables verification.
-	CACertFile         string
-	InsecureSkipVerify bool
-	Timeout            time.Duration
+	// CACertFile pins the CA. The Vault's certificate and name are always
+	// verified; there is no setting that skips either.
+	CACertFile string
+	Timeout    time.Duration
 
 	client *http.Client
 	mu     sync.Mutex
@@ -75,17 +74,24 @@ func VaultFromEnv() *Vault {
 	if v.SecretID, err = secretenv.Get("VAULT_SECRET_ID"); err != nil && v.envErr == nil {
 		v.envErr = fmt.Errorf("vault: %w", err)
 	}
-	// Parsed as Vault's own client parses it. It used to be "any non-empty
-	// value", so VAULT_SKIP_VERIFY=false turned verification off.
-	if sv := strings.TrimSpace(os.Getenv("VAULT_SKIP_VERIFY")); sv != "" {
-		b, err := strconv.ParseBool(sv)
-		if err != nil && v.envErr == nil {
+	// Vault's own clients read VAULT_SKIP_VERIFY=true as "do not check the
+	// Vault's certificate". Artio always checks it, so a true value is
+	// refused rather than ignored: the operator learns that it has no
+	// effect, and what to do instead. False, or unset, is fine.
+	if sv := strings.TrimSpace(os.Getenv("VAULT_SKIP_VERIFY")); sv != "" && v.envErr == nil {
+		if b, err := strconv.ParseBool(sv); err != nil {
 			v.envErr = fmt.Errorf("vault: VAULT_SKIP_VERIFY=%q is not a boolean (use true or false)", sv)
+		} else if b {
+			v.envErr = errSkipVerify
 		}
-		v.InsecureSkipVerify = b
 	}
 	return v
 }
+
+// errSkipVerify is what VAULT_SKIP_VERIFY=true gets.
+var errSkipVerify = errors.New("vault: VAULT_SKIP_VERIFY=true is refused: Artio always verifies the Vault's " +
+	"certificate and name. Set VAULT_CACERT to the CA that signed it (a development Vault started with " +
+	"`vault server -dev-tls` prints the path of its CA), and unset VAULT_SKIP_VERIFY")
 
 func (v *Vault) httpClient() (*http.Client, error) {
 	v.mu.Lock()
@@ -96,22 +102,7 @@ func (v *Vault) httpClient() (*http.Client, error) {
 	if v.client != nil {
 		return v.client, nil
 	}
-	if v.InsecureSkipVerify {
-		// REQUIREMENTS.md says "VAULT_SKIP_VERIFY — never in production" and
-		// nothing enforced it, which is the pattern this estate has spent a
-		// cycle converting into mechanism. There is no production marker to
-		// key a refusal on, so this is the honest half: say it, every time a
-		// client is built, where somebody reading a log will see it.
-		//
-		// What it turns off is the check that the Vault answering is the
-		// Vault you meant. Anything on the path can then hand back a
-		// certificate of its own and receive the token this client sends.
-		log.Printf("WARNING: TLS verification is disabled for %s "+
-			"(VAULT_SKIP_VERIFY). The Vault's identity is not checked and the "+
-			"token this client sends can be collected by anything on the path. "+
-			"Never do this outside a development machine.", v.Address)
-	}
-	tlsCfg := &tls.Config{MinVersion: tlsMinVersion(), InsecureSkipVerify: v.InsecureSkipVerify} // #nosec G402 -- opt-in only, when the operator explicitly sets the skip-verify option for a local dev Vault; off by default
+	tlsCfg := &tls.Config{MinVersion: tlsMinVersion()}
 	if v.CACertFile != "" {
 		pem, err := os.ReadFile(v.CACertFile)
 		if err != nil {

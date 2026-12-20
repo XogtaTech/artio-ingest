@@ -184,7 +184,9 @@ Examples:
 	// ── Vault connectivity ──────────────────────────────────────────────────
 	f.StringVar(&cfg.VaultAddr, "vault-addr", cfg.VaultAddr, "Vault server URL")
 	f.StringVar(&cfg.VaultNamespace, "vault-namespace", "", "Vault namespace (Enterprise/HCP)")
-	f.BoolVar(&cfg.VaultSkipVerify, "vault-skip-verify", false, "Skip TLS verify (dev only)")
+	f.StringVar(&cfg.VaultCACert, "vault-cacert", os.Getenv("VAULT_CACERT"),
+		"PEM CA bundle that signed the Vault's certificate (default $VAULT_CACERT, else the system roots); "+
+			"the Vault's certificate and name are always verified")
 
 	// ── Vault auth ──────────────────────────────────────────────────────────
 	f.StringVar(&vaultAuthStr, "vault-auth-method", "approle", "token | approle | kubernetes")

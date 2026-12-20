@@ -136,19 +136,33 @@ def test_a_remote_reads_its_token_through_a_reference(tmp_path, monkeypatch):
     assert any("token_ref" in p for p in bad.problems())
 
 
-@pytest.mark.parametrize(
-    "val,want",
-    [("", False), ("false", False), ("0", False), ("FALSE", False),
-     ("true", True), ("1", True), (" True ", True)],
-)
-def test_vault_skip_verify_is_a_boolean(monkeypatch, val, want):
+@pytest.mark.parametrize("val", ["", "false", "0", "FALSE", " False "])
+def test_vault_skip_verify_false_is_fine(monkeypatch, val):
     from artio_ingest_api import secretref
     monkeypatch.setenv("VAULT_SKIP_VERIFY", val)
-    assert secretref._skip_verify() is want
+    secretref._refuse_skip_verify()
+
+
+@pytest.mark.parametrize("val", ["true", "1", " True "])
+def test_vault_skip_verify_true_is_refused(monkeypatch, val):
+    from artio_ingest_api import secretref
+    monkeypatch.setenv("VAULT_SKIP_VERIFY", val)
+    with pytest.raises(ValueError, match="always verifies"):
+        secretref._refuse_skip_verify()
+
+
+def test_vault_skip_verify_true_refuses_before_any_request(monkeypatch):
+    from artio_ingest_api import secretref
+    monkeypatch.setenv("VAULT_ADDR", "https://127.0.0.1:1")
+    monkeypatch.setenv("VAULT_SKIP_VERIFY", "true")
+    monkeypatch.setattr(secretref, "_vault_token",
+                        lambda *a, **k: pytest.fail("a request was made"))
+    with pytest.raises(ValueError, match="always verifies"):
+        secretref._vault(secretref.Ref(scheme="vault", path="secret/x", key="k", raw="vault:secret/x#k"))
 
 
 def test_vault_skip_verify_refuses_a_non_boolean(monkeypatch):
     from artio_ingest_api import secretref
     monkeypatch.setenv("VAULT_SKIP_VERIFY", "yes")
     with pytest.raises(ValueError, match="not a boolean"):
-        secretref._skip_verify()
+        secretref._refuse_skip_verify()

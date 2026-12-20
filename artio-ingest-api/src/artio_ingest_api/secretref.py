@@ -200,18 +200,20 @@ def resolve(raw: str) -> str | None:
 
 # ------------------------------------------------------------------ vault --
 
-def _skip_verify() -> bool:
-    """VAULT_SKIP_VERIFY parsed as Vault's own client parses it (Go's
-    strconv.ParseBool). It used to be "any non-empty value", so
-    VAULT_SKIP_VERIFY=false turned verification off; a value that is not a
-    boolean is refused rather than guessed at."""
+def _refuse_skip_verify() -> None:
+    """The Vault's certificate and name are always verified. Vault's own
+    clients read VAULT_SKIP_VERIFY=true as "do not check them", so a true
+    value is refused rather than silently ignored; false or unset is fine,
+    and a value that is not a boolean (Go's strconv.ParseBool) is refused
+    rather than guessed at."""
     raw = (os.environ.get("VAULT_SKIP_VERIFY") or "").strip()
-    if not raw:
-        return False
+    if not raw or raw in ("0", "f", "F", "false", "FALSE", "False"):
+        return
     if raw in ("1", "t", "T", "true", "TRUE", "True"):
-        return True
-    if raw in ("0", "f", "F", "false", "FALSE", "False"):
-        return False
+        raise ValueError(
+            "VAULT_SKIP_VERIFY=true is refused: Artio always verifies the Vault's "
+            "certificate and name. Set VAULT_CACERT to the CA that signed it, and "
+            "unset VAULT_SKIP_VERIFY")
     raise ValueError(f"VAULT_SKIP_VERIFY={raw!r} is not a boolean (use true or false)")
 
 
@@ -219,12 +221,9 @@ def _vault(ref: Ref) -> str | None:
     addr = (os.environ.get("VAULT_ADDR") or "").rstrip("/")
     if not addr:
         return None
+    _refuse_skip_verify()
     ctx = None
-    if _skip_verify():
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-    elif os.environ.get("VAULT_CACERT"):
+    if os.environ.get("VAULT_CACERT"):
         ctx = ssl.create_default_context(cafile=os.environ["VAULT_CACERT"])
     token = _vault_token(addr, ctx)
     path = ref.path.strip("/")

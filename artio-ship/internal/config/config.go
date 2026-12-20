@@ -37,7 +37,7 @@ type Config struct {
 
 	VaultAddr            string
 	VaultNamespace       string
-	VaultSkipVerify      bool
+	VaultCACert          string // PEM CA bundle for the Vault's certificate; empty is the system roots
 	VaultAuthMethod      VaultAuthMethod
 	VaultToken           []byte
 	VaultRoleID          []byte
