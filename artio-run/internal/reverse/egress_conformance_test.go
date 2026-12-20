@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,9 @@ func TestEgressConformance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// @ABS@ is an absolute directory on this host, written with forward
+	// slashes so it needs no JSON escaping (a drive path on Windows).
+	raw = []byte(strings.ReplaceAll(string(raw), "@ABS@", strings.TrimSuffix(filepath.ToSlash(t.TempDir()), "/")))
 	var list struct {
 		Connections []struct {
 			Name      string      `json:"name"`
