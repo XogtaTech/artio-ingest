@@ -598,7 +598,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 			if err := m.dataFileWithin(*sourceFile(c)); err != nil {
 				return fail(err)
 			}
-			opts.SourceFile = m.DataFile
+			// The resolved path: every symlink in it was judged, and the
+			// file there is pinned (marker.go, datafile.go).
+			opts.SourceFile = m.resolved
 		}
 		if m.BusinessDate != "" {
 			opts.RunValues.BusinessDate = m.BusinessDate
@@ -676,8 +678,16 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		if err != nil {
 			return fail(err)
 		}
+		// artio-extract opens the data file by path: it must still be the
+		// file the control file's check admitted, before and after.
+		if err := marker.stillPinned(); err != nil {
+			return fail(err)
+		}
 		if err := execStep(ctx, opts, rm, stream, "extract", bin(opts, "artio-extract"), argv, env); err != nil {
 			_ = attachStepManifest(extractManifestPath, "extract", rm)
+			return fail(err)
+		}
+		if err := marker.stillPinned(); err != nil {
 			return fail(err)
 		}
 		if extractM, err = loadExtractManifest(extractManifestPath, rm); err != nil {

@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -154,6 +155,17 @@ func TestMarkerDataFileStaysWithinTheFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	pattern := filepath.Join(landing, "card_txn_*.dat")
+	// The files exist: the check resolves and opens what it admits.
+	for _, f := range []string{
+		filepath.Join(ctl, "card_txn_2026-09-04.dat"),
+		filepath.Join(ctl, "sub", "card_txn_2026-09-04.dat"),
+		filepath.Join(landing, "card_txn_2026-09-04.dat"),
+		filepath.Join(landing, "other", "card_txn_x.dat"),
+		filepath.Join(dir, "fixed.dat"),
+		filepath.Join(dir, "secrets.json"),
+	} {
+		writeFile(t, f, "x")
+	}
 	for _, tc := range []struct {
 		dataFile string
 		ok       bool
@@ -187,5 +199,118 @@ func TestMarkerDataFileStaysWithinTheFeed(t *testing.T) {
 	m := &Marker{Path: filepath.Join(ctl, "feed.ctl"), DataFile: filepath.Join(dir, "fixed.dat")}
 	if err := m.dataFileWithin(filepath.Join(dir, "fixed.dat")); err != nil {
 		t.Errorf("the contract's own source path: %v", err)
+	}
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// symlinkOrSkip makes a symlink, skipping where the platform will not let
+// this user (Windows without developer mode or the privilege).
+func symlinkOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+}
+
+func markerNaming(t *testing.T, ctl, dataFile string) *Marker {
+	t.Helper()
+	marker := filepath.Join(ctl, "feed.ctl")
+	if err := os.WriteFile(marker, []byte(fmt.Sprintf(`{"data_file":%q}`, dataFile)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readMarker(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// The check is on the file a name resolves to, not on the name: a symlink
+// planted in the landing directory that points outside the feed is refused;
+// one that points at another file inside it is followed, and the run reads
+// the resolved file.
+func TestMarkerDataFileSymlinkIsJudgedByItsTarget(t *testing.T) {
+	dir := t.TempDir()
+	landing := filepath.Join(dir, "landing")
+	pattern := filepath.Join(landing, "card_txn_*.dat")
+	secret := filepath.Join(dir, "secrets.json")
+	inside := filepath.Join(landing, "card_txn_2026-09-04.dat")
+	writeFile(t, secret, "secret")
+	writeFile(t, inside, "rows")
+
+	symlinkOrSkip(t, secret, filepath.Join(landing, "card_txn_evil.dat"))
+	symlinkOrSkip(t, inside, filepath.Join(landing, "today.dat"))
+	symlinkOrSkip(t, dir, filepath.Join(landing, "up"))
+
+	for _, name := range []string{"card_txn_evil.dat", "up/secrets.json"} {
+		m := markerNaming(t, landing, name)
+		if err := m.dataFileWithin(pattern); err == nil {
+			t.Errorf("%s: a symlink out of the feed was admitted", name)
+		}
+	}
+
+	m := markerNaming(t, landing, "today.dat")
+	if err := m.dataFileWithin(pattern); err != nil {
+		t.Fatalf("a symlink to a file inside the feed: %v", err)
+	}
+	want, _ := filepath.EvalSymlinks(inside)
+	if got, _ := filepath.EvalSymlinks(m.resolved); got != want {
+		t.Errorf("resolved %s, want %s", m.resolved, inside)
+	}
+	f, err := m.open(m.resolved)
+	if err != nil {
+		t.Fatalf("open the admitted file: %v", err)
+	}
+	f.Close()
+}
+
+// A file swapped in after the check, a symlink to outside the feed included,
+// is not the pinned file: opening it is refused.
+func TestMarkerDataFileSwappedAfterTheCheckIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	landing := filepath.Join(dir, "landing")
+	pattern := filepath.Join(landing, "card_txn_*.dat")
+	data := filepath.Join(landing, "card_txn_2026-09-04.dat")
+	secret := filepath.Join(dir, "secrets.json")
+	writeFile(t, data, "rows")
+	writeFile(t, secret, "secret")
+
+	m := markerNaming(t, landing, "card_txn_2026-09-04.dat")
+	if err := m.dataFileWithin(pattern); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.stillPinned(); err != nil {
+		t.Fatalf("unchanged file: %v", err)
+	}
+	if err := os.Remove(data); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, secret, data)
+	if f, err := m.open(m.resolved); err == nil {
+		f.Close()
+		t.Fatal("a symlink swapped in after the check was opened")
+	}
+	if err := m.stillPinned(); err == nil {
+		t.Fatal("stillPinned did not notice the swap")
+	}
+	// A plain file swapped in is refused too: it is not the file checked.
+	if err := os.Remove(data); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, data, "other rows")
+	if err := m.stillPinned(); err == nil {
+		t.Fatal("a replaced file passed as the checked one")
 	}
 }

@@ -3,6 +3,17 @@
 ## Unreleased
 
 ### Security
+- artio-run: a control file's `data_file` is judged on the file it resolves to,
+  not only on its name. A symlink planted in the landing directory that
+  points outside the feed is refused; one to a file inside the feed is
+  followed, and the run reads the resolved path. The check opens the file
+  once (without following a link in its last element on Unix) and verifies
+  the opened file: on Linux and Windows its real location, from the open
+  handle, must be within the feed too, which on Windows covers junctions and
+  other reparse points `filepath.EvalSymlinks` leaves in place. The file's
+  identity is pinned: the size and digest reconciliation opens it only if it
+  is still the same file, and it is checked again before and after
+  artio-extract reads it, so a file swapped in after the check fails the run.
 - artio-extract moves to `github.com/xogtatech/avro/v2` v2.31.0-artio.2. The fork's own
   manifest now requires klauspost/compress 1.20.2 and golang.org/x/mod 0.40.0
   (this module already resolved a fixed compress), and its date and
