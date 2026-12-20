@@ -4,6 +4,19 @@
 
 ### Security
 
+- artio-extract kafka: TLS to a broker always verifies the certificate chain
+  and the broker's hostname. `ssl.endpoint.identification.algorithm` set
+  empty used to turn the hostname check off (the chain was still verified);
+  it is now refused, with what to do instead: put the name or IP address the
+  brokers are reached at in their certificates' subjectAltName, or set the
+  new `artio.ssl.server.name` to the name the certificates carry, which is
+  verified in place of the dialled host.
+- The Vault clients (artio-secrets, artio-ship, artio-ingest-api) always
+  verify the Vault's certificate and name. `VAULT_SKIP_VERIFY=true` is
+  refused with an error naming `VAULT_CACERT` instead of turning
+  verification off; artio-ship's `--vault-skip-verify` is removed and
+  `--vault-cacert` (default `$VAULT_CACERT`) added, so a Vault with a private
+  CA is verified against it.
 - artio-extract decodes Avro with `github.com/xogtatech/avro/v2`
   v2.31.0-artio.1, a XogtaTech fork of `github.com/hamba/avro/v2` v2.31.0 with
   backported fixes for GO-2026-5046 (CPU exhaustion), GO-2026-5047 (integer
@@ -51,10 +64,9 @@
   ID: one point-in-time view across every split) or `best_effort`. The
   `-consistency snapshot` setting requires a snapshot; a connector that does
   not declare snapshot reads, or a contract v1 read, is refused before
-  anything is read. For this, artio-extract requires artio-connect at the
-  commit after v1.3.0 that adds read consistency to contract v2
-  (pseudo-version `v1.3.1-0.20261220145733-48e4077ca250`, until Connect
-  tags it).
+  anything is read. For this, artio-extract requires artio-connect v1.4.0,
+  which adds read consistency to contract v2 and runs exactly the verified
+  bytes of a signed connector.
 - Release archives (`release/package.sh`, `release/estate/package-estate.sh`)
   carry `BUILDINFO.txt`, the resolved module inventory of every binary
   (`go version -m`, via `release/buildinfo.sh`), and their own `SHA256SUMS`

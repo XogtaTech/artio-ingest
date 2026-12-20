@@ -14,7 +14,8 @@ of them. No dependencies.
 Every backend is configured from its platform's own variables. Vault:
 `VAULT_ADDR` with `VAULT_TOKEN_FILE`, AppRole (`VAULT_ROLE_ID`,
 `VAULT_SECRET_ID_FILE`) or Kubernetes (`VAULT_K8S_ROLE`), plus
-`VAULT_NAMESPACE`, `VAULT_CACERT` and `VAULT_SKIP_VERIFY`. AWS: `AWS_REGION`
+`VAULT_NAMESPACE` and `VAULT_CACERT`; the Vault's certificate and name are
+always verified, and `VAULT_SKIP_VERIFY=true` is refused. AWS: `AWS_REGION`
 (or `AWS_DEFAULT_REGION`) with static keys (`AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY_FILE`, `AWS_SESSION_TOKEN_FILE`), the ECS/EKS container endpoint
 or IMDSv2; `AWS_ENDPOINT_URL_SECRETS_MANAGER` for a private endpoint. Azure:

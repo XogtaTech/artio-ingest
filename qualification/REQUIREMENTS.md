@@ -103,7 +103,7 @@ Standard `VAULT_*` variables, read once at startup:
     VAULT_K8S_ROLE          Kubernetes auth, for a pod with a service account
     VAULT_NAMESPACE         Vault Enterprise
     VAULT_CACERT            a private CA
-    VAULT_SKIP_VERIFY       never in production
+    VAULT_SKIP_VERIFY       true is refused: the Vault is always verified
 
 On a cluster, `VAULT_K8S_ROLE` with the pod's own service-account token is the
 shape that avoids putting a long-lived token in a Secret.

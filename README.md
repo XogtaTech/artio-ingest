@@ -235,6 +235,13 @@ ssl.truststore.location=/etc/security/certs/ca.pem
 ```
 
 with the realm's `krb5.conf` from `$KRB5_CONFIG`, or `/etc/krb5.conf`.
+TLS to a broker always verifies the certificate chain (against
+`ssl.truststore.location`, or the system roots) and the broker's name.
+`ssl.endpoint.identification.algorithm` set empty, Kafka's way of skipping
+the name check, is refused. Brokers reached by IP address carry that address
+in their certificates' subjectAltName; or `artio.ssl.server.name` names the
+host the certificates carry, and that name is verified instead of the one
+dialled.
 `useTicketCache=true`, and a login module other than
 `com.sun.security.auth.module.Krb5LoginModule`, are refused by name.
 
