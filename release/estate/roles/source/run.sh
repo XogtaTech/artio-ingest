@@ -29,7 +29,7 @@
 set -eu
 
 run_kind=${XOGTA_RUN_KIND:-}
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # /etc/xogta/source.env exists only on an installed source host (setup.sh writes it)
 set -a; . /etc/xogta/source.env; set +a
 : "${XOGTA_WORK_DIR:?source.env must set XOGTA_WORK_DIR}"
 KIND=${XOGTA_SOURCE_KIND:-ebcdic}
@@ -313,7 +313,7 @@ do_job() {
 			# the job reads once and streams each shard up as it completes.
 			read_mode="-partition-column seq -parallel $WORKERS"
 			case $out in s3://* ) read_mode="" ;; esac
-			# shellcheck disable=SC2086
+			# shellcheck disable=SC2086 # $read_mode is empty or the flags set two lines above with $WORKERS (XOGTA_DECODE_WORKERS, a count); one flag per word
 			record "$label" job "$BIN/artio-extract" sql \
 				-driver postgres -dsn "${XOGTA_SOURCE_DSN}" \
 				-from-table cards $read_mode \
@@ -330,7 +330,7 @@ do_job() {
 			# rather than the command line.
 			read_mode="-partition-column seq -parallel $WORKERS"
 			case $out in s3://* ) read_mode="" ;; esac
-			# shellcheck disable=SC2086
+			# shellcheck disable=SC2086 # $read_mode is empty or the flags set two lines above with $WORKERS (XOGTA_DECODE_WORKERS, a count); one flag per word
 			record "$label" job env PARQ_DSN_FILE="${XOGTA_SOURCE_DSN_FILE:?source.env has no XOGTA_SOURCE_DSN_FILE}" \
 				"$BIN/artio-extract-db2" sql -driver db2 \
 				-from-table cards $read_mode \

@@ -125,3 +125,26 @@ def test_recovery_is_noticed(monkeypatch):
     cols, reason = mapping.live_table_columns("https://catalog.local", "raw.customers")
     assert reason is None
     assert cols and "card_number" in cols
+
+
+def test_non_http_catalog_uri_is_never_opened(monkeypatch, tmp_path):
+    # catalog_uri is a draft field an API caller writes; a file:// URI must
+    # not make the API read a local file and return what it parsed.
+    opened = []
+    monkeypatch.setattr(mapping.urllib.request, "urlopen",
+                        lambda url, timeout=0: opened.append(url))
+    cols, reason = mapping.live_table_columns(f"file://{tmp_path}", "raw.customers")
+    assert opened == []
+    assert cols is None and "not http(s)" in reason
+
+
+def test_table_parts_are_quoted_into_the_path(monkeypatch):
+    seen = []
+
+    def _404(url, timeout=0):
+        seen.append(url)
+        raise urllib.error.HTTPError(url, 404, "not found", {}, None)
+
+    monkeypatch.setattr(mapping.urllib.request, "urlopen", _404)
+    mapping.live_table_columns("https://catalog.local", "../admin?x=1.t#y")
+    assert seen == ["https://catalog.local/v1/namespaces/..%2Fadmin%3Fx%3D1/tables/t%23y"]

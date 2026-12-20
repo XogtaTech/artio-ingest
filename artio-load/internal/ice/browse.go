@@ -212,7 +212,7 @@ type landedFile interface {
 // the loader and its file was still on this machine.
 func openLanded(ctx context.Context, props map[string]string, p string) (landedFile, error) {
 	if local, ok := localFile(p); ok {
-		f, err := os.Open(local) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		f, err := os.Open(local) // #nosec G304 -- p is a landed data-file path from the -input-manifest batch (createFromParquet, AddMissingColumns, OpenSource); localFile strips file:// and sends object-store URIs to FileIO instead
 		if err != nil {
 			return nil, err
 		}

@@ -365,7 +365,7 @@ build_db2_extract() {
 		rm -rf "$work/db2src"; mkdir -p "$work/db2src"
 		cp "$cli_tgz" "$work/db2src/clidriver.tar.gz"
 		( cd "$here/artio-extract" && go mod vendor -o "$work/db2src/vendor" )
-		# shellcheck disable=SC2086
+		# shellcheck disable=SC2086 # $tarflags is empty or the fixed '--no-xattrs --no-mac-metadata' set above; one flag per word
 		tar $tarflags -cf - -C "$here" artio-extract -C "$work/db2src" clidriver.tar.gz vendor |
 			docker run -i --rm --platform linux/amd64 --network none \
 				-v artio-estate-db2-gocache:/root/.cache \

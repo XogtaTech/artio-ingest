@@ -18,14 +18,14 @@
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # lib.sh is copied beside this script in the role archive (package-estate.sh), so it is not at this path in the repo
 . "$here/lib.sh"
 
 need_root
 os_check
 
 : "${XOGTA_ESTATE_CONF:=/etc/xogta/estate.conf}"
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090 # the estate description install.sh passes in XOGTA_ESTATE_CONF; its path is known only at install time
 . "$XOGTA_ESTATE_CONF"
 THIS_BIND_IP=${THIS_BIND_IP:-${THIS_MESH_IP:-}}
 : "${THIS_BIND_IP:?estate.conf must set THIS_BIND_IP}"
@@ -158,7 +158,7 @@ step "namespace and images"
 k3s kubectl get namespace "$ARTIO_ORCHESTRA_NS" >/dev/null 2>&1 || k3s kubectl create namespace "$ARTIO_ORCHESTRA_NS" >/dev/null
 image_repo=ghcr.io/xogtatech/artio-orchestra-master
 if [ -r /etc/xogta/secrets.env ]; then
-	# shellcheck disable=SC1091
+	# shellcheck disable=SC1091 # /etc/xogta/secrets.env exists only on an installed host (estate.sh writes it)
 	. /etc/xogta/secrets.env
 fi
 if [ -n "${GHCR_USERNAME:-}" ] && [ -n "${GHCR_TOKEN:-}" ]; then

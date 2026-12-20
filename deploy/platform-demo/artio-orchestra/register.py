@@ -47,8 +47,8 @@ def call(m, path, body=None):
     req = urllib.request.Request(B + path, method=m,
                                  data=json.dumps(body).encode() if body is not None else None, headers=H)
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- B is argv[1] or http://127.0.0.1:$ARTIO_ORCHESTRA_PORT (ports.env); paths are this script's own registration routes
+        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- B is argv[1] or http://127.0.0.1:$ARTIO_ORCHESTRA_PORT (ports.env); paths are this script's own registration routes
             return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()[:300]

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- test-only: synthetic data, not used for security
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- test-only: math/rand/v2 only jitters the fake jobs' sleep durations in this overlap test
 	"math/rand/v2"
 	"strings"
 	"sync/atomic"

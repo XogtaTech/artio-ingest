@@ -199,7 +199,7 @@ def _sample_relational(conn: Connection, limit: int) -> Sample:
         raise SampleError(
             f"{conn.name}: no credential. Set dsn_env to the name of an environment "
             f"variable holding the DSN — credentials are never written to disk.")
-    target = conn.query or (f"SELECT * FROM {conn.table}" if conn.table else None)  # nosec B608 -- by design: the same caller may submit any query; database credentials bound access (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+    target = conn.query or (f"SELECT * FROM {conn.table}" if conn.table else None)  # nosec B608 -- conn.table is from the connection its owner saved; that caller may set conn.query to any SQL, and the DSN's DB credentials bound access (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
     if not target:
         raise SampleError(f"{conn.name}: needs a table or a query")
 

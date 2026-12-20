@@ -1,9 +1,9 @@
 package runner
 
 import (
-	// #nosec G501 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+	// #nosec G501 -- md5 is used only in newDigest, when the sender's control file (-marker) gives an md5 digest of the data file to reconcile; an integrity check the sender chose, not authentication (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	"crypto/md5"
-	// #nosec G505 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+	// #nosec G505 -- sha1 is used only in newDigest, when the sender's control file (-marker) gives a sha1 digest of the data file to reconcile; an integrity check the sender chose, not authentication (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
@@ -87,11 +87,11 @@ func newDigest(algorithm string) hash.Hash {
 	case "sha256":
 		return sha256.New()
 	case "md5":
-		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- by design: the done-marker digest algorithm is the customer's choice, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-		return md5.New() // #nosec G401 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- only when the sender's control file (-marker) gives an md5 digest of the data file: an integrity check the sender chose, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		return md5.New() // #nosec G401 -- only when the sender's control file (-marker) gives an md5 digest of the data file: an integrity check the sender chose, not authentication (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	case "sha1":
-		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- by design: the done-marker digest algorithm is the customer's choice, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-		return sha1.New() // #nosec G401 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- only when the sender's control file (-marker) gives a sha1 digest of the data file: an integrity check the sender chose, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		return sha1.New() // #nosec G401 -- only when the sender's control file (-marker) gives a sha1 digest of the data file: an integrity check the sender chose, not authentication (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	case "crc32":
 		return crc32.NewIEEE()
 	}
@@ -99,7 +99,7 @@ func newDigest(algorithm string) hash.Hash {
 }
 
 func readMarker(path string) (*Marker, error) {
-	raw, err := os.ReadFile(path) // #nosec G304 -- path under Artio's own run or state directory, built by this process
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is -marker (default $ARTIO_ORCHESTRA_MARKER_FILE, the control file that released the run); parsed as JSON only
 	if err != nil {
 		return nil, fmt.Errorf("marker: %w", err)
 	}
@@ -181,6 +181,39 @@ func readMarker(path string) (*Marker, error) {
 	return m, nil
 }
 
+// dataFileWithin refuses a data file the contract could not have read
+// anyway. The control file is the sender's, so the name in it is kept to the
+// feed: beside the control file, or the contract's own source (its pattern,
+// or the path itself). An absolute path elsewhere, or one climbing out with
+// .., is refused rather than ingested.
+func (m *Marker) dataFileWithin(source string) error {
+	if m.DataFile == "" {
+		return nil
+	}
+	abs := func(p string) string {
+		if a, err := filepath.Abs(p); err == nil {
+			return a
+		}
+		return filepath.Clean(p)
+	}
+	df := abs(m.DataFile)
+	if rel, err := filepath.Rel(abs(filepath.Dir(m.Path)), df); err == nil &&
+		rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil
+	}
+	if source != "" {
+		src := abs(source)
+		if df == src {
+			return nil
+		}
+		if ok, err := filepath.Match(src, df); err == nil && ok {
+			return nil
+		}
+	}
+	return fmt.Errorf("marker %s: data file %s is neither beside the control file nor matched by the contract's source %q",
+		m.Path, m.DataFile, source)
+}
+
 func normalizeDigest(algorithm, value string) string {
 	v := strings.ToLower(strings.TrimSpace(value))
 	return strings.TrimPrefix(v, algorithm+":")
@@ -200,7 +233,7 @@ func (m *Marker) reconcileFile(path string) ([]Check, error) {
 	if !m.promisesFile() {
 		return nil, nil
 	}
-	f, err := os.Open(path) // #nosec G304 -- path under Artio's own run or state directory, built by this process
+	f, err := os.Open(path) // #nosec G304 -- path is the run's landed file: -source-file, a match of the contract's source pattern, or a -marker data_file that dataFileWithin kept beside the control file or within the contract's source; read only
 	if err != nil {
 		return nil, err
 	}

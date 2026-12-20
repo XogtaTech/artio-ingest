@@ -51,7 +51,7 @@ class StubIssuer:
         # One key for everything: the JWKS must publish exactly the key the
         # id_tokens are signed with, or every validation fails as
         # bad_signature.
-        # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- test-only: RSA-2048 throwaway key for a test IdP/TLS fixture
+        # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- test-only: throwaway signing key of the in-process fake OIDC IdP whose JWKS this test publishes
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.kid = "test-key-1"
         self.jwks = {"keys": [{

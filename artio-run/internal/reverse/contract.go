@@ -142,7 +142,7 @@ var (
 
 // IsReverse reports whether the YAML document at path declares kind: reverse.
 func IsReverse(path string) (bool, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(path) // #nosec G304 -- path is the contract argument to validate/run; only its kind: field is read
 	if err != nil {
 		return false, err
 	}
@@ -158,7 +158,7 @@ func IsReverse(path string) (bool, error) {
 
 // Load reads and validates a reverse contract.
 func Load(path string) (*Contract, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(path) // #nosec G304 -- path is the reverse contract argument to validate/run; parsed and validated only
 	if err != nil {
 		return nil, err
 	}

@@ -469,7 +469,7 @@ func estateTLS(endpoint, caEnv, certEnv, keyEnv string) (*tls.Config, error) {
 	if ca == "" {
 		return nil, fmt.Errorf("%s is https, so %s must name the estate CA", endpoint, caEnv)
 	}
-	pem, err := os.ReadFile(ca) // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	pem, err := os.ReadFile(ca) // #nosec G304 G703 -- ca is the estate CA file named by ARTIO_KEYRING_CA or ARTIO_VAULT_CA (estateTLS's caEnv); only parsed as PEM roots
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", caEnv, err)
 	}

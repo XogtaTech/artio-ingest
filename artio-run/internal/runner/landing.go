@@ -213,7 +213,7 @@ func Archive(stateRoot, name, dir string) ([]Archived, error) {
 	if len(l.Files) == 0 {
 		return nil, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
 	var moved []Archived
@@ -264,7 +264,7 @@ func Archive(stateRoot, name, dir string) ([]Archived, error) {
 // taken from a pattern). The end of a successful run, when the contract
 // names an archive.
 func archiveFile(stateRoot, name, path, runID, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	st, err := os.Stat(path)
@@ -302,7 +302,7 @@ func archiveFile(stateRoot, name, path, runID, dir string) (string, error) {
 	if err != nil {
 		return dest, err
 	}
-	if err := os.MkdirAll(filepath.Join(stateRoot, name), 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
+	if err := os.MkdirAll(filepath.Join(stateRoot, name), 0o700); err != nil {
 		return dest, err
 	}
 	tmp := ledgerPath(stateRoot, name) + ".tmp"

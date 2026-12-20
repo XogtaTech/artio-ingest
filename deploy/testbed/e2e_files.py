@@ -38,8 +38,8 @@ def call(method: str, path: str, body=None):
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Content-Type": "application/json"})
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-        with urllib.request.urlopen(req, timeout=600) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- API is the constant http://localhost:8081 (local artio-ingest-api); paths are this script's own routes
+        with urllib.request.urlopen(req, timeout=600) as r:  # nosec B310 -- API is the constant http://localhost:8081 (local artio-ingest-api); paths are this script's own routes
             return json.loads(r.read() or "{}")
     except urllib.error.HTTPError as e:
         detail = e.read().decode()[:400]

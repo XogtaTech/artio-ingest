@@ -69,7 +69,7 @@ func openBigLake(ctx context.Context, name string, p iceberg.Properties) (catalo
 	var ts oauth2.TokenSource
 	project := p["gcp.project"]
 	if keyPath != "" {
-		key, err := os.ReadFile(keyPath) // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		key, err := os.ReadFile(keyPath) // #nosec G304 G703 -- keyPath is the gcp.credentials-file catalog property (-catalog-props) or GOOGLE_APPLICATION_CREDENTIALS: the service-account key the operator chose
 		if err != nil {
 			return nil, true, fmt.Errorf("biglake catalog: %w", err)
 		}

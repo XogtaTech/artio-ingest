@@ -239,7 +239,7 @@ func Paths(paths []string, exts []string) ([]Finding, error) {
 			return nil
 		}
 		seen[p] = true
-		b, err := os.ReadFile(p) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		b, err := os.ReadFile(p) // #nosec G304 -- p is a path given on the scan-secrets command line or a file WalkDir found under one (SkipDirs pruned); read only, to report credential-shaped values
 		if err != nil {
 			return err
 		}

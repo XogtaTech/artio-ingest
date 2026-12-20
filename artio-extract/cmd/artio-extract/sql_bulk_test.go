@@ -37,11 +37,11 @@ func bulkTestDB(t *testing.T) (*sql.DB, string) {
 	}
 	t.Cleanup(func() { db.Close() })
 	schema := fmt.Sprintf("artio_bulk_test_%d", time.Now().UnixNano())
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- test-only: test harness or fixture, never shipped
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- test-only: schema is artio_bulk_test_<UnixNano>, built by fmt.Sprintf above, no external input
 	if _, err := db.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- test-only: test harness or fixture, never shipped
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- test-only: drops the artio_bulk_test_<UnixNano> schema this helper just created
 	t.Cleanup(func() { db.Exec("DROP SCHEMA " + schema + " CASCADE") })
 	return db, schema
 }

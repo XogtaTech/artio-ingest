@@ -38,7 +38,7 @@ type Client struct {
 func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
 	tlsCfg := &tls.Config{MinVersion: tlsMinVersion()}
 	if cfg.VaultCACert != "" {
-		pem, err := os.ReadFile(cfg.VaultCACert) // #nosec G304 -- operator-supplied path (CLI flag or VAULT_CACERT); the tool runs with the operator's own permissions and reads only what that user can
+		pem, err := os.ReadFile(cfg.VaultCACert) // #nosec G304 -- path is -vault-cacert (default $VAULT_CACERT); read only as PEM roots to verify the Vault's TLS certificate
 		if err != nil {
 			return nil, fmt.Errorf("vault: reading CA: %w", err)
 		}

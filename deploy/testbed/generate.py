@@ -174,7 +174,7 @@ def write_sql(path: pathlib.Path, n: int, seed: int) -> None:
         f.write("\n")
         for r in rows(n, seed):
             values = ", ".join(sql_literal(r[c]) for c in cols)
-            f.write(f"INSERT INTO customers ({', '.join(cols)}) VALUES ({values});\n")  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+            f.write(f"INSERT INTO customers ({', '.join(cols)}) VALUES ({values});\n")  # nosec B608 -- writes a SQL file, executes nothing: columns are the literal cols list; values via sql_literal(), which doubles single quotes
 
 
 def write_jsonl(path: pathlib.Path, n: int, seed: int) -> None:

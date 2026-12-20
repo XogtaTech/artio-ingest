@@ -143,21 +143,25 @@ main() {
 		name=$(basename "$archive")
 		version=$(printf '%s' "$name" | sed -e "s/^xogta-$role-//" -e "s/-$os-$arch\.tar\.gz$//")
 	else
-		auth=""
-		[ -n "${XOGTA_DOWNLOAD_TOKEN:-}" ] && auth="-H Authorization:Bearer ${XOGTA_DOWNLOAD_TOKEN}"
+		# The token goes to curl as a header read from stdin, so it is one
+		# whole header and never on a command line another user can see in ps.
+		fetch() {
+			if [ -n "${XOGTA_DOWNLOAD_TOKEN:-}" ]; then
+				printf 'Authorization: Bearer %s\n' "$XOGTA_DOWNLOAD_TOKEN" | curl -fsSL -H @- "$@"
+			else
+				curl -fsSL "$@"
+			fi
+		}
 		if [ "$version" = latest ]; then
-			# shellcheck disable=SC2086
-			version=$(curl -fsSL $auth "$base_url/latest.txt" | tr -d ' \t\r\n') ||
+			version=$(fetch "$base_url/latest.txt" | tr -d ' \t\r\n') ||
 				fail "cannot read $base_url/latest.txt"
 			[ -n "$version" ] || fail "$base_url/latest.txt is empty"
 		fi
 		name="xogta-$role-$version-$os-$arch.tar.gz"
 		say "fetching $name"
-		# shellcheck disable=SC2086
-		curl -fsSL $auth -o "$tmp/$name" "$base_url/$version/$name" ||
+		fetch -o "$tmp/$name" "$base_url/$version/$name" ||
 			fail "cannot download $base_url/$version/$name"
-		# shellcheck disable=SC2086
-		curl -fsSL $auth -o "$tmp/SHA256SUMS" "$base_url/$version/SHA256SUMS" ||
+		fetch -o "$tmp/SHA256SUMS" "$base_url/$version/SHA256SUMS" ||
 			fail "cannot download $base_url/$version/SHA256SUMS"
 	fi
 

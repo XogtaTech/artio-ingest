@@ -92,7 +92,7 @@ func (s TweakSpec) Tweak() ([]byte, error) {
 			return nil, fmt.Errorf("%w: a name is longer than 2^32-1 bytes", ErrScope)
 		}
 		var n [4]byte
-		binary.BigEndian.PutUint32(n[:], uint32(len(p))) // #nosec G115 -- bounded by the check above
+		binary.BigEndian.PutUint32(n[:], uint32(len(p))) // #nosec G115 -- len(p) <= MaxUint32: the ErrScope check on the line above returns before this conversion
 		h.Write(n[:])
 		h.Write([]byte(p))
 	}

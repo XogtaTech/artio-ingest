@@ -67,12 +67,12 @@ batch() {  # <engine or -> <kind>...: start the engine, load its kinds, run them
 }
 pick() { for k in "$@"; do case " $SELECTED " in *" $k "*) printf '%s ' "$k" ;; esac; done; }
 SELECTED=" $* "
-# shellcheck disable=SC2046
+# shellcheck disable=SC2046 # pick prints names from the fixed list on this line, one word each; the split makes each its own argument
 batch - $(pick csv jsonl parquet avro fixed ebcdic sqlite)
-# shellcheck disable=SC2046
+# shellcheck disable=SC2046 # pick prints 'postgres' or nothing; the split drops the argument when it is not selected
 batch src-pg $(pick postgres)
 for pair in mysql:mysql mariadb:mariadb oracle:oracle mssql:sqlserver db2:db2 sybase:sybase hana:hana mongodb:mongodb; do
-  # shellcheck disable=SC2046
+  # shellcheck disable=SC2046 # pick prints the one fixed name from the pair list, or nothing; the split drops it when not selected
   batch "${pair%%:*}" $(pick "${pair#*:}")
 done
 log "EHR set done$( [ $status = 0 ] || echo ': some pipelines failed (above)')"

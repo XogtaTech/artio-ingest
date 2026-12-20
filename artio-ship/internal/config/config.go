@@ -87,7 +87,7 @@ type Config struct {
 
 // DefaultConfig returns a Config with safe defaults.
 func DefaultConfig() *Config {
-	return &Config{ // #nosec G101 -- not a credential: an identifier (sentinel, env var name, URL path or config field name)
+	return &Config{ // #nosec G101 -- VaultK8sTokenPath holds the standard Kubernetes service-account token mount path (a file location), not a token; this literal holds no credential
 		Provider:          provider.Azure,
 		AuthMethod:        provider.AuthAzureSAS,
 		BackendBin:        "azcopy",

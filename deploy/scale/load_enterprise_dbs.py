@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import importlib
 import os
 
-# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- module name is SCALE_SCHEMA (emr_schema or bank_schema) set by whoever runs this loader; resolves beside this script (sys.path[0])
 S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 import make_sources as M
 
@@ -60,14 +60,14 @@ def load_oracle():
     prefix = S.PREFIX["oracle"]
     for table in S.TABLES:
         try:
-            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- prefix_table from the schema module's PREFIX/TABLES constants, not data
             cur.execute(f"DROP TABLE {prefix}_{table} CASCADE CONSTRAINTS")
         except Exception:  # noqa: BLE001 - absent table is the normal case
             pass
         cur.execute(create_sql(table, prefix, "oracle"))
         cols = [c[0] for c in S.TABLES[table]]
         marks = ",".join(f":{i+1}" for i in range(len(cols)))
-        cur.executemany(f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        cur.executemany(f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- table name from the schema's PREFIX/TABLES constants; values are bound as :n parameters
                         [tuple(r[c] for c in cols) for r in M.rows_for(table)])
     conn.commit()
     conn.close()
@@ -86,7 +86,7 @@ def load_sqlserver():
         cur.execute(create_sql(table, prefix, "sqlserver"))
         cols = [c[0] for c in S.TABLES[table]]
         marks = ",".join(["%s"] * len(cols))
-        cur.executemany(f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        cur.executemany(f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- table name from the schema's PREFIX/TABLES constants; values are bound as %s parameters
                         [tuple(r[c] for c in cols) for r in M.rows_for(table)])
     conn.commit()
     conn.close()
@@ -102,14 +102,14 @@ def load_db2():
     prefix = S.PREFIX["db2"]
     for table in S.TABLES:
         try:
-            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- prefix_table from the schema module's PREFIX/TABLES constants, not data
             cur.execute(f"DROP TABLE {prefix}_{table}")
         except Exception:  # noqa: BLE001
             pass
         cur.execute(create_sql(table, prefix, "db2"))
         cols = [c[0] for c in S.TABLES[table]]
         marks = ",".join(["?"] * len(cols))
-        cur.executemany(f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        cur.executemany(f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- table name from the schema's PREFIX/TABLES constants; values are bound as ? parameters
                         [tuple(r[c] for c in cols) for r in M.rows_for(table)])
     conn.commit()
     conn.close()

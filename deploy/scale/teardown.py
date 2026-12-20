@@ -24,8 +24,8 @@ CONTAINERS = ["artio-scale-mysql", "artio-scale-maria"]
 
 def catalog(method: str, path: str):
     req = urllib.request.Request(CATALOG + path, method=method)
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-    with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- CATALOG is the constant http://localhost:8181; emr-namespace routes, table names from the catalog's own listing
+    with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- CATALOG is the constant http://localhost:8181; emr-namespace routes, table names from the catalog's own listing
         body = r.read()
         return json.loads(body) if body else None
 

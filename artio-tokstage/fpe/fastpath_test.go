@@ -2,7 +2,7 @@ package fpe
 
 import (
 	"math/big"
-	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- test-only: synthetic data, not used for security
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- test-only: fixed-seed math/rand (NewSource(0x5EED), NewSource(7)) makes reproducible numerals for the fast-path equivalence tests
 	"math/rand"
 	"testing"
 )

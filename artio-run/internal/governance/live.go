@@ -35,7 +35,7 @@ func OpenLive(path string) (*Live, error) {
 	if path == "" {
 		return nil, nil
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- path is -events-out, where the operator or Orchestra asked for the event stream; created append-only with mode 0600
 	if err != nil {
 		return nil, fmt.Errorf("opening the event stream: %w", err)
 	}

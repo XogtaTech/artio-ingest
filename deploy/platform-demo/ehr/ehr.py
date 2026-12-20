@@ -171,7 +171,7 @@ def data(kind: str) -> None:
             return result
         D.db2 = db2
         D.main()
-        made = D.db2("SELECT COUNT(*) FROM SYSCAT.TABLES WHERE TABSCHEMA = 'DB2INST1' "  # nosec B608 -- demo tooling, not shipped: talks to the demo's own local services
+        made = D.db2("SELECT COUNT(*) FROM SYSCAT.TABLES WHERE TABSCHEMA = 'DB2INST1' "  # nosec B608 -- prefix is S.PREFIX[kind], a schema-module constant; fixed SYSCAT query
                      f"AND TABNAME LIKE '{prefix.upper()}\\_%' ESCAPE '\\';")
         # The count is the line under the column's dashes; "1 record(s)
         # selected" comes after it and is not the answer.
@@ -386,16 +386,16 @@ def connect(kind: str) -> None:
     req = urllib.request.Request(f"{INGEST}/v1/connections", method="POST", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- INGEST is ARTIO_INGEST_API or http://127.0.0.1:$ARTIO_INGEST_API_PORT; fixed /v1/connections route
+        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- INGEST is ARTIO_INGEST_API or http://127.0.0.1:$ARTIO_INGEST_API_PORT; fixed /v1/connections route
             state = json.loads(r.read()).get("credential")
     except urllib.error.HTTPError as e:
         detail = e.read().decode()[:300]
         if e.code != 409:
             sys.exit(f"ehr: {connection_name(kind)} was refused ({e.code}): {detail}")
         # Already added, by an earlier run of this procedure: what it says now.
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-        with urllib.request.urlopen(f"{INGEST}/v1/connections", timeout=30) as r:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- INGEST is ARTIO_INGEST_API or http://127.0.0.1:$ARTIO_INGEST_API_PORT; fixed /v1/connections route
+        with urllib.request.urlopen(f"{INGEST}/v1/connections", timeout=30) as r:  # nosec B310 -- INGEST is ARTIO_INGEST_API or http://127.0.0.1:$ARTIO_INGEST_API_PORT; fixed /v1/connections route
             state = next((c.get("credential") for c in json.loads(r.read())
                           if c["name"] == connection_name(kind)), None)
     if state not in ("resolved", "runtime"):
@@ -490,8 +490,8 @@ def _drop_lake(kind: str) -> None:
         url = (f"http://127.0.0.1:{_port('ARTIO_CATALOG_PORT', '8182')}/v1/namespaces/{DS['namespace']}/tables/"
                f"{S.PREFIX[kind]}_{table}?purgeRequested=true")
         try:
-            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-            urllib.request.urlopen(urllib.request.Request(url, method="DELETE"), timeout=30).close()  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- loopback catalog on $ARTIO_CATALOG_PORT; namespace from DATASETS, table from the schema PREFIX/TABLES constants
+            urllib.request.urlopen(urllib.request.Request(url, method="DELETE"), timeout=30).close()  # nosec B310 -- loopback catalog on $ARTIO_CATALOG_PORT; namespace from DATASETS, table from the schema PREFIX/TABLES constants
             dropped += 1
         except urllib.error.HTTPError as e:
             if e.code != 404:
@@ -510,8 +510,8 @@ def _lake_rows(table: str) -> int | None:
     replace that day's partition, so one day's rows is the whole table here."""
     ns, tbl = table.split(".", 1)
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-        with urllib.request.urlopen(f"http://127.0.0.1:{_port('ARTIO_CATALOG_PORT', '8182')}/v1/namespaces/{ns}/tables/{tbl}", timeout=30) as r:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- loopback catalog on $ARTIO_CATALOG_PORT; ns/tbl are the DATASETS namespace and this script's own pipeline table name
+        with urllib.request.urlopen(f"http://127.0.0.1:{_port('ARTIO_CATALOG_PORT', '8182')}/v1/namespaces/{ns}/tables/{tbl}", timeout=30) as r:  # nosec B310 -- loopback catalog on $ARTIO_CATALOG_PORT; ns/tbl are the DATASETS namespace and this script's own pipeline table name
             m = json.loads(r.read())["metadata"]
     except (urllib.error.URLError, KeyError, ValueError):
         return None
@@ -530,7 +530,7 @@ def change(kind: str) -> dict[str, int]:
     prefix = S.PREFIX[kind]
     tables = [t for t in S.TABLES if any(c[0] == "updated_ts" for c in S.TABLES[t])]
     mod = (lambda pk: f"{pk} % 20 = 0") if kind in ("sqlserver", "sybase", "sqlite") else (lambda pk: f"MOD({pk}, 20) = 0")
-    stmts = {t: f"UPDATE {prefix}_{t} SET updated_ts = '{CHANGED_TS}' WHERE {mod(S.primary_key(t))}"  # nosec B608 -- demo tooling, not shipped: talks to the demo's own local services
+    stmts = {t: f"UPDATE {prefix}_{t} SET updated_ts = '{CHANGED_TS}' WHERE {mod(S.primary_key(t))}"  # nosec B608 -- prefix, table and key from the schema PREFIX/TABLES/primary_key constants; CHANGED_TS is a literal
              for t in tables}
     counts: dict[str, int] = {}
     # The rows the WHERE above picks: keys run from 100001 up.
@@ -623,8 +623,8 @@ def call(method: str, path: str, body=None):
     req = urllib.request.Request(API + path, method=method, headers=H,
                                  data=json.dumps(body).encode() if body is not None else None)
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- API is http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/projects/retail-banking; paths are this script's own routes
+        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- API is http://127.0.0.1:$ARTIO_ORCHESTRA_PORT/projects/retail-banking; paths are this script's own routes
             return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()[:300]

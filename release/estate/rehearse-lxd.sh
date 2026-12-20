@@ -291,7 +291,6 @@ cmd_reboot() {
 		sleep 2
 	done
 	ready() {
-		# shellcheck disable=SC2029
 		ssh "root@$ip" '. /etc/xogta/estate.conf; ok=yes
 			for p in $(systemctl list-unit-files "xogta-*.service" --no-legend | awk "{print \$1}"); do
 				systemctl is-enabled -q "$p" || continue

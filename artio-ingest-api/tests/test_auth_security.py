@@ -35,7 +35,7 @@ def ldap_config(monkeypatch):
 ])
 def test_real_ldap_tls_boundary(tmp_path, monkeypatch, ldap_config, trust, hostname, expected):
     """A rogue TLS directory must not see the bind; a trusted one must work."""
-    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- test-only: RSA-2048 throwaway key for a test IdP/TLS fixture
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- test-only: throwaway key for the self-signed LDAP server certificate in test_real_ldap_tls_boundary
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
     now = datetime.now(timezone.utc)

@@ -11,7 +11,6 @@ D=$(cd "$(dirname "$0")/.." && pwd); ST="$D/.state/vault"
 [ $# -ge 2 ] || { echo "usage: vault/put.sh <path under secret/artio/> <key> [<key>...]" >&2; exit 2; }
 p="$1"; shift
 . "$ST/root.env"
-args=""
 # The terminal's line editor holds at most 1024 characters of one line (macOS
 # MAX_CANON), which a pasted service-account key exceeds: the line is cut and
 # Return never arrives. The prompt therefore reads the terminal itself with
@@ -35,10 +34,13 @@ finally:
     termios.tcsetattr(fd, termios.TCSANOW, old)
 sys.stdout.write(buf.decode())'
 }
+# The values travel as one JSON object on stdin (vault kv put ... -): each
+# stays whole whatever it holds (a DSN's spaces, a glob character), and none
+# is on a command line where ps would show it.
+json='{}'
 for k in "$@"; do
   printf '%s: ' "$k" >&2; v=$(readsecret); printf '\n' >&2
-  args="$args $k=$v"
+  json=$(J=$json K=$k V=$v python3 -c 'import json, os; d = json.loads(os.environ["J"]); d[os.environ["K"]] = os.environ["V"]; print(json.dumps(d))')
 done
-# shellcheck disable=SC2086
-docker exec -i -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$VAULT_ROOT_TOKEN" artio-vault vault kv put -mount=secret "artio/$p" $args >/dev/null
+printf '%s' "$json" | VAULT_TOKEN=$VAULT_ROOT_TOKEN docker exec -i -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN artio-vault vault kv put -mount=secret "artio/$p" - >/dev/null
 echo "secret/artio/$p written: $*"

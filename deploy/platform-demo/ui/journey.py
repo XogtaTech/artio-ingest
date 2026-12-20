@@ -45,8 +45,8 @@ def api(method, path, body=None):
     req = urllib.request.Request(API + path, method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Content-Type": "application/json"})
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-    with urllib.request.urlopen(req, timeout=600) as r:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- API is http://127.0.0.1:$ARTIO_INGEST_API_PORT (_port, ports.env); paths are this script's own routes
+    with urllib.request.urlopen(req, timeout=600) as r:  # nosec B310 -- API is http://127.0.0.1:$ARTIO_INGEST_API_PORT (_port, ports.env); paths are this script's own routes
         return json.loads(r.read() or b"{}")
 
 

@@ -294,7 +294,7 @@ func (s *oauthServer) handler(t *testing.T) http.HandlerFunc {
 				expires = 3600
 			}
 			w.Header().Set("Content-Type", "application/json")
-			// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter -- test-only: test harness or fixture, never shipped
+			// nosemgrep: go.lang.security.audit.xss.no-fprintf-to-responsewriter.no-fprintf-to-responsewriter -- test-only: fake OAuth server in client_test.go; the body is a fixed JSON literal filled with two integers (mints, expires), no request data
 			fmt.Fprintf(w, `{"access_token":"minted-%d","token_type":"Bearer","expires_in":%d}`,
 				s.mints, expires)
 			return

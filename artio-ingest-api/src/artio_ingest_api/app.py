@@ -103,8 +103,8 @@ def _vault_answers() -> None:
     if not uri:
         return
     import urllib.request
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- operator-configured Vault liveness URI from the environment
-    with urllib.request.urlopen(uri.rstrip("/") + "/live", timeout=3) as resp:  # noqa: S310  # nosec B310 -- operator-configured Vault liveness URI from the environment
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URI is ARTIO_VAULT_URI (licence.VAULT_URI_ENV) from the API's environment, set by the deployer; fixed /live suffix
+    with urllib.request.urlopen(uri.rstrip("/") + "/live", timeout=3) as resp:  # noqa: S310  # nosec B310 -- URI is ARTIO_VAULT_URI (licence.VAULT_URI_ENV) from the API's environment, set by the deployer; fixed /live suffix
         if resp.status != 200:
             raise RuntimeError(f"vault answered {resp.status}")
 

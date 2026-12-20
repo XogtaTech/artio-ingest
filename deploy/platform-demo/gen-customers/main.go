@@ -14,7 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"hash/fnv"
-	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- demo: synthetic data generator, not used for security
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- math/rand gives each customer a generator seeded from an FNV hash of its id, so re-runs and chunks reproduce the same synthetic rows; nothing secret comes from it
 	"math/rand"
 	"os"
 	"strings"
@@ -51,7 +51,7 @@ const branches = 60
 func seeded(id int64) *rand.Rand {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "cust-%d", id)
-	return rand.New(rand.NewSource(int64(h.Sum64()))) // #nosec G115 G404 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values; demo/benchmark data generator, never shipped in a product binary; deterministic seeded synthetic data, not a security use
+	return rand.New(rand.NewSource(int64(h.Sum64()))) // #nosec G115 G404 -- the uint64 FNV-1a hash of the customer id is reinterpreted as an int64 seed (wraparound intended); it seeds synthetic-row generation, not a security use
 }
 
 func date(r *rand.Rand, from, to int) string {
@@ -64,7 +64,7 @@ func date(r *rand.Rand, from, to int) string {
 func digits(r *rand.Rand, n int) string {
 	b := make([]byte, n)
 	for i := range b {
-		b[i] = byte('0' + r.Intn(10)) // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
+		b[i] = byte('0' + r.Intn(10)) // #nosec G115 -- r.Intn(10) is 0..9, so '0'+digit is an ASCII digit byte
 	}
 	return string(b)
 }
@@ -184,7 +184,7 @@ func main() {
 		var err error
 		if name == "-" {
 			f = os.Stdout
-		} else if f, err = os.Create(name); err != nil { // #nosec G304 -- demo/benchmark data generator, never shipped in a product binary; reads or writes the path its own flag names
+		} else if f, err = os.Create(name); err != nil { // #nosec G304 -- name is -out (with %d filled from the chunk number), the output file the operator asked this generator to write
 			panic(err)
 		}
 		w = bufio.NewWriterSize(f, 4<<20)

@@ -160,5 +160,6 @@ func rewriteManifest(path string, raw []byte, remaining []manifest.Pending) erro
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(final, '\n'), 0o640) // #nosec G306 -- 0640: group-readable by design so the delivery/operator group can read run evidence; contains no secret
+	// 0600, as manifest.Write creates it: a rewrite must not widen the mode.
+	return os.WriteFile(path, append(final, '\n'), 0o600)
 }

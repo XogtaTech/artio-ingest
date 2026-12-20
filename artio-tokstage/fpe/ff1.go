@@ -379,14 +379,14 @@ func (f *FF1) round(dst []uint16, tweak []byte, x []uint16, invert bool) ([]uint
 	// P is one block and fixed for the whole call.
 	var pblk [16]byte
 	pblk[0], pblk[1], pblk[2] = 1, 2, 1
-	// #nosec G115 -- SP 800-38G P block: radix (<= 65536) as 3 bytes big-endian and u mod 256
+	// #nosec G115 -- SP 800-38G P block, [radix]^3 high byte: New refuses radix > 65536, so radix>>16 is 0 or 1
 	pblk[3] = byte(f.radix >> 16) // [radix]^3, big-endian
-	pblk[4] = byte(f.radix >> 8)  // #nosec G115 -- SP 800-38G P block: radix (<= 65536) as 3 bytes big-endian and u mod 256
-	pblk[5] = byte(f.radix)       // #nosec G115 -- SP 800-38G P block: radix (<= 65536) as 3 bytes big-endian and u mod 256
+	pblk[4] = byte(f.radix >> 8)  // #nosec G115 -- SP 800-38G P block, [radix]^3 middle byte: byte() keeps bits 8-15 of radix, the truncation the encoding asks for
+	pblk[5] = byte(f.radix)       // #nosec G115 -- SP 800-38G P block, [radix]^3 low byte: byte() keeps bits 0-7 of radix, the truncation the encoding asks for
 	pblk[6] = 10
-	pblk[7] = byte(u % 256)                            // #nosec G115 -- SP 800-38G P block: radix (<= 65536) as 3 bytes big-endian and u mod 256
-	binary.BigEndian.PutUint32(pblk[8:12], uint32(n))  // #nosec G115 -- n <= MaxUint32, checked above
-	binary.BigEndian.PutUint32(pblk[12:16], uint32(t)) // #nosec G115 -- t <= MaxUint32, checked above
+	pblk[7] = byte(u % 256)                            // #nosec G115 -- SP 800-38G P block, [u mod 256]^1: u is a non-negative split length, so u % 256 is 0..255
+	binary.BigEndian.PutUint32(pblk[8:12], uint32(n))  // #nosec G115 -- n <= MaxUint32: the ErrDomain check on n and t above returns before P is built
+	binary.BigEndian.PutUint32(pblk[12:16], uint32(t)) // #nosec G115 -- t <= MaxUint32: the ErrDomain check on n and t above returns before P is built
 
 	// (-t - bLen - 1) mod 16, kept non-negative.
 	pad := ((-t-p.bLen-1)%16 + 16) % 16
@@ -686,7 +686,7 @@ func (f *FF1) strInto(out []uint16, v *big.Int, w *work) {
 		acc := w.rem.Uint64()
 		for j := 0; j < f.chunk; j++ {
 			i--
-			out[i] = uint16(acc % uint64(f.radix)) // #nosec G115 -- SP 800-38G P block: radix (<= 65536) as 3 bytes big-endian and u mod 256
+			out[i] = uint16(acc % uint64(f.radix)) // #nosec G115 -- acc % radix < radix, and New refuses radix > 65536, so each numeral is at most 65535
 			acc /= uint64(f.radix)
 		}
 	}
@@ -694,7 +694,7 @@ func (f *FF1) strInto(out []uint16, v *big.Int, w *work) {
 	acc := w.quo.Uint64()
 	for i > 0 {
 		i--
-		out[i] = uint16(acc % uint64(f.radix)) // #nosec G115 -- SP 800-38G P block: radix (<= 65536) as 3 bytes big-endian and u mod 256
+		out[i] = uint16(acc % uint64(f.radix)) // #nosec G115 -- acc % radix < radix, and New refuses radix > 65536, so each numeral is at most 65535
 		acc /= uint64(f.radix)
 	}
 }

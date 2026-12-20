@@ -30,7 +30,7 @@ func CheckFileFieldIDs(parquetPath string, fields []SchemaField) error {
 	if !ok {
 		return nil
 	}
-	f, err := os.Open(local) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(local) // #nosec G304 -- parquetPath is the first -input-manifest data file (createFrom/batchLocal in main.go); localFile returns ok=false for object-store URIs, so only a local file is opened
 	if err != nil {
 		return fmt.Errorf("open %s to read its field ids: %w", local, err)
 	}
@@ -94,7 +94,7 @@ func FileColumnsMissingFrom(parquetPath string, fields []SchemaField) ([]string,
 	if !ok {
 		return nil, nil
 	}
-	f, err := os.Open(local) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(local) // #nosec G304 -- parquetPath is paths[0] from fileColumnsFollow, the first -input-manifest data file; localFile returns ok=false for object-store URIs
 	if err != nil {
 		return nil, fmt.Errorf("open %s to read its columns: %w", local, err)
 	}

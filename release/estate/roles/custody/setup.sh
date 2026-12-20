@@ -22,14 +22,14 @@
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # lib.sh is copied beside this script in the role archive (package-estate.sh), so it is not at this path in the repo
 . "$here/lib.sh"
 
 need_root
 os_check
 
 : "${XOGTA_ESTATE_CONF:=/etc/xogta/estate.conf}"
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090 # the estate description install.sh passes in XOGTA_ESTATE_CONF; its path is known only at install time
 . "$XOGTA_ESTATE_CONF"
 THIS_BIND_IP=${THIS_BIND_IP:-${THIS_MESH_IP:-}}
 : "${THIS_BIND_IP:?estate.conf must set THIS_BIND_IP}"
@@ -45,7 +45,7 @@ for f in ca.pem host.crt host.key; do
 	[ -r "$TLS/$f" ] || fail "missing $TLS/$f (estate.sh issues it from the estate CA)"
 done
 [ -r /etc/xogta/secrets.env ] || fail "missing /etc/xogta/secrets.env (estate.sh writes it)"
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # /etc/xogta/secrets.env exists only on an installed host (estate.sh writes it)
 . /etc/xogta/secrets.env
 : "${CUSTODY_SOURCE_CREDENTIAL:?secrets.env must set CUSTODY_SOURCE_CREDENTIAL}"
 
@@ -178,7 +178,7 @@ install -d -m 0700 /run/xogta
 
 VAULT_UNSEAL_KEY="" VAULT_ROOT_TOKEN="" VAULT_INSTALLER_ROLE_ID="" VAULT_INSTALLER_SECRET_ID=""
 handoff=no
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090 # $OPERATOR_ENV is /run/xogta/vault-operator.env, written on this host at run time
 [ -s "$OPERATOR_ENV" ] && . "$OPERATOR_ENV"
 
 # unseal_key_here prints the key this host keeps (VAULT_UNSEAL=local), if any.
@@ -403,7 +403,7 @@ pg_install
 # generated, and the services were handed a password that the existing tok_app
 # role did not have. Every re-install broke its own database login.
 if [ -r /etc/xogta/custody-pg.env ]; then
-	# shellcheck disable=SC1091
+	# shellcheck disable=SC1091 # /etc/xogta/custody-pg.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/custody-pg.env
 fi
 if [ -n "${CUSTODY_REPL_PASS:-}" ]; then

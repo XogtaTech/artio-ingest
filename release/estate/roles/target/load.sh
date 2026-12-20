@@ -18,7 +18,7 @@ manifest=${1:?usage: load.sh <manifest.json> <namespace.table>}
 table=${2:?usage: load.sh <manifest.json> <namespace.table>}
 [ -r "$manifest" ] || { echo "error: no manifest at $manifest" >&2; exit 1; }
 
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # estate.conf and target.env exist only on an installed target host (install.sh and setup.sh write them)
 set -a; . /etc/xogta/estate.conf; . /etc/xogta/target.env; set +a
 BIN=${XOGTA_BIN_DIR:-/usr/local/bin}
 MASTER_PORT=${S3_MASTER_PORT:-9333}
