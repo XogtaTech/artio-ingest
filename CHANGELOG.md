@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Security
+- artio-extract moves to `github.com/xogtatech/avro/v2` v2.31.0-artio.2. The fork's own
+  manifest now requires klauspost/compress 1.20.2 and golang.org/x/mod 0.40.0
+  (this module already resolved a fixed compress), and its date and
+  time-millis encoders refuse values outside int32 instead of wrapping. The
+  fork's zstd encoder is not reached from here; govulncheck is clean.
 
 - artio-extract kafka: TLS to a broker always verifies the certificate chain
   and the broker's hostname. `ssl.endpoint.identification.algorithm` set
