@@ -19,7 +19,54 @@
     <hadoop.version>3.1.4</hadoop.version>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Kept in step with ../hms/pom.xml and artio-dr's cdp-floor fixture. -->
+    <jackson.version>2.18.13</jackson.version>
+    <log4j2.version>2.25.6</log4j2.version>
+    <guava.version>33.8.0-jre</guava.version>
   </properties>
+  <!--
+    Test-only: this cluster stands in for a customer's and is never packaged
+    (ci/no-test-jars.sh checks every release archive). What defines the floor
+    stays at the cluster's release: Hadoop 3.1.4 (hadoop-common and the rest;
+    -Dhadoop.version=3.4.2 for Cloudera 7.3.5's line), protobuf-java 2.5.0
+    (Hadoop 3.1's RPC is generated against it), Jackson 1 and commons-lang 2.6
+    (Hadoop 3.1 calls them; neither has a compatible patched release). The
+    libraries below are only carried along, and the kerberos-cdp CI job passes
+    with them at patched releases.
+  -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.logging.log4j</groupId>
+        <artifactId>log4j-bom</artifactId>
+        <version>${log4j2.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.google.guava</groupId>
+        <artifactId>guava</artifactId>
+        <version>${guava.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <version>3.18.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.httpcomponents</groupId>
+        <artifactId>httpclient</artifactId>
+        <version>4.5.13</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
   <dependencies>
     <dependency>
       <groupId>org.apache.hadoop</groupId>
@@ -61,11 +108,13 @@
       <artifactId>jaxb-api</artifactId>
       <version>2.2.11</version>
     </dependency>
-    <!-- KeyStoreTestUtil's certificates; Hadoop 3.1 declares it test-scoped. -->
+    <!-- KeyStoreTestUtil's certificates; Hadoop 3.1 declares it test-scoped.
+         bcprov-jdk18on is the maintained line of bcprov-jdk15on and still
+         has the X509V1CertificateGenerator KeyStoreTestUtil calls. -->
     <dependency>
       <groupId>org.bouncycastle</groupId>
-      <artifactId>bcprov-jdk15on</artifactId>
-      <version>1.60</version>
+      <artifactId>bcprov-jdk18on</artifactId>
+      <version>1.87</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>

@@ -300,6 +300,18 @@ jobs:
       - name: bus-renew.sh against a stubbed kubectl
         run: deploy/platform-demo/cloud/aws/test/bus-renew-test.sh
 
+  # The Kerberos test cluster's libraries (tests/kerberos-cdp, some at the
+  # Cloudera floor's own old releases) never reach a release archive: both
+  # packagers run ci/no-test-jars.sh on what they build, and this proves the
+  # check refuses them and that both packagers still call it.
+  no-test-jars:
+    name: no test-cluster jars in releases
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck ci/no-test-jars.sh
+      - run: ci/no-test-jars.sh --self-test
+
   artio-ingest-api:
     name: python artio-ingest-api
     runs-on: ubuntu-24.04

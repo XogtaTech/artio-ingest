@@ -167,6 +167,9 @@ echo "$targets" | while IFS=: read -r target wanted; do
 	rm -rf "$root"
 done
 
+# Nothing from the Kerberos test cluster (tests/kerberos-cdp) is released.
+sh "$here/ci/no-test-jars.sh" "$stage"/*.tar.gz
+
 ( cd "$stage" && sha256 *.tar.gz >SHA256SUMS )
 
 mv "$stage" "$out/$version"

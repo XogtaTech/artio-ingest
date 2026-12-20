@@ -499,6 +499,9 @@ artio-orchestra/deploy/helm/postgres:-:-" "$root"
 	done
 done
 
+# Nothing from the Kerberos test cluster (tests/kerberos-cdp) is released.
+sh "$here/ci/no-test-jars.sh" "$stage"/*.tar.gz
+
 ( cd "$stage" && sha256 *.tar.gz >SHA256SUMS )
 
 mv "$stage" "$out/$version"

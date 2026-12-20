@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- artio-ingest-api: registrations of one pipeline by several API workers
+  take turns. Staging, the change in Orchestra, `CURRENT` and the removal of
+  old revisions run under one exclusive lock per pipeline
+  (`<pipelines>/locks/<name>.lock`), so one registration can no longer
+  remove a revision another is about to activate, or write a stale
+  `CURRENT` after a newer change. After the change the job is read back:
+  `CURRENT` names the revision Orchestra holds, and nothing is removed
+  unless that is the one just registered.
+- Cloud demo (AWS): `bus-renew.sh` writes nothing unless every Secret read
+  succeeded. A refused, timed-out or failed read used to look like an empty
+  Secret, which `bus-cert.sh` took for a first installation and answered
+  with a new CA. Only an explicit NotFound of all three Secrets is a first
+  installation now; any other failed read stops before a write or restart.
+  Writes carry the `resourceVersion` read, so concurrent renewals conflict
+  instead of overwriting each other. Tested against a stubbed kubectl in CI.
+
+### Security
+
+- tests/kerberos-cdp: the test cluster's carried-along libraries are at
+  patched releases (Jackson 2.18.13, Log4j 2.25.6, Guava 33.8.0-jre, Derby
+  10.14.2.0, commons-lang3 3.18.0, httpclient 4.5.13, bcprov-jdk18on 1.87).
+  What defines the Cloudera 7.3.1 SP3 floor under test stays: Hadoop 3.1.4,
+  Hive 3.1.3, libthrift 0.9.3, protobuf-java 2.5.0, Jackson 1 and
+  commons-lang 2.6. `ci/no-test-jars.sh` refuses any release archive that
+  carries the test cluster's libraries; both packagers run it, and CI runs
+  its self-test.
+
 ## v1.7.1 — 2026-12-19
 
 Modules released with it: `artio-run/v1.6.1`. Every other module is as at
