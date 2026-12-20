@@ -142,12 +142,32 @@ fi
     if [ ! -f "$H/lib/libdb2.dylib" ] && [ ! -f "$H/lib/libdb2.so" ]; then
       echo "  IBM Db2 clidriver, into $HOME/.artio/db2"
       mkdir -p "$HOME/.artio/db2"
-      # go list names a module's directory only once it is downloaded, which
-      # on a fresh machine it is not yet.
-      ( cd "$ESTATE/artio-ingest/artio-extract" && go mod download github.com/ibmdb/go_ibm_db &&
-        setup=$(go list -m -f '{{.Dir}}' github.com/ibmdb/go_ibm_db)/installer/setup.go &&
-        cp "$setup" "$HOME/.artio/db2/setup.go" && chmod u+w "$HOME/.artio/db2/setup.go" &&
-        cd "$HOME/.artio/db2" && go run setup.go "$HOME/.artio/db2" >/dev/null )
+      # From IBM's own ibmdb/db2drivers repository at a pinned commit
+      # (v12.1.4): public.dhe.ibm.com refuses scripted downloads (403), and a
+      # commit cannot change under the digest each archive is checked
+      # against. DB2_CLIDRIVER_URL names another, with DB2_CLIDRIVER_SHA256.
+      case "$(uname -s)/$(uname -m)" in
+        Darwin/arm64) cli=macarm64_odbc_cli.tar.gz sum=188adacc6a6efd2381f5315bac16b42f0c719ea8c2fce0a1f7a8950e68f84011 ;;
+        Darwin/x86_64) cli=macos64_odbc_cli.tar.gz sum=8422b3ec74564ab737fc7a3caf173ab378d4654d1f2093bfca7db0a93ce154d8 ;;
+        Linux/x86_64) cli=linuxx64_odbc_cli.tar.gz sum=77b754d19be2cd5c55f6feb8bd951c2b17aa6646289944855612c5a2ac555f55 ;;
+        *) echo "IBM publishes no CLI driver for $(uname -s)/$(uname -m) that this setup knows" >&2; exit 1 ;;
+      esac
+      url=https://raw.githubusercontent.com/ibmdb/db2drivers/357e6081de0b2f794f18b5490e6cab6b1b84340a/clidriver/$cli
+      if [ -n "${DB2_CLIDRIVER_URL:-}" ]; then
+        url=$DB2_CLIDRIVER_URL
+        sum=${DB2_CLIDRIVER_SHA256:?DB2_CLIDRIVER_URL is set: give DB2_CLIDRIVER_SHA256, the sha256 of that archive}
+      fi
+      sum=${DB2_CLIDRIVER_SHA256:-$sum}
+      part="$HOME/.artio/db2/$cli.part"
+      curl -fsSL -C - --connect-timeout 20 --retry 5 -o "$part" "$url" ||
+        { echo "could not fetch IBM's CLI driver from $url" >&2; exit 1; }
+      got=$( (sha256sum "$part" 2>/dev/null || shasum -a 256 "$part") | awk '{print $1}')
+      if [ "$got" != "$sum" ]; then
+        rm -f "$part"
+        echo "IBM's CLI driver from $url has sha256 $got, not $sum; not installed" >&2
+        exit 1
+      fi
+      tar -xzf "$part" -C "$HOME/.artio/db2" && rm -f "$part"
     fi
     printf '  %-30s' "artio-extract (with Db2)"
     ( cd "$ESTATE/artio-ingest/artio-extract" &&

@@ -33,11 +33,17 @@ artio-extract's DB2 support is behind the `db2sql` build tag because it needs
 CGO and IBM's CLI driver. The driver is the operator's to install and is
 not bundled with Artio Ingest — see [native-drivers.md](native-drivers.md) for why,
 and for the ODBC equivalent. IBM does publish an arm64 macOS build, which is
-easy to miss:
+easy to miss. public.dhe.ibm.com refuses scripted downloads, so take it from
+IBM's own driver repository at the commit the platform pins (v12.1.4), and
+check it:
 
-    curl -sSLO https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/\
-    drivers/odbc_cli/macarm64_odbc_cli.tar.gz
+    curl -fsSLO https://raw.githubusercontent.com/ibmdb/db2drivers/\
+    357e6081de0b2f794f18b5490e6cab6b1b84340a/clidriver/macarm64_odbc_cli.tar.gz
+    echo "188adacc6a6efd2381f5315bac16b42f0c719ea8c2fce0a1f7a8950e68f84011  macarm64_odbc_cli.tar.gz" |
+      shasum -a 256 -c -
     tar xzf macarm64_odbc_cli.tar.gz -C ~/.artio/
+
+(`ARTIO_WITH_DB2=1 ./setup.sh` in the platform demo does this for you.)
 
 Then build:
 

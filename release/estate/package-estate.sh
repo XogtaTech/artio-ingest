@@ -48,7 +48,11 @@
 #                                             does. The driver comes from
 #                                             ARTIO_DB2_CLIDRIVER_TGZ or
 #                                             ~/.artio/db2/linuxx64_odbc_cli.tar.gz,
-#                                             fetched from IBM once if absent, and
+#                                             fetched once if absent from IBM's
+#                                             ibmdb/db2drivers at a pinned commit
+#                                             (v12.1.4) and checked against its
+#                                             sha256 (DB2_CLIDRIVER_URL and
+#                                             DB2_CLIDRIVER_SHA256 override both), and
 #                                             is not put in the archive: the host
 #                                             installs its own (roles/source/setup.sh)
 set -eu
@@ -321,11 +325,26 @@ build_db2_extract() {
 	cli_tgz=${ARTIO_DB2_CLIDRIVER_TGZ:-$HOME/.artio/db2/linuxx64_odbc_cli.tar.gz}
 	if [ ! -s "$cli_tgz" ]; then
 		mkdir -p "$(dirname "$cli_tgz")"
-		cli_url=${DB2_CLIDRIVER_URL:-https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/linuxx64_odbc_cli.tar.gz}
+		# IBM's own driver repository at a fixed commit: public.dhe.ibm.com
+		# refuses scripted downloads (403), and a commit cannot change under
+		# the digest. Another URL needs its own DB2_CLIDRIVER_SHA256.
+		if [ -n "${DB2_CLIDRIVER_URL:-}" ]; then
+			cli_url=$DB2_CLIDRIVER_URL
+			cli_sha=${DB2_CLIDRIVER_SHA256:?DB2_CLIDRIVER_URL is set: give DB2_CLIDRIVER_SHA256, the sha256 of that archive}
+		else
+			cli_url=https://raw.githubusercontent.com/ibmdb/db2drivers/357e6081de0b2f794f18b5490e6cab6b1b84340a/clidriver/linuxx64_odbc_cli.tar.gz
+			cli_sha=${DB2_CLIDRIVER_SHA256:-77b754d19be2cd5c55f6feb8bd951c2b17aa6646289944855612c5a2ac555f55}
+		fi
 		echo "  db2: fetching IBM's CLI driver into $cli_tgz"
-		curl -fsSL -C - --connect-timeout 20 --retry 5 -o "$cli_tgz.part" "$cli_url" &&
-			mv "$cli_tgz.part" "$cli_tgz" ||
+		curl -fsSL -C - --connect-timeout 20 --retry 5 -o "$cli_tgz.part" "$cli_url" ||
 			{ echo "DB2_CLIDRIVER: could not fetch $cli_url" >&2; exit 1; }
+		got=$(sha256 "$cli_tgz.part" | awk '{print $1}')
+		if [ "$got" != "$cli_sha" ]; then
+			rm -f "$cli_tgz.part"
+			echo "DB2_CLIDRIVER: $cli_url has sha256 $got, not $cli_sha; nothing kept" >&2
+			exit 1
+		fi
+		mv "$cli_tgz.part" "$cli_tgz"
 	fi
 	gzip -t "$cli_tgz" || { echo "DB2_CLIDRIVER: $cli_tgz is not a complete archive" >&2; exit 1; }
 	db2_ld="$(stamp_for artio-ingest)"

@@ -519,7 +519,10 @@ UNIT
 		# IBM's CLI driver, which artio-extract-db2 is linked against (its
 		# rpath is /opt/xogta/db2/clidriver/lib). It is IBM's to publish and is
 		# not in the release; first of: DB2_CLIDRIVER_TGZ, a file already on
-		# this host; one in /opt/xogta/release; IBM's download.
+		# this host; one in /opt/xogta/release; IBM's download, from its
+		# ibmdb/db2drivers repository at a pinned commit (v12.1.4;
+		# public.dhe.ibm.com refuses scripted downloads), checked against its
+		# sha256. DB2_CLIDRIVER_URL names another, with DB2_CLIDRIVER_SHA256.
 		CLI=/opt/xogta/db2/clidriver
 		if [ ! -e "$CLI/lib/libdb2.so.1" ]; then
 			cli_tgz=linuxx64_odbc_cli.tar.gz
@@ -529,7 +532,14 @@ UNIT
 			done
 			[ -z "$src" ] && [ -n "${DB2_CLIDRIVER_TGZ:-}" ] && fail "DB2_CLIDRIVER_TGZ=$DB2_CLIDRIVER_TGZ is not readable"
 			if [ -z "$src" ]; then
-				url=${DB2_CLIDRIVER_URL:-https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$cli_tgz}
+				if [ -n "${DB2_CLIDRIVER_URL:-}" ]; then
+					url=$DB2_CLIDRIVER_URL
+					[ -n "${DB2_CLIDRIVER_SHA256:-}" ] || fail "DB2_CLIDRIVER_URL is set: give DB2_CLIDRIVER_SHA256, the sha256 of that archive"
+					want=$DB2_CLIDRIVER_SHA256
+				else
+					url=https://raw.githubusercontent.com/ibmdb/db2drivers/357e6081de0b2f794f18b5490e6cab6b1b84340a/clidriver/$cli_tgz
+					want=${DB2_CLIDRIVER_SHA256:-77b754d19be2cd5c55f6feb8bd951c2b17aa6646289944855612c5a2ac555f55}
+				fi
 				say "  fetching IBM's CLI driver from ${url%/*}/"
 				src=/tmp/$cli_tgz
 				n=0
@@ -538,6 +548,11 @@ UNIT
 					[ "$n" -lt 4 ] || fail "could not download $url; set DB2_CLIDRIVER_TGZ to a copy on this host"
 					say "  try $n stopped; resuming"
 				done
+				got=$(sha256sum "$src" | awk '{print $1}')
+				if [ "$got" != "$want" ]; then
+					rm -f "$src"
+					fail "$url has sha256 $got, not $want"
+				fi
 			fi
 			gzip -t "$src" || fail "$src is not a complete gzip archive"
 			install -d -m 0755 /opt/xogta/db2
