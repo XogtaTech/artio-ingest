@@ -14,6 +14,13 @@
   identity is pinned: the size and digest reconciliation opens it only if it
   is still the same file, and it is checked again before and after
   artio-extract reads it, so a file swapped in after the check fails the run.
+
+- The GKE scale-run agent image (`deploy/platform-demo/scale-gcp/gke/agent.Dockerfile`)
+  no longer pipes `install.sh` into `sh`: it downloads it to a file and runs it
+  only when its sha256 matches `INSTALL_SHA256`, which `up.sh` computes from
+  the copy it uploaded to the release bucket. Its shell runs under
+  `pipefail`, and the Orchestra checkout installs with `-c constraints.txt`,
+  so every Python package is at its pinned version.
 - artio-extract moves to `github.com/xogtatech/avro/v2` v2.31.0-artio.2. The fork's own
   manifest now requires klauspost/compress 1.20.2 and golang.org/x/mod 0.40.0
   (this module already resolved a fixed compress), and its date and
