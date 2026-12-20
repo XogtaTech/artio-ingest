@@ -44,6 +44,7 @@ func unsignedDB(t *testing.T, rows string) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- test-only: rows are literals in this file, never input
 	if _, err := db.Exec(`CREATE TABLE u (t TINYINT, ut TINYINT UNSIGNED, us SMALLINT UNSIGNED,
 		um MEDIUMINT UNSIGNED, ui INT UNSIGNED, ubi BIGINT UNSIGNED);
 		INSERT INTO u VALUES ` + rows); err != nil {
