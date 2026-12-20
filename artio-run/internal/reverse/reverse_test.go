@@ -395,3 +395,149 @@ func readRun(t *testing.T, state string) Manifest {
 	}
 	return m
 }
+
+// kafkaContract delivers baseContract's columns to a Kafka topic.
+func kafkaContract() string {
+	return strings.Replace(baseContract, `destination:
+  connection: settlement
+  kind: file
+  path: out/chargebacks-${business_date}.csv
+  format: csv
+  mode: create
+`, `destination:
+  connection: settlement
+  kind: kafka
+  topic: chargebacks
+`, 1)
+}
+
+func kafkaConns(t *testing.T, dir string, props, refs map[string]string) string {
+	t.Helper()
+	entry := map[string]any{"driver": "kafka", "egress": "permitted", "properties": props}
+	if refs != nil {
+		entry["propertiesRef"] = refs
+	}
+	b, _ := json.Marshal(map[string]any{"connections": map[string]any{"settlement": entry}})
+	return write(t, dir, "kafka-conns.json", string(b))
+}
+
+func TestKafkaTransportInReverse(t *testing.T) {
+	brokers := "kafka.internal:9093"
+	cases := []struct {
+		name      string
+		revealed  bool
+		props     map[string]string
+		refs      map[string]string
+		refused   string // refusal fragment; "" for accepted
+		transport string
+		note      string // fragment of the note; "" for none
+	}{
+		{"revealed over tls", true, map[string]string{"brokers": brokers, "tls": "true"}, nil, "", "tls", ""},
+		{"revealed over tls 1, PLAIN", true, map[string]string{"brokers": brokers, "tls": "1", "sasl_mechanism": "PLAIN"}, nil, "", "tls", ""},
+		{"revealed over TRUE", true, map[string]string{"brokers": brokers, "tls": "TRUE"}, nil, "", "tls", ""},
+		{"revealed, tls absent", true, map[string]string{"brokers": brokers}, nil, "", "plaintext", `revealed columns ("card_number") travel to kafka topic chargebacks`},
+		{"revealed, tls false", true, map[string]string{"brokers": brokers, "tls": "false"}, nil, "", "plaintext", "unencrypted"},
+		{"revealed, PLAIN without tls", true, map[string]string{"brokers": brokers, "sasl_mechanism": "plain"}, nil, "", "plaintext", "SASL PLAIN password unencrypted"},
+		{"nothing revealed, plaintext", false, map[string]string{"brokers": brokers, "tls": "0"}, nil, "", "plaintext", ""},
+		{"mistyped tls", false, map[string]string{"brokers": brokers, "tls": "yes"}, nil, `tls "yes" is not a boolean`, "", ""},
+		{"mistyped tls on", true, map[string]string{"brokers": brokers, "tls": "ture"}, nil, `tls "ture" is not a boolean`, "", ""},
+		{"tls by reference", true, map[string]string{"brokers": brokers}, map[string]string{"tls": "env:KAFKA_TLS"}, "", "unknown", "gives tls as a reference"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			c, err := load(t, kafkaContract())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.revealed {
+				// A loaded reverse contract reveals at least one column; drop
+				// it to check a delivery that carries none.
+				for i := range c.Columns {
+					c.Columns[i].Reveal = nil
+				}
+			}
+			conns := kafkaConns(t, dir, tc.props, tc.refs)
+			checked, err := Validate(context.Background(), c, Options{ConnectionsFile: conns}, false)
+			if tc.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refused) {
+					t.Fatalf("want a refusal with %q, got %v", tc.refused, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if checked.Egress.Transport != tc.transport {
+				t.Fatalf("transport %q, want %q", checked.Egress.Transport, tc.transport)
+			}
+			if note := checked.Egress.TransportNote; (tc.note == "") != (note == "") || !strings.Contains(note, tc.note) {
+				t.Fatalf("note %q, want %q", note, tc.note)
+			}
+		})
+	}
+}
+
+// A malformed tls stops run before the vault is asked, a run directory
+// exists or artio-etl is started.
+func TestKafkaMalformedTLSRefusedBeforeAnyRow(t *testing.T) {
+	dir := t.TempDir()
+	body := kafkaContract()
+	c, err := load(t, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := write(t, dir, "c.yaml", body)
+	conns := kafkaConns(t, dir, map[string]string{"brokers": "kafka.internal:9092", "tls": "on"}, nil)
+	tok := fakeToken(t, dir, map[string]any{"sub": "payments/chargeback-recon", "iss": "https://o", "run_id": "orch-1"})
+	asked := false
+	v := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = true
+		http.Error(w, "no", http.StatusForbidden)
+	}))
+	defer v.Close()
+	t.Setenv(EnvCustodyURI, v.URL)
+	bin := filepath.Join(dir, "bin")
+	fakeETL(t, bin, `{"runId": "etl-1", "status": "succeeded"}`, 0)
+	state := filepath.Join(dir, "state")
+	err = Run(context.Background(), c, path, Options{StateDir: state, BinDir: bin, ConnectionsFile: conns, TokenFile: tok, BusinessDate: "2026-12-18"})
+	if err == nil || !strings.Contains(err.Error(), "is not a boolean") {
+		t.Fatalf("want a malformed-tls refusal, got %v", err)
+	}
+	if asked {
+		t.Fatal("the vault was asked before the setting was refused")
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("a run directory was made: %v", err)
+	}
+}
+
+// Revealed columns over plaintext are delivered, and run.json says so.
+func TestKafkaPlaintextIsRecordedNotRefused(t *testing.T) {
+	dir := t.TempDir()
+	body := kafkaContract()
+	c, err := load(t, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := write(t, dir, "c.yaml", body)
+	conns := kafkaConns(t, dir, map[string]string{"brokers": "kafka.internal:9092", "sasl_mechanism": "PLAIN"}, nil)
+	tok := fakeToken(t, dir, map[string]any{"sub": "payments/chargeback-recon", "iss": "https://o", "run_id": "orch-1"})
+	v := fakeVault(t, nil)
+	defer v.Close()
+	t.Setenv(EnvCustodyURI, v.URL)
+	bin := filepath.Join(dir, "bin")
+	fakeETL(t, bin, `{"runId": "etl-1", "status": "succeeded", "rowsRead": {"delivered": 3},
+ "deliveries": [{"kind": "kafka", "rowCount": 3, "status": "committed"}],
+ "reveals": [{"name": "card_number", "column": "raw.card_txn.card_number", "requests": 1, "values": 2, "requestIds": ["v-1"]}]}`, 0)
+	state := filepath.Join(dir, "state")
+	if err := Run(context.Background(), c, path, Options{StateDir: state, BinDir: bin, ConnectionsFile: conns, TokenFile: tok, BusinessDate: "2026-12-18"}); err != nil {
+		t.Fatal(err)
+	}
+	m := readRun(t, state)
+	if m.Outcome != "succeeded" || m.Destination.Transport != "plaintext" ||
+		!strings.Contains(m.Destination.TransportNote, `revealed columns ("card_number")`) ||
+		!strings.Contains(m.Destination.TransportNote, "SASL PLAIN") {
+		t.Fatalf("outcome %s, transport %q, note %q", m.Outcome, m.Destination.Transport, m.Destination.TransportNote)
+	}
+}

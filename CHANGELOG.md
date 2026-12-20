@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- artio-run reverse: a Kafka delivery records its transport. `run.json`
+  carries `destination.transport` (`tls`, `plaintext`, or `unknown` when
+  `tls` is given by reference) and `destination.transport_note`;
+  `validate` and `run` warn when revealed columns, or a SASL PLAIN
+  password, would travel unencrypted. Artio enforces within its own
+  boundary and leaves a broker's transport to its owner, making the choice
+  visible rather than forbidden. A `tls` setting that is not a boolean
+  (`1`, `0`, `true`, `false`) is refused before any vault is asked, as
+  artio-etl refuses it.
+
 ### Fixed
 
 - artio-ingest-api: registrations of one pipeline by several API workers

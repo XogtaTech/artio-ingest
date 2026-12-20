@@ -288,6 +288,26 @@ clear column:
     local directory); clear values go only to a destination on premises, and this one
     would receive "card_number" (pci, revealed from vault-token)
 
+### Transport for a Kafka delivery
+
+Being on premises says where a destination is, not how the values travel
+to it. How a customer's broker is reached is its owner's policy: Artio
+enforces within its own boundary and leaves upstream and downstream policy
+to the owner, making the choice visible rather than forbidden. So a Kafka
+delivery is not refused for its transport; it is recorded, and said when
+it leaves anything unencrypted:
+
+| Connection `properties` | Result |
+|---|---|
+| `tls` other than `1`, `0`, `true`, `false` (any case) or absent | refused at `validate` and before `run` asks a vault: a malformed setting, never read as false |
+| `tls` true | `transport: tls`, verified against the system roots or `tls_ca`; there is no setting that skips verification |
+| `tls` false or absent | `transport: plaintext`, with a warning naming the revealed columns, and SASL PLAIN when it is used |
+| `tls` in `propertiesRef` | `transport: unknown`: artio-etl resolves it, artio-run cannot read it |
+
+`validate` prints the transport and any warning; `run` logs the warning,
+and `run.json` records `destination.transport` and
+`destination.transport_note`.
+
 ### Grants, checked before any row
 
 Every revealed column needs a grant for the run's identity and purpose

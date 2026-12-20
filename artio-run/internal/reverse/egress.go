@@ -53,6 +53,11 @@ type Connection struct {
 	URLRef   string `json:"urlRef"`
 	BasePath string `json:"basePath"`
 	Egress   string `json:"egress"`
+	// Properties are the driver's settings. artio-run reads only a Kafka
+	// connection's transport settings (tls, sasl_mechanism) from them, to
+	// record the transport.
+	Properties    map[string]string `json:"properties"`
+	PropertiesRef map[string]string `json:"propertiesRef"`
 }
 
 // LoadConnections reads a connections file ({"connections": {...}}).
@@ -79,6 +84,13 @@ type EgressDecision struct {
 	Driver      string `json:"driver"`
 	// BaseDir is the local directory of a file connection, when it is one.
 	BaseDir string `json:"base_dir,omitempty"`
+	// Transport is how a Kafka delivery reaches its brokers: "tls"
+	// (verified against the system roots or the entry's tls_ca),
+	// "plaintext", or "unknown" when tls is given by reference.
+	Transport string `json:"transport,omitempty"`
+	// TransportNote says what travels unencrypted, or why the transport is
+	// unknown; empty when there is nothing to say.
+	TransportNote string `json:"transport_note,omitempty"`
 }
 
 var cloudSchemes = []string{"s3://", "s3a://", "gs://", "abfs://", "abfss://", "wasb://", "wasbs://", "oss://", "https://", "http://"}
@@ -147,6 +159,87 @@ func (c *Contract) CheckEgress(dec EgressDecision) error {
 	}
 	return fmt.Errorf("egress in reverse: %s is protected (from %s); clear values go only to a destination on premises, and this one would receive %s",
 		dec.Destination, dec.Source, strings.Join(names, ", "))
+}
+
+// Transport in reverse.
+//
+// Where a destination is (egress above) and whether the run holds a grant
+// say nothing about how the values travel to it. How a customer's broker
+// is reached is the broker owner's policy, not Artio's: Artio enforces
+// within its own boundary and leaves upstream and downstream policy to the
+// owner, making the choice visible rather than forbidden. So a Kafka
+// delivery is never refused for its transport. What is checked here, before
+// a row is read, is what Artio owns:
+//
+//   - properties.tls is a boolean: 1, 0, true or false (any case), or
+//     absent for false. Anything else is refused as a malformed setting,
+//     never read as false (artio-etl parses it the same way).
+//   - The transport is recorded in run.json (destination.transport: tls or
+//     plaintext). TLS is always verified; there is no setting that skips it.
+//   - Revealed columns over plaintext, and SASL PLAIN without tls, are
+//     said: a warning at validate and run, and destination.transport_note.
+//
+// A tls given in propertiesRef is resolved only by artio-etl, so the
+// transport is recorded as "unknown" and said so.
+
+// parseBool reads a connection's boolean setting strictly; ok is false for
+// anything but 1, 0, true or false (any case) or an empty value.
+func parseBool(v string) (b, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return false, true
+	case "1", "true":
+		return true, true
+	case "0", "false":
+		return false, true
+	}
+	return false, false
+}
+
+// CheckTransport records how a Kafka delivery reaches its brokers in the
+// decision, with a note when revealed values or PLAIN credentials would
+// travel unencrypted. It refuses only a malformed tls setting. Other
+// destinations are left to their drivers.
+func (c *Contract) CheckTransport(conns map[string]Connection, dec *EgressDecision) error {
+	conn, ok := conns[c.Destination.Connection]
+	if !ok || conn.Driver != "kafka" {
+		return nil
+	}
+	name := c.Destination.Connection
+	if _, ref := conn.PropertiesRef["tls"]; ref {
+		dec.Transport = "unknown"
+		dec.TransportNote = fmt.Sprintf("connections entry %q gives tls as a reference, which artio-etl resolves; artio-run cannot say whether the delivery is encrypted", name)
+		return nil
+	}
+	tlsOn, ok := parseBool(conn.Properties["tls"])
+	if !ok {
+		return fmt.Errorf("transport in reverse: connections entry %q: tls %q is not a boolean (1, 0, true or false)", name, conn.Properties["tls"])
+	}
+	if tlsOn {
+		dec.Transport = "tls"
+		return nil
+	}
+	// Not refused: the broker's transport is its owner's choice (see above).
+	// It is made visible instead, at validate, in the run's log and in
+	// run.json.
+	dec.Transport = "plaintext"
+	var notes []string
+	var names []string
+	for _, col := range c.Columns {
+		if col.Reveal != nil {
+			names = append(names, fmt.Sprintf("%q", col.Name))
+		}
+	}
+	if len(names) > 0 {
+		notes = append(notes, fmt.Sprintf("revealed columns (%s) travel to %s unencrypted", strings.Join(names, ", "), dec.Destination))
+	}
+	if strings.EqualFold(strings.TrimSpace(conn.Properties["sasl_mechanism"]), "PLAIN") {
+		notes = append(notes, fmt.Sprintf("connections entry %q sends its SASL PLAIN password unencrypted", name))
+	}
+	if len(notes) > 0 {
+		dec.TransportNote = strings.Join(notes, "; ") + fmt.Sprintf(" (tls is not set on connections entry %q)", name)
+	}
+	return nil
 }
 
 func describe(d Destination) string {
