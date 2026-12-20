@@ -286,6 +286,20 @@ jobs:
             ../artio-run/internal/contract/testdata \
             ../artio-run/internal/governance/testdata
 
+  # The cloud bus's certificate renewal, against a stubbed kubectl: a failed
+  # Secret read writes nothing and leaves the CA as it is.
+  bus-renew:
+    name: cloud bus renewal
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: shellcheck
+        run: |
+          shellcheck deploy/platform-demo/cloud/aws/bus-renew.sh deploy/platform-demo/cloud/aws/bus-cert.sh \
+            deploy/platform-demo/cloud/aws/test/*.sh
+      - name: bus-renew.sh against a stubbed kubectl
+        run: deploy/platform-demo/cloud/aws/test/bus-renew-test.sh
+
   artio-ingest-api:
     name: python artio-ingest-api
     runs-on: ubuntu-24.04
