@@ -101,6 +101,10 @@ echo "== secrets in contracts"
 	../artio-run/internal/contract/testdata \
 	../artio-run/internal/governance/testdata)
 
+# The Kerberos test cluster's libraries never reach a release archive.
+echo "== no test-cluster jars in releases"
+sh ci/no-test-jars.sh --self-test
+
 # Pins behind the tree. A command requires this repository's libraries at
 # tagged module versions (<dir>/vX.Y.Z; no replace, so that `go install` of it
 # works), and is built and tested above against those pins, not against the

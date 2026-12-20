@@ -46,11 +46,23 @@ removed only when Orchestra reports no dispatch of the job still without an
 outcome, and the revision the job ran just before (always kept, with the new
 one) had been current for PRUNE_GRACE_SECONDS; otherwise a later registration
 removes them. See _prune.
+
+Concurrent registrations of one pipeline. Staging, the change in Orchestra,
+CURRENT and the removal of old revisions run under one lock per pipeline
+(locks/<name>.lock beside contracts/, an exclusive flock), so two API workers
+registering the same pipeline take turns: neither can remove a revision the
+other has staged and is about to activate, nor write CURRENT after the other's
+newer change. Within the lock, CURRENT and what is kept are decided from the
+job Orchestra holds when it is read back after the change, not from what this
+caller sent: if anything else changed the job meanwhile, CURRENT names what the
+job names and nothing is removed.
 """
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -177,7 +189,42 @@ def _write(path: pathlib.Path, text: str) -> None:
 
 def dirs(cfg: dict) -> dict[str, pathlib.Path]:
     root = pathlib.Path(cfg["pipelines_dir"]).expanduser()
-    return {"contracts": root / "contracts", "runs": root / "runs", "evidence": root / "evidence"}
+    return {"contracts": root / "contracts", "runs": root / "runs", "evidence": root / "evidence",
+            "locks": root / "locks"}
+
+
+# How long a registration waits for another registration of the same
+# pipeline to finish: longer than one takes (its Orchestra calls time out at
+# 30 seconds each).
+LOCK_WAIT_SECONDS = 300
+
+
+@contextlib.contextmanager
+def _pipeline_lock(d: dict[str, pathlib.Path], name: str, wait: float | None = None):
+    """Hold the pipeline's registration lock: an exclusive flock on
+    locks/<name>.lock, taken by every API worker that registers the pipeline,
+    released when the block ends or the process dies."""
+    wait = LOCK_WAIT_SECONDS if wait is None else wait
+    try:
+        d["locks"].mkdir(parents=True, exist_ok=True)
+        fd = os.open(d["locks"] / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as e:
+        raise OrchestraError(f"{name}: its registration lock could not be opened: {e}; nothing is registered") from e
+    try:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise OrchestraError(
+                        f"{name}: another registration of this pipeline has held its lock for {wait:.0f}s; "
+                        f"nothing is registered, try again") from None
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(fd)
 
 
 def _context_problems(ctx: dict) -> list[str]:
@@ -295,12 +342,15 @@ def _job_revision(job: dict | None, name: str) -> str | None:
 
 def _prune(d: dict[str, pathlib.Path], name: str, *, current: str, before: str | None,
            previous: str | None, previous_since: float | None, inflight: int | None,
-           now: float) -> list[str]:
+           now: float, held: str | None = None) -> list[str]:
     """Remove the revisions no dispatched or running run can still read.
 
-    Called only after Orchestra has accepted the job on `current`. Nothing is
-    removed unless all of these hold:
+    Called only after Orchestra has accepted the job on `current`, under the
+    pipeline's registration lock, with `held` the revision the job named when
+    read back after the change. Nothing is removed unless all of these hold:
 
+      - `held` is `current`: Orchestra's own record still names the revision
+        this registration made current, so nothing else changed the job;
       - the revision is not `current`, not the one the job named just before
         (`before`, as Orchestra reported it), and not the one CURRENT named
         (`previous`);
@@ -315,8 +365,8 @@ def _prune(d: dict[str, pathlib.Path], name: str, *, current: str, before: str |
     it. A refused or uncertain registration never removes anything.
     Returns the revisions removed.
     """
-    if (inflight != 0 or previous is None or before != previous or previous_since is None
-            or now - previous_since < PRUNE_GRACE_SECONDS):
+    if (held != current or inflight != 0 or previous is None or before != previous
+            or previous_since is None or now - previous_since < PRUNE_GRACE_SECONDS):
         return []
     keep = {current, previous}
     removed = []
@@ -377,7 +427,6 @@ def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: lis
             f"Artio Orchestra's project {cfg['project']} has no {LANE} resource ({s}); "
             f"its administrator creates it, with a capacity of how many ingestions may run at once")
     jid = job_id(name)
-    existing = _registration(cfg, jid)
     runner = runner_identity()
     d = dirs(cfg)
     ctx = {
@@ -398,6 +447,18 @@ def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: lis
     if problems:
         raise OrchestraError(f"{name}: the run context would be refused by artio-run: {'; '.join(problems)}")
     context_text = json.dumps(ctx, indent=1)
+    with _pipeline_lock(d, name):
+        return _register_locked(cfg, d, name, jid, rev, yaml_text, ctx, context_text,
+                                incremental=incremental, description=description, cron=cron)
+
+
+def _register_locked(cfg: dict, d: dict[str, pathlib.Path], name: str, jid: str, rev: str,
+                     yaml_text: str, ctx: dict, context_text: str, *, incremental: bool,
+                     description: str, cron: str | None) -> dict:
+    """register's staging, change, CURRENT and removal, under the pipeline's
+    lock: what Orchestra holds is read here, so the versions compared are
+    the ones no other registration of this pipeline can change meanwhile."""
+    existing = _registration(cfg, jid)
     rev_dir = _stage(d, name, rev, yaml_text, context_text)
 
     command = shlex.split(cfg["runner"]) + [name] + (["-incremental"] if incremental else [])
@@ -440,18 +501,30 @@ def register(cfg: dict, name: str, yaml_text: str, *, dataset: str, columns: lis
         if out.get("registration_id") != registration_id:
             raise OrchestraError(f"{jid}: Orchestra did not apply revision {rev} ({s}); {unchanged}")
 
+    # Applied. CURRENT and what may be removed follow the job as Orchestra
+    # holds it now, read after the change: the authority on what runs.
+    try:
+        held_view = _registration(cfg, jid)
+        held = _job_revision(held_view.get("job"), name)
+        inflight = held_view.get("inflight")
+    except OrchestraError:
+        held, inflight = None, None   # applied, so made current; nothing removed
     previous = current_revision(cfg, name)
     try:
         previous_since = (d["contracts"] / name / "CURRENT").stat().st_mtime
     except OSError:
         previous_since = None
-    _promote(d, name, rev)
+    if held is None or held == rev:
+        _promote(d, name, rev)
+    elif (d["contracts"] / name / held).is_dir():
+        # Something else changed the job after this registration: CURRENT
+        # names what the job now runs.
+        _promote(d, name, held)
     pruned = _prune(d, name, current=rev, before=_job_revision(prior_job, name), previous=previous,
-                    previous_since=previous_since, inflight=out.get("inflight"), now=time.time())
+                    previous_since=previous_since, inflight=inflight, now=time.time(), held=held)
     return {"job_id": jid, "contract": str(rev_dir / f"{name}.yaml"), "revision": rev,
             "definition_version": ctx["definition_version"], "component_version": ctx["component_version"],
             "incremental": incremental, "schedule": cron or "on request", "pruned": pruned}
-
 
 def run(cfg: dict, name: str, operator: str) -> dict:
     jid = job_id(name)

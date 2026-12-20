@@ -56,6 +56,12 @@ when), then the next CA signs and the old one stays trusted until it
 expires. The windows are `BUS_CERT_DAYS`, `BUS_CERT_RENEW_DAYS`,
 `BUS_CA_DAYS`, `BUS_CA_RENEW_DAYS` and `BUS_CA_OVERLAP_DAYS`
 (`bus-cert.sh`).
+`bus-renew.sh` reads each Secret once and writes nothing unless every read
+succeeded: a refused, timed-out or failed read stops it before any write or
+restart, and only a first installation (none of the three Secrets exists)
+issues a CA. Each write names the `resourceVersion` it read, so two renewals
+at once make one fail with a conflict rather than overwrite the other.
+`test/bus-renew-test.sh` checks this against a stubbed kubectl.
 For agents in other clouds, run
 
     BUS_PUBLIC=1 BUS_SOURCE_RANGES=<their egress CIDRs, comma-separated> cloud/aws/deploy.sh

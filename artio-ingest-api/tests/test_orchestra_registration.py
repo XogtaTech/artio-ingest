@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import stat
+import threading
 import time
 
 import pytest
@@ -35,6 +36,7 @@ class FakeMaster:
         self.calls: list[tuple[str, str]] = []
         self.refuse_cron: set[str] = set()
         self.during_put = None        # runs while the master handles the PUT
+        self.after_put = None         # runs once a PUT is applied, before it answers
         self.lose_response = False    # apply the PUT, then drop the answer
         self.drop_request = False     # drop the PUT before it is applied
         self.reads_fail = False       # reads fail
@@ -78,6 +80,9 @@ class FakeMaster:
             self.registration_id = body["registration_id"]
             if self.fail_readback:
                 self.reads_fail = True
+            if self.after_put:
+                hook, self.after_put = self.after_put, None
+                hook()
             if self.lose_response:
                 raise orchestra.OrchestraError("Artio Orchestra did not answer: connection reset")
             return 200, self.view()
@@ -333,6 +338,76 @@ def test_a_refusal_never_prunes(cfg, master, bin_dir):
     with pytest.raises(orchestra.OrchestraError):
         register(cfg, YAML_C, cron="not a cron")
     assert len(revisions(cfg)) == 3
+
+
+def test_two_concurrent_publishers_leave_current_and_the_job_on_an_existing_pair(cfg, master, bin_dir):
+    """Publisher A's change is applied; before A has made it current, B
+    registers another revision. Afterwards the job names a pair that exists
+    and CURRENT agrees, whatever the order the two finished in."""
+    stable = register(cfg)["revision"]          # a previously stable revision
+    age_current(cfg)
+    done = {}
+
+    def publisher_b():
+        done["b"] = register(cfg, YAML_C)
+
+    b = threading.Thread(target=publisher_b)
+
+    def b_starts_while_a_is_between_put_and_current():
+        b.start()
+        # Without the pipeline lock B would run to the end here, then A
+        # would write a stale CURRENT, or remove B's revision.
+        b.join(timeout=1.0)
+        done["b_waited"] = b.is_alive()
+
+    master.after_put = b_starts_while_a_is_between_put_and_current
+    a = register(cfg, YAML_B)
+    b.join(timeout=30)
+    assert not b.is_alive()
+    assert done["b_waited"], "B was not held while A finished its registration"
+
+    job_dir = pathlib.Path(job_env(master)["ARTIO_CONTRACTS_DIR"])
+    assert job_dir.name == done["b"]["revision"]
+    assert sorted(p.name for p in job_dir.iterdir()) == ["context-onb-a.json", "onb-a.yaml"]
+    assert (job_dir / "onb-a.yaml").read_text() == YAML_C
+    assert orchestra.current_revision(cfg, "onb-a") == job_dir.name
+    # A's revision is the one the job ran just before B's, and the stable
+    # one the one before that: both kept.
+    assert sorted(revisions(cfg)) == sorted({stable, a["revision"], done["b"]["revision"]})
+
+
+def test_current_follows_the_job_orchestra_holds_not_the_one_sent(cfg, master, bin_dir):
+    """Something outside this API's lock (another host, a script) changes the
+    job between our change and its read-back: CURRENT names what the job
+    runs, and nothing is removed."""
+    first = register(cfg)["revision"]
+    second = register(cfg, YAML_B)["revision"]
+    age_current(cfg)
+    other_dir = job_env(master)["ARTIO_CONTRACTS_DIR"]
+
+    def after():
+        # After our PUT: another writer puts the job back on `second`.
+        master.job = {**master.job, "launch_spec": {**master.job["launch_spec"],
+                      "env": {**master.job["launch_spec"]["env"], "ARTIO_CONTRACTS_DIR": other_dir}},
+                      "version": master.job["version"] + 1}
+
+    master.after_put = after
+    r = register(cfg, YAML_C)
+    assert r["pruned"] == []
+    assert orchestra.current_revision(cfg, "onb-a") == second
+    assert sorted(revisions(cfg)) == sorted({first, second, r["revision"]})
+
+
+def test_a_registration_waits_for_the_pipeline_lock_and_gives_up(cfg, master, bin_dir, monkeypatch):
+    d = orchestra.dirs(cfg)
+    with orchestra._pipeline_lock(d, "onb-a"):
+        monkeypatch.setattr(orchestra, "LOCK_WAIT_SECONDS", 0.2)
+        with pytest.raises(orchestra.OrchestraError, match="another registration of this pipeline"):
+            register(cfg)
+    assert master.job is None
+    monkeypatch.setattr(orchestra, "LOCK_WAIT_SECONDS", 300)
+    register(cfg)
+    assert master.job is not None
 
 
 def test_missing_runner_refuses_registration(cfg, master, tmp_path, monkeypatch):
