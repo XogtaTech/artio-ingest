@@ -131,6 +131,13 @@ type Manifest struct {
 		Driver         string `json:"driver,omitempty"`
 		DSN            string `json:"dsn,omitempty"` // credentials masked before recording
 		Query          string `json:"query,omitempty"`
+
+		// Consistency is which state of the source the rows represent,
+		// across every split read: "snapshot" (one point-in-time view,
+		// named by Snapshot) or "best_effort" (each split read as the
+		// source was when it read it). Recorded by connector reads.
+		Consistency string `json:"consistency,omitempty"`
+		Snapshot    string `json:"snapshot,omitempty"`
 	} `json:"source"`
 
 	Output struct {

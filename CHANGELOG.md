@@ -26,6 +26,15 @@
 
 ### Added
 
+- artio-extract `connect` records the read's consistency in the manifest:
+  `source.consistency` is `snapshot` (with `source.snapshot`, the snapshot's
+  ID: one point-in-time view across every split) or `best_effort`. The
+  `-consistency snapshot` setting requires a snapshot; a connector that does
+  not declare snapshot reads, or a contract v1 read, is refused before
+  anything is read. For this, artio-extract requires artio-connect at the
+  commit after v1.3.0 that adds read consistency to contract v2
+  (pseudo-version `v1.3.1-0.20261220145733-48e4077ca250`, until Connect
+  tags it).
 - Release archives (`release/package.sh`, `release/estate/package-estate.sh`)
   carry `BUILDINFO.txt`, the resolved module inventory of every binary
   (`go version -m`, via `release/buildinfo.sh`), and their own `SHA256SUMS`

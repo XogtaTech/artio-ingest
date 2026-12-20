@@ -130,7 +130,7 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/xogtatech/artio-connect v1.3.0
+	github.com/xogtatech/artio-connect v1.3.1-0.20261220145733-48e4077ca250
 	github.com/xogtatech/artio-hana v0.2.1
 	github.com/xogtatech/artio-ingest/artio-dq v1.1.1
 	github.com/xogtatech/artio-ingest/artio-obs v1.2.0

@@ -84,6 +84,10 @@ type v2Request struct {
 
 	// Readers is how many splits are read at once (at least one).
 	Readers int
+
+	// Consistency, when snapshot, requires a snapshot read: Prepare refuses
+	// a connector that does not declare one before it plans anything.
+	Consistency connectv2.Consistency
 }
 
 // v2Negotiated is what the connector and the host agreed, for the log line
@@ -96,6 +100,8 @@ type v2Negotiated struct {
 	Splits       int
 	Readers      int
 	Watermark    string // the column the plan offers as a watermark, if any
+	Consistency  connectv2.Consistency
+	Snapshot     string // the snapshot a snapshot read reads at
 }
 
 func (n v2Negotiated) String() string {
@@ -105,7 +111,7 @@ func (n v2Negotiated) String() string {
 		on   bool
 		name string
 	}{{c.Projection, "projection"}, {c.Filter, "filter"}, {c.Partitions, "partitions"},
-		{c.Resume, "resume"}, {c.Watermark, "watermark"}} {
+		{c.Resume, "resume"}, {c.Watermark, "watermark"}, {c.Snapshot, "snapshot"}} {
 		if x.on {
 			caps = append(caps, x.name)
 		}
@@ -114,8 +120,12 @@ func (n v2Negotiated) String() string {
 	if n.Columns != nil {
 		proj = fmt.Sprintf("%d columns", len(n.Columns))
 	}
-	return fmt.Sprintf("capabilities [%s]; asked for %s; filter pushed %q, kept here %q; %d split(s), %d read at once",
-		strings.Join(caps, " "), proj, n.Pushed, n.Residual, n.Splits, n.Readers)
+	cons := string(n.Consistency)
+	if n.Snapshot != "" {
+		cons += " at " + n.Snapshot
+	}
+	return fmt.Sprintf("capabilities [%s]; asked for %s; filter pushed %q, kept here %q; %d split(s), %d read at once; %s",
+		strings.Join(caps, " "), proj, n.Pushed, n.Residual, n.Splits, n.Readers, cons)
 }
 
 // v2Rows is a v2 read presented as the text rows the extract stages take
@@ -168,6 +178,10 @@ func openV2(ctx context.Context, reg connectv2.Registration, cfg connect.Config,
 	if req.Readers < 1 {
 		req.Readers = 1
 	}
+	if req.Consistency == connectv2.ConsistencySnapshot && !reg.Capabilities.Snapshot {
+		return nil, fmt.Errorf("-consistency snapshot: connector %s does not declare snapshot reads (one "+
+			"point-in-time view across every split); nothing was read", reg.Kind)
+	}
 	drop := map[string]bool{}
 	for _, d := range req.Drop {
 		drop[d] = true
@@ -188,7 +202,7 @@ func openV2(ctx context.Context, reg connectv2.Registration, cfg connect.Config,
 		full = s
 	}
 
-	rr := connectv2.ReadRequest{Filter: append([]connectv2.Expr(nil), req.Filter...)}
+	rr := connectv2.ReadRequest{Filter: append([]connectv2.Expr(nil), req.Filter...), Consistency: req.Consistency}
 	if len(drop) > 0 {
 		for _, c := range full.Columns {
 			if !drop[c.Name] {
@@ -227,7 +241,8 @@ func openV2(ctx context.Context, reg connectv2.Registration, cfg connect.Config,
 		readers: min(req.Readers, len(read.Plan.Splits)), wm: -1,
 		wmName: req.WatermarkColumn, wmType: wmType, wmSince: req.Since}
 	r.Negotiated = v2Negotiated{Capabilities: reg.Capabilities, Columns: read.Sent.Columns,
-		Splits: len(read.Plan.Splits), Readers: r.readers, Watermark: read.Plan.Watermark}
+		Splits: len(read.Plan.Splits), Readers: r.readers, Watermark: read.Plan.Watermark,
+		Consistency: read.Plan.Consistency, Snapshot: read.Plan.Snapshot}
 	for i, f := range read.Sent.Filter {
 		if read.Plan.Applied[i] {
 			r.Negotiated.Pushed = append(r.Negotiated.Pushed, f.String())
