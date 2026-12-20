@@ -11,7 +11,7 @@ metadata:
     # Checkov reads its suppressions from here; each says why.
     checkov.io/skip1: "CKV_K8S_14=daemon.sh substitutes the image with the tag it has just pushed to this cloud's registry, and pulls it Always"
     checkov.io/skip2: "CKV_K8S_43=daemon.sh substitutes the image with the tag it has just pushed to this cloud's registry, and pulls it Always"
-    checkov.io/skip3: "CKV_K8S_35=the cloud SDKs in this pod read AWS_SECRET_ACCESS_KEY and AZURE_CLIENT_SECRET from the environment and know no file form (hence -allow-env-secrets in the args)"
+    checkov.io/skip3: "CKV_K8S_35=the env Secrets hold the peer clouds' keys (artio-peer-aws, artio-peer-gcp) and the Azure service principal (artio-azure), which this cluster's own workload identity does not cover; estate.yaml expands ${AWS_SECRET_ACCESS_KEY} and ${AZURE_CLIENT_SECRET} and the SDKs' environment credential providers read the same names, so one variable serves both (-allow-env-secrets in the args)"
     checkov.io/skip4: "CKV_K8S_38=the pod reaches its own catalog and store with the agent service account's cloud identity (EKS Pod Identity, GKE and AKS workload identity), which is bound to that account's token"
     checkov.io/skip5: "CKV2_K8S_6=the demo clusters run no NetworkPolicy engine, so a policy here would be inert; the replicator only connects out"
   # The label the stop path selects on: one gesture retires every daemon a

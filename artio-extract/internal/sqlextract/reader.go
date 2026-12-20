@@ -173,11 +173,11 @@ func (r *Reader) appendRow() error {
 			}
 			switch c.kind {
 			case kindInt8:
-				b.(*array.Int8Builder).Append(int8(v.Int64)) // #nosec G115 -- range checked above
+				b.(*array.Int8Builder).Append(int8(v.Int64)) // #nosec G115 -- v.Int64 is inside [c.lo, c.hi] = [MinInt8, MaxInt8] (integerType); the outOfRange return just above rejects anything else
 			case kindInt16:
-				b.(*array.Int16Builder).Append(int16(v.Int64)) // #nosec G115 -- range checked above
+				b.(*array.Int16Builder).Append(int16(v.Int64)) // #nosec G115 -- v.Int64 is inside [c.lo, c.hi] = [MinInt16, MaxInt16] (integerType); the outOfRange return just above rejects anything else
 			case kindInt32:
-				b.(*array.Int32Builder).Append(int32(v.Int64)) // #nosec G115 -- range checked above
+				b.(*array.Int32Builder).Append(int32(v.Int64)) // #nosec G115 -- v.Int64 is inside [c.lo, c.hi], at most [MinInt32, MaxInt32] for kindInt32 (integerType); the outOfRange return just above rejects anything else
 			default:
 				b.(*array.Int64Builder).Append(v.Int64)
 			}

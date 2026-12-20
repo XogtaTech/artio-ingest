@@ -283,7 +283,7 @@ func Set(name string) bool {
 // list: no allow entry for an account other than the owner, the account
 // running this process, LocalSystem or Administrators (owner_windows.go).
 func ReadFile(path string) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the value of the operator's <NAME>_FILE variable (Load); the file is refused below unless it is a regular file only its owner can read or write
 	if err != nil {
 		return nil, err
 	}

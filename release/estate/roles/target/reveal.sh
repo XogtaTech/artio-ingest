@@ -37,7 +37,7 @@ mode=${3:-both}
 case $mode in both | card | subject | none ) ;; * ) echo "error: mode is both, card, subject or none" >&2; exit 2 ;; esac
 case $label in *[!A-Za-z0-9_.-]* | "" ) echo "error: label '$label' is not [A-Za-z0-9_.-]" >&2; exit 2 ;; esac
 
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # /etc/xogta/estate.conf exists only on an installed host (install.sh writes it)
 set -a; . /etc/xogta/estate.conf; set +a
 envfile=""
 for f in /etc/xogta/target.env /etc/xogta/source.env; do

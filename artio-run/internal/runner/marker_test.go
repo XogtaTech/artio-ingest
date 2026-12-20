@@ -73,7 +73,7 @@ func TestMarkerReconcilesSizeAndAnyDigestItNames(t *testing.T) {
 	if err := os.WriteFile(data, body, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- test-only: test harness or fixture, never shipped
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- _test.go only: md5 computes the expected digest of a fixture body, to test that a control file's MD5 checksum is reconciled
 	md := md5.Sum(body)
 	marker := filepath.Join(dir, "feed.ctl")
 	doc := `{"file":"feed.dat","record_count":"7","size":` + strconv.Itoa(len(body)) + `,"checksum":"MD5:` + strings.ToUpper(hex.EncodeToString(md[:])) + `","algorithm":"MD5","crc32":"` + fmt.Sprintf("%08x", crc32.ChecksumIEEE(body)) + `"}`
@@ -141,5 +141,51 @@ func TestMarkerReconcilesSizeAndAnyDigestItNames(t *testing.T) {
 	os.WriteFile(bad, []byte(`{"records":"five hundred"}`), 0o644)
 	if _, err := readMarker(bad); err == nil || !strings.Contains(err.Error(), "not a whole number") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// The control file is the sender's: the data file it names must stay within
+// the feed, never reach elsewhere on the host.
+func TestMarkerDataFileStaysWithinTheFeed(t *testing.T) {
+	dir := t.TempDir()
+	landing := filepath.Join(dir, "landing")
+	ctl := filepath.Join(landing, "ctl")
+	if err := os.MkdirAll(ctl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pattern := filepath.Join(landing, "card_txn_*.dat")
+	for _, tc := range []struct {
+		dataFile string
+		ok       bool
+	}{
+		{"card_txn_2026-09-04.dat", true},                          // beside the control file
+		{"sub/card_txn_2026-09-04.dat", true},                      // below it
+		{filepath.Join(landing, "card_txn_2026-09-04.dat"), true},  // matched by the contract's pattern
+		{"../card_txn_2026-09-04.dat", true},                       // .. that lands in the pattern
+		{"../../secrets.json", false},                              // .. out of the feed
+		{"/etc/passwd", false},                                     // absolute, elsewhere
+		{filepath.Join(landing, "other", "card_txn_x.dat"), false}, // not the pattern
+	} {
+		marker := filepath.Join(ctl, "feed.ctl")
+		doc := fmt.Sprintf(`{"data_file":%q}`, tc.dataFile)
+		if err := os.WriteFile(marker, []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m, err := readMarker(marker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = m.dataFileWithin(pattern)
+		if tc.ok && err != nil {
+			t.Errorf("%s: refused: %v", tc.dataFile, err)
+		}
+		if !tc.ok && err == nil {
+			t.Errorf("%s: accepted a data file outside the feed", tc.dataFile)
+		}
+	}
+	// A literal source path is accepted as itself.
+	m := &Marker{Path: filepath.Join(ctl, "feed.ctl"), DataFile: filepath.Join(dir, "fixed.dat")}
+	if err := m.dataFileWithin(filepath.Join(dir, "fixed.dat")); err != nil {
+		t.Errorf("the contract's own source path: %v", err)
 	}
 }

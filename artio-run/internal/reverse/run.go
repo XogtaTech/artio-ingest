@@ -225,6 +225,12 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	if c.UsesBusinessDate() && opts.BusinessDate == "" {
 		return errors.New("this contract uses ${business_date}; give -business-date (Artio Orchestra passes ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE)")
 	}
+	// The date goes into file paths (destination.path, sealed_export.path),
+	// and Orchestra may take it from a sender's control file, so it is a date
+	// and nothing else: never a path segment.
+	if opts.BusinessDate, err = normalizeBusinessDate(opts.BusinessDate); err != nil {
+		return err
+	}
 	checked, err := Validate(ctx, c, opts, true)
 	if err != nil {
 		return err
@@ -343,7 +349,7 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 			return err
 		}
 		sealedPartial = filepath.Join(filepath.Dir(final), "."+filepath.Base(final)+".artio-partial-"+runID)
-		f, err := os.OpenFile(sealedPartial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- file this process creates for its own output, mode 0600
+		f, err := os.OpenFile(sealedPartial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- beside final = egress base_dir + sealed_export.path (relPath rejects absolute and ..), ${business_date} already YYYY-MM-DD; O_EXCL with mode 0600
 		if err != nil {
 			return err
 		}
@@ -507,7 +513,7 @@ func runETL(ctx context.Context, opts Options, runDir, name string, doc etlDoc, 
 	argv = append(argv, extra...)
 	step.Argv = append([]string{bin}, argv...)
 	start := time.Now()
-	cmd := exec.CommandContext(ctx, bin, argv...) // #nosec G204 -- argv exec of Artio's own artio-* binary, no shell; Go's flag parsing takes the next argument as a value, so a contract value cannot become a flag
+	cmd := exec.CommandContext(ctx, bin, argv...) // #nosec G204 -- bin is artio-etl under -bin-dir or on PATH; argv is --flag value pairs (--param k=v as one argument) plus fixed --warehouse/--format, no shell
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = os.Stderr
@@ -563,7 +569,7 @@ func readTokens(dir, column string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
 	for _, p := range files {
-		f, err := os.Open(p) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		f, err := os.Open(p) // #nosec G304 -- p is a .csv the tokens step wrote under <run dir>/tokens (WalkDir); read only for the token column
 		if err != nil {
 			return nil, err
 		}
@@ -612,7 +618,7 @@ func readTokens(dir, column string) ([]string, error) {
 // readRecipientKey reads an MLKEM768-X25519 public key, raw (1,216 bytes)
 // or hex, and returns it as hex for the export request.
 func readRecipientKey(path string) (string, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(path) // #nosec G304 -- path is the contract's sealed_export.recipient_key, customer-authored config (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); read only as a public key
 	if err != nil {
 		return "", fmt.Errorf("sealed_export.recipient_key: %w", err)
 	}
@@ -633,6 +639,21 @@ func parseTTL(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("%q is not a positive duration", s)
 	}
 	return d, nil
+}
+
+// normalizeBusinessDate accepts YYYY-MM-DD or YYYYMMDD, as the forward runs
+// do, and returns YYYY-MM-DD; empty stays empty.
+func normalizeBusinessDate(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	for _, layout := range []string{"2006-01-02", "20060102"} {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t.Format("2006-01-02"), nil
+		}
+	}
+	return "", fmt.Errorf("-business-date %q is not YYYY-MM-DD", value)
 }
 
 func expand(s string, params map[string]string) string {
@@ -671,7 +692,7 @@ func writeManifest(m *Manifest, runDir string) error {
 }
 
 func fileSHA256(path string) (string, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(path) // #nosec G304 -- path is the reverse contract argument; read only to sha256 it for the run manifest
 	if err != nil {
 		return "", err
 	}

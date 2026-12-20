@@ -62,7 +62,7 @@ type Connection struct {
 
 // LoadConnections reads a connections file ({"connections": {...}}).
 func LoadConnections(path string) (map[string]Connection, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(path) // #nosec G304 -- path is -connections-file or $ARTIO_CONNECTIONS_FILE, the connections file shared with artio-etl; parsed only
 	if err != nil {
 		return nil, fmt.Errorf("connections file: %w", err)
 	}

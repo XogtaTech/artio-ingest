@@ -151,7 +151,7 @@ func saveRunState(runDir string, s *RunState) error {
 // LoadRunState reads a run's state.
 func LoadRunState(runDir string) (RunState, error) {
 	var s RunState
-	data, err := os.ReadFile(filepath.Join(runDir, runStateFile)) // #nosec G304 -- path under Artio's own run or state directory, built by this process
+	data, err := os.ReadFile(filepath.Join(runDir, runStateFile)) // #nosec G304 -- runDir is a run directory under -state, or the one findRunDir accepted because it holds run.json; fixed file name run-state.json
 	if err != nil {
 		return s, err
 	}
@@ -203,7 +203,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // filesystem supports syncing a directory, and the rename has already
 // happened, so a failure here is not reported.
 func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil { // #nosec G304 -- path under Artio's own run or state directory, built by this process
+	if d, err := os.Open(dir); err == nil { // #nosec G304 -- dir is the parent of a run-state.json or latest pointer writeFileAtomic just renamed into place under -state; opened only to fsync it
 		_ = d.Sync()
 		d.Close()
 	}
@@ -286,7 +286,7 @@ func readLatest(contractStateDir string) (string, error) {
 			return "", fmt.Errorf("checkpoint %s cannot be read: %w", link, err)
 		}
 	} else {
-		b, err := os.ReadFile(link) // #nosec G304 -- path under Artio's own run or state directory, built by this process
+		b, err := os.ReadFile(link) // #nosec G304 -- link is <contract state>/latest, a plain-file pointer where symlinks are unavailable; its content is checked below to name runs/<ts>
 		if err != nil {
 			return "", fmt.Errorf("checkpoint %s cannot be read: %w", link, err)
 		}
@@ -437,7 +437,7 @@ func runNames(contractStateDir string) ([]string, error) {
 }
 
 func readRunManifest(runDir string) (*runManifest, error) {
-	data, err := os.ReadFile(filepath.Join(runDir, "run.json")) // #nosec G304 -- path under Artio's own run or state directory, built by this process
+	data, err := os.ReadFile(filepath.Join(runDir, "run.json")) // #nosec G304 -- runDir is a run directory under -state, or the one findRunDir accepted because it holds run.json; fixed file name run.json
 	if err != nil {
 		return nil, err
 	}

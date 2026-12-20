@@ -119,8 +119,8 @@ def _call(cfg: dict, method: str, path: str, body=None, operator: str = "artio-i
                  "X-Artio-Orchestra-Operator-Roles": "operator",
                  "Content-Type": "application/json"})
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- operator-configured Orchestra URL
-        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- operator-configured Orchestra URL
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URL is ARTIO_ORCHESTRA_URL from the API's environment (config()), set by the deployer; path is a fixed /projects/{project}/jobs route
+        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- URL is ARTIO_ORCHESTRA_URL from the API's environment (config()), set by the deployer; fixed /projects/{project}/jobs route
             return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode(errors="replace")[:400]

@@ -70,7 +70,7 @@ func main() {
 	// option. Empty means no profile, which is every run but an investigation.
 	stopProfile := func() {}
 	if path := os.Getenv("ARTIO_CPUPROFILE"); path != "" {
-		f, err := os.Create(path) // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		f, err := os.Create(path) // #nosec G304 G703 -- path is the ARTIO_CPUPROFILE env var, set by whoever starts the process to investigate it; receives a CPU profile only
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "cpuprofile: %v\n", err)
 			os.Exit(2)
@@ -106,7 +106,7 @@ func main() {
 		}
 		runtime.SetBlockProfileRate(rate)
 		stopBlock = func() {
-			f, err := os.Create(path) // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+			f, err := os.Create(path) // #nosec G304 G703 -- path is the ARTIO_BLOCKPROFILE env var, set by whoever starts the process to investigate it; receives a block profile only
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "blockprofile: %v\n", err)
 				return
@@ -128,7 +128,7 @@ func main() {
 		}
 		runtime.SetMutexProfileFraction(frac)
 		stopMutex = func() {
-			f, err := os.Create(path) // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+			f, err := os.Create(path) // #nosec G304 G703 -- path is the ARTIO_MUTEXPROFILE env var, set by whoever starts the process to investigate it; receives a mutex profile only
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "mutexprofile: %v\n", err)
 				return
@@ -278,7 +278,7 @@ func runUnload(args []string) int {
 	var schemaText []byte
 	var err error
 	if *layoutSpec == "" {
-		schemaText, err = os.ReadFile(schemaPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		schemaText, err = os.ReadFile(schemaPath) // #nosec G304 -- schemaPath is the -loadcard or -copybook flag of unload; read-only schema text
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "read schema source: %v\n", err)
 			return 1
@@ -547,7 +547,7 @@ func runUnload(args []string) int {
 func decodeTo(outs []string, dataPath string, schemaText []byte, isCopybook bool,
 	shardBytes int64, spillDir string, workers int, cfg config.Config) (
 	rows int, shards []pipeline.Shard, pending []pipeline.Spilled, err error) {
-	in, err := os.Open(dataPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	in, err := os.Open(dataPath) // #nosec G304 -- dataPath is the -data flag of unload or premint (decodeTo's two callers); opened read-only
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -737,7 +737,7 @@ func unloadSchemaOnly(loadcard, copybookPath, layoutSpec string) int {
 	if copybookPath != "" {
 		schemaPath = copybookPath
 	}
-	text, err := os.ReadFile(schemaPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	text, err := os.ReadFile(schemaPath) // #nosec G304 -- schemaPath is the -loadcard or -copybook flag, passed from runUnload for -schema-only; read-only
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "read schema source: %v\n", err)
 		return 1

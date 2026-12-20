@@ -65,7 +65,7 @@ func comp3(v int64, bytesWide int) []byte {
 	digits := bytesWide*2 - 1
 	d := make([]byte, digits)
 	for i := digits - 1; i >= 0; i-- {
-		d[i] = byte(v % 10) // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
+		d[i] = byte(v % 10) // #nosec G115 -- v is non-negative here (negated above), so v%10 is a single digit 0..9
 		v /= 10
 	}
 	out := make([]byte, bytesWide)
@@ -110,7 +110,7 @@ func main() {
 	flag.Parse()
 
 	if *cbPath != "" {
-		if err := os.WriteFile(*cbPath, []byte(copybook), 0o644); err != nil { // #nosec G306 -- demo/benchmark data generator, never shipped in a product binary; writes synthetic, non-sensitive output
+		if err := os.WriteFile(*cbPath, []byte(copybook), 0o644); err != nil { // #nosec G306 -- -copybook output: the constant TXN-RECORD copybook text above (a record layout, no data); 0644 so the loader under test can read it
 			panic(err)
 		}
 	}
@@ -150,7 +150,7 @@ func main() {
 
 		// RDW: 2-byte big-endian length including the 4-byte descriptor.
 		l := len(body) + 4
-		if _, err := w.Write([]byte{byte(l >> 8), byte(l), 0, 0}); err != nil { // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
+		if _, err := w.Write([]byte{byte(l >> 8), byte(l), 0, 0}); err != nil { // #nosec G115 -- RDW length: body is at most 73 + 8*18 = 217 bytes, so l <= 221 and fits the 2-byte big-endian length
 			panic(err)
 		}
 		if _, err := w.Write(body); err != nil {

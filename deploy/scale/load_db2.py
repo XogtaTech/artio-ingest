@@ -21,7 +21,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import importlib
 import os
 
-# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- module name is SCALE_SCHEMA (emr_schema or bank_schema) set by whoever runs this loader; resolves beside this script (sys.path[0])
 S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 import make_sources as M
 
@@ -40,7 +40,7 @@ def db2(script: str) -> subprocess.CompletedProcess:
     # lands unreadable by db2inst1 and the CLP answers DB21005E — which looks
     # nothing like a SQL error and is easy to skim past.
     pathlib.Path(local).chmod(0o644)
-    remote = "/tmp/" + pathlib.Path(local).name  # nosec B108 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    remote = "/tmp/" + pathlib.Path(local).name  # nosec B108 -- /tmp inside the artio-db2 container (docker cp target), not a host path; name is a NamedTemporaryFile basename
     subprocess.run(["docker", "cp", local, f"{CONTAINER}:{remote}"],
                    capture_output=True, check=True)
     return subprocess.run(
@@ -66,7 +66,7 @@ def literal(v) -> str:
 def count(name: str) -> int:
     """The rows the table holds, as Db2 answers: the line under the dashes."""
     for _ in range(3):
-        out = db2(f"SELECT COUNT(*) FROM {name};\n").stdout.splitlines()  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        out = db2(f"SELECT COUNT(*) FROM {name};\n").stdout.splitlines()  # nosec B608 -- name is PREFIX plus a key of the schema module's TABLES constant, not data
         lines = [l.strip() for l in out]
         dash = next((i for i, l in enumerate(lines) if l and set(l) == {"-"}), None)
         if dash is not None and dash + 1 < len(lines) and lines[dash + 1].isdigit():
@@ -115,7 +115,7 @@ def main():
             for start in range(0, len(rows), BATCH):
                 chunk = rows[start:start + BATCH]
                 stmts = "".join(
-                    f"INSERT INTO {name} VALUES({', '.join(literal(r[c]) for c in cols)});\n"  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+                    f"INSERT INTO {name} VALUES({', '.join(literal(r[c]) for c in cols)});\n"  # nosec B608 -- name from the schema's PREFIX/TABLES constants; every value goes through literal(), which doubles single quotes
                     for r in chunk)
                 out = db2(stmts)
                 errors = [l for l in out.stdout.splitlines()

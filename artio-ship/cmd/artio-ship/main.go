@@ -533,7 +533,7 @@ func bypassVaultCreds(cfg *config.Config) (*provider.Credentials, error) {
 }
 
 func sendWebhook(url, manifestPath string) error {
-	data, err := os.ReadFile(manifestPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	data, err := os.ReadFile(manifestPath) // #nosec G304 -- manifestPath is manifestResult.Path, the manifest_<job>.json this run just wrote in -log-dir; read to POST it to -webhook-url
 	if err != nil {
 		return fmt.Errorf("read manifest: %w", err)
 	}

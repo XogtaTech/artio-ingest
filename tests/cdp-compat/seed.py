@@ -53,9 +53,9 @@ DDL = """CREATE TABLE {t} (
 def main(path: str) -> None:
     db = sqlite3.connect(path)
     for table, rows in (("accounts", ACCOUNTS), ("accounts_change", CHANGE)):
-        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: table is 'accounts' or 'accounts_change' from the literal tuple; fixed DDL template
         db.execute(DDL.format(t=table))
-        db.executemany(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?,?)", rows)  # nosec B608 -- test-only: test harness or fixture, never shipped
+        db.executemany(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?,?)", rows)  # nosec B608 -- test-only: table is 'accounts' or 'accounts_change' from the literal tuple; values bound as ? parameters
     db.execute(INTS_DDL)
     db.executemany("INSERT INTO ints VALUES (?,?,?,?,?,?)", INTS)
     db.commit()

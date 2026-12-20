@@ -143,7 +143,7 @@ func TestPARQDSNOptInWarnsOnce(t *testing.T) {
 		}
 		return
 	}
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: re-executes this test binary (os.Args[0]) with a fixed -test.run pattern, argv form, no shell
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPARQDSNOptInWarnsOnce$", "-test.count=1")
 	cmd.Env = append(os.Environ(), "ARTIO_DSN_WARN_CHILD=1", secretenv.AllowEnvVar+"=1",
 		DSNEnv+"=postgres://u:hunter2@db/x", DSNEnv+"_FILE=", DSNPreviousEnv+"=", DSNPreviousEnv+"_FILE=")

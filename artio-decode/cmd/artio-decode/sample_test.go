@@ -94,7 +94,7 @@ func TestEmitJSONHonoursFramingOptions(t *testing.T) {
 				args = append(args, "-O", o)
 			}
 			for _, limit := range []string{"0", "1"} {
-				// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
+				// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs the buildCLI binary on testdata fixtures with literal -limit values, argv form, no shell
 				out, err := exec.Command(bin, append(args, "-limit", limit)...).Output()
 				if err != nil {
 					t.Fatalf("-limit %s: %v (%s)", limit, err, stderrOf(err))
@@ -129,7 +129,7 @@ func TestEmitJSONHonoursFileOffsets(t *testing.T) {
 	if err := os.WriteFile(data, framed, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs the buildCLI binary on framed.dat this test wrote to t.TempDir(), argv form, no shell
 	out, err := exec.Command(bin,
 		"-copybook", filepath.Join("..", "..", "testdata", "rdw_be.cpy"),
 		"-data", data, "-emit", "json",

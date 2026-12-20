@@ -17,8 +17,8 @@ PREFIX = "artio.classification."
 
 
 def get(path: str):
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-    with urllib.request.urlopen(CATALOG + path, timeout=30) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- CATALOG is the constant http://localhost:8181 (local REST catalog); emr-namespace routes, table names from its own listing
+    with urllib.request.urlopen(CATALOG + path, timeout=30) as r:  # nosec B310 -- CATALOG is the constant http://localhost:8181 (local REST catalog); emr-namespace routes, table names from its own listing
         return json.load(r)
 
 

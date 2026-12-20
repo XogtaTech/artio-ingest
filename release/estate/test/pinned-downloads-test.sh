@@ -5,7 +5,9 @@
 #   - no role, and not lib.sh, pipes curl or wget into a shell;
 #   - fetch_pinned (lib.sh) keeps a download whose sha256 matches, and
 #     removes and refuses one that does not, or that could not be fetched;
-#   - every pinned checksum in the roles is a full sha256.
+#   - every pinned checksum in the roles is a full sha256;
+#   - install.sh sends XOGTA_DOWNLOAD_TOKEN as one whole Authorization
+#     header on curl's stdin, never as words on its command line.
 #
 #   release/estate/test/pinned-downloads-test.sh            offline checks
 #   release/estate/test/pinned-downloads-test.sh --online   also downloads each
@@ -35,7 +37,7 @@ else
 fi
 
 # 2. fetch_pinned.
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # lib.sh is found at run time from this script's directory ($ESTATE); CI lints without -x
 . "$ESTATE/lib.sh"
 printf 'pinned content\n' > "$W/src"
 good=$(sha256sum "$W/src" | awk '{print $1}')
@@ -77,7 +79,35 @@ else
 	no "malformed pinned sha256: $short"
 fi
 
-# 4. Online: the committed checksums are those of the real files.
+# 4. install.sh's download token: one whole "Authorization: Bearer <token>"
+# header, given to curl on stdin. Word-split on the command line it became
+# a header with no token plus a stray URL made of the token, and it showed
+# in ps. curl, id and uname are shims: nothing is downloaded or installed.
+mkdir -p "$W/shim"
+cat > "$W/shim/curl" <<'SHIM'
+#!/bin/sh
+printf '%s\n' "$@" >> "$SHIM_LOG.argv"
+case " $* " in *" -H @- "*) cat >> "$SHIM_LOG.stdin" ;; esac
+exit 22
+SHIM
+printf '#!/bin/sh\necho 0\n' > "$W/shim/id"
+cat > "$W/shim/uname" <<'SHIM'
+#!/bin/sh
+case ${1:-} in -m) echo x86_64 ;; *) echo Linux ;; esac
+SHIM
+chmod +x "$W/shim/curl" "$W/shim/id" "$W/shim/uname"
+SHIM_LOG=$W/curl PATH="$W/shim:$PATH" XOGTA_DOWNLOAD_TOKEN='t0ken with space' \
+	sh "$ESTATE/install.sh" --role keyring --version 0.0.0 --install-dir "$W/inst" \
+	--bin-dir "$W/bin" --skip-setup >/dev/null 2>&1 || true
+if [ -s "$W/curl.argv" ] && ! grep -F t0ken "$W/curl.argv" >/dev/null &&
+	[ "$(sed -n 1p "$W/curl.stdin" 2>/dev/null)" = "Authorization: Bearer t0ken with space" ]; then
+	ok "install.sh sends the download token as one header on stdin"
+else
+	no "install.sh does not send the download token as one header on stdin:"
+	sed 's/^/     argv: /' "$W/curl.argv" 2>/dev/null || true
+fi
+
+# 5. Online: the committed checksums are those of the real files.
 if [ "${1:-}" = "--online" ]; then
 	pins() { sed -n "s/^$1=//p" "$ESTATE/roles/orchestra/setup.sh"; }
 	K3S_RELEASE=https://github.com/k3s-io/k3s/releases/download/$(pins K3S_TAG)

@@ -104,7 +104,7 @@ func checkFraming(path string, cfg config.Config, gz bool) error {
 	if gz || cfg.InputGzip {
 		return nil // Cannot be read from the head without inflating it.
 	}
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of unload or premint; opened read-only to check the record framing before decode
 	if err != nil {
 		return nil // The decoder will report this properly.
 	}

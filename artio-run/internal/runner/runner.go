@@ -595,6 +595,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		marker = m
 		rm.Marker = m
 		if m.DataFile != "" && opts.SourceFile == "" && sourceFile(c) != nil {
+			if err := m.dataFileWithin(*sourceFile(c)); err != nil {
+				return fail(err)
+			}
 			opts.SourceFile = m.DataFile
 		}
 		if m.BusinessDate != "" {
@@ -1496,8 +1499,8 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 	)
 	defer span.End()
 	opts.Log.InfoContext(ctx, "step started", "step", name, "bin", binPath)
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
-	cmd := exec.Command(binPath, argv...) // #nosec G204 -- argv exec of Artio's own artio-* binary, no shell; Go's flag parsing takes the next argument as a value, so a contract value cannot become a flag
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- binPath is bin(): artio-extract, artio-ship or artio-load under -bin-dir or on PATH; argv is -flag value pairs, no shell
+	cmd := exec.Command(binPath, argv...) // #nosec G204 -- binPath is bin(): artio-extract, artio-ship or artio-load under -bin-dir or on PATH; argv is -flag value pairs, and Go's flag package takes each contract value as its flag's value, no shell
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	env, cleanup, err := stepEnv(os.Environ(), extraEnv)
@@ -1531,7 +1534,7 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 }
 
 func loadExtractManifest(path string, rm *runManifest) (*extractManifest, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(path) // #nosec G304 -- path is <run dir>/extract.manifest.json (built in Run), the manifest the extract step wrote
 	if err != nil {
 		return nil, fmt.Errorf("extract manifest missing: %w", err)
 	}
@@ -1707,7 +1710,7 @@ func previousRowCount(r contract.Rule, contractStateDir string) (int, *dqResult)
 	if err != nil {
 		return indeterminate("baseline_unreadable", err.Error())
 	}
-	b, err := os.ReadFile(prevPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(prevPath) // #nosec G304 -- prevPath is <contract state>/runs/<ts>/extract.manifest.json from previousExtractManifest; readLatest refuses a latest pointer that is not runs/<ts>
 	if err != nil {
 		return indeterminate("baseline_unreadable", fmt.Sprintf("prior manifest %s cannot be read: %v", prevPath, err))
 	}
@@ -1920,7 +1923,7 @@ func markReadyForDelivery(runDir, inputManifest string, extracted bool) error {
 		return err
 	}
 
-	return os.WriteFile(filepath.Join(runDir, readyForDeliveryFile), append(data, '\n'), 0o640) // #nosec G306 -- 0640: group-readable by design so the delivery/operator group can read run evidence; contains no secret
+	return os.WriteFile(filepath.Join(runDir, readyForDeliveryFile), append(data, '\n'), 0o600)
 }
 
 // unfinishedBatch is the batch the most recent unfinished run had cleared for
@@ -1957,7 +1960,7 @@ func unfinishedBatch(contractStateDir string) (readyForDelivery, string, bool) {
 			return readyForDelivery{}, "", false // nothing newer than the last run that finished
 		}
 		runDir := filepath.Join(runs, names[i])
-		data, err := os.ReadFile(filepath.Join(runDir, readyForDeliveryFile)) // #nosec G304 -- path under Artio's own run or state directory, built by this process
+		data, err := os.ReadFile(filepath.Join(runDir, readyForDeliveryFile)) // #nosec G304 -- runDir is <-state>/<contract>/runs/<ts> as listed by this function; reads its ready-for-delivery.json
 		if err != nil {
 			continue
 		}
@@ -2074,8 +2077,8 @@ func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.C
 	if err != nil {
 		return "", "", false, false
 	}
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
-	cmd := exec.Command(bin(opts, "artio-load"), argv...) // #nosec G204 -- argv exec of Artio's own artio-* binary, no shell; Go's flag parsing takes the next argument as a value, so a contract value cannot become a flag
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- artio-load under -bin-dir or on PATH (bin); argv from watermarkArgv is -flag value pairs, no shell
+	cmd := exec.Command(bin(opts, "artio-load"), argv...) // #nosec G204 -- artio-load under -bin-dir or on PATH (bin); argv from watermarkArgv is -flag value pairs, and Go's flag package takes each contract value as its flag's value, no shell
 	childEnv, cleanup, err := stepEnv(os.Environ(), env)
 	if err != nil {
 		return "", "", false, false
@@ -2379,7 +2382,7 @@ func newRunID(at time.Time) (string, error) {
 }
 
 func fileSHA256(path string) (string, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	b, err := os.ReadFile(path) // #nosec G304 -- path is the contract file (run argument or evidence -contract) or a step manifest in this run's directory (attachStepManifest); read only to sha256 it
 	if err != nil {
 		return "", err
 	}

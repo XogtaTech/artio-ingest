@@ -11,14 +11,14 @@
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # lib.sh is copied beside this script in the role archive (package-estate.sh), so it is not at this path in the repo
 . "$here/lib.sh"
 
 need_root
 os_check
 
 : "${XOGTA_ESTATE_CONF:=/etc/xogta/estate.conf}"
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090 # the estate description install.sh passes in XOGTA_ESTATE_CONF; its path is known only at install time
 . "$XOGTA_ESTATE_CONF"
 THIS_BIND_IP=${THIS_BIND_IP:-${THIS_MESH_IP:-}}
 : "${THIS_BIND_IP:?estate.conf must set THIS_BIND_IP}"
@@ -40,7 +40,7 @@ done
 # takes the estate's — could never authenticate. On a clean box it failed the
 # same way, so the pair only ever came up when both ends happened to agree.
 [ -r /etc/xogta/secrets.env ] || fail "missing /etc/xogta/secrets.env (estate.sh writes it)"
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # /etc/xogta/secrets.env exists only on an installed host (estate.sh writes it)
 . /etc/xogta/secrets.env
 
 KEYRING_PORT=${KEYRING_PORT:-18090}
@@ -87,7 +87,7 @@ if [ -n "${KEYRING_REPL_PASS:-}" ]; then
 	PG_REPL_PASS=$KEYRING_REPL_PASS
 	[ -r /etc/xogta/keyring-pg.env ] || write_secret_env /etc/xogta/keyring-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
 elif [ -r /etc/xogta/keyring-pg.env ]; then
-	# shellcheck disable=SC1091
+	# shellcheck disable=SC1091 # /etc/xogta/keyring-pg.env exists only on the host: this script or an earlier run wrote it (write_secret_env)
 	. /etc/xogta/keyring-pg.env
 else
 	PG_REPL_PASS=$(rand_hex 24)
@@ -132,7 +132,7 @@ say "postgres up: primary $PG_PORT, standby synchronous"
 
 step "database and credentials"
 if [ -r /etc/xogta/keyring-db.env ]; then
-	# shellcheck disable=SC1091
+	# shellcheck disable=SC1091 # /etc/xogta/keyring-db.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/keyring-db.env
 else
 	PG_APP_PASS=$(rand_hex 24)
@@ -251,7 +251,7 @@ keyringd_once() {
 	(
 		for pair in $KEYRING_SECRETS; do unset "${pair#*:}"; done
 		set -a
-		# shellcheck disable=SC1090
+		# shellcheck disable=SC1090 # $ENVFILE is /etc/xogta/keyring.env, which this script writes above
 		. "$ENVFILE"
 		set +a
 		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files "$@"

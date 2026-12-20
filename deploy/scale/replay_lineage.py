@@ -21,19 +21,19 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import lineage_check as L
 
 STATE = pathlib.Path.home() / ".artio" / "scale" / "state"
-# nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+# nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object -- plain http to Marquez on localhost:5051, the loopback lineage collector the scale run used
 MARQUEZ = "http://localhost:5051/api/v1/lineage"
 
 
 def post(event: dict) -> tuple[bool, str]:
     body = json.dumps(event).encode()
-    # nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    # nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object -- plain http to the MARQUEZ constant on localhost:5051 (loopback)
     req = urllib.request.Request(
         MARQUEZ, data=body, method="POST",
         headers={"content-type": "application/json"})
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- MARQUEZ is the constant http://localhost:5051/api/v1/lineage; body is an openlineage.json the scale run wrote
+        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- MARQUEZ is the constant http://localhost:5051/api/v1/lineage; body is an openlineage.json the scale run wrote
             return 200 <= r.status < 300, str(r.status)
     except urllib.error.HTTPError as e:
         return False, f"{e.code}: {e.read()[:200].decode(errors='replace')}"

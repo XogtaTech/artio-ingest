@@ -17,7 +17,7 @@ flow re-runs on a dev machine with the real binaries.
 import hashlib, json, os, random, re, shutil, sqlite3, sys, time
 import yaml
 
-WS = "/tmp/liverun"  # nosec B108 -- test-only: test harness or fixture, never shipped
+WS = "/tmp/liverun"  # nosec B108 -- test-only: fixed workspace cited by the README and tests/liverun-artifacts/RUN_REPORT.txt; wiped and recreated at start, run in a throwaway container or dev box
 DB = f"{WS}/edw.db"
 LAND = f"{WS}/landing"
 TABLES = f"{WS}/tables"
@@ -137,34 +137,34 @@ def extract(con, table, outdir, parallel=1, partcol=None, wm_col=None,
             since_manifest=None, base_where="1=1"):
     os.makedirs(outdir, exist_ok=True)
     cols = [n for n, _, _ in SCHEMAS[table]]
-    q = f"SELECT {','.join(cols)} FROM {table} WHERE {base_where}"  # nosec B608 -- test-only: test harness or fixture, never shipped
+    q = f"SELECT {','.join(cols)} FROM {table} WHERE {base_where}"  # nosec B608 -- test-only: table is CLAIM or PATIENT (SCHEMAS keys), cols from SCHEMAS, base_where the default 1=1
     wm = None; lower_pred = ""
     if since_manifest:
         prev = json.load(open(since_manifest))
         pw = prev["watermark"]; lower_pred = f" AND {pw['column']} > '{pw['value']}'"
     if wm_col:
-        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
-        cur = con.execute(f"SELECT MAX({wm_col}) FROM ({q}{lower_pred})").fetchone()[0]  # nosec B608 -- test-only: test harness or fixture, never shipped
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: wm_col is the literal CLAIM_TS/UPDATED_TS; lower_pred comes from the manifest this driver wrote on its previous run
+        cur = con.execute(f"SELECT MAX({wm_col}) FROM ({q}{lower_pred})").fetchone()[0]  # nosec B608 -- test-only: wm_col is the literal CLAIM_TS/UPDATED_TS; lower_pred comes from the manifest this driver wrote on its previous run
         if cur:
             wm = {"column": wm_col, "value": cur}
-            q = f"SELECT * FROM ({q}{lower_pred} AND {wm_col} <= '{cur}')"  # nosec B608 -- test-only: test harness or fixture, never shipped
+            q = f"SELECT * FROM ({q}{lower_pred} AND {wm_col} <= '{cur}')"  # nosec B608 -- test-only: cur is MAX(wm_col) just read from the driver's own seeded SQLite DB
     parts, total = [], 0
     key = partcol or cols[0]
     if parallel > 1:
-        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: key is partcol or the first SCHEMAS column; q was built above from constants
         lo, hi = con.execute(
-            f"SELECT MIN({key}), MAX({key}) FROM ({q})").fetchone()  # nosec B608 -- test-only: test harness or fixture, never shipped
+            f"SELECT MIN({key}), MAX({key}) FROM ({q})").fetchone()  # nosec B608 -- test-only: key is partcol or the first SCHEMAS column; q was built above from constants
         preds = range_predicates(lo, hi, parallel)
         for i, p in enumerate(preds):
-            pq = f"SELECT * FROM ({q}) WHERE {p.format(c=key)}"  # nosec B608 -- test-only: test harness or fixture, never shipped
-            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
+            pq = f"SELECT * FROM ({q}) WHERE {p.format(c=key)}"  # nosec B608 -- test-only: p is from range_predicates() (integer bounds from MIN/MAX of the key); q built above from constants
+            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: pq is q plus a range_predicates() integer range, all built above from constants
             rows = con.execute(pq).fetchall()
             path = f"{outdir}/part-{i:05d}.jsonl"
             n = write_part(path, rows, cols, [key])
             parts.append({"path": path, "rows": n, "sha256": sha(path), "query": pq})
             total += n
     else:
-        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: q was built above from SCHEMAS constants and the driver's own watermark
         rows = con.execute(q).fetchall()
         path = f"{outdir}/part-00000.jsonl"
         total = write_part(path, rows, cols, [key])

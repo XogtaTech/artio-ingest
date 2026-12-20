@@ -41,14 +41,14 @@ def provision(name: str, fields: list[dict]) -> str:
         {"id": i + 1, "name": f["name"], "required": False,
          "type": f.get("iceberg_type") or "string"}
         for i, f in enumerate(fields)]}
-    # nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    # nosemgrep: python.lang.security.audit.insecure-transport.urllib.insecure-request-object.insecure-request-object -- plain http to the CATALOG constant http://localhost:8181, the loopback-only local catalog
     req = urllib.request.Request(
         f"{CATALOG}/v1/namespaces/emr/tables", method="POST",
         data=json.dumps({"name": name, "schema": schema}).encode(),
         headers={"content-type": "application/json"})
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-        urllib.request.urlopen(req, timeout=60)  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- CATALOG is the constant http://localhost:8181; body names the table from the matrix's authored contract
+        urllib.request.urlopen(req, timeout=60)  # nosec B310 -- CATALOG is the constant http://localhost:8181; body names the table from the matrix's authored contract
         return "created"
     except urllib.error.HTTPError as e:
         return "exists" if e.code == 409 else f"error {e.code}"

@@ -29,6 +29,7 @@ plausible-looking type is indistinguishable from a known one.
 from __future__ import annotations
 
 import urllib.error
+import urllib.parse
 import urllib.request
 import json
 import time
@@ -70,8 +71,13 @@ def live_table_columns(
     """
     if not catalog_uri or not table or "." not in table:
         return None, None
+    # The URI comes from the draft, which an API caller writes: only an
+    # Iceberg REST catalog over HTTP(S) is asked, never file:// or ftp://.
+    if urllib.parse.urlsplit(catalog_uri).scheme.lower() not in ("http", "https"):
+        return None, f"catalog URI {catalog_uri!r} is not http(s)"
     namespace, name = table.rsplit(".", 1)
-    url = f"{catalog_uri.rstrip('/')}/v1/namespaces/{namespace}/tables/{name}"
+    url = (f"{catalog_uri.rstrip('/')}/v1/namespaces/{urllib.parse.quote(namespace, safe='')}"
+           f"/tables/{urllib.parse.quote(name, safe='')}")
 
     host = catalog_uri.rstrip("/")
     failed_at = _UNREACHABLE.get(host)
@@ -79,8 +85,8 @@ def live_table_columns(
         return None, f"catalog {host} was unreachable moments ago"
 
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- operator-configured catalog URI
-        with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 -- operator-configured catalog URI
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- draft's catalog_uri, scheme limited to http(s) above; namespace/table are percent-quoted
+        with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 -- draft's catalog_uri, scheme limited to http(s) above
             doc = json.load(response)
     except urllib.error.HTTPError as e:
         # The catalog answered. 404 is the ordinary "no table yet".

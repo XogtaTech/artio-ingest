@@ -84,8 +84,10 @@ case "$kind" in
     out="$D/evidence/etl/$name"; mkdir -p "$out"
     # A snapshot named by role rather than by id, because the id does not
     # exist until the load that writes it has run, and the job is registered
-    # before then.
-    args=""
+    # before then. Each argument is appended to the positional list,
+    # rewritten or as it came, and the originals are shifted off below:
+    # the list is the one array POSIX sh has, so every value stays whole.
+    n=$#
     for a in "$@"; do
       case "$a" in
         snapshot=@first-append)
@@ -98,8 +100,9 @@ for s in sorted(m["snapshots"], key=lambda x: x["timestamp-ms"]):
           [ -n "$id" ] || { echo "run-job.sh: raw.customer_profile has no append snapshot yet" >&2; exit 3; }
           a="snapshot=$id" ;;
       esac
-      args="$args $a"
+      set -- "$@" "$a"
     done
+    shift "$n"
     # Every run parameter Artio Orchestra handed over (a control file's fields, or the
     # console's name=value) reaches the pipeline as ${name}: a marker that
     # says effective_date=2026-09-06 is what ${effective_date} means.
@@ -114,9 +117,8 @@ for s in sorted(m["snapshots"], key=lambda x: x["timestamp-ms"]):
     done < "$out/.params"
     rm -f "$out/.params"
     [ -n "${ARTIO_ORCHESTRA_MARKER_FILE:-}" ] && echo "artio-orchestra control file: ${ARTIO_ORCHESTRA_MARKER_FILE}"
-    echo "artio-etl parameters:$args $*"
-    # shellcheck disable=SC2086
+    echo "artio-etl parameters: $*"
     cd "$D/etl" && exec artio-etl run --file "$name.pipeline.json" --connections-file connections.json --catalogs-file "$ARTIO_CATALOGS_FILE" \
-      --warehouse "$D/.state/etl-warehouse" --manifest-dir "$out" $args "$@" ;;
+      --warehouse "$D/.state/etl-warehouse" --manifest-dir "$out" "$@" ;;
   *) echo "run-job.sh: unknown kind $kind" >&2; exit 2 ;;
 esac

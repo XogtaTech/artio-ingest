@@ -57,7 +57,7 @@ type Context struct {
 }
 
 func LoadContext(path string) (*Context, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	data, err := os.ReadFile(path) // #nosec G304 -- path is -artio-orchestra-context, the execution-context JSON the Orchestra agent writes for this job; parsed only
 	if err != nil {
 		return nil, fmt.Errorf("read Artio Orchestra context: %w", err)
 	}
@@ -127,7 +127,7 @@ func (context *Context) VerifyRunner(executable string) error {
 	if context.RunnerDigest == "" {
 		return nil
 	}
-	f, err := os.Open(executable) // #nosec G304 -- path is this process's own executable (os.Executable), hashed for the evidence bundle
+	f, err := os.Open(executable) // #nosec G304 -- executable is os.Executable() resolved with EvalSymlinks in main; read only to sha256 it against the context's runner_digest
 	if err != nil {
 		return fmt.Errorf("Artio Orchestra context pins runner %s, and this runner cannot read itself to check: %w",
 			context.RunnerDigest, err)
@@ -401,7 +401,7 @@ func Write(path string, context *Context, run Run) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o640) // #nosec G306 -- 0640: group-readable by design so the delivery/operator group can read run evidence; contains no secret
+	return os.WriteFile(path, append(data, '\n'), 0o640) // #nosec G306 -- bundle at -evidence-out (the Orchestra agent's collection path) or <run dir>/artio-orchestra-evidence.json: ids, digests and lineage, no credential; 0640 so the agent's group can collect it
 }
 
 func openLineageEvents(context *Context, run Run) []OpenLineageRunEvent {
@@ -514,7 +514,7 @@ func openLineageDatasets(datasets []LineageDataset, producer string) []OpenLinea
 }
 
 func artifactForFile(context *Context, artifactID, kind, path string, run Run) (Artifact, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	data, err := os.ReadFile(path) // #nosec G304 -- path is run.json or a step manifest (extract/transfer/ingest) in this run's directory, set by writeGovernanceBundle; read to digest it into the bundle
 	if err != nil {
 		return Artifact{}, fmt.Errorf("read governance artifact %s: %w", path, err)
 	}

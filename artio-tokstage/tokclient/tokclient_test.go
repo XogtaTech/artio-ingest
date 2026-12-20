@@ -69,7 +69,7 @@ func serveConc(t *testing.T, r *recorder, conc int) *Client {
 		r.mu.Unlock()
 		if r.status != 0 && r.status != 200 {
 			w.WriteHeader(r.status)
-			// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter -- test-only: test harness or fixture, never shipped
+			// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter -- test-only: fake vault handler in tokclient_test.go writes r.body, a JSON literal each test case sets, never request data
 			_, _ = w.Write([]byte(r.body))
 			return
 		}

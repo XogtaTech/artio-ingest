@@ -358,7 +358,7 @@ class OnboardingStore:
     def put(self, ob: Onboarding) -> None:
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
-            # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- false positive: sets 0700 (owner-only) on the state directory
+            # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- false positive: sets 0700 (owner-only) on the onboarding records directory
             os.chmod(self.root, 0o700)
             fd, tmp = tempfile.mkstemp(dir=self.root, prefix=".ob-", suffix=".json")
             try:

@@ -317,6 +317,19 @@ jobs:
       - name: bus-renew.sh against a stubbed kubectl
         run: deploy/platform-demo/cloud/aws/test/bus-renew-test.sh
 
+  # The demo's job wrapper hands artio-etl each argument once and whole.
+  run-job:
+    name: demo run-job arguments
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck -S warning deploy/platform-demo/artio-orchestra/run-job.sh deploy/platform-demo/artio-orchestra/test/run-job-test.sh
+      - name: run-job.sh etl against a stubbed artio-etl
+        run: deploy/platform-demo/artio-orchestra/test/run-job-test.sh
+
   # The estate roles run as root: nothing they install from upstream is piped
   # into a shell, and a download whose sha256 differs from the pinned one is
   # refused (release/estate/lib.sh, fetch_pinned).

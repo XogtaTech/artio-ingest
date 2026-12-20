@@ -22,7 +22,7 @@ need_root() {
 # os_check sets $OS_ID and $OS_CODENAME, or refuses.
 os_check() {
 	[ -r /etc/os-release ] || fail "no /etc/os-release: unsupported system"
-	# shellcheck disable=SC1091
+	# shellcheck disable=SC1091 # /etc/os-release is the host's own file, read at run time
 	. /etc/os-release
 	OS_ID=$ID
 	OS_CODENAME=${VERSION_CODENAME:-}
@@ -259,7 +259,7 @@ storage_prepare() {
 		lsblk -no FSTYPE,MOUNTPOINT "$d" 2>/dev/null | tr -d ' \n' | grep -q . && continue
 		devs="$devs $d"
 	done
-	# shellcheck disable=SC2086
+	# shellcheck disable=SC2086 # $devs holds /dev/nvme*n1 paths from the glob above (no spaces); set -- splits them into one argument each
 	set -- $devs
 	[ $# -gt 0 ] || { warn "no spare NVMe found; $mountpoint stays on the boot disk"; return 0; }
 

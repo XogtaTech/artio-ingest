@@ -20,7 +20,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
-	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- demo: synthetic data generator, not used for security
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- math/rand gives each transaction a generator seeded from an FNV hash of its sequence number, so a day's feed is reproducible; nothing secret comes from it
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -173,7 +173,7 @@ func cardFor(customer int64, r *rand.Rand, cards int64) (pan string, expiry stri
 	h := fnv.New64a()
 	n := customer%3 + 1
 	fmt.Fprintf(h, "card-%d-%d", customer, r.Int63n(n))
-	idx := int64(h.Sum64()%uint64(cards)) + 1 // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
+	idx := int64(h.Sum64()%uint64(cards)) + 1 // #nosec G115 -- cards >= 1 (checkCounts refuses -cards < 1 after flag.Parse), so Sum64() % cards < cards and fits int64
 	bins := []string{"453201", "411111", "521234", "555555", "374245", "601100"}
 	bin := bins[idx%int64(len(bins))]
 	body := fmt.Sprintf("%09d", idx%1000000000)
@@ -250,6 +250,10 @@ func main() {
 	layoutFlag := flag.Int("layout", 1, "the feed's record layout: 1, or 2 (REF-CODE-20 retired, AUTH-CHANNEL added after CHANNEL) — a new copybook")
 	marker := flag.String("marker", "", "also write a JSON control file here: the data file's name, business date, record count, size and sha256 — what a sender writes after the data to say it is complete")
 	flag.Parse()
+	if err := checkCounts(*customers, *cards); err != nil {
+		fmt.Fprintln(os.Stderr, "gen-txn:", err)
+		os.Exit(2)
+	}
 	layoutVersion = *layoutFlag
 	layout = buildLayout()
 
@@ -265,7 +269,7 @@ func main() {
 	for _, f := range layout {
 		cb.WriteString(fmt.Sprintf("           05  %-24s %s.\n", f.name, f.pic()))
 	}
-	if err := os.WriteFile(*copybook, []byte(cb.String()), 0o644); err != nil { // #nosec G306 -- demo/benchmark data generator, never shipped in a product binary; writes synthetic, non-sensitive output
+	if err := os.WriteFile(*copybook, []byte(cb.String()), 0o644); err != nil { // #nosec G306 -- -copybook output: the CARD-TXN-RECORD layout from buildLayout (field names and PICs, no data); 0644 so the loader can read it
 		panic(err)
 	}
 
@@ -282,7 +286,7 @@ func main() {
 		seq := base + i
 		h := fnv.New64a()
 		fmt.Fprintf(h, "txn-%d", seq)
-		r := rand.New(rand.NewSource(int64(h.Sum64()))) // #nosec G115 G404 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values; demo/benchmark data generator, never shipped in a product binary; deterministic seeded synthetic data, not a security use
+		r := rand.New(rand.NewSource(int64(h.Sum64()))) // #nosec G115 G404 -- the uint64 FNV-1a hash of the transaction sequence is reinterpreted as an int64 seed (wraparound intended); it seeds synthetic-row generation, not a security use
 		customer := 1 + r.Int63n(*customers)
 		pan, exp, ctype, network := cardFor(customer, r, *cards)
 		ttype := txnTypes[r.Intn(len(txnTypes))]
@@ -355,10 +359,19 @@ func main() {
 	}
 }
 
+// checkCounts refuses ranges a card or customer cannot be drawn from:
+// cardFor takes a hash modulo -cards and Int63n needs -customers above zero.
+func checkCounts(customers, cards int64) error {
+	if customers < 1 || cards < 1 {
+		return fmt.Errorf("-customers and -cards must be at least 1 (got %d, %d)", customers, cards)
+	}
+	return nil
+}
+
 // writeMarker is the sender's word on what it sent: the control file that
 // follows the data and releases the run that reads it.
 func writeMarker(path, data string, day int, rows int64) error {
-	f, err := os.Open(data) // #nosec G304 -- demo/benchmark data generator, never shipped in a product binary; reads or writes the path its own flag names
+	f, err := os.Open(data) // #nosec G304 -- data is -data, the file this generator just wrote; read back only to sha256 it for the -marker control file
 	if err != nil {
 		return err
 	}
@@ -381,5 +394,5 @@ func writeMarker(path, data string, day int, rows int64) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(raw, '\n'), 0o644) // #nosec G306 -- demo/benchmark data generator, never shipped in a product binary; writes synthetic, non-sensitive output
+	return os.WriteFile(path, append(raw, '\n'), 0o644) // #nosec G306 -- path is -marker: a JSON control file with the data file's name, date, record count, size and sha256; 0644 like the data file, which the watcher and artio-run read
 }

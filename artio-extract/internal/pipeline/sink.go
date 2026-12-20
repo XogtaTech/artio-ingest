@@ -30,7 +30,9 @@ import (
 func NewSink(prefix, base string) (Sink, error) {
 	if !remote(prefix) {
 		dir := strings.TrimPrefix(prefix, "file://")
-		if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
+		// 0750: every shard in it is written 0600, so other users had nothing to
+		// read; the directory need not show them the dataset's shard names either.
+		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return nil, err
 		}
 		return &fileSink{dir: dir, base: base}, nil

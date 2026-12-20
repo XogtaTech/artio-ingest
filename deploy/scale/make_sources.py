@@ -23,7 +23,7 @@ import importlib
 
 # The schema to materialise: the EMR set's by default, the bank's with
 # SCALE_SCHEMA=bank_schema. Both have the same shape.
-# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- module name is SCALE_SCHEMA (emr_schema or bank_schema) set by whoever runs this generator; resolves beside this script (sys.path[0])
 S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 
 ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".artio" / "scale"))
@@ -292,13 +292,13 @@ def load_sqlite(path: pathlib.Path, prefix: str):
     import sqlite3
     con = sqlite3.connect(path)
     for table in S.TABLES:
-        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- prefix_table from the schema module's PREFIX/TABLES constants, not data
         con.execute(f"DROP TABLE IF EXISTS {prefix}_{table}")
         con.execute(sql_create(table, prefix, "sqlite"))
         cols = [c[0] for c in S.TABLES[table]]
         marks = ",".join("?" * len(cols))
         con.executemany(
-            f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+            f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- table name from the schema's PREFIX/TABLES constants; values are bound as ? parameters
             [tuple(r[c] for c in cols) for r in rows_for(table)])
     con.commit()
     con.close()
@@ -321,21 +321,21 @@ def load_via_dsn(dsn: str, prefix: str, engine: str):
         # set keeps its tables in a database of its own beside the EHR set's.
         boot = pymysql.connect(host=host, port=int(port), user=user, password=password)
         with boot.cursor() as c:
-            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- db is the database segment of a literal local DSN from load_dbs.py TARGETS or ehr.py
             c.execute(f"CREATE DATABASE IF NOT EXISTS `{db}`")
         boot.close()
         conn = pymysql.connect(host=host, port=int(port), user=user,
                                password=password, database=db, autocommit=False)
     cur = conn.cursor()
     for table in S.TABLES:
-        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- prefix_table from the schema module's PREFIX/TABLES constants, not data
         cur.execute(f"DROP TABLE IF EXISTS {prefix}_{table}")
         cur.execute(sql_create(table, prefix, engine))
         cols = [c[0] for c in S.TABLES[table]]
         mark = "%s"
         marks = ",".join([mark] * len(cols))
         cur.executemany(
-            f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+            f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- table name from the schema's PREFIX/TABLES constants; values are bound as %s parameters
             [tuple(r[c] for c in cols) for r in rows_for(table)])
     conn.commit()
     conn.close()

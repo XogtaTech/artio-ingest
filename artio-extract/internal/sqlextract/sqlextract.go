@@ -268,8 +268,8 @@ func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, er
 	// No AS before the alias. Oracle rejects it — AS introduces a column alias
 	// there, not a table one — and every other engine here accepts the bare
 	// form, so the portable spelling is the one without it.
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	probe := fmt.Sprintf("SELECT * FROM (%s) artio_schema WHERE 1=0", query) // #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); wrapped in a WHERE 1=0 metadata probe
+	probe := fmt.Sprintf("SELECT * FROM (%s) artio_schema WHERE 1=0", query) // #nosec G201 -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); wrapped in a WHERE 1=0 metadata probe
 	if isSQLite(db) {
 		// SQLite has no column types, only value affinities, and the driver
 		// reports what it sees: an empty result set yields the declared type
@@ -279,10 +279,10 @@ func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, er
 		// table expecting int and the file holding string.
 		//
 		// One row is enough and is still bounded.
-		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); wrapped in a LIMIT 1 probe for SQLite
 		probe = fmt.Sprintf("SELECT * FROM (%s) artio_schema LIMIT 1", query)
 	}
-	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- probe is the author's -query/-from-table SQL wrapped above in constant text only (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	rows, err := db.QueryContext(ctx, probe)
 	if err != nil {
 		return nil, fmt.Errorf("read schema: %w", err)
@@ -328,28 +328,28 @@ func Sample(ctx context.Context, db *sql.DB, query string, limit int) (cols []st
 	if limit <= 0 {
 		limit = 200
 	}
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	bounded := fmt.Sprintf("SELECT * FROM (%s) artio_sample", query) // #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); wrapped for the -sample authoring read
+	bounded := fmt.Sprintf("SELECT * FROM (%s) artio_sample", query) // #nosec G201 -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); wrapped for the -sample authoring read
 
 	// Not every engine spells a row limit the same way, and getting it wrong is
 	// a full table scan rather than an error.
 	switch {
 	case isOracle(db):
-		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- adds only the integer -sample limit (%d) to the author's -query/-from-table SQL (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 		bounded = fmt.Sprintf("%s WHERE ROWNUM <= %d", bounded, limit)
 	case isSQLServer(db), isSybase(db):
 		// Adaptive Server spells it as SQL Server does; LIMIT is a syntax error there.
-		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- adds only the integer -sample limit (%d) to the author's -query/-from-table SQL (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 		bounded = fmt.Sprintf("SELECT TOP %d * FROM (%s) artio_sample", limit, query)
 	case isDB2(db):
-		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- adds only the integer -sample limit (%d) to the author's -query/-from-table SQL (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 		bounded = fmt.Sprintf("%s FETCH FIRST %d ROWS ONLY", bounded, limit)
 	default:
-		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- adds only the integer -sample limit (%d) to the author's -query/-from-table SQL (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 		bounded = fmt.Sprintf("%s LIMIT %d", bounded, limit)
 	}
 
-	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- bounded is the author's -query/-from-table SQL plus an integer row limit (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	result, err := db.QueryContext(ctx, bounded)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sample: %w", err)

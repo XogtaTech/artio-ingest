@@ -45,7 +45,7 @@ func TestAnExtractionWritesNothingOthersCanRead(t *testing.T) {
 	}
 	out := filepath.Join(dir, "out.parquet")
 	manifest := filepath.Join(dir, "m.json")
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs the artio-extract binary this test just built into t.TempDir(), argv form, no shell
 	if o, err := exec.Command(bin, "files", "-data", src, "-out", out,
 		"-manifest", manifest).CombinedOutput(); err != nil {
 		t.Fatalf("extract: %v\n%s", err, o)

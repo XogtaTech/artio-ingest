@@ -38,7 +38,7 @@ metadata:
     # Checkov reads its suppressions from here; each says why.
     checkov.io/skip1: "CKV_K8S_15=the image is built on this machine and loaded into kind (qualify.sh); there is no registry to pull it from"
     checkov.io/skip2: "CKV_K8S_43=the image is built on this machine and loaded into kind (qualify.sh); it has no registry digest"
-    checkov.io/skip3: "CKV_K8S_35=the AWS SDK inside the extractor and the loader reads the object store's keys from the environment (see env below); QUAL_DSN is a file"
+    checkov.io/skip3: "CKV_K8S_35=AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY are the qualification MinIO's own keys (qual-credentials above), read by the AWS SDK's environment provider in the extractor and the loader; the source DSN is a 0400 file (QUAL_DSN_FILE)"
 spec:
   # One attempt. A retry would hide exactly the failure this exercise is
   # looking for, and the platform's own recovery is what step 3 tests.

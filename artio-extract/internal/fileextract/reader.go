@@ -161,7 +161,7 @@ type CSVOptions struct {
 }
 
 func newCSVSource(path string, opts CSVOptions) (*csvSource, error) {
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (CSV source, via NewReader); opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func newJSONLSource(path string) (*jsonlSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (JSONL source, via NewReader); opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +328,7 @@ func refuseUnboundedTypes(s avro.Schema, depth int) error {
 }
 
 func newAvroSource(path string) (*avroSource, error) {
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (Avro source, via NewReader); opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +417,7 @@ func NewParquetReader(path string, batchSize int64) (*ParquetReader, error) {
 	if batchSize <= 0 {
 		batchSize = int64(BatchSize)
 	}
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (Parquet source, via convertParquet); opened read-only
 	if err != nil {
 		return nil, err
 	}

@@ -96,7 +96,7 @@ const keySep = "\x00"
 func BuildKeySet(paths, keyCols []string) (*KeySet, error) {
 	ks := &KeySet{Keys: map[string]struct{}{}, KeyCols: keyCols}
 	for _, p := range paths {
-		data, err := os.ReadFile(p) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		data, err := os.ReadFile(p) // #nosec G304 -- p is an -input-manifest data file that runUpsert (the only caller) verified with m.VerifyLocal() first; read-only
 		if err != nil {
 			return nil, err
 		}

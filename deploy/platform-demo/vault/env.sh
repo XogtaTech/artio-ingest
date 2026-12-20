@@ -31,7 +31,7 @@
 # (bash and zsh name the sourced file; checked again at each call).
 if [ -n "${D:-}" ] && [ -f "$D/vault/env.sh" ]; then _ARTIO_VAULT_DEMO=$D
 else
-  # shellcheck disable=SC3028,SC2128 # BASH_SOURCE where bash has it; $0 is the file under zsh.
+  # shellcheck disable=SC3028 # BASH_SOURCE where bash has it; $0 is the file under zsh.
   _ARTIO_VAULT_DEMO=$(cd "$(dirname "${BASH_SOURCE:-$0}")/.." 2>/dev/null && pwd) || _ARTIO_VAULT_DEMO=
 fi
 

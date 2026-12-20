@@ -218,7 +218,7 @@ func (r *Runner) createPlanDir() (string, error) {
 		return "", fmt.Errorf("create plan dir %s: %w", dir, err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dir, 0o700); err != nil { // #nosec G302 -- 0700 on a private directory; gosec flags any Chmod
+		if err := os.Chmod(dir, 0o700); err != nil { // #nosec G302 -- plan_<job> under -log-dir holds the backend's plan files; Chmod re-asserts 0700 because MkdirAll leaves a pre-existing, wider directory as it was
 			r.log.Warn("Could not set plan dir permissions: %v", err)
 		}
 	}

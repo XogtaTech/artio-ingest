@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -256,5 +257,26 @@ func TestZeroValuesRecordNowhereWithoutPanicking(t *testing.T) {
 	h.Observe(1)
 	if c.Value() != 0 || g.Value() != 0 || h.Count() != 0 || h.Sum() != 0 {
 		t.Fatal("zero values reported a value")
+	}
+}
+
+// WriteFile's only caller puts the file in artio-run's 0700 run directory;
+// the file itself used to be 0644.
+func TestWriteFileIsOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits")
+	}
+	r := NewRegistry()
+	r.NewGauge("up", "Up.").With().Set(1)
+	path := filepath.Join(t.TempDir(), "metrics.prom")
+	if err := r.WriteFile(path); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+		t.Fatalf("metrics file mode %o; want owner-only", perm)
 	}
 }

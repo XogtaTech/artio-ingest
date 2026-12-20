@@ -143,7 +143,7 @@ check_inventory() {
 
 load_inventory() {
 	[ -r "$INVENTORY" ] || fail "no inventory at $INVENTORY (see the header of this script)"
-	# shellcheck disable=SC1090
+	# shellcheck disable=SC1090 # $INVENTORY is the operator's inventory file (INVENTORY, default ./estate.inventory), named at run time
 	. "$INVENTORY"
 	: "${ESTATE_NAME:?inventory must set ESTATE_NAME}"
 	: "${VERSION:?inventory must set VERSION}"
@@ -729,7 +729,6 @@ harvest_host() {
 		cursor="--after-cursor='$(cat "$dest/.journal-cursor")'"
 	fi
 	stamp=$(date -u +%Y%m%dT%H%M%SZ)
-	# shellcheck disable=SC2029
 	ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
 		"journalctl --no-pager -o short-iso --show-cursor $cursor" \
 		>"$dest/logs/journal-$stamp.log" 2>"$dest/logs/journal-$stamp.err" || true
@@ -972,18 +971,21 @@ PY
 push_reveal() {
 	reveal_enabled || return 0
 	d="$STATE/reveal"
-	files=""
-	has_role "$2" custody && files="$files $d/policy-custody.json $d/jwks.json"
-	has_role "$2" keyring && files="$files $d/policy-keyring.json $d/jwks.json"
-	has_role "$2" orchestra && files="$files $d/issuer.key $d/public-keys.pem"
-	if [ -z "$files" ]; then
-		ssh "$SSH_USER@$3" "rm -rf /etc/xogta/reveal"
+	pr_name=$1 pr_roles=$2 pr_host=$3
+	# The files are the positional list, so a state directory with a space
+	# in its path still names each file whole.
+	set --
+	has_role "$pr_roles" custody && set -- "$@" "$d/policy-custody.json"
+	has_role "$pr_roles" keyring && set -- "$@" "$d/policy-keyring.json"
+	if has_role "$pr_roles" custody || has_role "$pr_roles" keyring; then set -- "$@" "$d/jwks.json"; fi
+	has_role "$pr_roles" orchestra && set -- "$@" "$d/issuer.key" "$d/public-keys.pem"
+	if [ $# -eq 0 ]; then
+		ssh "$SSH_USER@$pr_host" "rm -rf /etc/xogta/reveal"
 		return 0
 	fi
-	# shellcheck disable=SC2086,SC2046 # $files is a newline list of paths with no spaces; the split is intended
-	ssh "$SSH_USER@$3" "rm -rf /etc/xogta/reveal && install -d -m 0700 /etc/xogta/reveal" &&
-		scp -q $(printf '%s\n' $files | sort -u) "$SSH_USER@$3:/etc/xogta/reveal/" &&
-		ssh "$SSH_USER@$3" "chmod 600 /etc/xogta/reveal/*" || fail "$1: could not push the reveal files"
+	ssh "$SSH_USER@$pr_host" "rm -rf /etc/xogta/reveal && install -d -m 0700 /etc/xogta/reveal" &&
+		scp -q "$@" "$SSH_USER@$pr_host:/etc/xogta/reveal/" &&
+		ssh "$SSH_USER@$pr_host" "chmod 600 /etc/xogta/reveal/*" || fail "$pr_name: could not push the reveal files"
 }
 
 # reveal_token <run id>: a workload identity token for REVEAL_PRINCIPAL, on
@@ -1023,7 +1025,7 @@ print(json.dumps({"spec": {
                  "defaultMode": 288, "items": [{"key": "signing-key.pem", "path": "signing-key.pem"}]}}]}}))
 PY
 )
-		# shellcheck disable=SC2029,SC2016
+		# shellcheck disable=SC2029 # $ns is the operator's ARTIO_ORCHESTRA_NS, expanded here on purpose into the command for the operator's own orchestra host
 		printf '%s' "$overrides" | ssh "$SSH_USER@$orch" "
 			set -e
 			k() { k3s kubectl -n $ns \"\$@\"; }
@@ -1102,7 +1104,6 @@ cmd_reveal() {
 	# taken now: the table's current snapshot is what the job reads.
 	if ! has_role "$roles" target; then
 		[ -n "$tg" ] || fail "no target in the inventory: there is no catalog to read"
-		# shellcheck disable=SC2016
 		ssh "$SSH_USER@$tg" '. /etc/xogta/target.env; cat "${XOGTA_CATALOG_URI#file:}"' |
 			ssh "$SSH_USER@$public" 'install -d -m 0755 /srv/xogta/reveal && cat >/srv/xogta/reveal/catalog.db' ||
 			fail "could not copy the catalog from the target to $host"
@@ -1132,7 +1133,7 @@ cmd_reveal() {
 	samplers=""
 	for vh in $(printf '%s\n%s\n' "$cu" "$kr" | sort -u); do
 		[ -n "$vh" ] || continue
-		# shellcheck disable=SC2029
+		# shellcheck disable=SC2029 # $label is checked to [A-Za-z0-9_.-] in cmd_reveal and is expanded here on purpose to name the sampler's file on the operator's vault host
 		printf '%s' "$REVEAL_SAMPLER" | ssh "$SSH_USER@$vh" "sh -s /run/xogta/reveal-sampler.$label" \
 			>"$out/cpu-$vh.txt" 2>/dev/null &
 		samplers="$samplers $!"
@@ -1140,7 +1141,7 @@ cmd_reveal() {
 
 	step "$host: reveal $table ($mode) as $label"
 	rc=0
-	# shellcheck disable=SC2029
+	# shellcheck disable=SC2029 # the reveal settings and the table, label and mode are the operator's own env and arguments, expanded here on purpose into the command for the operator's host
 	ssh "$SSH_USER@$public" "ARTIO_REVEAL_BATCH='${ARTIO_REVEAL_BATCH:-}' ARTIO_REVEAL_CONCURRENCY='${ARTIO_REVEAL_CONCURRENCY:-}' \
 		ARTIO_REVEAL_TIMEOUT='${ARTIO_REVEAL_TIMEOUT:-}' REVEAL_PURPOSE='${REVEAL_PURPOSE:-${REVEAL_PURPOSES:-reconciliation}}' \
 		REVEAL_KEEP_OUTPUT='${REVEAL_KEEP_OUTPUT:-no}' sh $rdir/reveal.sh '$table' '$label' '$mode'" \
@@ -1150,7 +1151,7 @@ cmd_reveal() {
 	for vh in $(printf '%s\n%s\n' "$cu" "$kr" | sort -u); do
 		[ -n "$vh" ] && ssh "$SSH_USER@$vh" "rm -f /run/xogta/reveal-sampler.$label" || true
 	done
-	# shellcheck disable=SC2086
+	# shellcheck disable=SC2086 # $samplers is a list of background job PIDs (digits), one per word
 	[ -z "$samplers" ] || wait $samplers 2>/dev/null || true
 
 	# The vaults' side: every reveal line since the run started. No value,
@@ -1282,7 +1283,7 @@ cmd_reveal_upstream() {
 	case "$batch$conc" in *[!0-9]* ) fail "batch and concurrency are positive integers" ;; esac
 	cu=$(hosts_lines | awk '{ n = split($2, r, ","); for (i = 1; i <= n; i++) if (r[i] == "custody") { print $3; exit } }')
 	[ -n "$cu" ] || fail "no custody host in $INVENTORY"
-	# shellcheck disable=SC2029,SC2016
+	# shellcheck disable=SC2029 # $batch and $conc are checked to be integers above and expanded here on purpose; the quoted heredoc keeps the script itself unexpanded
 	ssh "$SSH_USER@$cu" "B=$batch C=$conc sh -s" <<'REMOTE' || fail "could not change the gateway's upstream"
 set -eu
 env=/etc/xogta/custody-reveal.env
@@ -1341,7 +1342,6 @@ verify_host() {
 	if has_role "$roles" custody; then unseal=$VAULT_UNSEAL; fi
 	issuer=no
 	if reveal_enabled && has_role "$roles" orchestra; then issuer=yes; fi
-	# shellcheck disable=SC2029
 	out=$(printf '%s' "$VERIFY_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
 		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal ISSUER=$issuer sh -s" 2>&1) || out="FAIL unreachable: $out"
 	printf '  %-8s %-18s %s\n' "$name" "$roles" "$out"
@@ -1376,7 +1376,6 @@ unseal_host() {
 	[ -r "$op" ] || fail "$name: no $op (restore it from your secure store)"
 	key=$(sed -n "s/^VAULT_UNSEAL_KEY='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" "$op")
 	[ -n "$key" ] || fail "$name: $op has no VAULT_UNSEAL_KEY"
-	# shellcheck disable=SC2016
 	printf '{"key":"%s"}' "$key" | ssh "$SSH_USER@$public" '
 		url="https://127.0.0.1:8200/v1/sys"
 		if curl -fsS --cacert /etc/xogta/tls/ca.pem "$url/seal-status" | grep -q "\"sealed\":false"; then
@@ -1447,7 +1446,7 @@ cmd_status() { load_inventory; hosts_each status_one; }
 
 # PROMOTE_SCRIPT runs on one side, as root, with ACT and the side's settings
 # in the environment. lib.sh comes from whichever role installed this host.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016 # PROMOTE_SCRIPT runs on the remote host, so its $ expansions must happen there; the single quotes are the point
 PROMOTE_SCRIPT='
 set -eu
 for r in custody keyring standby; do
@@ -1590,7 +1589,6 @@ esac
 # promote_on <public> <env assignments...>: run PROMOTE_SCRIPT on a host.
 promote_on() {
 	h=$1; shift
-	# shellcheck disable=SC2029
 	printf '%s' "$PROMOTE_SCRIPT" | ssh -o ConnectTimeout=10 "$SSH_USER@$h" "env $* sh -s"
 }
 

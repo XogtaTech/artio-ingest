@@ -138,7 +138,7 @@ func (w *Writer) Write(
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, fmt.Errorf("create manifest dir: %w", err)
 	}
-	if err := os.WriteFile(path, finalBytes, 0o640); err != nil { // #nosec G306 -- 0640: group-readable by design so the delivery/operator group can read run evidence; contains no secret
+	if err := os.WriteFile(path, finalBytes, 0o640); err != nil { // #nosec G306 -- manifest_<job>.json in -log-dir holds transfer metadata and SHA-256 checksums (provider/bucket/path, Vault secret path name, counts), no credential; 0640 so the delivery group can read it
 		return nil, fmt.Errorf("write manifest %s: %w", path, err)
 	}
 

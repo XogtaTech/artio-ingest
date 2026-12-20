@@ -70,8 +70,8 @@ def http(method: str, url: str, body=None, headers=None) -> tuple[int, dict]:
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Content-Type": "application/json", **(headers or {})})
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-        with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- url is built from the --catalog/--keyring/--custody flags the scale CI job passes, plus fixed API paths
+        with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310 -- url is built from the --catalog/--keyring/--custody flags the scale CI job passes, plus fixed API paths
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
@@ -301,7 +301,7 @@ PSEUDO = ["email"]
 
 
 def source_rows(container: str, ids: list[int], cols: list[str]) -> dict:
-    q = (f"select customer_id, {', '.join(cols)} from customer_profile "  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    q = (f"select customer_id, {', '.join(cols)} from customer_profile "  # nosec B608 -- cols are the ENCRYPTED/FPE/MASKED/PSEUDO constants; ids are int()-cast from the lake sample
          f"where customer_id in ({', '.join(str(i) for i in ids)})")
     out = subprocess.run(["docker", "exec", container, "psql", "-tA", "-F", "\t", "-U", "scaleci", "-d", "source",
                           "-c", q], check=True, capture_output=True, text=True).stdout

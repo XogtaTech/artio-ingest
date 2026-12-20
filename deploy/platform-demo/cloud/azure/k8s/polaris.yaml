@@ -96,7 +96,7 @@ metadata:
   namespace: artio-orchestra
   annotations:
     # Checkov reads its suppressions from here; each says why.
-    checkov.io/skip1: "CKV_K8S_35=the admin tool takes the credential on its command line ($(BOOTSTRAP_CREDENTIAL)) and the datasource password from Quarkus's environment"
+    checkov.io/skip1: "CKV_K8S_35=polaris-admin-tool bootstrap takes the root credential as its --credential argument, filled from $(BOOTSTRAP_CREDENTIAL); the datasource password is the image's QUARKUS_DATASOURCE_PASSWORD setting; both come from Secrets in this namespace"
     checkov.io/skip2: "CKV2_K8S_6=the demo's AKS cluster runs no NetworkPolicy engine, so a policy here would be inert"
 spec:
   backoffLimit: 6
@@ -149,7 +149,7 @@ metadata:
   namespace: artio-orchestra
   annotations:
     # Checkov reads its suppressions from here; each says why.
-    checkov.io/skip1: "CKV_K8S_35=Quarkus and the Azure SDK read the datasource password and the service principal from the environment"
+    checkov.io/skip1: "CKV_K8S_35=the datasource password is the image's QUARKUS_DATASOURCE_PASSWORD setting, and the demo gives Polaris the artio-azure service principal (AZURE_CLIENT_SECRET, read by the Azure SDK's environment credential) rather than a federated identity"
     checkov.io/skip2: "CKV2_K8S_6=the demo's AKS cluster runs no NetworkPolicy engine, so a policy here would be inert"
 spec:
   replicas: 1

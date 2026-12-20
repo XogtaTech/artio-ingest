@@ -104,7 +104,7 @@ func runScaffold(args []string) int {
 		fmt.Fprintln(os.Stderr, "scaffold:", err)
 		return 1
 	}
-	if err := os.MkdirAll(*outDir, 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
+	if err := os.MkdirAll(*outDir, 0o755); err != nil { // #nosec G301 -- -o (default contracts) is where scaffold writes contract YAML, which holds credentials only by reference; 0755 like any source directory
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -124,7 +124,7 @@ func runScaffold(args []string) int {
 		fmt.Fprintf(os.Stderr, "refusing to overwrite existing %s\n", path)
 		return 1
 	}
-	if err := os.WriteFile(path, []byte(yamlText), 0o644); err != nil { // #nosec G306 -- writes a scaffolded contract YAML the operator asked for into their own directory; no secret
+	if err := os.WriteFile(path, []byte(yamlText), 0o644); err != nil { // #nosec G306 -- -o/<name>.yaml scaffolded from -from-manifest: layout, TODOs and credential references, never values; existing files are refused; 0644 so it can be reviewed and committed
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -436,7 +436,7 @@ func runEvidence(args []string) int {
 	}
 	caps := contract.DefaultCapabilities()
 	caps.Delta = true // the run already happened; this only describes it
-	// nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable -- false positive: caps is a fresh copy used only after the assignment
+	// nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable -- intended: caps.Delta is set before the Load closure captures caps, and the closure must see Delta=true
 	st, err := runner.RetryEvidence(runner.RetryOptions{
 		Run: rest[0], StateDir: *stateDir, ContractPath: *contractPath,
 		Load: func(env string) (*contract.Contract, error) {

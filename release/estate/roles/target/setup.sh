@@ -21,14 +21,14 @@
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # lib.sh is copied beside this script in the role archive (package-estate.sh), so it is not at this path in the repo
 . "$here/lib.sh"
 
 need_root
 os_check
 
 : "${XOGTA_ESTATE_CONF:=/etc/xogta/estate.conf}"
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090 # the estate description install.sh passes in XOGTA_ESTATE_CONF; its path is known only at install time
 . "$XOGTA_ESTATE_CONF"
 THIS_BIND_IP=${THIS_BIND_IP:-${THIS_MESH_IP:-}}
 : "${THIS_BIND_IP:?estate.conf must set THIS_BIND_IP}"
@@ -40,7 +40,7 @@ for f in ca.pem host.crt host.key; do
 	[ -r "$TLS/$f" ] || fail "missing $TLS/$f (estate.sh issues it from the estate CA)"
 done
 [ -r /etc/xogta/secrets.env ] || fail "missing /etc/xogta/secrets.env (estate.sh writes it)"
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # /etc/xogta/secrets.env exists only on an installed host (estate.sh writes it)
 . /etc/xogta/secrets.env
 : "${S3_ACCESS_KEY:?secrets.env must set S3_ACCESS_KEY}"
 : "${S3_SECRET_KEY:?secrets.env must set S3_SECRET_KEY}"

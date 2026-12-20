@@ -194,7 +194,7 @@ func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
 		}
 	}
 	if ca := props["ssl.truststore.location"]; ca != "" {
-		pem, err := os.ReadFile(ca) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		pem, err := os.ReadFile(ca) // #nosec G304 -- ca is ssl.truststore.location from the -kafka-properties file (ARTIO_KAFKA_PROPERTIES_FILE); read as PEM roots only
 		if err != nil {
 			return nil, fmt.Errorf("kafka properties %s: ssl.truststore.location: %w", path, err)
 		}
@@ -237,7 +237,7 @@ func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
 // readProperties reads a Java properties file: key=value or key: value per
 // line, # and ! comments, a trailing backslash continuing a line.
 func readProperties(path string) (map[string]string, error) {
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -kafka-properties flag (default ARTIO_KAFKA_PROPERTIES_FILE), via LoadSecurity; parsed as key=value only
 	if err != nil {
 		return nil, err
 	}

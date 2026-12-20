@@ -96,8 +96,8 @@ def observability(out):
         shot(pg, f"{out}/pushgateway-groups.png")
         # One trace, found through Tempo's search so the screenshot is of a real run.
         try:
-            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-            res = json.load(urllib.request.urlopen(TEMPO + "/api/search?tags=service.name%3Dartio-run&limit=1", timeout=10))  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- TEMPO is http://127.0.0.1:$ARTIO_TEMPO_PORT (_port, ports.env); fixed search query
+            res = json.load(urllib.request.urlopen(TEMPO + "/api/search?tags=service.name%3Dartio-run&limit=1", timeout=10))  # nosec B310 -- TEMPO is http://127.0.0.1:$ARTIO_TEMPO_PORT (_port, ports.env); fixed search query
             tid = res["traces"][0]["traceID"]
             pg.goto(f"{GRAFANA}/explore?schemaVersion=1&panes=%7B%22t%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22datasource%22:%7B%22type%22:%22tempo%22,%22uid%22:%22tempo%22%7D,%22queryType%22:%22traceql%22,%22query%22:%22{tid}%22%7D%5D%7D%7D&orgId=1", wait_until="load"); pg.wait_for_timeout(8000)
             shot(pg, f"{out}/tempo-trace-artio-run.png")
@@ -116,16 +116,16 @@ def lineage(out, datasets):
         pg.goto(f"{MARQUEZ_WEB}/", wait_until="load"); pg.wait_for_timeout(4000)
         shot(pg, f"{out}/marquez-home.png")
         names = []
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-        for n in json.load(urllib.request.urlopen(f"{MARQUEZ_API}/api/v1/namespaces"))["namespaces"]:  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- MARQUEZ_API is http://127.0.0.1:$ARTIO_MARQUEZ_API_PORT (_port, ports.env); fixed namespaces route
+        for n in json.load(urllib.request.urlopen(f"{MARQUEZ_API}/api/v1/namespaces"))["namespaces"]:  # nosec B310 -- MARQUEZ_API is http://127.0.0.1:$ARTIO_MARQUEZ_API_PORT (_port, ports.env); fixed namespaces route
             if n["name"] == "default":
                 continue
             # Page through: the EHR and bank sets put hundreds of tables in the
             # lake's namespace, and the banking day's were past the first 50.
             offset = 0
             while True:
-                # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- demo tooling, not shipped: talks to the demo's own local services
-                page_ = json.load(urllib.request.urlopen(  # nosec B310 -- demo tooling, not shipped: talks to the demo's own local services
+                # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- MARQUEZ_API is a loopback URL; namespace is urllib.parse.quote()d, offset an int counter
+                page_ = json.load(urllib.request.urlopen(  # nosec B310 -- MARQUEZ_API is a loopback URL; namespace is urllib.parse.quote()d, offset an int counter
                     f"{MARQUEZ_API}/api/v1/namespaces/{urllib.parse.quote(n['name'], safe='')}/datasets?limit=100&offset={offset}"))["datasets"]
                 names.extend(d["name"] for d in page_)
                 if len(page_) < 100:

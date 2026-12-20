@@ -77,7 +77,7 @@ func Detect(path string, override string) (Format, error) {
 
 // sniff reads the first bytes and guesses.
 func sniff(path string) (Format, error) {
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files`; opened read-only to sniff the format
 	if err != nil {
 		return "", err
 	}
@@ -189,7 +189,7 @@ func convertParquet(src, dst string, shardBytes int64,
 }
 
 func jsonlColumns(src string) ([]string, error) {
-	f, err := os.Open(src) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(src) // #nosec G304 -- src is the -data flag of `artio-extract files` (JSONL); opened read-only to collect column names
 	if err != nil {
 		return nil, err
 	}
@@ -262,12 +262,13 @@ func passthroughParquet(src, dst string) (*Result, error) {
 			return describeParquet(src)
 		}
 	}
-	in, err := os.Open(src) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	in, err := os.Open(src) // #nosec G304 -- src is the -data flag of `artio-extract files` (Parquet passthrough); opened read-only
 	if err != nil {
 		return nil, err
 	}
 	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
+	// 0750: dst itself is created 0600, so other users had nothing to read.
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		return nil, err
 	}
 	out, err := createPrivate(dst)
@@ -285,7 +286,7 @@ func passthroughParquet(src, dst string) (*Result, error) {
 }
 
 func describeParquet(path string) (*Result, error) {
-	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(path) // #nosec G304 -- path is the -data or -out file of `artio-extract files` (passthroughParquet); opened read-only to describe it
 	if err != nil {
 		return nil, err
 	}

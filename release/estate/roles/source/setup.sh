@@ -22,14 +22,14 @@
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # lib.sh is copied beside this script in the role archive (package-estate.sh), so it is not at this path in the repo
 . "$here/lib.sh"
 
 need_root
 os_check
 
 : "${XOGTA_ESTATE_CONF:=/etc/xogta/estate.conf}"
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090 # the estate description install.sh passes in XOGTA_ESTATE_CONF; its path is known only at install time
 . "$XOGTA_ESTATE_CONF"
 THIS_BIND_IP=${THIS_BIND_IP:-${THIS_MESH_IP:-}}
 : "${THIS_BIND_IP:?estate.conf must set THIS_BIND_IP}"
@@ -47,7 +47,7 @@ for f in ca.pem host.crt host.key; do
 	[ -r "$TLS/$f" ] || fail "missing $TLS/$f (estate.sh issues it from the estate CA)"
 done
 [ -r /etc/xogta/secrets.env ] || fail "missing /etc/xogta/secrets.env (estate.sh writes it)"
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # /etc/xogta/secrets.env exists only on an installed host (estate.sh writes it)
 . /etc/xogta/secrets.env
 : "${ARTIO_KEYRING_API_TOKEN:?secrets.env must set ARTIO_KEYRING_API_TOKEN}"
 : "${CUSTODY_SOURCE_CREDENTIAL:?secrets.env must set CUSTODY_SOURCE_CREDENTIAL}"
@@ -271,7 +271,7 @@ case $SOURCE_KIND in
 		export PG_ONE_CLUSTER_PER_HOST
 		SRC_PORT=${SOURCE_PG_PORT:-5432}
 		if [ -r /etc/xogta/source-db.env ]; then
-			# shellcheck disable=SC1091
+			# shellcheck disable=SC1091 # /etc/xogta/source-db.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 			. /etc/xogta/source-db.env
 		else
 			SRC_PASS=$(rand_hex 24)
@@ -464,7 +464,7 @@ PROXY
 			fi
 		fi
 		if [ -r /etc/xogta/source-db2.env ]; then
-			# shellcheck disable=SC1091
+			# shellcheck disable=SC1091 # /etc/xogta/source-db2.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 			. /etc/xogta/source-db2.env
 		else
 			DB2INST1_PASSWORD=$(rand_hex 24)

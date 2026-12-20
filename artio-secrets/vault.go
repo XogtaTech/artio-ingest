@@ -147,7 +147,7 @@ func (v *Vault) login(ctx context.Context) (string, error) {
 		if f == "" {
 			f = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 		}
-		jwt, err := os.ReadFile(f) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+		jwt, err := os.ReadFile(f) // #nosec G304 -- f is the K8sTokenFile field set by the embedding program (VaultFromEnv leaves it empty) or the fixed service-account mount /var/run/secrets/kubernetes.io/serviceaccount/token
 		if err != nil {
 			return "", fmt.Errorf("vault: kubernetes auth: %w", err)
 		}

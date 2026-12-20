@@ -141,7 +141,7 @@ func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpe
 		return nil, fmt.Errorf("cannot size a record: %w", err)
 	}
 
-	f, err := os.Open(dataPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
+	f, err := os.Open(dataPath) // #nosec G304 -- dataPath is the -data flag of unload or premint, passed through decodeTo; opened read-only
 	if err != nil {
 		return nil, err
 	}

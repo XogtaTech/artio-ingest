@@ -60,8 +60,8 @@ def api(method: str, path: str, payload=None, timeout=300):
         API + path, method=method,
         data=json.dumps(payload).encode() if payload is not None else None,
         headers={"content-type": "application/json"})
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URL is ARTIO_API (default http://localhost:8081) set by whoever runs the matrix; paths are this script's own API routes
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 -- URL is ARTIO_API (default http://localhost:8081) set by whoever runs the matrix; paths are this script's own API routes
         body = r.read()
         return json.loads(body) if body else None
 
@@ -105,8 +105,8 @@ def provision(target: str, fields: list[dict]) -> str:
     """Create the destination table. Returns 'created', 'exists', or an error."""
     namespace, name = target.split(".", 1)
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-        urllib.request.urlopen(urllib.request.Request(  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URL is ARTIO_CATALOG (default http://localhost:8181); namespace from emr_schema.target_table()
+        urllib.request.urlopen(urllib.request.Request(  # nosec B310 -- URL is ARTIO_CATALOG (default http://localhost:8181); namespace from emr_schema.target_table()
             f"{CATALOG}/v1/namespaces", method="POST",
             data=json.dumps({"namespace": [namespace]}).encode(),
             headers={"content-type": "application/json"}), timeout=30)
@@ -120,8 +120,8 @@ def provision(target: str, fields: list[dict]) -> str:
         for i, f in enumerate(fields)]}
     body = {"name": name, "schema": schema}
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
-        urllib.request.urlopen(urllib.request.Request(  # nosec B310 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URL is ARTIO_CATALOG (default http://localhost:8181); namespace/table from emr_schema.target_table()
+        urllib.request.urlopen(urllib.request.Request(  # nosec B310 -- URL is ARTIO_CATALOG (default http://localhost:8181); namespace/table from emr_schema.target_table()
             f"{CATALOG}/v1/namespaces/{namespace}/tables", method="POST",
             data=json.dumps(body).encode(),
             headers={"content-type": "application/json"}), timeout=60)
