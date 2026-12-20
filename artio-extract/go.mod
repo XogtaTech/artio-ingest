@@ -159,3 +159,5 @@ require (
 // building that variant:
 //   go get github.com/alexbrainman/odbc@latest
 // go mod tidy fills the indirect block (pgpassfile, edwards25519, etc).
+
+replace github.com/hamba/avro/v2 => github.com/xogtatech/avro/v2 v2.31.0-artio.1
