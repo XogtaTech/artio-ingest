@@ -153,4 +153,3 @@ func TestHostnameCheckCannotBeTurnedOff(t *testing.T) {
 		t.Fatal("a TLS configuration skips verification")
 	}
 }
-
