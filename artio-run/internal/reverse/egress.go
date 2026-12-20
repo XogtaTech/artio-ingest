@@ -91,6 +91,9 @@ type EgressDecision struct {
 	// TransportNote says what travels unencrypted, or why the transport is
 	// unknown; empty when there is nothing to say.
 	TransportNote string `json:"transport_note,omitempty"`
+	// CarriesRevealed says the Kafka delivery carries revealed columns
+	// (artio-etl's carriesRevealed).
+	CarriesRevealed bool `json:"carries_revealed,omitempty"`
 }
 
 var cloudSchemes = []string{"s3://", "s3a://", "gs://", "abfs://", "abfss://", "wasb://", "wasbs://", "oss://", "https://", "http://"}
@@ -171,29 +174,40 @@ func (c *Contract) CheckEgress(dec EgressDecision) error {
 // delivery is never refused for its transport. What is checked here, before
 // a row is read, is what Artio owns:
 //
-//   - properties.tls is a boolean: 1, 0, true or false (any case), or
-//     absent for false. Anything else is refused as a malformed setting,
-//     never read as false (artio-etl parses it the same way).
+//   - properties.tls is true, false, 1 or 0 (any case), or absent for
+//     false. Anything else, an empty value, yes, on or a value with spaces
+//     around it included, is refused as a malformed setting, never read as
+//     false; so is a tls_ca without tls true. The same rule as artio-etl's
+//     kafka delivery (internal/deliver/kafka.go, kafkaTLS).
 //   - The transport is recorded in run.json (destination.transport: tls or
-//     plaintext). TLS is always verified; there is no setting that skips it.
+//     plaintext, and destination.carries_revealed). TLS is always verified,
+//     certificate and host name; there is no setting that skips it.
 //   - Revealed columns over plaintext, and SASL PLAIN without tls, are
 //     said: a warning at validate and run, and destination.transport_note.
 //
 // A tls given in propertiesRef is resolved only by artio-etl, so the
 // transport is recorded as "unknown" and said so.
 
-// parseBool reads a connection's boolean setting strictly; ok is false for
-// anything but 1, 0, true or false (any case) or an empty value.
-func parseBool(v string) (b, ok bool) {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "":
-		return false, true
-	case "1", "true":
-		return true, true
-	case "0", "false":
-		return false, true
+// kafkaTLS reads a kafka connection's tls setting as artio-etl does:
+// absent is false; true, false, 1 or 0 in any case; anything else is a
+// malformed setting. A tls_ca (stated or by reference) without tls true is
+// malformed too.
+func kafkaTLS(conn Connection, name string) (bool, error) {
+	on := false
+	if v, ok := conn.Properties["tls"]; ok {
+		switch strings.ToLower(v) {
+		case "true", "1":
+			on = true
+		case "false", "0":
+		default:
+			return false, fmt.Errorf("transport in reverse: connections entry %q: tls is %q; it is true or false (or 1 or 0)", name, v)
+		}
 	}
-	return false, false
+	_, caRef := conn.PropertiesRef["tls_ca"]
+	if !on && (strings.TrimSpace(conn.Properties["tls_ca"]) != "" || caRef) {
+		return false, fmt.Errorf("transport in reverse: connections entry %q names a tls_ca but tls is not true; set tls to true", name)
+	}
+	return on, nil
 }
 
 // CheckTransport records how a Kafka delivery reaches its brokers in the
@@ -206,14 +220,19 @@ func (c *Contract) CheckTransport(conns map[string]Connection, dec *EgressDecisi
 		return nil
 	}
 	name := c.Destination.Connection
+	for _, col := range c.Columns {
+		if col.Reveal != nil {
+			dec.CarriesRevealed = true
+		}
+	}
 	if _, ref := conn.PropertiesRef["tls"]; ref {
 		dec.Transport = "unknown"
 		dec.TransportNote = fmt.Sprintf("connections entry %q gives tls as a reference, which artio-etl resolves; artio-run cannot say whether the delivery is encrypted", name)
 		return nil
 	}
-	tlsOn, ok := parseBool(conn.Properties["tls"])
-	if !ok {
-		return fmt.Errorf("transport in reverse: connections entry %q: tls %q is not a boolean (1, 0, true or false)", name, conn.Properties["tls"])
+	tlsOn, err := kafkaTLS(conn, name)
+	if err != nil {
+		return err
 	}
 	if tlsOn {
 		dec.Transport = "tls"

@@ -6,13 +6,15 @@
 
 - artio-run reverse: a Kafka delivery records its transport. `run.json`
   carries `destination.transport` (`tls`, `plaintext`, or `unknown` when
-  `tls` is given by reference) and `destination.transport_note`;
-  `validate` and `run` warn when revealed columns, or a SASL PLAIN
-  password, would travel unencrypted. Artio enforces within its own
-  boundary and leaves a broker's transport to its owner, making the choice
-  visible rather than forbidden. A `tls` setting that is not a boolean
-  (`1`, `0`, `true`, `false`) is refused before any vault is asked, as
-  artio-etl refuses it.
+  `tls` is given by reference), `destination.carries_revealed` and
+  `destination.transport_note`; `validate` and `run` warn when revealed
+  columns, or a SASL PLAIN password, would travel unencrypted. Artio
+  enforces within its own boundary and leaves a broker's transport to its
+  owner, making the choice visible rather than forbidden. The `tls` setting
+  is read exactly as artio-etl reads it: absent is false; `true`, `false`,
+  `1`, `0` in any case; anything else, an empty value or one with spaces
+  around it included, is refused before any vault is asked, and so is a
+  `tls_ca` without `tls` true.
 
 ### Fixed
 

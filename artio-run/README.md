@@ -299,14 +299,17 @@ it leaves anything unencrypted:
 
 | Connection `properties` | Result |
 |---|---|
-| `tls` other than `1`, `0`, `true`, `false` (any case) or absent | refused at `validate` and before `run` asks a vault: a malformed setting, never read as false |
+| `tls` other than `true`, `false`, `1`, `0` (any case) or absent: empty, `yes`, `on`, spaces around it | refused at `validate` and before `run` asks a vault: a malformed setting, never read as false |
+| `tls_ca` (or a `tls_ca` reference) without `tls` true | refused, for the same reason |
 | `tls` true | `transport: tls`, verified against the system roots or `tls_ca`; there is no setting that skips verification |
 | `tls` false or absent | `transport: plaintext`, with a warning naming the revealed columns, and SASL PLAIN when it is used |
 | `tls` in `propertiesRef` | `transport: unknown`: artio-etl resolves it, artio-run cannot read it |
 
-`validate` prints the transport and any warning; `run` logs the warning,
-and `run.json` records `destination.transport` and
-`destination.transport_note`.
+`validate` prints the transport and any warning; `run` prints the warning
+as an `artio-run: warning:` line on stderr and logs it, and `run.json`
+records `destination.transport`, `destination.carries_revealed` and
+`destination.transport_note`. The rule is artio-etl's own for its kafka
+deliveries, which record `transport` and `carriesRevealed` the same way.
 
 ### Grants, checked before any row
 

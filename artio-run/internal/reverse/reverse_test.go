@@ -439,8 +439,14 @@ func TestKafkaTransportInReverse(t *testing.T) {
 		{"revealed, tls false", true, map[string]string{"brokers": brokers, "tls": "false"}, nil, "", "plaintext", "unencrypted"},
 		{"revealed, PLAIN without tls", true, map[string]string{"brokers": brokers, "sasl_mechanism": "plain"}, nil, "", "plaintext", "SASL PLAIN password unencrypted"},
 		{"nothing revealed, plaintext", false, map[string]string{"brokers": brokers, "tls": "0"}, nil, "", "plaintext", ""},
-		{"mistyped tls", false, map[string]string{"brokers": brokers, "tls": "yes"}, nil, `tls "yes" is not a boolean`, "", ""},
-		{"mistyped tls on", true, map[string]string{"brokers": brokers, "tls": "ture"}, nil, `tls "ture" is not a boolean`, "", ""},
+		{"mistyped tls", false, map[string]string{"brokers": brokers, "tls": "yes"}, nil, `tls is "yes"`, "", ""},
+		{"mistyped tls on", true, map[string]string{"brokers": brokers, "tls": "ture"}, nil, `tls is "ture"`, "", ""},
+		{"tls on", true, map[string]string{"brokers": brokers, "tls": "on"}, nil, `tls is "on"`, "", ""},
+		{"tls empty", true, map[string]string{"brokers": brokers, "tls": ""}, nil, `tls is ""`, "", ""},
+		{"tls with spaces", true, map[string]string{"brokers": brokers, "tls": " true"}, nil, `tls is " true"`, "", ""},
+		{"tls_ca without tls", true, map[string]string{"brokers": brokers, "tls_ca": "-----BEGIN CERTIFICATE-----"}, nil, "names a tls_ca but tls is not true", "", ""},
+		{"tls_ca by reference, tls false", true, map[string]string{"brokers": brokers, "tls": "false"}, map[string]string{"tls_ca": "env:CA"}, "names a tls_ca but tls is not true", "", ""},
+		{"tls_ca with tls", true, map[string]string{"brokers": brokers, "tls": "true", "tls_ca": "-----BEGIN CERTIFICATE-----"}, nil, "", "tls", ""},
 		{"tls by reference", true, map[string]string{"brokers": brokers}, map[string]string{"tls": "env:KAFKA_TLS"}, "", "unknown", "gives tls as a reference"},
 	}
 	for _, tc := range cases {
@@ -474,6 +480,9 @@ func TestKafkaTransportInReverse(t *testing.T) {
 			if note := checked.Egress.TransportNote; (tc.note == "") != (note == "") || !strings.Contains(note, tc.note) {
 				t.Fatalf("note %q, want %q", note, tc.note)
 			}
+			if checked.Egress.CarriesRevealed != tc.revealed {
+				t.Fatalf("carries_revealed %v, want %v", checked.Egress.CarriesRevealed, tc.revealed)
+			}
 		})
 	}
 }
@@ -501,7 +510,7 @@ func TestKafkaMalformedTLSRefusedBeforeAnyRow(t *testing.T) {
 	fakeETL(t, bin, `{"runId": "etl-1", "status": "succeeded"}`, 0)
 	state := filepath.Join(dir, "state")
 	err = Run(context.Background(), c, path, Options{StateDir: state, BinDir: bin, ConnectionsFile: conns, TokenFile: tok, BusinessDate: "2026-12-18"})
-	if err == nil || !strings.Contains(err.Error(), "is not a boolean") {
+	if err == nil || !strings.Contains(err.Error(), `tls is "on"`) {
 		t.Fatalf("want a malformed-tls refusal, got %v", err)
 	}
 	if asked {
@@ -535,7 +544,7 @@ func TestKafkaPlaintextIsRecordedNotRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := readRun(t, state)
-	if m.Outcome != "succeeded" || m.Destination.Transport != "plaintext" ||
+	if m.Outcome != "succeeded" || m.Destination.Transport != "plaintext" || !m.Destination.CarriesRevealed ||
 		!strings.Contains(m.Destination.TransportNote, `revealed columns ("card_number")`) ||
 		!strings.Contains(m.Destination.TransportNote, "SASL PLAIN") {
 		t.Fatalf("outcome %s, transport %q, note %q", m.Outcome, m.Destination.Transport, m.Destination.TransportNote)
