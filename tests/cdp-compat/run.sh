@@ -101,7 +101,7 @@ check() { # check <engine> <answers file>
 }
 
 # The answer rows, whatever else a CLI prints around them.
-answers() { grep -E '^(accounts|daily|daily_1219|mf_types|mf_groups|raw_accounts)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+answers() { grep -E '^(accounts|daily|daily_1219|ints|mf_types|mf_groups|raw_accounts|raw_ints)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 
 log "build artio-extract and artio-load for linux/$(docker version -f '{{.Server.Arch}}')"
 JARS=${CDP_JAR_DIR:-$WORK/jars}
@@ -173,7 +173,7 @@ if [ "$HIVE" = 1 ]; then
 	wait_for "HiveServer2" 300 beeline -e 'SELECT 1'
 	# Row by row through fetch tasks; hive-read.sql says why not aggregates.
 	docker cp "$HERE/hive-read.sql" "$P-hs2:/tmp/hive-read.sql" >/dev/null
-	beeline -f /tmp/hive-read.sql 2>"$WORK/hive.err" | grep -E '^(accounts|daily|mf_types|mf_groups)[[:space:]]' |
+	beeline -f /tmp/hive-read.sql 2>"$WORK/hive.err" | grep -E '^(accounts|daily|ints|mf_types|mf_groups)[[:space:]]' |
 		tr -d '\r' | LC_ALL=C sort >"$WORK/hive.tsv" || true
 	if diff -u "$HERE/hive-expected.tsv" "$WORK/hive.tsv"; then
 		echo "hive: all $(wc -l <"$WORK/hive.tsv" | tr -d ' ') rows match hive-expected.tsv"

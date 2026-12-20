@@ -8,7 +8,9 @@
 // genuinely specific to reading a SQL result set.
 //
 // Raw-extract philosophy: no transformations. Types map conservatively —
-// integers and floats to their Arrow equivalents; DECIMAL, DATE, TIME and
+// integers and floats to their Arrow equivalents (an unsigned integer to the
+// next signed width that holds it, UNSIGNED BIGINT to DECIMAL(20,0)), each
+// value range-checked against its declared type; DECIMAL, DATE, TIME and
 // TIMESTAMP to strings (exact textual fidelity, no precision or timezone
 // reinterpretation); BLOB to binary. Anything unrecognized: string.
 package sqlextract
@@ -17,6 +19,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -29,9 +32,11 @@ import (
 type colKind int
 
 const (
-	kindInt16 colKind = iota
+	kindInt8 colKind = iota
+	kindInt16
 	kindInt32
 	kindInt64
+	kindUint64 // DECIMAL(20,0): the only Parquet type every CDP reader takes that holds 2^64-1
 	kindFloat32
 	kindFloat64
 	kindString
@@ -43,7 +48,23 @@ type column struct {
 	kind colKind
 	desc string // manifest type descriptor, e.g. "decimal(9,2)"
 	null bool
+	// lo and hi bound an integer column's values: the declared type's range,
+	// which for an unsigned type is narrower than the width it is written in.
+	lo, hi int64
 }
+
+// The Parquet types an integer column is written as. Hive and Impala read a
+// column only from the physical type and annotation its table type expects,
+// and neither (nor Iceberg) has unsigned types. So a signed type keeps its own width
+// (TINYINT is INT32 annotated INT(8)) and an unsigned one is written in the
+// next signed width that holds every value it allows: UNSIGNED TINYINT and
+// SMALLINT as INT32, UNSIGNED INT as INT64, UNSIGNED BIGINT as DECIMAL(20,0).
+const decimalUint64Precision = 20
+
+// tinyintSigned reports whether the engine's TINYINT is -128..127. It is in
+// MySQL (and SQLite, which takes MySQL's spelling); SQL Server's and Sybase
+// ASE's are 0..255, the same name for an unsigned byte.
+func tinyintSigned(db *sql.DB) bool { return !isSQLServer(db) && !isSybase(db) }
 
 // Extract runs query against db, pushes the rows through the given stages and
 // writes the result to outPath as Parquet. Returns row count and the manifest
@@ -64,7 +85,7 @@ func ExtractSharded(db *sql.DB, query, outPath string, batchSize int,
 		return 0, nil, nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
-	return RunToSharded(rows, outPath, batchSize, shardBytes, stages, opts...)
+	return RunToSharded(rows, outPath, batchSize, shardBytes, stages, append(opts[:len(opts):len(opts)], withSource(db))...)
 }
 
 // RunTo streams an opened result set through the stages into one Parquet file.
@@ -86,7 +107,8 @@ func RunTo(rows *sql.Rows, outPath string, batchSize int,
 // recoverable from local disk.
 func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int64,
 	stages []pipeline.Transform, opts ...Option) (int, []manifest.Field, []pipeline.Shard, error) {
-	base, err := NewReader(rows, batchSize)
+	o := applyOptions(opts)
+	base, err := newReader(rows, batchSize, o.signedTinyint)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -94,7 +116,6 @@ func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int6
 	// The added columns — the business day above all — ride on the reader,
 	// so the writer's schema and the manifest carry them from the first row.
 	var r pipeline.Reader = base
-	o := applyOptions(opts)
 	if len(o.added) > 0 {
 		if r, err = withAdded(base, o.added); err != nil {
 			return 0, nil, nil, err
@@ -113,6 +134,10 @@ func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int6
 
 func arrowType(k colKind) arrow.DataType {
 	switch k {
+	case kindInt8:
+		return arrow.PrimitiveTypes.Int8
+	case kindUint64:
+		return &arrow.Decimal128Type{Precision: decimalUint64Precision, Scale: 0}
 	case kindInt16:
 		return arrow.PrimitiveTypes.Int16
 	case kindInt32:
@@ -132,8 +157,9 @@ func arrowType(k colKind) arrow.DataType {
 
 // classify maps a driver-reported column type to a scan/append kind and a
 // manifest descriptor. DatabaseTypeName strings cover DB2's names; the
-// default-to-string fallback keeps unknown types lossless.
-func classify(ct *sql.ColumnType) column {
+// default-to-string fallback keeps unknown types lossless. signedTinyint is
+// tinyintSigned for the connection the column comes from.
+func classify(ct *sql.ColumnType, signedTinyint bool) column {
 	name := ct.Name()
 	t := strings.ToUpper(ct.DatabaseTypeName())
 	nullable := true
@@ -141,6 +167,10 @@ func classify(ct *sql.ColumnType) column {
 		nullable = n
 	}
 	c := column{name: name, null: nullable, kind: kindString, desc: strings.ToLower(t)}
+	if k, lo, hi, ok := integerType(t, signedTinyint); ok {
+		c.kind, c.lo, c.hi = k, lo, hi
+		return c
+	}
 	// Drivers report their own spelling, not the SQL standard's. pgx says INT8
 	// where the standard says BIGINT, and matching only the standard names
 	// meant every Postgres integer column was written to Parquet as text —
@@ -148,12 +178,6 @@ func classify(ct *sql.ColumnType) column {
 	// from the driver name either way. A warehouse full of stringly-typed keys
 	// is slower to scan and cannot answer a range predicate.
 	switch {
-	case t == "SMALLINT" || t == "INT2":
-		c.kind = kindInt16
-	case t == "INTEGER" || t == "INT" || t == "INT4" || t == "MEDIUMINT":
-		c.kind = kindInt32
-	case t == "BIGINT" || t == "INT8":
-		c.kind = kindInt64
 	case t == "REAL" || t == "FLOAT4":
 		c.kind = kindFloat32
 	case t == "DOUBLE" || t == "FLOAT" || t == "DOUBLE PRECISION" || t == "FLOAT8":
@@ -177,6 +201,52 @@ func classify(ct *sql.ColumnType) column {
 		c.kind = kindString // textual fidelity; no timezone reinterpretation
 	}
 	return c
+}
+
+// integerType maps an integer type name, signed or unsigned, to the kind it is
+// written as and the range its values must lie in. UNSIGNED comes before the
+// name from MySQL's and Sybase's drivers (UNSIGNED INT) and after it in DDL,
+// which is what SQLite reports (INT UNSIGNED); SQLite also documents
+// UNSIGNED BIG INT.
+func integerType(t string, signedTinyint bool) (k colKind, lo, hi int64, ok bool) {
+	words := strings.Fields(t)
+	unsigned := false
+	base := words[:0:0]
+	for _, w := range words {
+		if w == "UNSIGNED" {
+			unsigned = true
+			continue
+		}
+		base = append(base, w)
+	}
+	switch strings.Join(base, " ") {
+	case "TINYINT", "INT1":
+		if unsigned || !signedTinyint {
+			return kindInt32, 0, math.MaxUint8, true
+		}
+		return kindInt8, math.MinInt8, math.MaxInt8, true
+	case "SMALLINT", "INT2":
+		if unsigned {
+			return kindInt32, 0, math.MaxUint16, true
+		}
+		return kindInt16, math.MinInt16, math.MaxInt16, true
+	case "MEDIUMINT":
+		if unsigned {
+			return kindInt32, 0, 1<<24 - 1, true
+		}
+		return kindInt32, -1 << 23, 1<<23 - 1, true
+	case "INTEGER", "INT", "INT4":
+		if unsigned {
+			return kindInt64, 0, math.MaxUint32, true
+		}
+		return kindInt32, math.MinInt32, math.MaxInt32, true
+	case "BIGINT", "INT8", "BIG INT":
+		if unsigned {
+			return kindUint64, 0, 0, true // range-checked as text, in appendRow
+		}
+		return kindInt64, math.MinInt64, math.MaxInt64, true
+	}
+	return 0, 0, 0, false
 }
 
 // Schema reports the columns a query will produce, without reading any rows.
@@ -225,8 +295,9 @@ func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, er
 	}
 
 	fields := make([]manifest.Field, 0, len(cts))
+	signed := tinyintSigned(db)
 	for _, ct := range cts {
-		c := classify(ct)
+		c := classify(ct, signed)
 		dt := arrowType(c.kind)
 		fields = append(fields, manifest.Field{
 			Name:         c.name,

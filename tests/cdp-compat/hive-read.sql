@@ -10,4 +10,5 @@ SELECT 'accounts', id, branch, qty, rate, balance, name, hex(photo), opened, amo
 SELECT 'daily', id, name, load_date FROM cdp.daily WHERE load_date = DATE '2026-12-19';
 SELECT 'daily', id, name, load_date FROM cdp.daily WHERE load_date = DATE '2026-12-18';
 SELECT 'mf_types', f_zoned_u, f_zoned_s, f_text, f_packed_s, f_packed_u, f_bin_h, f_bin_f, f_bin_d FROM cdp.mf_types;
+SELECT 'ints', id, t, ut, us, ui, ubi FROM cdp.ints;
 SELECT 'mf_groups', cust_id, cust_name_first_name, cust_name_last_name, cust_addr_city, cust_addr_post_zip, balance FROM cdp.mf_groups;

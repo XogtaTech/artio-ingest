@@ -108,7 +108,7 @@ spark_sql() {
 		--conf spark.ui.enabled=false "$@"
 }
 
-answers() { grep -E '^(accounts|daily|daily_1219|mf_types|mf_groups)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+answers() { grep -E '^(accounts|daily|daily_1219|ints|mf_types|mf_groups)[[:space:]]' | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 
 # expect_refusal <what> <want> <command...>: the command must fail, saying want.
 expect_refusal() {

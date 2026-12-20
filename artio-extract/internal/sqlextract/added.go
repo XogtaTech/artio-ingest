@@ -1,6 +1,7 @@
 package sqlextract
 
 import (
+	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -31,6 +32,15 @@ type options struct {
 	added   []AddedColumn
 	mirrors []string
 	dialect string
+	// signedTinyint is tinyintSigned for the source connection; set by the
+	// entry points that hold the *sql.DB, true when nothing says otherwise.
+	signedTinyint bool
+}
+
+// withSource records what the reader needs to know about the connection the
+// rows come from: whether its TINYINT is signed.
+func withSource(db *sql.DB) Option {
+	return func(o *options) { o.signedTinyint = tinyintSigned(db) }
 }
 
 // WithDialect names the driver, so an identifier that the dialect would fold
@@ -53,7 +63,7 @@ func WithAdded(cols []AddedColumn) Option {
 }
 
 func applyOptions(opts []Option) options {
-	var o options
+	o := options{signedTinyint: true}
 	for _, apply := range opts {
 		apply(&o)
 	}

@@ -75,4 +75,9 @@ load append cdp.mf_groups g1/cust.parquet.manifest.json -object-prefix @table -c
 	-table mf_groups -out g2/cust.parquet
 load append cdp.mf_groups g2/cust.parquet.manifest.json -object-prefix @table
 
+# 5. ints: TINYINT (INT32 annotated INT(8)), the unsigned types widened to
+#    the next signed width (INT32, INT64) and UNSIGNED BIGINT as DECIMAL(20,0).
+"$BIN/artio-extract" sql -driver sqlite -dsn "$FIX/src.db" -from-table ints -table ints -out i1/i1.parquet
+load append cdp.ints i1/i1.parquet.manifest.json -object-prefix @table -create-if-absent
+
 echo "write.sh: all loads committed"

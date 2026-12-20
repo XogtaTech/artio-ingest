@@ -24,6 +24,20 @@
 
 ### Changed
 
+- artio-extract (SQL): TINYINT and the unsigned integer types are written
+  as integers, not strings. TINYINT is INT32 annotated INT(8) (Iceberg
+  `int`); UNSIGNED TINYINT, SMALLINT and MEDIUMINT are INT32; UNSIGNED INT is
+  INT64 (`long`); UNSIGNED BIGINT is DECIMAL(20,0). Hive, Impala and Iceberg
+  have no unsigned types, so an unsigned type takes the next signed width
+  that holds all its values. SQL Server's
+  and Sybase ASE's TINYINT, which are 0..255, are written as INT32. Every
+  value is range-checked against its declared type, as SMALLINT and INTEGER
+  already were: a negative value in an unsigned column, or one past its
+  maximum, is refused, naming the column. A contract over such a column has
+  a new fingerprint. The CDP compatibility job reads the new types back
+  through Spark, Hive and Impala 4.4/4.5, and Impala's own Parquet reader
+  reads INT(8) as TINYINT and DECIMAL(20,0). artio-load takes a TINYINT
+  column as an upsert key.
 - artio-run: a run reports its data, checkpoint and evidence separately, in
   `<run dir>/run-state.json` (and as sealed, in `run.json` under `delivery`),
   with `rows_must_not_be_resent` and operator guidance. A run whose rows

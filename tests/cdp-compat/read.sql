@@ -29,6 +29,15 @@ SELECT 'mf_types', count(*),
   sum(CASE WHEN f_text = 'ACME TOOLS' AND f_packed_s = 1234.56 THEN 1 ELSE 0 END)
 FROM cdp.mf_types;
 
+-- ints: TINYINT and the unsigned types. Rows, how many t are not null, the
+-- sum of each column (each one row's extreme), the decimal(20,0) sum as a
+-- BIGINT, and the row of maxima by value.
+SELECT 'ints', count(*), count(t), sum(t), sum(ut), sum(us), sum(ui),
+  CAST(sum(ubi) AS BIGINT),
+  sum(CASE WHEN id = 2 AND t = 127 AND ut = 255 AND us = 65535 AND ui = 4294967295
+    AND ubi = 9223372036854775807 THEN 1 ELSE 0 END)
+FROM cdp.ints;
+
 -- mf_groups: a copybook with nested groups, flattened to one column per leaf
 -- and loaded in two batches whose files had the same name. Rows, sum(id),
 -- sum of the doubly nested zip, the balances in cents, one row by two leaves.
