@@ -77,7 +77,11 @@ builds and tests without them.
 - **SQL extracts write decimals, dates and timestamps as text.** They are
   Parquet strings holding the exact value the driver returned, so nothing is
   rounded or reinterpreted; consumers cast. Postgres `bytea` also lands in a
-  string column (its raw bytes), not a binary one.
+  string column (its raw bytes), not a binary one. Integers land typed at
+  their declared width (TINYINT as INT32 annotated INT(8)); an unsigned
+  integer takes the next signed width, since CDP engines have no unsigned
+  types, and UNSIGNED BIGINT lands as DECIMAL(20,0), which artio-load does
+  not take as an upsert key.
 - **Postgres `timestamptz` is rendered in the extracting host's time zone.**
   The instant is right, but the text (and its offset) differs between hosts in
   different zones; run the extract with `TZ=UTC` for stable output.

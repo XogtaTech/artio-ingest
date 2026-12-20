@@ -241,6 +241,8 @@ func appendColumnStrings(out *[]string, arr arrow.Array) error {
 			return fmt.Errorf("NULL merge key at row %d", len(*out))
 		}
 		switch a := arr.(type) {
+		case *array.Int8: // TINYINT
+			*out = append(*out, strconv.FormatInt(int64(a.Value(i)), 10))
 		case *array.Int16:
 			*out = append(*out, strconv.FormatInt(int64(a.Value(i)), 10))
 		case *array.Int32:

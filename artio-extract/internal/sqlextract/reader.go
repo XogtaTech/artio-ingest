@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"math"
 	"math/big"
+	"strconv"
+	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/decimal128"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
@@ -24,7 +26,7 @@ import (
 // copy of a file writer.
 //
 // Raw-extract philosophy is unchanged: integers and floats map to their Arrow
-// equivalents; DECIMAL, DATE, TIME and TIMESTAMP become strings for exact
+// equivalents (unsigned integers as sqlextract.go's integerType says); DECIMAL, DATE, TIME and TIMESTAMP become strings for exact
 // textual fidelity; BLOB becomes binary; anything unrecognised becomes a
 // string.
 type Reader struct {
@@ -49,19 +51,29 @@ type RowSource interface {
 	Err() error
 }
 
-// NewReader inspects the result set and prepares the scan targets.
+// NewReader inspects the result set and prepares the scan targets. A TINYINT
+// is taken as signed; the entry points that hold the connection say otherwise
+// for SQL Server and Sybase ASE.
 func NewReader(rows *sql.Rows, batchSize int) (*Reader, error) {
+	return newReader(rows, batchSize, true)
+}
+
+func newReader(rows *sql.Rows, batchSize int, signedTinyint bool) (*Reader, error) {
 	cts, err := rows.ColumnTypes()
 	if err != nil {
 		return nil, fmt.Errorf("column types: %w", err)
 	}
-	return NewSourceReader(rows, cts, batchSize)
+	return newSourceReader(rows, cts, batchSize, signedTinyint)
 }
 
 // NewSourceReader reads rows from src, typed by cts — the column types the
 // same query reports through database/sql. Every scan target it hands to
-// src.Scan is a sql.Scanner.
+// src.Scan is a sql.Scanner. A TINYINT is taken as signed.
 func NewSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int) (*Reader, error) {
+	return newSourceReader(src, cts, batchSize, true)
+}
+
+func newSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int, signedTinyint bool) (*Reader, error) {
 	if batchSize <= 0 {
 		batchSize = 10000
 	}
@@ -70,7 +82,7 @@ func NewSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int) (*Read
 	afields := make([]arrow.Field, len(cts))
 	mfields := make([]manifest.Field, len(cts))
 	for i, ct := range cts {
-		cols[i] = classify(ct)
+		cols[i] = classify(ct, signedTinyint)
 		afields[i] = arrow.Field{Name: cols[i].name, Type: arrowType(cols[i].kind), Nullable: true}
 		mfields[i] = manifest.Field{Name: cols[i].name, Type: cols[i].desc, Nullable: cols[i].null}
 	}
@@ -81,7 +93,7 @@ func NewSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int) (*Read
 	targets := make([]any, len(cols))
 	for i, c := range cols {
 		switch c.kind {
-		case kindInt16, kindInt32, kindInt64:
+		case kindInt8, kindInt16, kindInt32, kindInt64:
 			targets[i] = new(sql.NullInt64)
 		case kindFloat32, kindFloat64:
 			targets[i] = new(sql.NullFloat64)
@@ -141,41 +153,48 @@ func (r *Reader) Close() error {
 
 // appendRow appends the scanned row. The Arrow (and Parquet) width follows
 // the declared type, so a SMALLINT stays INT32 annotated INT(16) for the
-// readers whose table says SMALLINT. A value outside that width is an error
-// naming the column, never a conversion: int16(70000) is 4464, a different
-// number, and nothing downstream could tell. SQLite lets a column hold any
-// integer whatever its declared type, which is where such values come from.
+// readers whose table says SMALLINT. A value outside the declared type's range
+// is an error naming the column, never a conversion: int16(70000) is 4464, a
+// different number, and nothing downstream could tell. SQLite lets a column
+// hold any integer whatever its declared type, which is where such values
+// come from; an UNSIGNED column given a negative number is the same case.
 func (r *Reader) appendRow() error {
 	for i, c := range r.cols {
 		b := r.rb.Field(i)
 		switch c.kind {
-		case kindInt16:
+		case kindInt8, kindInt16, kindInt32, kindInt64:
 			v := r.targets[i].(*sql.NullInt64)
 			if !v.Valid {
 				b.AppendNull()
-			} else {
-				if v.Int64 < math.MinInt16 || v.Int64 > math.MaxInt16 {
-					return outOfRange(c, v.Int64, "int16")
-				}
+				continue
+			}
+			if v.Int64 < c.lo || v.Int64 > c.hi {
+				return outOfRange(c, strconv.FormatInt(v.Int64, 10))
+			}
+			switch c.kind {
+			case kindInt8:
+				b.(*array.Int8Builder).Append(int8(v.Int64)) // #nosec G115 -- range checked above
+			case kindInt16:
 				b.(*array.Int16Builder).Append(int16(v.Int64)) // #nosec G115 -- range checked above
-			}
-		case kindInt32:
-			v := r.targets[i].(*sql.NullInt64)
-			if !v.Valid {
-				b.AppendNull()
-			} else {
-				if v.Int64 < math.MinInt32 || v.Int64 > math.MaxInt32 {
-					return outOfRange(c, v.Int64, "int32")
-				}
+			case kindInt32:
 				b.(*array.Int32Builder).Append(int32(v.Int64)) // #nosec G115 -- range checked above
-			}
-		case kindInt64:
-			v := r.targets[i].(*sql.NullInt64)
-			if !v.Valid {
-				b.AppendNull()
-			} else {
+			default:
 				b.(*array.Int64Builder).Append(v.Int64)
 			}
+		case kindUint64:
+			// Read as text: database/sql will not put a value above
+			// MaxInt64 into an int64, and drivers hand UNSIGNED BIGINT over
+			// as uint64 or its digits.
+			v := r.targets[i].(*text)
+			if !v.Valid {
+				b.AppendNull()
+				continue
+			}
+			u, err := strconv.ParseUint(strings.TrimSpace(v.String), 10, 64)
+			if err != nil {
+				return outOfRange(c, v.String)
+			}
+			b.(*array.Decimal128Builder).Append(decimal128.FromU64(u))
 		case kindFloat32:
 			v := r.targets[i].(*sql.NullFloat64)
 			if !v.Valid {
@@ -209,11 +228,15 @@ func (r *Reader) appendRow() error {
 	return nil
 }
 
-func outOfRange(c column, v int64, width string) error {
-	return fmt.Errorf("column %q: value %d does not fit %s, the width of its declared type %s; "+
+func outOfRange(c column, v string) error {
+	rng := "[0, 18446744073709551615]"
+	if c.kind != kindUint64 {
+		rng = fmt.Sprintf("[%d, %d]", c.lo, c.hi)
+	}
+	return fmt.Errorf("column %q: value %s does not fit %s, the range of its declared type %s; "+
 		"the source holds a value its type does not allow, so the read is refused rather than "+
-		"the value wrapped (declare the column BIGINT, or cast it in the query)",
-		c.name, v, width, c.desc)
+		"the value wrapped (declare the column a wider type, or cast it in the query)",
+		c.name, v, rng, c.desc)
 }
 
 // text is the scan target for every column read as text. database/sql turns

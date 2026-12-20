@@ -107,6 +107,23 @@ else
 	exit 1
 fi
 
+# TINYINT is INT32 annotated INT(8), which Impala's Parquet reader takes only
+# for a TINYINT column; UNSIGNED BIGINT is DECIMAL(20,0) in a fixed-length
+# byte array. The table says what the source declared, as a customer's would.
+impala "CREATE EXTERNAL TABLE cdp.raw_ints (id BIGINT, t TINYINT, ut INT, us INT, ui BIGINT,
+	  ubi DECIMAL(20,0)) STORED AS PARQUET LOCATION 'file:///warehouse/cdp.db/ints/data'" >/dev/null
+impala "SELECT 'raw_ints', count(*), count(t), sum(t), sum(ut), sum(us), sum(ui),
+	  CAST(sum(ubi) AS BIGINT),
+	  sum(CASE WHEN t = 127 AND typeof(t) = 'TINYINT' AND ubi = 9223372036854775807 THEN 1 ELSE 0 END)
+	FROM cdp.raw_ints" | tee "$WORK/impala-raw-ints.tsv"
+want=$(printf 'raw_ints\t3\t2\t-1\t255\t65535\t4294967295\t9223372036854775807\t1')
+if [ "$(cat "$WORK/impala-raw-ints.tsv")" = "$want" ]; then
+	echo "impala $IMPALA_TAG (parquet): INT(8) as TINYINT and DECIMAL(20,0) read back"
+else
+	echo "impala $IMPALA_TAG (parquet): want '$want'" >&2
+	exit 1
+fi
+
 log "read: Impala $IMPALA_TAG through the Iceberg tables"
 queries=()
 while IFS= read -r q; do queries+=("$q"); done < <(grep -v '^--' "$HERE/read.sql" |

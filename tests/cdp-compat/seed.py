@@ -2,9 +2,11 @@
 
 Usage: python3 seed.py <out.db>
 
-Two tables. `accounts` is the first load; `accounts_change` is the change
-batch the upsert applies to it (id 2 renamed, id 6 new). The values are the
-ones read.sql asserts, so change both together.
+Three tables. `accounts` is the first load; `accounts_change` is the change
+batch the upsert applies to it (id 2 renamed, id 6 new). `ints` holds TINYINT
+and the unsigned integer types at their extremes (SQLite stores the declared
+type as written; MySQL's spelling). The values are the ones read.sql
+asserts, so change both together.
 """
 import sqlite3
 import sys
@@ -20,6 +22,21 @@ CHANGE = [
     (2, 10, 201, 2.5, -20.5, "Bob2", b"\x02", "2021-02-28", "-98.70"),
     (6, 30, 600, 6.5, 6.0, "Fay", b"\x06", "2025-06-30", "6.06"),
 ]
+# The largest UNSIGNED BIGINT SQLite can hold as an integer is 2^63-1; the
+# extractor's unit tests take 2^64-1 through a driver that can.
+INTS = [
+    (1, -128, 0, 0, 0, 0),
+    (2, 127, 255, 65535, 4294967295, 9223372036854775807),
+    (3, None, None, None, None, None),
+]
+INTS_DDL = """CREATE TABLE ints (
+    id BIGINT NOT NULL,
+    t TINYINT,
+    ut TINYINT UNSIGNED,
+    us SMALLINT UNSIGNED,
+    ui INT UNSIGNED,
+    ubi BIGINT UNSIGNED
+)"""
 DDL = """CREATE TABLE {t} (
     id BIGINT NOT NULL,
     branch SMALLINT,
@@ -39,6 +56,8 @@ def main(path: str) -> None:
         # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
         db.execute(DDL.format(t=table))
         db.executemany(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?,?)", rows)  # nosec B608 -- test-only: test harness or fixture, never shipped
+    db.execute(INTS_DDL)
+    db.executemany("INSERT INTO ints VALUES (?,?,?,?,?,?)", INTS)
     db.commit()
     db.close()
 
