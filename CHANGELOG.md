@@ -37,7 +37,8 @@
 - The Kerberos test cluster (`tests/kerberos-cdp`, never released) carries
   its passengers at patched releases: Jetty 9.4.58, Kerby 2.1.2, ZooKeeper
   3.8.8 (client only), Avro 1.11.4, commons-compress 1.26.1,
-  commons-configuration2 2.15.1, commons-io 2.16.1, commons-beanutils 1.11.0,
+  commons-configuration2 2.15.1 (with commons-io 2.22.0, commons-lang3 3.20.0
+  and commons-text 1.15.0, which it needs), commons-beanutils 1.11.0,
   commons-net 3.9.0, jettison 1.5.4, woodstox 5.4.0, nimbus-jose-jwt 9.37.4,
   json-smart 2.5.2, gson 2.9.0, okio 1.17.6, snappy-java 1.1.10.12 and JUnit
   4.13.2. log4j 1.2.17 is replaced by reload4j 1.2.27, and the unused Netty 3
