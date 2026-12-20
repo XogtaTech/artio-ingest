@@ -33,6 +33,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # has unexpected size ... Mirror sync in progress?"; it passes a minute later.
 # So each index fetch is tried up to five times, 20 s apart, on top of apt's
 # own per-file retries.
+# The appliance follows Ubuntu noble and Docker's noble repository as they
+# are on the day it is built; pinning each package would break the build at
+# the next point release without making the demo any safer.
+# hadolint ignore=DL3008
 RUN set -e; \
     update() { n=1; until apt-get -o Acquire::Retries=3 update; do \
       [ $n -ge 5 ] && return 1; echo "apt-get update failed ($n of 5); again in 20 s"; n=$((n + 1)); sleep 20; done; }; \
@@ -47,6 +51,9 @@ RUN set -e; \
     && rm -rf /var/lib/apt/lists/*
 
 # Go and Node.js from their publishers, checked against the published sums.
+# pipefail, so a failed download of the sums fails the check, not just the
+# last command in the pipe.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN set -eu; arch=$(dpkg --print-architecture); \
     curl -fsSLO "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz"; \
     curl -fsSL "https://go.dev/dl/?mode=json&include=all" | python3 -c "import json,sys; f='go${GO_VERSION}.linux-${arch}.tar.gz'; print(next(x['sha256'] for r in json.load(sys.stdin) for x in r['files'] if x['filename']==f) + '  ' + f)" | sha256sum -c -; \
@@ -63,6 +70,8 @@ WORKDIR /artio/artio-ingest/deploy/platform-demo
 
 # Everything setup.sh makes, made once here. The browsers' system libraries
 # are installed as root first, which is what a tester's machine may lack.
+# The cd lasts for this one RUN; a WORKDIR would move setup.sh below as well.
+# hadolint ignore=DL3003
 RUN cd ../../artio-ingest-ui && npm ci --no-audit --no-fund --loglevel=error && npx playwright install-deps chromium \
     && rm -rf /root/.npm
 # In the same layer as what made them, the build's leftovers go: Go's build and
@@ -85,4 +94,11 @@ RUN chmod 0755 /usr/local/bin/artio-demo
 ENV ARTIO_PUBLIC_BIND=0.0.0.0
 EXPOSE 5173 5174 5175 3000 3001
 VOLUME /var/lib/docker
+# Healthy once the container's Docker engine answers: the estate the
+# entrypoint brings up runs inside it, and nothing works without it.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=2m --retries=3 CMD ["docker", "info"]
+# The appliance runs as root by design: it is Docker-in-Docker (run with
+# --privileged, README.md) and its entrypoint starts dockerd.
+# checkov:skip=CKV_DOCKER_3: Docker-in-Docker demo appliance; dockerd needs root
+# nosemgrep: dockerfile.security.missing-user-entrypoint.missing-user-entrypoint -- Docker-in-Docker demo appliance; dockerd needs root
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/artio-demo"]

@@ -36,6 +36,15 @@ kind: Deployment
 metadata:
   name: artio-dr
   namespace: artio-orchestra
+  annotations:
+    # Checkov reads its suppressions from here; each says why.
+    checkov.io/skip1: "CKV_K8S_8=the iceberg replicator serves no HTTP endpoint to probe; a pass that fails is logged and retried at the next poll"
+    checkov.io/skip2: "CKV_K8S_9=the iceberg replicator serves no HTTP endpoint to probe and nothing sends it traffic"
+    checkov.io/skip3: "CKV_K8S_14=daemon.sh substitutes the image with the tag it has just pushed to this cloud's registry, and pulls it Always"
+    checkov.io/skip4: "CKV_K8S_43=daemon.sh substitutes the image with the tag it has just pushed to this cloud's registry, and pulls it Always"
+    checkov.io/skip5: "CKV_K8S_35=the cloud SDKs in this pod read AWS_SECRET_ACCESS_KEY and AZURE_CLIENT_SECRET from the environment and know no file form (hence -allow-env-secrets in the args)"
+    checkov.io/skip6: "CKV_K8S_38=the pod reaches its own catalog and store with the agent service account's cloud identity (EKS Pod Identity, GKE and AKS workload identity), which is bound to that account's token"
+    checkov.io/skip7: "CKV2_K8S_6=the demo clusters run no NetworkPolicy engine, so a policy here would be inert; the replicator only connects out"
   # The label the stop path selects on: one gesture retires every daemon a
   # cloud runs when it hands the workload over.
   labels: { component: artio-iceberg }
@@ -53,7 +62,11 @@ spec:
       # by root, and the image runs as distroless nonroot (65532), so the
       # kubelet is told to hand the volume to that group.
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
         fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
       # The poll loop stops on SIGTERM between tables, so a rollout waits for
       # the table in flight rather than tearing a commit in half.
       terminationGracePeriodSeconds: 120
@@ -87,6 +100,12 @@ spec:
             - { name: config, mountPath: /config, readOnly: true }
             - { name: gcp, mountPath: /gcp, readOnly: true }
             - { name: state, mountPath: /state }
+            # The root filesystem is read-only; anything temporary goes here.
+            - { name: tmp, mountPath: /tmp }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
           resources:
             # Idle between passes; the ceiling is for the copy itself.
             requests: { cpu: 200m, memory: 1Gi, ephemeral-storage: 2Gi }
@@ -100,3 +119,5 @@ spec:
           secret: { secretName: artio-peer-gcp-key, items: [{ key: key.json, path: key.json }] }
         - name: state
           persistentVolumeClaim: { claimName: artio-dr-state }
+        - name: tmp
+          emptyDir: { sizeLimit: 1Gi }

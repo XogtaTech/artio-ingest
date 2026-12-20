@@ -32,6 +32,9 @@ RUN npm run build
 
 # ── the image that runs ──────────────────────────────────────────────────────
 FROM python:3.12-slim
+# ca-certificates follows the base image's Debian release; pinning its version
+# would only break the build when Debian ships the next one.
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -75,4 +78,7 @@ ENV PYTHONPATH=/app/src \
 # deployment must not set, and naming it here is deliberate. Anything beyond
 # a laptop sets ARTIO_AUTH=basic or oidc; see docs/AUTHORIZATION.md.
 EXPOSE 8081
+# /v1/live answers once the API is serving (obs.install in artio-ingest-api).
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/v1/live', timeout=2)"]
 CMD ["python", "-m", "uvicorn", "artio_ingest_api.app:app", "--host", "0.0.0.0", "--port", "8081"]

@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Does the working set explain the reads?
 #
 # 81% of a minting run sits in IO/DataFileRead, and the arithmetic agrees:

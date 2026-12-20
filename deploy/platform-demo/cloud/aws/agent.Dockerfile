@@ -10,6 +10,7 @@
 ARG BASE=artio-orchestra-agent:demo
 ARG ETL=artio-etl:local
 FROM ${ETL} AS etl
+# checkov:skip=CKV_DOCKER_7: BASE is the agent image deploy.sh has just built and tagged locally (artio-orchestra-agent:demo); it is never pulled
 FROM ${BASE}
 USER root
 COPY --from=etl /artio-etl /opt/artio/bin/artio-etl
@@ -22,3 +23,6 @@ RUN chmod +x /opt/platform-demo/artio-orchestra/run-job-eks.sh /opt/artio/bin/ar
 ARG CLOUD=eks
 ENV ARTIO_BIN=/opt/artio/bin PLATFORM_DEMO=/opt/platform-demo ARTIO_CLOUD=${CLOUD}
 USER 1000
+# Kubernetes probes this agent through the artio-orchestra agent chart on EKS;
+# a Docker HEALTHCHECK would not be consulted there.
+HEALTHCHECK NONE

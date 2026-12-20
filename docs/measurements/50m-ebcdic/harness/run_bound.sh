@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Is the memory bounded now, or merely smaller?
 #
 # That is the whole claim. Before, residency grew about 33MiB per million rows

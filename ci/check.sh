@@ -18,7 +18,7 @@
 # What it does not cover is printed at the end.
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 modules=$(find . -name go.mod \

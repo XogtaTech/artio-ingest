@@ -39,3 +39,6 @@ RUN chmod 0755 /opt/platform-demo/artio-orchestra/run-job-eks.sh
 ENV ARTIO_BIN=/usr/local/bin PLATFORM_DEMO=/opt/platform-demo ARTIO_CLOUD=gke
 USER 10001:10001
 CMD ["python", "-m", "artio_orchestra_agent"]
+# Kubernetes probes this agent through the artio-orchestra agent chart on GKE;
+# a Docker HEALTHCHECK would not be consulted there.
+HEALTHCHECK NONE

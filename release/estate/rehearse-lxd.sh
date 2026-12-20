@@ -31,7 +31,7 @@
 # release beside it.
 set -eu
 
-HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 PROFILE=${LXD_PROFILE:-xogta}
 NET=${LXD_NETWORK:-xogtabr0}
 SUBNET=${LXD_SUBNET:-10.77.9}
@@ -49,14 +49,15 @@ export ESTATE_DIST="$DIST" INVENTORY
 
 # name role extras — the same shape the real inventory has, so the rehearsal
 # and the session differ in addresses and nothing else.
-BOXES=${REHEARSE_BOXES:-"kr:keyring:
+DEFAULT_BOXES="kr:keyring:
 kr-sb:standby,orchestra:STANDBY_OF=keyring
 cu:custody:
 cu-sb:standby:STANDBY_OF=custody
 src1:source:SOURCE_KIND=ebcdic
 src2:source:SOURCE_KIND=postgres
 src3:source:SOURCE_KIND=kafka
-tgt:target:"}
+tgt:target:"
+BOXES=${REHEARSE_BOXES:-$DEFAULT_BOXES}
 
 # REHEARSE_PROXY: auto (the default) starts rehearse-proxy.py when a container
 # cannot reach the internet, yes always starts it, no never does.

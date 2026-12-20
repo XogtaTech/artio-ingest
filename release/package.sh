@@ -37,11 +37,11 @@ case $version in
 	*[!0-9A-Za-z.+-]* | "" | .* ) echo "BAD_VERSION: '$version'" >&2; exit 1 ;;
 esac
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-estate=$(CDPATH= cd -- "$here/.." && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+estate=$(CDPATH='' cd -- "$here/.." && pwd)
 out=${1:-$here/dist}
 mkdir -p "$out"
-out=$(CDPATH= cd -- "$out" && pwd)
+out=$(CDPATH='' cd -- "$out" && pwd)
 
 if [ -e "$out/$version" ]; then
 	echo "ALREADY_RELEASED: $out/$version exists. A published version is immutable; cut a new one." >&2

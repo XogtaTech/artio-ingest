@@ -330,6 +330,32 @@ question nobody can answer afterwards.
 `RUNBOOK.md` is the session itself — one agent per box, ten hours, the phases
 in order, and what each agent records.
 
+## Upstream software the roles install
+
+The roles run as root, so nothing they install from upstream is fetched from a
+moving target or piped into a shell. Each download is a pinned release,
+checked against a sha256 written in the role (`fetch_pinned` in `lib.sh`), and
+the install stops when the checksum differs:
+
+| What | Role | Pinned | Another release |
+|---|---|---|---|
+| k3s binary | `orchestra` | v1.37.3+k3s1 | `K3S_BINARY_URL` with `K3S_BINARY_SHA256` |
+| k3s install script (writes the unit; installs the binary already in place) | `orchestra` | the script at that tag | `K3S_INSTALL_SCRIPT_URL` with `K3S_INSTALL_SCRIPT_SHA256` |
+| helm | `orchestra` | v3.22.2 | `HELM_URL` with `HELM_SHA256` |
+| Prometheus, when the distribution has no package | `orchestra` | 2.53.2 | `PROMETHEUS_VERSION` with `PROMETHEUS_SHA256` |
+| SeaweedFS | `target` | 4.57 | `SEAWEEDFS_VERSION` with `SEAWEEDFS_SHA256` |
+| IBM's Db2 CLI driver | `source` (db2) | v12.1.4 | `DB2_CLIDRIVER_URL` with `DB2_CLIDRIVER_SHA256` (below) |
+
+A URL or version without its sha256 is refused. Like Kafka's settings, these
+go at the top of the inventory or after one host's private address, and
+`estate.sh` writes them into that host's `estate.conf`. The checksums are
+those each project publishes for the file (helm's `.sha256sum`, k3s's
+`sha256sum-<arch>.txt`, Prometheus's `sha256sums.txt`); bumping a version means
+changing its checksums with it. `release/estate/test/pinned-downloads-test.sh`
+checks that no role pipes a download into a shell and that `fetch_pinned`
+refuses a mismatch; with `--online` it also fetches every pinned file and
+compares it with the committed sha256.
+
 ## Kafka on a source host
 
 A source host with `SOURCE_KIND=kafka` runs a broker from Apache's tarball

@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Run a command and record wall clock, CPU time, parallelism, peak RSS and the
 # configured worker count in one TSV row.
 #

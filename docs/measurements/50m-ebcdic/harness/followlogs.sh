@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Follow the snook-custody stack's logs for the whole measurement.
 #
 # Rate limiting, backpressure and retries are server-side events. The client

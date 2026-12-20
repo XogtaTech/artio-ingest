@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Cold then warm, from empty vaults. Both arms of every source, so the mint
 # path and the resolve path are each measured rather than averaged into one
 # number that describes neither.

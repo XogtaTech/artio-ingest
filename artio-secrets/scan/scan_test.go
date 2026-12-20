@@ -51,7 +51,7 @@ transfer:
   secret_access_key: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
 key: |
   -----BEGIN RSA PRIVATE KEY-----
-jwt: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+jwt: ` + "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + "." + "eyJzdWIiOiIxMjM0NTY3ODkwIn0" + "." + "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c" + `
 vault_token: hvs.CAESIJ7Zj6Qv0mM1234567890abcdefghijklmnop
 `
 	fs := Bytes("bad.yaml", []byte(bad))

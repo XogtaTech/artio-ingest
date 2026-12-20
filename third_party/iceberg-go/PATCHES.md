@@ -60,6 +60,7 @@ nothing else:
 | `catalog/rest/rest.go` | 23 (`Endpoints()`) |
 | `io/hdfs/` | new package |
 | `go.mod`, `go.sum` | the module path, `github.com/colinmarc/hdfs/v2 v2.4.0` for `io/hdfs`, and its Kerberos indirects |
+| `internal/recipe/Dockerfile`, `internal/recipe/Dockerfile.spark4` | 2 each, comments only: `checkov:skip` lines for upstream's integration-test images, which a repository-wide Checkov scan reaches (added 2026-12-20) |
 
 Upstream's tests and test data are not copied, so upstream's own suite does
 not run against this copy. The patched behaviour is tested where it is used:

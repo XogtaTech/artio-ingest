@@ -79,7 +79,8 @@ def live_table_columns(
         return None, f"catalog {host} was unreachable moments ago"
 
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- operator-configured catalog URI
+        with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 -- operator-configured catalog URI
             doc = json.load(response)
     except urllib.error.HTTPError as e:
         # The catalog answered. 404 is the ordinary "no table yet".

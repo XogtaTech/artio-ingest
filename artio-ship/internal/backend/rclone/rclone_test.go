@@ -28,6 +28,7 @@ func TestHelperProcess(t *testing.T) {
 
 func mockFactory(outcome string) func(string, ...string) *exec.Cmd {
 	return func(name string, args ...string) *exec.Cmd {
+		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
 		cmd := exec.Command(os.Args[0], append([]string{"-test.run=TestHelperProcess", "--"}, args...)...)
 		cmd.Env = append(os.Environ(),
 			"GO_WANT_HELPER_PROCESS=1",

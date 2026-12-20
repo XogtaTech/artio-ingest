@@ -36,6 +36,7 @@ func TestPScaleFixtureWritesParquet(t *testing.T) {
 	td := filepath.Join("..", "..", "testdata")
 	for _, fast := range []string{"true", "false"} {
 		out := filepath.Join(t.TempDir(), "ps.parquet")
+		// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
 		cmd := exec.Command(bin, "-copybook", filepath.Join(td, "pscale.cpy"), "-data", filepath.Join(td, "pscale.dat"),
 			"-out", out, "-O", "record_length=9", "-O", "fast_path="+fast)
 		if b, err := cmd.CombinedOutput(); err != nil {
@@ -94,6 +95,7 @@ func TestPScaleFixtureWritesParquet(t *testing.T) {
 func TestRemoteReferenceIsRefused(t *testing.T) {
 	bin := buildCLI(t)
 	td := filepath.Join("..", "..", "testdata")
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
 	cmd := exec.Command(bin, "-copybook", filepath.Join(td, "pscale.cpy"), "-data", "s3://bucket/pscale.dat",
 		"-out", filepath.Join(t.TempDir(), "x.parquet"), "-O", "record_length=9")
 	b, err := cmd.CombinedOutput()
@@ -121,6 +123,7 @@ func TestStrictOverpunchEveryFormat(t *testing.T) {
 	for _, format := range []string{"parquet", "avro", "csv", "jsonl"} {
 		for _, fast := range []string{"true", "false"} {
 			for _, strict := range []string{"false", "true"} {
+				// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs a test binary or fixture, no shell
 				cmd := exec.Command(bin, "-copybook", cpy, "-data", dat, "-out", filepath.Join(dir, "o."+format),
 					"-O", "output_format="+format, "-O", "fast_path="+fast, "-O", "strict_sign_overpunch="+strict)
 				b, err := cmd.CombinedOutput()

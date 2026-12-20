@@ -18,8 +18,8 @@ set -eu
 
 prefix=${1:-/usr/local}
 bin="$prefix/bin"
-here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-estate=$(CDPATH= cd -- "$here/.." && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+estate=$(CDPATH='' cd -- "$here/.." && pwd)
 
 mkdir -p "$bin"
 

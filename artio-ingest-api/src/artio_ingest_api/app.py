@@ -103,7 +103,8 @@ def _vault_answers() -> None:
     if not uri:
         return
     import urllib.request
-    with urllib.request.urlopen(uri.rstrip("/") + "/live", timeout=3) as resp:  # noqa: S310
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- operator-configured Vault liveness URI from the environment
+    with urllib.request.urlopen(uri.rstrip("/") + "/live", timeout=3) as resp:  # noqa: S310  # nosec B310 -- operator-configured Vault liveness URI from the environment
         if resp.status != 200:
             raise RuntimeError(f"vault answered {resp.status}")
 
@@ -348,6 +349,7 @@ def state() -> dict:
     return {
         "connections_file": str(state_file()),
         "exists": state_file().is_file(),
+        # nosemgrep: python.sqlalchemy.performance.performance-improvements.len-all-count -- false positive: CONNECTIONS is a ConnectionStore, not a SQLAlchemy query
         "connection_count": len(CONNECTIONS.all()),
         "credentials_stored": False,
     }

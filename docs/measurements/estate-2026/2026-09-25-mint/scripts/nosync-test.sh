@@ -11,6 +11,7 @@
 # thrown away afterwards; it must never be a shipped configuration.
 set -eu
 mode=$1
+# shellcheck disable=SC2034 # measurement harness: kept as the record of the custody address
 CU=10.0.0.10
 
 case "$mode" in

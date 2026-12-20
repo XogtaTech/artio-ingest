@@ -150,4 +150,5 @@ step_agent() {
 }
 
 ALL="apis lake vault release install cluster image bus agent"
+# shellcheck disable=SC2048 # step names are single words; the split is intended
 for s in ${*:-$ALL}; do "step_$s"; done

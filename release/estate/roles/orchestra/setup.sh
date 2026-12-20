@@ -17,7 +17,7 @@
 #   linux/amd64 and copied here, for an estate with no registry access
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$here/lib.sh"
 
@@ -41,6 +41,21 @@ ARTIO_ORCHESTRA_VERSION=${ARTIO_ORCHESTRA_IMAGE_TAG:-$(cat "$here/orchestra-imag
 [ -n "$ARTIO_ORCHESTRA_VERSION" ] || fail "no image tag: the archive has no orchestra-image-tag and ARTIO_ORCHESTRA_IMAGE_TAG is not set"
 ARTIO_ORCHESTRA_API_PORT=${ARTIO_ORCHESTRA_API_PORT:-8080}
 ARTIO_ORCHESTRA_NODEPORT=${ARTIO_ORCHESTRA_NODEPORT:-30080}
+
+# Pinned upstream releases this role installs when the host does not already
+# have them, each with the sha256 the download must match. Bumping one means
+# changing the version and its checksums together, from the project's own
+# published sums.
+K3S_VERSION=v1.37.3+k3s1
+K3S_TAG=v1.37.3%2Bk3s1
+K3S_RELEASE=https://github.com/k3s-io/k3s/releases/download/$K3S_TAG
+K3S_SHA256_AMD64=08ff1663d3e1aa392785c3d8928a33b296ccb6753037e00b490ce35a9810ec3c
+K3S_SHA256_ARM64=7bbdc4f00188922273a26ab6309a9faa5ae197bd9665a2c30f9449a51693af84
+K3S_INSTALL_SH_SHA256=ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b
+HELM_VERSION=v3.22.2
+HELM_SHA256_AMD64=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+HELM_SHA256_ARM64=1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d
+
 CHARTS=$here/charts
 [ -d "$CHARTS/master" ] || fail "the role archive has no charts/master (package-estate.sh copies them from the artio-orchestra repository)"
 
@@ -58,14 +73,47 @@ if ! command -v k3s >/dev/null 2>&1; then
 	# control plane for this estate, not a cluster on the internet. Traefik and
 	# ServiceLB are left out — nothing here needs an ingress controller, and
 	# the one Service is reached over the mesh.
-	curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server \
+	#
+	# Nothing is piped from the internet into a root shell. The k3s binary and
+	# k3s's install script (which writes the systemd unit) are fetched at a
+	# pinned release and checked against the sha256s below, taken from that
+	# release's sha256sum-<arch>.txt and from the script at its tag; the
+	# script then installs the binary already in place rather than
+	# downloading its own. K3S_BINARY_URL with K3S_BINARY_SHA256, and
+	# K3S_INSTALL_SCRIPT_URL with K3S_INSTALL_SCRIPT_SHA256, name others.
+	a=$(host_arch)
+	if [ -n "${K3S_BINARY_URL:-}" ]; then
+		k3s_url=$K3S_BINARY_URL
+		[ -n "${K3S_BINARY_SHA256:-}" ] || fail "K3S_BINARY_URL is set: give K3S_BINARY_SHA256, the sha256 of that binary"
+		k3s_want=$K3S_BINARY_SHA256
+	else
+		case $a in
+			amd64 ) k3s_url=$K3S_RELEASE/k3s k3s_want=$K3S_SHA256_AMD64 ;;
+			arm64 ) k3s_url=$K3S_RELEASE/k3s-arm64 k3s_want=$K3S_SHA256_ARM64 ;;
+		esac
+	fi
+	if [ -n "${K3S_INSTALL_SCRIPT_URL:-}" ]; then
+		k3s_script_url=$K3S_INSTALL_SCRIPT_URL
+		[ -n "${K3S_INSTALL_SCRIPT_SHA256:-}" ] || fail "K3S_INSTALL_SCRIPT_URL is set: give K3S_INSTALL_SCRIPT_SHA256, the sha256 of that script"
+		k3s_script_want=$K3S_INSTALL_SCRIPT_SHA256
+	else
+		k3s_script_url=https://raw.githubusercontent.com/k3s-io/k3s/$K3S_TAG/install.sh
+		k3s_script_want=$K3S_INSTALL_SH_SHA256
+	fi
+	k3s_tmp=$(mktemp -d)
+	fetch_pinned "$k3s_url" "$k3s_want" "$k3s_tmp/k3s" || fail "k3s binary not installed (see above)"
+	fetch_pinned "$k3s_script_url" "$k3s_script_want" "$k3s_tmp/install.sh" || fail "k3s install script not run (see above)"
+	install -m 0755 "$k3s_tmp/k3s" /usr/local/bin/k3s
+	INSTALL_K3S_SKIP_DOWNLOAD=true INSTALL_K3S_EXEC="server \
 		--bind-address $THIS_BIND_IP \
 		--advertise-address $THIS_BIND_IP \
 		--node-ip $THIS_BIND_IP \
 		--tls-san $THIS_BIND_IP \
 		--disable traefik \
 		--disable servicelb \
-		--write-kubeconfig-mode 0600" sh -
+		--write-kubeconfig-mode 0600" sh "$k3s_tmp/install.sh"
+	rm -rf "$k3s_tmp"
+	say "k3s $K3S_VERSION installed"
 fi
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 # "get nodes" succeeds with an empty list before this node has registered, so
@@ -80,7 +128,30 @@ say "k3s up: $(k3s kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kub
 
 step "helm"
 if ! command -v helm >/dev/null 2>&1; then
-	curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash >/dev/null
+	# The release tarball at a pinned version, checked against the sha256 below
+	# (helm's own .sha256sum for that file), rather than helm's moving install
+	# script piped into a root shell. HELM_URL names another tarball, with
+	# HELM_SHA256.
+	a=$(host_arch)
+	if [ -n "${HELM_URL:-}" ]; then
+		helm_url=$HELM_URL
+		[ -n "${HELM_SHA256:-}" ] || fail "HELM_URL is set: give HELM_SHA256, the sha256 of that archive"
+		helm_want=$HELM_SHA256
+	else
+		helm_url=https://get.helm.sh/helm-$HELM_VERSION-linux-$a.tar.gz
+		case $a in
+			amd64 ) helm_want=$HELM_SHA256_AMD64 ;;
+			arm64 ) helm_want=$HELM_SHA256_ARM64 ;;
+		esac
+	fi
+	helm_tmp=$(mktemp -d)
+	fetch_pinned "$helm_url" "$helm_want" "$helm_tmp/helm.tgz" || fail "helm not installed (see above)"
+	tar -xzf "$helm_tmp/helm.tgz" -C "$helm_tmp"
+	helm_bin=$(find "$helm_tmp" -type f -name helm | sed -n 1p)
+	[ -n "$helm_bin" ] || fail "$helm_url has no helm binary"
+	install -m 0755 "$helm_bin" /usr/local/bin/helm
+	rm -rf "$helm_tmp"
+	say "helm $(helm version --short 2>/dev/null) installed"
 fi
 
 step "namespace and images"

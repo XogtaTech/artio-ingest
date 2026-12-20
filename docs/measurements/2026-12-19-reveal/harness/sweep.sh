@@ -2,7 +2,7 @@
 # One reveal run per line of stdin: "<label> <mode> [VAR=value ...]", against
 # table $1 on the target, through estate.sh reveal. "upstream B C" lines call
 # estate.sh reveal-upstream first. Results append to estate-results/reveal/summary.tsv.
-cd "${ESTATE_DIR:-.}"
+cd "${ESTATE_DIR:-.}" || exit 1
 t=${1:?table}
 while read -r label mode rest; do
 	[ -n "$label" ] || continue

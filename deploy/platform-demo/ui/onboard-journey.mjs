@@ -45,6 +45,7 @@ const PROPOSE_S = Number(process.env.JOURNEY_PROPOSE_TIMEOUT ?? 600);
 /** A form field by its label's leading words. A select's accessible name
  *  carries the option it shows, so an exact name match never finds it. */
 const field = (page, label) => page.locator("label")
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- demo tooling, not shipped: talks to the demo's own local services
   .filter({ hasText: new RegExp(`^\\s*${label}`) }).locator("select, input").first();
 
 let shot = 0;
@@ -65,6 +66,7 @@ async function saving(page, act) {
 
 async function rowOf(page, table) {
   return page.locator("table.onboard-table > tbody > tr").filter({
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- demo tooling, not shipped: talks to the demo's own local services
     has: page.locator("button.link-button.mono", { hasText: new RegExp(`(^|[\\s.])${table}$`, "i") }),
   }).first();
 }
@@ -83,6 +85,7 @@ async function reviewTable(page, qualified, want) {
     .map((s) => s.replace(/[🔑⟳]/gu, "").trim());
   for (const ui of names) {
     const desired = want.columns[ui.toLowerCase()];
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- demo tooling, not shipped: talks to the demo's own local services
     const tr = detail.locator("tbody > tr").filter({ has: page.locator("td.mono:first-child", { hasText: new RegExp(`^${ui}\\b`) }) }).first();
     const cls = tr.locator(`select[aria-label="Class for ${ui}"]`);
     const has = await cls.count() > 0;

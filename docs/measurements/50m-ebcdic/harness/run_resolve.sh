@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # The batch size, measured where the measurement can be trusted.
 #
 # The minting path cannot be A/B'd on this database any more: an identical

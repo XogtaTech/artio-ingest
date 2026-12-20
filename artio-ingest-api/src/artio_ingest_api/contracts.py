@@ -771,6 +771,7 @@ class DraftStore:
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- false positive: sets 0700 (owner-only) on the state directory
         os.chmod(self.path.parent, 0o700)
         payload = {
             "_note": ("Contract drafts, including accepted classification decisions. "

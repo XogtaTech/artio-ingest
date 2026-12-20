@@ -12,3 +12,7 @@
 # is baked in and there are no bind mounts anywhere in this compose file.
 FROM postgres:17
 COPY seed.sql /docker-entrypoint-initdb.d/seed.sql
+# The image's own postgres user (999:999), which owns PGDATA and the socket
+# directory, so the entrypoint has nothing to do as root.
+USER 999:999
+HEALTHCHECK --interval=2s --timeout=3s --retries=30 CMD ["pg_isready", "-U", "postgres", "-d", "source"]

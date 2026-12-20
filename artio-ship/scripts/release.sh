@@ -13,7 +13,6 @@ VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo "
 CMD="./cmd/artio-ship"
 DIST="dist"
 LDFLAGS="-s -w -X main.version=${VERSION}"
-BUILD="CGO_ENABLED=0 go build -ldflags=${LDFLAGS} -trimpath"
 
 # Colour output
 GREEN='\033[0;32m'; CYAN='\033[0;36m'; RESET='\033[0m'
@@ -136,7 +135,9 @@ main() {
 
   log ""
   log "Release complete — version=${VERSION}"
-  ls -lh "${DIST}"/artio-ship-* | grep -v ".sha256"
+  for f in "${DIST}"/artio-ship-*; do
+    case $f in *.sha256) ;; *) ls -lh "$f" ;; esac
+  done
 }
 
 main "$@"

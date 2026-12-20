@@ -17,7 +17,7 @@ flow re-runs on a dev machine with the real binaries.
 import hashlib, json, os, random, re, shutil, sqlite3, sys, time
 import yaml
 
-WS = "/tmp/liverun"
+WS = "/tmp/liverun"  # nosec B108 -- test-only: test harness or fixture, never shipped
 DB = f"{WS}/edw.db"
 LAND = f"{WS}/landing"
 TABLES = f"{WS}/tables"
@@ -137,30 +137,34 @@ def extract(con, table, outdir, parallel=1, partcol=None, wm_col=None,
             since_manifest=None, base_where="1=1"):
     os.makedirs(outdir, exist_ok=True)
     cols = [n for n, _, _ in SCHEMAS[table]]
-    q = f"SELECT {','.join(cols)} FROM {table} WHERE {base_where}"
+    q = f"SELECT {','.join(cols)} FROM {table} WHERE {base_where}"  # nosec B608 -- test-only: test harness or fixture, never shipped
     wm = None; lower_pred = ""
     if since_manifest:
         prev = json.load(open(since_manifest))
         pw = prev["watermark"]; lower_pred = f" AND {pw['column']} > '{pw['value']}'"
     if wm_col:
-        cur = con.execute(f"SELECT MAX({wm_col}) FROM ({q}{lower_pred})").fetchone()[0]
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
+        cur = con.execute(f"SELECT MAX({wm_col}) FROM ({q}{lower_pred})").fetchone()[0]  # nosec B608 -- test-only: test harness or fixture, never shipped
         if cur:
             wm = {"column": wm_col, "value": cur}
-            q = f"SELECT * FROM ({q}{lower_pred} AND {wm_col} <= '{cur}')"
+            q = f"SELECT * FROM ({q}{lower_pred} AND {wm_col} <= '{cur}')"  # nosec B608 -- test-only: test harness or fixture, never shipped
     parts, total = [], 0
     key = partcol or cols[0]
     if parallel > 1:
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
         lo, hi = con.execute(
-            f"SELECT MIN({key}), MAX({key}) FROM ({q})").fetchone()
+            f"SELECT MIN({key}), MAX({key}) FROM ({q})").fetchone()  # nosec B608 -- test-only: test harness or fixture, never shipped
         preds = range_predicates(lo, hi, parallel)
         for i, p in enumerate(preds):
-            pq = f"SELECT * FROM ({q}) WHERE {p.format(c=key)}"
+            pq = f"SELECT * FROM ({q}) WHERE {p.format(c=key)}"  # nosec B608 -- test-only: test harness or fixture, never shipped
+            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
             rows = con.execute(pq).fetchall()
             path = f"{outdir}/part-{i:05d}.jsonl"
             n = write_part(path, rows, cols, [key])
             parts.append({"path": path, "rows": n, "sha256": sha(path), "query": pq})
             total += n
     else:
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- test-only: test harness or fixture, never shipped
         rows = con.execute(q).fetchall()
         path = f"{outdir}/part-00000.jsonl"
         total = write_part(path, rows, cols, [key])

@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Final run: every fix in place — batched SQL, no foreign keys, in-memory
 # resolve index, and a client that uses its concurrency on a serial reader.
 set -eu

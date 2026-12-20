@@ -14,7 +14,7 @@
 # (208,333 vs 207,900 rows/s), so it buys nothing and costs a machine.
 set -eu
 [ $# -eq 5 ] || { sed -n '2,16p' "$0"; exit 2; }
-HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 DIST=${DIST:-<build>/dist-amd64}
 KEYS=${KEYS:-<build>/mkeys}
 KEY=${SSHKEY:-$HOME/.ssh/xogta_estate}
@@ -28,6 +28,7 @@ done
 i=1
 for n in $names; do
 	eval "pub=\$pub$i"
+	# shellcheck disable=SC2154 # measurement harness: pub and priv1..5 are assigned by eval from the arguments
 	grep -q "^Host $n " "$HOME/.ssh/config" 2>/dev/null || printf '\nHost %s %s\n  HostName %s\n  User root\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' "$n" "$pub" "$pub" "$KEY" >> "$HOME/.ssh/config"
 	i=$((i+1))
 done
@@ -110,11 +111,15 @@ wait
 echo "== images built on all five"
 
 echo "== postgres primaries"
+# shellcheck disable=SC2154 # measurement harness: pub and priv1..5 are assigned by eval from the arguments
 ssh cuP "cd /opt/xogta/solo && sh up-multi.sh role-pg-primary custody-primary tokenization ${SHM:-64GB} $priv3" &
+# shellcheck disable=SC2154 # measurement harness: pub and priv1..5 are assigned by eval from the arguments
 ssh krP "cd /opt/xogta/solo && sh up-multi.sh role-pg-primary keyring-primary keyring ${SHM:-64GB} $priv5" &
 wait
 echo "== standbys (basebackup from the primaries)"
+# shellcheck disable=SC2154 # measurement harness: pub and priv1..5 are assigned by eval from the arguments
 ssh cuS "cd /opt/xogta/solo && SHM=${SHM:-64GB} sh up-multi.sh role-pg-standby custody-standby $priv2" &
+# shellcheck disable=SC2154 # measurement harness: pub and priv1..5 are assigned by eval from the arguments
 ssh krS "cd /opt/xogta/solo && SHM=${SHM:-64GB} sh up-multi.sh role-pg-standby keyring-standby $priv4" &
 wait
 echo "== enabling synchronous commit"
@@ -137,4 +142,5 @@ for pair in "cuP:custody-primary" "krP:keyring-primary"; do
 done
 echo ""
 echo "  $ok healthy, $bad not"
+# shellcheck disable=SC2154 # measurement harness: pub and priv1..5 are assigned by eval from the arguments
 [ "$bad" -eq 0 ] && echo "estate up: custody=$priv2 keyring=$priv4 source=$priv1"

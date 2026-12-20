@@ -44,8 +44,10 @@ for f in /etc/xogta/target.env /etc/xogta/source.env; do
 	[ -r "$f" ] && { envfile=$f; break; }
 done
 [ -n "$envfile" ] || { echo "error: neither target.env nor source.env: run this on a target or source host" >&2; exit 1; }
-# shellcheck disable=SC1090
-set -a; . "$envfile"; set +a
+set -a
+# shellcheck disable=SC1090 # target.env or source.env, chosen at run time
+. "$envfile"
+set +a
 BIN=${XOGTA_BIN_DIR:-/usr/local/bin}
 WORK=${XOGTA_WORK_DIR:-/srv/xogta}/reveal/$label
 TLS=/etc/xogta/tls

@@ -14,6 +14,8 @@
 # limitations under the License.
 
 FROM apache/spark:4.0.2-python3
+# checkov:skip=CKV_DOCKER_2: upstream iceberg-go integration-test recipe (Artio: comment only, see ARTIO-PATCHES.md)
+# checkov:skip=CKV_DOCKER_8: upstream iceberg-go integration-test recipe (Artio: comment only, see ARTIO-PATCHES.md)
 
 USER root
 

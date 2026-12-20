@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Does rolling the output bound the residency?
 #
 # Memory grows about 33MiB per million rows, so it is a function of the file

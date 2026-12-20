@@ -11,7 +11,7 @@
 #   local + gate off   unsafe upper bound, measurement only, slices discarded
 set -eu
 CU=10.0.0.10; KR=10.0.0.11
-H=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+H=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 arm() {
 	label=$1; first=$2

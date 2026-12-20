@@ -43,6 +43,10 @@ kind: Deployment
 metadata:
   name: artio-orchestra-bus
   namespace: artio-orchestra
+  annotations:
+    # Checkov reads its suppressions from here; each says why.
+    checkov.io/skip1: "CKV_K8S_40=the image's postgres user is uid 999 and owns the data directory; another uid would not open the existing cluster"
+    checkov.io/skip2: "CKV2_K8S_6=the demo's EKS cluster runs no NetworkPolicy engine, so a policy here would be inert; pg_hba.conf above is what admits sessions"
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -52,18 +56,38 @@ spec:
     metadata:
       labels: { app: artio-orchestra-bus }
     spec:
+      # Nothing in the pod calls the Kubernetes API.
+      automountServiceAccountToken: false
+      # Everything runs as the image's postgres user (999). The data volume
+      # and the Secret's files are handed to its group, so neither the copy
+      # below nor the server needs root.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
       # PostgreSQL takes a private key only when its own user owns it with
       # mode 0600; a Secret volume is root's, so the key is copied first.
       initContainers:
         - name: tls
-          image: postgres:17
-          command: ["sh", "-c", "install -o postgres -g postgres -m 0600 /tls-src/tls.key /tls/tls.key && install -o postgres -g postgres -m 0644 /tls-src/tls.crt /tls/tls.crt"]
+          image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
+          imagePullPolicy: Always
+          command: ["sh", "-c", "install -m 0600 /tls-src/tls.key /tls/tls.key && install -m 0644 /tls-src/tls.crt /tls/tls.crt"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
           volumeMounts:
             - { name: tls-src, mountPath: /tls-src, readOnly: true }
             - { name: tls, mountPath: /tls }
       containers:
         - name: postgres
-          image: postgres:17
+          image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
+          imagePullPolicy: Always
           args:
             - "-c"
             - "max_connections=200"
@@ -82,28 +106,54 @@ spec:
               value: artio-orchestra
             - name: POSTGRES_DB
               value: artio-orchestra
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef: { name: artio-orchestra-bus-database, key: password }
+            # The bootstrap password is read from the mounted Secret, not
+            # passed in the environment.
+            - name: POSTGRES_PASSWORD_FILE
+              value: /var/run/postgres-auth/password
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           ports: [{ containerPort: 5432, name: pg }]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
             - { name: tls, mountPath: /var/run/postgres-tls, readOnly: true }
             - { name: hba, mountPath: /etc/postgres-hba, readOnly: true }
+            - { name: auth, mountPath: /var/run/postgres-auth, readOnly: true }
+            # The root filesystem is read-only: the socket and temporary
+            # files go to their own scratch volumes.
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
           readinessProbe:
             exec: { command: ["pg_isready", "-U", "artio-orchestra", "-d", "artio-orchestra"] }
             periodSeconds: 5
+          # Generous: crash recovery after an unclean stop can take a while,
+          # and a restart in the middle of it only starts it again.
+          livenessProbe:
+            exec: { command: ["pg_isready", "-U", "artio-orchestra", "-d", "artio-orchestra"] }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 6
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: artio-orchestra-bus-data }
         - name: tls-src
-          secret: { secretName: artio-orchestra-bus-tls, defaultMode: 0400 }
+          secret: { secretName: artio-orchestra-bus-tls, defaultMode: 0440 }
         - name: tls
           emptyDir: { medium: Memory, sizeLimit: 1Mi }
         - name: hba
           configMap: { name: artio-orchestra-bus-hba }
+        - name: auth
+          secret: { secretName: artio-orchestra-bus-database, items: [{ key: password, path: password }], defaultMode: 0440 }
+        - name: run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
 ---
 apiVersion: v1
 kind: Service

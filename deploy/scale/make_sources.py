@@ -23,6 +23,7 @@ import importlib
 
 # The schema to materialise: the EMR set's by default, the bank's with
 # SCALE_SCHEMA=bank_schema. Both have the same shape.
+# nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
 S = importlib.import_module(os.environ.get("SCALE_SCHEMA", "emr_schema"))
 
 ROOT = pathlib.Path(os.environ.get("SCALE_ROOT", pathlib.Path.home() / ".artio" / "scale"))
@@ -291,12 +292,13 @@ def load_sqlite(path: pathlib.Path, prefix: str):
     import sqlite3
     con = sqlite3.connect(path)
     for table in S.TABLES:
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         con.execute(f"DROP TABLE IF EXISTS {prefix}_{table}")
         con.execute(sql_create(table, prefix, "sqlite"))
         cols = [c[0] for c in S.TABLES[table]]
         marks = ",".join("?" * len(cols))
         con.executemany(
-            f"INSERT INTO {prefix}_{table} VALUES({marks})",
+            f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
             [tuple(r[c] for c in cols) for r in rows_for(table)])
     con.commit()
     con.close()
@@ -319,19 +321,21 @@ def load_via_dsn(dsn: str, prefix: str, engine: str):
         # set keeps its tables in a database of its own beside the EHR set's.
         boot = pymysql.connect(host=host, port=int(port), user=user, password=password)
         with boot.cursor() as c:
+            # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
             c.execute(f"CREATE DATABASE IF NOT EXISTS `{db}`")
         boot.close()
         conn = pymysql.connect(host=host, port=int(port), user=user,
                                password=password, database=db, autocommit=False)
     cur = conn.cursor()
     for table in S.TABLES:
+        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
         cur.execute(f"DROP TABLE IF EXISTS {prefix}_{table}")
         cur.execute(sql_create(table, prefix, engine))
         cols = [c[0] for c in S.TABLES[table]]
         mark = "%s"
         marks = ",".join([mark] * len(cols))
         cur.executemany(
-            f"INSERT INTO {prefix}_{table} VALUES({marks})",
+            f"INSERT INTO {prefix}_{table} VALUES({marks})",  # nosec B608 -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
             [tuple(r[c] for c in cols) for r in rows_for(table)])
     conn.commit()
     conn.close()

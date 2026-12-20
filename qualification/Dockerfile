@@ -26,6 +26,9 @@ COPY artio-etl /src/artio-etl
 RUN sh /src/artio-ingest/docs/install.sh /opt/artio
 
 FROM debian:bookworm-slim
+# ca-certificates and curl follow the base image's Debian release; pinning
+# their versions would only break the build when Debian ships the next one.
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/artio /opt/artio
@@ -41,3 +44,6 @@ WORKDIR /work
 # as uid 0 is refused before it starts. So the two have to agree, and this is
 # the half that was missing.
 USER 65532:65532
+# A run-to-completion job (qualification/k8s/job.yaml and the compose
+# exercise), not a service: there is nothing to probe while it runs.
+HEALTHCHECK NONE

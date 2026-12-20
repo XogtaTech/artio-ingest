@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by run.sh when CDP_IMPALA=1: Impala 4.4 (Cloudera Base 7.3.1 SP3;
 # 4.5 for 7.3.5) reading what artio-extract and artio-load wrote, through the
 # Iceberg tables and, with Impala's own C++ Parquet reader, as plain Parquet.

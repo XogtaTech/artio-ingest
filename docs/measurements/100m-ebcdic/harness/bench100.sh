@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # The 100M-record measurement.
 #
 # Wide EBCDIC (100 fields: DISPLAY text, DISPLAY numerics, COMP-3 packed), FF1

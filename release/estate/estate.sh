@@ -365,6 +365,24 @@ write_host_conf() {
 				[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
 			done
 		fi
+		# Where the control host gets k3s, helm and Prometheus when not from
+		# the pinned upstream releases (roles/orchestra/setup.sh): each URL
+		# or version comes with the sha256 the download must match.
+		if has_role "$role" orchestra; then
+			for k in K3S_BINARY_URL K3S_BINARY_SHA256 K3S_INSTALL_SCRIPT_URL K3S_INSTALL_SCRIPT_SHA256 \
+				HELM_URL HELM_SHA256 PROMETHEUS_VERSION PROMETHEUS_SHA256; do
+				eval "v=\${$k:-}"
+				[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
+			done
+		fi
+		# And the object store's (roles/target/setup.sh): a SeaweedFS release
+		# other than the pinned one, with its sha256.
+		if has_role "$role" target; then
+			for k in SEAWEEDFS_VERSION SEAWEEDFS_SHA256; do
+				eval "v=\${$k:-}"
+				[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
+			done
+		fi
 		# Anything after the private address that is not a role setting above
 		# is passed through, so one host can differ without a new option here.
 		for kv in $extras; do
@@ -374,7 +392,7 @@ write_host_conf() {
 
 	if [ "$TRANSPORT" = wireguard ]; then
 		: >"$d/wg.peers"
-		hosts_lines | while read -r pname prole ppublic pprivate pextras; do
+		hosts_lines | while read -r pname _ ppublic pprivate _; do
 			[ -n "${pname:-}" ] || continue
 			[ "$pname" = "$name" ] && continue
 			printf '%s %s/32 %s:%s\n' "$(cat "$STATE/$pname/wg.pub")" "$pprivate" "$ppublic" "$MESH_PORT"
@@ -821,7 +839,7 @@ cmd_harvest() {
 	{
 		printf 'estate: %s\nversion: %s\nharvested: %s\n\n' "$ESTATE_NAME" "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 		printf 'hosts:\n'
-		hosts_lines | while read -r n r pub priv ex; do
+		hosts_lines | while read -r n r _ priv _; do
 			[ -n "${n:-}" ] && printf '  %-8s %-16s %s\n' "$n" "$r" "$priv"
 		done
 	} >"$RESULTS/MANIFEST.txt"
@@ -962,7 +980,7 @@ push_reveal() {
 		ssh "$SSH_USER@$3" "rm -rf /etc/xogta/reveal"
 		return 0
 	fi
-	# shellcheck disable=SC2086
+	# shellcheck disable=SC2086,SC2046 # $files is a newline list of paths with no spaces; the split is intended
 	ssh "$SSH_USER@$3" "rm -rf /etc/xogta/reveal && install -d -m 0700 /etc/xogta/reveal" &&
 		scp -q $(printf '%s\n' $files | sort -u) "$SSH_USER@$3:/etc/xogta/reveal/" &&
 		ssh "$SSH_USER@$3" "chmod 600 /etc/xogta/reveal/*" || fail "$1: could not push the reveal files"

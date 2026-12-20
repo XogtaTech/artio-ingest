@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"hash/fnv"
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- demo: synthetic data generator, not used for security
 	"math/rand"
 	"os"
 	"strings"

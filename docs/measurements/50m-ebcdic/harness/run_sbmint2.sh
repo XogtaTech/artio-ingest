@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # shared_buffers on the minting path, with a harness that fails loudly.
 #
 # The first attempt reported four clean arms and had measured nothing: every run

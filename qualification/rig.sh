@@ -7,7 +7,7 @@
 # to recognise for what it was.
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 data=${ARTIO_QUAL_DATA:-$HOME/.artio/qualification-data}
 export ARTIO_QUAL_DATA="$data"
 

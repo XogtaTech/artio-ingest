@@ -14,6 +14,8 @@
 # limitations under the License.
 
 FROM tabulario/spark-iceberg:3.5.5_1.8.1
+# checkov:skip=CKV_DOCKER_2: upstream iceberg-go integration-test recipe (Artio: comment only, see ARTIO-PATCHES.md)
+# checkov:skip=CKV_DOCKER_3: upstream iceberg-go integration-test recipe (Artio: comment only, see ARTIO-PATCHES.md)
 
 RUN pip3 install -q ipython
 RUN pip3 install pyiceberg[s3fs,hive]

@@ -32,6 +32,7 @@ func preflightDestination(c *contract.Contract, opts Options) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
 	cmd := exec.CommandContext(ctx, bin(opts, "artio-load"), "catalog",
 		"-catalog-provider", c.Destination.Catalog.Provider,
 		"-catalog-uri", c.Destination.Catalog.URI,

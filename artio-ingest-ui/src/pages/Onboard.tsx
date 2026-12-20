@@ -97,6 +97,7 @@ export function OnboardPage({
   function pickMatching(glob: string) {
     setPattern(glob);
     if (!glob.trim()) { setPicked(new Set()); return; }
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- every regex metacharacter is escaped; only * expands
     const re = new RegExp("^" + glob.trim().split("*").map((p) =>
       p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i");
     setPicked(new Set(inSchema.filter((t) => re.test(t.name)).map((t) => t.qualified)));

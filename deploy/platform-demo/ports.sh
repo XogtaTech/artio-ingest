@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced, not run: every host port the demo publishes or listens on, chosen
 # once and recorded.
 #

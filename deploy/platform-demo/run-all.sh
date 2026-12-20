@@ -54,7 +54,7 @@
 # whatever the one before it did, so one source kind failing still shows how
 # the rest went.
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 D=$(pwd)
 DB2=0; CUSTOMERS=100000; DAYS=2; PURGE=1; STOP=0; SOURCES=all; HADOOP=0; SETS=ehr,bank
 while [ $# -gt 0 ]; do
@@ -157,7 +157,7 @@ need_gb() {
   for e in "$@"; do docker image inspect "${e% *}" >/dev/null 2>&1 || echo "${e#* }"; done |
     awk '{s += $1} END {printf "%d\n", s + 6.5}'   # + the engines' data, the lake and logs
 }
-export ARTIO_MIN_DOCKER_DISK_GB=$(need_gb)
+ARTIO_MIN_DOCKER_DISK_GB=$(need_gb); export ARTIO_MIN_DOCKER_DISK_GB
 if [ $DB2 = 1 ]; then ground setup env ARTIO_WITH_DB2=1 ./setup.sh; else ground setup ./setup.sh; fi
 [ $PURGE = 1 ] && ground purge ./estate.sh purge
 # Recorded for every later step and every job Artio Orchestra runs (env.sh

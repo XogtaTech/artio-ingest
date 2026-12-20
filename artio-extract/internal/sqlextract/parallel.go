@@ -97,6 +97,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 			if b.Where != "" {
 				// Wrap the base query so the predicate applies to its result
 				// shape — works identically for -query and -from-table.
+				// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 				q = fmt.Sprintf("SELECT * FROM (%s) artio_extract_t WHERE %s", query, b.Where)
 			} else {
 				q = Paginate(query, b.OrderBy, b.Offset, b.Fetch, dialectOf(db))
@@ -139,8 +140,10 @@ func setErr(mu *sync.Mutex, dst *error, err error) {
 // bounds fetches MIN/MAX of the partition column over the query's result.
 // empty=true when the column is NULL for every row (or zero rows).
 func bounds(db *sql.DB, query, partCol string) (lo, hi int64, empty bool, err error) {
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	q := fmt.Sprintf("SELECT MIN(%s), MAX(%s) FROM (%s) artio_extract_b", partCol, partCol, query)
 	var nlo, nhi sql.NullInt64
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	if err := db.QueryRow(q).Scan(&nlo, &nhi); err != nil {
 		return 0, 0, false, fmt.Errorf("partition bounds: %w", err)
 	}
@@ -195,8 +198,10 @@ func rangePredicates(col string, lo, hi int64, n int) ([]string, error) {
 // ("… 21:12:00") moves the bound: every row later on the same day sorts
 // after it.
 func MaxValue(db *sql.DB, query, col string) (v string, valid, text bool, err error) {
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	q := fmt.Sprintf("SELECT MAX(%s) FROM (%s) artio_extract_w", col, query)
 	var raw any
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	if err := db.QueryRow(q).Scan(&raw); err != nil {
 		return "", false, false, fmt.Errorf("max(%s): %w", col, err)
 	}

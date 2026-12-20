@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	// nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- test-only: synthetic data, not used for security
 	"math/rand/v2"
 	"strings"
 	"sync/atomic"

@@ -34,6 +34,11 @@ kind: Job
 metadata:
   name: qual-ingest
   namespace: qualification
+  annotations:
+    # Checkov reads its suppressions from here; each says why.
+    checkov.io/skip1: "CKV_K8S_15=the image is built on this machine and loaded into kind (qualify.sh); there is no registry to pull it from"
+    checkov.io/skip2: "CKV_K8S_43=the image is built on this machine and loaded into kind (qualify.sh); it has no registry digest"
+    checkov.io/skip3: "CKV_K8S_35=the AWS SDK inside the extractor and the loader reads the object store's keys from the environment (see env below); QUAL_DSN is a file"
 spec:
   # One attempt. A retry would hide exactly the failure this exercise is
   # looking for, and the platform's own recovery is what step 3 tests.
@@ -48,6 +53,9 @@ spec:
       # No fsGroup: the volumes below are emptyDirs, which need none, and an
       # fsGroup would make the kubelet add group-read to the credential file,
       # which artio-run refuses (a secret file must be owner-only).
+      # The run talks to its source, the object store and the catalog, never
+      # to the Kubernetes API.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

@@ -47,6 +47,7 @@ sys.path.insert(0, str(HERE))
 def _schema_dataset(schema: str):
     """A dataset materialised by make_sources from one of the scale schemas."""
     import make_sources as M
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
     S = importlib.import_module(schema)
 
     def tables():
@@ -63,6 +64,7 @@ def _schema_dataset(schema: str):
 
 
 def _heldout_dataset(module: str):
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import -- benchmark/test harness, not shipped: operator-supplied local endpoints and identifiers
     H = importlib.import_module(module)
     return (lambda: list(H.TABLES)), H.rows, H.declared
 

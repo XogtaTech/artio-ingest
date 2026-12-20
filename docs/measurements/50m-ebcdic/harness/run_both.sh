@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Do the speed and the bounded memory now compose?
 #
 # Previously: 8 workers gave 52s and 709MiB; one worker rolling at 256MiB gave

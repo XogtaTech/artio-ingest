@@ -21,7 +21,7 @@
 # estate has issued.
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$here/lib.sh"
 
@@ -96,6 +96,7 @@ if ! command -v vault >/dev/null 2>&1; then
 		curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
 		printf 'deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com %s main\n' \
 			"$OS_CODENAME" >/etc/apt/sources.list.d/hashicorp.list
+		# shellcheck disable=SC2034 # read by pkg_install in lib.sh: forces apt-get update for the new source
 		APT_UPDATED=
 	fi
 	pkg_install vault

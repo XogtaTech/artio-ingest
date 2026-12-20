@@ -1,4 +1,5 @@
 #!/bin/zsh
+# shellcheck disable=SC1071 # a zsh script, which ShellCheck does not parse
 # Where does the synchronous commit actually wait?
 #
 # DR is not negotiable: a token handed to a file before its assignment is

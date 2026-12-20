@@ -38,6 +38,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 P=${CDP_PREFIX:-artio-cdp}
 HIVE_IMAGE=${CDP_HIVE_IMAGE:-apache/hive:3.1.3}
 SPARK_IMAGE=${CDP_SPARK_IMAGE:-apache/spark:3.5.4-scala2.12-java17-ubuntu}
+# shellcheck disable=SC2034 # read by impala.sh, which this script sources
 IMPALA_TAG=${CDP_IMPALA_TAG:-4.4.1}
 ICEBERG=${CDP_ICEBERG_VERSION:-1.5.2}
 HIVE_ICEBERG=${CDP_HIVE_ICEBERG_VERSION:-1.5.2}

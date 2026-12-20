@@ -25,6 +25,7 @@ on:
         description: "ci or large"
         type: string
         default: ci
+  # checkov:skip=CKV_GHA_7: a manual test run, not a build; its one input is a choice of ci or large, read through env and never into a shell
   workflow_dispatch:
     inputs:
       size:

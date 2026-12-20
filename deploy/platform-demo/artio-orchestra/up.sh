@@ -14,6 +14,7 @@ VENV=${ARTIO_ORCHESTRA_VENV:-$ARTIO_ORCHESTRA/.venv}
 PP=${ARTIO_ORCHESTRA_PYTHONPATH:-$ARTIO_ORCHESTRA/master/src:$ARTIO_ORCHESTRA/agent/src:$ARTIO_ORCHESTRA/libs/artio_orchestra_core/src:$ARTIO_ORCHESTRA/libs/artio_orchestra_identity/src:$ARTIO_ORCHESTRA/libs/artio_orchestra_kafka/src:$ARTIO_ORCHESTRA/libs/artio_orchestra_calendar/src:$ARTIO_ORCHESTRA/libs/artio_orchestra_secrets/src:$ARTIO_ORCHESTRA/libs/artio_orchestra_storage/src:$ARTIO_ORCHESTRA/tools:$ARTIO_ORCHESTRA}
 [ -x "$VENV/bin/python" ] || { echo "artio-orchestra/up.sh: $VENV is missing; create it with: python3 -m venv $ARTIO_ORCHESTRA/.venv && $ARTIO_ORCHESTRA/.venv/bin/pip install -e $ARTIO_ORCHESTRA" >&2; exit 2; }
 # The master API's port; register.py, console.py and the console read the same variable.
+# shellcheck disable=SC2034 # D is read by ports.sh, sourced on this line
 D=$DEMO; . "$DEMO/ports.sh"; PORT=$ARTIO_ORCHESTRA_PORT
 DSN=${ARTIO_ORCHESTRA_DSN:-postgres://postgres:dev@127.0.0.1:$ARTIO_ORCHESTRA_DB_PORT/artio-orchestra}
 ST="$DEMO/.state/artio-orchestra"; mkdir -p "$ST/logs" "$ST/agent-logs"
@@ -84,7 +85,7 @@ nohup "$VENV/bin/python" -m artio_orchestra_master outcome-consumer > "$ST/logs/
 sleep 3
 ( export ARTIO_ORCHESTRA_AGENT_ID=mac-host-agent ARTIO_ORCHESTRA_PROJECT_ID=retail-banking ARTIO_ORCHESTRA_CHILD_AIRFLOW_REF=none \
     ARTIO_ORCHESTRA_TARGET_ENVIRONMENTS=platform-demo ARTIO_ORCHESTRA_JOURNAL_DATABASE_FILE="$DSN_FILE" \
-    ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES= \
+    ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES='' \
     ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_ENABLED=true ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_DIRECTORY="$ID/runs"
   nohup "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 < /dev/null & echo $! > "$ST/agent.pid" )
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:$PORT/health/ready >/dev/null 2>&1 && break; sleep 1; done
