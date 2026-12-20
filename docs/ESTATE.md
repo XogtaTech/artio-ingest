@@ -398,7 +398,9 @@ of it, `artio-extract-db2` (`-tags db2sql`), made when the release is:
 
 It is linux/amd64 only and is linked against IBM's driver, whose
 `linuxx64_odbc_cli.tar.gz` comes from `ARTIO_DB2_CLIDRIVER_TGZ` or
-`~/.artio/db2/` (fetched from IBM once if absent). On a Linux amd64 machine
+`~/.artio/db2/` (fetched once if absent from IBM's `ibmdb/db2drivers`
+repository at a pinned commit, v12.1.4, and checked against its sha256;
+`DB2_CLIDRIVER_URL` with `DB2_CLIDRIVER_SHA256` names another). On a Linux amd64 machine
 with a C compiler it builds natively; anywhere else, a Mac included, it builds
 in a `linux/amd64` Go container, so Docker must be running. The driver is not
 put in the archive; the host installs its own, below. A db2 host refuses a
@@ -419,7 +421,9 @@ On the host the role:
 3. installs IBM's CLI driver in `/opt/xogta/db2/clidriver`, where
    `artio-extract-db2` looks for it, from `DB2_CLIDRIVER_TGZ` (a copy on the
    host), `/opt/xogta/release/linuxx64_odbc_cli.tar.gz`, or IBM's download
-   (`DB2_CLIDRIVER_URL`), resumed across tries;
+   from its `ibmdb/db2drivers` repository at a pinned commit (v12.1.4),
+   resumed across tries and refused unless its sha256 matches
+   (`DB2_CLIDRIVER_URL` with `DB2_CLIDRIVER_SHA256` names another);
 4. writes the DSN, password included, to
    `/etc/xogta/source-secrets/source-dsn` (0400), which the job hands the
    extract as `PARQ_DSN_FILE`, and connects with the extract itself
@@ -440,8 +444,8 @@ source too: `XOGTA_RUN_KIND=ebcdic sh run.sh seed|premint|job ...` runs the
 file source there without reinstalling. That is how `estate.inventory.11box`
 uses src4.
 
-`DB2_LICENSE`, `DB2_IMAGE`, `DB2_IMAGE_TAR`, `DB2_CLIDRIVER_TGZ` and
-`DB2_CLIDRIVER_URL` go at the top of the inventory, or after one host's private
+`DB2_LICENSE`, `DB2_IMAGE`, `DB2_IMAGE_TAR`, `DB2_CLIDRIVER_TGZ`,
+`DB2_CLIDRIVER_URL` and `DB2_CLIDRIVER_SHA256` go at the top of the inventory, or after one host's private
 address, as Kafka's do.
 
 ## Rehearsing in containers

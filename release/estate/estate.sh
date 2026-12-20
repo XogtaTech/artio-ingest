@@ -359,7 +359,8 @@ write_host_conf() {
 			# And Db2's (the same role, "db2"): the licence, the image or a
 			# docker save of it, and IBM's CLI driver.
 			for k in APACHE_MIRROR KAFKA_TGZ KAFKA_VERSION KAFKA_SHA512 \
-				DB2_LICENSE DB2_IMAGE DB2_IMAGE_TAR DB2_CLIDRIVER_TGZ DB2_CLIDRIVER_URL; do
+				DB2_LICENSE DB2_IMAGE DB2_IMAGE_TAR DB2_CLIDRIVER_TGZ DB2_CLIDRIVER_URL \
+				DB2_CLIDRIVER_SHA256; do
 				eval "v=\${$k:-}"
 				[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
 			done

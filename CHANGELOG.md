@@ -16,6 +16,13 @@
 
 ### Fixed
 
+- Db2 builds (`ARTIO_WITH_DB2=1`): IBM's CLI driver is fetched from IBM's
+  own `ibmdb/db2drivers` repository at a pinned commit (v12.1.4), as
+  public.dhe.ibm.com now refuses scripted downloads (403), and every
+  download is checked against its sha256 and refused on a mismatch. Applies
+  to `release/estate/package-estate.sh`, the source role's db2 host and the
+  demo's `setup.sh`. `DB2_CLIDRIVER_URL` still names another archive, with
+  its `DB2_CLIDRIVER_SHA256`; the licence gating is unchanged.
 - artio-ingest-api: registrations of one pipeline by several API workers
   take turns. Staging, the change in Orchestra, `CURRENT` and the removal of
   old revisions run under one exclusive lock per pipeline
