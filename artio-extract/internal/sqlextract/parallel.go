@@ -53,7 +53,6 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 	// Every SQL site below takes the column as the dialect must read it: a
 	// name the dialect would fold to another case is quoted, and one it would
 	// not is left exactly as it arrived.
-	opts = append(opts, withWideIntegers(wideIntegers(db)))
 	o := applyOptions(opts)
 	partCol = QuoteIdent(o.dialect, partCol)
 

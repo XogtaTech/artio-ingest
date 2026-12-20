@@ -31,15 +31,6 @@ type options struct {
 	added   []AddedColumn
 	mirrors []string
 	dialect string
-	// wideInts reads every integer column as int64. Set from the connection,
-	// never by a caller: see wideIntegers.
-	wideInts bool
-}
-
-// withWideIntegers is set by the entry points that hold the *sql.DB, from the
-// connection itself, so the reader and Schema cannot disagree about it.
-func withWideIntegers(on bool) Option {
-	return func(o *options) { o.wideInts = o.wideInts || on }
 }
 
 // WithDialect names the driver, so an identifier that the dialect would fold

@@ -64,7 +64,6 @@ func ExtractSharded(db *sql.DB, query, outPath string, batchSize int,
 		return 0, nil, nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
-	opts = append(opts, withWideIntegers(wideIntegers(db)))
 	return RunToSharded(rows, outPath, batchSize, shardBytes, stages, opts...)
 }
 
@@ -87,8 +86,7 @@ func RunTo(rows *sql.Rows, outPath string, batchSize int,
 // recoverable from local disk.
 func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int64,
 	stages []pipeline.Transform, opts ...Option) (int, []manifest.Field, []pipeline.Shard, error) {
-	o := applyOptions(opts)
-	base, err := newReader(rows, batchSize, o.wideInts)
+	base, err := NewReader(rows, batchSize)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -96,6 +94,7 @@ func RunToSharded(rows *sql.Rows, outPath string, batchSize int, shardBytes int6
 	// The added columns — the business day above all — ride on the reader,
 	// so the writer's schema and the manifest carry them from the first row.
 	var r pipeline.Reader = base
+	o := applyOptions(opts)
 	if len(o.added) > 0 {
 		if r, err = withAdded(base, o.added); err != nil {
 			return 0, nil, nil, err
@@ -134,9 +133,7 @@ func arrowType(k colKind) arrow.DataType {
 // classify maps a driver-reported column type to a scan/append kind and a
 // manifest descriptor. DatabaseTypeName strings cover DB2's names; the
 // default-to-string fallback keeps unknown types lossless.
-//
-// wide reads SMALLINT and INTEGER as int64: see wideIntegers.
-func classify(ct *sql.ColumnType, wide bool) column {
+func classify(ct *sql.ColumnType) column {
 	name := ct.Name()
 	t := strings.ToUpper(ct.DatabaseTypeName())
 	nullable := true
@@ -179,18 +176,8 @@ func classify(ct *sql.ColumnType, wide bool) column {
 	case t == "DATE" || t == "TIME" || t == "TIMESTAMP":
 		c.kind = kindString // textual fidelity; no timezone reinterpretation
 	}
-	if wide && (c.kind == kindInt16 || c.kind == kindInt32) {
-		c.kind = kindInt64
-	}
 	return c
 }
-
-// wideIntegers reports whether db's integer columns can hold any int64
-// whatever their declared type. SQLite's can: INTEGER, INT and SMALLINT are
-// only affinities there, every integer is stored in up to 8 bytes, and
-// `CREATE TABLE t (id INTEGER)` holds 3000000000 as readily as 3. Read as
-// int32, such a value wrapped silently to a different number.
-func wideIntegers(db *sql.DB) bool { return isSQLite(db) }
 
 // Schema reports the columns a query will produce, without reading any rows.
 //
@@ -239,7 +226,7 @@ func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, er
 
 	fields := make([]manifest.Field, 0, len(cts))
 	for _, ct := range cts {
-		c := classify(ct, wideIntegers(db))
+		c := classify(ct)
 		dt := arrowType(c.kind)
 		fields = append(fields, manifest.Field{
 			Name:         c.name,

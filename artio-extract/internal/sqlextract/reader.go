@@ -51,25 +51,17 @@ type RowSource interface {
 
 // NewReader inspects the result set and prepares the scan targets.
 func NewReader(rows *sql.Rows, batchSize int) (*Reader, error) {
-	return newReader(rows, batchSize, false)
-}
-
-func newReader(rows *sql.Rows, batchSize int, wide bool) (*Reader, error) {
 	cts, err := rows.ColumnTypes()
 	if err != nil {
 		return nil, fmt.Errorf("column types: %w", err)
 	}
-	return newSourceReader(rows, cts, batchSize, wide)
+	return NewSourceReader(rows, cts, batchSize)
 }
 
 // NewSourceReader reads rows from src, typed by cts — the column types the
 // same query reports through database/sql. Every scan target it hands to
 // src.Scan is a sql.Scanner.
 func NewSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int) (*Reader, error) {
-	return newSourceReader(src, cts, batchSize, false)
-}
-
-func newSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int, wide bool) (*Reader, error) {
 	if batchSize <= 0 {
 		batchSize = 10000
 	}
@@ -78,7 +70,7 @@ func newSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int, wide b
 	afields := make([]arrow.Field, len(cts))
 	mfields := make([]manifest.Field, len(cts))
 	for i, ct := range cts {
-		cols[i] = classify(ct, wide)
+		cols[i] = classify(ct)
 		afields[i] = arrow.Field{Name: cols[i].name, Type: arrowType(cols[i].kind), Nullable: true}
 		mfields[i] = manifest.Field{Name: cols[i].name, Type: cols[i].desc, Nullable: cols[i].null}
 	}
@@ -147,9 +139,12 @@ func (r *Reader) Close() error {
 	return nil
 }
 
-// appendRow appends the scanned row. A value outside its column's Arrow
-// width is an error, never a conversion: int16(70000) is 4464, a different
-// number, and nothing downstream could tell.
+// appendRow appends the scanned row. The Arrow (and Parquet) width follows
+// the declared type, so a SMALLINT stays INT32 annotated INT(16) for the
+// readers whose table says SMALLINT. A value outside that width is an error
+// naming the column, never a conversion: int16(70000) is 4464, a different
+// number, and nothing downstream could tell. SQLite lets a column hold any
+// integer whatever its declared type, which is where such values come from.
 func (r *Reader) appendRow() error {
 	for i, c := range r.cols {
 		b := r.rb.Field(i)
@@ -215,8 +210,9 @@ func (r *Reader) appendRow() error {
 }
 
 func outOfRange(c column, v int64, width string) error {
-	return fmt.Errorf("column %q: value %d does not fit %s, the width its declared type %s maps to; "+
-		"the source holds a value its type does not allow, so the row is refused rather than wrapped",
+	return fmt.Errorf("column %q: value %d does not fit %s, the width of its declared type %s; "+
+		"the source holds a value its type does not allow, so the read is refused rather than "+
+		"the value wrapped (declare the column BIGINT, or cast it in the query)",
 		c.name, v, width, c.desc)
 }
 

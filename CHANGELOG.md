@@ -67,13 +67,13 @@
 
 ### Fixed
 
-- artio-extract (SQL): a SQLite INTEGER, INT or SMALLINT column is read as
-  int64. SQLite stores every integer in up to 8 bytes whatever the declared
-  type, and such a column was read as int32 (or int16), so 3000000000 was
-  written to Parquet as -1294967296. `Schema` reports the same width, so the
-  contract and the extract agree. For every other driver, a value outside
-  its column's int16 or int32 width now fails the read with the column and
-  value named; it was wrapped silently before.
+- artio-extract (SQL): an integer value outside its column's declared
+  width is refused, naming the column, instead of wrapped. A SMALLINT or
+  INTEGER column was read through int16/int32 conversions, so a source that
+  holds a value its type does not allow (SQLite stores any integer whatever
+  the declared type) wrote a different number: SMALLINT 70000 became 4464,
+  INTEGER 3000000000 became -1294967296. Parquet types still follow the
+  declared type (SMALLINT is INT32 annotated INT(16)), as CDP readers need.
 - artio-run: a checkpoint that exists and cannot be used no longer starts an
   unbounded read. Only a verified first run reads from the beginning; an
   unreadable or damaged `latest`, one naming a run whose manifest has gone,
