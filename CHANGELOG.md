@@ -4,6 +4,14 @@
 
 ### Security
 
+- Estate installer (`release/estate/install.sh`): `XOGTA_DOWNLOAD_TOKEN` was
+  word-split onto curl's command line, so curl got an Authorization header
+  with no token plus a stray URL made of the token, which it could try to
+  resolve and fetch as a host, leaking the token to DNS or the network. The
+  token is now sent as one whole `Authorization: Bearer` header on curl's
+  stdin, never on its command line. `release/estate/test/pinned-downloads-test.sh`
+  checks it.
+
 - artio-extract kafka: TLS to a broker always verifies the certificate chain
   and the broker's hostname. `ssl.endpoint.identification.algorithm` set
   empty used to turn the hostname check off (the chain was still verified);
@@ -92,6 +100,19 @@
   and brings `run-state.json` and the run's metrics up to date.
 
 ### Fixed
+
+- artio-run: a control file's `data_file` must sit beside the control file,
+  or match the contract's source path or pattern; reverse runs refuse a
+  `-business-date` that is not `YYYY-MM-DD`; feed archive directories are
+  created 0750, the landing ledger directory 0700, and
+  `ready-for-delivery.json` 0600.
+- artio-extract creates local output directories 0750, and `resync` rewrites
+  manifests 0600. artio-obs `metrics.WriteFile` writes 0600.
+- artio-ingest-api: the draft mapping view opens only http(s) catalog URIs,
+  and percent-encodes the namespace and table.
+- Platform demo: `run-job.sh etl` passes each argument once and whole (it
+  passed them twice); `vault/put.sh` keeps secret values whole and sends
+  them on stdin; `gen-txn` refuses `-cards` or `-customers` below 1.
 
 - artio-extract (SQL): an integer value outside its column's declared
   width is refused, naming the column, instead of wrapped. A SMALLINT or
