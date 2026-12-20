@@ -11,7 +11,6 @@
   token is now sent as one whole `Authorization: Bearer` header on curl's
   stdin, never on its command line. `release/estate/test/pinned-downloads-test.sh`
   checks it.
-
 - artio-extract kafka: TLS to a broker always verifies the certificate chain
   and the broker's hostname. `ssl.endpoint.identification.algorithm` set
   empty used to turn the hostname check off (the chain was still verified);
