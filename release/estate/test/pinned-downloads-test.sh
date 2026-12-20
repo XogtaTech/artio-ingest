@@ -21,8 +21,11 @@ fails=0
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-# 1. No curl/wget output piped into a shell, outside comments.
-piped=$(grep -nE '(curl|wget)[^#]*\|[[:space:]]*(sudo[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(env[[:space:]]+)?(ba|da|z|k)?sh([[:space:]]|$)' \
+# 1. No curl/wget output piped into a shell, outside comments: straight into
+# sh/bash, or into a command behind variable assignments, which is how
+# `curl https://get.k3s.io | INSTALL_K3S_EXEC="..." sh -` looks when the
+# assignment's value runs on over several lines.
+piped=$(grep -nE '(curl|wget)[^#]*[^|]\|[[:space:]]*(sudo[[:space:]]+)?(env[[:space:]]+)?((ba|da|z|k)?sh([[:space:]]|$)|[A-Za-z_][A-Za-z0-9_]*=)' \
 	"$ESTATE/lib.sh" "$ESTATE"/roles/*/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
 if [ -z "$piped" ]; then
 	ok "no download is piped into a shell"
