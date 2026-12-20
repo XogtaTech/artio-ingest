@@ -34,6 +34,21 @@
   prefixes) cannot carry, is refused rather than wrapped.
 - gosec reports no high- or medium-severity finding in any module. The
   false positives are suppressed one by one with `#nosec <rule> -- <reason>`.
+- The Kerberos test cluster (`tests/kerberos-cdp`, never released) carries
+  its passengers at patched releases: Jetty 9.4.58, Kerby 2.1.2, ZooKeeper
+  3.8.8 (client only), Avro 1.11.4, commons-compress 1.26.1,
+  commons-configuration2 2.15.1, commons-io 2.16.1, commons-beanutils 1.11.0,
+  commons-net 3.9.0, jettison 1.5.4, woodstox 5.4.0, nimbus-jose-jwt 9.37.4,
+  json-smart 2.5.2, gson 2.9.0, okio 1.17.6, snappy-java 1.1.10.12 and JUnit
+  4.13.2. log4j 1.2.17 is replaced by reload4j 1.2.27, and the unused Netty 3
+  is dropped. What remains is the floor under test (Hadoop 3.1.4,
+  protobuf-java 2.5.0, libthrift 0.9.3, Jackson 1, commons-lang 2.6) or has
+  no published fix (Jetty 9.4, Derby 10.14); `.trivyignore.yaml` and
+  `tests/kerberos-cdp/{cluster,hms}/osv-scanner.toml` accept those, each
+  scoped to the fixture's POMs with its reason.
+- gitleaks: the reviewed false positives and test vectors are allowed in
+  `.gitleaks.toml` by exact file and pattern, in place of line-number
+  fingerprints in `.gitleaksignore`, which stopped matching when a file grew.
 
 ### Changed
 

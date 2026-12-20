@@ -1,0 +1,93 @@
+# gitleaks: the default rules, plus narrow allowlists for findings reviewed as
+# false positives or published test vectors. Each allowlist names the exact
+# file(s) (old snook-* paths too, for the history scan) and the exact shape of
+# what was reviewed, and applies only to the rule that raised it. Anything else
+# in those files, and everything elsewhere, is still reported: each allowlist
+# needs both its path AND its pattern to match (condition = "AND"). It replaces the
+# line-number fingerprints of .gitleaksignore, which broke whenever a file grew.
+
+[extend]
+useDefault = true
+
+# Benchmark log of the 50M EBCDIC measurement: request_id is a random
+# per-request correlation id (32 hex digits) logged by the vault, not a key.
+[[allowlists]]
+description = "request_id correlation ids in the 50M EBCDIC benchmark log"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/measurements/50m-ebcdic/logs/tok-vaultsvc\.log$''']
+regexTarget = "match"
+regexes = ['''^tokenize-svc request_id=[0-9a-f]{32}\s*$''']
+
+# The quickstart and qualification compose stacks create their bucket in a
+# local S3 gateway container with MinIO's well-known default login; it exists
+# only inside that throwaway container network.
+[[allowlists]]
+description = "MinIO default login of the local compose S3 gateway"
+condition = "AND"
+targetRules = ["curl-auth-user"]
+paths = ['''^deploy/quickstart/compose\.yaml$''', '''^qualification/compose\.yaml$''']
+regexTarget = "match"
+regexes = ['''--user minioadmin:minioadmin\s*$''']
+
+# CHANGELOG entry on Kafka authentication: the text after "GSSAPI:" is the
+# configuration key sasl.mechanism, not a credential.
+[[allowlists]]
+description = "sasl.mechanism setting quoted in the CHANGELOG"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^CHANGELOG\.md$''']
+regexTarget = "match"
+regexes = ['''^GSSAPI: `sasl\.mechanism=GSSAPI`$''']
+
+# FF1 tests: the AES keys of NIST SP 800-38G's published FF1 sample vectors.
+[[allowlists]]
+description = "NIST SP 800-38G FF1 sample keys"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^(artio|snook)-tokstage/fpe/ff1_test\.go$''']
+regexTarget = "match"
+regexes = ['''^key:\s+"2B7E151628AED2A6ABF7158809CF4F3C(EF4359D8D580AA4F(7F036D6F04FC6A94)?)?"$''']
+
+# artio-extract tests: a synthetic FPE key (the byte sequence 00 11 22 .. ff),
+# used only to exercise the key-loading paths.
+[[allowlists]]
+description = "synthetic sequential FPE key in artio-extract tests"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^(artio|snook)-extract/cmd/(artio|snook)-extract/(secretmode|connect_v2|budget)_test\.go$''']
+regexTarget = "match"
+regexes = ['''(testFPEKey = |FPEKeyEnv, )"00112233445566778899aabbccddeeff(00112233445566778899aabbccddeeff)?"$''']
+
+# The secret scanner's own tests: fake tokens it must detect (a Vault-shaped
+# token, a short api_token, and jwt.io's public example JWT).
+[[allowlists]]
+description = "fake tokens the secret scanner's tests must detect"
+condition = "AND"
+targetRules = ["generic-api-key", "jwt"]
+paths = ['''^(artio|snook)-secrets/scan/scan_test\.go$''']
+regexTarget = "match"
+regexes = [
+  '''^vault_token: hvs\.CAESIJ7Zj6Qv0mM1234567890abcdefghijklmnop$''',
+  '''^api_token: abc123def456\\n$''',
+  '''^eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c$''',
+]
+
+# Vendored iceberg-go: the keyRestSigV4 option-name constant, and the pseudo-
+# version of the apidiff tool its API check installs.
+[[allowlists]]
+description = "iceberg-go option name and tool version"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^third_party/iceberg-go/catalog/rest/rest\.go$''', '''^third_party/iceberg-go/dev/check-api-compat\.sh$''']
+regexTarget = "match"
+regexes = ['''^keyRestSigV4:\s+o\.enableSigv4\s*$''', '''^APIDIFF_VERSION="v0\.0\.0-[0-9]{14}-[0-9a-f]{12}"$''']
+
+# CI workflow (history only): an actions/cache key naming the Iceberg version.
+[[allowlists]]
+description = "actions/cache key naming the Iceberg jar version"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^\.github/workflows/ci\.yml$''']
+regexTarget = "match"
+regexes = ['''^key: iceberg-jars-[0-9.]+$''']
