@@ -173,7 +173,13 @@ func readMarker(path string) (*Marker, error) {
 		m.Digests[alg] = normalizeDigest(alg, sum)
 	}
 	if df := str("data_file", "file"); df != "" {
-		if !filepath.IsAbs(df) {
+		// A rooted name ("/x" or `\x` on Windows, which has no drive letter
+		// and so is not IsAbs there) or one with a volume is taken as the
+		// sender wrote it, for dataFileWithin to judge; only a plain
+		// relative name is beside the control file.
+		rooted := filepath.IsAbs(df) || filepath.VolumeName(df) != "" ||
+			strings.HasPrefix(df, "/") || strings.HasPrefix(df, `\`)
+		if !rooted {
 			df = filepath.Join(filepath.Dir(path), df)
 		}
 		m.DataFile = df
