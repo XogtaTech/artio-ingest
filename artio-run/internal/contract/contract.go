@@ -597,7 +597,7 @@ type Contract struct {
 // actually be asked to do, so a contract naming something this build cannot
 // run is refused here rather than at the step that would have run it.
 func LoadForWithCapabilities(path, env string, caps Capabilities) (*Contract, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}

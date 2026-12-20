@@ -93,7 +93,7 @@ func (s *SpillSink) record(sp Spilled) {
 func (s *SpillSink) Create(n int) (io.WriteCloser, string, error) {
 	name := shardName(s.base, n)
 	local := filepath.Join(s.dir, name)
-	f, err := os.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- file this process creates for its own output, mode 0600
 	if err != nil {
 		return nil, "", fmt.Errorf("spill file %s: %w", local, err)
 	}

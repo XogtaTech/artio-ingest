@@ -151,7 +151,7 @@ func saveRunState(runDir string, s *RunState) error {
 // LoadRunState reads a run's state.
 func LoadRunState(runDir string) (RunState, error) {
 	var s RunState
-	data, err := os.ReadFile(filepath.Join(runDir, runStateFile))
+	data, err := os.ReadFile(filepath.Join(runDir, runStateFile)) // #nosec G304 -- path under Artio's own run or state directory, built by this process
 	if err != nil {
 		return s, err
 	}
@@ -203,7 +203,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // filesystem supports syncing a directory, and the rename has already
 // happened, so a failure here is not reported.
 func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil {
+	if d, err := os.Open(dir); err == nil { // #nosec G304 -- path under Artio's own run or state directory, built by this process
 		_ = d.Sync()
 		d.Close()
 	}
@@ -286,7 +286,7 @@ func readLatest(contractStateDir string) (string, error) {
 			return "", fmt.Errorf("checkpoint %s cannot be read: %w", link, err)
 		}
 	} else {
-		b, err := os.ReadFile(link)
+		b, err := os.ReadFile(link) // #nosec G304 -- path under Artio's own run or state directory, built by this process
 		if err != nil {
 			return "", fmt.Errorf("checkpoint %s cannot be read: %w", link, err)
 		}
@@ -437,7 +437,7 @@ func runNames(contractStateDir string) ([]string, error) {
 }
 
 func readRunManifest(runDir string) (*runManifest, error) {
-	data, err := os.ReadFile(filepath.Join(runDir, "run.json"))
+	data, err := os.ReadFile(filepath.Join(runDir, "run.json")) // #nosec G304 -- path under Artio's own run or state directory, built by this process
 	if err != nil {
 		return nil, err
 	}

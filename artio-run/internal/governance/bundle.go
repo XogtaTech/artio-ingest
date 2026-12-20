@@ -57,7 +57,7 @@ type Context struct {
 }
 
 func LoadContext(path string) (*Context, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, fmt.Errorf("read Artio Orchestra context: %w", err)
 	}
@@ -127,7 +127,7 @@ func (context *Context) VerifyRunner(executable string) error {
 	if context.RunnerDigest == "" {
 		return nil
 	}
-	f, err := os.Open(executable)
+	f, err := os.Open(executable) // #nosec G304 -- path is this process's own executable (os.Executable), hashed for the evidence bundle
 	if err != nil {
 		return fmt.Errorf("Artio Orchestra context pins runner %s, and this runner cannot read itself to check: %w",
 			context.RunnerDigest, err)
@@ -401,7 +401,7 @@ func Write(path string, context *Context, run Run) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o640)
+	return os.WriteFile(path, append(data, '\n'), 0o640) // #nosec G306 -- 0640: group-readable by design so the delivery/operator group can read run evidence; contains no secret
 }
 
 func openLineageEvents(context *Context, run Run) []OpenLineageRunEvent {
@@ -514,7 +514,7 @@ func openLineageDatasets(datasets []LineageDataset, producer string) []OpenLinea
 }
 
 func artifactForFile(context *Context, artifactID, kind, path string, run Run) (Artifact, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return Artifact{}, fmt.Errorf("read governance artifact %s: %w", path, err)
 	}

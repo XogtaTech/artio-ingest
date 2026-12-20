@@ -245,7 +245,7 @@ type Watermark struct {
 
 // Load reads a manifest written by Finalize.
 func Load(path string) (*Manifest, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func Fingerprint(fields []Field) string {
 
 // FileSHA256 returns "sha256:<hex>" of a file's contents plus its size.
 func FileSHA256(path string) (digest string, size int64, err error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", 0, err
 	}

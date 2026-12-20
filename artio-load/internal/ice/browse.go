@@ -212,7 +212,7 @@ type landedFile interface {
 // the loader and its file was still on this machine.
 func openLanded(ctx context.Context, props map[string]string, p string) (landedFile, error) {
 	if local, ok := localFile(p); ok {
-		f, err := os.Open(local)
+		f, err := os.Open(local) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return nil, err
 		}

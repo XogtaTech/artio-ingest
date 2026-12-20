@@ -63,7 +63,7 @@ func main() {
 	if *seed == 0 {
 		*seed = int64(*day) * 7919
 	}
-	rng := rand.New(rand.NewSource(*seed))
+	rng := rand.New(rand.NewSource(*seed)) // #nosec G404 -- demo/benchmark data generator, never shipped in a product binary; deterministic seeded synthetic data, not a security use
 	date := fmt.Sprintf("2026-09-%02d", *day)
 
 	ctx := context.Background()

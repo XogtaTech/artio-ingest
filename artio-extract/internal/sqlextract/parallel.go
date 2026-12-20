@@ -47,12 +47,13 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 	if partCol == "" {
 		return 0, nil, nil, fmt.Errorf("parallel extraction requires a partition column")
 	}
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
+	if err := os.MkdirAll(outDir, 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
 		return 0, nil, nil, err
 	}
 	// Every SQL site below takes the column as the dialect must read it: a
 	// name the dialect would fold to another case is quoted, and one it would
 	// not is left exactly as it arrived.
+	opts = append(opts, withWideIntegers(wideIntegers(db)))
 	o := applyOptions(opts)
 	partCol = QuoteIdent(o.dialect, partCol)
 
@@ -141,7 +142,7 @@ func setErr(mu *sync.Mutex, dst *error, err error) {
 // empty=true when the column is NULL for every row (or zero rows).
 func bounds(db *sql.DB, query, partCol string) (lo, hi int64, empty bool, err error) {
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	q := fmt.Sprintf("SELECT MIN(%s), MAX(%s) FROM (%s) artio_extract_b", partCol, partCol, query)
+	q := fmt.Sprintf("SELECT MIN(%s), MAX(%s) FROM (%s) artio_extract_b", partCol, partCol, query) // #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	var nlo, nhi sql.NullInt64
 	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	if err := db.QueryRow(q).Scan(&nlo, &nhi); err != nil {
@@ -199,7 +200,7 @@ func rangePredicates(col string, lo, hi int64, n int) ([]string, error) {
 // after it.
 func MaxValue(db *sql.DB, query, col string) (v string, valid, text bool, err error) {
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	q := fmt.Sprintf("SELECT MAX(%s) FROM (%s) artio_extract_w", col, query)
+	q := fmt.Sprintf("SELECT MAX(%s) FROM (%s) artio_extract_w", col, query) // #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	var raw any
 	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	if err := db.QueryRow(q).Scan(&raw); err != nil {

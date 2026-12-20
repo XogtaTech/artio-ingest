@@ -35,7 +35,7 @@ func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
 	tlsCfg := &tls.Config{
 		MinVersion: tlsMinVersion(),
 		//nolint:gosec // InsecureSkipVerify is only set when explicitly requested for local dev
-		InsecureSkipVerify: cfg.VaultSkipVerify,
+		InsecureSkipVerify: cfg.VaultSkipVerify, // #nosec G402 -- opt-in only, when the operator explicitly sets the skip-verify option for a local dev Vault; off by default
 	}
 	if cfg.VaultSkipVerify {
 		log.Warn("VaultSkipVerify=true — TLS certificate validation disabled. Dev only.")

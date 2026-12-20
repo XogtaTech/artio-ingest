@@ -183,7 +183,7 @@ func readInt16(r io.Reader) (int16, error) {
 	if _, err := io.ReadFull(r, b[:]); err != nil {
 		return 0, err
 	}
-	return int16(binary.BigEndian.Uint16(b[:])), nil
+	return int16(binary.BigEndian.Uint16(b[:])), nil // #nosec G115 -- PostgreSQL binary COPY integers are big-endian two's complement; this reinterpretation is the decoding
 }
 
 func readInt32(r io.Reader) (int32, error) {
@@ -191,5 +191,5 @@ func readInt32(r io.Reader) (int32, error) {
 	if _, err := io.ReadFull(r, b[:]); err != nil {
 		return 0, err
 	}
-	return int32(binary.BigEndian.Uint32(b[:])), nil
+	return int32(binary.BigEndian.Uint32(b[:])), nil // #nosec G115 -- PostgreSQL binary COPY integers are big-endian two's complement; this reinterpretation is the decoding
 }

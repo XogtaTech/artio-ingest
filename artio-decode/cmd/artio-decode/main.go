@@ -297,11 +297,11 @@ func trimPolicy(trim bool) string {
 // far as its records reach (plus the reader's buffer) rather than pulling a
 // 6 GB file through memory to return two hundred rows.
 func emitJSON(copybookPath, dataPath string, cfg config.Config, start, end int64, limit int) error {
-	cb, err := os.ReadFile(copybookPath)
+	cb, err := os.ReadFile(copybookPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(dataPath)
+	f, err := os.Open(dataPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return err
 	}

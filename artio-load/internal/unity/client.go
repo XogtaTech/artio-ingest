@@ -39,7 +39,7 @@ const (
 	// tokenPath is the workspace's OAuth2 token endpoint. A service principal
 	// authenticates against the workspace it will act on, not against the
 	// account, because the tag write is a workspace API call.
-	tokenPath = "/oidc/v1/token"
+	tokenPath = "/oidc/v1/token" // #nosec G101 -- not a credential: an identifier (sentinel, env var name, URL path or config field name)
 
 	// tokenScope is what Databricks issues a workspace access token for.
 	// There is no narrower scope for the tag API; "all-apis" is the grant

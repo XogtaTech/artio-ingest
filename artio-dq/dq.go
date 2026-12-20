@@ -43,7 +43,7 @@ type Opener func(path string) (parquet.ReaderAtSeeker, io.Closer, error)
 
 // LocalOpener reads from the filesystem.
 func LocalOpener(path string) (parquet.ReaderAtSeeker, io.Closer, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, nil, err
 	}

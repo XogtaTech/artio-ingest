@@ -1030,7 +1030,7 @@ func (h *Handle) PartitionEqual(column, value string) (iceberg.BooleanExpression
 		if err != nil {
 			return nil, fmt.Errorf("partition value %q for date column %s is not YYYY-MM-DD", value, column)
 		}
-		return iceberg.EqualTo(ref, iceberg.Date(t.Unix()/86400)), nil
+		return iceberg.EqualTo(ref, iceberg.Date(t.Unix()/86400)), nil // #nosec G115 -- days since epoch of a YYYY-MM-DD date (years 0000-9999) is within +-3.7 million, far inside int32
 	case iceberg.Int32Type:
 		n, err := strconv.ParseInt(value, 10, 32)
 		if err != nil {

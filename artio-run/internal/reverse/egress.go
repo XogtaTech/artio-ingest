@@ -62,7 +62,7 @@ type Connection struct {
 
 // LoadConnections reads a connections file ({"connections": {...}}).
 func LoadConnections(path string) (map[string]Connection, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, fmt.Errorf("connections file: %w", err)
 	}

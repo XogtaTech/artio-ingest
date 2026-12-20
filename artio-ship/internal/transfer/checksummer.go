@@ -118,7 +118,7 @@ func checksumDir(root string) ([]FileChecksum, error) {
 
 // checksumFile computes the SHA-256 of a single file via streaming reads.
 func checksumFile(path, base string) (FileChecksum, error) {
-	f, err := os.Open(path) //nolint:gosec // path is validated by caller
+	f, err := os.Open(path) // #nosec G304 -- path is the file the transfer itself is shipping, validated by the caller
 	if err != nil {
 		return FileChecksum{}, fmt.Errorf("open %s: %w", path, err)
 	}

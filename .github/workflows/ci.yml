@@ -81,17 +81,16 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      # Fails on a reachable vulnerability that has a fixed release: upgrade
-      # it. One with no fixed release yet (Fixed in: N/A) is a warning, so it
-      # stays visible without failing every run until upstream ships a fix.
+      # Any reachable vulnerability fails the job. GO-2026-5046/5047/5048 in
+      # hamba/avro are closed by artio-extract's replace with the XogtaTech
+      # fork (SECURITY.md).
       - name: Vulnerability scan
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           out=$("$(go env GOPATH)/bin/govulncheck" ./... 2>&1) || true
           echo "$out"
-          if echo "$out" | grep -q '^govulncheck:'; then echo "::error::govulncheck could not run"; exit 1; fi
-          if echo "$out" | grep -qE 'Fixed in: [^N]'; then echo "::error::a reachable vulnerability has a fixed release; upgrade it"; exit 1; fi
-          if echo "$out" | grep -q '^Vulnerability #'; then echo "::warning::reachable vulnerabilities with no fixed release yet (listed above)"; fi
+          if echo "$out" | grep '^govulncheck:' >/dev/null; then echo "::error::govulncheck could not run"; exit 1; fi
+          if echo "$out" | grep '^Vulnerability #' >/dev/null; then echo "::error::reachable vulnerabilities (listed above)"; exit 1; fi
 
       - name: Test
         run: go test ./... -race -count=1 -timeout=600s -coverprofile=coverage.out

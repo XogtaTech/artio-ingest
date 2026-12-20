@@ -111,7 +111,7 @@ func (v *Vault) httpClient() (*http.Client, error) {
 			"token this client sends can be collected by anything on the path. "+
 			"Never do this outside a development machine.", v.Address)
 	}
-	tlsCfg := &tls.Config{MinVersion: tlsMinVersion(), InsecureSkipVerify: v.InsecureSkipVerify} //nolint:gosec
+	tlsCfg := &tls.Config{MinVersion: tlsMinVersion(), InsecureSkipVerify: v.InsecureSkipVerify} // #nosec G402 -- opt-in only, when the operator explicitly sets the skip-verify option for a local dev Vault; off by default
 	if v.CACertFile != "" {
 		pem, err := os.ReadFile(v.CACertFile)
 		if err != nil {
@@ -156,7 +156,7 @@ func (v *Vault) login(ctx context.Context) (string, error) {
 		if f == "" {
 			f = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 		}
-		jwt, err := os.ReadFile(f)
+		jwt, err := os.ReadFile(f) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return "", fmt.Errorf("vault: kubernetes auth: %w", err)
 		}

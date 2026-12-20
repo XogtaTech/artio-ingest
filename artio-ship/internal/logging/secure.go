@@ -91,7 +91,7 @@ func New(levelStr, jobID, logPath string) (*Logger, error) {
 		jobID: jobID,
 	}
 	if logPath != "" {
-		f, err := os.OpenFile(logPath,
+		f, err := os.OpenFile(logPath, // #nosec G304 -- log file path from the operator's own configuration
 			os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			return nil, fmt.Errorf("open log file %s: %w", logPath, err)

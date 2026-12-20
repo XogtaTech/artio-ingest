@@ -114,7 +114,7 @@ const SupportedManifestVersion = "1"
 // loader reads is a breaking change and must come with a version bump, which
 // this refuses rather than misreads.
 func Load(path string) (*Manifest, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func (m *Manifest) VerifyLocal() error {
 }
 
 func fileSHA256(path string) (string, int64, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", 0, err
 	}

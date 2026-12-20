@@ -549,7 +549,7 @@ func (im *ingestManifest) finalize(path string) error {
 }
 
 func hashFile(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", err
 	}
@@ -1192,7 +1192,7 @@ func runUpsert(args []string) int {
 
 	// Land the change batch itself as new data files.
 	for _, lp := range batchLocal {
-		data, err := os.ReadFile(lp)
+		data, err := os.ReadFile(lp) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -1545,7 +1545,7 @@ func uploadBatch(ctx context.Context, h *ice.Handle, batchLocal []string) ([]str
 	dataDir := h.DataLocation()
 	out := make([]string, 0, len(batchLocal))
 	for _, lp := range batchLocal {
-		f, err := os.Open(lp)
+		f, err := os.Open(lp) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return nil, err
 		}

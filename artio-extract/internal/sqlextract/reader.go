@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -50,17 +51,25 @@ type RowSource interface {
 
 // NewReader inspects the result set and prepares the scan targets.
 func NewReader(rows *sql.Rows, batchSize int) (*Reader, error) {
+	return newReader(rows, batchSize, false)
+}
+
+func newReader(rows *sql.Rows, batchSize int, wide bool) (*Reader, error) {
 	cts, err := rows.ColumnTypes()
 	if err != nil {
 		return nil, fmt.Errorf("column types: %w", err)
 	}
-	return NewSourceReader(rows, cts, batchSize)
+	return newSourceReader(rows, cts, batchSize, wide)
 }
 
 // NewSourceReader reads rows from src, typed by cts — the column types the
 // same query reports through database/sql. Every scan target it hands to
 // src.Scan is a sql.Scanner.
 func NewSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int) (*Reader, error) {
+	return newSourceReader(src, cts, batchSize, false)
+}
+
+func newSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int, wide bool) (*Reader, error) {
 	if batchSize <= 0 {
 		batchSize = 10000
 	}
@@ -69,7 +78,7 @@ func NewSourceReader(src RowSource, cts []*sql.ColumnType, batchSize int) (*Read
 	afields := make([]arrow.Field, len(cts))
 	mfields := make([]manifest.Field, len(cts))
 	for i, ct := range cts {
-		cols[i] = classify(ct)
+		cols[i] = classify(ct, wide)
 		afields[i] = arrow.Field{Name: cols[i].name, Type: arrowType(cols[i].kind), Nullable: true}
 		mfields[i] = manifest.Field{Name: cols[i].name, Type: cols[i].desc, Nullable: cols[i].null}
 	}
@@ -113,7 +122,11 @@ func (r *Reader) Next() (arrow.Record, error) {
 		if err := r.rows.Scan(r.targets...); err != nil {
 			return nil, fmt.Errorf("scan row: %w", err)
 		}
-		r.appendRow()
+		if err := r.appendRow(); err != nil {
+			// The rows appended so far are discarded with the builder: a
+			// partial batch is not a result.
+			return nil, err
+		}
 		held++
 	}
 	if held < r.batchSize {
@@ -134,7 +147,10 @@ func (r *Reader) Close() error {
 	return nil
 }
 
-func (r *Reader) appendRow() {
+// appendRow appends the scanned row. A value outside its column's Arrow
+// width is an error, never a conversion: int16(70000) is 4464, a different
+// number, and nothing downstream could tell.
+func (r *Reader) appendRow() error {
 	for i, c := range r.cols {
 		b := r.rb.Field(i)
 		switch c.kind {
@@ -143,14 +159,20 @@ func (r *Reader) appendRow() {
 			if !v.Valid {
 				b.AppendNull()
 			} else {
-				b.(*array.Int16Builder).Append(int16(v.Int64))
+				if v.Int64 < math.MinInt16 || v.Int64 > math.MaxInt16 {
+					return outOfRange(c, v.Int64, "int16")
+				}
+				b.(*array.Int16Builder).Append(int16(v.Int64)) // #nosec G115 -- range checked above
 			}
 		case kindInt32:
 			v := r.targets[i].(*sql.NullInt64)
 			if !v.Valid {
 				b.AppendNull()
 			} else {
-				b.(*array.Int32Builder).Append(int32(v.Int64))
+				if v.Int64 < math.MinInt32 || v.Int64 > math.MaxInt32 {
+					return outOfRange(c, v.Int64, "int32")
+				}
+				b.(*array.Int32Builder).Append(int32(v.Int64)) // #nosec G115 -- range checked above
 			}
 		case kindInt64:
 			v := r.targets[i].(*sql.NullInt64)
@@ -189,6 +211,13 @@ func (r *Reader) appendRow() {
 			}
 		}
 	}
+	return nil
+}
+
+func outOfRange(c column, v int64, width string) error {
+	return fmt.Errorf("column %q: value %d does not fit %s, the width its declared type %s maps to; "+
+		"the source holds a value its type does not allow, so the row is refused rather than wrapped",
+		c.name, v, width, c.desc)
 }
 
 // text is the scan target for every column read as text. database/sql turns

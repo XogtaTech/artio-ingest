@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -86,8 +87,12 @@ func (s TweakSpec) Tweak() ([]byte, error) {
 	// every FPE token, so it keeps the old name.
 	h.Write([]byte("snook/fpe/tweak/v1"))
 	for _, p := range parts {
+		// Each part is length-prefixed in 32 bits; a longer one would alias.
+		if uint64(len(p)) > math.MaxUint32 {
+			return nil, fmt.Errorf("%w: a name is longer than 2^32-1 bytes", ErrScope)
+		}
 		var n [4]byte
-		binary.BigEndian.PutUint32(n[:], uint32(len(p)))
+		binary.BigEndian.PutUint32(n[:], uint32(len(p))) // #nosec G115 -- bounded by the check above
 		h.Write(n[:])
 		h.Write([]byte(p))
 	}

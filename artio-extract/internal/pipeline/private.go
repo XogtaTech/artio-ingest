@@ -18,5 +18,5 @@ import "os"
 // it deliberately, which is a decision somebody makes rather than one nobody
 // made.
 func createPrivate(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	return os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- file this process creates for its own output, mode 0600
 }
