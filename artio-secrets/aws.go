@@ -130,7 +130,7 @@ func (a *AWS) discover(ctx context.Context) (awsCreds, error) {
 		// as it is rather than through secretenv.
 		auth := os.Getenv("AWS_CONTAINER_AUTHORIZATION_TOKEN")
 		if f := os.Getenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"); f != "" && auth == "" {
-			if b, err := os.ReadFile(f); err == nil {
+			if b, err := os.ReadFile(f); err == nil { // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 				auth = strings.TrimSpace(string(b))
 			}
 		}
@@ -146,9 +146,9 @@ func (a *AWS) discover(ctx context.Context) (awsCreds, error) {
 	}
 	short, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(short, http.MethodPut, imds+"/latest/api/token", nil)
+	req, _ := http.NewRequestWithContext(short, http.MethodPut, imds+"/latest/api/token", nil) // #nosec G704 -- fixed AWS endpoints: the instance metadata service or the container-credentials URI AWS itself sets in the environment
 	req.Header.Set("X-aws-ec2-metadata-token-ttl-seconds", "300")
-	resp, err := client.Do(req)
+	resp, err := client.Do(req) // #nosec G704 -- fixed AWS endpoints: the instance metadata service or the container-credentials URI AWS itself sets in the environment
 	if err != nil {
 		return awsCreds{}, fmt.Errorf("aws: no credentials in the environment and no instance metadata: %w", err)
 	}
@@ -164,14 +164,14 @@ func (a *AWS) discover(ctx context.Context) (awsCreds, error) {
 }
 
 func (a *AWS) get(ctx context.Context, client *http.Client, url string, hdr http.Header) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil) // #nosec G704 -- fixed AWS endpoints: the instance metadata service or the container-credentials URI AWS itself sets in the environment
 	if err != nil {
 		return nil, err
 	}
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
-	resp, err := client.Do(req)
+	resp, err := client.Do(req) // #nosec G704 -- fixed AWS endpoints: the instance metadata service or the container-credentials URI AWS itself sets in the environment
 	if err != nil {
 		return nil, err
 	}

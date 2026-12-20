@@ -30,7 +30,7 @@ func CheckFileFieldIDs(parquetPath string, fields []SchemaField) error {
 	if !ok {
 		return nil
 	}
-	f, err := os.Open(local)
+	f, err := os.Open(local) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return fmt.Errorf("open %s to read its field ids: %w", local, err)
 	}
@@ -94,7 +94,7 @@ func FileColumnsMissingFrom(parquetPath string, fields []SchemaField) ([]string,
 	if !ok {
 		return nil, nil
 	}
-	f, err := os.Open(local)
+	f, err := os.Open(local) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, fmt.Errorf("open %s to read its columns: %w", local, err)
 	}

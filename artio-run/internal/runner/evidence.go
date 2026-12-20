@@ -143,7 +143,7 @@ func findRunDir(stateDir, ref string) (string, error) {
 		return "", err
 	}
 	for _, m := range matches {
-		data, err := os.ReadFile(m)
+		data, err := os.ReadFile(m) // #nosec G304 -- path under Artio's own run or state directory, built by this process
 		if err != nil {
 			continue
 		}

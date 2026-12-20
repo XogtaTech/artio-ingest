@@ -30,7 +30,7 @@ import (
 func NewSink(prefix, base string) (Sink, error) {
 	if !remote(prefix) {
 		dir := strings.TrimPrefix(prefix, "file://")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
 			return nil, err
 		}
 		return &fileSink{dir: dir, base: base}, nil

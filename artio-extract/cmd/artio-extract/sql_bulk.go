@@ -61,7 +61,7 @@ func bulkRead(ctx context.Context, db *sql.DB, query, outPath string, batch int,
 
 	// Preflight, LIMIT 0: the column types database/sql reports, which decide
 	// the Parquet schema exactly as the ordinary read decides it.
-	pre, err := conn.QueryContext(ctx, "SELECT * FROM ("+query+") artio_extract_b LIMIT 0")
+	pre, err := conn.QueryContext(ctx, "SELECT * FROM ("+query+") artio_extract_b LIMIT 0") // #nosec G202 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	if err != nil {
 		return 0, nil, fmt.Errorf("preflight: %w", err)
 	}

@@ -199,7 +199,7 @@ func Schema(ctx context.Context, db *sql.DB, query string) ([]manifest.Field, er
 	// there, not a table one — and every other engine here accepts the bare
 	// form, so the portable spelling is the one without it.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	probe := fmt.Sprintf("SELECT * FROM (%s) artio_schema WHERE 1=0", query)
+	probe := fmt.Sprintf("SELECT * FROM (%s) artio_schema WHERE 1=0", query) // #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	if isSQLite(db) {
 		// SQLite has no column types, only value affinities, and the driver
 		// reports what it sees: an empty result set yields the declared type
@@ -258,7 +258,7 @@ func Sample(ctx context.Context, db *sql.DB, query string, limit int) (cols []st
 		limit = 200
 	}
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	bounded := fmt.Sprintf("SELECT * FROM (%s) artio_sample", query)
+	bounded := fmt.Sprintf("SELECT * FROM (%s) artio_sample", query) // #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 
 	// Not every engine spells a row limit the same way, and getting it wrong is
 	// a full table scan rather than an error.

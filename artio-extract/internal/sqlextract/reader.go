@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -113,7 +114,11 @@ func (r *Reader) Next() (arrow.Record, error) {
 		if err := r.rows.Scan(r.targets...); err != nil {
 			return nil, fmt.Errorf("scan row: %w", err)
 		}
-		r.appendRow()
+		if err := r.appendRow(); err != nil {
+			// The rows appended so far are discarded with the builder: a
+			// partial batch is not a result.
+			return nil, err
+		}
 		held++
 	}
 	if held < r.batchSize {
@@ -134,7 +139,13 @@ func (r *Reader) Close() error {
 	return nil
 }
 
-func (r *Reader) appendRow() {
+// appendRow appends the scanned row. The Arrow (and Parquet) width follows
+// the declared type, so a SMALLINT stays INT32 annotated INT(16) for the
+// readers whose table says SMALLINT. A value outside that width is an error
+// naming the column, never a conversion: int16(70000) is 4464, a different
+// number, and nothing downstream could tell. SQLite lets a column hold any
+// integer whatever its declared type, which is where such values come from.
+func (r *Reader) appendRow() error {
 	for i, c := range r.cols {
 		b := r.rb.Field(i)
 		switch c.kind {
@@ -143,14 +154,20 @@ func (r *Reader) appendRow() {
 			if !v.Valid {
 				b.AppendNull()
 			} else {
-				b.(*array.Int16Builder).Append(int16(v.Int64))
+				if v.Int64 < math.MinInt16 || v.Int64 > math.MaxInt16 {
+					return outOfRange(c, v.Int64, "int16")
+				}
+				b.(*array.Int16Builder).Append(int16(v.Int64)) // #nosec G115 -- range checked above
 			}
 		case kindInt32:
 			v := r.targets[i].(*sql.NullInt64)
 			if !v.Valid {
 				b.AppendNull()
 			} else {
-				b.(*array.Int32Builder).Append(int32(v.Int64))
+				if v.Int64 < math.MinInt32 || v.Int64 > math.MaxInt32 {
+					return outOfRange(c, v.Int64, "int32")
+				}
+				b.(*array.Int32Builder).Append(int32(v.Int64)) // #nosec G115 -- range checked above
 			}
 		case kindInt64:
 			v := r.targets[i].(*sql.NullInt64)
@@ -189,6 +206,14 @@ func (r *Reader) appendRow() {
 			}
 		}
 	}
+	return nil
+}
+
+func outOfRange(c column, v int64, width string) error {
+	return fmt.Errorf("column %q: value %d does not fit %s, the width of its declared type %s; "+
+		"the source holds a value its type does not allow, so the read is refused rather than "+
+		"the value wrapped (declare the column BIGINT, or cast it in the query)",
+		c.name, v, width, c.desc)
 }
 
 // text is the scan target for every column read as text. database/sql turns

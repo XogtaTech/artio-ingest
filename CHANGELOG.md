@@ -12,6 +12,15 @@
   fixed release. govulncheck no longer reports the three. avroguard still
   checks every block first. The fork is dropped when hamba publishes a fixed
   release.
+- CI's govulncheck steps (every Go module, and the generators in
+  `scale.yml`) fail on any reachable vulnerability; they no longer only warn
+  about one without a fixed release. SECURITY.md and the feed reader's
+  comment describe the fork instead of "no fix".
+- artio-tokstage FPE: an input or tweak longer than 2^32-1, which the
+  32-bit length fields of SP 800-38G's P block (and the tweak's length
+  prefixes) cannot carry, is refused rather than wrapped.
+- gosec reports no high- or medium-severity finding in any module. The
+  false positives are suppressed one by one with `#nosec <rule> -- <reason>`.
 
 ### Changed
 
@@ -58,6 +67,13 @@
 
 ### Fixed
 
+- artio-extract (SQL): an integer value outside its column's declared
+  width is refused, naming the column, instead of wrapped. A SMALLINT or
+  INTEGER column was read through int16/int32 conversions, so a source that
+  holds a value its type does not allow (SQLite stores any integer whatever
+  the declared type) wrote a different number: SMALLINT 70000 became 4464,
+  INTEGER 3000000000 became -1294967296. Parquet types still follow the
+  declared type (SMALLINT is INT32 annotated INT(16)), as CDP readers need.
 - artio-run: a checkpoint that exists and cannot be used no longer starts an
   unbounded read. Only a verified first run reads from the beginning; an
   unreadable or damaged `latest`, one naming a run whose manifest has gone,

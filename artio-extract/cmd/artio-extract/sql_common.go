@@ -562,7 +562,7 @@ func maskUserInfo(driver, dsn string, keyedPassword bool) string {
 
 // passwordSentinel stands in for the password across URL re-encoding. It has
 // to be made only of characters url.String leaves alone.
-const passwordSentinel = "artioRedactedPassword"
+const passwordSentinel = "artioRedactedPassword" // #nosec G101 -- not a credential: an identifier (sentinel, env var name, URL path or config field name)
 
 // unparseableDSN is what the manifest records in place of a DSN whose
 // credentials could not be located.

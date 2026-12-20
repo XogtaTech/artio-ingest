@@ -1,7 +1,9 @@
 package runner
 
 import (
+	// #nosec G501 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	"crypto/md5"
+	// #nosec G505 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
@@ -86,10 +88,10 @@ func newDigest(algorithm string) hash.Hash {
 		return sha256.New()
 	case "md5":
 		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- by design: the done-marker digest algorithm is the customer's choice, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-		return md5.New()
+		return md5.New() // #nosec G401 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	case "sha1":
 		// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- by design: the done-marker digest algorithm is the customer's choice, not a security control (artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-		return sha1.New()
+		return sha1.New() // #nosec G401 -- by design: the customer chooses the done-marker digest algorithm their downstream expects; not used for security (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	case "crc32":
 		return crc32.NewIEEE()
 	}
@@ -97,7 +99,7 @@ func newDigest(algorithm string) hash.Hash {
 }
 
 func readMarker(path string) (*Marker, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- path under Artio's own run or state directory, built by this process
 	if err != nil {
 		return nil, fmt.Errorf("marker: %w", err)
 	}
@@ -198,7 +200,7 @@ func (m *Marker) reconcileFile(path string) ([]Check, error) {
 	if !m.promisesFile() {
 		return nil, nil
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path under Artio's own run or state directory, built by this process
 	if err != nil {
 		return nil, err
 	}

@@ -267,7 +267,7 @@ func Analyze(ctx context.Context, db *sql.DB, query, col string, parts int) (Ana
 	a := Analysis{Column: col}
 
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	stats := fmt.Sprintf(
+	stats := fmt.Sprintf( // #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 		"SELECT MIN(%s), MAX(%s), COUNT(DISTINCT %s), COUNT(*) FROM (%s) artio_stats",
 		col, col, col, query)
 	var lo, hi, distinct, total sql.NullInt64
@@ -320,6 +320,7 @@ func countOnly(ctx context.Context, db *sql.DB, query string) (int64, error) {
 // expensive statement in the whole design and it runs exactly one time; the
 // per-partition reads that follow carry only literals.
 func percentiles(ctx context.Context, db *sql.DB, query, col string, parts int) ([]int64, error) {
+	// #nosec G201 -- by design: runs SQL the contract author supplies, under database credentials the author already holds; identifiers are quoted by QuoteIdent (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- by design: runs SQL the contract author supplies, under database credentials the author already holds (see artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	stmt := fmt.Sprintf(`
 		SELECT MAX(%s) AS cut FROM (

@@ -1497,7 +1497,7 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 	defer span.End()
 	opts.Log.InfoContext(ctx, "step started", "step", name, "bin", binPath)
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
-	cmd := exec.Command(binPath, argv...)
+	cmd := exec.Command(binPath, argv...) // #nosec G204 -- argv exec of Artio's own artio-* binary, no shell; Go's flag parsing takes the next argument as a value, so a contract value cannot become a flag
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	env, cleanup, err := stepEnv(os.Environ(), extraEnv)
@@ -1531,7 +1531,7 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 }
 
 func loadExtractManifest(path string, rm *runManifest) (*extractManifest, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, fmt.Errorf("extract manifest missing: %w", err)
 	}
@@ -1707,7 +1707,7 @@ func previousRowCount(r contract.Rule, contractStateDir string) (int, *dqResult)
 	if err != nil {
 		return indeterminate("baseline_unreadable", err.Error())
 	}
-	b, err := os.ReadFile(prevPath)
+	b, err := os.ReadFile(prevPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return indeterminate("baseline_unreadable", fmt.Sprintf("prior manifest %s cannot be read: %v", prevPath, err))
 	}
@@ -1920,7 +1920,7 @@ func markReadyForDelivery(runDir, inputManifest string, extracted bool) error {
 		return err
 	}
 
-	return os.WriteFile(filepath.Join(runDir, readyForDeliveryFile), append(data, '\n'), 0o640)
+	return os.WriteFile(filepath.Join(runDir, readyForDeliveryFile), append(data, '\n'), 0o640) // #nosec G306 -- 0640: group-readable by design so the delivery/operator group can read run evidence; contains no secret
 }
 
 // unfinishedBatch is the batch the most recent unfinished run had cleared for
@@ -1957,7 +1957,7 @@ func unfinishedBatch(contractStateDir string) (readyForDelivery, string, bool) {
 			return readyForDelivery{}, "", false // nothing newer than the last run that finished
 		}
 		runDir := filepath.Join(runs, names[i])
-		data, err := os.ReadFile(filepath.Join(runDir, readyForDeliveryFile))
+		data, err := os.ReadFile(filepath.Join(runDir, readyForDeliveryFile)) // #nosec G304 -- path under Artio's own run or state directory, built by this process
 		if err != nil {
 			continue
 		}
@@ -2075,7 +2075,7 @@ func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.C
 		return "", "", false, false
 	}
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
-	cmd := exec.Command(bin(opts, "artio-load"), argv...)
+	cmd := exec.Command(bin(opts, "artio-load"), argv...) // #nosec G204 -- argv exec of Artio's own artio-* binary, no shell; Go's flag parsing takes the next argument as a value, so a contract value cannot become a flag
 	childEnv, cleanup, err := stepEnv(os.Environ(), env)
 	if err != nil {
 		return "", "", false, false
@@ -2366,12 +2366,12 @@ func newRunID(at time.Time) (string, error) {
 		return "", err
 	}
 	ms := at.UTC().UnixMilli()
-	value[0] = byte(ms >> 40)
-	value[1] = byte(ms >> 32)
-	value[2] = byte(ms >> 24)
-	value[3] = byte(ms >> 16)
-	value[4] = byte(ms >> 8)
-	value[5] = byte(ms)
+	value[0] = byte(ms >> 40) // #nosec G115 -- UUIDv7: big-endian packing of the 48-bit millisecond timestamp, one byte at a time
+	value[1] = byte(ms >> 32) // #nosec G115 -- UUIDv7: big-endian packing of the 48-bit millisecond timestamp, one byte at a time
+	value[2] = byte(ms >> 24) // #nosec G115 -- UUIDv7: big-endian packing of the 48-bit millisecond timestamp, one byte at a time
+	value[3] = byte(ms >> 16) // #nosec G115 -- UUIDv7: big-endian packing of the 48-bit millisecond timestamp, one byte at a time
+	value[4] = byte(ms >> 8)  // #nosec G115 -- UUIDv7: big-endian packing of the 48-bit millisecond timestamp, one byte at a time
+	value[5] = byte(ms)       // #nosec G115 -- UUIDv7: big-endian packing of the 48-bit millisecond timestamp, one byte at a time
 	value[6] = (value[6] & 0x0f) | 0x70
 	value[8] = (value[8] & 0x3f) | 0x80
 
@@ -2379,7 +2379,7 @@ func newRunID(at time.Time) (string, error) {
 }
 
 func fileSHA256(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", err
 	}

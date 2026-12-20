@@ -105,17 +105,16 @@ jobs:
           done
 
       # The data generators this run builds (deploy/platform-demo) are in no
-      # other workflow's scan. Same rule as ci.yml: a reachable vulnerability
-      # with a fixed release fails; one without is a warning.
+      # other workflow's scan. Same rule as ci.yml: any reachable
+      # vulnerability fails.
       - name: Vulnerability scan (the generators)
         working-directory: deploy/platform-demo
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           out=$("$(go env GOPATH)/bin/govulncheck" ./gen-txn ./gen-customers 2>&1) || true
           echo "$out"
-          if echo "$out" | grep -q '^govulncheck:'; then echo "::error::govulncheck could not run"; exit 1; fi
-          if echo "$out" | grep -qE 'Fixed in: [^N]'; then echo "::error::a reachable vulnerability has a fixed release; upgrade it"; exit 1; fi
-          if echo "$out" | grep -q '^Vulnerability #'; then echo "::warning::reachable vulnerabilities with no fixed release yet (listed above)"; fi
+          if echo "$out" | grep '^govulncheck:' >/dev/null; then echo "::error::govulncheck could not run"; exit 1; fi
+          if echo "$out" | grep '^Vulnerability #' >/dev/null; then echo "::error::reachable vulnerabilities (listed above)"; exit 1; fi
 
       - name: Services (lake, source, Keyring, Custody)
         run: deploy/scale/ci/run.sh up

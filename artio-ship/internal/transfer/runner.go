@@ -218,7 +218,7 @@ func (r *Runner) createPlanDir() (string, error) {
 		return "", fmt.Errorf("create plan dir %s: %w", dir, err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dir, 0o700); err != nil {
+		if err := os.Chmod(dir, 0o700); err != nil { // #nosec G302 -- 0700 on a private directory; gosec flags any Chmod
 			r.log.Warn("Could not set plan dir permissions: %v", err)
 		}
 	}

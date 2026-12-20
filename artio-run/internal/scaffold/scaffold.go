@@ -30,7 +30,7 @@ type artioExtractManifest struct {
 
 // FromManifest builds a contract YAML skeleton from a artio-extract manifest.
 func FromManifest(manifestPath, name string) (string, error) {
-	b, err := os.ReadFile(manifestPath)
+	b, err := os.ReadFile(manifestPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", err
 	}

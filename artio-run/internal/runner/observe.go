@@ -165,7 +165,7 @@ func (g *runGauges) recordDurable(runDir string) error {
 		g.stepSecs.With(p, step.Name).Set(step.Seconds)
 		g.stepExit.With(p, step.Name).Set(float64(step.ExitCode))
 	}
-	if data, err := os.ReadFile(filepath.Join(runDir, "extract.manifest.json")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(runDir, "extract.manifest.json")); err == nil { // #nosec G304 -- path under Artio's own run or state directory, built by this process
 		var m extractManifest
 		if json.Unmarshal(data, &m) == nil {
 			g.rows.With(p).Set(float64(m.Output.Rows))

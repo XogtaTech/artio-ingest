@@ -223,14 +223,14 @@ func (n *Native) azureUploader(opts *provider.CopyOptions) (uploader, error) {
 }
 
 func (a *azureUp) upload(ctx context.Context, localPath, key string, metadata map[string]string, contentType string) error {
-	f, err := os.Open(localPath)
+	f, err := os.Open(localPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	o := &azblob.UploadFileOptions{
 		BlockSize:   int64(a.blockMB) * 1024 * 1024,
-		Concurrency: uint16(a.conc),
+		Concurrency: uint16(a.conc), // #nosec G115 -- conc is the constant 8 set in this file
 	}
 	if len(metadata) > 0 {
 		md := make(map[string]*string, len(metadata))
@@ -307,7 +307,7 @@ func (n *Native) s3Uploader(opts *provider.CopyOptions) (uploader, error) {
 }
 
 func (s *s3Up) upload(ctx context.Context, localPath, key string, metadata map[string]string, contentType string) error {
-	f, err := os.Open(localPath)
+	f, err := os.Open(localPath) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return err
 	}

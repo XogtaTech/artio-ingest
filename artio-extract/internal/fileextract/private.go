@@ -9,5 +9,5 @@ import "os"
 // packages that otherwise have none. What it guards here is a copy of the
 // source file, which is the source data by definition.
 func createPrivate(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	return os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- file this process creates for its own output, mode 0600
 }

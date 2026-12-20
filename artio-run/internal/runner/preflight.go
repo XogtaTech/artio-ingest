@@ -33,7 +33,7 @@ func preflightDestination(c *contract.Contract, opts Options) error {
 	defer cancel()
 
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- argv exec of Artio's own artio-* binaries, no shell; flag values cannot become flags
-	cmd := exec.CommandContext(ctx, bin(opts, "artio-load"), "catalog",
+	cmd := exec.CommandContext(ctx, bin(opts, "artio-load"), "catalog", // #nosec G204 -- argv exec of Artio's own artio-* binary, no shell; Go's flag parsing takes the next argument as a value, so a contract value cannot become a flag
 		"-catalog-provider", c.Destination.Catalog.Provider,
 		"-catalog-uri", c.Destination.Catalog.URI,
 		"-table", c.Destination.Table)

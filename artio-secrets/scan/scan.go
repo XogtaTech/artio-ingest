@@ -239,7 +239,7 @@ func Paths(paths []string, exts []string) ([]Finding, error) {
 			return nil
 		}
 		seen[p] = true
-		b, err := os.ReadFile(p)
+		b, err := os.ReadFile(p) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return err
 		}

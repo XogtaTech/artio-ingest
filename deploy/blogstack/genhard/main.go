@@ -65,7 +65,7 @@ func comp3(v int64, bytesWide int) []byte {
 	digits := bytesWide*2 - 1
 	d := make([]byte, digits)
 	for i := digits - 1; i >= 0; i-- {
-		d[i] = byte(v % 10)
+		d[i] = byte(v % 10) // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
 		v /= 10
 	}
 	out := make([]byte, bytesWide)
@@ -110,7 +110,7 @@ func main() {
 	flag.Parse()
 
 	if *cbPath != "" {
-		if err := os.WriteFile(*cbPath, []byte(copybook), 0o644); err != nil {
+		if err := os.WriteFile(*cbPath, []byte(copybook), 0o644); err != nil { // #nosec G306 -- demo/benchmark data generator, never shipped in a product binary; writes synthetic, non-sensitive output
 			panic(err)
 		}
 	}
@@ -150,7 +150,7 @@ func main() {
 
 		// RDW: 2-byte big-endian length including the 4-byte descriptor.
 		l := len(body) + 4
-		if _, err := w.Write([]byte{byte(l >> 8), byte(l), 0, 0}); err != nil {
+		if _, err := w.Write([]byte{byte(l >> 8), byte(l), 0, 0}); err != nil { // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
 			panic(err)
 		}
 		if _, err := w.Write(body); err != nil {

@@ -54,7 +54,7 @@ var connectorCandidate = regexp.MustCompile(`^` + regexp.QuoteMeta(process.Execu
 
 // readAllowList parses an allow-list file into path -> sha256 (lowercase hex).
 func readAllowList(file string) (map[string]string, error) {
-	f, err := os.Open(file)
+	f, err := os.Open(file) // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", connectorsAllowEnv, err)
 	}
@@ -142,7 +142,7 @@ func checkConnectorAllowList(dir, allowFile string) error {
 
 // fileSHA256 hashes what running path would run: a symbolic link is followed.
 func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", err
 	}

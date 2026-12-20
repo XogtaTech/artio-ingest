@@ -186,7 +186,7 @@ func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
 		}
 	}
 	if ca := props["ssl.truststore.location"]; ca != "" {
-		pem, err := os.ReadFile(ca)
+		pem, err := os.ReadFile(ca) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return nil, fmt.Errorf("kafka properties %s: ssl.truststore.location: %w", path, err)
 		}
@@ -214,7 +214,7 @@ func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
 	// chain is still verified against the truststore.
 	if v, set := props["ssl.endpoint.identification.algorithm"]; set && v == "" {
 		roots := cfg.RootCAs
-		cfg.InsecureSkipVerify = true
+		cfg.InsecureSkipVerify = true // #nosec G402 -- Kafka's ssl.endpoint.identification.algorithm='' turns off only hostname checks; VerifyConnection below still verifies the chain against the truststore
 		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 {
 				return fmt.Errorf("kafka: broker presented no certificate")
@@ -233,7 +233,7 @@ func tlsFrom(props map[string]string, path string) (*tls.Config, error) {
 // readProperties reads a Java properties file: key=value or key: value per
 // line, # and ! comments, a trailing backslash continuing a line.
 func readProperties(path string) (map[string]string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}

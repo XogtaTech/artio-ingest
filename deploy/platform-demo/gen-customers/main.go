@@ -51,7 +51,7 @@ const branches = 60
 func seeded(id int64) *rand.Rand {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "cust-%d", id)
-	return rand.New(rand.NewSource(int64(h.Sum64())))
+	return rand.New(rand.NewSource(int64(h.Sum64()))) // #nosec G115 G404 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values; demo/benchmark data generator, never shipped in a product binary; deterministic seeded synthetic data, not a security use
 }
 
 func date(r *rand.Rand, from, to int) string {
@@ -64,7 +64,7 @@ func date(r *rand.Rand, from, to int) string {
 func digits(r *rand.Rand, n int) string {
 	b := make([]byte, n)
 	for i := range b {
-		b[i] = byte('0' + r.Intn(10))
+		b[i] = byte('0' + r.Intn(10)) // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
 	}
 	return string(b)
 }
@@ -184,7 +184,7 @@ func main() {
 		var err error
 		if name == "-" {
 			f = os.Stdout
-		} else if f, err = os.Create(name); err != nil {
+		} else if f, err = os.Create(name); err != nil { // #nosec G304 -- demo/benchmark data generator, never shipped in a product binary; reads or writes the path its own flag names
 			panic(err)
 		}
 		w = bufio.NewWriterSize(f, 4<<20)

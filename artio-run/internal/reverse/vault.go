@@ -27,7 +27,7 @@ import (
 const (
 	EnvCustodyURI     = "ARTIO_VAULT_URI"
 	EnvKeyringURI     = "ARTIO_KEYRING_URI"
-	EnvTokenFile      = "ARTIO_REVEAL_TOKEN_FILE"
+	EnvTokenFile      = "ARTIO_REVEAL_TOKEN_FILE" // #nosec G101 -- not a credential: an identifier (sentinel, env var name, URL path or config field name)
 	EnvCAFile         = "ARTIO_REVEAL_CA_FILE"
 	EnvClientCert     = "ARTIO_REVEAL_CLIENT_CERT"
 	EnvClientKey      = "ARTIO_REVEAL_CLIENT_KEY"
@@ -70,7 +70,7 @@ func VaultsFromEnv(tokenFile string) (*Vaults, error) {
 		tlsCfg.MinVersion = tls.VersionTLS12
 	}
 	if ca := os.Getenv(EnvCAFile); ca != "" {
-		pem, err := os.ReadFile(ca)
+		pem, err := os.ReadFile(ca) // #nosec G304 G703 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", EnvCAFile, err)
 		}

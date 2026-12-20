@@ -161,7 +161,7 @@ type CSVOptions struct {
 }
 
 func newCSVSource(path string, opts CSVOptions) (*csvSource, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func newJSONLSource(path string) (*jsonlSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}
@@ -275,12 +275,14 @@ type avroSource struct {
 
 // avroLimits bounds what one feed file may make the reader do.
 //
-// hamba/avro v2.31.0 has three unfixed advisories (GO-2026-5046 CPU
-// exhaustion, GO-2026-5047 integer overflow, GO-2026-5048 unbounded map
-// allocation), and its container reader allocates whatever block size a file
-// declares. avroguard owns the container framing and walks every datum
-// against the schema, within these bounds, before hamba decodes it. See
-// github.com/xogtatech/avroguard for which check answers which advisory.
+// The hamba/avro import resolves to the XogtaTech fork
+// (github.com/xogtatech/avro/v2 v2.31.0-artio.1, a replace in go.mod), which
+// fixes GO-2026-5046 (CPU exhaustion), GO-2026-5047 (integer overflow) and
+// GO-2026-5048 (unbounded map allocation). Its container reader still
+// allocates whatever block size a file declares, so avroguard owns the
+// container framing and walks every datum against the schema, within these
+// bounds, before hamba decodes it. See github.com/xogtatech/avroguard for
+// which check answers which advisory.
 //
 // A value is capped at 8 MiB (a feed column, not a blob store) and a block at
 // 64 MiB decompressed; Avro writers cut blocks at 16 KiB to 1 MiB. The file
@@ -326,7 +328,7 @@ func refuseUnboundedTypes(s avro.Schema, depth int) error {
 }
 
 func newAvroSource(path string) (*avroSource, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +417,7 @@ func NewParquetReader(path string, batchSize int64) (*ParquetReader, error) {
 	if batchSize <= 0 {
 		batchSize = int64(BatchSize)
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}

@@ -343,7 +343,7 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 			return err
 		}
 		sealedPartial = filepath.Join(filepath.Dir(final), "."+filepath.Base(final)+".artio-partial-"+runID)
-		f, err := os.OpenFile(sealedPartial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := os.OpenFile(sealedPartial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- file this process creates for its own output, mode 0600
 		if err != nil {
 			return err
 		}
@@ -507,7 +507,7 @@ func runETL(ctx context.Context, opts Options, runDir, name string, doc etlDoc, 
 	argv = append(argv, extra...)
 	step.Argv = append([]string{bin}, argv...)
 	start := time.Now()
-	cmd := exec.CommandContext(ctx, bin, argv...)
+	cmd := exec.CommandContext(ctx, bin, argv...) // #nosec G204 -- argv exec of Artio's own artio-* binary, no shell; Go's flag parsing takes the next argument as a value, so a contract value cannot become a flag
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = os.Stderr
@@ -563,7 +563,7 @@ func readTokens(dir, column string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
 	for _, p := range files {
-		f, err := os.Open(p)
+		f, err := os.Open(p) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return nil, err
 		}
@@ -612,7 +612,7 @@ func readTokens(dir, column string) ([]string, error) {
 // readRecipientKey reads an MLKEM768-X25519 public key, raw (1,216 bytes)
 // or hex, and returns it as hex for the export request.
 func readRecipientKey(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", fmt.Errorf("sealed_export.recipient_key: %w", err)
 	}
@@ -671,7 +671,7 @@ func writeManifest(m *Manifest, runDir string) error {
 }
 
 func fileSHA256(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", err
 	}
@@ -687,7 +687,7 @@ func newRunID(at time.Time) (string, error) {
 	}
 	ms := at.UTC().UnixMilli()
 	for i := 0; i < 6; i++ {
-		v[i] = byte(ms >> (40 - 8*i))
+		v[i] = byte(ms >> (40 - 8*i)) // #nosec G115 -- UUIDv7: big-endian packing of the 48-bit millisecond timestamp, one byte at a time
 	}
 	v[6] = (v[6] & 0x0f) | 0x70
 	v[8] = (v[8] & 0x3f) | 0x80

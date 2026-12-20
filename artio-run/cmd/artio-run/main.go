@@ -104,7 +104,7 @@ func runScaffold(args []string) int {
 		fmt.Fprintln(os.Stderr, "scaffold:", err)
 		return 1
 	}
-	if err := os.MkdirAll(*outDir, 0o755); err != nil {
+	if err := os.MkdirAll(*outDir, 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -124,7 +124,7 @@ func runScaffold(args []string) int {
 		fmt.Fprintf(os.Stderr, "refusing to overwrite existing %s\n", path)
 		return 1
 	}
-	if err := os.WriteFile(path, []byte(yamlText), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(yamlText), 0o644); err != nil { // #nosec G306 -- writes a scaffolded contract YAML the operator asked for into their own directory; no secret
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

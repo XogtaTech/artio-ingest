@@ -77,7 +77,7 @@ func Detect(path string, override string) (Format, error) {
 
 // sniff reads the first bytes and guesses.
 func sniff(path string) (Format, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return "", err
 	}
@@ -189,7 +189,7 @@ func convertParquet(src, dst string, shardBytes int64,
 }
 
 func jsonlColumns(src string) ([]string, error) {
-	f, err := os.Open(src)
+	f, err := os.Open(src) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}
@@ -262,12 +262,12 @@ func passthroughParquet(src, dst string) (*Result, error) {
 			return describeParquet(src)
 		}
 	}
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}
 	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil { // #nosec G301 -- output directory read by the next stage (loader, shipper or operator); 0755 is deliberate and holds no secret
 		return nil, err
 	}
 	out, err := createPrivate(dst)
@@ -285,7 +285,7 @@ func passthroughParquet(src, dst string) (*Result, error) {
 }
 
 func describeParquet(path string) (*Result, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 	if err != nil {
 		return nil, err
 	}

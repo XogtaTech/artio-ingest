@@ -49,7 +49,7 @@ func secretFileEnv(env []string) (out []string, cleanup func(), err error) {
 			cleanup = func() { os.RemoveAll(d) }
 			// MkdirTemp makes it 0700 on Unix already; said again so that a
 			// umask or a platform default cannot widen it.
-			if err := os.Chmod(dir, 0o700); err != nil {
+			if err := os.Chmod(dir, 0o700); err != nil { // #nosec G302 -- 0700 on a private directory; gosec flags any Chmod
 				cleanup()
 				return nil, func() {}, fmt.Errorf("handing %s to the step: %w", name, err)
 			}
@@ -67,7 +67,7 @@ func secretFileEnv(env []string) (out []string, cleanup func(), err error) {
 // writeOwnerOnly creates path, mode 0600, and writes value to it. O_EXCL: the
 // directory is new and private, so a file already there is not ours.
 func writeOwnerOnly(path, value string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- file this process creates for its own output, mode 0600
 	if err != nil {
 		return err
 	}

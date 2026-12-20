@@ -96,7 +96,7 @@ const keySep = "\x00"
 func BuildKeySet(paths, keyCols []string) (*KeySet, error) {
 	ks := &KeySet{Keys: map[string]struct{}{}, KeyCols: keyCols}
 	for _, p := range paths {
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(p) // #nosec G304 -- operator-supplied path (CLI flag or contract field); the tool runs with the operator's own permissions and reads only what that user can
 		if err != nil {
 			return nil, err
 		}
@@ -303,8 +303,8 @@ func pruneFile(f ice.DataFileInfo, ks *KeySet, ranges []columnRanges) bool {
 			if len(lo) != 8 || len(hi) != 8 {
 				continue
 			}
-			fLo := int64(binary.LittleEndian.Uint64(lo))
-			fHi := int64(binary.LittleEndian.Uint64(hi))
+			fLo := int64(binary.LittleEndian.Uint64(lo)) // #nosec G115 -- Iceberg stores long bounds as little-endian two's complement; this reinterpretation is the decoding
+			fHi := int64(binary.LittleEndian.Uint64(hi)) // #nosec G115 -- Iceberg stores long bounds as little-endian two's complement; this reinterpretation is the decoding
 			if !ranges[i].overlaps(fLo, fHi, "", "") {
 				return true
 			}

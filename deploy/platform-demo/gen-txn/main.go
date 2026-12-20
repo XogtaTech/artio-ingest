@@ -173,7 +173,7 @@ func cardFor(customer int64, r *rand.Rand, cards int64) (pan string, expiry stri
 	h := fnv.New64a()
 	n := customer%3 + 1
 	fmt.Fprintf(h, "card-%d-%d", customer, r.Int63n(n))
-	idx := int64(h.Sum64()%uint64(cards)) + 1
+	idx := int64(h.Sum64()%uint64(cards)) + 1 // #nosec G115 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values
 	bins := []string{"453201", "411111", "521234", "555555", "374245", "601100"}
 	bin := bins[idx%int64(len(bins))]
 	body := fmt.Sprintf("%09d", idx%1000000000)
@@ -265,7 +265,7 @@ func main() {
 	for _, f := range layout {
 		cb.WriteString(fmt.Sprintf("           05  %-24s %s.\n", f.name, f.pic()))
 	}
-	if err := os.WriteFile(*copybook, []byte(cb.String()), 0o644); err != nil {
+	if err := os.WriteFile(*copybook, []byte(cb.String()), 0o644); err != nil { // #nosec G306 -- demo/benchmark data generator, never shipped in a product binary; writes synthetic, non-sensitive output
 		panic(err)
 	}
 
@@ -282,7 +282,7 @@ func main() {
 		seq := base + i
 		h := fnv.New64a()
 		fmt.Fprintf(h, "txn-%d", seq)
-		r := rand.New(rand.NewSource(int64(h.Sum64())))
+		r := rand.New(rand.NewSource(int64(h.Sum64()))) // #nosec G115 G404 -- demo/benchmark data generator, never shipped in a product binary; seed reinterpretation, digit or byte packing of small bounded values; demo/benchmark data generator, never shipped in a product binary; deterministic seeded synthetic data, not a security use
 		customer := 1 + r.Int63n(*customers)
 		pan, exp, ctype, network := cardFor(customer, r, *cards)
 		ttype := txnTypes[r.Intn(len(txnTypes))]
@@ -358,7 +358,7 @@ func main() {
 // writeMarker is the sender's word on what it sent: the control file that
 // follows the data and releases the run that reads it.
 func writeMarker(path, data string, day int, rows int64) error {
-	f, err := os.Open(data)
+	f, err := os.Open(data) // #nosec G304 -- demo/benchmark data generator, never shipped in a product binary; reads or writes the path its own flag names
 	if err != nil {
 		return err
 	}
@@ -381,5 +381,5 @@ func writeMarker(path, data string, day int, rows int64) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(raw, '\n'), 0o644)
+	return os.WriteFile(path, append(raw, '\n'), 0o644) // #nosec G306 -- demo/benchmark data generator, never shipped in a product binary; writes synthetic, non-sensitive output
 }

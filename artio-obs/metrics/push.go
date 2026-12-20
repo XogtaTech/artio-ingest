@@ -75,7 +75,7 @@ func (r *Registry) Push(ctx context.Context, gateway, job string, grouping map[s
 // textfile collector, atomically, so a scrape never sees half a file.
 func (r *Registry) WriteFile(path string) error {
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) // #nosec G302 G304 -- textfile-collector path from the operator's own flag; written atomically via a temp file; 0644: the node exporter textfile collector runs as another user and must read it; metrics only
 	if err != nil {
 		return err
 	}
