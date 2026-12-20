@@ -39,7 +39,17 @@ Usage:
 	artio-run run <contract.yaml> [-incremental] [-state <dir>] [-bin-dir <dir>]
 					 [-artio-orchestra-context <context.json>] [-evidence-out <bundle.json>]
 					 [-egress protected|permitted]
+  artio-run evidence retry <run-dir|run-id> -contract <contract.yaml> [-state <dir>]
+					 [-artio-orchestra-context <context.json>] [-evidence-out <bundle.json>]
   artio-run status [-state <dir>]
+
+Exit codes of run:
+  0  the run finished: data, checkpoint and evidence
+  1  the run failed; run.json and run-state.json say whether any rows were sent
+  2  usage
+  3  the rows were committed and something after them is pending (checkpoint,
+     evidence or archive). Do NOT run the window again or resend the rows;
+     finish what is named (evidence: artio-run evidence retry)
 `)
 }
 
@@ -61,6 +71,8 @@ func main() {
 		os.Exit(runRun(os.Args[2:]))
 	case "status":
 		os.Exit(runStatus(os.Args[2:]))
+	case "evidence":
+		os.Exit(runEvidence(os.Args[2:]))
 	case "-version", "--version", "version":
 		// An installed binary has to be able to say which build it is. Every
 		// manifest this platform wrote recorded tool_version "dev", because
@@ -340,9 +352,107 @@ func runRun(args []string) int {
 		LineageURL: *lineageURL,
 		Log:        log, Tracer: tracer, MetricsPush: *metricsPush,
 	}); err != nil {
+		var committed *runner.CommittedError
+		if errors.As(err, &committed) {
+			return reportCommitted(committed.State, contractPath)
+		}
 		fmt.Fprintln(os.Stderr, "run failed:", err)
 		return 1
 	}
+	return 0
+}
+
+// exitCommitted is the exit code of a run whose rows are in the destination
+// and that has something left to record. Distinct from 1 so that nothing
+// acting on exit codes alone retries it: a retry sends the rows again.
+const exitCommitted = 3
+
+// reportCommitted says, to a person and to whatever reads stderr, that the
+// rows landed and what is left — and returns the exit code that says so.
+func reportCommitted(st runner.RunState, contractPath string) int {
+	if st.RowsMustNotBeResent {
+		fmt.Fprintf(os.Stderr, "run committed: %s — the rows are in the destination. DO NOT RESEND THEM.\n", st.RunID)
+	} else {
+		fmt.Fprintf(os.Stderr, "run finished its data: %s — nothing was sent; something after it is pending.\n", st.RunID)
+	}
+	fmt.Fprintf(os.Stderr, "  data: %s, checkpoint: %s, evidence: %s\n", st.Data, st.Checkpoint, st.Evidence)
+	if st.CheckpointError != "" {
+		fmt.Fprintf(os.Stderr, "  checkpoint: %s\n", st.CheckpointError)
+	}
+	if st.EvidenceError != "" {
+		fmt.Fprintf(os.Stderr, "  evidence: %s\n", st.EvidenceError)
+	}
+	if st.ArchiveError != "" {
+		fmt.Fprintf(os.Stderr, "  archive: %s\n", st.ArchiveError)
+	}
+	if st.Evidence == runner.EvidenceFailed || st.Evidence == runner.EvidencePending {
+		fmt.Fprintf(os.Stderr, "  deliver the evidence alone: artio-run evidence retry %s -contract %s\n", st.RunDir, contractPath)
+	}
+	if st.Checkpoint == runner.CheckpointPending {
+		fmt.Fprintln(os.Stderr, "  the checkpoint is recorded by the next run of this contract once the state directory is writable")
+	}
+	fmt.Fprintf(os.Stderr, "  state: %s\n", filepath.Join(st.RunDir, "run-state.json"))
+	return exitCommitted
+}
+
+// runEvidence delivers a run's evidence again without running anything:
+// artio-run evidence retry <run-dir|run-id> -contract <contract.yaml>.
+func runEvidence(args []string) int {
+	if len(args) < 1 || args[0] != "retry" {
+		fmt.Fprintln(os.Stderr, "usage: artio-run evidence retry <run-dir|run-id> -contract <contract.yaml> [-state <dir>] "+
+			"[-artio-orchestra-context <context.json>] [-evidence-out <bundle.json>]")
+		return 2
+	}
+	fs := flag.NewFlagSet("evidence retry", flag.ContinueOnError)
+	stateDir := fs.String("state", "state", "state directory a run id is looked up in")
+	contractPath := fs.String("contract", "", "the contract the run executed (its digest must match the run's)")
+	orchestraContext := fs.String("artio-orchestra-context", "",
+		"Artio Orchestra execution context JSON (default: the one the run recorded)")
+	evidenceOut := fs.String("evidence-out", "", "where to write the bundle (default: where the run was asked to)")
+	catalogsFile := fs.String("catalogs-file", os.Getenv(contract.CatalogsFileEnv),
+		"the catalogs file a contract's named catalog is looked up in (default $"+contract.CatalogsFileEnv+")")
+	metricsPush := fs.String("metrics-push", os.Getenv("ARTIO_PUSHGATEWAY"),
+		"Prometheus Pushgateway to push the run's refreshed metrics to (default $ARTIO_PUSHGATEWAY)")
+	if err := fs.Parse(reorderFlags(args[1:])); err != nil {
+		return 2
+	}
+	rest := fs.Args()
+	if len(rest) != 1 {
+		fmt.Fprintln(os.Stderr, "evidence retry: name one run, by its directory or its run id")
+		return 2
+	}
+	if *contractPath == "" {
+		fmt.Fprintln(os.Stderr, "evidence retry: -contract is required")
+		return 2
+	}
+	contract.SetCatalogsFile(*catalogsFile)
+	var ctx *governance.Context
+	if *orchestraContext != "" {
+		var err error
+		if ctx, err = governance.LoadContext(*orchestraContext); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
+	caps := contract.DefaultCapabilities()
+	caps.Delta = true // the run already happened; this only describes it
+	st, err := runner.RetryEvidence(runner.RetryOptions{
+		Run: rest[0], StateDir: *stateDir, ContractPath: *contractPath,
+		Load: func(env string) (*contract.Contract, error) {
+			return contract.LoadForWithCapabilities(*contractPath, env, caps)
+		},
+		Orchestra: ctx, EvidenceOut: *evidenceOut, MetricsPush: *metricsPush,
+		Log: logx.FromEnv("artio-run"),
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "evidence retry failed:", err)
+		if st.RowsMustNotBeResent {
+			fmt.Fprintln(os.Stderr, "the run's rows are in the destination: retry the evidence, never the run")
+		}
+		return 1
+	}
+	fmt.Printf("artio-run: evidence for run %s delivered to %s (data: %s, checkpoint: %s); no data was moved\n",
+		st.RunID, st.EvidencePath, st.Data, st.Checkpoint)
 	return 0
 }
 

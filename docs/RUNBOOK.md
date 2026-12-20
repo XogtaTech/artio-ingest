@@ -12,9 +12,12 @@ working and is not.
     artio-run -version                       # which build is this
     ls <state>/<contract>/runs | tail -3     # the last few runs
     cat <state>/<contract>/runs/<ts>/run.json
+    cat <state>/<contract>/runs/<ts>/run-state.json
 
 `run.json` is the run manifest — the record of what happened: which steps ran, what each
-held, what the DQ checks said. Everything below assumes you have it open.
+held, what the DQ checks said. `run-state.json` is where the run's data,
+checkpoint and evidence each stand now, with `rows_must_not_be_resent` and a
+`guidance` line. Everything below assumes you have them open.
 
 ## The rule that explains most of what you will see
 
@@ -27,6 +30,44 @@ load is guarded on the batch, so offering the same batch twice does nothing the
 second time. You cannot make things worse by running it again, and the guard is
 tested — `TestTheRecoveryMatrix` in artio-run exercises the four points a
 delivery can fail at.
+
+**The exception is exit code 3.** It means the rows are already in the
+destination and only something after them is outstanding. Do not run the
+window again; finish what the message names (next section).
+
+---
+
+## Exit 3: `run committed: <id> — the rows are in the destination. DO NOT RESEND THEM.`
+
+The data committed; the checkpoint, the evidence or the archive did not.
+`run-state.json` says which (`checkpoint`, `evidence`, `archive_error`), the
+metric `artio_run_last_data_committed` is 1, and Orchestra shows the run as
+failed because the exit was not 0. Do not re-run it and do not resend its rows:
+a full-load contract would append them twice.
+
+- **evidence `failed`** — usually the evidence directory was missing,
+  read-only or full. Fix that, then deliver the evidence alone:
+
+      artio-run evidence retry <state>/<contract>/runs/<ts> -contract <contract.yaml>
+
+  It moves no data. The contract must be the one the run executed (its digest
+  is checked). `-evidence-out` writes the bundle somewhere else.
+- **checkpoint `pending`** — the state directory refused the ledger entry or
+  `latest`. Make it writable; the next run of the contract records the pending
+  checkpoint before reading anything and continues from the committed batch.
+- **archive** — `artio-run archive <contract.yaml> -to <dir>` moves the file.
+
+## `cannot tell where <table> continues from ... the local checkpoint cannot be used`
+
+No destination records a watermark, and the local checkpoint
+(`<state>/<contract>/latest`) exists and cannot be used: it cannot be read,
+it names something that is not a run, the run it names has lost its extract
+manifest, or it is missing beside runs that succeeded. Reading from the
+beginning would re-read rows the destination holds, so the run refuses. Fix
+the cause the message names — permissions, a restored file, the pointer's
+content (`runs/<ts>`, the last run that succeeded) — and run again; it
+continues from that run's batch. Only a contract with no successful run at all
+reads from the beginning.
 
 ---
 
@@ -90,6 +131,16 @@ If they agree, the pipeline is up to date and the rule fired on an empty window.
 This is a known tension in what `row_count_min` means on an incremental
 contract — `qualification/FINDINGS.md` 15 — and not something you can fix from
 the operator's side beyond removing the rule or accepting the noise.
+
+## `DQ <check> could not be evaluated`
+
+`row_count_delta_pct_max` had nothing it could compare against: the previous
+run's row count was zero (`zero_baseline`), its manifest is damaged
+(`baseline_damaged`), or the checkpoint naming it cannot be used
+(`baseline_unreadable`). The verdict is `indeterminate`, never `pass`. With
+`on_fail: fail` the run stops before delivering; with `on_fail: warn` it goes
+on and records the verdict. A first run reports `not_applicable` and is not
+stopped. Repair the baseline, or accept one run with `on_fail: warn`.
 
 ## `cannot tell where <table> has got to: <uri> did not answer`
 

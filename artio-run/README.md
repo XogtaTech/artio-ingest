@@ -12,6 +12,7 @@ compares run evidence against the contract's declarations.
     artio-run run contracts/customer.yaml -incremental
     artio-run status
     artio-run archive contracts/customer.yaml -to /landing/archive
+    artio-run evidence retry state/customer/runs/<ts> -contract contracts/customer.yaml
 
 artio-run adds no data-plane code: artio-extract extracts, artio-ship transfers,
 artio-load ingests. artio-run execs the binaries (PATH or `-bin-dir`), chains
@@ -57,6 +58,62 @@ events streamed one JSON object per line as they happen), `-openlineage-url`
 (or `OPENLINEAGE_URL`), `-metrics-push` (or `ARTIO_PUSHGATEWAY`),
 `-egress` (or `ARTIO_EGRESS`: the destination's egress policy for this run,
 `protected` or `permitted`; `validate` takes it too) and `-allow-delta`.
+
+## What a run reports: data, checkpoint, evidence
+
+A run does three things that settle separately, and records each in
+`<run dir>/run-state.json` under the run's id:
+
+| Part | States |
+|---|---|
+| `data` | `not_committed` (no destination was asked), `incomplete` (delivery started and did not finish everywhere), `committed`, `nothing_to_commit` |
+| `checkpoint` | `not_applicable`, `pending` (data committed, `latest` or the landing ledger not yet recorded), `published` |
+| `evidence` | `not_requested` (no Orchestra context), `pending`, `delivered`, `failed` |
+
+`rows_must_not_be_resent` is true whenever a destination may hold the rows,
+and `guidance` says what to do next. `run.json` carries the same record as it
+stood when the manifest was sealed (`delivery`, with evidence at most
+`pending`, because the bundle attests to `run.json` and is written after it);
+`run-state.json` is the record that moves on. The run's metrics are derived
+from those two files after they are written: `artio_run_last_data_committed`
+(1 means never resend), `artio_run_last_stage_state{stage,state}`, and
+`artio_run_last_succeeded`, which is 1 only when nothing is left to do.
+
+Exit codes of `run`: `0` finished; `1` failed (the state file says whether
+any rows were sent); `2` usage; `3` the rows committed and something after
+them is pending. **On 3, do not run the window again or resend the rows.**
+The message names what is pending:
+
+- evidence: `artio-run evidence retry <run-dir|run-id> -contract <contract.yaml>`
+  rebuilds the bundle from the run's own record and writes it, moving no
+  data. The contract must be the file the run executed (its digest is
+  checked); the Orchestra context and evidence path default to the run's,
+  and `-artio-orchestra-context` / `-evidence-out` override them.
+- checkpoint: make the state directory writable; the next run of the
+  contract records the pending checkpoint (ledger entry, then `latest`)
+  before it reads anything, so it continues from the committed batch.
+- archive: `artio-run archive <contract.yaml> -to <dir>`.
+
+`latest` is published atomically and read back: a symlink renamed into
+place, or, where symlinks are unavailable, a regular file written and
+renamed. A failure to publish it is reported, never ignored. An unbounded
+read happens only on a verified first run — no `latest` and no run that
+recorded success. A `latest` that cannot be read, names something that is
+not a run, or names a run whose extract manifest has gone stops the run
+rather than reading from the beginning; so does a missing `latest` beside
+runs that succeeded.
+
+## History-scoped DQ verdicts
+
+`row_count_delta_pct_max` reports one of five verdicts, with a `reason` when
+it was not a plain comparison: `pass` and `fail` (compared), `warn` (failed,
+`on_fail: warn`), `not_applicable` (`first_run`: nothing to compare), and
+`indeterminate` (`zero_baseline`, `baseline_damaged`, `baseline_unreadable`:
+the comparison could not be made). An indeterminate result follows the
+rule's `on_fail`: `fail` stops the run, `warn` records it and goes on. It is
+never a pass. The verdicts and reasons are in `run.json`, the evidence
+bundle (`dq`, beside `delivery`), the metrics
+(`artio_run_last_dq_checks{verdict}`) and the onboarding page.
 
 The business date is the day the data is for, `YYYY-MM-DD`, from
 `-business-date`, else `ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE` or
@@ -422,7 +479,8 @@ artio-run run contracts/customer.yaml \
     -evidence-out handoff/artio-orchestra-evidence.json
 ```
 
-The evidence bundle (schema 1.1.0) contains the business date and API-ready
+The evidence bundle (schema 1.1.0) contains the business date, the run's
+`delivery` state and its `dq` verdicts (both additive), and API-ready
 `ArtifactReference`, `DatasetVersion`, and `EvidenceEvent` payloads plus
 OpenLineage 2.0.2 `RunEvent` payloads. Each run collects `START` and
 `COMPLETE` or `FAIL` events with one UUID, the physical input and output

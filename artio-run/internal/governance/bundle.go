@@ -181,6 +181,36 @@ type Run struct {
 
 	// JobDescription is a one-line summary shown beside the job in the UI.
 	JobDescription string
+
+	// DQ is every data-quality verdict the run reached, with the reason when
+	// a check was not a plain comparison. Carried so a reader of the bundle
+	// can tell a pass from a check that did not apply or could not compare.
+	DQ []DQResult
+
+	// Delivery is the state of the run's data and checkpoint. The bundle is
+	// itself the evidence, so its presence is the evidence state.
+	Delivery *Delivery
+}
+
+// DQResult is one data-quality verdict: pass, warn, fail, not_applicable or
+// indeterminate.
+type DQResult struct {
+	Check   string `json:"check"`
+	Verdict string `json:"verdict"`
+	Detail  string `json:"detail,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	OnFail  string `json:"on_fail,omitempty"`
+}
+
+// Delivery says what happened to the run's rows and its checkpoint.
+type Delivery struct {
+	// Data is not_committed, incomplete, committed or nothing_to_commit.
+	Data string `json:"data"`
+	// Checkpoint is not_applicable, pending or published.
+	Checkpoint string `json:"checkpoint"`
+	// RowsMustNotBeResent is true when any destination may hold the rows:
+	// a caller must not send this window again.
+	RowsMustNotBeResent bool `json:"rows_must_not_be_resent"`
 }
 
 type LineageDataset struct {
@@ -299,11 +329,15 @@ type OpenLineageField struct {
 }
 
 type Bundle struct {
-	SchemaVersion     string                `json:"schema_version"`
-	ProjectID         string                `json:"project_id"`
-	DatasetID         string                `json:"dataset_id"`
-	NativeRunID       string                `json:"native_run_id"`
-	BusinessDate      string                `json:"business_date,omitempty"`
+	SchemaVersion string `json:"schema_version"`
+	ProjectID     string `json:"project_id"`
+	DatasetID     string `json:"dataset_id"`
+	NativeRunID   string `json:"native_run_id"`
+	BusinessDate  string `json:"business_date,omitempty"`
+	// Delivery and DQ are additive within schema 1.x: a reader that does not
+	// know them passes them through.
+	Delivery          *Delivery             `json:"delivery,omitempty"`
+	DQ                []DQResult            `json:"dq,omitempty"`
 	Artifacts         []Artifact            `json:"artifacts"`
 	DatasetVersions   []DatasetVersion      `json:"dataset_versions"`
 	EvidenceEvents    []EvidenceEvent       `json:"evidence_events"`
@@ -320,6 +354,8 @@ func Write(path string, context *Context, run Run) error {
 		DatasetID:     context.DatasetID,
 		NativeRunID:   run.NativeRunID,
 		BusinessDate:  run.BusinessDate,
+		Delivery:      run.Delivery,
+		DQ:            run.DQ,
 		Artifacts:     []Artifact{}, DatasetVersions: []DatasetVersion{}, EvidenceEvents: []EvidenceEvent{},
 		OpenLineageEvents: openLineageEvents(context, run),
 	}

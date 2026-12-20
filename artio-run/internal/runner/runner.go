@@ -88,8 +88,9 @@ type stepRecord struct {
 	ExitCode     int      `json:"exit_code"`
 	StartedAt    string   `json:"started_at"`
 	CompletedAt  string   `json:"completed_at"`
-
-	seconds float64 // wall time, for the metrics; the strings above are the record
+	// Seconds is the step's wall time. Recorded so the run's metrics can be
+	// derived from what was persisted rather than from the process's memory.
+	Seconds float64 `json:"seconds"`
 }
 
 // runManifest is the chain-of-custody root document for one run.
@@ -137,12 +138,39 @@ type runManifest struct {
 	SelfSHA256  string                   `json:"self_sha256"`
 	Labels      map[string]string        `json:"labels,omitempty"`
 	Orchestra   *governance.Context      `json:"artio-orchestra,omitempty"`
+
+	// Delivery is the state of the run's data, checkpoint and evidence when
+	// this manifest was sealed. The evidence is delivered after the manifest
+	// it attests to, so here it is at most "pending"; run-state.json beside
+	// this file is the record that moves on.
+	Delivery *RunState `json:"delivery,omitempty"`
 }
+
+// DQ verdicts.
+//
+// pass and fail are comparisons that were made. not_applicable is a check
+// with nothing to compare against on a verified first run. indeterminate is a
+// comparison that could not be made — the baseline exists and cannot be read,
+// or is zero — and is never reported as a pass: the contract's on_fail decides
+// whether it stops the run. warn is a failed comparison the contract accepts.
+const (
+	VerdictPass          = "pass"
+	VerdictWarn          = "warn"
+	VerdictFail          = "fail"
+	VerdictNotApplicable = "not_applicable"
+	VerdictIndeterminate = "indeterminate"
+)
 
 type dqResult struct {
 	Check   string `json:"check"`
-	Verdict string `json:"verdict"` // pass | warn | fail
+	Verdict string `json:"verdict"` // pass | warn | fail | not_applicable | indeterminate
 	Detail  string `json:"detail,omitempty"`
+	// Reason says why a check was not a plain comparison: first_run,
+	// zero_baseline, baseline_unreadable, baseline_damaged.
+	Reason string `json:"reason,omitempty"`
+	// OnFail is the contract's choice for a check that did not pass: what an
+	// indeterminate result did to the run.
+	OnFail string `json:"on_fail,omitempty"`
 }
 
 // protection is the compliance posture of one run.
@@ -305,7 +333,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return err
 	}
-	latestLink := filepath.Join(opts.StateDir, c.Name, "latest")
 
 	// One span for the run, continuing a caller's trace when TRACEPARENT is
 	// set, and a logger that names the run on every line.
@@ -339,7 +366,10 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// A stream whose last word is STARTED cannot be told from a process that
 	// was killed, and those need telling apart.
 	defer func() {
-		if err != nil {
+		// A run whose rows committed succeeded as far as the data goes,
+		// whatever is left to record; its exit says what that is.
+		var committed *CommittedError
+		if err != nil && !errors.As(err, &committed) {
 			stream.run("FAILED")
 			return
 		}
@@ -370,87 +400,186 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// The control file that released this run, if one did; set once the
 	// flow is known, read by the success tail below.
 	var marker *Marker
+	contractStateDir := filepath.Join(opts.StateDir, c.Name)
+	evidenceRequested := opts.Orchestra != nil
+	evidencePath := opts.EvidenceOut
+	if evidenceRequested && evidencePath == "" {
+		evidencePath = filepath.Join(runDir, "artio-orchestra-evidence.json")
+	}
+	state := &RunState{
+		RunID: runID, Contract: c.Name, RunDir: runDir,
+		Data: DataNotCommitted, Checkpoint: CheckpointNotApplicable,
+		Evidence: EvidenceNotRequested,
+	}
+	if evidenceRequested {
+		state.Evidence, state.EvidencePath = EvidencePending, evidencePath
+	}
+	// deliveryStarted is set once a destination has been asked to commit this
+	// run's batch: from there on a failure may have left rows behind.
+	deliveryStarted := false
+
+	// deliverEvidence writes the bundle and records how that went. The
+	// bundle attests to run.json, so it comes after it.
+	deliverEvidence := func() {
+		if !evidenceRequested {
+			return
+		}
+		state.EvidenceAttempts++
+		if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
+			state.Evidence, state.EvidenceError = EvidenceFailed, err.Error()
+			log.ErrorContext(ctx, "evidence not delivered", "path", evidencePath, "error", err)
+			return
+		}
+		state.Evidence, state.EvidenceError = EvidenceDelivered, ""
+	}
+
+	// publishMetrics publishes what was persisted: the run manifest and the
+	// run state as they are on disk. Only when those cannot be read does it
+	// fall back to memory, and it says so.
+	publishMetrics := func(outcome string, persisted bool) {
+		err := errors.New("the run state was not recorded")
+		if persisted {
+			err = gauges.recordDurable(runDir)
+		}
+		if err != nil {
+			log.WarnContext(ctx, "metrics from memory: the persisted run could not be read", "error", err)
+			gauges.record(c, rm, started, outcome, extractM)
+			gauges.recordState(c.Name, *state)
+		}
+		publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
+	}
+
 	fail := func(err error) error {
 		rm.Outcome = "failed"
 		runSpan.Error(err)
 		log.ErrorContext(ctx, "run failed", "error", err)
-		gauges.record(c, rm, started, "failed", extractM)
-		publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
-		if writeErr := writeRunManifest(rm, runDir); writeErr != nil {
-			return fmt.Errorf("%w; write run manifest: %v", err, writeErr)
+		if deliveryStarted {
+			state.Data = DataIncomplete
 		}
+		snapshot := *state
+		snapshot.settle()
+		rm.Delivery = &snapshot
+		writeErr := writeRunManifest(rm, runDir)
 		if lineageErr := emitLineage(c, rm, opts, runDir); lineageErr != nil {
 			fmt.Fprintln(os.Stderr, lineageErr)
 		}
-		if evidenceErr := writeGovernanceBundle(c, rm, opts, runDir); evidenceErr != nil {
-			return fmt.Errorf("%w; write Artio Orchestra evidence: %v", err, evidenceErr)
+		if writeErr == nil {
+			deliverEvidence()
+		} else if evidenceRequested {
+			state.Evidence, state.EvidenceError = EvidenceFailed, "run manifest not written: "+writeErr.Error()
+		}
+		stateErr := saveRunState(runDir, state)
+		publishMetrics("failed", stateErr == nil && writeErr == nil)
+		if writeErr != nil {
+			return fmt.Errorf("%w; write run manifest: %v", err, writeErr)
+		}
+		if state.Evidence == EvidenceFailed {
+			return fmt.Errorf("%w; write Artio Orchestra evidence: %s", err, state.EvidenceError)
+		}
+		if stateErr != nil {
+			return fmt.Errorf("%w; write run state: %v", err, stateErr)
 		}
 		return err
 	}
 
-	succeed := func() error {
-		// ── success: run manifest + latest link ───────────────────────
+	// succeed is reached when every destination has committed the batch, or
+	// when there was nothing to send. From here on nothing may be reported as
+	// a failure of the data: what is left — the checkpoint, the evidence, the
+	// archive — is recorded part by part, and each can be finished without
+	// sending the rows again.
+	succeed := func(data string) error {
 		rm.Outcome = "succeeded"
 		runSpan.OK()
-		// The file's fate is part of the run's record, so it is settled
-		// before the manifest is written: the ledger entry, then the move
-		// the contract asks for.
+		state.Data = data
+		state.Checkpoint = CheckpointPending
+		// Recorded before anything else is attempted, so a process that dies
+		// after the commit leaves a run directory that says the rows landed.
+		if err := saveRunState(runDir, state); err != nil {
+			log.ErrorContext(ctx, "run state not recorded", "error", err)
+		}
+
+		// ── the checkpoint: the ledger entry, then `latest` ──────────
+		var checkpointErr error
 		if rm.SourcePattern != "" && rm.SourceFile != "" {
 			if err := recordLanded(opts.StateDir, c.Name, rm.SourceFile, runID); err != nil {
-				return fmt.Errorf("record landed file: %w", err)
+				checkpointErr = fmt.Errorf("record landed file: %w", err)
 			}
 		}
-		// The contract's last word on a file: once ingested, moved to the
-		// archive it names. After the ledger, so a run that fails between
-		// the two is retried against the same file where it still is.
-		if c.Source.ArchiveTo != "" {
+		if checkpointErr == nil {
+			checkpointErr = publishCheckpoint(contractStateDir, filepath.Join("runs", ts))
+		}
+		if checkpointErr != nil {
+			state.CheckpointError = checkpointErr.Error()
+			log.ErrorContext(ctx, "data committed, checkpoint pending", "error", checkpointErr)
+		} else {
+			state.Checkpoint = CheckpointPublished
+		}
+
+		// The contract's last word on a file: once ingested and recorded,
+		// moved to the archive it names. Only after the checkpoint, so a
+		// file whose ingestion is not yet recorded stays where the next run
+		// looks for it.
+		if checkpointErr == nil && c.Source.ArchiveTo != "" {
 			if sf := sourceFile(c); sf != nil && *sf != "" && !isPattern(*sf) {
 				dest, err := archiveFile(opts.StateDir, c.Name, *sf, runID, c.Source.ArchiveTo)
 				if err != nil {
-					return fmt.Errorf("archive: %w", err)
-				}
-				rm.ArchivedTo = dest
-				log.InfoContext(ctx, "archived", "from", *sf, "to", dest)
-				fmt.Printf("artio-run: archived %s -> %s\n", *sf, dest)
-				if marker != nil && marker.Path != "" {
-					// The control file goes with the data it described.
-					if mdest, err := archiveFile(opts.StateDir, c.Name, marker.Path, runID, c.Source.ArchiveTo); err == nil {
-						fmt.Printf("artio-run: archived %s -> %s\n", marker.Path, mdest)
-					} else {
-						fmt.Fprintf(os.Stderr, "artio-run: marker not archived: %v\n", err)
+					state.ArchiveError = err.Error()
+					fmt.Fprintf(os.Stderr, "artio-run: source not archived: %v\n", err)
+				} else {
+					rm.ArchivedTo = dest
+					log.InfoContext(ctx, "archived", "from", *sf, "to", dest)
+					fmt.Printf("artio-run: archived %s -> %s\n", *sf, dest)
+					if marker != nil && marker.Path != "" {
+						// The control file goes with the data it described.
+						if mdest, err := archiveFile(opts.StateDir, c.Name, marker.Path, runID, c.Source.ArchiveTo); err == nil {
+							fmt.Printf("artio-run: archived %s -> %s\n", marker.Path, mdest)
+						} else {
+							fmt.Fprintf(os.Stderr, "artio-run: marker not archived: %v\n", err)
+						}
 					}
 				}
 			}
 		}
-		gauges.record(c, rm, started, "succeeded", extractM)
-		publish(log, opts.Metrics, runDir, opts.MetricsPush, c.Name)
+
+		// ── the record: run.json, lineage, evidence ──────────────────
+		snapshot := *state
+		snapshot.settle()
+		rm.Delivery = &snapshot
 		if err := writeRunManifest(rm, runDir); err != nil {
-			return err
+			if evidenceRequested {
+				state.Evidence, state.EvidenceError = EvidenceFailed, "run manifest not written: "+err.Error()
+			}
+			log.ErrorContext(ctx, "run manifest not written", "error", err)
+		} else {
+			if err := emitLineage(c, rm, opts, runDir); err != nil {
+				// Not fatal: the rows moved. Say so loudly and carry on.
+				fmt.Fprintln(os.Stderr, err)
+			}
+			deliverEvidence()
 		}
-		if err := emitLineage(c, rm, opts, runDir); err != nil {
-			// Not fatal: the rows moved. Say so loudly and carry on.
-			fmt.Fprintln(os.Stderr, err)
+		stateErr := saveRunState(runDir, state)
+		if stateErr != nil {
+			// The parts are done or not regardless; only their record is
+			// missing, and the exit below still says which.
+			fmt.Fprintf(os.Stderr, "artio-run: run state not recorded: %v\n", stateErr)
 		}
-		if err := writeGovernanceBundle(c, rm, opts, runDir); err != nil {
-			return err
+		publishMetrics("succeeded", stateErr == nil)
+
+		if state.Complete() {
+			log.InfoContext(ctx, "run succeeded", "duration", time.Since(started).Round(time.Millisecond), "steps", len(rm.Steps))
+			fmt.Printf("artio-run: run succeeded — %s\n", runDir)
+			return nil
 		}
-		// Flip `latest` atomically. Remove-then-symlink leaves a window where
-		// the link does not exist; an incremental run resolving it in that window
-		// would conclude there is no previous run and silently extract in full.
-		// Symlink-to-temp + rename replaces in one step on the same filesystem.
-		target := filepath.Join("runs", ts)
-		tmp := latestLink + ".tmp"
-		_ = os.Remove(tmp)
-		if err := os.Symlink(target, tmp); err != nil {
-			// non-fatal (e.g. filesystems without symlinks): record a pointer file
-			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o600)
-		} else if err := os.Rename(tmp, latestLink); err != nil {
-			_ = os.Remove(tmp)
-			_ = os.WriteFile(latestLink, []byte(target+"\n"), 0o600)
-		}
-		log.InfoContext(ctx, "run succeeded", "duration", time.Since(started).Round(time.Millisecond), "steps", len(rm.Steps))
-		fmt.Printf("artio-run: run succeeded — %s\n", runDir)
-		return nil
+		log.WarnContext(ctx, "data committed, run not finished", "pending", strings.Join(state.Pending(), ","))
+		fmt.Printf("artio-run: data committed — %s; pending: %s\n", runDir, strings.Join(state.Pending(), ", "))
+		return &CommittedError{State: *state}
+	}
+
+	// A previous run that committed its rows and could not record its
+	// checkpoint is finished first: continuing from the run before it would
+	// read its window again.
+	if err := settlePendingCheckpoints(opts.StateDir, c.Name, ts); err != nil {
+		return fail(fmt.Errorf("a previous run's checkpoint is pending and cannot be recorded: %w", err))
 	}
 
 	flow := c.Flow()
@@ -506,7 +635,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		rm.Note = fmt.Sprintf("no new file matches %s; nothing has landed since the last run", pattern)
 		log.InfoContext(ctx, "nothing landed", "pattern", pattern)
 		fmt.Printf("artio-run: %s\n", rm.Note)
-		return succeed()
+		return succeed(DataNothingToCommit)
 	}
 	if landed != "" {
 		c = withSourceFile(c, landed)
@@ -577,7 +706,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 			return fail(err)
 		}
 		// History-scoped DQ.
-		if res, err := historyDQ(c, extractM, latestLink); err != nil {
+		if res, err := historyDQ(c, extractM, contractStateDir); err != nil {
 			rm.DQ = append(rm.DQ, res...)
 			return fail(err)
 		} else {
@@ -639,6 +768,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err := markReadyForDelivery(runDir, inputManifest, extractM != nil); err != nil {
 		return fail(err)
 	}
+	deliveryStarted = true
 	if err := execStep(ctx, opts, rm, stream, "ingest", bin(opts, "artio-load"), argv, env); err != nil {
 		_ = attachStepManifest(ingestManifestPath, "ingest", rm)
 		return fail(err)
@@ -669,7 +799,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		}
 	}
 
-	return succeed()
+	return succeed(DataCommitted)
 }
 
 // ── argv builders ─────────────────────────────────────────────────────
@@ -1377,8 +1507,8 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 	cmd.Env = append(env, traceEnv(ctx)...)
 	err = cmd.Run()
 	rec.CompletedAt = time.Now().UTC().Format(time.RFC3339)
-	rec.seconds = time.Since(start).Seconds()
-	span.Set("artio.step.seconds", rec.seconds)
+	rec.Seconds = time.Since(start).Seconds()
+	span.Set("artio.step.seconds", rec.Seconds)
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			rec.ExitCode = ee.ExitCode()
@@ -1498,7 +1628,7 @@ func fieldDiff(c *contract.Contract, m *extractManifest) string {
 // Flows with no extract step (ingest-only, transfer-ingest) receive files
 // somebody else produced, and get no column-scoped checks. That is the
 // remaining hole, and it is the case where the data is least trusted.
-func historyDQ(c *contract.Contract, m *extractManifest, latestLink string) ([]dqResult, error) {
+func historyDQ(c *contract.Contract, m *extractManifest, contractStateDir string) ([]dqResult, error) {
 	var out []dqResult
 	for _, r := range c.DQ.Rules {
 		// An extract that returned nothing is far more often a broken query, a
@@ -1528,25 +1658,19 @@ func historyDQ(c *contract.Contract, m *extractManifest, latestLink string) ([]d
 		if r.Check != "row_count_delta_pct_max" {
 			continue
 		}
-		prevPath, err := latestExtractManifest(filepath.Dir(latestLink))
-		if err != nil {
-			out = append(out, dqResult{Check: r.Check, Verdict: "pass", Detail: "no prior run"})
+		prev, res := previousRowCount(r, contractStateDir)
+		if res != nil {
+			out = append(out, *res)
+			if res.Verdict == VerdictIndeterminate && r.OnFail != "warn" {
+				return out, fmt.Errorf("DQ %s could not be evaluated: %s (on_fail: fail; a check that "+
+					"cannot compare is not a pass)", r.Check, res.Detail)
+			}
 			continue
 		}
-		b, err := os.ReadFile(prevPath)
-		if err != nil {
-			out = append(out, dqResult{Check: r.Check, Verdict: "pass", Detail: "prior manifest unreadable"})
-			continue
-		}
-		var prev extractManifest
-		if json.Unmarshal(b, &prev) != nil || prev.Output.Rows == 0 {
-			out = append(out, dqResult{Check: r.Check, Verdict: "pass", Detail: "no prior row count"})
-			continue
-		}
-		deltaPct := 100.0 * float64(abs(m.Output.Rows-prev.Output.Rows)) / float64(prev.Output.Rows)
+		deltaPct := 100.0 * float64(abs(m.Output.Rows-prev)) / float64(prev)
 		if r.Value != nil && deltaPct > *r.Value {
 			res := dqResult{Check: r.Check, Verdict: "fail",
-				Detail: fmt.Sprintf("rows %d vs prior %d: delta %.1f%% > %.1f%%", m.Output.Rows, prev.Output.Rows, deltaPct, *r.Value)}
+				Detail: fmt.Sprintf("rows %d vs prior %d: delta %.1f%% > %.1f%%", m.Output.Rows, prev, deltaPct, *r.Value)}
 			if r.OnFail == "warn" {
 				res.Verdict = "warn"
 				out = append(out, res)
@@ -1561,17 +1685,54 @@ func historyDQ(c *contract.Contract, m *extractManifest, latestLink string) ([]d
 	return out, nil
 }
 
+// previousRowCount is the row count the delta is measured against, or the
+// result that stands in for the comparison when there is none to make.
+//
+// Four answers, and they are kept apart because they are different claims: a
+// count to compare with; a verified first run, where the check does not apply;
+// a baseline that exists and cannot be read or parsed; and a baseline of zero,
+// against which no percentage means anything. The last two are indeterminate,
+// never a pass — a pass is a comparison that was made.
+func previousRowCount(r contract.Rule, contractStateDir string) (int, *dqResult) {
+	indeterminate := func(reason, detail string) (int, *dqResult) {
+		return 0, &dqResult{Check: r.Check, Verdict: VerdictIndeterminate, Reason: reason,
+			Detail: detail, OnFail: r.OnFail}
+	}
+	prevPath, err := previousExtractManifest(contractStateDir)
+	if errors.Is(err, errNoPreviousRun) {
+		return 0, &dqResult{Check: r.Check, Verdict: VerdictNotApplicable, Reason: "first_run",
+			Detail: "first run of this contract: no earlier row count to compare with"}
+	}
+	if err != nil {
+		return indeterminate("baseline_unreadable", err.Error())
+	}
+	b, err := os.ReadFile(prevPath)
+	if err != nil {
+		return indeterminate("baseline_unreadable", fmt.Sprintf("prior manifest %s cannot be read: %v", prevPath, err))
+	}
+	var prev struct {
+		Output struct {
+			Rows *int `json:"rows"`
+		} `json:"output"`
+	}
+	if err := json.Unmarshal(b, &prev); err != nil {
+		return indeterminate("baseline_damaged", fmt.Sprintf("prior manifest %s is damaged: %v", prevPath, err))
+	}
+	if prev.Output.Rows == nil {
+		return indeterminate("baseline_damaged", fmt.Sprintf("prior manifest %s records no row count", prevPath))
+	}
+	if *prev.Output.Rows == 0 {
+		return indeterminate("zero_baseline", "the prior run extracted 0 rows: a percentage change from zero is undefined")
+	}
+	return *prev.Output.Rows, nil
+}
+
 func abs(x int) int {
 	if x < 0 {
 		return -x
 	}
 	return x
 }
-
-// latestExtractManifest resolves state/<name>/latest → its run dir's
-// extract manifest.
-// errNoPreviousRun is the first run of a contract asking to continue.
-var errNoPreviousRun = errors.New("no previous run (latest missing)")
 
 // sinceArgs decides where this incremental run continues from.
 //
@@ -1582,8 +1743,11 @@ var errNoPreviousRun = errors.New("no previous run (latest missing)")
 // the watermark, and for the window before the first such load. It is a cache
 // now rather than the owner.
 //
-// Nothing back from either means a first run, and reading from the beginning
-// is what a first run does.
+// Nothing back from the destinations and a verified first run locally means
+// reading from the beginning, which is what a first run does. Local history
+// that exists and cannot be read is not a first run: it is refused, because
+// an unbounded read on top of a window a destination already holds lands its
+// rows again.
 func sinceArgs(opts Options, c *contract.Contract, runDir string) ([]string, error) {
 	column, value, state := watermarkAcrossDestinations(opts, c)
 	switch state {
@@ -1628,9 +1792,16 @@ func sinceArgs(opts Options, c *contract.Contract, runDir string) ([]string, err
 		// No destination records a watermark: nothing here has been loaded by
 		// a version that writes one. The local chain is the answer until one
 		// has been, and it advances only after a wholly successful run.
-		prev, err := latestExtractManifest(filepath.Dir(filepath.Dir(runDir)))
-		if err != nil {
+		prev, err := previousExtractManifest(filepath.Dir(filepath.Dir(runDir)))
+		if errors.Is(err, errNoPreviousRun) {
 			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf(
+				"cannot tell where %s continues from: no destination records a watermark, and the "+
+					"local checkpoint cannot be used: %w. Refusing to read from the beginning, which "+
+					"would re-read rows the destination already holds; repair the checkpoint and run "+
+					"again", c.Destination.Table, err)
 		}
 
 		return []string{"-since-manifest", prev}, nil
@@ -1766,11 +1937,12 @@ func unfinishedBatch(contractStateDir string) (readyForDelivery, string, bool) {
 	if err != nil {
 		return readyForDelivery{}, "", false
 	}
+	// A pointer that cannot be read leaves newestDone empty, so every owed
+	// batch is offered again; the replay guard makes that safe, and the
+	// checkpoint itself has already been settled or refused before this.
 	newestDone := ""
-	if target, err := os.Readlink(filepath.Join(contractStateDir, "latest")); err == nil {
+	if target, err := readLatest(contractStateDir); err == nil {
 		newestDone = filepath.Base(target)
-	} else if b, err := os.ReadFile(filepath.Join(contractStateDir, "latest")); err == nil {
-		newestDone = filepath.Base(strings.TrimSpace(string(b)))
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -1924,28 +2096,10 @@ func watermarkFromCatalog(opts Options, c *contract.Contract, catalog contract.C
 	return lines[0], lines[1], true, false
 }
 
-func latestExtractManifest(contractStateDir string) (string, error) {
-	link := filepath.Join(contractStateDir, "latest")
-	target, err := os.Readlink(link)
-	if err != nil {
-		// pointer-file fallback
-		b, ferr := os.ReadFile(link)
-		if ferr != nil {
-			return "", errNoPreviousRun
-		}
-		target = strings.TrimSpace(string(b))
-	}
-	p := filepath.Join(contractStateDir, target, "extract.manifest.json")
-	if _, err := os.Stat(p); err != nil {
-		return "", fmt.Errorf("previous run has no extract manifest")
-	}
-	return p, nil
-}
-
 // ── run manifest ──────────────────────────────────────────────────────
 
 func writeRunManifest(rm *runManifest, runDir string) error {
-	rm.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+	rm.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	rm.SelfSHA256 = ""
 	pre, err := json.MarshalIndent(rm, "", "  ")
 	if err != nil {
@@ -2012,7 +2166,18 @@ func writeGovernanceBundle(c *contract.Contract, rm *runManifest, opts Options, 
 			CompletedAt: step.CompletedAt, ManifestPath: step.ManifestPath,
 		})
 	}
+	var dq []governance.DQResult
+	for _, d := range rm.DQ {
+		dq = append(dq, governance.DQResult{Check: d.Check, Verdict: d.Verdict, Detail: d.Detail,
+			Reason: d.Reason, OnFail: d.OnFail})
+	}
+	var delivery *governance.Delivery
+	if rm.Delivery != nil {
+		delivery = &governance.Delivery{Data: rm.Delivery.Data, Checkpoint: rm.Delivery.Checkpoint,
+			RowsMustNotBeResent: rm.Delivery.RowsMustNotBeResent}
+	}
 	return governance.Write(path, opts.Orchestra, governance.Run{
+		DQ: dq, Delivery: delivery,
 		NativeRunID: rm.NativeRunID, OpenLineageRunID: rm.OpenLineageRunID,
 		JobName: c.Name, Outcome: rm.Outcome,
 		StartedAt: rm.StartedAt, CompletedAt: rm.CompletedAt,

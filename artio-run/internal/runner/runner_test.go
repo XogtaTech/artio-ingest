@@ -282,6 +282,17 @@ func TestToolProcess(t *testing.T) {
 			fmt.Fprintf(f, "%s\n", flagValue(args, "-manifest"))
 			f.Close()
 		}
+		// Where each extraction continued from: the -since-manifest it was
+		// given, or "-" for an unbounded read.
+		if trace := os.Getenv("TEST_EXTRACT_SINCE_OUT"); trace != "" {
+			since := flagValue(args, "-since-manifest")
+			if since == "" {
+				since = "-"
+			}
+			f, _ := os.OpenFile(trace, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+			fmt.Fprintf(f, "%s\n", since)
+			f.Close()
+		}
 		output := flagValue(args, "-out")
 		if err := os.WriteFile(output, []byte("parquet"), 0o640); err != nil {
 			t.Fatal(err)

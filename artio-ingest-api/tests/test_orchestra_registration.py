@@ -472,3 +472,32 @@ def test_a_run_from_an_older_runner_matches_on_its_run_directory(cfg, master):
         {"status": "SUCCESS", "started_at": "2026-12-18T01:00:00Z", "correlation_id": "c-a",
          "outputs": {"stdout": f"artio-run: run succeeded — {a_dir}\n"}}]
     assert orchestra.latest_runs(cfg, ["onb-a"])["onb-a"]["rows"] == 1234
+
+
+def test_a_failed_run_whose_rows_committed_says_not_to_resend_them(cfg, master):
+    # artio-run exits 3 when the rows committed and the evidence did not, so
+    # Orchestra records FAILED; what artio-run recorded is shown beside it.
+    a_dir = _run_dir(cfg, "onb-a", "20261218T010000Z", RUN_A, 1234)
+    manifest = {"native_run_id": RUN_A, "outcome": "succeeded",
+                "delivery": {"data": "committed", "checkpoint": "published", "evidence": "pending",
+                             "rows_must_not_be_resent": True},
+                "dq": [{"check": "row_count_delta_pct_max", "verdict": "indeterminate",
+                        "reason": "zero_baseline", "on_fail": "warn"}]}
+    (a_dir / "run.json").write_text(json.dumps(manifest))
+    (a_dir / "run-state.json").write_text(json.dumps(
+        {"run_id": RUN_A, "data": "committed", "checkpoint": "published", "evidence": "failed",
+         "rows_must_not_be_resent": True, "guidance": "Do not run this window again."}))
+    master.runs["ingest-onb-a"] = [
+        {"status": "FAILED", "started_at": "2026-12-18T01:00:00Z", "correlation_id": "c-a",
+         "outputs": {"stdout": f"artio-run: run {RUN_A} started — {a_dir}\n"
+                               f"artio-run: data committed — {a_dir}; pending: evidence\n"}}]
+    r = orchestra.latest_runs(cfg, ["onb-a"])["onb-a"]
+    assert r["status"] == "FAILED"
+    assert r["delivery"] == {"data": "committed", "checkpoint": "published", "evidence": "failed",
+                             "rows_must_not_be_resent": True, "guidance": "Do not run this window again."}
+    assert r["dq"][0]["verdict"] == "indeterminate" and r["dq"][0]["reason"] == "zero_baseline"
+
+    # Without the live state, run.json's sealed record stands in.
+    (a_dir / "run-state.json").unlink()
+    r = orchestra.latest_runs(cfg, ["onb-a"])["onb-a"]
+    assert r["delivery"]["evidence"] == "pending" and r["delivery"]["rows_must_not_be_resent"] is True

@@ -108,6 +108,24 @@ jobs:
       - name: Build (delta disabled)
         run: go build ./...
 
+      # What release/package.sh and package-estate.sh put in every archive:
+      # each binary's own resolved module inventory (release/buildinfo.sh),
+      # checksummed. Proved on the extractor, the binary whose Connect
+      # version the platform matrix names: the inventory has to say the
+      # version Go actually selected, and both packagers have to call it.
+      - name: Resolved module inventory
+        if: matrix.module == 'artio-extract'
+        run: |
+          root=$(mktemp -d)
+          mkdir "$root/bin"
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$root/bin/artio-extract" ./cmd/artio-extract
+          sh ../release/buildinfo.sh "$root"
+          want=$(go list -m -f '{{.Version}}' github.com/xogtatech/artio-connect)
+          grep -F "$(printf 'github.com/xogtatech/artio-connect\t%s\t' "$want")" "$root/BUILDINFO.txt"
+          (cd "$root" && sha256sum -c SHA256SUMS)
+          grep -F release/buildinfo.sh ../release/package.sh
+          grep -F release/buildinfo.sh ../release/estate/package-estate.sh
+
       # artio-ship is shipped as a static binary for every platform its
       # Makefile names, AIX among them (the native backend is the only one
       # there). This job runs on Linux, so without this only linux/amd64 is
@@ -309,7 +327,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: shellcheck ci/no-test-jars.sh
+      - run: shellcheck ci/no-test-jars.sh release/buildinfo.sh
       - run: ci/no-test-jars.sh --self-test
 
   artio-ingest-api:

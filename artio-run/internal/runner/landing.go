@@ -133,6 +133,16 @@ func (l *landingLedger) holds(path string, size int64, mod time.Time) bool {
 	return false
 }
 
+// recordsRun reports whether a run's file is already in the ledger.
+func (l *landingLedger) recordsRun(runID string) bool {
+	for _, f := range l.Files {
+		if f.RunID == runID {
+			return true
+		}
+	}
+	return false
+}
+
 // recordLanded appends the file this run ingested to the ledger. Written
 // after the ingest commits and before `latest` moves, so a run that fails
 // between the two is retried against the same file, not the next one.

@@ -252,7 +252,7 @@
   },
   {
    "id": 9,
-   "title": "Pipelines whose last run failed",
+   "title": "Pipelines whose last run did not finish",
    "type": "stat",
    "datasource": {
     "type": "prometheus",
@@ -295,7 +295,7 @@
   },
   {
    "id": 10,
-   "title": "Failed pipelines",
+   "title": "Unfinished pipelines (value 1: rows committed, do not resend)",
    "type": "table",
    "datasource": {
     "type": "prometheus",
@@ -314,7 +314,7 @@
       "uid": "prometheus"
      },
      "refId": "A",
-     "expr": "artio_run_last_succeeded == 0",
+     "expr": "artio_run_last_data_committed and on(pipeline) (artio_run_last_succeeded == 0)",
      "legendFormat": ""
     }
    ],
