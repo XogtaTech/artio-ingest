@@ -23,7 +23,7 @@
   mount) received classified or revealed values in the clear with no
   `permitted` stated. The path (or its nearest existing parent) is now
   inspected with `fstatfs`; only filesystems known to be local disks count
-  (Linux and macOS lists in `artio-run/README.md`), and anything else is
+  (Linux, macOS and Windows lists in `artio-run/README.md`), and anything else is
   `protected`, naming the filesystem, in `validate` and `run`. artio-etl
   checks the directory each delivered file is written in again, by its open
   descriptor, up to the rename.

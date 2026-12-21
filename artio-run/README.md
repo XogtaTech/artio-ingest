@@ -260,7 +260,9 @@ network or FUSE filesystem (NFS, SMB/CIFS, 9p, Ceph, an S3 FUSE mount), or a
 filesystem not recognised as a local disk, is `protected` too, naming the
 filesystem. Linux counts ext2/3/4, xfs, btrfs, zfs, f2fs, bcachefs,
 reiserfs, jfs, vfat, exfat, ntfs, tmpfs, ramfs and overlayfs; macOS apfs,
-hfs, msdos, exfat and ufs on a local mount; other OSes none. Anything else is
+hfs, msdos, exfat and ufs on a local mount; Windows NTFS, ReFS, FAT and
+exFAT on a fixed, removable or RAM drive, after links and junctions (a share
+or mapped network drive is not); other OSes none. Anything else is
 `protected`: an object store, a catalog that keeps its own storage (an
 inline REST, Glue, BigLake or Unity catalog, a `catalogs_also` entry with
 `mirror: @table`), a mirror in another cloud, a transfer bucket. An on-site
