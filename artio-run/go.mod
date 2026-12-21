@@ -5,8 +5,8 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/xogtatech/artio-ingest/artio-obs v1.2.0
-	github.com/xogtatech/artio-ingest/artio-secrets v1.3.0
+	github.com/xogtatech/artio-ingest/artio-obs v1.2.1
+	github.com/xogtatech/artio-ingest/artio-secrets v1.5.0
 	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
 )
