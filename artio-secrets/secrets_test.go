@@ -173,6 +173,9 @@ func TestUseTriesCurrentThenPreviousThenAFreshRead(t *testing.T) {
 // kvServer is enough of Vault for KV v2 reads with versions and AppRole.
 func kvServer(t *testing.T, versions map[int]map[string]any, destroyed map[int]bool) (*httptest.Server, *[]string) {
 	t.Helper()
+	// A test Vault on this host's loopback, over plain http: the development
+	// exception, which has to be asked for (endpoint_test.go).
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	var seen []string
 	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

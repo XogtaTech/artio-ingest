@@ -418,6 +418,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		Data: DataNotCommitted, Checkpoint: CheckpointNotApplicable,
 		Evidence: EvidenceNotRequested,
 	}
+	if o := opts.Orchestra; o != nil {
+		state.orchestraIDs(o.CorrelationID, o.AttemptID, o.ScheduleInstanceID)
+	}
 	if evidenceRequested {
 		state.Evidence, state.EvidencePath = EvidencePending, evidencePath
 	}

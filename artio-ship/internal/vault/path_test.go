@@ -46,6 +46,7 @@ func (r *recorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 func askFor(t *testing.T, path string) (asked string, err error) {
 	t.Helper()
 	rec := &recorder{}
+	t.Setenv(vault.AllowLoopbackHTTPEnv, "1") // the test Vault is plain http on loopback
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
 

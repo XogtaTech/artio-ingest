@@ -537,3 +537,43 @@ func lines(t *testing.T, path string) []string {
 	}
 	return strings.Split(trimmed, "\n")
 }
+
+// Under Artio Orchestra, run-state.json names the dispatch attempt that
+// started the run (correlation_id and attempt_id, with the schedule
+// instance), copied from the execution context, so Orchestra matches the
+// file to its attempt directly. A standalone run records none of them.
+func TestRunStateNamesTheOrchestraAttempt(t *testing.T) {
+	_, opts, c, contractPath := committedRunFixture(t)
+	opts.Orchestra.AttemptID = "attempt-7"
+	opts.Orchestra.ScheduleInstanceID = "instance-3"
+	if err := Run(c, contractPath, opts); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := filepath.Glob(filepath.Join(opts.StateDir, c.Name, "runs", "*", "run-state.json"))
+	if len(runs) != 1 {
+		t.Fatalf("run-state files %v", runs)
+	}
+	var st map[string]any
+	readJSON(t, runs[0], &st)
+	if st["correlation_id"] != "correlation-1" || st["attempt_id"] != "attempt-7" ||
+		st["schedule_instance_id"] != "instance-3" || st["run_id"] == "" {
+		t.Fatalf("run-state.json %v", st)
+	}
+
+	_, alone, c2, path2 := committedRunFixture(t)
+	alone.Orchestra = nil
+	if err := Run(c2, path2, alone); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ = filepath.Glob(filepath.Join(alone.StateDir, c2.Name, "runs", "*", "run-state.json"))
+	if len(runs) != 1 {
+		t.Fatalf("run-state files %v", runs)
+	}
+	st = nil
+	readJSON(t, runs[0], &st)
+	for _, k := range []string{"correlation_id", "attempt_id", "schedule_instance_id"} {
+		if _, ok := st[k]; ok {
+			t.Errorf("a standalone run recorded %s: %v", k, st)
+		}
+	}
+}

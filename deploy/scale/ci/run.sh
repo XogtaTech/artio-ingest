@@ -329,6 +329,9 @@ ingest() {
   # which this test never is.
   (
     cd "$WORK"
+    # One runner, the services on its loopback over plain http: the
+    # development exception, which Artio refuses unless it is asked for.
+    export ARTIO_ALLOW_LOOPBACK_HTTP=1
     export ARTIO_VAULT_URI="http://127.0.0.1:$CUSTODY_BATCH_PORT" ARTIO_VAULT_PATH=/v1/batch/tokenize
     export ARTIO_VAULT_AUTH_FILE="$SECRETS/vault-auth"
     export ARTIO_KEYRING_URI="http://127.0.0.1:$KEYRING_PORT"

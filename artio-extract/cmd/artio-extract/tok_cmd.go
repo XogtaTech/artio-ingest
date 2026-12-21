@@ -303,7 +303,7 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 	// zones, two capacities.
 	var keys tokstage.KeyVault
 	if uri := strings.TrimSpace(os.Getenv(KeyringURIEnv)); uri != "" {
-		tlsCfg, err := estateTLS(uri, KeyringCAEnv, KeyringCertEnv, KeyringKeyEnv)
+		tlsCfg, err := estateTLS(KeyringURIEnv, uri, KeyringCAEnv, KeyringCertEnv, KeyringKeyEnv)
 		if err != nil {
 			return nil, err
 		}
@@ -332,7 +332,7 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 
 	var vault tokstage.Vault
 	if uri := strings.TrimSpace(os.Getenv(VaultURIEnv)); uri != "" {
-		tlsCfg, err := estateTLS(uri, VaultCAEnv, VaultCertEnv, VaultKeyEnv)
+		tlsCfg, err := estateTLS(VaultURIEnv, uri, VaultCAEnv, VaultCertEnv, VaultKeyEnv)
 		if err != nil {
 			return nil, err
 		}
@@ -412,7 +412,7 @@ func tracedClient(conc int, timeout time.Duration, tlsCfg *tls.Config) *http.Cli
 	tr.MaxIdleConnsPerHost = conc
 	tr.TLSClientConfig = tlsCfg
 	parent, _ := trace.ParentFromEnv()
-	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent)}
+	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent), CheckRedirect: NoDowngrade}
 }
 
 var (
@@ -446,20 +446,24 @@ func flushTraces() {
 }
 
 // estateTLS is how this source system talks to one vault over TLS, or nil when
-// the endpoint is plaintext — a single-host test environment, where the vault
-// is on this machine's loopback.
+// the endpoint is plain http — allowed only to a loopback address with
+// ARTIO_ALLOW_LOOPBACK_HTTP=1, a single-host development environment
+// (endpoint.go). Plain http to any other host is refused.
 //
 // An https endpoint with no CA named is refused rather than verified against
 // the system roots. The estate's certificates come from the estate's own CA;
 // falling back would turn a configuration mistake into a handshake error at
 // the first card, and the message would be about certificates rather than
 // about the variable nobody set.
-func estateTLS(endpoint, caEnv, certEnv, keyEnv string) (*tls.Config, error) {
+func estateTLS(name, endpoint, caEnv, certEnv, keyEnv string) (*tls.Config, error) {
 	ca := strings.TrimSpace(os.Getenv(caEnv))
 	cert := strings.TrimSpace(os.Getenv(certEnv))
 	key := strings.TrimSpace(os.Getenv(keyEnv))
 
-	if !strings.HasPrefix(strings.TrimSpace(endpoint), "https://") {
+	if err := CheckArtioEndpoint(name, endpoint); err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(endpoint)), "https://") {
 		if ca != "" || cert != "" || key != "" {
 			return nil, fmt.Errorf("%s is plaintext, but %s, %s or %s is set",
 				endpoint, caEnv, certEnv, keyEnv)

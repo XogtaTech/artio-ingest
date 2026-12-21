@@ -40,6 +40,10 @@ ARTIO_CORE_DB=${ARTIO_CORE_DB:-$(cat "$D/.state/core-db" 2>/dev/null || echo ora
 [ -f "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env" ] && . "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env"  # KYC_DSN: written by <core>/load.sh
 set +a
 export ARTIO_CORE_DB
+# The demo runs on one machine and reaches Custody, Keyring, Orchestra and
+# the dev Vault over plain http on loopback. Artio refuses plain http to its
+# own services unless this is set, and then only to a loopback address.
+export ARTIO_ALLOW_LOOPBACK_HTTP=1
 export ARTIO_VAULT_URI="http://127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT"      # custody's batch door, forwarded from tok-tokenize
 export ARTIO_VAULT_PATH=/v1/batch/tokenize
 export ARTIO_VAULT_AUTH=batch-door-in-cde            # the batch door is inside the CDE and unauthenticated

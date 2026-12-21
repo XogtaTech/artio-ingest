@@ -182,7 +182,8 @@ Examples:
 	f.StringVar(&cfg.Source, "source", "", "Source: local path, HTTPS URL, or ABFSS URL (required)")
 
 	// ── Vault connectivity ──────────────────────────────────────────────────
-	f.StringVar(&cfg.VaultAddr, "vault-addr", cfg.VaultAddr, "Vault server URL")
+	f.StringVar(&cfg.VaultAddr, "vault-addr", os.Getenv("VAULT_ADDR"),
+		"Vault server URL, https (default $VAULT_ADDR); plain http only to a loopback address with ARTIO_ALLOW_LOOPBACK_HTTP=1")
 	f.StringVar(&cfg.VaultNamespace, "vault-namespace", "", "Vault namespace (Enterprise/HCP)")
 	f.StringVar(&cfg.VaultCACert, "vault-cacert", os.Getenv("VAULT_CACERT"),
 		"PEM CA bundle that signed the Vault's certificate (default $VAULT_CACERT, else the system roots); "+

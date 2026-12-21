@@ -77,6 +77,9 @@ def vault(monkeypatch):
     srv = http.server.HTTPServer(("127.0.0.1", 0), _KV)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
+    # A test Vault on loopback over plain http: the development exception,
+    # which has to be asked for (test_endpoints.py).
+    monkeypatch.setenv("ARTIO_ALLOW_LOOPBACK_HTTP", "1")
     monkeypatch.setenv("VAULT_ADDR", f"http://127.0.0.1:{srv.server_port}")
     monkeypatch.setenv("VAULT_ROLE_ID", "rid")
     monkeypatch.setenv("VAULT_SECRET_ID", "sid")
