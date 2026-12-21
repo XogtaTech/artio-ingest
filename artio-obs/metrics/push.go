@@ -10,6 +10,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	secrets "github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
 // Push sends the registry to a Prometheus Pushgateway.
@@ -59,7 +61,14 @@ func (r *Registry) Push(ctx context.Context, gateway, job string, grouping map[s
 		return err
 	}
 	req.Header.Set("Content-Type", ContentType)
-	resp, err := http.DefaultClient.Do(req)
+	// Proxies as every Artio HTTPS client: HTTPS_PROXY/NO_PROXY honoured,
+	// the host-local destinations always direct, a malformed variable
+	// refused (artio-secrets ProxyTransport).
+	tr, err := secrets.ProxyTransport()
+	if err != nil {
+		return fmt.Errorf("metrics: push to %s: %w", gateway, err)
+	}
+	resp, err := (&http.Client{Transport: tr}).Do(req)
 	if err != nil {
 		return fmt.Errorf("metrics: push to %s: %w", gateway, err)
 	}

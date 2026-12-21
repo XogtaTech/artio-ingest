@@ -1711,7 +1711,7 @@ func (c *Contract) validateConnector() error {
 	if c.Extract.WatermarkColumn != "" && c.Source.Contract != "v2" {
 		return fmt.Errorf("extract.watermark_column on a %s source: under connector contract v1 a connector reads "+
 			"its table or query whole (v1 has no predicate to push down), so each run merges a full read; "+
-			"set source.contract: v2 (experimental) for a watermark, or put the predicate in source.query "+
+			"set source.contract: v2 for a watermark, or put the predicate in source.query "+
 			"with ${run.*} values", c.Source.Kind)
 	}
 	if c.Extract.Parallel > 1 {

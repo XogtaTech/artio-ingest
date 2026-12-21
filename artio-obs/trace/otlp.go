@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	secrets "github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
 // OTLP exports spans to an OTLP/HTTP endpoint as JSON.
@@ -25,7 +27,9 @@ type OTLP struct {
 	URL string
 	// Headers are sent with every export, for endpoints that authenticate.
 	Headers map[string]string
-	// Client defaults to one with a 10s timeout.
+	// Client defaults to one with a 10s timeout whose transport honours
+	// HTTPS_PROXY/NO_PROXY with the host-local destinations always direct
+	// (artio-secrets ProxyTransport).
 	Client *http.Client
 }
 
@@ -48,7 +52,9 @@ func (o *OTLP) Export(ctx context.Context, spans []*Span) error {
 	}
 	c := o.Client
 	if c == nil {
-		c = &http.Client{Timeout: 10 * time.Second}
+		if c, err = exportClient(); err != nil {
+			return fmt.Errorf("trace: export to %s: %w", o.URL, err)
+		}
 	}
 	resp, err := c.Do(req)
 	if err != nil {
@@ -102,7 +108,23 @@ func FromEnv(service string, opts ...Option) (*Provider, error) {
 		// caller is told why.
 		return New(service, nil, opts...), err
 	}
-	return New(service, &OTLP{URL: u, Headers: headers}, opts...), nil
+	// A malformed proxy variable leaves tracing off and is the error
+	// returned, as a refused header is; a proxy in use is announced once.
+	client, err := exportClient()
+	if err != nil {
+		return New(service, nil, opts...), err
+	}
+	return New(service, &OTLP{URL: u, Headers: headers, Client: client}, opts...), nil
+}
+
+// exportClient is the default export client: a 10s timeout, and the
+// proxies every Artio HTTPS client honours.
+func exportClient() (*http.Client, error) {
+	tr, err := secrets.ProxyTransport()
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Timeout: 10 * time.Second, Transport: tr}, nil
 }
 
 // The OTLP JSON shapes. Only the fields a span needs.

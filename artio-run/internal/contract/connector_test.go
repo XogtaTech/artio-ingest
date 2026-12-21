@@ -52,7 +52,7 @@ func TestOptionsAreOnlyForConnectors(t *testing.T) {
 	}
 }
 
-// Connector contract v2 (experimental) is a connector source's choice, and
+// Connector contract v2 is a connector source's choice, and
 // the one that lets it keep a watermark; it changes nothing else a connector
 // is refused.
 func TestConnectorContractV2(t *testing.T) {

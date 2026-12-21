@@ -45,9 +45,13 @@ func requireSnapshotPath(want connectv2.Consistency, version int, kind string) e
 }
 
 // recordConsistency puts the read's effective consistency, and its snapshot
-// when it had one, in the manifest. A v1 read is best effort.
+// when it had one, in the manifest, with the transport the connector
+// reported. A v1 read is best effort, and its transport unreported: the v1
+// contract has no way to report one, and an unreported transport is never
+// recorded as verified.
 func recordConsistency(m *manifest.Manifest, v2 *v2Rows) {
 	m.Source.Consistency = string(connectv2.ConsistencyBestEffort)
+	m.Source.Transport = connectv2.TransportUnreported
 	if v2 == nil {
 		return
 	}
@@ -55,4 +59,6 @@ func recordConsistency(m *manifest.Manifest, v2 *v2Rows) {
 		m.Source.Consistency = string(c)
 	}
 	m.Source.Snapshot = v2.read.Plan.Snapshot
+	t := v2.read.Plan.ReportedTransport()
+	m.Source.Transport, m.Source.TransportSettings, m.Source.TransportNote = t.Value, t.Settings, t.Note
 }

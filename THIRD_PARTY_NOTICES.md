@@ -2,7 +2,7 @@
 
 ## gomainframe
 
-This platform uses `github.com/xogtatech/gomainframe` (v1.3.0, the version
+This platform uses `github.com/xogtatech/gomainframe` (v1.4.1, the version
 `artio-decode/go.mod` and `artio-extract/go.mod` require), a pure-Go
 mainframe decoding module distributed under the Apache License 2.0. Its
 Latin-1 national EBCDIC code-page tables are generated from ICU `.ucm`
@@ -82,7 +82,7 @@ artio-decode module and gomainframe are both distributed under that license.
 ## mainframeconv
 
 `artio-decode` and `artio-extract` use `github.com/xogtatech/mainframeconv` (at
-the version their `go.mod` files require, v1.1.1), the conversion from
+the version their `go.mod` files require, v1.4.0), the conversion from
 mainframe records to Arrow and Parquet, distributed under the Apache License
 2.0. Its NOTICE file:
 

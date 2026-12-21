@@ -124,7 +124,7 @@ if [ "${ARTIO_SKIP_TOOLS:-0}" != 1 ]; then
   CONN=${ARTIO_CONNECTORS_DIR:-$HOME/.artio/connectors}
   mkdir -p "$CONN"
   # shellcheck disable=SC2043 # one connector today; the list is where another is added
-  for c in github.com/xogtatech/artio-connector-mongodb@v0.1.0; do
+  for c in github.com/xogtatech/artio-connector-mongodb@v0.5.0; do
     printf '  %-30s' "$(basename "${c%@*}")"
     GOBIN="$CONN" go install -trimpath -ldflags "-s -w" "$c"
     echo ok

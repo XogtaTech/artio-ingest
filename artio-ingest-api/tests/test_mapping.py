@@ -65,7 +65,7 @@ def test_missing_table_reports_no_reason(monkeypatch):
     def _404(url, timeout=0):
         raise urllib.error.HTTPError(url, 404, "not found", {}, None)
 
-    monkeypatch.setattr(mapping.urllib.request, "urlopen", _404)
+    monkeypatch.setattr(mapping, "_open", _404)
     cols, reason = mapping.live_table_columns("https://catalog.local", "raw.customers")
     assert cols is None and reason is None
 
@@ -77,7 +77,7 @@ def test_unreachable_catalog_reports_a_reason(monkeypatch):
     def _down(url, timeout=0):
         raise urllib.error.URLError("Name or service not known")
 
-    monkeypatch.setattr(mapping.urllib.request, "urlopen", _down)
+    monkeypatch.setattr(mapping, "_open", _down)
     cols, reason = mapping.live_table_columns("https://catalog.local", "raw.customers")
     assert cols is None
     assert reason and "unreachable" in reason
@@ -92,7 +92,7 @@ def test_unreachable_catalog_is_not_asked_twice(monkeypatch):
         calls.append(url)
         raise urllib.error.URLError("down")
 
-    monkeypatch.setattr(mapping.urllib.request, "urlopen", _down)
+    monkeypatch.setattr(mapping, "_open", _down)
     for _ in range(5):
         mapping.live_table_columns("https://catalog.local", "raw.customers")
     assert len(calls) == 1
@@ -102,7 +102,7 @@ def test_recovery_is_noticed(monkeypatch):
     def _down(url, timeout=0):
         raise urllib.error.URLError("down")
 
-    monkeypatch.setattr(mapping.urllib.request, "urlopen", _down)
+    monkeypatch.setattr(mapping, "_open", _down)
     _, reason = mapping.live_table_columns("https://catalog.local", "raw.customers")
     assert reason
 
@@ -120,7 +120,7 @@ def test_recovery_is_noticed(monkeypatch):
         def read(self):
             return b'{"metadata": {"current-schema-id": 0, "schemas": [{"schema-id": 0, "fields": [{"name": "card_number", "type": "string", "required": false}]}]}}'
 
-    monkeypatch.setattr(mapping.urllib.request, "urlopen", lambda url, timeout=0: _Resp())
+    monkeypatch.setattr(mapping, "_open", lambda url, timeout=0: _Resp())
     monkeypatch.setattr(mapping.json, "load", lambda r: __import__("json").loads(r.read()))
     cols, reason = mapping.live_table_columns("https://catalog.local", "raw.customers")
     assert reason is None
@@ -131,7 +131,7 @@ def test_non_http_catalog_uri_is_never_opened(monkeypatch, tmp_path):
     # catalog_uri is a draft field an API caller writes; a file:// URI must
     # not make the API read a local file and return what it parsed.
     opened = []
-    monkeypatch.setattr(mapping.urllib.request, "urlopen",
+    monkeypatch.setattr(mapping, "_open",
                         lambda url, timeout=0: opened.append(url))
     cols, reason = mapping.live_table_columns(f"file://{tmp_path}", "raw.customers")
     assert opened == []
@@ -145,6 +145,6 @@ def test_table_parts_are_quoted_into_the_path(monkeypatch):
         seen.append(url)
         raise urllib.error.HTTPError(url, 404, "not found", {}, None)
 
-    monkeypatch.setattr(mapping.urllib.request, "urlopen", _404)
+    monkeypatch.setattr(mapping, "_open", _404)
     mapping.live_table_columns("https://catalog.local", "../admin?x=1.t#y")
     assert seen == ["https://catalog.local/v1/namespaces/..%2Fadmin%3Fx%3D1/tables/t%23y"]
