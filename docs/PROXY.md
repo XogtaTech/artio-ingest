@@ -96,6 +96,19 @@ be handed to one on their behalf.
   name, or an address compared as an address), `kubernetes.default`,
   `kubernetes.default.svc` and the names under it.
 
+An address is recognised however it is written, because the resolver the
+HTTP stack ends up in may read it as one even where the URL parser does not:
+a host of one to four all-numeric parts is read as `inet_aton` reads it
+(each part decimal, `0x` hex or `0`-led octal, the last part filling the
+remaining bytes), so `2852039166`, `0xa9fea9fe`, `0251.0376.0251.0376`,
+`169.254.43518` and `169.16689662` are all `169.254.169.254`; an address in
+the NAT64 well-known prefix `64:ff9b::/96` is read as the IPv4 address it
+embeds; an IPv6 address in any spelling (leading zeros, upper case, written
+out in full) is compared as an address. A numeric form that does not make an
+IPv4 address (`08.1.1.1`, `4294967296`) is a name. These readings decide
+only what is always direct; `NO_PROXY` address and CIDR entries match
+address literals as written.
+
 ## The vectors
 
 Each case in `proxy-conformance.json` sets exactly the variables in `env` —
