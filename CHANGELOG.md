@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Security
+- One proxy rule, as test vectors: `docs/PROXY.md` is the rule and
+  `docs/proxy-conformance.json` its vectors, which every implementation in
+  the estate loads in its tests (here: the Go `proxy.go` in every module
+  that carries it, now including artio-obs, and artio-ingest-api's
+  `egressproxy.py`; other repositories diff-check their copy of the file
+  against this one). The copies had drifted; each is fixed to the vectors:
+  - a `NO_PROXY` entry `IP:port` now exempts that port only (the port was
+    dropped, so the exemption silently covered every port of the address);
+  - `fd00:ec2::23`, `kubernetes.default.svc.*`, IPv4-mapped loopback and
+    link-local addresses and zoned `fe80::` addresses are always direct;
+  - a malformed `NO_PROXY` entry (a URL, a path, a bad or empty port, a
+    CIDR with a port, a misplaced wildcard, `a..b`, a partial address such
+    as `10.0.0`) is refused at startup naming the variable and the entry's
+    position, where most were accepted and matched nothing or something
+    unintended;
+  - an upper-case and a lower-case spelling of one variable set to
+    different values is refused instead of one silently winning;
+  - a name entry no longer matches an IP-literal destination;
+  - a proxy URL without a port is recorded and used with the scheme's
+    default port written.
+- artio-obs reaches the OTLP endpoint and the Pushgateway through its own
+  copy of the proxy rule (`internal/egress`) rather than the pinned
+  artio-secrets', so the rule it applies is the one in this tree.
+
 ### Fixed
 - The platform demo reaches Artio Custody's batch door again. Since Artio
   Custody v1.5.0 every link in its test environment is https, the batch
