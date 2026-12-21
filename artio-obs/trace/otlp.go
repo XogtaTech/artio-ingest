@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/xogtatech/artio-ingest/artio-obs/internal/egress"
+	"github.com/xogtatech/artio-ingest/artio-obs/internal/endpoint"
 )
 
 // OTLP exports spans to an OTLP/HTTP endpoint as JSON.
@@ -22,15 +23,32 @@ import (
 // Content-Type. The encoding follows the OTLP specification's JSON mapping,
 // whose two surprises are that ids are hex strings rather than base64 and
 // that 64-bit integers are strings.
+//
+// The collector is the customer's observability infrastructure, so plain
+// http to it is allowed, warned once and recorded (artio-etl ADR 0004); a
+// credential header is never sent over http except to a loopback address,
+// and the URL never carries user info (internal/endpoint).
 type OTLP struct {
-	// URL is the full traces endpoint, e.g. http://collector:4318/v1/traces.
+	// URL is the full traces endpoint, e.g. https://collector:4318/v1/traces.
 	URL string
 	// Headers are sent with every export, for endpoints that authenticate.
 	Headers map[string]string
 	// Client defaults to one with a 10s timeout whose transport honours
 	// HTTPS_PROXY/NO_PROXY with the host-local destinations always direct
-	// (internal/egress ProxyTransport, the estate's proxy rule).
+	// (internal/egress ProxyTransport, the estate's proxy rule) and which
+	// follows a redirect only to the same scheme, host and port, so the
+	// headers are never replayed to another host.
 	Client *http.Client
+}
+
+// carriesCredential reports whether any header is a credential.
+func (o *OTLP) carriesCredential() bool {
+	for k, v := range o.Headers {
+		if credentialHeader(k, v) {
+			return true
+		}
+	}
+	return false
 }
 
 // Export sends one batch.
@@ -38,6 +56,11 @@ func (o *OTLP) Export(ctx context.Context, spans []*Span) error {
 	if len(spans) == 0 {
 		return nil
 	}
+	ep, err := endpoint.Check("the OTLP endpoint", o.URL, o.carriesCredential())
+	if err != nil {
+		return fmt.Errorf("trace: %w", err)
+	}
+	endpoint.WarnPlaintext("the OTLP endpoint", ep)
 	body, err := json.Marshal(encode(spans))
 	if err != nil {
 		return err
@@ -53,12 +76,12 @@ func (o *OTLP) Export(ctx context.Context, spans []*Span) error {
 	c := o.Client
 	if c == nil {
 		if c, err = exportClient(); err != nil {
-			return fmt.Errorf("trace: export to %s: %w", o.URL, err)
+			return fmt.Errorf("trace: export to %s: %w", ep.Origin, err)
 		}
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return fmt.Errorf("trace: export to %s: %w", o.URL, err)
+		return fmt.Errorf("trace: export to %s: %w", ep.Origin, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
@@ -82,6 +105,13 @@ func (o *OTLP) Export(ctx context.Context, spans []*Span) error {
 // in to environment secrets (headers.go). A refused or unreadable header
 // variable leaves tracing off and is the error returned.
 //
+// The endpoint must be http or https with no user info in it. The collector
+// is the customer's, so plain http is allowed, warned once on stderr and
+// recorded (artio-run puts the exporter's origin and transport in run.json);
+// but headers that carry a credential are sent over http only to a loopback
+// address, and an endpoint that would need otherwise leaves tracing off and
+// is the error returned.
+//
 // With no endpoint set the provider is a no-op, and the error is
 // ErrNoEndpoint so a caller can log that tracing is off without treating it
 // as a failure.
@@ -92,10 +122,10 @@ func FromEnv(service string, opts ...Option) (*Provider, error) {
 	if strings.EqualFold(os.Getenv("OTEL_SDK_DISABLED"), "true") {
 		return New(service, nil, opts...), ErrNoEndpoint
 	}
-	u := os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+	name, u := "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
 	if u == "" {
 		if base := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); base != "" {
-			u = strings.TrimRight(base, "/") + "/v1/traces"
+			name, u = "OTEL_EXPORTER_OTLP_ENDPOINT", strings.TrimRight(base, "/")+"/v1/traces"
 		}
 	}
 	if u == "" {
@@ -108,23 +138,30 @@ func FromEnv(service string, opts ...Option) (*Provider, error) {
 		// caller is told why.
 		return New(service, nil, opts...), err
 	}
+	exp := &OTLP{URL: u, Headers: headers}
+	ep, err := endpoint.Check(name, u, exp.carriesCredential())
+	if err != nil {
+		return New(service, nil, opts...), err
+	}
+	endpoint.WarnPlaintext(name, ep)
 	// A malformed proxy variable leaves tracing off and is the error
 	// returned, as a refused header is; a proxy in use is announced once.
 	client, err := exportClient()
 	if err != nil {
 		return New(service, nil, opts...), err
 	}
-	return New(service, &OTLP{URL: u, Headers: headers, Client: client}, opts...), nil
+	exp.Client = client
+	return New(service, exp, opts...), nil
 }
 
-// exportClient is the default export client: a 10s timeout, and the
-// proxies every Artio HTTPS client honours.
+// exportClient is the default export client: a 10s timeout, the proxies
+// every Artio HTTPS client honours, and redirects only to the same origin.
 func exportClient() (*http.Client, error) {
 	tr, err := egress.ProxyTransport()
 	if err != nil {
 		return nil, err
 	}
-	return &http.Client{Timeout: 10 * time.Second, Transport: tr}, nil
+	return &http.Client{Timeout: 10 * time.Second, Transport: tr, CheckRedirect: endpoint.SameOrigin}, nil
 }
 
 // The OTLP JSON shapes. Only the fields a span needs.

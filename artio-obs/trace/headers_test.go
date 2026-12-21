@@ -48,7 +48,7 @@ func TestACredentialHeaderInThePlainVariableIsRefused(t *testing.T) {
 		{"OTEL_EXPORTER_OTLP_HEADERS", "x-custom=Basic sekrit-123"},
 		{"OTEL_EXPORTER_OTLP_TRACES_HEADERS", "lightstep-access-token=sekrit-123"},
 	} {
-		headerEnv(t, "http://collector:4318")
+		headerEnv(t, "https://collector:4318")
 		t.Setenv(tc.name, tc.value)
 		p, err := FromEnv("svc")
 		if !errors.Is(err, secretenv.ErrEnvRefused) || !strings.Contains(err.Error(), tc.name+"_FILE") {

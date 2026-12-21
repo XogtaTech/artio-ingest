@@ -281,3 +281,39 @@ func pad(i int) string {
 	}
 	return string(d)
 }
+
+// A 400 that is not about the values (here, a plain-http request to an https
+// listener) reports the server's reason and does not send the operator to
+// look at card numbers.
+func TestANonFormat400ReportsTheServersReason(t *testing.T) {
+	r := &recorder{status: 400, body: "Client sent an HTTP request to an HTTPS server.\n"}
+	c := serve(t, r)
+	_, err := c.Tokenize(context.Background(), []string{"4111111111111111"})
+	if err == nil {
+		t.Fatal("a rejected request was accepted")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "Client sent an HTTP request to an HTTPS server") || !strings.Contains(msg, "400") {
+		t.Fatalf("error should carry the server's reason: %v", err)
+	}
+	if strings.Contains(msg, "card numbers") {
+		t.Fatalf("a transport 400 was blamed on the values: %v", err)
+	}
+}
+
+// A body that echoes the values back never reaches the error.
+func TestA400BodyEchoingValuesIsMasked(t *testing.T) {
+	r := &recorder{status: 400, body: `{"error":"malformed PAN 4111111111111111 near secret-value-x at index 2"}`}
+	c := serve(t, r)
+	_, err := c.Tokenize(context.Background(), []string{"4111111111111111", "secret-value-x"})
+	if err == nil {
+		t.Fatal("a malformed batch was accepted")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "4111") || strings.Contains(msg, "secret-value-x") {
+		t.Fatalf("the error echoed a value: %v", err)
+	}
+	if !strings.Contains(msg, "malformed PAN") || !strings.Contains(msg, "card numbers") {
+		t.Fatalf("a format 400 should keep its guidance: %v", err)
+	}
+}

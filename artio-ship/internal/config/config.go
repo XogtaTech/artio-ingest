@@ -144,6 +144,10 @@ func (c *Config) Validate() error {
 	}
 	if c.SendWebhook && strings.TrimSpace(c.WebhookURL) == "" {
 		errs = append(errs, "--webhook-url required when --send-webhook=true")
+	} else if c.SendWebhook {
+		if _, err := c.WebhookEndpoint(); err != nil {
+			errs = append(errs, err.Error())
+		}
 	}
 	if c.Provider == provider.S3Compat && c.Endpoint == "" && !c.BypassVault {
 		errs = append(errs, "--endpoint required for s3compat provider")

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/xogtatech/artio-ingest/artio-obs/internal/egress"
+	"github.com/xogtatech/artio-ingest/artio-obs/internal/endpoint"
 )
 
 // Push sends the registry to a Prometheus Pushgateway.
@@ -26,6 +27,11 @@ import (
 // The request is a PUT, which replaces every metric in the group. A POST
 // would merge, and a run that stopped reporting a metric would then leave
 // the old value standing forever.
+//
+// The gateway is the customer's observability infrastructure: plain http to
+// it is allowed and warned once (artio-etl ADR 0004), user info in the
+// address is refused, and a redirect is followed only to the same scheme,
+// host and port.
 func (r *Registry) Push(ctx context.Context, gateway, job string, grouping map[string]string) error {
 	if gateway == "" {
 		return fmt.Errorf("metrics: no pushgateway address")
@@ -33,6 +39,11 @@ func (r *Registry) Push(ctx context.Context, gateway, job string, grouping map[s
 	if job == "" {
 		return fmt.Errorf("metrics: no job name")
 	}
+	ep, err := endpoint.Check("the Pushgateway address", gateway, false)
+	if err != nil {
+		return fmt.Errorf("metrics: %w", err)
+	}
+	endpoint.WarnPlaintext("the Pushgateway address", ep)
 	u := strings.TrimRight(gateway, "/") + "/metrics/job/" + url.PathEscape(job)
 	keys := make([]string, 0, len(grouping))
 	for k := range grouping {
@@ -66,11 +77,11 @@ func (r *Registry) Push(ctx context.Context, gateway, job string, grouping map[s
 	// refused (internal/egress ProxyTransport, the estate's proxy rule).
 	tr, err := egress.ProxyTransport()
 	if err != nil {
-		return fmt.Errorf("metrics: push to %s: %w", gateway, err)
+		return fmt.Errorf("metrics: push to %s: %w", ep.Origin, err)
 	}
-	resp, err := (&http.Client{Transport: tr}).Do(req)
+	resp, err := (&http.Client{Transport: tr, CheckRedirect: endpoint.SameOrigin}).Do(req)
 	if err != nil {
-		return fmt.Errorf("metrics: push to %s: %w", gateway, err)
+		return fmt.Errorf("metrics: push to %s: %w", ep.Origin, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {

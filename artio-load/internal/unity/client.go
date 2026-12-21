@@ -169,7 +169,9 @@ type Client struct {
 // NewClient builds a client. The workspace is a customer system: the proxy
 // rule (proxy.go) applies, HTTPS_PROXY/NO_PROXY honoured with TLS verified
 // against the workspace. A malformed proxy variable fails every call, naming
-// the variable.
+// the variable. A redirect is followed only to the workspace's own scheme,
+// host and port (sameOrigin), so neither the client_secret in a token
+// request's body nor the bearer is replayed to another host.
 func NewClient(cfg Config) *Client {
 	var rt http.RoundTripper
 	if tr, err := ProxyTransport(); err != nil {
@@ -180,7 +182,7 @@ func NewClient(cfg Config) *Client {
 	}
 	return &Client{
 		cfg:  cfg,
-		http: &http.Client{Timeout: requestTimeout, Transport: rt},
+		http: &http.Client{Timeout: requestTimeout, Transport: rt, CheckRedirect: sameOrigin},
 		now:  time.Now,
 	}
 }

@@ -104,6 +104,12 @@ type runManifest struct {
 	// choice, so the record says one was there.
 	Proxy *string `json:"proxy"`
 
+	// Telemetry is every telemetry destination the run was configured with
+	// (OpenLineage collector, Pushgateway, OTLP collector): its origin and
+	// whether it was reached over TLS or in plaintext. They are the
+	// customer's; plain http is allowed and recorded here.
+	Telemetry []telemetryRecord `json:"telemetry"`
+
 	NativeRunID      string `json:"native_run_id"`
 	OpenLineageRunID string `json:"openlineage_run_id"`
 	Contract         string `json:"contract"`
@@ -325,6 +331,12 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err != nil {
 		return err
 	}
+	// And the telemetry destinations: a malformed one refuses the run, plain
+	// http to another host is warned, and run.json records each.
+	telemetry, err := checkTelemetry(opts)
+	if err != nil {
+		return err
+	}
 	started := time.Now().UTC()
 	ts := started.Format("20060102T150405.000000000Z")
 	// One id for the run, and it is a UUIDv7.
@@ -394,7 +406,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}()
 
 	rm := &runManifest{
-		Tool: "artio-run", Proxy: proxy, NativeRunID: runID, OpenLineageRunID: openLineageRunID,
+		Tool: "artio-run", Proxy: proxy, Telemetry: telemetry, NativeRunID: runID, OpenLineageRunID: openLineageRunID,
 		Contract: c.Name, ContractSHA256: cSHA,
 		Flow: c.Flow(), Fingerprint: c.Fingerprint(), Labels: c.Labels,
 		Environment: c.Environment,
@@ -1541,7 +1553,7 @@ func (s *liveStream) stepFinished(rec stepRecord) {
 
 func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveStream, name, binPath string, argv, extraEnv []string, prepare ...func(*exec.Cmd)) error {
 	start := time.Now()
-	rec := stepRecord{Name: name, Argv: append([]string{binPath}, argv...),
+	rec := stepRecord{Name: name, Argv: redactArgv(append([]string{binPath}, argv...)),
 		StartedAt: start.UTC().Format(time.RFC3339)}
 	stream.stepStarted(name)
 	// A span per step, and the trace handed to the tool so that what it
@@ -2209,7 +2221,14 @@ func emitLineage(c *contract.Contract, rm *runManifest, opts Options, runDir str
 				"configured (set -openlineage-url or OPENLINEAGE_URL). They can "+
 				"be replayed from that file", len(events), path)
 	}
-	return governance.Emit(opts.LineageURL, events)
+	if opts.LineageURL == "" {
+		return nil
+	}
+	client, err := lineageClient()
+	if err != nil {
+		return &governance.EmitError{URL: opts.LineageURL, Total: len(events), Err: err}
+	}
+	return governance.Emit(client, opts.LineageURL, events)
 }
 
 func writeGovernanceBundle(c *contract.Contract, rm *runManifest, opts Options, runDir string) error {

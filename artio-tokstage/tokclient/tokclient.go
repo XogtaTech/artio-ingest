@@ -514,12 +514,20 @@ func (c *Client) post(ctx context.Context, body []byte) ([]string, bool, error) 
 				"gateway proxies /v1/tokenize — set the path to whichever this "+
 				"endpoint is", c.endpoint, c.path, DefaultPath)
 	case resp.StatusCode == http.StatusBadRequest:
-		// A backend or proxy may echo PANs in an error body. Keep our own
-		// actionable guidance, never the remotely supplied content.
-		return nil, false, fmt.Errorf(
-			"tokclient: vault rejected the batch (400). vault-token is for " +
-				"card numbers — 13 to 19 digits, no separators. A column that " +
-				"holds anything else wants fpe or none")
+		// A 400 is not always about the values: a plain-http request to an
+		// https listener ("Client sent an HTTP request to an HTTPS server")
+		// or a body the server cannot read is one too. So the server's own
+		// reason is reported, bounded and with anything that could be a
+		// value masked (rejectionReason), and the card-number guidance is
+		// added only when that reason says a PAN was malformed.
+		reason := rejectionReason(raw, body, c.auth)
+		if strings.Contains(strings.ToLower(reason), "malformed pan") {
+			return nil, false, fmt.Errorf(
+				"tokclient: vault rejected the batch (400: %s). vault-token is for "+
+					"card numbers — 13 to 19 digits, no separators. A column that "+
+					"holds anything else wants fpe or none", reason)
+		}
+		return nil, false, fmt.Errorf("tokclient: vault rejected the request (400: %s)", reason)
 	default:
 		return nil, false, fmt.Errorf("tokclient: vault error %d", resp.StatusCode)
 	}
@@ -555,4 +563,72 @@ func (c *Client) concurrencyLimit() int {
 		return cap(c.sem)
 	}
 	return c.concurrency
+}
+
+// rejectionReason is what a 4xx body says, safe to print: the "error" field
+// when the body is the vault's JSON, otherwise the text; at most 200
+// characters, control characters dropped. Only plain words survive: a word
+// with four or more digits, with a joining character inside it (- _ / + . @
+// as tokens, keys and hostnames have), longer than 20 characters, or found
+// in the request or the bearer (a value or credential echoed back by a
+// backend or a proxy) becomes "<redacted>". Never a value.
+func rejectionReason(raw, request []byte, bearer string) string {
+	text := strings.TrimSpace(string(raw))
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+		text = e.Error
+	}
+	text = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, text)
+	isSep := func(r rune) bool {
+		return r == ' ' || strings.ContainsRune("\"'`,;:{}[]()<>=", r)
+	}
+	var b strings.Builder
+	word := []rune{}
+	flush := func() {
+		if len(word) == 0 {
+			return
+		}
+		w := string(word)
+		end := ""
+		for strings.HasSuffix(w, ".") || strings.HasSuffix(w, "!") || strings.HasSuffix(w, "?") {
+			end = w[len(w)-1:] + end
+			w = w[:len(w)-1]
+		}
+		digits := 0
+		for _, r := range w {
+			if r >= '0' && r <= '9' {
+				digits++
+			}
+		}
+		if digits >= 4 || strings.ContainsAny(w, "-_/+.@") || len([]rune(w)) > 20 ||
+			(len(w) >= 4 && (bytes.Contains(request, []byte(w)) || (bearer != "" && strings.Contains(bearer, w)))) {
+			w = "<redacted>"
+		}
+		b.WriteString(w + end)
+		word = word[:0]
+	}
+	for _, r := range text {
+		if isSep(r) {
+			flush()
+			b.WriteRune(r)
+			continue
+		}
+		word = append(word, r)
+	}
+	flush()
+	out := strings.Join(strings.Fields(b.String()), " ")
+	if out == "" {
+		return "no reason given"
+	}
+	if r := []rune(out); len(r) > 200 {
+		out = string(r[:200]) + "..."
+	}
+	return out
 }

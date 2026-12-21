@@ -18,10 +18,8 @@ package main
 
 import (
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -471,7 +469,7 @@ func runPipeline(cfg *config.Config) int {
 
 	// 12. Webhook (after manifest confirmed)
 	if cfg.SendWebhook && cfg.WebhookURL != "" {
-		if err := sendWebhook(cfg.WebhookURL, manifestResult.Path); err != nil {
+		if err := sendWebhook(cfg, log, manifestResult.Path); err != nil {
 			log.Warn("Webhook failed (non-fatal): %v", err)
 		}
 	}
@@ -543,21 +541,6 @@ func bypassVaultCreds(cfg *config.Config) (*provider.Credentials, error) {
 		}
 	}
 	return creds, err
-}
-
-func sendWebhook(url, manifestPath string) error {
-	data, err := os.ReadFile(manifestPath) // #nosec G304 -- manifestPath is manifestResult.Path, the manifest_<job>.json this run just wrote in -log-dir; read to POST it to -webhook-url
-	if err != nil {
-		return fmt.Errorf("read manifest: %w", err)
-	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Post(url, "application/json",
-		strings.NewReader(string(data)))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	return nil
 }
 
 func zeroString(s *string) {
