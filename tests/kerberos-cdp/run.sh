@@ -31,7 +31,9 @@
 # checks out this repository at a pinned commit). Without it, that step is
 # said not to run here.
 #
-#   tests/kerberos-cdp/run.sh     (KRB_KEEP=1 leaves the containers up)
+#   tests/kerberos-cdp/run.sh     (KRB_KEEP=1 leaves the containers up;
+#                                  CDP_M2_DIR=<dir> keeps the cluster build's
+#                                  Maven repository there between runs)
 #
 # Everything it starts is named $KRB_PREFIX-* and labelled artio.test=$KRB_PREFIX,
 # and removed on exit with the images it built or pulled. Nothing is
@@ -143,6 +145,10 @@ a=iceberg-spark-runtime-3.5_2.12
 
 log "build the cluster (Hadoop $HADOOP_VERSION, Hive 3.1.3, Java 17)"
 for i in maven:3.9.9-eclipse-temurin-17 eclipse-temurin:17-jre-jammy "$SPARK_IMAGE" "$KAFKA_IMAGE" "$ZK_IMAGE"; do pull "$i"; done
+# CDP_M2_DIR=<dir> carries Maven's local repository for the build between
+# runs (CI restores and keeps it with actions/cache): it is loaded into the
+# build's Maven cache first and the cache saved back after.
+if [ -n "${CDP_M2_DIR:-}" ]; then "$ROOT/ci/m2-cache.sh" load "$CDP_M2_DIR"; fi
 # The build's own output goes to a log, shown in full when the build fails:
 # a Maven resolution error inside the image is otherwise invisible in CI.
 if ! docker build --progress=plain --label "$LABEL" --build-arg HADOOP_VERSION="$HADOOP_VERSION" \
@@ -152,6 +158,7 @@ if ! docker build --progress=plain --label "$LABEL" --build-arg HADOOP_VERSION="
 	tail -n 40 "$WORK/cluster-build.log" >&2
 	exit 1
 fi
+if [ -n "${CDP_M2_DIR:-}" ]; then "$ROOT/ci/m2-cache.sh" save "$CDP_M2_DIR"; fi
 
 log "start the kerberised cluster (protection $QOP)"
 docker run -d --name "$P-cluster" --label "$LABEL" -e ARTIO_QOP="$QOP" "$P-cluster:test" >/dev/null

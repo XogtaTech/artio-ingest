@@ -169,6 +169,14 @@
   fingerprints in `.gitleaksignore`, which stopped matching when a file grew.
 
 ### Changed
+- CI: the Kerberos cluster image build (`tests/kerberos-cdp`) keeps Maven's
+  local repository between runs. Its Dockerfile mounts it as the BuildKit
+  cache `artio-m2`; `run.sh` with `CDP_M2_DIR=<dir>` loads that directory
+  into the cache before the build and saves it back after
+  (`ci/m2-cache.sh`), and the `kerberos-cdp` job keeps the directory with
+  actions/cache, per Hadoop version and keyed on the POMs. A hosted runner
+  starts with an empty builder, so the cache mount alone fetched everything
+  from Maven Central on every run.
 - artio-run's `run-state.json` names the Artio Orchestra dispatch attempt
   that started the run: `correlation_id`, `attempt_id` and
   `schedule_instance_id`, copied from the execution context
