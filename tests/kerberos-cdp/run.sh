@@ -143,8 +143,15 @@ a=iceberg-spark-runtime-3.5_2.12
 
 log "build the cluster (Hadoop $HADOOP_VERSION, Hive 3.1.3, Java 17)"
 for i in maven:3.9.9-eclipse-temurin-17 eclipse-temurin:17-jre-jammy "$SPARK_IMAGE" "$KAFKA_IMAGE" "$ZK_IMAGE"; do pull "$i"; done
-docker build -q --label "$LABEL" --build-arg HADOOP_VERSION="$HADOOP_VERSION" \
-	-t "$P-cluster:test" -f "$HERE/cluster/Dockerfile" "$HERE" >/dev/null
+# The build's own output goes to a log, shown in full when the build fails:
+# a Maven resolution error inside the image is otherwise invisible in CI.
+if ! docker build --progress=plain --label "$LABEL" --build-arg HADOOP_VERSION="$HADOOP_VERSION" \
+	-t "$P-cluster:test" -f "$HERE/cluster/Dockerfile" "$HERE" >"$WORK/cluster-build.log" 2>&1; then
+	echo "cluster image build failed; Maven's errors and the build's last lines follow" >&2
+	grep -aE '\[ERROR\]|maven attempt' "$WORK/cluster-build.log" | sed -n '1,60p' >&2 || true
+	tail -n 40 "$WORK/cluster-build.log" >&2
+	exit 1
+fi
 
 log "start the kerberised cluster (protection $QOP)"
 docker run -d --name "$P-cluster" --label "$LABEL" -e ARTIO_QOP="$QOP" "$P-cluster:test" >/dev/null
