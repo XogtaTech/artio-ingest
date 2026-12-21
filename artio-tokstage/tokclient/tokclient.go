@@ -169,6 +169,13 @@ func New(o Options) (*Client, error) {
 	if ep == "" {
 		return nil, fmt.Errorf("tokclient: no vault endpoint configured")
 	}
+	// Values to tokenize and the bearer go over this link: https, or plain
+	// http to loopback only under ARTIO_ALLOW_LOOPBACK_HTTP=1 (endpoint.go).
+	// Checked here, not only by the programs that call New, so no caller can
+	// build a client that sends them in clear.
+	if err := CheckArtioEndpoint("tokclient endpoint", ep); err != nil {
+		return nil, fmt.Errorf("tokclient: %w", err)
+	}
 	hc := o.HTTPClient
 	if hc == nil {
 		timeout := o.Timeout

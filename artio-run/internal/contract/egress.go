@@ -393,13 +393,38 @@ func catalogLabel(c Catalog) string {
 // LocalPath reports whether a location is a filesystem path on this machine:
 // file://, or a path with no scheme. Every other scheme is a store something
 // else operates, wherever it happens to run.
+//
+// A UNC path (\\server\share, //server/share, \\?\UNC\...) names a share on
+// another machine on every OS, so it is never local, nor is any path that
+// starts with two separators; and file://host/... (a host other than
+// localhost) is another machine too. A local path is a POSIX one (/srv/lake),
+// a drive path (C:\lake), file:///srv/lake or file://C:/lake.
 func LocalPath(loc string) bool {
 	l := strings.TrimSpace(loc)
 	if l == "" || TableRelativeMirror(l) {
 		return false
 	}
 	if strings.HasPrefix(strings.ToLower(l), "file://") {
-		return true
+		rest := l[len("file://"):]
+		if strings.HasPrefix(strings.ToLower(rest), "localhost/") {
+			rest = rest[len("localhost"):]
+		}
+		if !strings.HasPrefix(rest, "/") && !drivePath(rest) {
+			return false // file://host/...: a file on another machine
+		}
+		return !uncPath(rest)
 	}
-	return !strings.Contains(l, "://")
+	return !strings.Contains(l, "://") && !uncPath(l)
+}
+
+// uncPath reports whether p starts with two path separators, either way
+// round: \\server\share, //server/share, \\?\UNC\server\share, \\.\pipe.
+func uncPath(p string) bool {
+	sep := func(b byte) bool { return b == '/' || b == '\\' }
+	return len(p) >= 2 && sep(p[0]) && sep(p[1])
+}
+
+// drivePath reports whether p starts with a drive letter and a colon (C:).
+func drivePath(p string) bool {
+	return len(p) >= 2 && p[1] == ':' && (p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
 }

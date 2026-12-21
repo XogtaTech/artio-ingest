@@ -25,6 +25,33 @@ or IMDSv2; `AWS_ENDPOINT_URL_SECRETS_MANAGER` for a private endpoint. Azure:
 whatever is present; a reference to a backend that is not configured fails
 with `ErrNotConfigured` naming the variable.
 
+## Links to the secret stores
+
+The store holds Artio's credentials, so the link to it follows the rule for
+Artio's own links (`endpoint.go`), however the backend is built: through
+`FromEnv` or as a struct literal (`&secrets.Vault{...}`, `&secrets.AWS{...}`,
+`&secrets.Azure{...}`).
+
+- `VAULT_ADDR`, `AWS_ENDPOINT_URL_SECRETS_MANAGER`, `AZURE_AUTHORITY_HOST`
+  and `AZURE_KEYVAULT_ENDPOINT` are https, certificate and host name
+  verified. Plain http is refused before any credential is used, except to
+  a loopback address (127.0.0.0/8, ::1, localhost) with
+  `ARTIO_ALLOW_LOOPBACK_HTTP=1`, for an emulator on one host, warned on
+  stderr. The cloud metadata and managed-identity endpoints
+  (169.254.169.254, the ECS/EKS container endpoint, `IDENTITY_ENDPOINT`)
+  are the platform's own, set by it, and are reached as it serves them.
+- `VAULT_SKIP_VERIFY=true` is refused by every Vault client in this
+  repository, not ignored: set `VAULT_CACERT` to the CA instead.
+- A redirect is followed only to the same scheme, host and port
+  (`secrets.SameOrigin`). A request to a secret store carries a token in a
+  header (`X-Vault-Token`, `X-Amz-Security-Token`, `X-IDENTITY-HEADER`) or a
+  credential in its body (an AppRole `secret_id`, a client secret), and Go's
+  client replays custom headers, and a 307/308 body, to wherever a redirect
+  points; a redirect to another host, https or not, or to another port, is
+  refused, naming both ends. Point `VAULT_ADDR` at the address that serves
+  requests (the cluster's load balancer, or the active node; Vault standbys
+  forward requests by default rather than redirect).
+
 ## Secrets come from files
 
 Every secret this module reads from the environment, whether a contract's

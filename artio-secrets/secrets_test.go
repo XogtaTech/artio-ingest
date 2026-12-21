@@ -339,6 +339,7 @@ func smServer(t *testing.T, secrets map[string]map[string]string) (*httptest.Ser
 }
 
 func TestAWSReadsCurrentAndPreviousStagesAndSignsEveryCall(t *testing.T) {
+	t.Setenv(AllowLoopbackHTTPEnv, "1") // httptest servers are plain http on 127.0.0.1
 	srv, hdrs := smServer(t, map[string]map[string]string{
 		"prod/claims/db": {
 			"AWSCURRENT":  `{"username":"u","password":"pw2","dsn":"postgres://u:pw2@db/claims"}`,
@@ -378,6 +379,7 @@ func TestAWSReadsCurrentAndPreviousStagesAndSignsEveryCall(t *testing.T) {
 }
 
 func TestAWSDiscoversContainerCredentials(t *testing.T) {
+	t.Setenv(AllowLoopbackHTTPEnv, "1") // httptest servers are plain http on 127.0.0.1
 	creds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "agent-token" {
 			http.Error(w, "no", 401)
@@ -403,6 +405,7 @@ func TestAWSDiscoversContainerCredentials(t *testing.T) {
 // ---------------------------------------------------------------- Azure --
 
 func TestAzureReadsTheSecretAndItsPreviousVersion(t *testing.T) {
+	t.Setenv(AllowLoopbackHTTPEnv, "1") // httptest servers are plain http on 127.0.0.1
 	var tokens int
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()

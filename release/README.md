@@ -49,8 +49,10 @@ which reports success here without copying anything.) The site's CDN caches
 for a while, so purge it after changing `latest.txt`.
 
 Each archive contains `bin/`, `BUILDINFO.txt`, `SHA256SUMS`, `LICENSE`,
-`THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt` and `VERSION`. It
-contains no source.
+`THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt`, `VERSION` and
+`etc/artio-production.env`, the production environment file (connector
+signatures required, sandbox strict; see "Connectors and what they are
+trusted with" in `artio-extract/README.md`). It contains no source.
 
 `BUILDINFO.txt` is the resolved module inventory of every binary in `bin/`:
 `go version -m` per binary (`release/buildinfo.sh`), so the Go version and

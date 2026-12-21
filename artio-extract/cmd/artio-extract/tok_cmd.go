@@ -412,7 +412,7 @@ func tracedClient(conc int, timeout time.Duration, tlsCfg *tls.Config) *http.Cli
 	tr.MaxIdleConnsPerHost = conc
 	tr.TLSClientConfig = tlsCfg
 	parent, _ := trace.ParentFromEnv()
-	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent), CheckRedirect: NoDowngrade}
+	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent), CheckRedirect: SameOrigin}
 }
 
 var (

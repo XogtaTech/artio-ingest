@@ -295,8 +295,13 @@ func driverFits(kind, driver string) error {
 	return nil
 }
 
+// localDir reports whether a file connection's base path is a directory on
+// the run host. A UNC path (\\server\share, //server/share, \\?\UNC\...) is
+// a share on another machine on every OS, so it is never local, nor is any
+// path that starts with two separators: write a drive path (C:\out) or a
+// POSIX one (/srv/out) for a local directory.
 func localDir(p string) bool {
-	if p == "" {
+	if p == "" || uncPath(p) {
 		return false
 	}
 	for _, s := range cloudSchemes {
@@ -308,4 +313,12 @@ func localDir(p string) bool {
 		return false
 	}
 	return filepath.IsAbs(p)
+}
+
+// uncPath reports whether p starts with two path separators, either way
+// round: \\server\share, //server/share, \\?\UNC\server\share, \\.\pipe.
+func uncPath(p string) bool {
+	p = strings.TrimSpace(p)
+	sep := func(b byte) bool { return b == '/' || b == '\\' }
+	return len(p) >= 2 && sep(p[0]) && sep(p[1])
 }

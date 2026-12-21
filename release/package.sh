@@ -170,6 +170,10 @@ echo "$targets" | while IFS=: read -r target wanted; do
 	cp "$here/THIRD_PARTY_NOTICES.md" "$root/THIRD_PARTY_NOTICES.md"
 	cp "$here/THIRD_PARTY_LICENSES.txt" "$root/THIRD_PARTY_LICENSES.txt"
 	printf '%s\n' "$version" >"$root/VERSION"
+	# The production settings (connector signatures required, sandbox strict):
+	# what a production host loads as its environment file.
+	mkdir -p "$root/etc"
+	cp "$here/release/etc/artio-production.env" "$root/etc/artio-production.env"
 
 	# gzip rather than tar -z: AIX tar has no -z, and install.sh unpacks with
 	# gzip -dc | tar -xf - for the same reason.

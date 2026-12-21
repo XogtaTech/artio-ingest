@@ -16,10 +16,14 @@ import (
 // refused, with one exception for a single-host development environment:
 // http to a loopback address (127.0.0.0/8, ::1, localhost) when
 // ARTIO_ALLOW_LOOPBACK_HTTP=1 is set, said on stderr every time it is used.
-// A redirect never takes a request from https to http.
+// A redirect is followed only to the same scheme, host and port: a request
+// to an Artio service carries a token in a header (X-Vault-Token, a bearer)
+// or in its body (a login), and Go's client replays custom headers and a
+// 307/308 body to wherever a redirect points.
 //
-// The same rule is in artio-secrets, artio-ship, artio-run, artio-extract
-// and artio-ingest-api (endpoints.py), kept identical.
+// The same rule is in artio-secrets, artio-ship, artio-run, artio-extract,
+// artio-tokstage (tokclient) and artio-ingest-api (endpoints.py), kept
+// identical.
 
 // AllowLoopbackHTTPEnv permits plain http to a loopback address, for
 // development on one host.
@@ -50,19 +54,39 @@ func CheckArtioEndpoint(name, raw string) error {
 	return fmt.Errorf("%s has scheme %q; use https", name, u.Scheme)
 }
 
-// NoDowngrade is an http.Client CheckRedirect: a redirect may not take a
-// request from https to http, nor to plain http the rule above refuses.
-func NoDowngrade(req *http.Request, via []*http.Request) error {
+// SameOrigin is an http.Client CheckRedirect for Artio's own links: a
+// redirect is followed only when it keeps the scheme, host and port of the
+// request it came from, so neither a downgrade to http nor a hop to another
+// host (https or not) ever sees the request's headers or body. Anything else
+// is refused, naming both ends.
+func SameOrigin(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
-	if strings.EqualFold(req.URL.Scheme, "https") {
+	if len(via) == 0 {
 		return nil
 	}
-	if len(via) > 0 && strings.EqualFold(via[0].URL.Scheme, "https") {
-		return fmt.Errorf("refused a redirect from https to %s://%s", req.URL.Scheme, req.URL.Host)
+	from := via[0].URL
+	if !strings.EqualFold(req.URL.Scheme, from.Scheme) || originHostPort(req.URL) != originHostPort(from) {
+		return fmt.Errorf("refused a redirect from %s://%s to %s://%s: a link to an Artio service follows a redirect only to the same scheme, host and port",
+			from.Scheme, from.Host, req.URL.Scheme, req.URL.Host)
 	}
-	return CheckArtioEndpoint("a redirect", req.URL.String())
+	return nil
+}
+
+// originHostPort is u's host and port, lower case, with the scheme's
+// default port filled in, so https://h and https://h:443 are one origin.
+func originHostPort(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 func allowLoopbackHTTP() bool {

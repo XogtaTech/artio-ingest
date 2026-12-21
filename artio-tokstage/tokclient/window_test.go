@@ -5,7 +5,7 @@ import "testing"
 // The window is the commit granularity of the assign path. 10k is §4.1's
 // suggestion, not a limit the engine enforces — it bounds bodies by bytes.
 func TestTheWindowIsConfigurable(t *testing.T) {
-	c, err := New(Options{Endpoint: "http://vault", Window: 100_000, Concurrency: 1})
+	c, err := New(Options{Endpoint: "https://vault", Window: 100_000, Concurrency: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestTheWindowIsConfigurable(t *testing.T) {
 
 // Zero means the default, so nothing changes for a caller that never asked.
 func TestAnUnsetWindowIsTheDefault(t *testing.T) {
-	c, err := New(Options{Endpoint: "http://vault", Concurrency: 4})
+	c, err := New(Options{Endpoint: "https://vault", Concurrency: 4})
 	if err != nil {
 		t.Fatal(err)
 	}

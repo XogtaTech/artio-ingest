@@ -3,6 +3,39 @@
 ## Unreleased
 
 ### Security
+- Links to Artio's own services follow a redirect only to the same scheme,
+  host and port (`SameOrigin` in `endpoint.go`, replacing `NoDowngrade`, in
+  artio-secrets, artio-ship, artio-run, artio-extract and the new copy in
+  artio-tokstage). The old policy stopped only https-to-http, so an https
+  Vault answering 307/308 with another https host had Go replay
+  `X-Vault-Token` and the request body (an AppRole `secret_id`) there. A
+  redirect to another host or port is now refused, naming both ends. The
+  AWS Secrets Manager and Azure Key Vault clients in artio-secrets, which
+  had Go's default policy, use the same one. Point `VAULT_ADDR` at the
+  address that serves requests (a load balancer or the active node), not at
+  a standby that redirects.
+- The https rule is enforced where each client is built, not only by the
+  programs that build it: `tokclient.New` (artio-tokstage) refuses a vault
+  endpoint that is plain http to a remote host, or to loopback without
+  `ARTIO_ALLOW_LOOPBACK_HTTP=1`; artio-secrets' `AWS.Endpoint`,
+  `Azure.AuthorityHost` and `Azure.VaultEndpoint` are held to the rule
+  before any credential is used; a `secrets.Vault` built directly refuses
+  `VAULT_SKIP_VERIFY=true` as `VaultFromEnv` does, and artio-ship's Vault
+  client refuses it instead of ignoring it.
+- Egress: a UNC path (`\\server\share`, `//server/share`,
+  `\\?\UNC\server\share`, or any path that starts with two separators) is
+  never a local directory, on any OS. On Windows a reverse `file` connection
+  whose base was a UNC share took the local-directory default and was
+  `permitted` clear values; forward, `LocalPath` treated such a path (and
+  `file://host/...`) as local everywhere. Both are now `protected` unless
+  the connections or catalogs entry, the contract or the run says otherwise.
+- Every binary archive ships `etc/artio-production.env`
+  (`release/etc/artio-production.env`): the production environment, with
+  `ARTIO_CONNECTORS_TRUSTED_KEYS` set (installed connectors must be signed)
+  and `ARTIO_CONNECTORS_SANDBOX=strict`. A test loads the shipped file and
+  checks that artio-connect reads it as signatures required and the strict
+  sandbox, and that an unsigned connector is refused without being run.
+  Defaults are unchanged; production loads this file.
 - artio-run (reverse): the artio-etl a reverse run invokes is given the
   run's egress (`ARTIO_EGRESS` set to the effective `-egress`), since
   artio-etl now applies the same egress rule itself. A `-egress` that

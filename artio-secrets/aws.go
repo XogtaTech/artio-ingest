@@ -33,7 +33,9 @@ import (
 // service (IMDSv2).
 type AWS struct {
 	Region string
-	// Endpoint overrides the service URL; tests and local emulators.
+	// Endpoint overrides the service URL; tests and local emulators. It is
+	// held to the rule for Artio's own links (endpoint.go): https, or plain
+	// http to loopback only under ARTIO_ALLOW_LOOPBACK_HTTP=1.
 	Endpoint string
 	// AccessKeyID, SecretAccessKey and SessionToken are static credentials.
 	// Empty means discover them.
@@ -88,7 +90,9 @@ func (a *AWS) httpClient() *http.Client {
 		if t <= 0 {
 			t = 15 * time.Second
 		}
-		a.client = &http.Client{Timeout: t}
+		// A redirect would replay the signed headers, the session token
+		// among them, and the body: followed only within one origin.
+		a.client = &http.Client{Timeout: t, CheckRedirect: SameOrigin}
 	}
 	return a.client
 }
@@ -251,6 +255,11 @@ func (a *AWS) getValue(ctx context.Context, ref Ref, stage string) (string, stri
 
 // call signs and sends one JSON API request.
 func (a *AWS) call(ctx context.Context, target string, body []byte) ([]byte, error) {
+	if a.Endpoint != "" {
+		if err := CheckArtioEndpoint("AWS_ENDPOINT_URL_SECRETS_MANAGER", a.Endpoint); err != nil {
+			return nil, fmt.Errorf("aws: %w", err)
+		}
+	}
 	creds, err := a.credentials(ctx)
 	if err != nil {
 		return nil, err
