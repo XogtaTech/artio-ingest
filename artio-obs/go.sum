@@ -1,2 +1,4 @@
-github.com/xogtatech/artio-ingest/artio-secrets v1.2.0 h1:T7hEhyaPitx8nvm8wIXYwdsyjlVYqbbP2eYZYnV3Eh0=
-github.com/xogtatech/artio-ingest/artio-secrets v1.2.0/go.mod h1:nbQz+N541YHqg21QxuFVuorEcgUk5OXUygQN2qFmYi8=
+github.com/xogtatech/artio-ingest/artio-secrets v1.5.0 h1:v7h3jTSnKmE+gyTXIS3IulllZx8xllB3CXYuWJ7K8eA=
+github.com/xogtatech/artio-ingest/artio-secrets v1.5.0/go.mod h1:O5O6lhaezmWXG6hx8faY9UmkyqaTz8HnyIxk68TI/xI=
+golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
+golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
