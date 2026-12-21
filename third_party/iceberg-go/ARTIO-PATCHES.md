@@ -1,4 +1,4 @@
-# iceberg-go v0.8.0, with three patches and two additions
+# iceberg-go v0.8.0, with four patches and two additions
 
 `github.com/apache/iceberg-go` at v0.8.0 (2026-11-27), source only (its tests
 and test data are not copied; `io/hdfs/hdfs_test.go` is the fork's own).
@@ -197,6 +197,29 @@ proxy function those two transports use (nil restores the default); a
 program calls it once at startup. A transport given with
 `WithCustomTransport` or `WithTransportFactory` is the caller's and is not
 touched. Redirects were already same-origin only (`sameOriginRedirectsOnly`).
+
+## 6. What the server's `/v1/config` may change (`catalog/rest/server_config.go`, new; `catalog/rest/rest.go`)
+
+`fetchConfig` merges the config response's `defaults` and `overrides` into
+the client's properties (defaults < client < overrides), and upstream lets
+them set anything. A server, or anyone answering for it, could move
+`oauth2-server-uri` (or its `rest.authorization-url` alias) to a plain-http
+host of its choosing, and the next token request carried the client's
+`credential` there; or set `rest.tls.skip-verify` true, so the catalog's
+certificate stopped being verified without the operator having written it.
+The credential and the trust decision are the client's. After the alias is
+collapsed in each layer, `checkServerConfig` refuses, with
+`ErrServerConfigRefused` naming the layer, the key and both values:
+
+- `rest.tls.skip-verify` true in either layer (any other value is dropped,
+  so the operator's setting is the only one);
+- `oauth2-server-uri` on a different scheme, host or port than the token
+  endpoint the operator configured, or than the catalog's uri when none
+  was (a different path on the same origin is accepted);
+- `uri` on a different scheme, host or port than the operator's.
+
+The test (`server_config_test.go`) stands up a second server as the token
+endpoint an override names and checks that the credential never reaches it.
 
 ## Patches dropped at earlier rebases
 
