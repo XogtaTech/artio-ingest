@@ -17,6 +17,15 @@
   an older estate is made again. The check for a restarted Custody Vault
   asks its in-container dev listener (127.0.0.1:8210), as the test
   environment's own scripts do.
+- The platform demo's KEK rotation runs again. Its stand-in approval record
+  carried a `_note` key, and artio-keyring v1.5.x reads an authorization
+  strictly: `the authorization is not a rotation authorization: json:
+  unknown field "_note"`. The rotation was refused, the keys step went on to
+  retire KEK v1 regardless, and the keyring restarted with v2 alone could
+  not open the keys still wrapped under v1 (`keyring not ready`). The record
+  now carries only the authorization's own fields (its file name still says
+  it is the demo's stand-in), and a refused rotation stops the step before
+  anything is retired.
 - The README and docs/INSTALL.md no longer say artio-extract installs with
   `go install <path>@<version>`: artio-extract v1.6.0's `go.mod` has a
   `replace` (the XogtaTech hamba/avro fork, which keeps upstream's module

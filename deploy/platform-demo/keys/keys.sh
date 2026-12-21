@@ -129,14 +129,15 @@ keyring rotation | sed 's/^/   /' || true
 # The approval. A KEK rotation runs on the authority of a merged pull request
 # with two reviewers who are not its author, all of them on the commit that
 # merged; the vault checks that record before it moves a key. This is the
-# demo's stand-in for that record, named as one; a deployment hands over the
-# one its forge produced.
+# demo's stand-in for that record, named as one (its file name says
+# demo-approval, and its repository and people are examples); a deployment
+# hands over the one its forge produced. artio-keyring reads the record
+# strictly and refuses any key it does not know, so it carries nothing else.
 mkdir -p evidence/keyring/rotation
 AUTH="evidence/keyring/rotation/kek-v$FROM-to-v$TO.demo-approval.json"
 COMMIT=$(openssl rand -hex 20); NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 cat > "$AUTH" <<JSON
 {
-  "_note": "Platform demo stand-in for a merged pull request approving this rotation; not a real review.",
   "Request": {"Vault": "", "From": $FROM, "To": $TO},
   "Repository": "example/key-ceremonies", "PullRequest": $TO,
   "Requester": "demo-operator", "Merged": true, "MergeCommit": "$COMMIT",
@@ -146,7 +147,14 @@ cat > "$AUTH" <<JSON
   ]
 }
 JSON
-keyring rotate -from "$FROM" -authorization "$AUTH" | sed 's/^/   /'
+# A refused rotation stops here: retiring v$FROM below would leave the vault
+# unable to open every key still wrapped under it.
+if ! keyring rotate -from "$FROM" -authorization "$AUTH" > "$ST/keys-rotate.log" 2>&1; then
+  sed 's/^/   /' "$ST/keys-rotate.log" >&2
+  echo "keys: the KEK rotation was refused; v$FROM stays the vault's prior version" >&2
+  exit 1
+fi
+sed 's/^/   /' "$ST/keys-rotate.log"
 keyring rotation | sed 's/^/   /'
 
 say "retire KEK v$FROM: the vault restarted with v$TO alone"
