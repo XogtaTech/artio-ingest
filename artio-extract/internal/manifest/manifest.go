@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/datafile"
 	"github.com/xogtatech/artio-ingest/artio-obs/version"
 	"io"
 	"os"
@@ -397,7 +398,7 @@ func Fingerprint(fields []Field) string {
 
 // FileSHA256 returns "sha256:<hex>" of a file's contents plus its size.
 func FileSHA256(path string) (digest string, size int64, err error) {
-	f, err := os.Open(path) // #nosec G304 -- path is a file this run read or wrote (-data, -out, -loadcard/-copybook, -prev-manifest, or a part the manifest lists); opened read-only to hash
+	f, err := datafile.Open(path) // #nosec G304 -- path is a file this run read or wrote (-data, -out, -loadcard/-copybook, -prev-manifest, or a part the manifest lists); opened read-only to hash
 	if err != nil {
 		return "", 0, err
 	}

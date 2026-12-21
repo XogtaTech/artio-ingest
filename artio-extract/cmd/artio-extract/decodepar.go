@@ -2,8 +2,8 @@ package main
 
 import (
 	"fmt"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/datafile"
 	"io"
-	"os"
 	"sync"
 
 	"github.com/xogtatech/gomainframe/copybook"
@@ -40,7 +40,7 @@ func parallelSafe(cfg config.Config, root *copybook.Node, gz bool) (string, bool
 
 // isGzip sniffs the magic number rather than trusting cfg.InputGzip: an
 // undeclared gzip would be cut at offsets that are not record boundaries.
-func isGzip(f *os.File) bool {
+func isGzip(f io.ReaderAt) bool {
 	var magic [2]byte
 	if _, err := f.ReadAt(magic[:], 0); err != nil {
 		return false
@@ -141,7 +141,7 @@ func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpe
 		return nil, fmt.Errorf("cannot size a record: %w", err)
 	}
 
-	f, err := os.Open(dataPath) // #nosec G304 -- dataPath is the -data flag of unload or premint, passed through decodeTo; opened read-only
+	f, err := datafile.Open(dataPath) // #nosec G304 -- dataPath is the -data flag of unload or premint, passed through decodeTo; opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func runDecodeParallel(schemaText string, dataPath string, open convert.ShardOpe
 
 // decodeRange decodes one range into its own part file, closing the output on
 // both paths: a part left open is a Parquet file with no footer.
-func decodeRange(f *os.File, s span, n int, schemaText string, isCopybook bool,
+func decodeRange(f io.ReaderAt, s span, n int, schemaText string, isCopybook bool,
 	open convert.ShardOpener, cfg config.Config) (convert.ShardStat, error) {
 
 	out, err := open(n)

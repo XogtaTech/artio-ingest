@@ -293,6 +293,12 @@ func TestToolProcess(t *testing.T) {
 			fmt.Fprintf(f, "%s\n", since)
 			f.Close()
 		}
+		// What the extract read of its data file, and from where: the open
+		// file artio-run handed over (-data-fd), with the path swapped for
+		// another file while it reads when TEST_EXTRACT_SWAP_DATA is set.
+		if out := os.Getenv("TEST_EXTRACT_DATA_OUT"); out != "" {
+			fakeExtractRead(t, args, out)
+		}
 		output := flagValue(args, "-out")
 		if err := os.WriteFile(output, []byte("parquet"), 0o640); err != nil {
 			t.Fatal(err)

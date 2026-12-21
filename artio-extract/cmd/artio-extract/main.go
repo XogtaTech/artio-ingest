@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/datafile"
 	"github.com/xogtatech/artio-ingest/artio-obs/version"
 	"hash"
 	"io"
@@ -191,6 +192,7 @@ func runUnload(args []string) int {
 		"positional layout as JSON: [{\"name\":\"first_name\",\"start\":1,\"end\":10},…].\n		For an ASCII flat file, where the person who has the file has the\n		positions rather than a copybook")
 	schemaOnly := fs.Bool("schema-only", false, "print the manifest schema as JSON and exit (no data read)")
 	data := fs.String("data", "", "UNLOAD dataset path")
+	dataFD := addDataFDFlag(fs)
 	out := fs.String("out", "", "output Parquet path")
 	codePage := fs.String("code-page", "cp037", "EBCDIC code page")
 	encoding := fs.String("encoding", "ebcdic",
@@ -248,6 +250,10 @@ func runUnload(args []string) int {
 	}
 	if *schemaOnly {
 		return unloadSchemaOnly(*loadcard, *copybookPath, *layoutSpec)
+	}
+	if err := adoptDataFD(*dataFD, *data); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
 	}
 	if *data == "" || *out == "" {
 		fmt.Fprintln(os.Stderr, "unload requires -data and -out")
@@ -547,7 +553,7 @@ func runUnload(args []string) int {
 func decodeTo(outs []string, dataPath string, schemaText []byte, isCopybook bool,
 	shardBytes int64, spillDir string, workers int, cfg config.Config) (
 	rows int, shards []pipeline.Shard, pending []pipeline.Spilled, err error) {
-	in, err := os.Open(dataPath) // #nosec G304 -- dataPath is the -data flag of unload or premint (decodeTo's two callers); opened read-only
+	in, err := datafile.Open(dataPath) // #nosec G304 -- dataPath is the -data flag of unload or premint (decodeTo's two callers); opened read-only
 	if err != nil {
 		return 0, nil, nil, err
 	}

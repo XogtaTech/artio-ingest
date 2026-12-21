@@ -22,6 +22,7 @@ package fileextract
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/datafile"
 	"io"
 	"os"
 	"path/filepath"
@@ -77,7 +78,7 @@ func Detect(path string, override string) (Format, error) {
 
 // sniff reads the first bytes and guesses.
 func sniff(path string) (Format, error) {
-	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files`; opened read-only to sniff the format
+	f, err := datafile.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files`; opened read-only to sniff the format
 	if err != nil {
 		return "", err
 	}
@@ -189,7 +190,7 @@ func convertParquet(src, dst string, shardBytes int64,
 }
 
 func jsonlColumns(src string) ([]string, error) {
-	f, err := os.Open(src) // #nosec G304 -- src is the -data flag of `artio-extract files` (JSONL); opened read-only to collect column names
+	f, err := datafile.Open(src) // #nosec G304 -- src is the -data flag of `artio-extract files` (JSONL); opened read-only to collect column names
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +263,7 @@ func passthroughParquet(src, dst string) (*Result, error) {
 			return describeParquet(src)
 		}
 	}
-	in, err := os.Open(src) // #nosec G304 -- src is the -data flag of `artio-extract files` (Parquet passthrough); opened read-only
+	in, err := datafile.Open(src) // #nosec G304 -- src is the -data flag of `artio-extract files` (Parquet passthrough); opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +287,7 @@ func passthroughParquet(src, dst string) (*Result, error) {
 }
 
 func describeParquet(path string) (*Result, error) {
-	f, err := os.Open(path) // #nosec G304 -- path is the -data or -out file of `artio-extract files` (passthroughParquet); opened read-only to describe it
+	f, err := datafile.Open(path) // #nosec G304 -- path is the -data or -out file of `artio-extract files` (passthroughParquet); opened read-only to describe it
 	if err != nil {
 		return nil, err
 	}

@@ -26,6 +26,7 @@ import (
 func runFiles(args []string) int {
 	fs := flag.NewFlagSet("files", flag.ExitOnError)
 	src := fs.String("data", "", "source file (csv, jsonl, avro)")
+	dataFD := addDataFDFlag(fs)
 	out := fs.String("out", "", "output Parquet path")
 	format := fs.String("format", "", "override detection: csv | jsonl | avro | parquet")
 	label := fs.String("table", "", "table label for the manifest")
@@ -53,6 +54,10 @@ func runFiles(args []string) int {
 
 	if *src == "" {
 		fmt.Fprintln(os.Stderr, "files requires -data")
+		return 2
+	}
+	if err := adoptDataFD(*dataFD, *src); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
 	if !*schemaOnly && *out == "" {
