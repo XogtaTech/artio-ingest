@@ -14,7 +14,9 @@ Column-scoped, and the only ones this package evaluates: `not_null`,
 of a parallel extract are checked as one set. `matches_pattern` compiles
 with RE2 first and falls back to a backtracking engine (`regexp2`) for
 lookaround, because the platform's own suggested card-number rule uses a
-negative lookahead.
+negative lookahead. A backtracking match is bounded at 1 s per value: one
+that runs out of time fails the rule (or warns, with `on_fail: warn`), naming
+the timeout, instead of counting as a mismatch or hanging the run.
 
 The history-scoped rules, `row_count_min` and `row_count_delta_pct_max`,
 are answered from the run manifests by artio-run and are deliberately

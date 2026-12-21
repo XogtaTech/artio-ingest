@@ -20,15 +20,17 @@ func TestEndpointRuleCopiesAreIdentical(t *testing.T) {
 		_, rest, _ := strings.Cut(string(b), "\n") // past the package clause
 		return rest
 	}
-	want := body("artio-run/internal/reverse/endpoint.go")
-	for _, rel := range []string{
-		"artio-secrets/endpoint.go",
-		"artio-ship/internal/vault/endpoint.go",
-		"artio-extract/cmd/artio-extract/endpoint.go",
-		"artio-tokstage/tokclient/endpoint.go",
-	} {
-		if body(rel) != want {
-			t.Errorf("%s differs from artio-run/internal/reverse/endpoint.go", rel)
+	for _, file := range []string{"endpoint.go", "endpoint_strict_test.go"} {
+		want := body("artio-run/internal/reverse/" + file)
+		for _, dir := range []string{
+			"artio-secrets",
+			"artio-ship/internal/vault",
+			"artio-extract/cmd/artio-extract",
+			"artio-tokstage/tokclient",
+		} {
+			if body(dir+"/"+file) != want {
+				t.Errorf("%s/%s differs from artio-run/internal/reverse/%s", dir, file, file)
+			}
 		}
 	}
 }
