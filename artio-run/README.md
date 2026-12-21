@@ -253,7 +253,16 @@ the storage behind its catalog) is `permitted`. A UNC path
 (`\\server\share`, `//server/share`, `\\?\UNC\server\share`, or any path
 that starts with two separators) and `file://host/...` name another
 machine, on every OS, and are not local paths; write a local directory as
-`/srv/lake`, `C:\lake`, `file:///srv/lake` or `file://C:/lake`. Anything else is
+`/srv/lake`, `C:\lake`, `file:///srv/lake` or `file://C:/lake`. A local path
+is local only on a local disk: the path, or its nearest existing parent, is
+inspected (`fstatfs`), and one that is, or is reached through a symlink to, a
+network or FUSE filesystem (NFS, SMB/CIFS, 9p, Ceph, an S3 FUSE mount), or a
+filesystem not recognised as a local disk, is `protected` too, naming the
+filesystem. Linux counts ext2/3/4, xfs, btrfs, zfs, f2fs, bcachefs,
+reiserfs, jfs, vfat, exfat, ntfs, tmpfs, ramfs and overlayfs; macOS apfs,
+hfs, msdos, exfat and ufs on a local mount; Windows NTFS, ReFS, FAT and
+exFAT on a fixed, removable or RAM drive, after links and junctions (a share
+or mapped network drive is not); other OSes none. Anything else is
 `protected`: an object store, a catalog that keeps its own storage (an
 inline REST, Glue, BigLake or Unity catalog, a `catalogs_also` entry with
 `mirror: @table`), a mirror in another cloud, a transfer bucket. An on-site
@@ -342,7 +351,8 @@ Clear values go only to a destination on premises, the forward policy's
 | Destination | Policy |
 |---|---|
 | a connections entry that says `"egress": "permitted"` | permitted |
-| a `file` connection whose base is a local directory, entry silent | permitted |
+| a `file` connection whose base is a local directory on a local disk, entry silent | permitted |
+| a `file` connection whose base is, or is a symlink to, a network or FUSE mount (NFS, SMB/CIFS, 9p, an S3 FUSE mount) or an unrecognised filesystem, entry silent | protected, naming the filesystem; artio-etl checks the directory each file is written in again at delivery, up to the rename |
 | a `file` connection whose base is a UNC share (`\\server\share`, `//server/share`, `\\?\UNC\...`), entry silent | protected: a share is another machine, on every OS |
 | a database, SFTP host or Kafka cluster whose entry is silent | protected |
 | a cloud location (`s3://`, `gs://`, `abfss://`, ...) whose entry is silent | protected |
@@ -416,7 +426,10 @@ purpose and column, and above Custody's export threshold (10,000 rows) the
 grant must name two approvers other than the principal: the grant file is
 the approval record. The recipient opens the file with their private key
 (artio-custody's `envtool -open`); nothing else in the estate can. The
-sealed file goes to a local directory connection.
+sealed file goes to a local directory connection. It is written beneath the
+connection's base, each directory of `sealed_export.path` opened in turn
+without following a symbolic link (one on the path is refused before the
+vault is asked), and staged and committed in the directory as opened.
 
 ### Fail closed
 

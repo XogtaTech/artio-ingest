@@ -406,6 +406,57 @@ func TestSealedPartialRemovedWhenDeliveryFails(t *testing.T) {
 	}
 }
 
+// E-7: a sealed export whose path runs through a symlinked directory is
+// refused before the vault is asked, and nothing is written at the link's
+// target.
+func TestASealedExportThroughASymlinkedDirectoryIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := write(t, dir, "r.pub", hex.EncodeToString(make([]byte, 1216)))
+	body := baseContract + "sealed_export:\n  recipient: acquirer\n  recipient_key: " + keyFile + "\n  path: out/pans-${business_date}.sealed\n"
+	c, err := load(t, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := write(t, dir, "c.yaml", body)
+	base, outside := filepath.Join(dir, "dest"), t.TempDir()
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(base, "out")); err != nil {
+		t.Fatal(err)
+	}
+	conns := connsFile(t, dir, base)
+	tok := fakeToken(t, dir, map[string]any{"sub": "p/j", "iss": "https://o"})
+	exported := false
+	v := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case checkPath:
+			_ = json.NewEncoder(w).Encode(map[string]any{"allowed": true, "grant": "bulk"})
+		case exportPath:
+			exported = true
+			w.Header().Set("Trailer", "X-Rows, X-Missing-Count")
+			_, _ = w.Write([]byte("sealed-bytes"))
+			w.Header().Set("X-Rows", "2")
+			w.Header().Set("X-Missing-Count", "0")
+		}
+	}))
+	defer v.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
+	t.Setenv(EnvCustodyURI, v.URL)
+	bin := filepath.Join(dir, "bin")
+	fakeETL(t, bin, `{"runId": "etl-3", "status": "succeeded", "deliveries": [{"kind": "file", "rowCount": 3, "status": "committed"}]}`, 0)
+	err = Run(context.Background(), c, path, Options{StateDir: filepath.Join(dir, "state"), BinDir: bin, ConnectionsFile: conns, TokenFile: tok, BusinessDate: "2026-12-18"})
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("sealed export through a symlink: %v", err)
+	}
+	if exported {
+		t.Fatal("the vault was asked to export")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("written outside the base: %v", entries)
+	}
+}
+
 func readRun(t *testing.T, state string) Manifest {
 	t.Helper()
 	matches, _ := filepath.Glob(filepath.Join(state, "*", "runs", "*", "run.json"))

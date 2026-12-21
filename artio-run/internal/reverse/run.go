@@ -308,9 +308,13 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	}
 
 	var sealedPartial string
+	var sealedDir *os.Root
 	defer func() {
 		if sealedPartial != "" {
-			_ = os.Remove(sealedPartial)
+			_ = sealedDir.Remove(sealedPartial)
+		}
+		if sealedDir != nil {
+			_ = sealedDir.Close()
 		}
 		m.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		if err != nil {
@@ -354,18 +358,22 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		if err != nil {
 			return err
 		}
-		final := filepath.Join(checked.Egress.BaseDir, expand(c.Sealed.Path, params))
-		if _, serr := os.Stat(final); serr == nil {
+		rel := filepath.FromSlash(expand(c.Sealed.Path, params))
+		final := filepath.Join(checked.Egress.BaseDir, rel)
+		var name string
+		sealedDir, name, err = openBeneath(checked.Egress.BaseDir, rel)
+		if err != nil {
+			return fmt.Errorf("sealed_export: %w", err)
+		}
+		if _, serr := sealedDir.Lstat(name); serr == nil {
 			return fmt.Errorf("sealed_export: %s already exists; a sealed artifact is never overwritten", final)
 		}
-		if err := os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
-			return err
-		}
-		sealedPartial = filepath.Join(filepath.Dir(final), "."+filepath.Base(final)+".artio-partial-"+runID)
-		f, err := os.OpenFile(sealedPartial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- beside final = egress base_dir + sealed_export.path (relPath rejects absolute and ..), ${business_date} already YYYY-MM-DD; O_EXCL with mode 0600
+		partial := "." + name + ".artio-partial-" + runID
+		f, err := sealedDir.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
 		}
+		sealedPartial = partial
 		ttl := 0
 		if c.Sealed.TTL != "" {
 			d, _ := parseTTL(c.Sealed.TTL)
@@ -452,10 +460,10 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	if c.Sealed != nil {
 		// No clobber: link then remove, so a file that appeared meanwhile is
 		// never replaced.
-		if err := os.Link(sealedPartial, m.Sealed.Path); err != nil {
+		if err := sealedDir.Link(sealedPartial, filepath.Base(m.Sealed.Path)); err != nil {
 			return fmt.Errorf("sealed_export: committing %s: %w (the data was delivered; the sealed file was not)", m.Sealed.Path, err)
 		}
-		_ = os.Remove(sealedPartial)
+		_ = sealedDir.Remove(sealedPartial)
 		sealedPartial = ""
 		m.Sealed.Committed = true
 	}
@@ -737,3 +745,46 @@ type hasher struct{ h hash.Hash }
 func newHasher() *hasher                      { return &hasher{h: sha256.New()} }
 func (h *hasher) Write(p []byte) (int, error) { return h.h.Write(p) }
 func (h *hasher) sum() string                 { return "sha256:" + hex.EncodeToString(h.h.Sum(nil)) }
+
+// openBeneath opens the directory rel's file is in, beneath base, creating
+// it, and never through a symbolic link: each element is opened in turn
+// without following one (os.Root), and an element that is a link, leading
+// outside base or not, is refused. The returned directory is the one the
+// file is written in and committed in, by descriptor, whatever its path is
+// made to point at afterwards. name is the file's name in it.
+func openBeneath(base, rel string) (*os.Root, string, error) {
+	// The base is the environment's setting, and made when it is missing.
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return nil, "", err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, "", err
+	}
+	defer root.Close()
+	dir := filepath.Dir(filepath.Clean(rel))
+	walked := ""
+	if dir != "." {
+		for _, seg := range strings.Split(filepath.ToSlash(dir), "/") {
+			walked = filepath.Join(walked, seg)
+			info, err := root.Lstat(walked)
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return nil, "", err
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				return nil, "", fmt.Errorf("the path's directory %q is a symbolic link; the file is written beneath the connection's base and never through a link", filepath.ToSlash(walked))
+			}
+		}
+		if err := root.MkdirAll(dir, 0o700); err != nil {
+			return nil, "", err
+		}
+	}
+	d, err := root.OpenRoot(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	return d, filepath.Base(rel), nil
+}

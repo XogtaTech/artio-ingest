@@ -3,9 +3,12 @@ package contract
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/xogtatech/artio-ingest/artio-run/internal/localfs"
 )
 
 // The egress policy: what a destination may receive.
@@ -364,7 +367,50 @@ func (c *Contract) egressTargets() []egressTarget {
 				offSite: "the transfer bucket " + loc})
 		}
 	}
+	// A local path is local only on a local disk: one that is, or is under,
+	// a mount of a network or FUSE filesystem (NFS, SMB/CIFS, 9p, an S3
+	// FUSE mount), reached through a symlink or not, writes to another
+	// system. Inspected where the path exists.
+	for i := range out {
+		if out[i].offSite != "" || !LocalPath(out[i].location) {
+			continue
+		}
+		if fs, ok := filesystemOf(out[i].location); ok && !fs.Local {
+			out[i].offSite = fmt.Sprintf("%s, on %s, not a local disk", out[i].location, fs.Name)
+		}
+	}
 	return out
+}
+
+// fsOfPath is the filesystem a directory is on; a test replaces it.
+var fsOfPath = localfs.OfPath
+
+// filesystemOf is the filesystem of a local location that exists, or of its
+// nearest existing parent (a landed prefix is created by the run); ok is
+// false when nothing on the way exists.
+func filesystemOf(loc string) (localfs.FS, bool) {
+	p := strings.TrimSpace(loc)
+	if strings.HasPrefix(strings.ToLower(p), "file://") {
+		p = p[len("file://"):]
+		if strings.HasPrefix(strings.ToLower(p), "localhost/") {
+			p = p[len("localhost"):]
+		}
+	}
+	p = filepath.Clean(filepath.FromSlash(p))
+	for {
+		if _, err := os.Stat(p); err == nil {
+			fs, err := fsOfPath(p)
+			if err != nil {
+				return localfs.FS{Name: "a filesystem that could not be read (" + err.Error() + ")"}, true
+			}
+			return fs, true
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return localfs.FS{}, false
+		}
+		p = parent
+	}
 }
 
 // catalogStorage is where a catalog keeps its tables, as far as the contract

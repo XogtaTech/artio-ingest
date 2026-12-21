@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/xogtatech/artio-ingest/artio-run/internal/localfs"
 )
 
 // Egress in reverse.
@@ -24,6 +26,11 @@ import (
 //     pipeline's author, who is the one asking for the values.
 //   - A local directory (a "file" connection whose base is a path on the run
 //     host) is permitted unless stated otherwise: the run is already there.
+//     Only a local disk is: a base that is, or is reached through a symlink
+//     to, a network or FUSE filesystem (NFS, SMB/CIFS, 9p, an S3 FUSE
+//     mount), or a filesystem not recognised as a local disk, is protected.
+//     artio-etl checks the directory each file is written in again at
+//     delivery, by its open descriptor, up to the rename.
 //   - Anything else, a database, an SFTP host, a Kafka cluster, an object
 //     store, is protected until its entry says permitted. A cloud scheme
 //     (s3://, gs://, abfss://, ...) is never taken for a local directory;
@@ -141,6 +148,9 @@ func (c *Contract) Egress(conns map[string]Connection, runEgress string) (Egress
 		dec.Policy, dec.Source = "permitted", fmt.Sprintf("connections entry %q", d.Connection)
 	case conn.Driver == "file" && localDir(dec.BaseDir):
 		dec.Policy, dec.Source = "permitted", "the default, as the destination is a directory on the run host"
+		if fs, err := fsOfPath(dec.BaseDir); err == nil && !fs.Local {
+			dec.Policy, dec.Source = "protected", fmt.Sprintf("the default, as %q is on %s, not a local disk of the run host", dec.BaseDir, fs.Name)
+		}
 	case conn.Driver == "file":
 		dec.Policy, dec.Source = "protected", fmt.Sprintf("the default, as %q is not a local directory", dec.BaseDir)
 	default:
@@ -294,6 +304,9 @@ func driverFits(kind, driver string) error {
 	}
 	return nil
 }
+
+// fsOfPath is the filesystem a directory is on; a test replaces it.
+var fsOfPath = localfs.OfPath
 
 // localDir reports whether a file connection's base path is a directory on
 // the run host. A UNC path (\\server\share, //server/share, \\?\UNC\...) is

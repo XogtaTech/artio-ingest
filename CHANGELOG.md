@@ -39,6 +39,23 @@
   `docs/proxy-conformance.json` has 24 new cases (non-canonical
   169.254.169.254, 127.0.0.1, fd00:ec2::254 and fd00:ec2::23, and forms that
   are names), which every implementation in the estate passes.
+- artio-run egress (pentest 2026-12-21, B-01): a local path was local by its
+  spelling (`contract.LocalPath`, and the reverse `file` connection default),
+  so a lake path or a reverse delivery base that was, or was a symlink to,
+  a mount of a network or FUSE filesystem (NFS, SMB/CIFS, 9p, an S3 FUSE
+  mount) received classified or revealed values in the clear with no
+  `permitted` stated. The path (or its nearest existing parent) is now
+  inspected with `fstatfs`; only filesystems known to be local disks count
+  (Linux, macOS and Windows lists in `artio-run/README.md`), and anything else is
+  `protected`, naming the filesystem, in `validate` and `run`. artio-etl
+  checks the directory each delivered file is written in again, by its open
+  descriptor, up to the rename.
+- artio-run sealed export (E-7): `sealed_export.path` was joined to the base
+  lexically, so a directory on it that was a symbolic link took the sealed
+  file outside the base. Each directory is now opened beneath the base
+  without following links (`os.Root`); a link on the path is refused before
+  the vault is asked, and the file is staged and linked to its final name in
+  the directory as opened.
 - The iceberg-go fork's REST catalog takes its proxy function from
   `rest.SetProxy` (ARTIO-PATCHES.md, 5) instead of a hard-coded
   `http.ProxyFromEnvironment`, which proxied loopback, link-local and
