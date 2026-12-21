@@ -338,9 +338,19 @@ jobs:
         with:
           path: ${{ runner.temp }}/iceberg-jars
           key: iceberg-spark-3.5-jars-1.5.2
+      # The cluster image builds with Maven; its local repository is a
+      # BuildKit cache mount, which a hosted runner starts without. run.sh
+      # loads this directory into it before the build and saves it back after
+      # (ci/m2-cache.sh), so only what the POMs newly need is fetched.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/m2
+          key: m2-kerberos-cdp-hadoop${{ matrix.hadoop }}-${{ hashFiles('tests/kerberos-cdp/*/pom.xml') }}
+          restore-keys: m2-kerberos-cdp-hadoop${{ matrix.hadoop }}-
       - name: Kerberised metastore, HA HDFS, encryption zone, Kafka GSSAPI
         env:
           CDP_JAR_DIR: ${{ runner.temp }}/iceberg-jars
+          CDP_M2_DIR: ${{ runner.temp }}/m2
           HADOOP_VERSION: ${{ matrix.hadoop }}
         run: tests/kerberos-cdp/run.sh
 

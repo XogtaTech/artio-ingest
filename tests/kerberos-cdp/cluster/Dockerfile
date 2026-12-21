@@ -5,23 +5,29 @@
 # with tests/kerberos-cdp as the context.
 # Maven fetches from Central inside this build. Central sometimes answers
 # 429/5xx under CI load, so the resolver retries with back-off (codes 429,
-# 502-504 count as "service unavailable"), the whole step is tried up to three
-# times, and -q is gone so a real resolution error reaches the log. The local
-# repository is a BuildKit cache, so later builds do not fetch again.
+# 502-504 count as "service unavailable", and it waits as Retry-After asks),
+# the whole step is tried up to three times, and -q is gone so a real
+# resolution error reaches the log. Maven reads MAVEN_ARGS; an ARG is in the
+# environment of its stage's RUNs only. The local repository is the BuildKit
+# cache "artio-m2", shared by both stages (named file locks keep them apart),
+# so later builds do not fetch again; ci/m2-cache.sh carries it between CI
+# runs, whose runners start with an empty builder (run.sh, CDP_M2_DIR).
 FROM maven:3.9.9-eclipse-temurin-17 AS hms
 WORKDIR /build
+ARG MAVEN_ARGS="-Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -Daether.syncContext.named.factory=file-lock -Daether.syncContext.named.nameMapper=file-gav"
 COPY hms/pom.xml ./pom.xml
-RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 dependency:go-offline && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
+RUN --mount=type=cache,id=artio-m2,target=/root/.m2/repository for i in 1 2 3; do mvn -B -ntp dependency:go-offline && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 COPY hms/src ./src
-RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -DskipTests package dependency:copy-dependencies && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
+RUN --mount=type=cache,id=artio-m2,target=/root/.m2/repository for i in 1 2 3; do mvn -B -ntp -DskipTests package dependency:copy-dependencies && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 
 FROM maven:3.9.9-eclipse-temurin-17 AS cluster
 ARG HADOOP_VERSION=3.1.4
 WORKDIR /build
+ARG MAVEN_ARGS="-Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -Daether.syncContext.named.factory=file-lock -Daether.syncContext.named.nameMapper=file-gav"
 COPY cluster/pom.xml ./pom.xml
-RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -Dhadoop.version=${HADOOP_VERSION} dependency:go-offline && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
+RUN --mount=type=cache,id=artio-m2,target=/root/.m2/repository for i in 1 2 3; do mvn -B -ntp -Dhadoop.version=${HADOOP_VERSION} dependency:go-offline && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 COPY cluster/src ./src
-RUN --mount=type=cache,target=/root/.m2 for i in 1 2 3; do mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=10000 -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504 -Dhadoop.version=${HADOOP_VERSION} -DskipTests package dependency:copy-dependencies && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
+RUN --mount=type=cache,id=artio-m2,target=/root/.m2/repository for i in 1 2 3; do mvn -B -ntp -Dhadoop.version=${HADOOP_VERSION} -DskipTests package dependency:copy-dependencies && exit 0; echo "maven attempt $i failed; retrying" >&2; sleep 20; done; exit 1
 
 FROM eclipse-temurin:17-jre-jammy
 # Test-only: ../run.sh builds and runs it in CI and it is never shipped
