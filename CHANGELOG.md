@@ -26,6 +26,19 @@
   and numeric host spellings (2852039166, 0xa9fea9fe), where it accepted
   them. Every Go copy is identical, with the same strict test, and the copies
   test now covers the test file as well.
+- Proxies: an always-direct destination written in a form the URL parser
+  does not read as an address was proxied. `2852039166`, `0xa9fea9fe`,
+  `0251.0376.0251.0376` and `169.254.43518` (inet_aton's forms of
+  169.254.169.254) and `64:ff9b::a9fe:a9fe` (its NAT64 form) are an address
+  to a resolver that reads the host as inet_aton does, so a metadata or
+  loopback request in those forms could hand its token to the proxy. Every
+  copy of the rule (the Go `proxy.go` in each module, artio-obs's egress,
+  artio-ingest-api's `egressproxy.py`) now reads a host of one to four
+  numeric parts as inet_aton does and an address in `64:ff9b::/96` as the
+  IPv4 address it embeds, for always-direct only (docs/PROXY.md).
+  `docs/proxy-conformance.json` has 24 new cases (non-canonical
+  169.254.169.254, 127.0.0.1, fd00:ec2::254 and fd00:ec2::23, and forms that
+  are names), which every implementation in the estate passes.
 - The iceberg-go fork's REST catalog takes its proxy function from
   `rest.SetProxy` (ARTIO-PATCHES.md, 5) instead of a hard-coded
   `http.ProxyFromEnvironment`, which proxied loopback, link-local and
