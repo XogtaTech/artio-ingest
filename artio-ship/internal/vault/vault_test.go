@@ -95,6 +95,7 @@ func newTestClient(t *testing.T, srv *httptest.Server,
 	authMethod config.VaultAuthMethod, azureAuth string,
 ) *vault.Client {
 	t.Helper()
+	t.Setenv(vault.AllowLoopbackHTTPEnv, "1") // the test Vault is plain http on loopback
 	cfg := &config.Config{
 		VaultAddr:            srv.URL,
 		VaultAuthMethod:      authMethod,

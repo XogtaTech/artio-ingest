@@ -77,6 +77,9 @@ import urllib.error
 import urllib.request
 import uuid
 
+from .endpoints import check_artio_endpoint
+from .secretref import opener
+
 # Orders the run context's classification: the table is as sensitive as its
 # most sensitive column.
 _RANK = {"pci": 3, "phi": 2, "pii": 1}
@@ -111,6 +114,10 @@ def config() -> dict:
 
 
 def _call(cfg: dict, method: str, path: str, body=None, operator: str = "artio-ingest"):
+    try:
+        check_artio_endpoint("ARTIO_ORCHESTRA_URL", cfg["url"])
+    except ValueError as e:
+        raise OrchestraError(str(e)) from None
     req = urllib.request.Request(
         f"{cfg['url']}/projects/{cfg['project']}{path}", method=method,
         data=json.dumps(body).encode() if body is not None else None,
@@ -120,7 +127,7 @@ def _call(cfg: dict, method: str, path: str, body=None, operator: str = "artio-i
                  "Content-Type": "application/json"})
     try:
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URL is ARTIO_ORCHESTRA_URL from the API's environment (config()), set by the deployer; path is a fixed /projects/{project}/jobs route
-        with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 -- URL is ARTIO_ORCHESTRA_URL from the API's environment (config()), set by the deployer; fixed /projects/{project}/jobs route
+        with opener().open(req, timeout=30) as r:  # nosec B310 -- URL is ARTIO_ORCHESTRA_URL from the API's environment (config()), set by the deployer; fixed /projects/{project}/jobs route
             return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode(errors="replace")[:400]

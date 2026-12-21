@@ -15,8 +15,9 @@ import (
 // that is allowed to degrade, and would silently double the load a run puts on
 // the source host the moment a table needed both modes.
 func TestEachVaultGetsItsOwnBudget(t *testing.T) {
-	t.Setenv(VaultURIEnv, "http://custody.example.test")
-	t.Setenv(KeyringURIEnv, "http://keyring.example.test")
+	t.Setenv(AllowLoopbackHTTPEnv, "1") // no request is made; the clients are only built
+	t.Setenv(VaultURIEnv, "http://127.0.0.1:18443")
+	t.Setenv(KeyringURIEnv, "http://127.0.0.1:18444")
 	t.Setenv(FPEKeyEnv+"_FILE", fpeKeyFile(t))
 
 	spec := `[
@@ -71,7 +72,8 @@ func TestEncryptWithoutKeyringRefusesUnlessDeclaredSkippable(t *testing.T) {
 // "none" forecloses joins, "subject" permits them at the cost of splitting a
 // person once their identities merge.
 func TestEncryptDemandsItsContractFields(t *testing.T) {
-	t.Setenv(KeyringURIEnv, "http://keyring.example.test")
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
+	t.Setenv(KeyringURIEnv, "http://127.0.0.1:18444")
 
 	for _, tc := range []struct{ name, spec string }{
 		{"no subject column", `[{"name":"e","class":"pii","mode":"encrypt",

@@ -79,6 +79,7 @@ func TestTheEngineIsGivenTheRunsEgress(t *testing.T) {
 	tok := fakeToken(t, dir, map[string]any{"sub": "payments/chargeback-recon", "iss": "https://o", "run_id": "orch-1"})
 	v := fakeVault(t, nil)
 	defer v.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1") // the test vault is plain http on loopback
 	t.Setenv(EnvCustodyURI, v.URL)
 	t.Setenv(EgressEnv, "protected")
 	seen := filepath.Join(dir, "seen")

@@ -36,6 +36,9 @@ type Client struct {
 // cfg.VaultCACert when set and the system roots otherwise; there is no
 // setting that skips either.
 func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
+	if err := CheckArtioEndpoint("-vault-addr", cfg.VaultAddr); err != nil {
+		return nil, fmt.Errorf("vault: %w", err)
+	}
 	tlsCfg := &tls.Config{MinVersion: tlsMinVersion()}
 	if cfg.VaultCACert != "" {
 		pem, err := os.ReadFile(cfg.VaultCACert) // #nosec G304 -- path is -vault-cacert (default $VAULT_CACERT); read only as PEM roots to verify the Vault's TLS certificate
@@ -51,8 +54,9 @@ func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
 
 	transport := &http.Transport{TLSClientConfig: tlsCfg}
 	httpClient := &http.Client{
-		Transport: transport,
-		Timeout:   readTimeout,
+		Transport:     transport,
+		Timeout:       readTimeout,
+		CheckRedirect: NoDowngrade,
 	}
 	return &Client{cfg: cfg, log: log, http: httpClient}, nil
 }

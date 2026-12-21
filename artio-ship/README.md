@@ -279,7 +279,7 @@ and a `validation_note` pointing at Content-MD5.
 ### Vault
 | Flag | Default | Description |
 |---|---|---|
-| `--vault-addr` | `http://127.0.0.1:8200` | Vault server URL |
+| `--vault-addr` | `$VAULT_ADDR` | Vault server URL. https, certificate and name verified; plain http is refused, except to a loopback address with `ARTIO_ALLOW_LOOPBACK_HTTP=1` (development on one host) |
 | `--vault-auth-method` | `approle` | `token` \| `approle` \| `kubernetes` |
 | `--vault-token` | | Static token (never revoked) |
 | `--vault-role-id` | | AppRole role ID |

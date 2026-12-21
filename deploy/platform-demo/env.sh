@@ -40,6 +40,10 @@ ARTIO_CORE_DB=${ARTIO_CORE_DB:-$(cat "$D/.state/core-db" 2>/dev/null || echo ora
 [ -f "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env" ] && . "$D/$ARTIO_CORE_DB/.state/kyc-dsn.env"  # KYC_DSN: written by <core>/load.sh
 set +a
 export ARTIO_CORE_DB
+# The demo runs on one machine and reaches Custody, Keyring, Orchestra and
+# the dev Vault over plain http on loopback. Artio refuses plain http to its
+# own services unless this is set, and then only to a loopback address.
+export ARTIO_ALLOW_LOOPBACK_HTTP=1
 export ARTIO_VAULT_URI="http://127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT"      # custody's batch door, forwarded from tok-tokenize
 export ARTIO_VAULT_PATH=/v1/batch/tokenize
 export ARTIO_VAULT_AUTH=batch-door-in-cde            # the batch door is inside the CDE and unauthenticated
@@ -139,7 +143,12 @@ export ARTIO_CATALOGS_FILE
 # machine's paths) and the vault doors they read back through. The forward
 # extracts use Custody's batch door; a reverse pipeline asks the gateway, the
 # one door that checks a grant. The run's identity token comes from Artio
-# Orchestra (ARTIO_REVEAL_TOKEN_FILE), never from here.
+# Orchestra (ARTIO_REVEAL_TOKEN_FILE), never from here. The connections file
+# is in artio-etl's format (docs/CONFIG-FILES.md), read strictly, so it holds
+# no comment: "egress" is the environment's statement that a destination is
+# on premises, and artio-run admits clear values only to those (a local
+# directory needs no statement); partner_bucket is a cloud drop, there to be
+# refused.
 export ARTIO_CONNECTIONS_FILE="$D/.state/connections.reverse.json"
 # The on-site directories the file connections name: the review team's and
 # the settlement team's, owner-only, as a directory of clear values should be.

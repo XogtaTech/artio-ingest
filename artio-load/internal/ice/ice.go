@@ -105,6 +105,9 @@ type Handle struct {
 //	ident:       namespace.table (dots separate levels)
 //	props:       extra catalog properties (credentials, warehouse, ...)
 func Open(ctx context.Context, catalogType, uri, ident string, props map[string]string) (*Handle, error) {
+	if _, err := SkipVerify(props); err != nil {
+		return nil, err
+	}
 	p := iceberg.Properties{"type": catalogType, "uri": uri}
 	for k, v := range props {
 		p[k] = v

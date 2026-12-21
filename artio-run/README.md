@@ -325,7 +325,10 @@ artio-vault` in its identity exchange profiles; artio-orchestra's
 docs/design/identity-exchange.md). The profile pins the token's
 `artio_purpose`, so a job cannot reveal for a purpose its profile does not
 name, whatever its contract says. The token's `sub` is `<project>/<job>`,
-which is the principal a grant names.
+which is the principal a grant names. Both vault addresses are https,
+certificate and host name verified; plain http is refused, except to a
+loopback address when `ARTIO_ALLOW_LOOPBACK_HTTP=1` is set for development
+on one host, and a vault's redirect is never followed.
 
 ### Egress in reverse
 

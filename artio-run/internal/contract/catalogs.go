@@ -1,11 +1,15 @@
 package contract
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -94,11 +98,86 @@ func LoadCatalogs(path string) (map[string]CatalogEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("catalogs file: %w", err)
 	}
-	var out map[string]CatalogEntry
-	if err := json.Unmarshal(b, &out); err != nil {
+	out, err := decodeCatalogs(b)
+	if err != nil {
 		return nil, fmt.Errorf("catalogs file %s: %w", path, err)
 	}
 	return out, nil
+}
+
+// The catalogs file is read strictly, as artio-etl reads it: a key an entry
+// does not have is refused and named, never dropped. The accepted keys and
+// values are docs/CONFIG-FILES.md's, kept as data in docs/config-keys.json
+// (TestCatalogKeysMatchDocs).
+
+// catalogEntryKeys are a catalogs-file entry's keys.
+var catalogEntryKeys = []string{"kind", "warehouse", "access", "properties", "propertiesRef", "landing", "also", "egress"}
+
+// RestTLSSkipVerify is the REST catalog property that turns off checking the
+// catalog's certificate. It is the catalog owner's to set; artio-run honours
+// it and says so (CatalogTLS).
+const RestTLSSkipVerify = "rest.tls.skip-verify"
+
+func decodeCatalogs(b []byte) (map[string]CatalogEntry, error) {
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(b, &entries); err != nil {
+		return nil, err
+	}
+	out := make(map[string]CatalogEntry, len(entries))
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		raw := entries[name]
+		where := fmt.Sprintf("catalogs entry %q", name)
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &keys); err != nil || keys == nil {
+			return nil, fmt.Errorf("%s is not an object", where)
+		}
+		for _, k := range slices.Sorted(maps.Keys(keys)) {
+			if !slices.Contains(catalogEntryKeys, k) {
+				return nil, fmt.Errorf("%s: unknown key %q (accepted: %s)", where, k, strings.Join(catalogEntryKeys, ", "))
+			}
+		}
+		var e CatalogEntry
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&e); err != nil {
+			return nil, fmt.Errorf("%s: %w", where, err)
+		}
+		switch e.Access {
+		case "", "read", "readwrite":
+		default:
+			return nil, fmt.Errorf("%s: access %q (read|readwrite)", where, e.Access)
+		}
+		switch e.Egress {
+		case "", string(EgressProtected), string(EgressPermitted):
+		default:
+			return nil, fmt.Errorf("%s: egress %q (protected|permitted)", where, e.Egress)
+		}
+		if _, err := skipVerify(e.Properties); err != nil {
+			return nil, fmt.Errorf("%s: %w", where, err)
+		}
+		if _, byRef := e.PropertiesRef[RestTLSSkipVerify]; byRef {
+			return nil, fmt.Errorf("%s: %s is a setting, not a secret: give it in properties, where a run can see and record it", where, RestTLSSkipVerify)
+		}
+		out[name] = e
+	}
+	return out, nil
+}
+
+// skipVerify reads rest.tls.skip-verify: absent is false; true or false in
+// any case; anything else is malformed, and a malformed value never decides
+// how a certificate is checked.
+func skipVerify(props map[string]string) (bool, error) {
+	v, ok := props[RestTLSSkipVerify]
+	if !ok {
+		return false, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	}
+	return false, fmt.Errorf("%s is %q; it is true or false", RestTLSSkipVerify, v)
 }
 
 // UnmarshalYAML takes a catalog written either as a name (catalog: bank-lake)
@@ -331,6 +410,48 @@ func (c Catalog) propertyRefs() []string {
 	out := make([]string, 0, len(c.entry.PropertiesRef))
 	for _, r := range c.entry.PropertiesRef {
 		out = append(out, r)
+	}
+	return out
+}
+
+// CatalogTLS records a catalog this contract commits into whose certificate
+// is not verified, because its catalogs entry says rest.tls.skip-verify. The
+// catalog is the customer's and so is the setting: a run honours it, warns,
+// and keeps this in run.json (catalog_tls).
+type CatalogTLS struct {
+	Catalog string `json:"catalog"`
+	Verify  bool   `json:"verify"`
+	Setting string `json:"setting"`
+	Source  string `json:"source"`
+}
+
+// Warning is the line a run and validate print for it.
+func (t CatalogTLS) Warning() string {
+	return fmt.Sprintf("catalog %q: its certificate is not verified (%s, from %s); whoever can intercept the connection can impersonate the catalog",
+		t.Catalog, t.Setting, t.Source)
+}
+
+// UnverifiedCatalogs lists the named catalogs, the destination's and every
+// catalogs-file also, whose entry turns certificate checks off. An inline
+// catalog's properties are a secret resolved only at run time; artio-load
+// warns and records that case in its own manifest.
+func (c *Contract) UnverifiedCatalogs() []CatalogTLS {
+	var out []CatalogTLS
+	add := func(name string, cat Catalog) {
+		if cat.entry == nil {
+			return
+		}
+		if skip, _ := skipVerify(cat.entry.Properties); skip {
+			out = append(out, CatalogTLS{
+				Catalog: name, Verify: false,
+				Setting: RestTLSSkipVerify + "=" + cat.entry.Properties[RestTLSSkipVerify],
+				Source:  "catalogs entry " + strconv.Quote(name),
+			})
+		}
+	}
+	add(c.Destination.Catalog.Name, c.Destination.Catalog)
+	for _, a := range c.Destination.CatalogsAlso {
+		add(a.Name, a.Catalog)
 	}
 	return out
 }

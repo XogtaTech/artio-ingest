@@ -105,6 +105,9 @@ func main() {
 type commonFlags struct {
 	tableFormat, catalogProvider string
 	catalogURI, catalogProps     string
+	// catalogTLS is "skip-verify" when the catalog's properties turn its
+	// certificate check off; recorded in the ingest manifest.
+	catalogTLS string
 	// createIfAbsent is only ever set because a contract asked for it.
 	// Creating a table in a governed catalog is a decision, not a
 	// convenience the loader takes on its own.
@@ -260,6 +263,16 @@ func (c *commonFlags) validate() error {
 	if c.catalogProvider == "" {
 		c.catalogProvider = "rest"
 	}
+	// The catalog's own choice, honoured and said; a malformed value is
+	// refused rather than read as false (ice.SkipVerify).
+	skip, err := ice.SkipVerify(c.props())
+	if err != nil {
+		return err
+	}
+	if skip {
+		c.catalogTLS = "skip-verify"
+		fmt.Fprintln(os.Stderr, ice.SkipVerifyWarning(c.catalogURI))
+	}
 	// Up front, not when it is first needed. Evolution is only consulted on the
 	// day the table falls behind, so a typo here would sit dormant for months
 	// and then surface as a refusal on exactly the run that needed it to work.
@@ -375,7 +388,11 @@ type ingestManifest struct {
 	CatalogProvider string `json:"catalog_provider"`
 	Table           string `json:"table"`
 	CatalogURI      string `json:"catalog_uri"`
-	InputSHA256     string `json:"input_manifest_sha256"`
+	// CatalogTLS is "skip-verify" when the load reached the catalog without
+	// verifying its certificate, because the catalog's properties said
+	// rest.tls.skip-verify=true.
+	CatalogTLS  string `json:"catalog_tls,omitempty"`
+	InputSHA256 string `json:"input_manifest_sha256"`
 
 	// BatchKey names the window the input covers rather than the file that
 	// described it, so a rerun that extracted the same window again is still
@@ -471,6 +488,7 @@ func newIngestManifest(mode string, c *commonFlags, m *inmanifest.Manifest) (*in
 	return &ingestManifest{
 		Tool: "artio-load", Mode: mode, TableFormat: c.tableFormat,
 		CatalogProvider: c.catalogProvider, Table: c.table, CatalogURI: c.catalogURI,
+		CatalogTLS:  c.catalogTLS,
 		InputSHA256: inHash, BatchKey: m.BatchKey(), BusinessDate: c.businessDate,
 		WatermarkColumn: watermarkColumn(m), WatermarkValue: watermarkValue(m),
 		StartedAt: time.Now().UTC().Format(time.RFC3339),

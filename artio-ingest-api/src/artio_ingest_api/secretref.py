@@ -21,6 +21,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from . import secretenv
+from .endpoints import check_artio_endpoint
 
 SCHEMES = ("env", "file", "vault", "awssm", "azkv")
 
@@ -221,6 +222,7 @@ def _vault(ref: Ref) -> str | None:
     addr = (os.environ.get("VAULT_ADDR") or "").rstrip("/")
     if not addr:
         return None
+    check_artio_endpoint("VAULT_ADDR", addr)
     _refuse_skip_verify()
     ctx = None
     if os.environ.get("VAULT_CACERT"):

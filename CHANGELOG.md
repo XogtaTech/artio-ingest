@@ -11,6 +11,41 @@
   is shared with artio-etl (`artio-run/internal/reverse/testdata/egress-conformance.json`,
   a copy of artio-etl's `testdata/egress/conformance.json`) and both repos run it.
 
+- The connections file (`ARTIO_CONNECTIONS_FILE`) and the catalogs file
+  (`ARTIO_CATALOGS_FILE`) are read strictly by artio-run and
+  artio-ingest-api: a key the schema does not have is refused before
+  anything runs, with the entry and the key named. A misspelled `egress`
+  used to be dropped, leaving the destination at its default, and a
+  misspelled kafka `tls` was dropped toward plaintext with a warning. A
+  kafka, file or sftp connection takes only its documented properties;
+  `egress` is `protected` or `permitted`, a catalog's `access` is `read` or
+  `readwrite`. The schema is in `docs/CONFIG-FILES.md`, and as data in
+  `docs/config-keys.json`, which artio-etl reads the same files against. The
+  Ingest API no longer treats a catalogs file it cannot read as an
+  environment with no catalogs: it answers with the error.
+- A catalog's `rest.tls.skip-verify` is `true` or `false`; any other value is
+  refused by artio-run, artio-ingest-api and artio-load, where the REST
+  client used to read it as false. `true` is the catalog owner's choice and
+  is still honoured, but said: artio-run warns at validate and at run and
+  records the catalog in `run.json` (`catalog_tls`), and artio-load warns
+  and records `"catalog_tls": "skip-verify"` in its ingest manifest. In a
+  catalogs file it is given in `properties`, not `propertiesRef`.
+- Links to Artio's own services are https only, certificate and host name
+  verified: `VAULT_ADDR` (artio-secrets, artio-ingest-api), artio-ship's
+  `-vault-addr`, Custody and Keyring (`ARTIO_VAULT_URI`, `ARTIO_KEYRING_URI`)
+  in artio-extract, artio-run's reveal client and the Ingest API's readiness
+  check, and `ARTIO_ORCHESTRA_URL` in the Ingest API. Plain http to a remote
+  host used to be accepted silently by artio-extract, artio-secrets,
+  artio-ship and the Ingest API, and by artio-run under
+  `ARTIO_REVEAL_ALLOW_PLAINTEXT`. It is now refused at startup. Plain http
+  to a loopback address (127.0.0.0/8, ::1, localhost) is allowed only with
+  `ARTIO_ALLOW_LOOPBACK_HTTP=1`, for development on one host, and is warned
+  on stderr each time. `ARTIO_REVEAL_ALLOW_PLAINTEXT` is gone, and so is
+  artio-ship's default Vault address of `http://127.0.0.1:8200`: the address
+  comes from `-vault-addr` or `VAULT_ADDR`. A redirect never takes a Vault,
+  Custody or Keyring request from https to http, and the Ingest API's calls
+  to Orchestra no longer follow redirects. The platform demo, the scale run
+  and `deploy/vault` set `ARTIO_ALLOW_LOOPBACK_HTTP=1`.
 - artio-run hands a control file's data file to artio-extract open. Once
   the file is checked and its identity pinned, artio-run opens it again,
   confirms it is the same file, and passes that open file to the extract: an
@@ -101,6 +136,11 @@
   fingerprints in `.gitleaksignore`, which stopped matching when a file grew.
 
 ### Changed
+- artio-run's `run-state.json` names the Artio Orchestra dispatch attempt
+  that started the run: `correlation_id`, `attempt_id` and
+  `schedule_instance_id`, copied from the execution context
+  (`-artio-orchestra-context`). Orchestra matches the file to its attempt by
+  `correlation_id` and `attempt_id`. A standalone run records none of them.
 
 - artio-extract (SQL): TINYINT and the unsigned integer types are written
   as integers, not strings. TINYINT is INT32 annotated INT(8) (Iceberg

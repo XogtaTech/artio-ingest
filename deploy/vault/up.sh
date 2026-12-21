@@ -33,7 +33,7 @@ SID=$(docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$ROOT" art
 # it as VAULT_SECRET_ID_FILE: artio-run refuses VAULT_SECRET_ID in the
 # environment unless told -allow-env-secrets.
 printf '%s\n' "$SID" > $STATE/secret-id
-printf 'VAULT_ADDR=http://127.0.0.1:%s\nVAULT_ROLE_ID=%s\nVAULT_SECRET_ID_FILE=%s\n' "$PORT" "$RID" "$(pwd)/$STATE/secret-id" > $STATE/approle.env
+printf 'ARTIO_ALLOW_LOOPBACK_HTTP=1\nVAULT_ADDR=http://127.0.0.1:%s\nVAULT_ROLE_ID=%s\nVAULT_SECRET_ID_FILE=%s\n' "$PORT" "$RID" "$(pwd)/$STATE/secret-id" > $STATE/approle.env
 DB="${CLAIMS_DB:-127.0.0.1:5455/keyring?sslmode=disable}"
 v kv put -mount=secret artio/claims-db dsn="postgres://app:pw-v1@$DB" host=127.0.0.1
 v kv put -mount=secret artio/claims-db dsn="postgres://app:pw-v2@$DB" host=127.0.0.1
