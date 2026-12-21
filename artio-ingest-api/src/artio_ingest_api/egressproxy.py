@@ -3,30 +3,44 @@
 Every HTTPS client here — its own links (the vault, Artio Orchestra) and
 customer systems (a git provider, an Iceberg REST catalog, an OIDC provider)
 alike — honours HTTPS_PROXY, HTTP_PROXY and NO_PROXY (or their lower-case
-forms), as artio-secrets' proxy.go does for the Go commands. An https
-destination is reached through an HTTP CONNECT tunnel; TLS runs end to end
-inside it and the certificate is verified against the destination's name,
-never the proxy's.
+forms). An https destination is reached through an HTTP CONNECT tunnel; TLS
+runs end to end inside it and the certificate is verified against the
+destination's name, never the proxy's.
 
-Some destinations are always direct, whatever the variables say, because they
-are host-local by definition: a proxy cannot reach them, and a token must not
-be handed to one on their behalf. They are loopback (localhost, 127.0.0.0/8,
-::1), link-local addresses (169.254.0.0/16, fe80::/10, where cloud instance
-metadata lives) with the metadata names metadata.google.internal and
-fd00:ec2::254, and the in-cluster Kubernetes API (KUBERNETES_SERVICE_HOST,
-kubernetes.default.svc).
+The rule is docs/PROXY.md, and docs/proxy-conformance.json is its test
+vectors, which this module passes as the Go helpers (artio-secrets proxy.go
+and its copies), Custody and Keyring do. In short:
 
-A proxy variable that is not a usable proxy URL is refused, naming the
-variable and never echoing the value (it may hold a password). The proxy is
-reached over http:// only: Python's HTTP clients speak to a proxy in clear and
-would send an https:// proxy's CONNECT unencrypted, so one is refused rather
-than half used. A proxy in use is announced on stderr once per process, its
-credentials redacted; startup() returns the same redacted value for a record.
+- https destinations use HTTPS_PROXY, http ones HTTP_PROXY; HTTP_PROXY never
+  carries an https destination. An empty upper-case spelling falls back to
+  the lower-case one; both set and different is refused.
+- The proxy is reached over http:// only: Python's HTTP clients speak to a
+  proxy in clear and cannot speak SOCKS, so an https:// or socks5:// proxy is
+  refused at startup rather than half used. A bare host:port is http; a
+  missing port is 80.
+- NO_PROXY entries: * (everything), a name (itself and its subdomains), .name
+  or *.name (subdomains only), an IP address, a CIDR, and a name or address
+  with :port, the port honoured. A name never matches an IP-literal
+  destination. A malformed entry is refused.
+- Always direct, whatever the variables say, because they are host-local by
+  definition (a proxy cannot reach them, and a token must not be handed to
+  one on their behalf): loopback (localhost, *.localhost, 127.0.0.0/8, ::1),
+  link-local addresses (169.254.0.0/16, fe80::/10, where cloud instance
+  metadata lives) with the metadata names metadata.google.internal,
+  fd00:ec2::254 and fd00:ec2::23, and the in-cluster Kubernetes API
+  (KUBERNETES_SERVICE_HOST, kubernetes.default, kubernetes.default.svc and
+  the names under it).
+
+A variable that is not usable is refused, naming the variable and never
+echoing the value (it may hold a password). A proxy in use is announced on
+stderr once per process, its credentials redacted; startup() returns the same
+redacted value for a record.
 """
 from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import sys
 import threading
 import urllib.parse
@@ -35,13 +49,18 @@ from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
 ALWAYS_DIRECT_HOSTS = ("loopback, link-local and cloud metadata (169.254.0.0/16, fe80::/10, "
-                       "metadata.google.internal, fd00:ec2::254), the in-cluster Kubernetes API")
+                       "metadata.google.internal, fd00:ec2::254, fd00:ec2::23), the in-cluster Kubernetes API")
 
+# The proxy URL schemes this runtime reaches a proxy over.
+PROXY_SCHEMES = ("http",)
+
+_DEFAULT_PORTS = {"http": 80, "ws": 80, "https": 443, "wss": 443, "socks5": 1080, "socks5h": 1080}
 _ALWAYS_DIRECT_NAMES = frozenset({
-    "localhost", "metadata.google.internal",
-    "kubernetes.default", "kubernetes.default.svc", "kubernetes.default.svc.cluster.local",
+    "localhost", "metadata.google.internal", "kubernetes.default", "kubernetes.default.svc",
 })
-_METADATA_V6 = ipaddress.ip_address("fd00:ec2::254")
+_METADATA_IPS = (ipaddress.ip_address("fd00:ec2::254"), ipaddress.ip_address("fd00:ec2::23"))
+_LABEL = re.compile(r"[a-z0-9_-]+")
+_DIGITS = re.compile(r"[0-9]+")
 
 
 class ProxyConfigError(ValueError):
@@ -57,10 +76,12 @@ class _Matcher:
     port: str = ""
 
     def matches(self, host: str, port: str, ip) -> bool:
-        if self.network is not None:
-            return ip is not None and ip in self.network
         if self.port and self.port != port:
             return False
+        if self.network is not None:
+            return ip is not None and ip in self.network
+        if ip is not None:
+            return False  # a name never matches an address
         return host.endswith(self.suffix) or (self.match_host and host == self.suffix[1:])
 
 
@@ -74,8 +95,8 @@ class ProxyConfig:
     k8s_host: str = ""
 
     def redacted(self) -> Optional[str]:
-        """The proxy as a record shows it: scheme, host and port, credentials
-        replaced by REDACTED; None when no proxy is set."""
+        """The proxy as a record shows it: scheme, host and port (the default
+        written), credentials replaced by REDACTED; None when no proxy is set."""
         hs = _redact(self.https) if self.https else None
         h = _redact(self.http) if self.http else None
         if hs and h and hs != h:
@@ -84,12 +105,17 @@ class ProxyConfig:
 
     def always_direct(self, host: str) -> bool:
         host = _norm_host(host)
-        if host in _ALWAYS_DIRECT_NAMES or host.endswith(".localhost"):
-            return True
-        if self.k8s_host and host == self.k8s_host:
+        if (host in _ALWAYS_DIRECT_NAMES or host.endswith(".localhost")
+                or host.startswith("kubernetes.default.svc.")):
             return True
         ip = _ip(host)
-        return ip is not None and (ip.is_loopback or ip.is_link_local or ip == _METADATA_V6)
+        if self.k8s_host:
+            if host == self.k8s_host:
+                return True
+            k = _ip(self.k8s_host)
+            if k is not None and ip is not None and k == ip:
+                return True
+        return ip is not None and (ip.is_loopback or ip.is_link_local or ip in _METADATA_IPS)
 
     def bypassed(self, host: str, port: str) -> bool:
         if self.no_proxy_all:
@@ -102,11 +128,11 @@ class ProxyConfig:
         """The proxy URL a request to url goes through, or None for direct."""
         u = urllib.parse.urlsplit(url)
         scheme = u.scheme.lower()
-        proxy = self.https if scheme == "https" else self.http if scheme == "http" else None
+        proxy = self.https if scheme in ("https", "wss") else self.http if scheme in ("http", "ws") else None
         if proxy is None or not u.hostname:
             return None
         try:
-            port = str(u.port or (443 if scheme == "https" else 80))
+            port = str(u.port or _DEFAULT_PORTS[scheme])
         except ValueError:
             return None
         if self.always_direct(u.hostname) or self.bypassed(u.hostname, port):
@@ -119,28 +145,50 @@ def _norm_host(h: str) -> str:
 
 
 def _ip(host: str):
+    """The address host names, IPv4-mapped IPv6 as its IPv4 address and any
+    zone dropped; None for a name."""
     try:
-        return ipaddress.ip_address(host.split("%", 1)[0])
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
     except ValueError:
         return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    return ip
 
 
-def _redact(proxy: str) -> str:
+def canonical(proxy: str) -> str:
+    """scheme://host:port of a proxy URL, credentials left out and the
+    scheme's default port written."""
     u = urllib.parse.urlsplit(proxy)
     host = u.hostname or ""
     if ":" in host:
         host = f"[{host}]"
-    if u.port:
-        host += f":{u.port}"
-    return f"{u.scheme}://{'REDACTED@' if (u.username or u.password) else ''}{host}"
+    return f"{u.scheme}://{host}:{u.port or _DEFAULT_PORTS.get(u.scheme, '')}"
+
+
+def _redact(proxy: str) -> str:
+    u = urllib.parse.urlsplit(proxy)
+    c = canonical(proxy)
+    if u.username or u.password:
+        return c.replace("://", "://REDACTED@", 1)
+    return c
 
 
 def _getenv(env: Mapping[str, str], upper: str) -> tuple[str, str]:
-    v = (env.get(upper) or "").strip()
-    if v:
-        return upper, v
+    """One variable, the upper-case spelling first; an empty one is unset.
+    Both spellings set to different values is refused: tools disagree on
+    which wins, so neither is guessed."""
     lower = upper.lower()
-    return lower, (env.get(lower) or "").strip()
+    u = (env.get(upper) or "").strip()
+    v = (env.get(lower) or "").strip()
+    if u and v and u != v:
+        raise ProxyConfigError(f"{upper} and {lower} are both set and differ; set one of them, "
+                               "or both to the same value")
+    if u:
+        return upper, u
+    if v:
+        return lower, v
+    return upper, ""
 
 
 def _proxy_var(env: Mapping[str, str], upper: str) -> Optional[str]:
@@ -152,7 +200,11 @@ def _proxy_var(env: Mapping[str, str], upper: str) -> Optional[str]:
         raise ProxyConfigError(
             f"{name} is not a usable proxy URL ({reason}); set it to http://host:port "
             "(with credentials, http://user:password@host:port) or unset it")
-    return raw if "://" in raw else "http://" + raw
+    u = urllib.parse.urlsplit(raw if "://" in raw else "http://" + raw)
+    netloc = u.netloc
+    at = netloc.rfind("@")
+    netloc = netloc[:at + 1] + netloc[at + 1:].lower()
+    return urllib.parse.urlunsplit((u.scheme.lower(), netloc, u.path, "", ""))
 
 
 def _unusable(raw: str) -> str:
@@ -164,57 +216,121 @@ def _unusable(raw: str) -> str:
         port = u.port
     except ValueError:
         return "it does not parse as a URL, or its port is not a number from 1 to 65535"
-    if u.scheme.lower() != "http":
-        return (f"scheme {u.scheme!r} is not http: this client reaches a proxy over http:// only, "
+    if u.scheme.lower() not in PROXY_SCHEMES:
+        return (f"scheme {u.scheme.lower()!r} is not one this client reaches a proxy over "
+                f"({', '.join(PROXY_SCHEMES)}): Python's HTTP clients speak to a proxy in clear, "
                 "with TLS to the destination inside the tunnel")
     if not u.hostname:
         return "it names no host"
     if port is not None and not 1 <= port <= 65535:
         return "the port is not a number from 1 to 65535"
+    if u.netloc.endswith(":"):
+        return "the port is empty"
     if u.path not in ("", "/"):
         return "a proxy URL has no path"
-    if u.query or u.fragment:
+    if u.query or u.fragment or "?" in candidate or "#" in candidate:
         return "a proxy URL has no query or fragment"
     return ""
 
 
+def _entry_port(s: str) -> tuple[str, str]:
+    if not s:
+        return "", "an empty port"
+    if not _DIGITS.fullmatch(s):
+        return "", "a port that is not a number"
+    n = int(s)
+    if not 1 <= n <= 65535:
+        return "", "a port outside 1 to 65535"
+    return str(n), ""
+
+
+def _name_reason(name: str) -> str:
+    if not name:
+        return "no host"
+    labels = name.split(".")
+    for label in labels:
+        if not label:
+            return "an empty label"
+        if not _LABEL.fullmatch(label):
+            return "a * that is not a leading *." if "*" in label else "a character a host name does not have"
+    if _DIGITS.fullmatch(labels[-1]):
+        return "a partial IP address (use a CIDR)"
+    return ""
+
+
+def _parse_entry(p: str) -> tuple[Optional[_Matcher], str]:
+    if "/" in p:
+        try:
+            return _Matcher(network=ipaddress.ip_network(p, strict=False)), ""
+        except ValueError:
+            return None, "a / that is not a CIDR (an entry is not a URL or a path)"
+    if any(c.isspace() or c in "@?#" for c in p):
+        return None, "white space or a character a host name does not have"
+    ip = _ip(p)
+    if ip is not None:
+        return _Matcher(network=ipaddress.ip_network(ip)), ""
+    host, port = p, ""
+    if p.startswith("["):
+        close = p.find("]")
+        if close < 0:
+            return None, "an unclosed ["
+        host, rest = p[1:close], p[close + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return None, "brackets around something that is not an IPv6 address"
+            port, reason = _entry_port(rest[1:])
+            if reason:
+                return None, reason
+        ip = _ip(host)
+        if ip is None or ip.version != 6 or "%" in host:
+            return None, "brackets around something that is not an IPv6 address"
+        return _Matcher(network=ipaddress.ip_network(ip), port=port), ""
+    if ":" in p:
+        host, _, raw_port = p.rpartition(":")
+        port, reason = _entry_port(raw_port)
+        if reason:
+            return None, reason
+    ip = _ip(host)
+    if ip is not None:
+        return _Matcher(network=ipaddress.ip_network(ip), port=port), ""
+    if host.endswith("."):
+        host = host[:-1]
+    match_host = True
+    if host.startswith("*."):
+        host, match_host = host[2:], False
+    elif host.startswith("."):
+        host, match_host = host[1:], False
+    reason = _name_reason(host)
+    if reason:
+        return None, reason
+    return _Matcher(suffix="." + host, match_host=match_host, port=port), ""
+
+
 def _parse_no_proxy(name: str, raw: str) -> tuple[bool, tuple]:
     every, matchers = False, []
-    for part in raw.split(","):
+    if not raw:
+        return every, ()
+    entries = raw.split(",")
+    for i, part in enumerate(entries):
         p = part.strip().lower()
         if not p:
             continue
         if p == "*":
             every = True
             continue
-        try:
-            matchers.append(_Matcher(network=ipaddress.ip_network(p.strip("[]"), strict=False)))
-            continue
-        except ValueError:
-            pass
-        host, port = p, ""
-        hp = urllib.parse.urlsplit("//" + p)
-        try:
-            if hp.port is not None:
-                host, port = hp.hostname or "", str(hp.port)
-        except ValueError:
-            pass
-        if port and _ip(host) is not None:
-            matchers.append(_Matcher(network=ipaddress.ip_network(host)))
-            continue
-        host = _norm_host(host).lstrip("*")
-        if host in ("", "."):
-            raise ProxyConfigError(f"{name} has an empty entry where a host was expected")
-        if host[0] != ".":
-            matchers.append(_Matcher(suffix="." + host, match_host=True, port=port))
-        else:
-            matchers.append(_Matcher(suffix=host, port=port))
+        m, reason = _parse_entry(p)
+        if m is None:
+            raise ProxyConfigError(
+                f"{name} entry {i + 1} of {len(entries)} is not usable ({reason}); an entry is *, a name, "
+                ".name, *.name, an IP address or a CIDR, a name or address optionally with :port; "
+                "fix or remove it")
+        matchers.append(m)
     return every, tuple(matchers)
 
 
 def load(environ: Optional[Mapping[str, str]] = None) -> ProxyConfig:
     """The proxy configuration from the environment. Raises ProxyConfigError
-    for a malformed variable."""
+    for a variable that is not usable."""
     env = os.environ if environ is None else environ
     https = _proxy_var(env, "HTTPS_PROXY")
     http = _proxy_var(env, "HTTP_PROXY")

@@ -18,25 +18,41 @@ import (
 // inside it and the certificate is verified against the destination's name
 // with the client's own roots, never the proxy's.
 //
-// Some destinations are always direct, whatever the variables say, because
-// they are host-local by definition: a proxy cannot reach them, and a token
-// must not be handed to one on their behalf. They are loopback (localhost,
-// 127.0.0.0/8, ::1), link-local addresses (169.254.0.0/16, fe80::/10, where
-// cloud instance metadata lives) with the metadata names
-// metadata.google.internal and fd00:ec2::254, and the in-cluster Kubernetes
-// API (KUBERNETES_SERVICE_HOST, kubernetes.default.svc).
+// The rule is artio-ingest's docs/PROXY.md, and docs/proxy-conformance.json
+// is its test vectors, which every implementation in the estate passes. In
+// short:
 //
-// A proxy variable that is not a usable proxy URL is refused, naming the
-// variable and not echoing the value (it may hold a password). A proxy in
-// use is announced on stderr once per process, its credentials redacted;
-// ProxyStartup returns the same redacted value for a run's record.
+//   - https and wss destinations use HTTPS_PROXY, http and ws HTTP_PROXY;
+//     HTTP_PROXY never carries an https destination. An empty upper-case
+//     spelling falls back to the lower-case one; both set and different is
+//     refused, because tools disagree on which wins.
+//   - A proxy URL is http, https, socks5 or socks5h (this runtime); a bare
+//     host:port is http; a missing port is the scheme's default.
+//   - NO_PROXY entries: * (everything), a name (itself and its subdomains),
+//     .name or *.name (subdomains only, as Go reads it), an IP address, a
+//     CIDR, and a name or address with :port, the port honoured. A name
+//     never matches an IP-literal destination. A malformed entry is refused.
+//   - Always direct, whatever the variables say, because they are host-local
+//     by definition (a proxy cannot reach them, and a token must not be
+//     handed to one on their behalf): loopback (localhost, *.localhost,
+//     127.0.0.0/8, ::1), link-local addresses (169.254.0.0/16, fe80::/10,
+//     where cloud instance metadata lives) with the metadata names
+//     metadata.google.internal, fd00:ec2::254 and fd00:ec2::23, and the
+//     in-cluster Kubernetes API (KUBERNETES_SERVICE_HOST, kubernetes.default,
+//     kubernetes.default.svc and the names under it).
+//
+// A variable that is not usable is refused, naming the variable and not
+// echoing the value (it may hold a password). A proxy in use is announced on
+// stderr once per process, its credentials redacted; ProxyStartup returns the
+// same redacted value for a run's record.
 //
 // The same file is in artio-secrets, artio-ship, artio-run, artio-extract,
-// artio-tokstage (tokclient) and artio-load (unity), kept identical.
+// artio-tokstage (tokclient), artio-load (unity) and artio-obs (egress), kept
+// identical.
 
 // ProxyAlwaysDirectHosts names, for messages and docs, what is never proxied.
 const ProxyAlwaysDirectHosts = "loopback, link-local and cloud metadata (169.254.0.0/16, fe80::/10, " +
-	"metadata.google.internal, fd00:ec2::254), the in-cluster Kubernetes API"
+	"metadata.google.internal, fd00:ec2::254, fd00:ec2::23), the in-cluster Kubernetes API"
 
 // proxyAnnouncedEnv marks, with this process's id, that the proxy has been
 // announced, so two copies of this file linked into one binary announce it
@@ -104,7 +120,10 @@ func loadProxyConfig() (*proxyConfig, error) {
 	if c.http, err = proxyVar("HTTP_PROXY"); err != nil {
 		return nil, err
 	}
-	name, raw := proxyGetenv("NO_PROXY")
+	name, raw, err := proxyGetenv("NO_PROXY")
+	if err != nil {
+		return nil, err
+	}
 	c.noProxyRaw = raw
 	if err := c.parseNoProxy(name, raw); err != nil {
 		return nil, err
@@ -129,20 +148,42 @@ func (c *proxyConfig) redacted() string {
 	return "https:" + hs + " http:" + h
 }
 
+// proxyRedact is a proxy as it is logged and recorded: scheme, host and port
+// (the scheme's default written when the URL has none), any credentials
+// replaced by REDACTED.
 func proxyRedact(u *url.URL) string {
 	s := u.Scheme + "://"
 	if u.User != nil {
 		s += "REDACTED@"
 	}
-	return s + u.Host
+	return s + proxyCanonicalHost(u)
 }
+
+// proxyCanonicalHost is host:port with the scheme's default port written.
+func proxyCanonicalHost(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = proxyDefaultPorts[u.Scheme]
+	}
+	return net.JoinHostPort(u.Hostname(), port)
+}
+
+// proxyDefaultPorts are the ports a destination or proxy URL without one
+// means.
+var proxyDefaultPorts = map[string]string{
+	"http": "80", "ws": "80", "https": "443", "wss": "443", "socks5": "1080", "socks5h": "1080",
+}
+
+// proxySchemes are the proxy URL schemes this runtime reaches a proxy over:
+// Go's transport speaks HTTP CONNECT in clear or over TLS, and SOCKS5.
+var proxySchemes = []string{"http", "https", "socks5", "socks5h"}
 
 func (c *proxyConfig) proxyFor(u *url.URL) *url.URL {
 	if u == nil {
 		return nil
 	}
 	var p *url.URL
-	switch u.Scheme {
+	switch strings.ToLower(u.Scheme) {
 	case "https", "wss":
 		p = c.https
 	case "http", "ws":
@@ -158,22 +199,35 @@ func (c *proxyConfig) proxyFor(u *url.URL) *url.URL {
 	return p
 }
 
-var proxyMetadataIPv6 = net.ParseIP("fd00:ec2::254")
+var proxyMetadataIPs = []net.IP{net.ParseIP("fd00:ec2::254"), net.ParseIP("fd00:ec2::23")}
 
 func (c *proxyConfig) alwaysDirect(host string) bool {
 	switch host {
-	case "localhost", "metadata.google.internal",
-		"kubernetes.default", "kubernetes.default.svc", "kubernetes.default.svc.cluster.local":
+	case "localhost", "metadata.google.internal", "kubernetes.default", "kubernetes.default.svc":
 		return true
 	}
-	if strings.HasSuffix(host, ".localhost") {
+	if strings.HasSuffix(host, ".localhost") || strings.HasPrefix(host, "kubernetes.default.svc.") {
 		return true
 	}
-	if c.k8sHost != "" && host == c.k8sHost {
+	ip := proxyParseIP(host)
+	if c.k8sHost != "" {
+		if host == c.k8sHost {
+			return true
+		}
+		if k := proxyParseIP(c.k8sHost); k != nil && ip != nil && k.Equal(ip) {
+			return true
+		}
+	}
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 		return true
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.Equal(proxyMetadataIPv6)
+	for _, m := range proxyMetadataIPs {
+		if ip.Equal(m) {
+			return true
+		}
 	}
 	return false
 }
@@ -182,7 +236,7 @@ func (c *proxyConfig) bypassed(host, port string) bool {
 	if c.noProxyAll {
 		return true
 	}
-	ip := net.ParseIP(host)
+	ip := proxyParseIP(host)
 	for _, m := range c.noProxy {
 		if m.match(host, port, ip) {
 			return true
@@ -191,10 +245,11 @@ func (c *proxyConfig) bypassed(host, port string) bool {
 	return false
 }
 
-// proxyMatcher is one NO_PROXY entry, read as Go's
-// golang.org/x/net/http/httpproxy reads it: an IP or CIDR matches addresses;
-// a name matches itself and its subdomains, a leading "." (or "*.") only
-// subdomains; an optional :port restricts a name to that port.
+// proxyMatcher is one NO_PROXY entry: a CIDR, or an IP address, matches
+// addresses; a name matches itself and its subdomains, a leading "." (or
+// "*.") only its subdomains, as golang.org/x/net/http/httpproxy reads it. A
+// name never matches an address. An address or name with :port matches only
+// that port.
 type proxyMatcher struct {
 	ipnet     *net.IPNet
 	ip        net.IP
@@ -204,20 +259,26 @@ type proxyMatcher struct {
 }
 
 func (m proxyMatcher) match(host, port string, ip net.IP) bool {
+	if m.port != "" && m.port != port {
+		return false
+	}
 	switch {
 	case m.ipnet != nil:
 		return ip != nil && m.ipnet.Contains(ip)
 	case m.ip != nil:
 		return ip != nil && m.ip.Equal(ip)
-	}
-	if m.port != "" && m.port != port {
+	case ip != nil:
 		return false
 	}
 	return strings.HasSuffix(host, m.suffix) || (m.matchHost && host == m.suffix[1:])
 }
 
 func (c *proxyConfig) parseNoProxy(name, raw string) error {
-	for _, p := range strings.Split(raw, ",") {
+	if raw == "" {
+		return nil
+	}
+	entries := strings.Split(raw, ",")
+	for i, p := range entries {
 		p = strings.ToLower(strings.TrimSpace(p))
 		if p == "" {
 			continue
@@ -226,41 +287,132 @@ func (c *proxyConfig) parseNoProxy(name, raw string) error {
 			c.noProxyAll = true
 			continue
 		}
-		if _, n, err := net.ParseCIDR(p); err == nil {
-			c.noProxy = append(c.noProxy, proxyMatcher{ipnet: n})
-			continue
+		m, reason := parseNoProxyEntry(p)
+		if reason != "" {
+			return fmt.Errorf("%s entry %d of %d is not usable (%s); an entry is *, a name, .name, *.name, "+
+				"an IP address or a CIDR, a name or address optionally with :port; fix or remove it",
+				name, i+1, len(entries), reason)
 		}
-		if ip := net.ParseIP(strings.Trim(p, "[]")); ip != nil {
-			c.noProxy = append(c.noProxy, proxyMatcher{ip: ip})
-			continue
-		}
-		host, port := p, ""
-		if h, pt, err := net.SplitHostPort(p); err == nil {
-			if ip := net.ParseIP(h); ip != nil {
-				c.noProxy = append(c.noProxy, proxyMatcher{ip: ip})
-				continue
-			}
-			host, port = h, pt
-		}
-		host = strings.TrimPrefix(proxyNormHost(host), "*")
-		if host == "" || host == "." {
-			return fmt.Errorf("%s has an empty entry where a host was expected", name)
-		}
-		m := proxyMatcher{port: port}
-		if host[0] != '.' {
-			m.matchHost = true
-			host = "." + host
-		}
-		m.suffix = host
 		c.noProxy = append(c.noProxy, m)
 	}
 	return nil
 }
 
+func parseNoProxyEntry(p string) (proxyMatcher, string) {
+	if strings.ContainsAny(p, " \t\r\n/@?#") && !proxyIsCIDR(p) {
+		if strings.Contains(p, "/") {
+			return proxyMatcher{}, "a / that is not a CIDR (an entry is not a URL or a path)"
+		}
+		return proxyMatcher{}, "white space or a character a host name does not have"
+	}
+	if strings.Contains(p, "/") {
+		_, n, err := net.ParseCIDR(p)
+		if err != nil {
+			return proxyMatcher{}, "not a CIDR"
+		}
+		return proxyMatcher{ipnet: n}, ""
+	}
+	if ip := net.ParseIP(p); ip != nil {
+		return proxyMatcher{ip: ip}, ""
+	}
+	host, port := p, ""
+	if strings.HasPrefix(p, "[") {
+		if h, pt, err := net.SplitHostPort(p); err == nil {
+			host, port = h, pt
+		} else if strings.HasSuffix(p, "]") {
+			host = p[1 : len(p)-1]
+		} else {
+			return proxyMatcher{}, "an unclosed ["
+		}
+		ip := net.ParseIP(host)
+		if ip == nil {
+			return proxyMatcher{}, "brackets around something that is not an IPv6 address"
+		}
+		if port != "" {
+			var reason string
+			if port, reason = proxyEntryPort(port); reason != "" {
+				return proxyMatcher{}, reason
+			}
+		}
+		return proxyMatcher{ip: ip, port: port}, ""
+	}
+	if i := strings.LastIndexByte(p, ':'); i >= 0 {
+		var reason string
+		host = p[:i]
+		if port, reason = proxyEntryPort(p[i+1:]); reason != "" {
+			return proxyMatcher{}, reason
+		}
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return proxyMatcher{ip: ip, port: port}, ""
+	}
+	host = strings.TrimSuffix(host, ".")
+	m := proxyMatcher{port: port, matchHost: true}
+	switch {
+	case strings.HasPrefix(host, "*."):
+		host, m.matchHost = host[2:], false
+	case strings.HasPrefix(host, "."):
+		host, m.matchHost = host[1:], false
+	}
+	if reason := proxyNameReason(host); reason != "" {
+		return proxyMatcher{}, reason
+	}
+	m.suffix = "." + host
+	return m, ""
+}
+
+func proxyIsCIDR(p string) bool {
+	_, _, err := net.ParseCIDR(p)
+	return err == nil
+}
+
+// proxyEntryPort validates a NO_PROXY port and returns it without leading
+// zeros, as a destination's port is compared.
+func proxyEntryPort(s string) (string, string) {
+	if s == "" {
+		return "", "an empty port"
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return "", "a port that is not a number"
+		}
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > 65535 {
+		return "", "a port outside 1 to 65535"
+	}
+	return strconv.Itoa(n), ""
+}
+
+// proxyNameReason says why name is not a host name NO_PROXY can match, or "".
+func proxyNameReason(name string) string {
+	if name == "" {
+		return "no host"
+	}
+	labels := strings.Split(name, ".")
+	for _, l := range labels {
+		if l == "" {
+			return "an empty label"
+		}
+		for _, r := range l {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+				if r == '*' {
+					return "a * that is not a leading *."
+				}
+				return "a character a host name does not have"
+			}
+		}
+	}
+	if last := labels[len(labels)-1]; strings.Trim(last, "0123456789") == "" {
+		return "a partial IP address (use a CIDR)"
+	}
+	return ""
+}
+
 func proxyVar(upper string) (*url.URL, error) {
-	name, raw := proxyGetenv(upper)
-	if raw == "" {
-		return nil, nil
+	name, raw, err := proxyGetenv(upper)
+	if err != nil || raw == "" {
+		return nil, err
 	}
 	u, reason := parseProxyURL(raw)
 	if reason != "" {
@@ -271,6 +423,9 @@ func proxyVar(upper string) (*url.URL, error) {
 }
 
 func parseProxyURL(raw string) (*url.URL, string) {
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return nil, "it contains white space"
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		if strings.Contains(raw, "://") {
@@ -281,10 +436,13 @@ func parseProxyURL(raw string) (*url.URL, string) {
 			return nil, "it does not parse as a URL"
 		}
 	}
-	switch u.Scheme {
-	case "http", "https", "socks5", "socks5h":
-	default:
-		return nil, "scheme " + strconv.Quote(u.Scheme) + " is not http, https or socks5"
+	supported := false
+	for _, s := range proxySchemes {
+		supported = supported || u.Scheme == s
+	}
+	if !supported {
+		return nil, "scheme " + strconv.Quote(u.Scheme) + " is not one this client reaches a proxy over (" +
+			strings.Join(proxySchemes, ", ") + ")"
 	}
 	if u.Hostname() == "" {
 		return nil, "it names no host"
@@ -294,39 +452,58 @@ func parseProxyURL(raw string) (*url.URL, string) {
 		if err != nil || n < 1 || n > 65535 {
 			return nil, "the port is not a number from 1 to 65535"
 		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return nil, "the port is empty"
 	}
 	if u.Path != "" && u.Path != "/" {
 		return nil, "a proxy URL has no path"
 	}
-	if u.RawQuery != "" || u.Fragment != "" {
+	if u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.Contains(raw, "#") {
 		return nil, "a proxy URL has no query or fragment"
 	}
+	u.Host = strings.ToLower(u.Host)
 	return u, ""
 }
 
-func proxyGetenv(upper string) (name, value string) {
-	if v := strings.TrimSpace(os.Getenv(upper)); v != "" {
-		return upper, v
-	}
+// proxyGetenv reads one variable, the upper-case spelling first; an empty
+// one is unset. Both spellings set to different values is refused: tools
+// disagree on which wins, so neither is guessed.
+func proxyGetenv(upper string) (name, value string, err error) {
 	lower := strings.ToLower(upper)
-	return lower, strings.TrimSpace(os.Getenv(lower))
+	u := strings.TrimSpace(os.Getenv(upper))
+	l := strings.TrimSpace(os.Getenv(lower))
+	switch {
+	case u != "" && l != "" && u != l:
+		return upper, "", fmt.Errorf("%s and %s are both set and differ; set one of them, or both to the same value",
+			upper, lower)
+	case u != "":
+		return upper, u, nil
+	case l != "":
+		return lower, l, nil
+	}
+	return upper, "", nil
 }
 
 func proxyNormHost(h string) string {
 	return strings.TrimSuffix(strings.ToLower(h), ".")
 }
 
+// proxyParseIP parses an address, with any IPv6 zone (fe80::1%eth0) dropped.
+func proxyParseIP(host string) net.IP {
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	return net.ParseIP(host)
+}
+
 func proxyPortOf(u *url.URL) string {
 	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err == nil {
+			return strconv.Itoa(n)
+		}
 		return p
 	}
-	switch u.Scheme {
-	case "https", "wss":
-		return "443"
-	case "http", "ws":
-		return "80"
-	}
-	return ""
+	return proxyDefaultPorts[strings.ToLower(u.Scheme)]
 }
 
 var proxyAnnounceMu sync.Mutex

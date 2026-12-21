@@ -5,7 +5,7 @@ import (
 	"os"
 	"strconv"
 
-	secrets "github.com/xogtatech/artio-ingest/artio-secrets"
+	"github.com/xogtatech/artio-ingest/artio-obs/internal/egress"
 )
 
 // Middleware starts a server span for every request, continuing an inbound
@@ -133,12 +133,12 @@ func ParentFromEnv() (SpanContext, bool) {
 	return Parse(os.Getenv("TRACEPARENT"))
 }
 
-// defaultBase is artio-secrets' ProxyTransport: HTTPS_PROXY/NO_PROXY
+// defaultBase is internal/egress's ProxyTransport: HTTPS_PROXY/NO_PROXY
 // honoured, loopback, link-local/metadata and the in-cluster Kubernetes API
 // always direct. A malformed proxy variable fails every request with the
 // error naming the variable, rather than sending it anywhere.
 func defaultBase() http.RoundTripper {
-	tr, err := secrets.ProxyTransport()
+	tr, err := egress.ProxyTransport()
 	if err != nil {
 		return failingTransport{err}
 	}

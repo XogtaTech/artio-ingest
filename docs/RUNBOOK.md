@@ -222,16 +222,21 @@ that terminates TLS fails the handshake.
 
 Always direct, whatever the variables say: loopback, link-local and cloud
 metadata (169.254.0.0/16, fe80::/10, `metadata.google.internal`,
-`fd00:ec2::254`) and the in-cluster Kubernetes API
+`fd00:ec2::254`, `fd00:ec2::23`) and the in-cluster Kubernetes API
 (`KUBERNETES_SERVICE_HOST`, `kubernetes.default.svc`). Anything else that
 must not go through the proxy goes in `NO_PROXY`: host names (a name matches
-its subdomains too; a leading `.` matches only subdomains), `host:port`, IP
-addresses, CIDR ranges, or `*`.
+its subdomains too; a leading `.` or `*.` matches only subdomains), IP
+addresses, CIDR ranges, a name or address with `:port` (that port only), or
+`*`. The full rule, and the test vectors every Artio implementation passes,
+is [PROXY.md](PROXY.md).
 
-A value that is not a usable proxy URL — a bad port, a path, a scheme other
-than http, https or socks5 — stops the program before any connection with
-`HTTPS_PROXY is not a usable proxy URL (...)`. The value is not echoed, as it
-may carry a password. Fix or unset it.
+A value that is not usable stops the program before any connection, naming
+the variable: a proxy URL with a bad port, a path or a scheme this runtime
+cannot reach a proxy over (`HTTPS_PROXY is not a usable proxy URL (...)`);
+a `NO_PROXY` entry that is not one of the forms above (`NO_PROXY entry 2 of
+3 is not usable (...)`); or an upper-case and a lower-case spelling of one
+variable set to different values. A proxy value is not echoed, as it may
+carry a password. Fix or unset it.
 
 ## When to escalate
 

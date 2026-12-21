@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	secrets "github.com/xogtatech/artio-ingest/artio-secrets"
+	"github.com/xogtatech/artio-ingest/artio-obs/internal/egress"
 )
 
 // OTLP exports spans to an OTLP/HTTP endpoint as JSON.
@@ -29,7 +29,7 @@ type OTLP struct {
 	Headers map[string]string
 	// Client defaults to one with a 10s timeout whose transport honours
 	// HTTPS_PROXY/NO_PROXY with the host-local destinations always direct
-	// (artio-secrets ProxyTransport).
+	// (internal/egress ProxyTransport, the estate's proxy rule).
 	Client *http.Client
 }
 
@@ -120,7 +120,7 @@ func FromEnv(service string, opts ...Option) (*Provider, error) {
 // exportClient is the default export client: a 10s timeout, and the
 // proxies every Artio HTTPS client honours.
 func exportClient() (*http.Client, error) {
-	tr, err := secrets.ProxyTransport()
+	tr, err := egress.ProxyTransport()
 	if err != nil {
 		return nil, err
 	}

@@ -42,10 +42,11 @@ Artio's own links (`endpoint.go`), however the backend is built: through
   are the platform's own, set by it, and are reached as it serves them.
 - `HTTPS_PROXY`/`NO_PROXY` are honoured by every client here (`proxy.go`,
   kept identical with the copies in artio-ship, artio-run, artio-extract,
-  artio-tokstage and artio-load): https goes through a CONNECT tunnel with
+  artio-tokstage, artio-load and artio-obs, and tested against the
+  estate's vectors, [docs/PROXY.md](../docs/PROXY.md)): https goes through a CONNECT tunnel with
   TLS verified against the store's own name, never the proxy. Loopback,
   link-local and metadata addresses (169.254.0.0/16, fe80::/10,
-  `metadata.google.internal`, `fd00:ec2::254`) and the in-cluster
+  `metadata.google.internal`, `fd00:ec2::254`, `fd00:ec2::23`) and the in-cluster
   Kubernetes API are always direct, so a token request to instance
   metadata never reaches a proxy. A malformed proxy variable is refused,
   naming it; a proxy in use is announced once on stderr, credentials

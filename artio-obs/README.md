@@ -63,7 +63,7 @@ as flags:
 | `OTEL_SERVICE_NAME` | | overrides the service name |
 | `OTEL_SDK_DISABLED` | | `true` turns tracing off even with an endpoint |
 | `TRACEPARENT` | | for a command-line tool: the parent span to continue |
-| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | | the OTLP export, the Pushgateway push and `trace.Transport` over a nil base go through the proxy, as every Artio HTTPS client does (artio-secrets `ProxyTransport`): loopback, link-local and cloud metadata and the in-cluster Kubernetes API always direct; a malformed value fails the export or push, naming the variable; a proxy in use is warned once, redacted |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | | the OTLP export, the Pushgateway push and `trace.Transport` over a nil base go through the proxy, as every Artio HTTPS client does (`internal/egress`, the rule in [docs/PROXY.md](../docs/PROXY.md)): loopback, link-local and cloud metadata and the in-cluster Kubernetes API always direct; a malformed value fails the export or push, naming the variable; a proxy in use is warned once, redacted |
 
 `artio-ingest/deploy/observability` has the stack that receives all of it.
 
