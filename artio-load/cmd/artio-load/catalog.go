@@ -56,6 +56,12 @@ func runCatalog(args []string) int {
 		return 1
 	}
 	props := parseProps(raw)
+	if skip, err := ice.SkipVerify(props); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	} else if skip {
+		fmt.Fprintln(os.Stderr, ice.SkipVerifyWarning(*uri))
+	}
 
 	// The provider's name as the contract spells it (polaris, unity are
 	// REST by another name), normalised the way the loads normalise it.

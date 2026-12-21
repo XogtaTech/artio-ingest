@@ -214,3 +214,32 @@ func TestALocalOnlyNamedRunStillRunsAndRecordsEachDestination(t *testing.T) {
 		}
 	}
 }
+
+// A catalog whose own entry turns its certificate check off is the
+// customer's choice: the run goes ahead and run.json names the catalog.
+func TestAnUnverifiedCatalogIsRecordedInTheRun(t *testing.T) {
+	stateDir, err := namedEgressRun(t, `{
+  "bank-lake": {"kind": "rest", "warehouse": "file://TMP/lake", "also": ["second"],
+                "properties": {"uri": "https://catalog.internal:8181", "rest.tls.skip-verify": "true"}},
+  "second": {"kind": "rest", "warehouse": "file://TMP/second",
+             "properties": {"uri": "https://catalog.internal:8183"}}
+}`)
+	runs, _ := filepath.Glob(filepath.Join(stateDir, "customer", "runs", "*", "run.json"))
+	if len(runs) == 0 {
+		t.Fatalf("no run.json under %s (err %v)", stateDir, err)
+	}
+	b, rerr := os.ReadFile(runs[0])
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	var rm struct {
+		CatalogTLS []contract.CatalogTLS `json:"catalog_tls"`
+	}
+	if jerr := json.Unmarshal(b, &rm); jerr != nil {
+		t.Fatal(jerr)
+	}
+	if len(rm.CatalogTLS) != 1 || rm.CatalogTLS[0].Catalog != "bank-lake" || rm.CatalogTLS[0].Verify ||
+		rm.CatalogTLS[0].Setting != "rest.tls.skip-verify=true" {
+		t.Fatalf("run.json catalog_tls = %+v", rm.CatalogTLS)
+	}
+}

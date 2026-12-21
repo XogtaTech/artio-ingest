@@ -11,6 +11,25 @@
   is shared with artio-etl (`artio-run/internal/reverse/testdata/egress-conformance.json`,
   a copy of artio-etl's `testdata/egress/conformance.json`) and both repos run it.
 
+- The connections file (`ARTIO_CONNECTIONS_FILE`) and the catalogs file
+  (`ARTIO_CATALOGS_FILE`) are read strictly by artio-run and
+  artio-ingest-api: a key the schema does not have is refused before
+  anything runs, with the entry and the key named. A misspelled `egress`
+  used to be dropped, leaving the destination at its default, and a
+  misspelled kafka `tls` was dropped toward plaintext with a warning. A
+  kafka, file or sftp connection takes only its documented properties;
+  `egress` is `protected` or `permitted`, a catalog's `access` is `read` or
+  `readwrite`. The schema is in `docs/CONFIG-FILES.md`, and as data in
+  `docs/config-keys.json`, which artio-etl reads the same files against. The
+  Ingest API no longer treats a catalogs file it cannot read as an
+  environment with no catalogs: it answers with the error.
+- A catalog's `rest.tls.skip-verify` is `true` or `false`; any other value is
+  refused by artio-run, artio-ingest-api and artio-load, where the REST
+  client used to read it as false. `true` is the catalog owner's choice and
+  is still honoured, but said: artio-run warns at validate and at run and
+  records the catalog in `run.json` (`catalog_tls`), and artio-load warns
+  and records `"catalog_tls": "skip-verify"` in its ingest manifest. In a
+  catalogs file it is given in `properties`, not `propertiesRef`.
 - Links to Artio's own services are https only, certificate and host name
   verified: `VAULT_ADDR` (artio-secrets, artio-ingest-api), artio-ship's
   `-vault-addr`, Custody and Keyring (`ARTIO_VAULT_URI`, `ARTIO_KEYRING_URI`)

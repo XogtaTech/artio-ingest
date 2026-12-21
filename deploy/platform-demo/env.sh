@@ -143,7 +143,12 @@ export ARTIO_CATALOGS_FILE
 # machine's paths) and the vault doors they read back through. The forward
 # extracts use Custody's batch door; a reverse pipeline asks the gateway, the
 # one door that checks a grant. The run's identity token comes from Artio
-# Orchestra (ARTIO_REVEAL_TOKEN_FILE), never from here.
+# Orchestra (ARTIO_REVEAL_TOKEN_FILE), never from here. The connections file
+# is in artio-etl's format (docs/CONFIG-FILES.md), read strictly, so it holds
+# no comment: "egress" is the environment's statement that a destination is
+# on premises, and artio-run admits clear values only to those (a local
+# directory needs no statement); partner_bucket is a cloud drop, there to be
+# refused.
 export ARTIO_CONNECTIONS_FILE="$D/.state/connections.reverse.json"
 # The on-site directories the file connections name: the review team's and
 # the settlement team's, owner-only, as a directory of clear values should be.

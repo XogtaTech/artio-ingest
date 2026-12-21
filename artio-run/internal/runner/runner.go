@@ -131,13 +131,16 @@ type runManifest struct {
 	// Egress is the destination policy this run was held to and who stated
 	// it, so the evidence says not only what was written in the clear but
 	// that the destination admitted it.
-	Egress      *contract.EgressDecision `json:"egress,omitempty"`
-	Outcome     string                   `json:"outcome"`
-	StartedAt   string                   `json:"started_at"`
-	CompletedAt string                   `json:"completed_at"`
-	SelfSHA256  string                   `json:"self_sha256"`
-	Labels      map[string]string        `json:"labels,omitempty"`
-	Orchestra   *governance.Context      `json:"artio-orchestra,omitempty"`
+	Egress *contract.EgressDecision `json:"egress,omitempty"`
+	// CatalogTLS names each catalog this run committed into without
+	// verifying its certificate, as the catalog's own entry asked.
+	CatalogTLS  []contract.CatalogTLS `json:"catalog_tls,omitempty"`
+	Outcome     string                `json:"outcome"`
+	StartedAt   string                `json:"started_at"`
+	CompletedAt string                `json:"completed_at"`
+	SelfSHA256  string                `json:"self_sha256"`
+	Labels      map[string]string     `json:"labels,omitempty"`
+	Orchestra   *governance.Context   `json:"artio-orchestra,omitempty"`
 
 	// Delivery is the state of the run's data, checkpoint and evidence when
 	// this manifest was sealed. The evidence is delivered after the manifest
@@ -384,6 +387,10 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		StartedAt:   started.Format(time.RFC3339Nano), Orchestra: opts.Orchestra,
 		Protection: summarizeProtection(c),
 		Egress:     &egress,
+		CatalogTLS: c.UnverifiedCatalogs(),
+	}
+	for _, t := range rm.CatalogTLS {
+		log.WarnContext(ctx, t.Warning())
 	}
 	opts.RunValues = contract.RunValues{
 		StartedAt: started, RunID: runID, ContractName: c.Name,

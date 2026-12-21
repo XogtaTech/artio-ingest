@@ -196,6 +196,9 @@ func runValidate(args []string) int {
 			fmt.Printf("    %s %s: %s (%s)\n", d.Destination, d.Location, d.Policy, d.Source)
 		}
 	}
+	for _, t := range c.UnverifiedCatalogs() {
+		fmt.Printf("  warning: %s\n", t.Warning())
+	}
 	return 0
 }
 

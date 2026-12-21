@@ -106,20 +106,78 @@ def _entry_landing(entry: dict) -> str | None:
     return None
 
 
+# The catalogs file is Artio's own configuration and is read strictly, as
+# artio-run and artio-etl read it: an unknown key, or a value outside the
+# ones listed, is refused with the entry and the key named. The lists are
+# docs/CONFIG-FILES.md's, kept as data in docs/config-keys.json
+# (tests/test_config_keys.py).
+CATALOG_ENTRY_KEYS = ("kind", "warehouse", "access", "properties", "propertiesRef",
+                      "landing", "also", "egress")
+CATALOG_ACCESS = ("read", "readwrite")
+CATALOG_EGRESS = ("protected", "permitted")
+REST_TLS_SKIP_VERIFY = "rest.tls.skip-verify"
+
+
+class CatalogsFileError(Exception):
+    """The environment's catalogs file cannot be read as it stands."""
+
+
+def check_catalog_entry(name: str, entry: object) -> None:
+    """Refuse a catalogs-file entry with a key or value the schema lacks."""
+    where = f"catalogs entry {name!r}"
+    if not isinstance(entry, dict):
+        raise CatalogsFileError(f"{where} is not an object")
+    for key in sorted(entry):
+        if key not in CATALOG_ENTRY_KEYS:
+            raise CatalogsFileError(
+                f"{where}: unknown key {key!r} (accepted: {', '.join(CATALOG_ENTRY_KEYS)})")
+    for key in ("kind", "warehouse", "access", "landing", "egress"):
+        if key in entry and not isinstance(entry[key], str):
+            raise CatalogsFileError(f"{where}: {key} is a string")
+    for key in ("properties", "propertiesRef"):
+        value = entry.get(key)
+        if value is not None and not (isinstance(value, dict)
+                                      and all(isinstance(v, str) for v in value.values())):
+            raise CatalogsFileError(f"{where}: {key} is an object of strings")
+    also = entry.get("also")
+    if also is not None and not (isinstance(also, list) and all(isinstance(a, str) for a in also)):
+        raise CatalogsFileError(f"{where}: also is a list of catalog names")
+    if entry.get("access", "") not in ("",) + CATALOG_ACCESS:
+        raise CatalogsFileError(f"{where}: access {entry['access']!r} (read|readwrite)")
+    if entry.get("egress", "") not in ("",) + CATALOG_EGRESS:
+        raise CatalogsFileError(f"{where}: egress {entry['egress']!r} (protected|permitted)")
+    props = entry.get("properties") or {}
+    if REST_TLS_SKIP_VERIFY in props and props[REST_TLS_SKIP_VERIFY].strip().lower() not in ("true", "false"):
+        raise CatalogsFileError(
+            f"{where}: {REST_TLS_SKIP_VERIFY} is {props[REST_TLS_SKIP_VERIFY]!r}; it is true or false")
+    if REST_TLS_SKIP_VERIFY in (entry.get("propertiesRef") or {}):
+        raise CatalogsFileError(
+            f"{where}: {REST_TLS_SKIP_VERIFY} is a setting, not a secret: give it in properties, "
+            "where a run can see and record it")
+
+
 def environment_catalogs() -> dict[str, Catalog]:
-    """The catalogs the deployment's catalogs file defines, by name."""
+    """The catalogs the deployment's catalogs file defines, by name.
+
+    A file that is named and cannot be read, or holds a key the schema does
+    not have, is an error: an environment's lakes are never quietly empty.
+    """
     path = os.environ.get(CATALOGS_FILE_ENV, "").strip()
     if not path:
         return {}
     try:
         raw = json.loads(pathlib.Path(path).read_text() or "{}")
-    except (OSError, json.JSONDecodeError):
-        return {}
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CatalogsFileError(f"catalogs file {path}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise CatalogsFileError(f"catalogs file {path}: not an object of catalogs by name")
     env = pathlib.Path(path).stem
     out: dict[str, Catalog] = {}
-    for name, entry in (raw or {}).items():
-        if not isinstance(entry, dict):
-            continue
+    for name, entry in raw.items():
+        try:
+            check_catalog_entry(name, entry)
+        except CatalogsFileError as exc:
+            raise CatalogsFileError(f"catalogs file {path}: {exc}") from None
         kind = (entry.get("kind") or "rest").strip()
         out[name] = Catalog(name=name, provider=kind, uri=_entry_uri(kind, entry),
                             landed_prefix=_entry_landing(entry), environment=env,
