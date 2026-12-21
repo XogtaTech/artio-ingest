@@ -85,7 +85,7 @@ database driver's to say; the entry's own keys above are still checked.
 | `propertiesRef` | The same properties as secret references. |
 | `landing` | Where a load writes its files (artio-run); artio-etl accepts and ignores it. |
 | `also` | Further catalogs every load into this one is committed into as well (artio-run); artio-etl accepts and ignores it. |
-| `egress` | `protected` or `permitted`, as for a connection. Any other value is refused. |
+| `egress` | `protected` or `permitted`: what this lake may receive. artio-run reads it for the lake a load lands in; artio-etl delivers revealed columns to a lake table or dead-letter target only when its catalog's entry says `permitted`. Any other value is refused. |
 
 **Checked properties.** The properties are the customer's catalog settings
 and are passed through, with one that Artio reads itself:
