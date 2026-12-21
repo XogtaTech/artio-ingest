@@ -1308,6 +1308,15 @@ func (r *Catalog) fetchConfig(ctx context.Context, opts *options) (*options, err
 	resolveAuthURLAlias(clientProps)
 	resolveAuthURLAlias(rsp.Overrides)
 
+	// ARTIO PATCH (ARTIO-PATCHES.md, 6): the server may not weaken TLS or move
+	// the token endpoint or the catalog to another origin.
+	if err := checkServerConfig("defaults", cfg, opts, r.catalogURI); err != nil {
+		return nil, err
+	}
+	if err := checkServerConfig("overrides", rsp.Overrides, opts, r.catalogURI); err != nil {
+		return nil, err
+	}
+
 	maps.Copy(cfg, clientProps)
 	maps.Copy(cfg, rsp.Overrides)
 

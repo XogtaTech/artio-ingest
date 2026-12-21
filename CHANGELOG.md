@@ -3,6 +3,16 @@
 ## Unreleased
 
 ### Security
+- The iceberg-go fork's REST catalog no longer lets the server's
+  `/v1/config` defaults or overrides move `oauth2-server-uri` (or
+  `rest.authorization-url`) or `uri` to another scheme or host, or set
+  `rest.tls.skip-verify` true (ARTIO-PATCHES.md, 6). An override pointing
+  the token endpoint at another host received the client's credential at
+  the next token request; a skip-verify override turned off certificate
+  verification the operator never asked to turn off. Each is now refused
+  when the catalog is opened, naming the key; whether the certificate is
+  verified is the operator's setting alone. artio-load picks it up with the
+  same re-pin as `rest.SetProxy`.
 - artio-dq: `matches_pattern` on the backtracking (lookaround) path sets a
   1 s match timeout. A pattern such as `^(a+)+(?=b)$` takes exponential time
   (3.24 s at 24 characters, doubling per character) and used to hang the run;
