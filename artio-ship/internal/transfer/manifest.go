@@ -11,6 +11,7 @@ import (
 
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/logging"
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/vault"
 )
 
 // JobStatus represents the outcome written to the manifest.
@@ -41,10 +42,17 @@ func (r *ManifestResult) ShortChecksum() string {
 // encoding/json handles serialisation — no string interpolation.
 type manifest struct {
 	SchemaVersion string `json:"schema_version"`
-	JobID         string `json:"job_id"`
-	Timestamp     string `json:"timestamp"`
-	Status        string `json:"status"`
-	TriggerReady  bool   `json:"trigger_ready"`
+
+	// Proxy is the outbound HTTP(S) proxy this run used (HTTPS_PROXY), with
+	// any credentials replaced by REDACTED; null when it connected directly.
+	// Through a proxy the address actually connected to is the proxy's
+	// choice, so the record says one was there.
+	Proxy *string `json:"proxy"`
+
+	JobID        string `json:"job_id"`
+	Timestamp    string `json:"timestamp"`
+	Status       string `json:"status"`
+	TriggerReady bool   `json:"trigger_ready"`
 
 	Source      string `json:"source"`
 	Destination string `json:"destination"`
@@ -156,8 +164,11 @@ func (w *Writer) buildManifest(
 	dest := fmt.Sprintf("%s/%s/%s",
 		w.cfg.Provider, w.cfg.Bucket, w.cfg.NormalisedDestPath())
 
+	// Validated and announced at startup; read again here for the record.
+	proxy, _ := vault.ProxyStartup()
 	return &manifest{
 		SchemaVersion:    "2.0",
+		Proxy:            proxy,
 		JobID:            w.cfg.JobID,
 		Timestamp:        time.Now().UTC().Format(time.RFC3339),
 		Status:           string(status),

@@ -166,18 +166,28 @@ type Client struct {
 	now func() time.Time
 }
 
+// NewClient builds a client. The workspace is a customer system: the proxy
+// rule (proxy.go) applies, HTTPS_PROXY/NO_PROXY honoured with TLS verified
+// against the workspace. A malformed proxy variable fails every call, naming
+// the variable.
 func NewClient(cfg Config) *Client {
+	var rt http.RoundTripper
+	if tr, err := ProxyTransport(); err != nil {
+		rt = failingTransport{fmt.Errorf("unity: %w", err)}
+	} else {
+		tr.TLSClientConfig = &tls.Config{MinVersion: tlsMinVersion()}
+		rt = tr
+	}
 	return &Client{
-		cfg: cfg,
-		http: &http.Client{
-			Timeout: requestTimeout,
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{MinVersion: tlsMinVersion()},
-			},
-		},
-		now: time.Now,
+		cfg:  cfg,
+		http: &http.Client{Timeout: requestTimeout, Transport: rt},
+		now:  time.Now,
 	}
 }
+
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
 
 // bearer returns the credential to present, minting one if this client
 // authenticates as a service principal.

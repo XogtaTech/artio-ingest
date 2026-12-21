@@ -89,7 +89,7 @@ func (z *Azure) httpClient() *http.Client {
 		}
 		// A redirect would replay X-IDENTITY-HEADER and a token request's
 		// body (the client secret): followed only within one origin.
-		z.client = &http.Client{Timeout: t, CheckRedirect: SameOrigin}
+		z.client = &http.Client{Timeout: t, Transport: proxiedTransport("azure"), CheckRedirect: SameOrigin}
 	}
 	return z.client
 }

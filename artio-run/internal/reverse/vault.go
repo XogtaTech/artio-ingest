@@ -91,7 +91,10 @@ func VaultsFromEnv(tokenFile string) (*Vaults, error) {
 		}
 		tlsCfg.Certificates = []tls.Certificate{pair}
 	}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr, err := ProxyTransport() // the proxy rule, proxy.go
+	if err != nil {
+		return nil, err
+	}
 	tr.TLSClientConfig = tlsCfg
 	noRedirect := func(*http.Request, []*http.Request) error { return errors.New("vault redirects are not followed") }
 	v.http = &http.Client{Timeout: 30 * time.Second, Transport: tr, CheckRedirect: noRedirect}

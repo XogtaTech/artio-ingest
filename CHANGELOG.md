@@ -3,6 +3,26 @@
 ## Unreleased
 
 ### Security
+- Every HTTPS client honours `HTTPS_PROXY`/`NO_PROXY`, through one rule
+  (`proxy.go`, kept identical in artio-secrets, artio-ship, artio-run,
+  artio-extract, artio-tokstage and artio-load, with a test that the copies
+  match). The Vault clients in artio-secrets and artio-ship and the
+  Databricks Unity client in artio-load built a transport with no proxy and
+  always connected directly; the other clients honoured the variables with
+  no exemptions. Now https goes through a CONNECT tunnel with TLS verified
+  against the destination, never the proxy; loopback, link-local and cloud
+  metadata (169.254.0.0/16, fe80::/10, `metadata.google.internal`,
+  `fd00:ec2::254`) and the in-cluster Kubernetes API are always direct, so
+  an Azure managed-identity token request never reaches a proxy; a
+  malformed proxy variable is refused before any connection, naming the
+  variable and not echoing its value; and a proxy in use is announced once
+  per process on stderr with its credentials redacted. The redacted proxy
+  (or `null`) is recorded as `proxy` in run.json (forward and reverse), the
+  extract manifest, the artio-ship manifest and the ingest manifest. Tests
+  run a Vault read, an artio-ship AppRole login and a Unity tag call through
+  a CONNECT proxy, refuse a certificate for another name inside the tunnel,
+  and check `NO_PROXY`, the always-direct hosts, malformed values, redaction
+  and the recorded field.
 - Links to Artio's own services follow a redirect only to the same scheme,
   host and port (`SameOrigin` in `endpoint.go`, replacing `NoDowngrade`, in
   artio-secrets, artio-ship, artio-run, artio-extract and the new copy in

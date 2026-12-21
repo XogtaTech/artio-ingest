@@ -92,10 +92,25 @@ func (a *AWS) httpClient() *http.Client {
 		}
 		// A redirect would replay the signed headers, the session token
 		// among them, and the body: followed only within one origin.
-		a.client = &http.Client{Timeout: t, CheckRedirect: SameOrigin}
+		a.client = &http.Client{Timeout: t, Transport: proxiedTransport("aws"), CheckRedirect: SameOrigin}
 	}
 	return a.client
 }
+
+// proxiedTransport is the transport for the cloud secret stores: the proxy
+// rule (proxy.go), which also keeps instance metadata direct. A malformed
+// proxy variable fails every request with the variable named.
+func proxiedTransport(what string) http.RoundTripper {
+	tr, err := ProxyTransport()
+	if err != nil {
+		return failingTransport{fmt.Errorf("%s: %w", what, err)}
+	}
+	return tr
+}
+
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
 
 // credentials returns usable credentials, discovering them once.
 func (a *AWS) credentials(ctx context.Context) (awsCreds, error) {

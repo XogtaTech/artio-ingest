@@ -104,7 +104,14 @@ func Validate(ctx context.Context, c *Contract, opts Options, requireGrants bool
 
 // Manifest is a reverse run's run.json.
 type Manifest struct {
-	Tool         string            `json:"tool"`
+	Tool string `json:"tool"`
+
+	// Proxy is the outbound HTTP(S) proxy this run used (HTTPS_PROXY), with
+	// any credentials replaced by REDACTED; null when it connected directly.
+	// Through a proxy the address actually connected to is the proxy's
+	// choice, so the record says one was there.
+	Proxy *string `json:"proxy"`
+
 	Kind         string            `json:"kind"`
 	RunID        string            `json:"native_run_id"`
 	Contract     string            `json:"contract"`
@@ -235,6 +242,12 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	if err != nil {
 		return err
 	}
+	// Before any connection: a malformed proxy variable is refused, a proxy
+	// in use is announced, and run.json records it.
+	proxy, err := ProxyStartup()
+	if err != nil {
+		return err
+	}
 	started := time.Now().UTC()
 	runID, err := newRunID(started)
 	if err != nil {
@@ -256,7 +269,7 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		return err
 	}
 	m := &Manifest{
-		Tool: "artio-run", Kind: Kind, RunID: runID, Contract: c.Name, ContractSHA: cSHA, Labels: c.Labels,
+		Tool: "artio-run", Proxy: proxy, Kind: Kind, RunID: runID, Contract: c.Name, ContractSHA: cSHA, Labels: c.Labels,
 		StartedAt: started.Format(time.RFC3339Nano), Outcome: "running", BusinessDate: opts.BusinessDate,
 		Principal: checked.Identity, Purpose: c.Purpose, Grants: checked.Grants,
 		Source: SourceRecord{Catalog: c.Source.Catalog, Table: c.Source.Table, Filter: c.Source.Filter},

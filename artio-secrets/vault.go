@@ -130,7 +130,14 @@ func (v *Vault) httpClient() (*http.Client, error) {
 	if t <= 0 {
 		t = 15 * time.Second
 	}
-	v.client = &http.Client{Timeout: t, Transport: &http.Transport{TLSClientConfig: tlsCfg}, CheckRedirect: SameOrigin}
+	// HTTPS_PROXY/NO_PROXY are honoured (proxy.go); the TLS above runs end to
+	// end through the tunnel and is verified against the Vault's name.
+	tr, err := ProxyTransport()
+	if err != nil {
+		return nil, fmt.Errorf("vault: %w", err)
+	}
+	tr.TLSClientConfig = tlsCfg
+	v.client = &http.Client{Timeout: t, Transport: tr, CheckRedirect: SameOrigin}
 	return v.client, nil
 }
 

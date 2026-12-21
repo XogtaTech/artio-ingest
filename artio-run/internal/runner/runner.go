@@ -24,6 +24,7 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-obs/trace"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/reverse"
 	"github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
@@ -95,7 +96,14 @@ type stepRecord struct {
 
 // runManifest is the chain-of-custody root document for one run.
 type runManifest struct {
-	Tool             string `json:"tool"`
+	Tool string `json:"tool"`
+
+	// Proxy is the outbound HTTP(S) proxy this run used (HTTPS_PROXY), with
+	// any credentials replaced by REDACTED; null when it connected directly.
+	// Through a proxy the address actually connected to is the proxy's
+	// choice, so the record says one was there.
+	Proxy *string `json:"proxy"`
+
 	NativeRunID      string `json:"native_run_id"`
 	OpenLineageRunID string `json:"openlineage_run_id"`
 	Contract         string `json:"contract"`
@@ -311,6 +319,12 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if opts.Secrets != nil {
 		contract.SetResolver(opts.Secrets)
 	}
+	// Before any connection: a malformed proxy variable is refused, a proxy
+	// in use is announced, and run.json records it.
+	proxy, err := reverse.ProxyStartup()
+	if err != nil {
+		return err
+	}
 	started := time.Now().UTC()
 	ts := started.Format("20060102T150405.000000000Z")
 	// One id for the run, and it is a UUIDv7.
@@ -380,7 +394,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}()
 
 	rm := &runManifest{
-		Tool: "artio-run", NativeRunID: runID, OpenLineageRunID: openLineageRunID,
+		Tool: "artio-run", Proxy: proxy, NativeRunID: runID, OpenLineageRunID: openLineageRunID,
 		Contract: c.Name, ContractSHA256: cSHA,
 		Flow: c.Flow(), Fingerprint: c.Fingerprint(), Labels: c.Labels,
 		Environment: c.Environment,

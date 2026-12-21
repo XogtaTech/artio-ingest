@@ -184,7 +184,11 @@ func New(o Options) (*Client, error) {
 		}
 		// The default transport keeps two idle connections per host, which
 		// would have concurrent requests reconnecting instead of running.
-		tr := http.DefaultTransport.(*http.Transport).Clone()
+		// The proxy rule is proxy.go's.
+		tr, err := ProxyTransport()
+		if err != nil {
+			return nil, fmt.Errorf("tokclient: %w", err)
+		}
 		conc := o.Concurrency
 		if conc <= 0 {
 			conc = DefaultConcurrency
