@@ -59,18 +59,21 @@ deployment needs is below, in `docs/AUTHORIZATION.md`, and in
 ## What it needs
 
 A Go toolchain at or above the version `go.mod` declares, and this
-repository. Nothing else needs to be checked out: no `go.mod` has a `replace`
-directive, and the modules require each other, `artio-keyring` and
-`gomainframe` by version, which the module proxy serves.
+repository. Nothing else needs to be checked out: the modules require each
+other, `artio-keyring` and `gomainframe` by version, which the module proxy
+serves. The only `replace` is artio-extract's, selecting the XogtaTech
+hamba/avro fork, which a build from this checkout honours.
 
 `artio-etl` is a separate repository. When it is checked out beside this one
 (`<parent>/artio-etl`) the installer builds it from there; otherwise it
 installs `github.com/xogtatech/artio-etl/cmd/artio-etl` at `ARTIO_ETL_VERSION`
 (default `latest`).
 
-Each command can also be installed on its own, without a checkout:
+Each command but artio-extract can also be installed on its own, without a
+checkout (artio-extract's `replace` makes `go install <path>@<version>`
+refuse it; build it from a checkout):
 
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@<commit>
+    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@<version>
 
 ## What it installs
 

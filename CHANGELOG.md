@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+- The README and docs/INSTALL.md no longer say artio-extract installs with
+  `go install <path>@<version>`: artio-extract v1.6.0's `go.mod` has a
+  `replace` (the XogtaTech hamba/avro fork, which keeps upstream's module
+  path), and Go refuses such a module by path. It is installed from the
+  tag's checkout, as the README now shows; the other commands install by
+  path as before.
+
 ## v1.8.0 — 2026-12-21
 
 Modules released with it: `artio-run/v1.7.0`, `artio-extract/v1.6.0`,
