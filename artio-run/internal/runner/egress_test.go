@@ -83,6 +83,13 @@ func TestPermittedDestinationIsNotRefusedForEgress(t *testing.T) {
 // deployment does, and runs it with fake tools over a clear PCI column.
 func namedEgressRun(t *testing.T, catalogs string) (stateDir string, err error) {
 	t.Helper()
+	return namedEgressRunWith(t, catalogs, nil)
+}
+
+// namedEgressRunWith is namedEgressRun with the run's options adjusted by
+// with, when it is not nil.
+func namedEgressRunWith(t *testing.T, catalogs string, with func(*Options)) (stateDir string, err error) {
+	t.Helper()
 	t.Setenv(contract.EgressEnv, "")
 	contract.SetEgress("")
 	t.Cleanup(func() { contract.SetEgress("") })
@@ -145,7 +152,11 @@ tokenization:
 	}
 	t.Setenv("TEST_PARQ_BINARY", os.Args[0])
 	stateDir = filepath.Join(tempDir, "state")
-	return stateDir, Run(c, contractPath, Options{StateDir: stateDir, BinDir: binDir})
+	opts := Options{StateDir: stateDir, BinDir: binDir}
+	if with != nil {
+		with(&opts)
+	}
+	return stateDir, Run(c, contractPath, opts)
 }
 
 // The local demo's lake says permitted for itself; a cloud mirror and a cloud

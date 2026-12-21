@@ -43,3 +43,36 @@ func TestManifestWriter_RecordsTheProxy(t *testing.T) {
 		t.Fatalf("manifest carries the proxy credentials:\n%s", raw)
 	}
 }
+
+// The manifest records the webhook's origin and transport, never its path,
+// or null when none is sent.
+func TestManifestWriter_RecordsTheWebhook(t *testing.T) {
+	read := func(send bool, url string) (map[string]any, string) {
+		t.Helper()
+		cfg := newManifestConfig(t)
+		cfg.SendWebhook, cfg.WebhookURL = send, url
+		result, err := transfer.NewWriter(cfg, newTestLogger(t)).
+			Write(transfer.StatusSuccess, successCopyResult(), transfer.RemoteSummary(), 1)
+		if err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+		data, _ := os.ReadFile(result.Path)
+		var parsed map[string]any
+		if err := json.Unmarshal(data, &parsed); err != nil {
+			t.Fatal(err)
+		}
+		return parsed, string(data)
+	}
+	m, _ := read(false, "")
+	if v, ok := m["webhook"]; !ok || v != nil {
+		t.Fatalf("no webhook: webhook = %v (present %v), want null", v, ok)
+	}
+	m, raw := read(true, "http://hooks.example:8080/services/T0K3N")
+	wh, _ := m["webhook"].(map[string]any)
+	if wh["origin"] != "http://hooks.example:8080" || wh["transport"] != "plaintext" {
+		t.Fatalf("webhook = %v", m["webhook"])
+	}
+	if strings.Contains(raw, "T0K3N") {
+		t.Fatalf("manifest carries the webhook path:\n%s", raw)
+	}
+}

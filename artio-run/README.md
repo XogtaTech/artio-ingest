@@ -515,6 +515,16 @@ context, to `<run dir>/openlineage.json`, and POSTed to a collector such as
 Marquez when `-openlineage-url` or `OPENLINEAGE_URL` is set. A collector that
 cannot be reached is reported and does not fail the run.
 
+The collector, the Pushgateway (`-metrics-push`) and the OTLP collector are
+the customer's observability infrastructure (artio-etl `docs/adr/0004`): an
+address that is not `http`/`https`, names no host or carries user info
+refuses the run before anything moves; plain `http` to another host is
+allowed and warned once; and `run.json` records each one under `telemetry`
+as `{kind, origin, transport}` (`openlineage`, `pushgateway` or `otlp`;
+`tls` or `plaintext`; the origin only, never the path). Lineage goes through
+the proxy rule every Artio HTTPS client follows and follows a redirect only
+to the same scheme, host and port.
+
 Dataset identities are inferred from the source kind and destination catalog:
 a SQL source becomes `urn:xogta:source:<engine>:<hash of dsn_ref>` with the
 table or a query hash as name, a file or unload source its directory and file

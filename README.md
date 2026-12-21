@@ -313,6 +313,10 @@ ci/check.sh          # every Go module here: gofmt, vet, build, race-detected te
 ci/check-estate.sh   # every Artio repository beside this one, each with its own gate
 ```
 
+`ci/check.sh` needs network access to the Go module proxy (the pinned
+modules, and the toolchain `go.mod` names if the local Go is older); for an
+air-gapped run, fill the module cache first and run it with `GOPROXY=off`.
+
 There are 16 Go modules: the 11 under `artio-*` and 5 test tools under
 `deploy/` (the platform demo and four blogstack benchmarks). GitHub CI
 (`.github/workflows/ci.yml`) runs the 11 on every push (`go mod verify`,

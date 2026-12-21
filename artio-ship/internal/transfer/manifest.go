@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/config"
@@ -48,6 +49,11 @@ type manifest struct {
 	// Through a proxy the address actually connected to is the proxy's
 	// choice, so the record says one was there.
 	Proxy *string `json:"proxy"`
+
+	// Webhook is where the manifest is POSTed after it is written (origin
+	// and transport, never the path), or null when no webhook is sent. The
+	// receiver is the customer's: plain http is allowed and recorded here.
+	Webhook *config.Webhook `json:"webhook"`
 
 	JobID        string `json:"job_id"`
 	Timestamp    string `json:"timestamp"`
@@ -166,9 +172,16 @@ func (w *Writer) buildManifest(
 
 	// Validated and announced at startup; read again here for the record.
 	proxy, _ := vault.ProxyStartup()
+	var webhook *config.Webhook
+	if w.cfg.SendWebhook && strings.TrimSpace(w.cfg.WebhookURL) != "" {
+		if wh, err := w.cfg.WebhookEndpoint(); err == nil {
+			webhook = &wh
+		}
+	}
 	return &manifest{
 		SchemaVersion:    "2.0",
 		Proxy:            proxy,
+		Webhook:          webhook,
 		JobID:            w.cfg.JobID,
 		Timestamp:        time.Now().UTC().Format(time.RFC3339),
 		Status:           string(status),

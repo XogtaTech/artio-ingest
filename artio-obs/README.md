@@ -56,7 +56,7 @@ as flags:
 | `LOG_LEVEL` | `-log-level` | `debug`, `info`, `warn`, `error` |
 | `LOG_FORMAT` | `-log-format` | `json` (default) or `text` |
 | `ADMIN_ADDR` | `-admin-addr` | where `/metrics`, `/live`, `/ready` and `/debug/pprof/` are served; empty disables |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | | base URL of an OTLP/HTTP collector; unset means no traces (logged once at startup) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | | base URL of an OTLP/HTTP collector; unset means no traces (logged once at startup). `https`, or `http` (below) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | | full traces URL, overriding the above |
 | `OTEL_EXPORTER_OTLP_HEADERS` | | `k=v,k=v` sent with every export; values percent-decoded. A credential is read from `OTEL_EXPORTER_OTLP_HEADERS_FILE` (below) |
 | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | | the same, for traces; wins over the above for a header both name |
@@ -66,6 +66,31 @@ as flags:
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | | the OTLP export, the Pushgateway push and `trace.Transport` over a nil base go through the proxy, as every Artio HTTPS client does (`internal/egress`, the rule in [docs/PROXY.md](../docs/PROXY.md)): loopback, link-local and cloud metadata and the in-cluster Kubernetes API always direct; a malformed value fails the export or push, naming the variable; a proxy in use is warned once, redacted |
 
 `artio-ingest/deploy/observability` has the stack that receives all of it.
+
+### Collector and Pushgateway addresses
+
+An OTLP collector and a Pushgateway are the customer's observability
+infrastructure, not Artio's own services, so they are on the customer side
+of the boundary in artio-etl `docs/adr/0004`: how they are reached is the
+owner's choice, made visible rather than refused. What is Artio's own rule
+is what it does with what it sends:
+
+- The address must be `http` or `https` and name a host; anything else
+  leaves tracing off (`trace.FromEnv` returns why) or fails the push, naming
+  the variable and not echoing the address.
+- User info in the address (`https://user:pass@...`) is refused: a
+  credential is never put in a URL. Send it as a header from a `_FILE`
+  variable.
+- Plain `http` to a host other than this one is allowed and warned once
+  per process on stderr, naming the origin and never the path. `artio-run`
+  records each telemetry destination's origin and transport (`tls` or
+  `plaintext`) under `telemetry` in `run.json`. Plain `http` to a loopback
+  address (an agent on the host) is not warned.
+- Headers that carry a credential (below) are sent over `http` only to a
+  loopback address. A collector on another host reached over `http` with
+  such a header leaves tracing off, and the error says to use `https`.
+- A redirect is followed only to the same scheme, host and port, so the
+  export's headers and the push's body are never replayed to another host.
 
 ### Exporter headers are a secret when they carry a credential
 

@@ -137,7 +137,8 @@ file artio-ship-linux-amd64  # → "statically linked"
 10. Backend.CopyFile()  → _manifests/manifest_<jobId>.json  ← downstream trigger
                           (object metadata manifest_sha256=<hash>)
 11. Delete local source        (optional, non-fatal)
-12. Send webhook               (optional, non-fatal, 10 s timeout)
+12. Send webhook               (optional, non-fatal, 10 s timeout; same-origin
+                                redirects only; a non-2xx answer is reported)
     Vault token revoked and credential byte slices zeroed on exit
 ```
 
@@ -325,7 +326,7 @@ and a `validation_note` pointing at Content-MD5.
 | `--upload-manifest` | `true` | Upload manifest as trigger |
 | `--delete-on-success` | `false` | Delete local source after transfer |
 | `--send-webhook` | `false` | POST manifest to webhook |
-| `--webhook-url` | | Webhook endpoint (required with `--send-webhook`) |
+| `--webhook-url` | | Webhook endpoint (required with `--send-webhook`): `https`, or `http` (the receiver is the customer's: plain http to another host is warned, and the manifest records the webhook's origin and transport under `webhook`, never the path); user info in the URL is refused |
 | `--log-level` | `INFO` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `NONE` |
 | `--log-dir` | `/var/log/artio-ship` | Log and manifest directory |
 | `--job-id` | auto | Custom job identifier (default `<UTC timestamp>_<pid>`) |

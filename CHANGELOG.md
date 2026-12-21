@@ -26,8 +26,66 @@
 - artio-obs reaches the OTLP endpoint and the Pushgateway through its own
   copy of the proxy rule (`internal/egress`) rather than the pinned
   artio-secrets', so the rule it applies is the one in this tree.
+- Telemetry and webhook clients follow a stated boundary rule. An OTLP
+  collector, a Pushgateway, an OpenLineage collector and an artio-ship
+  webhook receiver are the customer's systems (artio-etl ADR 0004): plain
+  `http` to them is allowed, warned once naming the origin (never the
+  path), and recorded; it is not refused. Artio's own rules are enforced:
+  the address must be `http`/`https` with a host, user info in it is
+  refused, and a redirect is followed only to the same scheme, host and
+  port, so no header or body is replayed to another host.
+  - artio-obs (`trace.FromEnv`, `OTLP.Export`, `metrics.Push`): the
+    endpoint is checked as above; OTLP headers that carry a credential are
+    sent over `http` only to a loopback address, otherwise tracing is off
+    and the error says to use https. Before, any scheme was accepted, a
+    credential header went over plain http to any host, and a 307/308 to
+    another host replayed the export with its headers.
+  - artio-run: `-openlineage-url` and `-metrics-push` are checked before
+    the run creates state (a malformed one refuses the run); lineage now
+    goes through the proxy rule (`ProxyTransport`, which Go's default
+    client lacked: no always-direct hosts, no malformed-variable refusal)
+    with same-origin redirects; `run.json` records `telemetry`, one
+    `{kind, origin, transport}` per OpenLineage collector, Pushgateway and
+    OTLP collector (`tls` or `plaintext`). A lineage URL of 4 to 14
+    characters no longer panics on the `/api/v1/lineage` suffix check.
+  - artio-ship: `--webhook-url` is checked at validation; the webhook goes
+    through the proxy rule with same-origin redirects, its errors name the
+    origin and never the path (often the token), a non-2xx answer is
+    reported instead of ignored, and the manifest records `webhook`
+    (`{origin, transport}` or `null`).
+  - artio-load: the Databricks Unity client follows a redirect only to the
+    workspace's own scheme, host and port. Before, a 307/308 from the token
+    endpoint to another host replayed the service principal's
+    `client_secret` in the body.
+- artio-run writes `REDACTED` for the value of every URI query option whose
+  name says it is a secret (`password`, `secret`, `token`, such as MongoDB's
+  `tlsCertificateKeyFilePassword`) in a connector's `-options` when it
+  records the step's argv in run.json. The step itself gets the options
+  unchanged; the MongoDB connector warns that the URI carries a secret.
+- Correction to v1.8.0's "Every HTTPS client honours `HTTPS_PROXY`/
+  `NO_PROXY`, through one rule": at v1.8.0 the OpenLineage and artio-ship
+  webhook clients used Go's default client. With the above, the clients
+  that follow the rule (`proxy.go`) are: the Vault, AWS Secrets Manager and
+  Azure Key Vault clients (artio-secrets, artio-ship), the reveal client
+  (artio-run), the tokenize client (artio-extract, artio-tokstage), the
+  Unity client (artio-load), the OTLP exporter, Pushgateway push and
+  `trace.Transport` (artio-obs), the OpenLineage client (artio-run), the
+  artio-ship webhook, and artio-ingest-api's clients (`egressproxy.py`).
+  Object-store SDKs and copy tools (artio-ship's backends), the Iceberg
+  REST catalog client (artio-load, iceberg-go) and database drivers use
+  their own proxy handling.
+- artio-obs and artio-tokstage are libraries the commands pin by tag: the
+  commands pick up these artio-obs and tokclient changes when the next
+  release tags them and repins (artio-run, artio-extract, artio-load).
 
 ### Fixed
+- tokclient no longer turns every 400 from the vault's batch door into
+  "vault-token is for card numbers": it reports the server's reason (the
+  `error` field or the text, at most 200 characters, with any word that
+  could be a value or a credential replaced by `<redacted>`), and gives the
+  card-number guidance only when that reason says a PAN was malformed. The
+  SP1 demo's 400 was "Client sent an HTTP request to an HTTPS server", and
+  the old message sent the debugging toward the data.
 - The platform demo reaches Artio Custody's batch door again. Since Artio
   Custody v1.5.0 every link in its test environment is https, the batch
   door (tok-tokenize :8081) included, and the demo's forwarder still relayed
