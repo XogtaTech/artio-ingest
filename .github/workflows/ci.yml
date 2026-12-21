@@ -11,15 +11,16 @@
 
 name: platform-ci
 
-# A change to Markdown alone runs nothing: no check here reads Markdown except
-# the files listed back in after "!**.md". A branch is checked by its pull
-# request, so a push runs CI only on main.
+# A change to Markdown alone (except GUIDE.md files, which a check reads) runs
+# no check: the changes job finds that and the other jobs skip. ci-required
+# needs every job and is the one status check branch protection requires: it
+# passes only when each job succeeded, or was skipped because the change was
+# Markdown alone. A branch is checked by its pull request, so a push runs CI
+# only on main.
 on:
   push:
     branches: [main]
-    paths: ["**", "!**.md", "**/GUIDE.md"]
   pull_request:
-    paths: ["**", "!**.md", "**/GUIDE.md"]
 
 permissions:
   contents: read
@@ -29,7 +30,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which files changed: code=false only when every changed file is one the
+  # old workflow-level paths filter left out (Markdown). Anything else,
+  # including a push with no usable base, gives code=true.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Classify the changed files
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          range=""
+          case "$EVENT" in
+            pull_request) range="$PR_BASE...$PR_HEAD" ;;
+            push)
+              if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]; then
+                range="$PUSH_BEFORE..$PUSH_AFTER"
+              fi
+              ;;
+          esac
+          code=true
+          list="$RUNNER_TEMP/changed"
+          if [ -n "$range" ] && git diff --name-only --no-renames -z "$range" > "$list" && [ -s "$list" ]; then
+            code=false
+            while IFS= read -r -d '' f; do
+              printf '%s\n' "$f"
+              case "$f" in
+                GUIDE.md|*/GUIDE.md) code=true ;;
+                *.md) ;;
+                *) code=true ;;
+              esac
+            done < "$list"
+          else
+            echo "no usable diff for $EVENT; running every job"
+          fi
+          echo "code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   go-module:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: go ${{ matrix.module }}
     runs-on: ubuntu-24.04
     strategy:
@@ -148,6 +205,8 @@ jobs:
   # carry, and the estate's default between them
   # (release/estate/roles/source/setup.sh, KAFKA_VERSION).
   kafka-broker:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: kafka ${{ matrix.kafka }} broker
     runs-on: ubuntu-24.04
     strategy:
@@ -187,6 +246,8 @@ jobs:
   # starts. Iceberg publishes no Hive runtime after 1.6, so Hive reads only in
   # the 7.3.1 SP3 cell, where it is the same Hive 3.1 as 7.3.5's.
   cdp-compat:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: ${{ matrix.cdp }} readers (spark ${{ matrix.spark }}, iceberg ${{ matrix.iceberg }}, impala ${{ matrix.impala }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -223,6 +284,8 @@ jobs:
   # The Kafka source against the Kafka of Cloudera Base 7.3.1 SP3 (3.4.1 on
   # ZooKeeper 3.8.1), secured as Cloudera secures it: TLS, and SASL SCRAM over TLS.
   kafka-cdp:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: kafka 3.4.1 tls and sasl
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -245,6 +308,8 @@ jobs:
   # and an unknown principal are refused. artio-etl's CI runs the same script
   # from a pinned commit with its own step. The script removes what it starts.
   kerberos-cdp:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: kerberos (hadoop ${{ matrix.hadoop }}, privacy)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -283,6 +348,8 @@ jobs:
   # a literal in a credential field, a password in a connection URL, or a
   # provider token format, and never repeats what it found.
   contract-secrets:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: no secrets in contracts
     runs-on: ubuntu-24.04
     steps:
@@ -306,6 +373,8 @@ jobs:
   # The cloud bus's certificate renewal, against a stubbed kubectl: a failed
   # Secret read writes nothing and leaves the CA as it is.
   bus-renew:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: cloud bus renewal
     runs-on: ubuntu-24.04
     steps:
@@ -319,6 +388,8 @@ jobs:
 
   # The demo's job wrapper hands artio-etl each argument once and whole.
   run-job:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: demo run-job arguments
     runs-on: ubuntu-24.04
     steps:
@@ -334,6 +405,8 @@ jobs:
   # into a shell, and a download whose sha256 differs from the pinned one is
   # refused (release/estate/lib.sh, fetch_pinned).
   estate-pinned-downloads:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: estate pinned downloads
     runs-on: ubuntu-24.04
     steps:
@@ -352,6 +425,8 @@ jobs:
   # packagers run ci/no-test-jars.sh on what they build, and this proves the
   # check refuses them and that both packagers still call it.
   no-test-jars:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: no test-cluster jars in releases
     runs-on: ubuntu-24.04
     steps:
@@ -360,6 +435,8 @@ jobs:
       - run: ci/no-test-jars.sh --self-test
 
   artio-ingest-api:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: python artio-ingest-api
     runs-on: ubuntu-24.04
     defaults:
@@ -379,6 +456,8 @@ jobs:
         run: PYTHONPATH=src python -m pytest tests/ -q
 
   artio-ingest-ui:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: ui artio-ingest-ui
     runs-on: ubuntu-24.04
     defaults:
@@ -402,6 +481,8 @@ jobs:
   # artio-load is left out: its hadoop-catalog tests use a local warehouse,
   # and iceberg-go reads a Windows path's drive letter as a URL scheme.
   windows:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: windows ${{ matrix.module }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -435,3 +516,26 @@ jobs:
 
       - name: Test
         run: go test ./... -count=1 -timeout=600s
+
+  # The one check branch protection requires. It fails unless changes
+  # succeeded and every other job succeeded, or was skipped because the
+  # change was Markdown alone (code=false). Cancelled or failed always fails.
+  ci-required:
+    name: ci-required
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, artio-ingest-api, artio-ingest-ui, windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, or skipped for a Markdown-only change
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          printf '%s\n' "$NEEDS" | jq -e '
+            (.changes.outputs.code // "") as $code
+            | (.changes.result == "success")
+              and ($code == "true" or $code == "false")
+              and ([to_entries[] | select(.key != "changes") | .value.result
+                    | . == "success" or (. == "skipped" and $code == "false")] | all)'
