@@ -1,7 +1,6 @@
 package reverse
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -72,13 +71,11 @@ func LoadConnections(path string) (map[string]Connection, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connections file: %w", err)
 	}
-	var f struct {
-		Connections map[string]Connection `json:"connections"`
-	}
-	if err := json.Unmarshal(b, &f); err != nil {
+	conns, err := decodeConnections(b)
+	if err != nil {
 		return nil, fmt.Errorf("connections file %s: %w", path, err)
 	}
-	return f.Connections, nil
+	return conns, nil
 }
 
 // EgressDecision is the policy the destination is held to and why.

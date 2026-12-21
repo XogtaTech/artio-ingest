@@ -92,9 +92,12 @@ and are passed through, with one that Artio reads itself:
 
 | Property | Accepted values |
 |---|---|
-| `rest.tls.skip-verify` | `true` or `false`, in any case. Anything else is refused: a malformed value never decides how the catalog's certificate is checked. |
+| `rest.tls.skip-verify` | `true` or `false`, in any case, in `properties` only (it is a setting, not a secret, and a run must be able to see it to record it). Anything else is refused: a malformed value never decides how the catalog's certificate is checked. |
 
 `rest.tls.skip-verify` set to `true` is the catalog owner's choice and is
-honoured, but it is said: artio-run warns at validate and at run, and the
-run's evidence (`run.json`, `catalog_tls`) records that the catalog's
-certificate was not verified.
+honoured, but it is said: artio-run warns at validate and at run and
+records each such catalog in the run's evidence (`run.json`,
+`catalog_tls`), and artio-load warns on stderr and records
+`"catalog_tls": "skip-verify"` in its ingest manifest. artio-load applies
+the same check to properties that reach it any other way (an inline
+contract catalog's `props_ref`, `-catalog-props`).
