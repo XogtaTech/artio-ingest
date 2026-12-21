@@ -9,13 +9,22 @@ import (
 	"testing"
 )
 
-func reset() { mu.Lock(); adopted, base, info = "", nil, nil; mu.Unlock() }
+// reset forgets the handed-over file and closes it. Registered after
+// t.TempDir, so it runs first: Windows will not remove an open file.
+func reset() {
+	mu.Lock()
+	if base != nil {
+		base.Close()
+	}
+	adopted, base, info = "", nil, nil
+	mu.Unlock()
+}
 
 // Once a file is handed over, its path is never opened again: replacing the
 // file at the path, even with one of the same size, changes nothing read.
 func TestTheHandedOverFileIsWhatIsRead(t *testing.T) {
-	t.Cleanup(reset)
 	dir := t.TempDir()
+	t.Cleanup(reset)
 	path := filepath.Join(dir, "data.dat")
 	if err := os.WriteFile(path, []byte("PINNED-CONTENT"), 0o600); err != nil {
 		t.Fatal(err)

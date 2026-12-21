@@ -13,8 +13,8 @@ import (
 // -data-fd names a descriptor this process inherited; FromDescriptor adopts
 // it for the -data path.
 func TestFromDescriptor(t *testing.T) {
-	t.Cleanup(reset)
 	path := filepath.Join(t.TempDir(), "data.csv")
+	t.Cleanup(reset)
 	if err := os.WriteFile(path, []byte("a,b\n1,2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
