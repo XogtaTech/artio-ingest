@@ -2,13 +2,22 @@
 
 ## Unreleased
 
-Library modules tagged ahead of the release, so that every command built
-from main links them: `artio-secrets/v1.5.0`, `artio-tokstage/v1.3.0`,
-`artio-dq/v1.1.2`, and then `artio-obs/v1.2.1`, which requires
-artio-secrets v1.5.0. artio-extract, artio-load, artio-run and artio-ship
-require these versions; before this, a command built from main linked
-artio-secrets v1.3.0 and missed the https, redirect, endpoint and proxy
-rules below. artio-catalog and the iceberg-go fork are as at v1.7.2.
+## v1.8.0 — 2026-12-21
+
+Modules released with it: `artio-run/v1.7.0`, `artio-extract/v1.6.0`,
+`artio-load/v1.5.0`, `artio-ship/v1.5.0`, `artio-decode/v1.3.1`, and the
+libraries tagged ahead of it so that every command links them:
+`artio-secrets/v1.5.0`, `artio-tokstage/v1.3.0`, `artio-dq/v1.1.2` and
+`artio-obs/v1.2.2`. artio-catalog (`v1.1.1`) and the iceberg-go fork
+(`third_party/iceberg-go/v0.8.0-artio.2`) are as at v1.7.2. Before the
+library tags, a command built from main linked artio-secrets v1.3.0 and
+missed the https, redirect, endpoint and proxy rules below. Built against
+artio-connect v1.5.0, artio-hana v0.3.0, gomainframe v1.4.1, mainframeconv
+v1.4.0, avroguard v0.1.1, thriftsasl v1.0.2 and artio-keyring
+`client/v1.5.0`; the out-of-process MongoDB connector is
+artio-connector-mongodb v0.5.0. Released in the SP1 wave with Artio
+Custody v1.5.1, Artio Keyring v1.5.1, Artio DR v1.5.1 and Artio Orchestra
+v1.5.0.
 
 ### Security
 - artio-ingest-api's HTTP clients follow the same proxy rule as the Go

@@ -81,13 +81,13 @@ platform, tagged on [artio](https://github.com/xogtatech/artio): `v1.0.0`
 for GA, `v1.0.0.100` for its first service pack, `v1.0.0.101` for that
 service pack's first cumulative hotfix. Every artifact of one platform drop
 carries `<this repository's version>.<platform>.<service pack>-<build>`, the
-way Cloudera Runtime's hadoop-common `3.1.1.7.3.1.700-158` does: v1.7.0 in Artio 1.0.0 GA, build 1, is `1.7.0.1.0.0.0-1`.
+way Cloudera Runtime's hadoop-common `3.1.1.7.3.1.700-158` does: v1.7.0 in Artio 1.0.0 GA, build 1, is `1.7.0.1.0.0.0-1`, and v1.8.0 in its first service pack (Artio 1.0.0.100) is `1.8.0.1.0.0.100-<build>`.
 `-version` prints it: the link-time stamps (`artio-obs/version.Version`,
 `main.version`) take any version string. `release/estate/package-estate.sh`
 builds the platform's estate archives with `XOGTA_VERSION` set to the
 platform (`1.0.0.0-1`) and `XOGTA_COMPONENT_VERSIONS` naming each
 repository's full version, so every binary in an archive says which release
-of its own repository it is. Go module tags (`artio-run/v1.6.0`) stay plain
+of its own repository it is. Go module tags (`artio-run/v1.7.0`) stay plain
 semver: Go accepts no other.
 The build number and every part's release are in the umbrella's
 `platform.json`; `scripts/platform.py` there prints each full version.
