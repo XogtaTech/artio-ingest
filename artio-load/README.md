@@ -181,6 +181,13 @@ The token and the client secret are read from those files; `ARTIO_UNITY_TOKEN`
 and `ARTIO_UNITY_CLIENT_SECRET` as plain variables are refused unless the
 loader runs with `-allow-env-secrets` or `ARTIO_ALLOW_ENV_SECRETS=1`.
 
+`ARTIO_UNITY_HOST` must be exactly the workspace's https origin: no userinfo,
+path, query or fragment, no port other than 443 (unless
+`ARTIO_UNITY_ALLOW_PORT=1`), and not a loopback, link-local or cloud-metadata
+address. Anything else is refused at startup, because this is where the
+credential is sent. Redirects are followed only to the same scheme, host and
+port.
+
 The client credentials are exchanged for a bearer through the workspace's
 `/oidc/v1/token` with scope `all-apis`, cached and renewed a minute before it
 expires; the secret travels only in that request's body. A static token, when

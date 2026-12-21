@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -135,17 +136,88 @@ func ConfigFromEnv() (Config, bool, error) {
 		return Config{}, false, fmt.Errorf(
 			"Unity tagging is partly configured; missing %s", strings.Join(missing, ", "))
 	}
-	if !strings.HasPrefix(cfg.Host, "https://") {
-		// The token is a bearer credential, and a client secret is worse: it
-		// is posted to this host to obtain one. Plaintext would hand either to
-		// anything on the path.
-		return Config{}, false, fmt.Errorf("ARTIO_UNITY_HOST must be https, got %q", cfg.Host)
+	host, err := workspaceOrigin(cfg.Host, os.Getenv("ARTIO_UNITY_ALLOW_PORT") == "1")
+	if err != nil {
+		return Config{}, false, err
 	}
-	if strings.HasSuffix(cfg.Host, "/api") {
-		return Config{}, false, fmt.Errorf(
-			"ARTIO_UNITY_HOST must be the workspace URL without the /api suffix, got %q", cfg.Host)
-	}
+	cfg.Host = host
 	return cfg, true, nil
+}
+
+// workspaceOrigin validates ARTIO_UNITY_HOST exactly and returns it as
+// https://host[:port], lower-cased. This is where the bearer, and a service
+// principal's client_secret, are sent, so a prefix check is not enough: the
+// value must be an https origin and nothing else — no userinfo (which can
+// hide the real host: https://workspace@evil), no path, query or fragment,
+// no port other than 443 unless ARTIO_UNITY_ALLOW_PORT=1, and not a
+// loopback, link-local or cloud-metadata address, nor a number that a
+// resolver may read as one (2852039166 and 0xa9fea9fe are 169.254.169.254).
+func workspaceOrigin(raw string, allowPort bool) (string, error) {
+	bad := func(why string) (string, error) {
+		return "", fmt.Errorf("ARTIO_UNITY_HOST must be the workspace's https origin "+
+			"(https://<workspace host>), got %q: %s", raw, why)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return bad("it does not parse as a URL")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		// The token is a bearer credential, and a client secret is worse: it
+		// is posted to this host to obtain one. Plaintext would hand either
+		// to anything on the path.
+		return bad("it must be https")
+	}
+	switch {
+	case u.Opaque != "":
+		return bad("it has no //host part")
+	case u.User != nil:
+		return bad("it carries userinfo, which can hide the host the credential goes to")
+	case strings.HasSuffix(u.Path, "/api"):
+		return bad("leave off the /api suffix")
+	case u.Path != "" && u.Path != "/":
+		return bad("it has a path")
+	case u.RawQuery != "" || u.ForceQuery:
+		return bad("it has a query")
+	case u.Fragment != "" || strings.Contains(raw, "#"):
+		return bad("it has a fragment")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return bad("it names no host")
+	}
+	if port := u.Port(); port != "" && port != "443" && !allowPort {
+		return bad("it names port " + port + "; set ARTIO_UNITY_ALLOW_PORT=1 if the workspace really listens there")
+	}
+	if ProxyAlwaysDirect(host) {
+		return bad("it is a loopback, link-local or cloud-metadata address")
+	}
+	if net.ParseIP(host) == nil && numericHost(host) {
+		return bad("it is a number some resolvers read as an IP address")
+	}
+	origin := "https://" + host
+	if strings.Contains(host, ":") {
+		origin = "https://[" + host + "]"
+	}
+	if port := u.Port(); port != "" {
+		origin += ":" + port
+	}
+	return origin, nil
+}
+
+// numericHost reports a host whose last label is not a name: digits, or a
+// 0x-prefixed hex number. inet_aton reads "2852039166", "0xa9fea9fe" and
+// "169.254.43518" as addresses; no workspace is named like that.
+func numericHost(host string) bool {
+	last := host[strings.LastIndex(host, ".")+1:]
+	if strings.HasPrefix(last, "0x") {
+		return true
+	}
+	for _, r := range last {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // Client assigns tags to Unity entities.

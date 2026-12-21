@@ -32,10 +32,29 @@ const AllowLoopbackHTTPEnv = "ARTIO_ALLOW_LOOPBACK_HTTP"
 // CheckArtioEndpoint refuses a link to an Artio service that is not https,
 // unless it is http to a loopback address with AllowLoopbackHTTPEnv set.
 // name is what the operator set (an environment variable or a flag).
+//
+// The address itself is held to scheme://host[:port][/path]: user info is
+// refused (a credential is never put in a URL, and user info can hide the
+// host: https://vault@evil), so are a query and a fragment, and so is a host
+// no Artio service lives at — a link-local or cloud-metadata address, or a
+// number a resolver may read as one (2852039166 is 169.254.169.254). No error
+// echoes the URL's user info or query.
 func CheckArtioEndpoint(name, raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.Opaque != "" {
 		return fmt.Errorf("%s is not a URL; give https://host[:port]", name)
+	}
+	if u.User != nil {
+		return fmt.Errorf("%s carries user info in the URL; a credential is never put in a URL, and user info can hide the real host; give https://host[:port]", name)
+	}
+	if u.RawQuery != "" || u.ForceQuery {
+		return fmt.Errorf("%s has a query; an Artio endpoint is https://host[:port][/path]", name)
+	}
+	if u.Fragment != "" || strings.Contains(raw, "#") {
+		return fmt.Errorf("%s has a fragment; an Artio endpoint is https://host[:port][/path]", name)
+	}
+	if why := notAnArtioHost(u.Hostname()); why != "" {
+		return fmt.Errorf("%s points at %s, %s: no Artio service lives there", name, u.Hostname(), why)
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "https":
@@ -87,6 +106,39 @@ func originHostPort(u *url.URL) string {
 		}
 	}
 	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// endpointMetadataIPs are cloud instance-metadata addresses outside
+// 169.254.0.0/16 (AWS's IPv6 endpoints).
+var endpointMetadataIPs = []net.IP{net.ParseIP("fd00:ec2::254"), net.ParseIP("fd00:ec2::23")}
+
+// notAnArtioHost says why host cannot be an Artio service, or "" when it can.
+func notAnArtioHost(host string) string {
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
+	if h == "metadata.google.internal" || h == "metadata" {
+		return "a cloud metadata service"
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+			return "a link-local address (where cloud instance metadata lives)"
+		}
+		for _, m := range endpointMetadataIPs {
+			if ip.Equal(m) {
+				return "a cloud metadata address"
+			}
+		}
+		return ""
+	}
+	// Not an address Go parses, but one inet_aton would: a last label that is
+	// all digits, or 0x-prefixed (2852039166, 0xa9fea9fe, 0251.0376.0251.0376).
+	last := h[strings.LastIndex(h, ".")+1:]
+	if strings.HasPrefix(last, "0x") {
+		return "a number some resolvers read as an IP address"
+	}
+	if last != "" && strings.Trim(last, "0123456789") == "" {
+		return "a number some resolvers read as an IP address"
+	}
+	return ""
 }
 
 func allowLoopbackHTTP() bool {

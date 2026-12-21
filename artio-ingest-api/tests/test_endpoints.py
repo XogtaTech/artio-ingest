@@ -34,6 +34,49 @@ def test_the_rule(monkeypatch, url, allow, refused):
         assert refused in str(exc.value)
 
 
+# The same strict cases as the Go copies' endpoint_strict_test.go (pentest
+# B-08: some copies accepted user info, a query or a metadata address).
+@pytest.mark.parametrize("url, why", [
+    ("https://user:pass@vault.internal:8200", "user info"),
+    ("https://vault.internal@evil.example", "user info"),
+    ("http://user@127.0.0.1:8200", "user info"),
+    ("https://vault.internal:8200/?token=x", "query"),
+    ("https://vault.internal:8200/v1?", "query"),
+    ("https://vault.internal:8200/#x", "fragment"),
+    ("https://169.254.169.254/latest", "link-local"),
+    ("https://[fe80::1]:8200", "link-local"),
+    ("https://[::ffff:169.254.169.254]", "link-local"),
+    ("https://[fd00:ec2::254]", "metadata"),
+    ("https://[fd00:ec2::23]", "metadata"),
+    ("https://metadata.google.internal/computeMetadata", "metadata"),
+    ("https://METADATA.GOOGLE.INTERNAL.", "metadata"),
+    ("https://2852039166", "number"),
+    ("https://0xa9fea9fe", "number"),
+    ("https://0251.0376.0251.0376", "number"),
+    ("https:vault.internal", "not a URL"),
+])
+def test_the_address_is_strict(monkeypatch, url, why):
+    monkeypatch.setenv("ARTIO_ALLOW_LOOPBACK_HTTP", "1")
+    with pytest.raises(ValueError) as exc:
+        check_artio_endpoint("VAULT_ADDR", url)
+    assert why in str(exc.value)
+    assert "pass" not in str(exc.value) and "token=x" not in str(exc.value)
+
+
+@pytest.mark.parametrize("url", [
+    "https://vault.internal:8200",
+    "https://vault.internal:8200/",
+    "https://custody.example.com/api",
+    "https://10.0.0.5:8443",
+    "https://[2001:db8::1]:8200",
+    "http://127.0.0.1:8200",
+    "http://localhost:8200",
+])
+def test_ordinary_addresses_still_pass(monkeypatch, url):
+    monkeypatch.setenv("ARTIO_ALLOW_LOOPBACK_HTTP", "1")
+    check_artio_endpoint("VAULT_ADDR", url)
+
+
 def test_vault_addr_over_remote_http_is_refused_before_any_request(monkeypatch):
     monkeypatch.setenv("ARTIO_ALLOW_LOOPBACK_HTTP", "1")
     monkeypatch.setenv("VAULT_ADDR", "http://vault.internal:8200")

@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -106,6 +107,12 @@ var ColumnChecks = map[string]bool{
 }
 
 const maxExamples = 3
+
+// patternTimeout bounds one matches_pattern match on the backtracking
+// (lookaround) path. A backtracking engine takes exponential time on a pattern
+// like ^(a+)+(?=b)$; the ETL predicate engine bounds RLIKE at 3 s, and a DQ
+// rule checks every row, so this is tighter.
+const patternTimeout = time.Second
 
 // evaluator is one rule's accumulating state across record batches.
 type evaluator struct {
@@ -239,6 +246,7 @@ func newEvaluator(r Rule) *evaluator {
 			e.setup = fmt.Errorf("pattern does not compile: %v", err)
 			break
 		}
+		re2.MatchTimeout = patternTimeout
 		e.re2 = re2
 	case "unique":
 		e.seen = map[string]struct{}{}
@@ -332,7 +340,17 @@ func (e *evaluator) batch(rec arrow.Record) {
 					continue
 				}
 				s, _ := stringAt(a, i)
-				if !e.matches(s) {
+				ok, err := e.matches(s)
+				if err != nil {
+					// The rule could not be evaluated on this value, so it
+					// cannot claim a verdict on the data: it fails, and the
+					// rest of the column is not offered another timeout.
+					e.setup = fmt.Errorf("pattern timed out after %s on a value (%s); "+
+						"the rule cannot be evaluated — simplify the pattern (nested "+
+						"quantifiers backtrack exponentially)", patternTimeout, describe(s))
+					return
+				}
+				if !ok {
 					e.bad++
 					e.addExample(s)
 				}
@@ -350,12 +368,14 @@ func (e *evaluator) batch(rec arrow.Record) {
 	}
 }
 
-func (e *evaluator) matches(s string) bool {
+// matches reports whether s matches the rule's pattern. The RE2 path is
+// linear-time; the backtracking path is bounded by patternTimeout and reports
+// running out of it as an error, never as a mismatch.
+func (e *evaluator) matches(s string) (bool, error) {
 	if e.re != nil {
-		return e.re.MatchString(s)
+		return e.re.MatchString(s), nil
 	}
-	ok, err := e.re2.MatchString(s)
-	return err == nil && ok
+	return e.re2.MatchString(s)
 }
 
 func (e *evaluator) addExample(s string) {

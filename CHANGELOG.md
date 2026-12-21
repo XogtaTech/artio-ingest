@@ -3,6 +3,29 @@
 ## Unreleased
 
 ### Security
+- artio-dq: `matches_pattern` on the backtracking (lookaround) path sets a
+  1 s match timeout. A pattern such as `^(a+)+(?=b)$` takes exponential time
+  (3.24 s at 24 characters, doubling per character) and used to hang the run;
+  now the first match that runs out of time fails the rule (`warn` with
+  `on_fail: warn`), naming the timeout and the value's shape, and the rest of
+  the column is not offered another timeout. A timeout no longer counts as an
+  ordinary mismatch.
+- artio-load (Unity): `ARTIO_UNITY_HOST` is validated exactly, not by prefix.
+  It must be the workspace's https origin — no user info (which can hide the
+  real host), path, query or fragment, no port other than 443 unless
+  `ARTIO_UNITY_ALLOW_PORT=1`, and not a loopback, link-local or cloud-metadata
+  address or a number a resolver may read as one. The value is normalised to
+  `https://host[:port]`. (The redirect half — no cross-host or downgraded
+  redirect replaying the client secret — was fixed earlier; it now also has a
+  test for a same-host plaintext or other-port redirect.)
+- The own-link endpoint rule (`CheckArtioEndpoint` in artio-run,
+  artio-secrets, artio-ship, artio-extract and artio-tokstage, and
+  artio-ingest-api's `endpoints.py`) refuses user info, a query or fragment,
+  link-local and cloud-metadata hosts (169.254.0.0/16, fe80::/10,
+  IPv4-mapped forms, fd00:ec2::254, fd00:ec2::23, metadata.google.internal)
+  and numeric host spellings (2852039166, 0xa9fea9fe), where it accepted
+  them. Every Go copy is identical, with the same strict test, and the copies
+  test now covers the test file as well.
 - Proxies: an always-direct destination written in a form the URL parser
   does not read as an address was proxied. `2852039166`, `0xa9fea9fe`,
   `0251.0376.0251.0376` and `169.254.43518` (inet_aton's forms of
