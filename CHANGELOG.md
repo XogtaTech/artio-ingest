@@ -11,6 +11,17 @@
   is shared with artio-etl (`artio-run/internal/reverse/testdata/egress-conformance.json`,
   a copy of artio-etl's `testdata/egress/conformance.json`) and both repos run it.
 
+- artio-run hands a control file's data file to artio-extract open. Once
+  the file is checked and its identity pinned, artio-run opens it again,
+  confirms it is the same file, and passes that open file to the extract: an
+  inherited descriptor on Unix, an inherited handle on Windows, named by the
+  new `-data-fd` flag of `artio-extract unload` and `files`. Every read of
+  the data file in the extract (the framing check, the hash, the decoders)
+  goes to that file, never to the path. Before, the extract opened the path
+  between artio-run's two pin checks, so a file swapped in during the extract
+  and swapped back before the second check was read and went unnoticed. The
+  checks before and after the step remain; the one after still catches a
+  change made to the pinned file itself.
 - artio-run: a control file's `data_file` is judged on the file it resolves to,
   not only on its name. A symlink planted in the landing directory that
   points outside the feed is refused; one to a file inside the feed is

@@ -5,8 +5,8 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/datafile"
 	"io"
-	"os"
 	"sort"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -133,7 +133,7 @@ func (r *Reader) Close() error {
 // ── csv ───────────────────────────────────────────────────────────────
 
 type csvSource struct {
-	f    *os.File
+	f    datafile.File
 	r    *csv.Reader
 	cols []string
 	line int64
@@ -161,7 +161,7 @@ type CSVOptions struct {
 }
 
 func newCSVSource(path string, opts CSVOptions) (*csvSource, error) {
-	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (CSV source, via NewReader); opened read-only
+	f, err := datafile.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (CSV source, via NewReader); opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +220,7 @@ func (c *csvSource) next() ([]string, []bool, error) {
 // ── jsonl ─────────────────────────────────────────────────────────────
 
 type jsonlSource struct {
-	f    *os.File
+	f    datafile.File
 	dec  *json.Decoder
 	cols []string
 	row  int64
@@ -235,7 +235,7 @@ func newJSONLSource(path string) (*jsonlSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (JSONL source, via NewReader); opened read-only
+	f, err := datafile.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (JSONL source, via NewReader); opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +267,7 @@ func (j *jsonlSource) next() ([]string, []bool, error) {
 // ── avro ──────────────────────────────────────────────────────────────
 
 type avroSource struct {
-	f     *os.File
+	f     datafile.File
 	dec   *avroguard.Decoder
 	cols  []string
 	first map[string]any
@@ -328,7 +328,7 @@ func refuseUnboundedTypes(s avro.Schema, depth int) error {
 }
 
 func newAvroSource(path string) (*avroSource, error) {
-	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (Avro source, via NewReader); opened read-only
+	f, err := datafile.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (Avro source, via NewReader); opened read-only
 	if err != nil {
 		return nil, err
 	}
@@ -405,7 +405,7 @@ func (a *avroSource) next() ([]string, []bool, error) {
 // normally does would carry a protected column through untouched, so a
 // contract declaring protection has to be read and rewritten instead.
 type ParquetReader struct {
-	f      *os.File
+	f      datafile.File
 	pf     *file.Reader
 	rr     pqarrow.RecordReader
 	schema *arrow.Schema
@@ -417,7 +417,7 @@ func NewParquetReader(path string, batchSize int64) (*ParquetReader, error) {
 	if batchSize <= 0 {
 		batchSize = int64(BatchSize)
 	}
-	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (Parquet source, via convertParquet); opened read-only
+	f, err := datafile.Open(path) // #nosec G304 -- path is the -data flag of `artio-extract files` (Parquet source, via convertParquet); opened read-only
 	if err != nil {
 		return nil, err
 	}

@@ -678,12 +678,31 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		if err != nil {
 			return fail(err)
 		}
-		// artio-extract opens the data file by path: it must still be the
-		// file the control file's check admitted, before and after.
+		// The data file the control file's check admitted must still be the
+		// file that was checked, before and after. In between, artio-extract
+		// reads the file artio-run opened and verified, handed over open
+		// (handoff.go), never the path.
 		if err := marker.stillPinned(); err != nil {
 			return fail(err)
 		}
-		if err := execStep(ctx, opts, rm, stream, "extract", bin(opts, "artio-extract"), argv, env); err != nil {
+		var prepare []func(*exec.Cmd)
+		var handed func()
+		if marker != nil && marker.pinned != nil && extractReads(c, marker.resolved) {
+			f, h, err := marker.openForExtract()
+			if err != nil {
+				return fail(err)
+			}
+			if h != nil {
+				argv = withDataFD(argv, h)
+				prepare = append(prepare, h.attach)
+				handed = func() { h.close(); f.Close() }
+			}
+		}
+		err = execStep(ctx, opts, rm, stream, "extract", bin(opts, "artio-extract"), argv, env, prepare...)
+		if handed != nil {
+			handed()
+		}
+		if err != nil {
 			_ = attachStepManifest(extractManifestPath, "extract", rm)
 			return fail(err)
 		}
@@ -1496,7 +1515,7 @@ func (s *liveStream) stepFinished(rec stepRecord) {
 	}))
 }
 
-func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveStream, name, binPath string, argv, extraEnv []string) error {
+func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveStream, name, binPath string, argv, extraEnv []string, prepare ...func(*exec.Cmd)) error {
 	start := time.Now()
 	rec := stepRecord{Name: name, Argv: append([]string{binPath}, argv...),
 		StartedAt: start.UTC().Format(time.RFC3339)}
@@ -1519,6 +1538,9 @@ func execStep(ctx context.Context, opts Options, rm *runManifest, stream *liveSt
 	}
 	defer cleanup()
 	cmd.Env = append(env, traceEnv(ctx)...)
+	for _, p := range prepare {
+		p(cmd)
+	}
 	err = cmd.Run()
 	rec.CompletedAt = time.Now().UTC().Format(time.RFC3339)
 	rec.Seconds = time.Since(start).Seconds()

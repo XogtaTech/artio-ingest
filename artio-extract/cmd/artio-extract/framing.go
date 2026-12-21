@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
-	"os"
+	"github.com/xogtatech/artio-ingest/artio-extract/internal/datafile"
 
 	"github.com/xogtatech/mainframeconv/config"
 )
@@ -104,7 +104,7 @@ func checkFraming(path string, cfg config.Config, gz bool) error {
 	if gz || cfg.InputGzip {
 		return nil // Cannot be read from the head without inflating it.
 	}
-	f, err := os.Open(path) // #nosec G304 -- path is the -data flag of unload or premint; opened read-only to check the record framing before decode
+	f, err := datafile.Open(path) // #nosec G304 -- path is the -data flag of unload or premint; opened read-only to check the record framing before decode
 	if err != nil {
 		return nil // The decoder will report this properly.
 	}
