@@ -61,6 +61,7 @@ func TestARedirectNeverDowngrades(t *testing.T) {
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) }))
 	defer plain.Close()
 	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect -- _test.go only: the redirect target is the test's own loopback server, to prove an https-to-http redirect is refused
 		http.Redirect(w, r, plain.URL+r.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	defer tlsSrv.Close()

@@ -93,6 +93,7 @@ func TestTheDataFileIsHandedOverOpen(t *testing.T) {
 	if err := os.Rename(evil, path); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- _test.go only: re-executes this test binary (os.Args[0]) as the child that inherits the handed-over file
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHandoffChild$")
 	cmd.Env = append(os.Environ(),
 		"TEST_HANDOFF_FD="+strconv.FormatUint(h.value, 10), "TEST_HANDOFF_PATH="+path)
