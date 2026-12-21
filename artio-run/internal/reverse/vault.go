@@ -24,12 +24,12 @@ import (
 // environment the engine reads, so the two cannot disagree about which vault
 // or which identity.
 const (
-	EnvCustodyURI     = "ARTIO_VAULT_URI"
-	EnvKeyringURI     = "ARTIO_KEYRING_URI"
-	EnvTokenFile      = "ARTIO_REVEAL_TOKEN_FILE" // #nosec G101 -- EnvTokenFile is the name of the env var (ARTIO_REVEAL_TOKEN_FILE) that points at the token file; the constant holds no token
-	EnvCAFile         = "ARTIO_REVEAL_CA_FILE"
-	EnvClientCert     = "ARTIO_REVEAL_CLIENT_CERT"
-	EnvClientKey      = "ARTIO_REVEAL_CLIENT_KEY"
+	EnvCustodyURI = "ARTIO_VAULT_URI"
+	EnvKeyringURI = "ARTIO_KEYRING_URI"
+	EnvTokenFile  = "ARTIO_REVEAL_TOKEN_FILE" // #nosec G101 -- EnvTokenFile is the name of the env var (ARTIO_REVEAL_TOKEN_FILE) that points at the token file; the constant holds no token
+	EnvCAFile     = "ARTIO_REVEAL_CA_FILE"
+	EnvClientCert = "ARTIO_REVEAL_CLIENT_CERT"
+	EnvClientKey  = "ARTIO_REVEAL_CLIENT_KEY"
 
 	checkPath  = "/v1/reveal/check"
 	exportPath = "/v1/reveal/export"
