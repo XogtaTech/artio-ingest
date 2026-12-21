@@ -270,6 +270,18 @@ func runPipeline(cfg *config.Config) int {
 	log.Info("  source=%s  bucket=%s  dest=%s",
 		cfg.Source, cfg.Bucket, cfg.DestPath)
 
+	// Before any connection: a malformed proxy variable is refused, and a
+	// proxy in use is announced on stderr, logged, and recorded in the
+	// manifest.
+	proxy, err := vault.ProxyStartup()
+	if err != nil {
+		log.Error("%v", err)
+		return ExitConfigError
+	}
+	if proxy != nil {
+		log.Warn("  outbound proxy=%s (the address connected to is the proxy's choice; TLS verified against each destination)", *proxy)
+	}
+
 	// 1. Validate config
 	if err := cfg.Validate(); err != nil {
 		log.Error("Configuration error:\n%v", err)

@@ -32,3 +32,31 @@ func TestEndpointRuleCopiesAreIdentical(t *testing.T) {
 		}
 	}
 }
+
+// The proxy rule is one rule too: proxy.go and its tests are carried by the
+// same modules and by artio-load (unity), and must not drift.
+func TestProxyRuleCopiesAreIdentical(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	body := func(rel string) string {
+		b, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, _ := strings.Cut(string(b), "\n") // past the package clause
+		return rest
+	}
+	for _, file := range []string{"proxy.go", "proxy_test.go"} {
+		want := body("artio-run/internal/reverse/" + file)
+		for _, dir := range []string{
+			"artio-secrets",
+			"artio-ship/internal/vault",
+			"artio-extract/cmd/artio-extract",
+			"artio-tokstage/tokclient",
+			"artio-load/internal/unity",
+		} {
+			if body(dir+"/"+file) != want {
+				t.Errorf("%s/%s differs from artio-run/internal/reverse/%s", dir, file, file)
+			}
+		}
+	}
+}

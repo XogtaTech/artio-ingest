@@ -40,6 +40,16 @@ Artio's own links (`endpoint.go`), however the backend is built: through
   stderr. The cloud metadata and managed-identity endpoints
   (169.254.169.254, the ECS/EKS container endpoint, `IDENTITY_ENDPOINT`)
   are the platform's own, set by it, and are reached as it serves them.
+- `HTTPS_PROXY`/`NO_PROXY` are honoured by every client here (`proxy.go`,
+  kept identical with the copies in artio-ship, artio-run, artio-extract,
+  artio-tokstage and artio-load): https goes through a CONNECT tunnel with
+  TLS verified against the store's own name, never the proxy. Loopback,
+  link-local and metadata addresses (169.254.0.0/16, fe80::/10,
+  `metadata.google.internal`, `fd00:ec2::254`) and the in-cluster
+  Kubernetes API are always direct, so a token request to instance
+  metadata never reaches a proxy. A malformed proxy variable is refused,
+  naming it; a proxy in use is announced once on stderr, credentials
+  redacted.
 - `VAULT_SKIP_VERIFY=true` is refused by every Vault client in this
   repository, not ignored: set `VAULT_CACERT` to the CA instead.
 - A redirect is followed only to the same scheme, host and port

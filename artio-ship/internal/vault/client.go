@@ -66,7 +66,13 @@ func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
 		tlsCfg.RootCAs = pool
 	}
 
-	transport := &http.Transport{TLSClientConfig: tlsCfg}
+	// HTTPS_PROXY/NO_PROXY are honoured (proxy.go); the TLS above runs end to
+	// end through the tunnel and is verified against the Vault's name.
+	transport, err := ProxyTransport()
+	if err != nil {
+		return nil, fmt.Errorf("vault: %w", err)
+	}
+	transport.TLSClientConfig = tlsCfg
 	httpClient := &http.Client{
 		Transport:     transport,
 		Timeout:       readTimeout,

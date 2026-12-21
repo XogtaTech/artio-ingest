@@ -74,6 +74,18 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "-version", "--version", "version", "-h", "--help", "help":
+	default:
+		// Before any connection: a malformed proxy variable is refused, a
+		// proxy in use is announced, and the ingest manifest records it.
+		p, err := unity.ProxyStartup()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "artio-load:", err)
+			os.Exit(2)
+		}
+		runProxy = p
+	}
+	switch os.Args[1] {
 	case "append":
 		os.Exit(runAppend(os.Args[2:]))
 	case "snapshot":
@@ -99,6 +111,10 @@ func main() {
 		os.Exit(2)
 	}
 }
+
+// runProxy is the outbound proxy this process uses (redacted), as the ingest
+// manifest records it; nil when it connects directly.
+var runProxy *string
 
 // ── shared plumbing ───────────────────────────────────────────────────
 
@@ -373,6 +389,13 @@ func parseProps(raw string) map[string]string {
 // ingestManifest is artio-load's own chain-closing record.
 type ingestManifest struct {
 	Tool string `json:"tool"`
+
+	// Proxy is the outbound HTTP(S) proxy this run used (HTTPS_PROXY), with
+	// any credentials replaced by REDACTED; null when it connected directly.
+	// Through a proxy the address actually connected to is the proxy's
+	// choice, so the record says one was there.
+	Proxy *string `json:"proxy"`
+
 	Mode string `json:"mode"`
 	// PartitionColumn and PartitionValue say which partition a snapshot
 	// load replaced.
@@ -486,7 +509,7 @@ func newIngestManifest(mode string, c *commonFlags, m *inmanifest.Manifest) (*in
 		return nil, fmt.Errorf("hash input manifest: %w", err)
 	}
 	return &ingestManifest{
-		Tool: "artio-load", Mode: mode, TableFormat: c.tableFormat,
+		Tool: "artio-load", Proxy: runProxy, Mode: mode, TableFormat: c.tableFormat,
 		CatalogProvider: c.catalogProvider, Table: c.table, CatalogURI: c.catalogURI,
 		CatalogTLS:  c.catalogTLS,
 		InputSHA256: inHash, BatchKey: m.BatchKey(), BusinessDate: c.businessDate,

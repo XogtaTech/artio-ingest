@@ -113,6 +113,12 @@ type Manifest struct {
 	Tool            string `json:"tool"`
 	ToolVersion     string `json:"tool_version"`
 
+	// Proxy is the outbound HTTP(S) proxy this run used (HTTPS_PROXY), with
+	// any credentials replaced by REDACTED; null when it connected directly.
+	// Through a proxy the address actually connected to is the proxy's
+	// choice, so the record says one was there.
+	Proxy *string `json:"proxy"`
+
 	Mode  string `json:"mode"` // "db2-unload" | "sql"
 	Table string `json:"table,omitempty"`
 
@@ -258,7 +264,7 @@ func Load(path string) (*Manifest, error) {
 }
 
 func New(mode, table string) *Manifest {
-	m := &Manifest{ManifestVersion: "1", Tool: "artio-extract", ToolVersion: Version, Mode: mode, Table: table}
+	m := &Manifest{ManifestVersion: "1", Tool: "artio-extract", ToolVersion: Version, Proxy: Proxy, Mode: mode, Table: table}
 	m.StartedAt = time.Now().UTC().Format(time.RFC3339)
 	return m
 }
@@ -270,6 +276,10 @@ func New(mode, table string) *Manifest {
 // follows. Overriding this variable directly still works and still wins, for a
 // build that wants the manifest to say something the binary does not.
 var Version = version.Version
+
+// Proxy is the outbound proxy this process uses, redacted, stamped into every
+// manifest; nil for none. artio-extract's main sets it at startup.
+var Proxy *string
 
 // ── Schema derivation ─────────────────────────────────────────────────
 

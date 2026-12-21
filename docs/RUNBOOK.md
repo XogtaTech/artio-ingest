@@ -202,6 +202,37 @@ Then read the manifest chain. Every step records what it received and what it
 produced, and each links to the one before by hash, so the point where a count
 changes is findable rather than guessable.
 
+## `WARNING: outbound HTTP(S) goes through the proxy ...`
+
+`HTTPS_PROXY` (or `HTTP_PROXY`, or the lower-case forms) is set, and every
+HTTPS client in artio-run, artio-extract, artio-ship, artio-load and
+artio-secrets uses it: Artio's own links (a Vault, Custody, Keyring) and
+customer systems (Databricks Unity, the cloud secret stores) alike. The line
+names the proxy with any credentials replaced by `REDACTED`, and `NO_PROXY`.
+It is printed once per process, and the same redacted value is recorded as
+`proxy` in run.json, the extract manifest, the artio-ship manifest and the
+ingest manifest (`null` when there was no proxy).
+
+What it means: an https destination is reached through an HTTP CONNECT
+tunnel, so the address actually connected to is the proxy's choice. TLS
+still runs end to end inside the tunnel and the certificate is verified
+against the destination's name with the CA you configured (`VAULT_CACERT`,
+`ARTIO_*_CA_FILE`) or the system roots, never against the proxy. A proxy
+that terminates TLS fails the handshake.
+
+Always direct, whatever the variables say: loopback, link-local and cloud
+metadata (169.254.0.0/16, fe80::/10, `metadata.google.internal`,
+`fd00:ec2::254`) and the in-cluster Kubernetes API
+(`KUBERNETES_SERVICE_HOST`, `kubernetes.default.svc`). Anything else that
+must not go through the proxy goes in `NO_PROXY`: host names (a name matches
+its subdomains too; a leading `.` matches only subdomains), `host:port`, IP
+addresses, CIDR ranges, or `*`.
+
+A value that is not a usable proxy URL — a bad port, a path, a scheme other
+than http, https or socks5 — stops the program before any connection with
+`HTTPS_PROXY is not a usable proxy URL (...)`. The value is not echoed, as it
+may carry a password. Fix or unset it.
+
 ## When to escalate
 
 Escalate when the data is wrong rather than absent. A stopped pipeline is

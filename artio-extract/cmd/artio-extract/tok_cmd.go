@@ -307,6 +307,10 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 		if err != nil {
 			return nil, err
 		}
+		keyringHTTP, err := tracedClient(keyringConc, envDuration("ARTIO_KEYRING_TIMEOUT", 60*time.Second), tlsCfg)
+		if err != nil {
+			return nil, err
+		}
 		k, err := keyringclient.New(keyringclient.Options{
 			Endpoint: uri, Auth: keyringAuth,
 			Concurrency: keyringConc, Window: vaultWindow,
@@ -318,7 +322,7 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 			// vault: the run dies with "context deadline exceeded" on the
 			// keyring column while every service involved is healthy.
 			MaxElapsed: envDuration("ARTIO_KEYRING_MAX_ELAPSED", 0),
-			HTTPClient: tracedClient(keyringConc, envDuration("ARTIO_KEYRING_TIMEOUT", 60*time.Second), tlsCfg),
+			HTTPClient: keyringHTTP,
 			// The dataset travels with every request so a later erasure can
 			// name which datasets hold this subject's ciphertext, from what
 			// the vault observed rather than what someone reconstructed.
@@ -336,12 +340,16 @@ func buildStage(spec, dataset string, workers, custodyConc, keyringConc, vaultWi
 		if err != nil {
 			return nil, err
 		}
+		vaultHTTP, err := tracedClient(custodyConc, envDuration("ARTIO_VAULT_TIMEOUT", 60*time.Second), tlsCfg)
+		if err != nil {
+			return nil, err
+		}
 		v, err := tokclient.New(tokclient.Options{
 			Endpoint: uri, Auth: vaultAuth,
 			Path: os.Getenv(VaultPathEnv), Concurrency: custodyConc, Window: vaultWindow,
 			MinPerRequest: envInt("ARTIO_VAULT_MIN_PER_REQUEST"),
 			MaxElapsed:    envDuration("ARTIO_VAULT_MAX_ELAPSED", 0),
-			HTTPClient:    tracedClient(custodyConc, envDuration("ARTIO_VAULT_TIMEOUT", 60*time.Second), tlsCfg),
+			HTTPClient:    vaultHTTP,
 		})
 		if err != nil {
 			return nil, err
@@ -404,15 +412,19 @@ func (a keyringAdapter) Encrypt(
 // TRACEPARENT; every vault and keyring call then lands under that step in
 // the trace, which is what turns "the run was slow" into "the vault was".
 // With no TRACEPARENT and no OTLP endpoint the transport is a pass-through.
-func tracedClient(conc int, timeout time.Duration, tlsCfg *tls.Config) *http.Client {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
+// The proxy rule is proxy.go's.
+func tracedClient(conc int, timeout time.Duration, tlsCfg *tls.Config) (*http.Client, error) {
+	tr, err := ProxyTransport()
+	if err != nil {
+		return nil, err
+	}
 	if conc <= 0 {
 		conc = 1
 	}
 	tr.MaxIdleConnsPerHost = conc
 	tr.TLSClientConfig = tlsCfg
 	parent, _ := trace.ParentFromEnv()
-	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent), CheckRedirect: SameOrigin}
+	return &http.Client{Timeout: timeout, Transport: trace.TransportUnder(tracer(), tr, parent), CheckRedirect: SameOrigin}, nil
 }
 
 var (

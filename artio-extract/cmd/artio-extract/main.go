@@ -152,6 +152,18 @@ func main() {
 		os.Exit(code)
 	}
 	switch os.Args[1] {
+	case "-version", "--version", "version", "-h", "--help", "help":
+	default:
+		// Before any connection: a malformed proxy variable is refused, a
+		// proxy in use is announced, and every manifest records it.
+		p, err := ProxyStartup()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "artio-extract:", err)
+			exit(2)
+		}
+		manifest.Proxy = p
+	}
+	switch os.Args[1] {
 	case "unload":
 		exit(runUnload(os.Args[2:]))
 	case "premint":
