@@ -102,6 +102,9 @@ func (v *Vault) httpClient() (*http.Client, error) {
 	if v.client != nil {
 		return v.client, nil
 	}
+	if err := CheckArtioEndpoint("VAULT_ADDR", v.Address); err != nil {
+		return nil, fmt.Errorf("vault: %w", err)
+	}
 	tlsCfg := &tls.Config{MinVersion: tlsMinVersion()}
 	if v.CACertFile != "" {
 		pem, err := os.ReadFile(v.CACertFile)
@@ -118,7 +121,7 @@ func (v *Vault) httpClient() (*http.Client, error) {
 	if t <= 0 {
 		t = 15 * time.Second
 	}
-	v.client = &http.Client{Timeout: t, Transport: &http.Transport{TLSClientConfig: tlsCfg}}
+	v.client = &http.Client{Timeout: t, Transport: &http.Transport{TLSClientConfig: tlsCfg}, CheckRedirect: NoDowngrade}
 	return v.client, nil
 }
 

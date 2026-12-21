@@ -92,7 +92,6 @@ func DefaultConfig() *Config {
 		AuthMethod:        provider.AuthAzureSAS,
 		BackendBin:        "azcopy",
 		DestPath:          "/",
-		VaultAddr:         "http://127.0.0.1:8200",
 		VaultAuthMethod:   VaultAuthAppRole,
 		VaultApproleMount: "approle",
 		VaultK8sMount:     "kubernetes",

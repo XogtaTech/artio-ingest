@@ -217,6 +217,7 @@ func TestValidateChecksTheGrantPerColumn(t *testing.T) {
 
 	ok := fakeVault(t, nil)
 	defer ok.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	t.Setenv(EnvCustodyURI, ok.URL)
 	checked, err := Validate(context.Background(), c, Options{ConnectionsFile: conns, TokenFile: tok}, true)
 	if err != nil {
@@ -228,6 +229,7 @@ func TestValidateChecksTheGrantPerColumn(t *testing.T) {
 
 	no := fakeVault(t, map[string]string{"raw.card_txn.card_number": "no-grant"})
 	defer no.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	t.Setenv(EnvCustodyURI, no.URL)
 	_, err = Validate(context.Background(), c, Options{ConnectionsFile: conns, TokenFile: tok}, true)
 	if err == nil || !strings.Contains(err.Error(), "reason no-grant") || !strings.Contains(err.Error(), `"card_number"`) {
@@ -244,18 +246,41 @@ func TestValidateChecksTheGrantPerColumn(t *testing.T) {
 	}
 
 	// A vault unreachable at check time refuses before anything is read.
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	t.Setenv(EnvCustodyURI, "http://127.0.0.1:1")
 	if _, err := Validate(context.Background(), c, Options{ConnectionsFile: conns, TokenFile: tok}, true); err == nil {
 		t.Fatal("unreachable vault did not refuse")
 	}
 }
 
-func TestPlaintextOnlyToLoopback(t *testing.T) {
-	if err := checkEndpoint("X", "http://vault.internal:8443", false); err == nil {
-		t.Fatal("plaintext to a remote host accepted")
+// The vaults hand back clear values: https, or plain http to loopback only
+// when ARTIO_ALLOW_LOOPBACK_HTTP=1 asks for it. ARTIO_REVEAL_ALLOW_PLAINTEXT,
+// which let plain http reach any host, is gone.
+func TestVaultLinksAreHTTPSOrDeclaredLoopback(t *testing.T) {
+	for _, tc := range []struct{ custody, allow, refused string }{
+		{"https://custody.internal:8443", "", ""},
+		{"http://custody.internal:8443", "1", "https only"},
+		{"http://127.0.0.1:8443", "", "ARTIO_ALLOW_LOOPBACK_HTTP=1"},
+		{"http://127.0.0.1:8443", "1", ""},
+		{"http://[::1]:8443", "1", ""},
+	} {
+		t.Setenv(AllowLoopbackHTTPEnv, tc.allow)
+		t.Setenv("ARTIO_REVEAL_ALLOW_PLAINTEXT", "1") // no longer read
+		t.Setenv(EnvCustodyURI, tc.custody)
+		t.Setenv(EnvKeyringURI, "")
+		_, err := VaultsFromEnv("")
+		switch {
+		case tc.refused == "" && err != nil:
+			t.Errorf("%s refused: %v", tc.custody, err)
+		case tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused)):
+			t.Errorf("%s (allow %q): err = %v; want %q", tc.custody, tc.allow, err, tc.refused)
+		}
 	}
-	if err := checkEndpoint("X", "http://127.0.0.1:8443", false); err != nil {
-		t.Fatal(err)
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
+	t.Setenv(EnvCustodyURI, "")
+	t.Setenv(EnvKeyringURI, "http://keyring.internal:8080")
+	if _, err := VaultsFromEnv(""); err == nil || !strings.Contains(err.Error(), EnvKeyringURI) {
+		t.Fatalf("keyring over remote http: err = %v", err)
 	}
 }
 
@@ -296,6 +321,7 @@ func TestRunRecordsTheAuditJoin(t *testing.T) {
 	tok := fakeToken(t, dir, map[string]any{"sub": "payments/chargeback-recon", "iss": "https://o", "run_id": "orch-1"})
 	v := fakeVault(t, nil)
 	defer v.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	t.Setenv(EnvCustodyURI, v.URL)
 	bin := filepath.Join(dir, "bin")
 	fakeETL(t, bin, `{"runId": "etl-1", "status": "succeeded", "rowsRead": {"delivered": 3},
@@ -348,6 +374,7 @@ func TestSealedPartialRemovedWhenDeliveryFails(t *testing.T) {
 		}
 	}))
 	defer v.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	t.Setenv(EnvCustodyURI, v.URL)
 	bin := filepath.Join(dir, "bin")
 	fakeETL(t, bin, `{"runId": "etl-2", "status": "failed", "error": {"code": "REVEAL_FAILED", "message": "vault unreachable"}}`, 1)
@@ -505,6 +532,7 @@ func TestKafkaMalformedTLSRefusedBeforeAnyRow(t *testing.T) {
 		http.Error(w, "no", http.StatusForbidden)
 	}))
 	defer v.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	t.Setenv(EnvCustodyURI, v.URL)
 	bin := filepath.Join(dir, "bin")
 	fakeETL(t, bin, `{"runId": "etl-1", "status": "succeeded"}`, 0)
@@ -534,6 +562,7 @@ func TestKafkaPlaintextIsRecordedNotRefused(t *testing.T) {
 	tok := fakeToken(t, dir, map[string]any{"sub": "payments/chargeback-recon", "iss": "https://o", "run_id": "orch-1"})
 	v := fakeVault(t, nil)
 	defer v.Close()
+	t.Setenv(AllowLoopbackHTTPEnv, "1")
 	t.Setenv(EnvCustodyURI, v.URL)
 	bin := filepath.Join(dir, "bin")
 	fakeETL(t, bin, `{"runId": "etl-1", "status": "succeeded", "rowsRead": {"delivered": 3},

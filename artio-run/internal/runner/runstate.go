@@ -56,9 +56,16 @@ const runStateFile = "run-state.json"
 
 // RunState is what a run did, part by part, as last recorded.
 type RunState struct {
-	RunID    string `json:"run_id"`
-	Contract string `json:"contract"`
-	RunDir   string `json:"run_dir"`
+	RunID string `json:"run_id"`
+	// CorrelationID, AttemptID and ScheduleInstanceID are the Artio
+	// Orchestra dispatch attempt that started this run, copied from its
+	// execution context, so Orchestra matches the file to the attempt
+	// directly. Absent when the run is not Orchestra's.
+	CorrelationID      string `json:"correlation_id,omitempty"`
+	AttemptID          string `json:"attempt_id,omitempty"`
+	ScheduleInstanceID string `json:"schedule_instance_id,omitempty"`
+	Contract           string `json:"contract"`
+	RunDir             string `json:"run_dir"`
 
 	Data            string `json:"data"`
 	Checkpoint      string `json:"checkpoint"`
@@ -535,4 +542,14 @@ func settlePendingCheckpoints(stateRoot, name, currentRun string) error {
 		return nil
 	}
 	return nil
+}
+
+// orchestraIDs copies the attempt's identity from the Artio Orchestra
+// execution context (-artio-orchestra-context): correlation_id and
+// attempt_id together name one dispatch attempt. A standalone run has no
+// context and records none of them.
+func (s *RunState) orchestraIDs(correlationID, attemptID, scheduleInstanceID string) {
+	s.CorrelationID = strings.TrimSpace(correlationID)
+	s.AttemptID = strings.TrimSpace(attemptID)
+	s.ScheduleInstanceID = strings.TrimSpace(scheduleInstanceID)
 }

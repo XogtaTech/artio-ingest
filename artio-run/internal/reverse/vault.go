@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,7 +30,6 @@ const (
 	EnvCAFile         = "ARTIO_REVEAL_CA_FILE"
 	EnvClientCert     = "ARTIO_REVEAL_CLIENT_CERT"
 	EnvClientKey      = "ARTIO_REVEAL_CLIENT_KEY"
-	EnvAllowPlaintext = "ARTIO_REVEAL_ALLOW_PLAINTEXT"
 
 	checkPath  = "/v1/reveal/check"
 	exportPath = "/v1/reveal/export"
@@ -56,12 +54,14 @@ func VaultsFromEnv(tokenFile string) (*Vaults, error) {
 	if v.TokenFile == "" {
 		v.TokenFile = strings.TrimSpace(os.Getenv(EnvTokenFile))
 	}
-	allow := os.Getenv(EnvAllowPlaintext) == "1" || strings.EqualFold(os.Getenv(EnvAllowPlaintext), "true")
+	// Clear values come back over these links: https, certificate and host
+	// name verified, or plain http to loopback only under
+	// ARTIO_ALLOW_LOOPBACK_HTTP=1 (endpoint.go).
 	for _, u := range []struct{ name, uri string }{{EnvCustodyURI, v.CustodyURI}, {EnvKeyringURI, v.KeyringURI}} {
 		if u.uri == "" {
 			continue
 		}
-		if err := checkEndpoint(u.name, u.uri, allow); err != nil {
+		if err := CheckArtioEndpoint(u.name, u.uri); err != nil {
 			return nil, err
 		}
 	}
@@ -98,26 +98,6 @@ func VaultsFromEnv(tokenFile string) (*Vaults, error) {
 	// The export streams a whole artifact; its bound is the run's context.
 	v.export = &http.Client{Transport: tr, CheckRedirect: noRedirect}
 	return v, nil
-}
-
-func checkEndpoint(name, raw string, allowPlaintext bool) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return fmt.Errorf("%s is not a URL", name)
-	}
-	switch u.Scheme {
-	case "https":
-		return nil
-	case "http":
-		host := u.Hostname()
-		ip := net.ParseIP(host)
-		if allowPlaintext || strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback()) {
-			return nil
-		}
-		return fmt.Errorf("%s is http:// to %s: clear values would cross the network unencrypted; use https, or set %s=1 for a test environment",
-			name, host, EnvAllowPlaintext)
-	}
-	return fmt.Errorf("%s has scheme %q; use https", name, u.Scheme)
 }
 
 // token reads the workload token. It is re-read for every request, so a

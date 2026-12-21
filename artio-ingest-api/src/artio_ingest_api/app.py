@@ -41,6 +41,7 @@ from .catalogs import (PROVIDERS, Catalog, CatalogStore,
                        resolve as resolve_catalog)
 from .catalogbrowse import CatalogError, browse_catalog
 from . import obs, remotes, secretref
+from .endpoints import check_artio_endpoint
 from .store import ConnectionStore, credential_state, state_file
 
 app = FastAPI(
@@ -102,9 +103,10 @@ def _vault_answers() -> None:
     uri = (os.environ.get(licence.VAULT_URI_ENV) or "").strip()
     if not uri:
         return
-    import urllib.request
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URI is ARTIO_VAULT_URI (licence.VAULT_URI_ENV) from the API's environment, set by the deployer; fixed /live suffix
-    with urllib.request.urlopen(uri.rstrip("/") + "/live", timeout=3) as resp:  # noqa: S310  # nosec B310 -- URI is ARTIO_VAULT_URI (licence.VAULT_URI_ENV) from the API's environment, set by the deployer; fixed /live suffix
+    # Custody: https, or loopback http only under ARTIO_ALLOW_LOOPBACK_HTTP=1.
+    check_artio_endpoint(licence.VAULT_URI_ENV, uri)
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URI is ARTIO_VAULT_URI (licence.VAULT_URI_ENV) from the API's environment, set by the deployer, checked by check_artio_endpoint; fixed /live suffix
+    with secretref.opener().open(uri.rstrip("/") + "/live", timeout=3) as resp:  # noqa: S310  # nosec B310 -- URI is ARTIO_VAULT_URI (licence.VAULT_URI_ENV) from the API's environment, set by the deployer, checked by check_artio_endpoint; fixed /live suffix
         if resp.status != 200:
             raise RuntimeError(f"vault answered {resp.status}")
 
