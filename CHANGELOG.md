@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Security
+- artio-run (reverse): the artio-etl a reverse run invokes is given the
+  run's egress (`ARTIO_EGRESS` set to the effective `-egress`), since
+  artio-etl now applies the same egress rule itself. A `-egress` that
+  differs from an inherited `$ARTIO_EGRESS` can no longer make the engine
+  answer differently from artio-run's own check. The egress rule's case list
+  is shared with artio-etl (`artio-run/internal/reverse/testdata/egress-conformance.json`,
+  a copy of artio-etl's `testdata/egress/conformance.json`) and both repos run it.
+
 - artio-run: a control file's `data_file` is judged on the file it resolves to,
   not only on its name. A symlink planted in the landing directory that
   points outside the feed is refused; one to a file inside the feed is

@@ -517,7 +517,11 @@ func runETL(ctx context.Context, opts Options, runDir, name string, doc etlDoc, 
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = os.Stderr
-	env := os.Environ()
+	// artio-etl applies the same egress rule to the document (artio-etl
+	// internal/egress); it is given this run's egress, so a -egress that
+	// differs from the inherited $ARTIO_EGRESS cannot make the engine
+	// answer differently from the check above. The last value wins.
+	env := append(os.Environ(), EgressEnv+"="+opts.Egress)
 	if opts.TokenFile != "" {
 		env = append(env, EnvTokenFile+"="+opts.TokenFile)
 	}
