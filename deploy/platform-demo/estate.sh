@@ -576,6 +576,26 @@ keyring_secrets() {
 # Artio Custody's own test environment (Vault, replicated Postgres, every service
 # on its segmented network), plus the batch door forwarded to the host,
 # which is where artio-extract reaches it.
+#
+# Every link inside the test environment is https, verified against the CA
+# its up.sh makes (the tok-ca volume), tokenize's batch door among them. The
+# forwarder is that link's client: it verifies tok-tokenize's certificate and
+# name with that CA and serves the door on this machine's loopback only, as
+# plain http, which artio-extract reaches under ARTIO_ALLOW_LOOPBACK_HTTP=1
+# (env.sh). The certificate names tok-tokenize, not 127.0.0.1, so a
+# forwarder that only relayed the bytes would leave nothing able to verify it.
+BATCH_FWD_ARGS="tcp-listen:8081,fork,reuseaddr openssl:tok-tokenize:8081,cafile=/etc/tok-ca/ca.pem,verify=1"
+up_batch_fwd() {
+  # One made by an older estate relays the bytes without TLS: made again.
+  if exists tok-batch-fwd && [ "$(docker inspect -f '{{join .Args " "}}' tok-batch-fwd)" != "$BATCH_FWD_ARGS" ]; then
+    docker rm -f tok-batch-fwd >/dev/null
+  fi
+  if ! exists tok-batch-fwd; then
+    # shellcheck disable=SC2086 # BATCH_FWD_ARGS is socat's two addresses, one word each
+    docker run -d --name tok-batch-fwd --network tok-app -v tok-ca:/etc/tok-ca:ro \
+      -p "127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT:8081" alpine/socat $BATCH_FWD_ARGS >/dev/null
+  else start_if tok-batch-fwd; fi
+}
 # Artio Custody's test environment builds its shard tools and reads its config
 # through bind mounts of the repository. When the VM cannot open the
 # repository's directory — macOS privacy denies the Virtualization VM the
@@ -602,21 +622,23 @@ up_custody() {
   stale_testenv tok-vault 8200 "$ARTIO_CUSTODY_VAULT_PORT"
   republish tok-batch-fwd 8081 "$ARTIO_CUSTODY_BATCH_PORT"
   SRC=$(custody_src)
-  if ! exists tok-gateway; then (cd "$SRC" && custody_ports bash deploy/testenv/up.sh >/dev/null)
+  if ! exists tok-gateway; then
+    # up.sh begins with down.sh, which removes the tok-app network and the
+    # tok-ca volume: the forwarder is on the one and mounts the other.
+    docker rm -f tok-batch-fwd >/dev/null 2>&1 || true
+    (cd "$SRC" && custody_ports bash deploy/testenv/up.sh >/dev/null)
   else
     start_if tok-vault tok-pg tok-pg-standby
     if [ -f "$SRC/.testenv/keys.env" ]; then (cd "$SRC" && bash deploy/testenv/reseed.sh >/dev/null)
-    elif ! docker exec -e VAULT_ADDR=http://127.0.0.1:8200 tok-vault vault kv get -field=key secret/tokenization/dek >/dev/null 2>&1; then
+    elif ! docker exec -e VAULT_ADDR=http://127.0.0.1:8210 tok-vault vault kv get -field=key secret/tokenization/dek >/dev/null 2>&1; then
       echo "  custody: Vault restarted with no keys kept; recreating the environment" >&2
-      # The forwarder joins Artio Custody's app network; it must go before down.sh
-      # can remove that network, or up.sh cannot create it again.
+      # The forwarder joins Artio Custody's app network and mounts its CA;
+      # it must go before down.sh can remove them, or up.sh cannot make them again.
       docker rm -f tok-batch-fwd >/dev/null 2>&1 || true
       (cd "$SRC" && bash deploy/testenv/down.sh >/dev/null 2>&1; custody_ports bash deploy/testenv/up.sh >/dev/null)
     else start_if tok-hmac tok-vaultsvc tok-tokenize tok-gateway; fi
   fi
-  if ! exists tok-batch-fwd; then
-    docker run -d --name tok-batch-fwd --network tok-app -p "127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT:8081" alpine/socat tcp-listen:8081,fork,reuseaddr tcp:tok-tokenize:8081 >/dev/null
-  else start_if tok-batch-fwd; fi
+  up_batch_fwd
   wait_http "http://127.0.0.1:$ARTIO_CUSTODY_GATEWAY_PORT/health" custody 60
   # The gateway answering is not the vault answering: tokenize exits at
   # start if its standby is not yet streaming. Start it again if so, and

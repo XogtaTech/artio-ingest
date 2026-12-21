@@ -279,9 +279,12 @@ SHIM
     ok "its Postgres was still restarting from init; again"
   done
   # The batch door, tokenizesvc's /v1/batch/tokenize, inside the CDE network;
-  # forwarded to the host, where the extract runs, as the demo does.
-  docker run -d --name "$FWD" --network tok-app -p "127.0.0.1:$CUSTODY_BATCH_PORT:8081" \
-    alpine/socat tcp-listen:8081,fork,reuseaddr tcp:tok-tokenize:8081 >/dev/null
+  # forwarded to the host, where the extract runs, as the demo does. The link
+  # to tok-tokenize is https, and the forwarder is its client: it verifies the
+  # certificate and name against the test environment's CA (the tok-ca
+  # volume) and serves the door as plain http on loopback only.
+  docker run -d --name "$FWD" --network tok-app -v tok-ca:/etc/tok-ca:ro -p "127.0.0.1:$CUSTODY_BATCH_PORT:8081" \
+    alpine/socat tcp-listen:8081,fork,reuseaddr openssl:tok-tokenize:8081,cafile=/etc/tok-ca/ca.pem,verify=1 >/dev/null
   wait_http "http://127.0.0.1:$CUSTODY_GATEWAY_PORT/health" "Artio Custody's gateway"
   wait_http "http://127.0.0.1:$CUSTODY_BATCH_PORT/health" "Artio Custody's batch door"
   ok "gateway on :$CUSTODY_GATEWAY_PORT, batch door on :$CUSTODY_BATCH_PORT"

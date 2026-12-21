@@ -3,6 +3,20 @@
 ## Unreleased
 
 ### Fixed
+- The platform demo reaches Artio Custody's batch door again. Since Artio
+  Custody v1.5.0 every link in its test environment is https, the batch
+  door (tok-tokenize :8081) included, and the demo's forwarder still relayed
+  plain http to it: tok-tokenize answered "Client sent an HTTP request to an
+  HTTPS server" (400), the estate stopped at "custody-batch-door not ready"
+  (day 1's estate-phase-3, the keys step), and every card-number column
+  failed to tokenize. The forwarder (`deploy/platform-demo/estate.sh`, and
+  `deploy/scale/ci/run.sh` alike) now makes that link over TLS, verifying
+  tok-tokenize's certificate and name against the test environment's CA,
+  and serves the door on 127.0.0.1 only, under the
+  `ARTIO_ALLOW_LOOPBACK_HTTP=1` the demo already sets. A forwarder made by
+  an older estate is made again. The check for a restarted Custody Vault
+  asks its in-container dev listener (127.0.0.1:8210), as the test
+  environment's own scripts do.
 - The README and docs/INSTALL.md no longer say artio-extract installs with
   `go install <path>@<version>`: artio-extract v1.6.0's `go.mod` has a
   `replace` (the XogtaTech hamba/avro fork, which keeps upstream's module
