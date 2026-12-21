@@ -277,7 +277,10 @@ card processor's settlement file, a regulator's export.
   values may go. A reverse destination must be `on-premises` (a local path, an
   on-site object store or database named `permitted` in the environment's
   catalogs entry); a cloud destination is refused, as the forward policy
-  refuses an unprotected column to the cloud.
+  refuses an unprotected column to the cloud. A local path counts only on a
+  local disk of the run host (2026-12-21, pentest B-01): its filesystem is
+  inspected, and a network or FUSE mount, however the path reaches it, is
+  protected until the environment's entry says `permitted`.
 - Card numbers in bulk keep Custody's export rule: a reverse pipeline
   delivering PANs to a third party writes through vaultsvc's sealed export
   (HPKE to the recipient's key, dual approval, TTL), not through the reveal
