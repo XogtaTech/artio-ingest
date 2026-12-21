@@ -66,9 +66,9 @@ func TestARedirectNeverDowngrades(t *testing.T) {
 	}))
 	defer tlsSrv.Close()
 	c := tlsSrv.Client()
-	c.CheckRedirect = NoDowngrade
+	c.CheckRedirect = SameOrigin
 	_, err := c.Get(tlsSrv.URL + "/v1/secret/data/x")
-	if err == nil || !strings.Contains(err.Error(), "from https to http") {
+	if err == nil || !strings.Contains(err.Error(), "refused a redirect from https://") {
 		t.Fatalf("err = %v", err)
 	}
 }

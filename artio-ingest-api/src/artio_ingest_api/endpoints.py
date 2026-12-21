@@ -5,7 +5,9 @@ host name verified. Plain http is refused, with one exception for development
 on one host: http to a loopback address (127.0.0.0/8, ::1, localhost) when
 ARTIO_ALLOW_LOOPBACK_HTTP=1 is set, warned every time it is used. The Go
 components apply the same rule (endpoint.go in artio-secrets, artio-ship,
-artio-run and artio-extract).
+artio-run, artio-extract and artio-tokstage). Every call here that carries a
+credential refuses redirects outright (secretref.opener); the Go clients
+follow one only to the same scheme, host and port.
 """
 from __future__ import annotations
 

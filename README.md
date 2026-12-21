@@ -54,8 +54,10 @@ builds and tests without them.
   (with a warning). On Linux each connector runs under Landlock, a seccomp
   deny-list and `no_new_privs`, as far as the kernel allows. Network limits
   are by TCP port only, and only for a signed manifest that declares them.
-  On macOS and Windows there is no sandbox. Keep the connectors directory
-  writable only by the platform account
+  On macOS and Windows there is no sandbox. Production sets both: the
+  binary archives ship `etc/artio-production.env`, which requires
+  signatures and sets `ARTIO_CONNECTORS_SANDBOX=strict`. Keep the
+  connectors directory writable only by the platform account
   ([artio-extract/README.md](artio-extract/README.md#connectors-and-what-they-are-trusted-with)).
 - **Connector contract v2 is experimental.** `artio-extract connect
   -contract=v2` (`source.contract: v2`) reads through artio-connect's

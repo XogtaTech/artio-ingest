@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,19 @@ func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
 	if err := CheckArtioEndpoint("-vault-addr", cfg.VaultAddr); err != nil {
 		return nil, fmt.Errorf("vault: %w", err)
 	}
+	// Vault's own clients read VAULT_SKIP_VERIFY=true as "do not check the
+	// Vault's certificate". This client always checks it, so a true value is
+	// refused rather than silently ignored, as artio-secrets does.
+	if sv := strings.TrimSpace(os.Getenv("VAULT_SKIP_VERIFY")); sv != "" {
+		b, err := strconv.ParseBool(sv)
+		if err != nil {
+			return nil, fmt.Errorf("vault: VAULT_SKIP_VERIFY=%q is not a boolean (use true or false)", sv)
+		}
+		if b {
+			return nil, fmt.Errorf("vault: VAULT_SKIP_VERIFY=true is refused: artio-ship always verifies the Vault's " +
+				"certificate and name. Set -vault-cacert (or VAULT_CACERT) to the CA that signed it, and unset VAULT_SKIP_VERIFY")
+		}
+	}
 	tlsCfg := &tls.Config{MinVersion: tlsMinVersion()}
 	if cfg.VaultCACert != "" {
 		pem, err := os.ReadFile(cfg.VaultCACert) // #nosec G304 -- path is -vault-cacert (default $VAULT_CACERT); read only as PEM roots to verify the Vault's TLS certificate
@@ -56,7 +70,7 @@ func NewClient(cfg *config.Config, log *logging.Logger) (*Client, error) {
 	httpClient := &http.Client{
 		Transport:     transport,
 		Timeout:       readTimeout,
-		CheckRedirect: NoDowngrade,
+		CheckRedirect: SameOrigin,
 	}
 	return &Client{cfg: cfg, log: log, http: httpClient}, nil
 }

@@ -32,6 +32,10 @@ type Azure struct {
 	TenantID, ClientID, ClientSecret string
 	FederatedTokenFile               string
 	// AuthorityHost defaults to https://login.microsoftonline.com.
+	// AuthorityHost and VaultEndpoint are held to the rule for Artio's own
+	// links (endpoint.go): https, or plain http to loopback only under
+	// ARTIO_ALLOW_LOOPBACK_HTTP=1. The client secret goes to the one and the
+	// bearer to the other.
 	AuthorityHost string
 	// VaultEndpoint overrides https://<vault>.vault.azure.net; tests.
 	VaultEndpoint string
@@ -83,7 +87,9 @@ func (z *Azure) httpClient() *http.Client {
 		if t <= 0 {
 			t = 15 * time.Second
 		}
-		z.client = &http.Client{Timeout: t}
+		// A redirect would replay X-IDENTITY-HEADER and a token request's
+		// body (the client secret): followed only within one origin.
+		z.client = &http.Client{Timeout: t, CheckRedirect: SameOrigin}
 	}
 	return z.client
 }
@@ -238,6 +244,16 @@ func (z *Azure) Resolve(ctx context.Context, ref Ref) (Secret, error) {
 		return Secret{}, fmt.Errorf("azure: %s: want azkv:<vault>/<secret>[/<version>]", ref.Raw)
 	}
 	name, version, _ := strings.Cut(rest, "/")
+	if z.VaultEndpoint != "" {
+		if err := CheckArtioEndpoint("AZURE_KEYVAULT_ENDPOINT", z.VaultEndpoint); err != nil {
+			return Secret{}, fmt.Errorf("azure: %w", err)
+		}
+	}
+	if z.AuthorityHost != "" {
+		if err := CheckArtioEndpoint("AZURE_AUTHORITY_HOST", z.AuthorityHost); err != nil {
+			return Secret{}, fmt.Errorf("azure: %w", err)
+		}
+	}
 	tok, err := z.accessToken(ctx)
 	if err != nil {
 		return Secret{}, err

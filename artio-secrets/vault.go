@@ -102,6 +102,15 @@ func (v *Vault) httpClient() (*http.Client, error) {
 	if v.client != nil {
 		return v.client, nil
 	}
+	// VaultFromEnv refuses VAULT_SKIP_VERIFY=true; a Vault built directly
+	// does too, so the setting is never silently ignored by one path.
+	if sv := strings.TrimSpace(os.Getenv("VAULT_SKIP_VERIFY")); sv != "" {
+		if b, err := strconv.ParseBool(sv); err != nil {
+			return nil, fmt.Errorf("vault: VAULT_SKIP_VERIFY=%q is not a boolean (use true or false)", sv)
+		} else if b {
+			return nil, errSkipVerify
+		}
+	}
 	if err := CheckArtioEndpoint("VAULT_ADDR", v.Address); err != nil {
 		return nil, fmt.Errorf("vault: %w", err)
 	}
@@ -121,7 +130,7 @@ func (v *Vault) httpClient() (*http.Client, error) {
 	if t <= 0 {
 		t = 15 * time.Second
 	}
-	v.client = &http.Client{Timeout: t, Transport: &http.Transport{TLSClientConfig: tlsCfg}, CheckRedirect: NoDowngrade}
+	v.client = &http.Client{Timeout: t, Transport: &http.Transport{TLSClientConfig: tlsCfg}, CheckRedirect: SameOrigin}
 	return v.client, nil
 }
 

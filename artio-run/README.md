@@ -249,7 +249,11 @@ loosen the cloud written beside it.
 
 With nothing stated, each destination decides. One that is a local
 filesystem path (`file://` or a path with no scheme, for both its files and
-the storage behind its catalog) is `permitted`. Anything else is
+the storage behind its catalog) is `permitted`. A UNC path
+(`\\server\share`, `//server/share`, `\\?\UNC\server\share`, or any path
+that starts with two separators) and `file://host/...` name another
+machine, on every OS, and are not local paths; write a local directory as
+`/srv/lake`, `C:\lake`, `file:///srv/lake` or `file://C:/lake`. Anything else is
 `protected`: an object store, a catalog that keeps its own storage (an
 inline REST, Glue, BigLake or Unity catalog, a `catalogs_also` entry with
 `mirror: @table`), a mirror in another cloud, a transfer bucket. An on-site
@@ -339,6 +343,7 @@ Clear values go only to a destination on premises, the forward policy's
 |---|---|
 | a connections entry that says `"egress": "permitted"` | permitted |
 | a `file` connection whose base is a local directory, entry silent | permitted |
+| a `file` connection whose base is a UNC share (`\\server\share`, `//server/share`, `\\?\UNC\...`), entry silent | protected: a share is another machine, on every OS |
 | a database, SFTP host or Kafka cluster whose entry is silent | protected |
 | a cloud location (`s3://`, `gs://`, `abfss://`, ...) whose entry is silent | protected |
 | `protected` stated by the entry, the contract's `destination.egress` or the run's `-egress` | protected |

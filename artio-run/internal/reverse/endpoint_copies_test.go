@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The https rule is one rule: artio-secrets, artio-ship, artio-run and
-// artio-extract each carry endpoint.go (they are separate modules, released
+// The https rule is one rule: artio-secrets, artio-ship, artio-run,
+// artio-extract and artio-tokstage each carry endpoint.go (they are separate modules, released
 // separately), and the copies must not drift.
 func TestEndpointRuleCopiesAreIdentical(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
@@ -25,6 +25,7 @@ func TestEndpointRuleCopiesAreIdentical(t *testing.T) {
 		"artio-secrets/endpoint.go",
 		"artio-ship/internal/vault/endpoint.go",
 		"artio-extract/cmd/artio-extract/endpoint.go",
+		"artio-tokstage/tokclient/endpoint.go",
 	} {
 		if body(rel) != want {
 			t.Errorf("%s differs from artio-run/internal/reverse/endpoint.go", rel)

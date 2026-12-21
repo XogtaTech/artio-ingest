@@ -285,6 +285,22 @@ So keep the connectors directory owned by, and writable only by, the
 account that runs the platform. Don't run artio-extract as an account in
 the `docker` group.
 
+**Production settings.** Every binary archive ships
+`etc/artio-production.env` (from `release/etc/artio-production.env`), an
+environment file that sets `ARTIO_CONNECTORS_TRUSTED_KEYS` (signatures
+required) and `ARTIO_CONNECTORS_SANDBOX=strict`, with the connectors
+directory under `/opt/artio`. Load it as the environment of every host that
+runs artio-extract or artio-run, e.g. `EnvironmentFile=` in a systemd unit,
+and put your connector signing keys at the path it names. Both settings are
+what production runs with: without trusted keys an installed connector is
+trusted as the platform binary is, and without `strict` a kernel that cannot
+apply part of the sandbox runs the connector with what it can. The defaults
+stay as they are for development and for the demo; a test
+(`production_env_test.go`) loads the shipped file and checks that it
+requires signatures, refuses an unsigned connector without running it, and
+selects the strict sandbox. On macOS and Windows `strict` refuses every
+installed connector, as there is no sandbox there; run production on Linux.
+
 `ARTIO_CONNECTORS_ALLOW` still works, independently of signatures. It names
 a file in `sha256sum`'s format, one `<sha256>  <absolute path>` line per
 executable:
