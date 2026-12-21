@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -160,10 +161,19 @@ func TestProxyHonoursEnvAndNoProxy(t *testing.T) {
 			t.Errorf("%s: proxied = %v, want %v", dest, got != nil, proxied)
 		}
 	}
-	t.Setenv("no_proxy", "*")
-	t.Setenv("NO_PROXY", "")
+	// The lower-case spelling, where it is a separate variable. On Windows
+	// environment names are case-insensitive, so no_proxy and NO_PROXY are
+	// one variable and clearing NO_PROXY would clear it again: the
+	// upper-case spelling is exercised instead.
+	noProxyName := "no_proxy"
+	if runtime.GOOS == "windows" {
+		noProxyName = "NO_PROXY"
+	} else {
+		t.Setenv("NO_PROXY", "")
+	}
+	t.Setenv(noProxyName, "*")
 	if c, err = loadProxyConfig(); err != nil || c.proxyFor(mustParseURL(t, "https://vault.example.net")) != nil {
-		t.Fatalf("no_proxy=* still proxied (err %v)", err)
+		t.Fatalf("%s=* still proxied (err %v)", noProxyName, err)
 	}
 }
 
@@ -214,7 +224,11 @@ func TestProxyMalformedRefused(t *testing.T) {
 				if err == nil {
 					t.Fatalf("%s accepted it", what)
 				}
-				if !strings.Contains(err.Error(), tc.name) || strings.Contains(err.Error(), "s3cret") {
+				// On Windows environment names are case-insensitive: the
+				// variable is found, and named, by its upper-case spelling.
+				named := strings.Contains(err.Error(), tc.name) ||
+					(runtime.GOOS == "windows" && strings.Contains(err.Error(), strings.ToUpper(tc.name)))
+				if !named || strings.Contains(err.Error(), "s3cret") {
 					t.Fatalf("%s: error must name %s and not echo the value: %v", what, tc.name, err)
 				}
 			}
