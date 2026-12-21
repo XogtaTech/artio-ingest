@@ -1090,7 +1090,7 @@ func setupOAuthManager(r *Catalog, cl *http.Client, opts *options) (AuthManager,
 	var closeIdleConnections func()
 	if opts.oauthTLSConfig != nil {
 		transport := &http.Transport{
-			Proxy:           http.ProxyFromEnvironment,
+			Proxy:           proxyFunc(),
 			TLSClientConfig: opts.oauthTLSConfig,
 		}
 		oauthClient = &http.Client{
@@ -1201,7 +1201,7 @@ func (r *Catalog) createSession(ctx context.Context, opts *options) (*http.Clien
 			cleanupFuncs = append(cleanupFuncs, cleanup)
 		}
 	} else {
-		transport := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: opts.tlsConfig}
+		transport := &http.Transport{Proxy: proxyFunc(), TLSClientConfig: opts.tlsConfig}
 		baseTransport = transport
 		cleanupFuncs = append(cleanupFuncs, transport.CloseIdleConnections)
 	}

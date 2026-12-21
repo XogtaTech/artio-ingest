@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Security
+- The iceberg-go fork's REST catalog takes its proxy function from
+  `rest.SetProxy` (ARTIO-PATCHES.md, 5) instead of a hard-coded
+  `http.ProxyFromEnvironment`, which proxied loopback, link-local and
+  metadata addresses and the Kubernetes API unless `NO_PROXY` named them.
+  artio-load picks it up once the fork is tagged `v0.8.0-artio.3` and
+  artio-load sets it from its proxy rule at startup.
+
+### Security
 - One proxy rule, as test vectors: `docs/PROXY.md` is the rule and
   `docs/proxy-conformance.json` its vectors, which every implementation in
   the estate loads in its tests (here: the Go `proxy.go` in every module

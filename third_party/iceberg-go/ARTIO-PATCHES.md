@@ -184,6 +184,20 @@ Verified by `tests/kerberos-cdp` in CI (Hadoop 3.1.4 and 3.4.2, Hive 3.1.3, Java
 17, `privacy` protection, an HA nameservice with the standby listed first,
 the warehouse an encryption zone) and by `internal/hadoopsec`'s unit tests.
 
+## 5. A settable proxy for the REST catalog's own transports (`catalog/rest/proxy.go`, new; `catalog/rest/rest.go`)
+
+The REST catalog builds its transport (and, with `WithOAuthTLSConfig`, its
+token transport) with `Proxy: http.ProxyFromEnvironment`. A catalog loaded
+by properties (`catalog.Load`, which is how artio-load opens one) cannot be
+given a transport, so it could not follow Artio's proxy rule
+(artio-ingest `docs/PROXY.md`): loopback, link-local and metadata addresses
+and the in-cluster Kubernetes API always direct, a malformed variable
+refused, a proxy in use announced and recorded. `rest.SetProxy` sets the
+proxy function those two transports use (nil restores the default); a
+program calls it once at startup. A transport given with
+`WithCustomTransport` or `WithTransportFactory` is the caller's and is not
+touched. Redirects were already same-origin only (`sameOriginRedirectsOnly`).
+
 ## Patches dropped at earlier rebases
 
 - **At v0.8.0:** the cherry-pick of 1df76d8, above.
