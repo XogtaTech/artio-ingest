@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Library modules tagged ahead of the release, so that every command built
+from main links them: `artio-secrets/v1.5.0`, `artio-tokstage/v1.3.0`,
+`artio-dq/v1.1.2`, and then `artio-obs/v1.2.1`, which requires
+artio-secrets v1.5.0. artio-extract, artio-load, artio-run and artio-ship
+require these versions; before this, a command built from main linked
+artio-secrets v1.3.0 and missed the https, redirect, endpoint and proxy
+rules below. artio-catalog and the iceberg-go fork are as at v1.7.2.
+
 ### Security
 - Every HTTPS client honours `HTTPS_PROXY`/`NO_PROXY`, through one rule
   (`proxy.go`, kept identical in artio-secrets, artio-ship, artio-run,
