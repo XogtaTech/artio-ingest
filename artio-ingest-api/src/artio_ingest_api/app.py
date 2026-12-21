@@ -41,9 +41,14 @@ from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_r
 from .catalogs import (PROVIDERS, Catalog, CatalogsFileError, CatalogStore,
                        resolve as resolve_catalog)
 from .catalogbrowse import CatalogError, browse_catalog
-from . import obs, remotes, secretref
+from . import egressproxy, obs, remotes, secretref
 from .endpoints import check_artio_endpoint
 from .store import ConnectionStore, credential_state, state_file
+
+# The outbound proxy, read once at startup: a malformed HTTPS_PROXY,
+# HTTP_PROXY or NO_PROXY stops the API here, naming the variable; one in use
+# is warned on stderr (credentials redacted) and reported by /v1/health.
+EGRESS_PROXY = egressproxy.startup()
 
 app = FastAPI(
     title="artio-ingest-api",
@@ -1690,7 +1695,7 @@ def acknowledge_downgrade(name: str, payload: AcknowledgeIn) -> dict:
 
 @app.get("/v1/health", tags=["ops"])
 def health() -> dict:
-    return {"status": "ok", "entities_mapped": len(ENTITY_CLASS)}
+    return {"status": "ok", "entities_mapped": len(ENTITY_CLASS), "proxy": EGRESS_PROXY}
 
 
 # ── the authoring UI, when this process is the one serving it ────────────────

@@ -59,13 +59,14 @@ builds and tests without them.
   signatures and sets `ARTIO_CONNECTORS_SANDBOX=strict`. Keep the
   connectors directory writable only by the platform account
   ([artio-extract/README.md](artio-extract/README.md#connectors-and-what-they-are-trusted-with)).
-- **Connector contract v2 is experimental.** `artio-extract connect
-  -contract=v2` (`source.contract: v2`) reads through artio-connect's
-  experimental v2 contract: projection, filter pushdown, splits read ahead
-  and watermark reads, landing the same rows as v1. It is off by default, has
-  been tested against artio-connect's reference connector only (not against
-  a live HANA or MongoDB), and has not been benchmarked
-  ([artio-extract/README.md](artio-extract/README.md#connector-contract-v2-experimental)).
+- **Connector contract v2 is opt-in.** `artio-extract connect
+  -contract=v2` (`source.contract: v2`) reads through artio-connect's v2
+  contract, stable from artio-connect v1.5.0: projection, filter pushdown,
+  splits read ahead, watermark reads, and the read's consistency and the
+  connector's reported transport in the manifest, landing the same rows as
+  v1. The default stays v1, and the v2 path has not been benchmarked against
+  a live HANA or MongoDB
+  ([artio-extract/README.md](artio-extract/README.md#connector-contract-v2)).
 - **PII classification reduces the review; it does not replace it.** The
   classifier (Presidio on sampled values, plus a column-name dictionary) found
   **78.3% (90 of 115)** of the personal columns in schemas it was not tuned on,

@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from . import secretenv
+from . import egressproxy, secretenv
 from .endpoints import check_artio_endpoint
 
 SCHEMES = ("env", "file", "vault", "awssm", "azkv")
@@ -119,12 +119,15 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def opener(context=None):
-    """A urlopen that refuses redirects, for every call that carries a secret."""
+    """A urlopen that refuses redirects, for every call that carries a secret.
+
+    Proxies are egressproxy's: HTTPS_PROXY/NO_PROXY honoured, the host-local
+    destinations always direct, a malformed variable refused."""
     handlers = [_NoRedirects()]
     if context is not None:
         handlers.append(urllib.request.HTTPSHandler(context=context))
 
-    return urllib.request.build_opener(*handlers)
+    return egressproxy.opener(*handlers)
 
 
 # ── where a file: reference may point ─────────────────────────────────────────

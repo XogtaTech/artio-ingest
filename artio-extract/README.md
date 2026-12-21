@@ -315,13 +315,12 @@ refused ones. The check runs before anything in the directory is executed,
 so an unlisted file is never run, not even to ask what it provides. It is
 a check at load only.
 
-### Connector contract v2 (experimental)
+### Connector contract v2
 
 `connect -contract=v2` reads through artio-connect's contract v2
-(`connectv2`, artio-connect v1.2.0), which artio-connect marks
-**experimental**: its API and protocol 2 may still change in a minor release,
-and so may this flag's behaviour. The default is `-contract=v1`, and a
-contract asks for v2 with `source.contract: v2`.
+(`connectv2`, artio-connect v1.5.0), which is stable under artio-connect's
+`STABILITY.md` from v1.5.0, process protocol 2 included. The default is
+`-contract=v1`, and a contract asks for v2 with `source.contract: v2`.
 
 v2 changes how rows are fetched, not what lands. Each typed value is turned
 back into its v1 text form (`connectv2.FormatText`, the same function
@@ -362,6 +361,19 @@ What the host uses, when the connector declares it:
   it was read; every v1 read). `-consistency snapshot` requires a snapshot:
   a connector that does not declare snapshot reads, or a v1 read, is refused
   before anything is read, and no file or manifest is written.
+- **Transport.** The manifest's `source.transport` is how the connector
+  reached the source, as it reports it on its plan: `tls-verified`,
+  `tls-unverified`, `plaintext`, or a weaker TLS variant
+  (`tls-verified-revocation-unchecked`,
+  `tls-verified-ocsp-endpoints-not-contacted`), with
+  `source.transport_settings` naming the connector settings that chose it
+  (`options.tls_skip_verify`) and `source.transport_note` the connector's
+  sentence about it. The source is the customer's system, so a weaker
+  transport is allowed, and recorded here as well as warned in the run's
+  log. A connector that reports none, and every v1 read, records
+  `unreported`, never a verified transport. artio-hana (compiled in) and
+  artio-connector-mongodb (installed, over protocol 2) report it from
+  artio-hana v0.3.0 and artio-connector-mongodb v0.5.0.
 
 A connector with no v2 side of its own, compiled in or installed, is read
 through v1 under `-contract=v2`, and the command says so on stderr. An

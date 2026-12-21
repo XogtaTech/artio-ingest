@@ -102,6 +102,7 @@ type v2Negotiated struct {
 	Watermark    string // the column the plan offers as a watermark, if any
 	Consistency  connectv2.Consistency
 	Snapshot     string // the snapshot a snapshot read reads at
+	Transport    string // the transport the connector reported, or "unreported"
 }
 
 func (n v2Negotiated) String() string {
@@ -124,8 +125,8 @@ func (n v2Negotiated) String() string {
 	if n.Snapshot != "" {
 		cons += " at " + n.Snapshot
 	}
-	return fmt.Sprintf("capabilities [%s]; asked for %s; filter pushed %q, kept here %q; %d split(s), %d read at once; %s",
-		strings.Join(caps, " "), proj, n.Pushed, n.Residual, n.Splits, n.Readers, cons)
+	return fmt.Sprintf("capabilities [%s]; asked for %s; filter pushed %q, kept here %q; %d split(s), %d read at once; %s; transport=%s",
+		strings.Join(caps, " "), proj, n.Pushed, n.Residual, n.Splits, n.Readers, cons, n.Transport)
 }
 
 // v2Rows is a v2 read presented as the text rows the extract stages take
@@ -242,7 +243,8 @@ func openV2(ctx context.Context, reg connectv2.Registration, cfg connect.Config,
 		wmName: req.WatermarkColumn, wmType: wmType, wmSince: req.Since}
 	r.Negotiated = v2Negotiated{Capabilities: reg.Capabilities, Columns: read.Sent.Columns,
 		Splits: len(read.Plan.Splits), Readers: r.readers, Watermark: read.Plan.Watermark,
-		Consistency: read.Plan.Consistency, Snapshot: read.Plan.Snapshot}
+		Consistency: read.Plan.Consistency, Snapshot: read.Plan.Snapshot,
+		Transport: read.Plan.ReportedTransport().Value}
 	for i, f := range read.Sent.Filter {
 		if read.Plan.Applied[i] {
 			r.Negotiated.Pushed = append(r.Negotiated.Pushed, f.String())

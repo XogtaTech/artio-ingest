@@ -145,6 +145,18 @@ type Manifest struct {
 		// source was when it read it). Recorded by connector reads.
 		Consistency string `json:"consistency,omitempty"`
 		Snapshot    string `json:"snapshot,omitempty"`
+
+		// Transport is how the connector reached the source, as it reported
+		// it (artio-connect connectv2.Plan.Transport): "tls-verified",
+		// "tls-unverified", "plaintext", a weaker TLS variant, or
+		// "unreported" when the connector reported none (every v1 read),
+		// never assumed verified. TransportSettings are the connector's own
+		// settings that chose it ("options.tls_skip_verify"), and
+		// TransportNote the connector's sentence about it. Recorded by
+		// connector reads.
+		Transport         string   `json:"transport,omitempty"`
+		TransportSettings []string `json:"transport_settings,omitempty"`
+		TransportNote     string   `json:"transport_note,omitempty"`
 	} `json:"source"`
 
 	Output struct {

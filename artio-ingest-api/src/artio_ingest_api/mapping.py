@@ -34,6 +34,8 @@ import urllib.request
 import json
 import time
 
+from . import egressproxy
+
 # Protection modes, and what each does to the value that lands.
 #
 # "none" is a mode, not a gap. A column can be personal data and carried in the
@@ -52,6 +54,12 @@ MODE_EFFECT = {
 # back.
 _UNREACHABLE: dict[str, float] = {}
 _UNREACHABLE_TTL = 30.0
+
+
+def _open(url: str, timeout: float):
+    """GET url, through the proxy egressproxy names for it (or direct)."""
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- the caller limits the scheme to http(s)
+    return egressproxy.opener().open(url, timeout=timeout)  # nosec B310 -- the caller limits the scheme to http(s)
 
 
 def live_table_columns(
@@ -86,7 +94,7 @@ def live_table_columns(
 
     try:
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- draft's catalog_uri, scheme limited to http(s) above; namespace/table are percent-quoted
-        with urllib.request.urlopen(url, timeout=timeout) as response:  # nosec B310 -- draft's catalog_uri, scheme limited to http(s) above
+        with _open(url, timeout=timeout) as response:  # nosec B310 -- draft's catalog_uri, scheme limited to http(s) above
             doc = json.load(response)
     except urllib.error.HTTPError as e:
         # The catalog answered. 404 is the ordinary "no table yet".

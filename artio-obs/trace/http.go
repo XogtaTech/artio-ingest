@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+
+	secrets "github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
 // Middleware starts a server span for every request, continuing an inbound
@@ -72,10 +74,12 @@ func (s *statusWriter) Flush() {
 func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // Transport wraps an http.RoundTripper so every outbound call gets a client
-// span and carries traceparent. A nil base means http.DefaultTransport.
+// span and carries traceparent. A nil base means http.DefaultTransport's
+// settings with the proxies every Artio HTTPS client honours (see
+// defaultBase).
 func Transport(p *Provider, base http.RoundTripper) http.RoundTripper {
 	if base == nil {
-		base = http.DefaultTransport
+		base = defaultBase()
 	}
 	return roundTripper{p: p, base: base}
 }
@@ -117,7 +121,7 @@ func (t roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 // parented to parent instead, so they still land in the caller's trace.
 func TransportUnder(p *Provider, base http.RoundTripper, parent SpanContext) http.RoundTripper {
 	if base == nil {
-		base = http.DefaultTransport
+		base = defaultBase()
 	}
 	return roundTripper{p: p, base: base, parent: parent}
 }
@@ -127,4 +131,25 @@ func TransportUnder(p *Provider, base http.RoundTripper, parent SpanContext) htt
 // use in place of a header.
 func ParentFromEnv() (SpanContext, bool) {
 	return Parse(os.Getenv("TRACEPARENT"))
+}
+
+// defaultBase is artio-secrets' ProxyTransport: HTTPS_PROXY/NO_PROXY
+// honoured, loopback, link-local/metadata and the in-cluster Kubernetes API
+// always direct. A malformed proxy variable fails every request with the
+// error naming the variable, rather than sending it anywhere.
+func defaultBase() http.RoundTripper {
+	tr, err := secrets.ProxyTransport()
+	if err != nil {
+		return failingTransport{err}
+	}
+	return tr
+}
+
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		_ = r.Body.Close()
+	}
+	return nil, f.err
 }

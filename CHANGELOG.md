@@ -11,6 +11,26 @@ artio-secrets v1.3.0 and missed the https, redirect, endpoint and proxy
 rules below. artio-catalog and the iceberg-go fork are as at v1.7.2.
 
 ### Security
+- artio-ingest-api's HTTP clients follow the same proxy rule as the Go
+  commands (`egressproxy.py`): the vault and Orchestra calls, the git
+  provider, the Iceberg REST catalog and the OIDC provider (whose httpx
+  client now uses a transport that decides per request) honour
+  `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`; loopback, link-local and cloud
+  metadata and the in-cluster Kubernetes API are always direct (urllib and
+  httpx proxied them unless `NO_PROXY` named them); a malformed variable,
+  or an `https://` or `socks5://` proxy, which Python's clients would
+  reach in clear, stops the API at startup naming the variable and not its
+  value; a proxy in use is warned once with credentials redacted, and
+  `/v1/health` reports it as `proxy`. Tests run a vault call through a
+  CONNECT proxy with TLS verified against the destination, refuse a
+  certificate for another name inside the tunnel, and check the OIDC
+  transport, `NO_PROXY`, the always-direct hosts and the startup refusal.
+- artio-obs's exporters (the Pushgateway push, the OTLP exporter and
+  `trace.Transport` over a nil base) use artio-secrets' `ProxyTransport`
+  in place of Go's defaults, which proxied link-local and metadata
+  addresses and the Kubernetes API and accepted a malformed variable. A
+  malformed variable fails the push, leaves tracing off with the error
+  (`trace.FromEnv`), or fails the wrapped request; it is never ignored.
 - Every HTTPS client honours `HTTPS_PROXY`/`NO_PROXY`, through one rule
   (`proxy.go`, kept identical in artio-secrets, artio-ship, artio-run,
   artio-extract, artio-tokstage and artio-load, with a test that the copies
@@ -197,6 +217,16 @@ rules below. artio-catalog and the iceberg-go fork are as at v1.7.2.
   fingerprints in `.gitleaksignore`, which stopped matching when a file grew.
 
 ### Changed
+- Connector contract v2 is stable: artio-extract requires artio-connect
+  v1.5.0, under whose `STABILITY.md` `connectv2` and process protocol 2 now
+  fall, and artio-hana v0.3.0; the `connect` log line and artio-run's
+  watermark message no longer call it experimental. The platform demo
+  installs artio-connector-mongodb v0.5.0 as its out-of-process MongoDB
+  connector (was v0.1.0).
+- Dependencies at their newest releases: gomainframe v1.4.1 and
+  mainframeconv v1.4.0 (artio-decode, artio-extract), avroguard v0.1.1 and
+  artio-keyring `client/v1.5.0` (artio-extract), thriftsasl v1.0.2
+  (artio-load). `THIRD_PARTY_LICENSES.txt` regenerated.
 - CI: the Kerberos cluster image build (`tests/kerberos-cdp`) keeps Maven's
   local repository between runs. Its Dockerfile mounts it as the BuildKit
   cache `artio-m2`; `run.sh` with `CDP_M2_DIR=<dir>` loads that directory
@@ -246,6 +276,19 @@ rules below. artio-catalog and the iceberg-go fork are as at v1.7.2.
   release the platform ships.
 
 ### Added
+- The extract manifest records the read's transport: `source.transport`
+  (`tls-verified`, `tls-unverified`, `plaintext`, a weaker TLS variant, or
+  `unreported`), `source.transport_settings` (the connector settings that
+  chose it, e.g. `options.tls_skip_verify`) and `source.transport_note`,
+  as the connector reports it on its contract v2 plan (artio-connect
+  v1.5.0). A v1 read, and a connector that reports none, record
+  `unreported`, never a verified transport. The `connect -contract=v2` log
+  line ends with `transport=`. Tests: the compiled-in HANA connector with
+  `tls_skip_verify` true (`tls-unverified`, the setting named) and unset or
+  false (`tls-verified`); the released MongoDB connector program read out
+  of process over protocol 2, end to end, both ways; v1 and non-reporting
+  v2 reads as `unreported`. artio-extract's tests no longer read the
+  connectors installed in the home directory of whoever runs them.
 
 - artio-extract `connect` records the read's consistency in the manifest:
   `source.consistency` is `snapshot` (with `source.snapshot`, the snapshot's

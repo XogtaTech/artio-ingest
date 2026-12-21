@@ -248,7 +248,7 @@ func runConnect(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "connect: %s through contract v2 (experimental): %s\n", *kind, v2.Negotiated)
+		fmt.Fprintf(os.Stderr, "connect: %s through contract v2: %s\n", *kind, v2.Negotiated)
 		src = v2
 	} else {
 		v1src, err := reg.Open(ctx, cfg)
@@ -442,8 +442,8 @@ func printKinds(external map[string]string) int {
 		// the executable's path.
 		Source string `json:"source"`
 		Path   string `json:"path,omitempty"`
-		// V2 is what the connector declares under contract v2
-		// (experimental), when it has a v2 side of its own.
+		// V2 is what the connector declares under contract v2, when it
+		// has a v2 side of its own.
 		V2 *connectv2.Capabilities `json:"v2,omitempty"`
 	}
 	out := []kind{}

@@ -12351,10 +12351,10 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
-github.com/hamba/avro/v2 v2.31.0
+github.com/hamba/avro/v2 v2.31.0-artio.2
 Licence: MIT
 Used by: artio-extract
-Source: https://pkg.go.dev/github.com/hamba/avro/v2@v2.31.0
+Source: https://pkg.go.dev/github.com/hamba/avro/v2@v2.31.0-artio.2
 ------------------------------------------------------------------------------
 
 --- LICENCE ---
@@ -21621,7 +21621,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ------------------------------------------------------------------------------
 golang.org/x/sys v0.50.0
 Licence: BSD-3-Clause
-Used by: artio-decode, artio-extract, artio-load
+Used by: artio-decode, artio-extract, artio-load, artio-run
 Source: https://pkg.go.dev/golang.org/x/sys@v0.50.0
 ------------------------------------------------------------------------------
 

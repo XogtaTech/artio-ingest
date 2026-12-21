@@ -427,6 +427,38 @@ def require_user(request: Request) -> str:
 
 # ── oidc ──────────────────────────────────────────────────────────────────────
 
+def _egress_transport():
+    """An httpx transport that sends each request direct or through the
+    proxy egressproxy names for its URL. httpx's own environment handling
+    would proxy the always-direct hosts (loopback, metadata, the Kubernetes
+    API) unless NO_PROXY named them."""
+    import httpx
+
+    from . import egressproxy
+
+    class EgressTransport(httpx.AsyncBaseTransport):
+        def __init__(self) -> None:
+            self._transports: dict = {}
+
+        def _for(self, proxy):
+            t = self._transports.get(proxy)
+            if t is None:
+                t = httpx.AsyncHTTPTransport(proxy=proxy) if proxy else httpx.AsyncHTTPTransport()
+                self._transports[proxy] = t
+            return t
+
+        async def handle_async_request(self, request):
+            proxy = egressproxy.proxy_for(str(request.url))
+            return await self._for(proxy).handle_async_request(request)
+
+        async def aclose(self) -> None:
+            # Shared by every client authlib opens and closes per call:
+            # the pools live as long as the process.
+            return None
+
+    return EgressTransport()
+
+
 class OIDC:
     """Authorization Code flow, configured entirely from the environment:
 
@@ -462,7 +494,12 @@ class OIDC:
                 # string is configurable rather than guessed at.
                 client_kwargs={"scope": os.environ.get(
                     "ARTIO_OIDC_SCOPE", "openid profile email").strip()
-                    or "openid profile email"},
+                    or "openid profile email",
+                    # Proxies as every other client here: egressproxy
+                    # decides per request (always-direct hosts, NO_PROXY);
+                    # httpx's own environment proxies would take precedence
+                    # over the transport, so they are off.
+                    "transport": _egress_transport(), "trust_env": False},
             )
             self._oauth = oauth
         return self._oauth
