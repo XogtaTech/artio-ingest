@@ -21,6 +21,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .browse import BrowseError, browse, ensure_within_roots
@@ -37,7 +38,7 @@ from . import orchestra
 from .contracts import (FLOWS, Draft, DraftStore, discover_contracts, flows_for,
                         import_contract, render, source_kind, to_yaml, validate)
 from .dq import AGGREGATE_CHECKS, ALL_CHECKS, COLUMN_CHECKS, suggest, validate_rules
-from .catalogs import (PROVIDERS, Catalog, CatalogStore,
+from .catalogs import (PROVIDERS, Catalog, CatalogsFileError, CatalogStore,
                        resolve as resolve_catalog)
 from .catalogbrowse import CatalogError, browse_catalog
 from . import obs, remotes, secretref
@@ -48,6 +49,13 @@ app = FastAPI(
     description="Contract authoring and column classification. Dev-phase only.",
     version="0.1.0",
 )
+
+
+@app.exception_handler(CatalogsFileError)
+async def _catalogs_file_error(_request: Request, exc: CatalogsFileError) -> JSONResponse:
+    # The environment's catalogs file is wrong: said, with the entry and the
+    # key, rather than answered as if the environment had no lakes.
+    return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 def _allowed_origins() -> list[str]:
     """Browser origins allowed to call this API.

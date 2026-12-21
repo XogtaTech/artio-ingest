@@ -33,6 +33,9 @@ import (
 // for a load and wrong for browsing — the whole point of browsing is to look
 // before there is anything to load.
 func OpenCatalog(ctx context.Context, catalogType, uri string, props map[string]string) (catalog.Catalog, error) {
+	if _, err := SkipVerify(props); err != nil {
+		return nil, err
+	}
 	p := iceberg.Properties{"type": catalogType, "uri": uri}
 	for k, v := range props {
 		p[k] = v
