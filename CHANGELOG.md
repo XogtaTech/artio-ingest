@@ -8,6 +8,8 @@
   seccomp. From artio-connect v1.5.1, strict refuses an older kernel and
   names each missing right. Before 7.1, strict takes away Unix sockets with
   seccomp. They also name what each older kernel leaves open outside strict.
+  They also cover `strict-degraded` (artio-connect v1.6.0+): an operator's
+  explicit choice for an older kernel, which warns at every start.
 
 ## v1.9.3 — 2026-12-22
 

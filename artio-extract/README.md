@@ -273,6 +273,13 @@ saying what was applied.
   seccomp, and on an older kernel names each missing right. Before Linux
   7.1 it takes away Unix sockets with seccomp, because Landlock cannot
   limit them by path there.
+- `ARTIO_CONNECTORS_SANDBOX=strict-degraded` (artio-connect v1.6.0+) is an
+  operator's explicit choice for an older kernel. It applies every Landlock
+  right the kernel has, and seccomp stands in where it can: `truncate(2)`,
+  signals to other processes, and Unix sockets. Device ioctls before 6.10
+  stay open. Each start logs a warning that names the kernel's Landlock ABI
+  and each right not enforced. artio-connect's README lists which level
+  each distribution can run.
 - `=off` turns the sandbox off.
 
 What is **not** enforced:
