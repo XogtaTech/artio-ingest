@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Docs
+- `etc/artio-production.env` and `artio-extract/README.md` state strict
+  sandbox's kernel requirement: Linux 6.12 or later (Landlock ABI 6) with
+  seccomp. From artio-connect v1.5.1, strict refuses an older kernel and
+  names each missing right. Before 7.1, strict takes away Unix sockets with
+  seccomp. They also name what each older kernel leaves open outside strict.
+  They also cover `strict-degraded` (artio-connect v1.6.0+): an operator's
+  explicit choice for an older kernel, which warns at every start.
+
 ## v1.9.3 — 2026-12-22
 
 The estate rehearsal, from the SP1 re-rehearsal. No Go module changed, so no
