@@ -106,7 +106,7 @@ type Source struct {
 	Copybook string            `yaml:"copybook"` // unload kind: COBOL copybook (alternative)
 
 	// Contract is the connector contract a connector source is read through:
-	// v1 (the default) or v2, which is EXPERIMENTAL as it is in
+	// v1 (the default) or v2, stable since Artio Ingest v1.8.0 as it is in
 	// artio-connect. v2 lands the same rows as v1; it pushes the projection
 	// and the watermark's bound to a connector that can take them, reads its
 	// splits ahead, and allows extract.watermark_column. A connector without

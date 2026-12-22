@@ -23,6 +23,10 @@ v1.6.2, thriftsasl v1.1.0.
   `process.ErrNegativeLimit` instead of silently meaning the 16 MiB default
   (iteration 18 low "negative MaxScriptBytes defaults"). artio-extract
   sets no value, so it runs with the default as before.
+- `artio-extract connect -help` called contract v2 EXPERIMENTAL; it has
+  been stable since v1.8.0 (artio-connect's `connectv2`, under its semantic
+  versioning). The flag's help and the code comments in artio-extract and
+  artio-run (`contract.go`) now say so.
 - Nothing caught two modules requiring different versions of the same
   XogtaTech module. `ci/one-version.sh` reads every go.mod in the
   repository (commands, libraries, `deploy/`, `third_party/`), direct and

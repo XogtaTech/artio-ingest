@@ -17,7 +17,8 @@ import (
 )
 
 // Contract v2: reading a connector through artio-connect's connectv2
-// package, which is EXPERIMENTAL in artio-connect and so here too.
+// package, stable under artio-connect's semantic versioning and here since
+// Artio Ingest v1.8.0.
 //
 // What v2 changes is how the rows are fetched, never what lands. The host
 // turns every typed value back into its v1 text form (connectv2.FormatText,

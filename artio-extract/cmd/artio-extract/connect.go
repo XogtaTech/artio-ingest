@@ -65,7 +65,7 @@ func runConnect(args []string) int {
 	shardBytes := fs.Int64("shard-bytes", 0, "roll to a new output file at about this many bytes (default 128MB)")
 	batchRows := fs.Int("batch-rows", 0, "rows per record batch (0 uses the default)")
 	_ = fs.Int("decode-workers", 0, "accepted for the runner's sake; a connector has no decode stage")
-	contractFlag := fs.String("contract", "v1", "the connector contract to read through: v1, or v2 (EXPERIMENTAL: typed batches, "+
+	contractFlag := fs.String("contract", "v1", "the connector contract to read through: v1, or v2 (stable since Artio Ingest v1.8.0: typed batches, "+
 		"projection, filter pushdown, splits read ahead; falls back to v1 for a connector without a v2 side)")
 	wmCol := fs.String("watermark-column", "", "with -contract=v2: a never-NULL column whose largest value read is recorded in the manifest")
 	since := fs.String("since-manifest", "", "with -contract=v2: previous manifest whose recorded watermark becomes this run's lower bound (exclusive)")
