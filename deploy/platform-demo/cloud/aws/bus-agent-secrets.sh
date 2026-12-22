@@ -28,7 +28,20 @@ CA=$(eks get secret artio-orchestra-bus-ca -o jsonpath='{.data.ca\.crt}' | base6
 # Through a load balancer the connection is dropped when idle; keepalives
 # keep it, and the agent does not find it dead an hour later (finding 71).
 DSN="postgresql://artio_orchestra_agent:$PW@$HOST:5432/artio-orchestra?sslmode=verify-full&sslrootcert=/var/run/artio-orchestra/postgres-ca/ca.crt&keepalives=1&keepalives_idle=60&keepalives_interval=10&keepalives_count=3"
+# put_secret NAME KEY=VALUE...: create or replace a Secret in artio-orchestra
+# with no value on a command line (ps shows a process's arguments to every
+# user): the manifest goes to kubectl on stdin, each value base64-encoded by
+# the shell's printf, a builtin, as cloud/artio/daemon.sh does.
+put_secret() {
+  _ps_name=$1; shift
+  {
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: Opaque\ndata:\n' "$_ps_name"
+    for _ps_kv in "$@"; do
+      printf '  %s: %s\n' "${_ps_kv%%=*}" "$(printf '%s' "${_ps_kv#*=}" | base64 | tr -d '\n')"
+    done
+  } | kubectl -n artio-orchestra apply -f - >/dev/null
+}
 kubectl get namespace artio-orchestra >/dev/null 2>&1 || kubectl create namespace artio-orchestra
-kubectl -n artio-orchestra create secret generic artio-orchestra-bus-agent --from-literal=dsn="$DSN" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-kubectl -n artio-orchestra create secret generic artio-orchestra-bus-ca --from-literal=ca.crt="$CA" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+put_secret artio-orchestra-bus-agent dsn="$DSN"
+put_secret artio-orchestra-bus-ca ca.crt="$CA"
 echo "bus secrets for an agent at $HOST (verify-full)"

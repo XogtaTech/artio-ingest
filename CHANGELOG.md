@@ -19,6 +19,30 @@ module is tagged; the modules are as at v1.9.1.
   `release/estate/test/units-ready-test.sh`, run in CI, holds `units_ready`
   to each case against a stubbed `systemctl`.
 
+### Security
+- No Secret value reaches a command line, where every user on the host can
+  read it (`ps`, `/proc/<pid>/cmdline`). The estate orchestra role created its
+  Secrets with `kubectl create secret --from-literal` (the control plane's
+  database password and DSNs) and `--docker-password` (the ghcr.io token); it
+  now uses `kube_secret` (`lib.sh`), which writes each value with the shell's
+  own `printf` to a 0600 file in a 0700 directory that kubectl reads with
+  `--from-file`, sends the manifest to `kubectl apply` on stdin and removes
+  the files. The image pull secret is built as a `kubernetes.io/dockerconfigjson`
+  Secret the same way. The platform demo's cloud scripts
+  (`cloud/aws/deploy.sh`, `cloud/aws/bus-agent-secrets.sh`,
+  `cloud/azure/deploy.sh`, `scale-gcp/gke/up.sh`) send their Secrets to
+  `kubectl apply` on stdin (`put_secret`), as `cloud/artio/daemon.sh` already
+  did.
+- The estate reveal's clear output is the owner's alone: `reveal.sh` runs
+  under `umask 077`, so its work directory, the pipeline files and the
+  engine's Parquet output and result are 0700 and 0600, and the output
+  directory is set to 0700 even where it already existed.
+- `release/estate/test/secrets-off-argv-test.sh`, run in CI, runs
+  `kube_secret` and each `put_secret` against a stub that records kubectl's
+  arguments (no secret value among them, each value arriving whole), fails
+  any shell script in the repository that creates a Secret with
+  `--from-literal` or `--docker-password`, and checks the reveal's modes.
+
 ## v1.9.2 — 2026-12-22
 
 The estate installer, from the SP1 re-rehearsal. No Go module changed, so no

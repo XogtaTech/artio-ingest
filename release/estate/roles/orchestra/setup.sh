@@ -170,9 +170,10 @@ if [ -r /etc/xogta/secrets.env ]; then
 	. /etc/xogta/secrets.env
 fi
 if [ -n "${GHCR_USERNAME:-}" ] && [ -n "${GHCR_TOKEN:-}" ]; then
+	# The token never reaches a command line (kube_secret, lib.sh).
 	k3s kubectl -n "$ARTIO_ORCHESTRA_NS" delete secret ghcr --ignore-not-found >/dev/null
-	k3s kubectl -n "$ARTIO_ORCHESTRA_NS" create secret docker-registry ghcr \
-		--docker-server=ghcr.io --docker-username="$GHCR_USERNAME" --docker-password="$GHCR_TOKEN" >/dev/null
+	kube_secret "$ARTIO_ORCHESTRA_NS" ghcr --type=kubernetes.io/dockerconfigjson \
+		.dockerconfigjson "$(dockerconfigjson ghcr.io "$GHCR_USERNAME" "$GHCR_TOKEN")"
 	pull_secret=ghcr
 	say "image pull secret installed for ghcr.io"
 elif ls /opt/xogta/images/*.tar >/dev/null 2>&1; then
@@ -197,10 +198,9 @@ step "database"
 # its password only when it initialises its data directory, so a re-install
 # reuses the one already in the Secret.
 kc() { k3s kubectl -n "$ARTIO_ORCHESTRA_NS" "$@"; }
-kc_secret() {
-	name=$1; shift
-	kc create secret generic "$name" "$@" --dry-run=client -o yaml | kc apply -f - >/dev/null
-}
+# kc_secret <name> <key> <value> ...: a Secret in the namespace, its values
+# never on a command line (kube_secret, lib.sh).
+kc_secret() { kube_secret "$ARTIO_ORCHESTRA_NS" "$@"; }
 # pods_ready <release> <seconds>: every pod of the Helm release is Ready.
 # "helm --wait" is not that: a container that starts, passes its first probe
 # and then crash-loops (the notification worker refusing its channels did)
@@ -219,14 +219,14 @@ if kc get secret artio-orchestra-postgres-auth >/dev/null 2>&1; then
 	db_pass=$(kc get secret artio-orchestra-postgres-auth -o 'jsonpath={.data.password}' | base64 -d)
 else
 	db_pass=$(rand_hex 16)
-	kc_secret artio-orchestra-postgres-auth --from-literal=password="$db_pass"
+	kc_secret artio-orchestra-postgres-auth password "$db_pass"
 fi
 # The database is reached only inside the cluster, over the pod network of
 # this one host, so it runs without TLS: the chart's TLS wants a server
 # certificate for a cluster DNS name, which this estate's CA does not issue.
 dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
-kc_secret artio-orchestra-master-postgres --from-literal=dsn="$dsn"
-kc_secret artio-orchestra-bus-database --from-literal=dsn="$dsn"
+kc_secret artio-orchestra-master-postgres dsn "$dsn"
+kc_secret artio-orchestra-bus-database dsn "$dsn"
 unset db_pass dsn
 # The delivery worker refuses to start without a channel, and a channel URL
 # is an own link: https, which Orchestra v1.6 checks at start (plain http is
@@ -234,7 +234,7 @@ unset db_pass dsn
 # not set). Nothing in this estate authors a NOTIFY action, so both channels
 # point at https on the loopback discard port: valid, and never delivered to.
 kc_secret artio-orchestra-notification-webhooks \
-	--from-literal=webhooks.json='{"estate":"https://127.0.0.1:9/notifications","sla":"https://127.0.0.1:9/sla"}'
+	webhooks.json '{"estate":"https://127.0.0.1:9/notifications","sla":"https://127.0.0.1:9/sla"}'
 
 db_values=/etc/xogta/artio-orchestra-postgres-values.yaml
 cat >"$db_values" <<EOF

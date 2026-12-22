@@ -50,6 +50,10 @@
 # memory, its run id and its reveal counts per column, which estate.sh matches
 # to the vaults' audit lines.
 set -eu
+# Clear values are written here: everything this creates (the work directory,
+# the pipeline files, the engine's output and result) is the owner's alone,
+# directories 0700 and files 0600, whatever umask the caller had.
+umask 077
 
 pipeline_only=""
 if [ "${1:-}" = --pipeline-only ]; then
@@ -73,7 +77,9 @@ write_pipeline() {
 	# Read when called: target.env or source.env may set either.
 	PURPOSE=${REVEAL_PURPOSE:-reconciliation}
 	SUBJECT_TYPE=${XOGTA_SUBJECT_TYPE:-holder}
+	# The clear output's directory is 0700 even where it already existed.
 	mkdir -p "$wdir/out"
+	chmod 0700 "$wdir/out"
 	cat >"$wdir/connections.json" <<EOF
 {"connections": {"out": {"driver": "file", "basePath": "$wdir/out"}}}
 EOF
@@ -159,7 +165,7 @@ props=${ARTIO_S3_PROPS_FILE:?$envfile names no ARTIO_S3_PROPS_FILE: this host ha
 [ "$mode" = none ] || [ -s "$TOKEN" ] || { echo "error: no workload identity token at $TOKEN (estate.sh reveal mints one)" >&2; exit 1; }
 
 rm -rf "$WORK"
-mkdir -p "$WORK"
+install -d -m 0700 "$WORK"
 run=/run/xogta/reveal/$label
 rm -rf "$run"
 install -d -m 0700 "$run"

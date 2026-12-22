@@ -442,6 +442,11 @@ jobs:
       # waited on, and a failed unit is not passed.
       - name: reboot readiness asks the right units
         run: release/estate/test/units-ready-test.sh
+      # A process's arguments are readable by every user on the host: the
+      # estate's and the demo's Secrets reach kubectl from 0600 files or on
+      # stdin, never as arguments, and the reveal's clear output is 0700/0600.
+      - name: secrets stay off command lines; reveal output is private
+        run: release/estate/test/secrets-off-argv-test.sh
       # The reveal pipeline the estate runs (roles/target/reveal.sh), through
       # the artio-etl release the platform pins: a pipeline that engine
       # refuses (a landed table under --warehouse, say) fails here, not on an

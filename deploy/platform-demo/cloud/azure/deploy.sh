@@ -23,18 +23,31 @@ if [ "${PUSH:-1}" = 1 ]; then
   printf '%s' "$AZURE_CLIENT_SECRET" | docker login "$ACR_LOGIN_SERVER" -u "$AZURE_CLIENT_ID" --password-stdin >/dev/null 2>&1
   docker tag artio-orchestra-agent-artio:aks "$ACR_LOGIN_SERVER/artio-orchestra-agent:aks"; docker push -q "$ACR_LOGIN_SERVER/artio-orchestra-agent:aks" >/dev/null && echo "pushed $ACR_LOGIN_SERVER/artio-orchestra-agent:aks"
 fi
+# put_secret NAME KEY=VALUE...: create or replace a Secret in artio-orchestra
+# with no value on a command line (ps shows a process's arguments to every
+# user): the manifest goes to kubectl on stdin, each value base64-encoded by
+# the shell's printf, a builtin, as cloud/artio/daemon.sh does.
+put_secret() {
+  _ps_name=$1; shift
+  {
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: Opaque\ndata:\n' "$_ps_name"
+    for _ps_kv in "$@"; do
+      printf '  %s: %s\n' "${_ps_kv%%=*}" "$(printf '%s' "${_ps_kv#*=}" | base64 | tr -d '\n')"
+    done
+  } | kubectl -n artio-orchestra apply -f - >/dev/null
+}
 # The catalog's secrets, made once and kept: Postgres's password, the realm's
 # root credential (for bootstrap and for making the platform's principal).
-kubectl -n artio-orchestra get secret polaris-db >/dev/null 2>&1 || kubectl -n artio-orchestra create secret generic polaris-db --from-literal=password="$(openssl rand -hex 16)"
+kubectl -n artio-orchestra get secret polaris-db >/dev/null 2>&1 || put_secret polaris-db password="$(openssl rand -hex 16)"
 if ! kubectl -n artio-orchestra get secret polaris-root >/dev/null 2>&1; then
   RS=$(openssl rand -hex 16)
-  kubectl -n artio-orchestra create secret generic polaris-root --from-literal=clientId=root --from-literal=clientSecret="$RS" --from-literal=bootstrap="POLARIS,root,$RS"
+  put_secret polaris-root clientId=root clientSecret="$RS" bootstrap="POLARIS,root,$RS"
 fi
 # The lake's identity for the pods (the agent's runs and Polaris itself).
 kubectl -n artio-orchestra delete secret artio-azure >/dev/null 2>&1 || true
-kubectl -n artio-orchestra create secret generic artio-azure --from-literal=AZURE_TENANT_ID="$AZURE_TENANT_ID" \
-  --from-literal=AZURE_CLIENT_ID="$AZURE_CLIENT_ID" --from-literal=AZURE_CLIENT_SECRET="$AZURE_CLIENT_SECRET" \
-  --from-literal=POLARIS_CREDENTIAL="${POLARIS_CREDENTIAL:-pending}"
+put_secret artio-azure AZURE_TENANT_ID="$AZURE_TENANT_ID" \
+  AZURE_CLIENT_ID="$AZURE_CLIENT_ID" AZURE_CLIENT_SECRET="$AZURE_CLIENT_SECRET" \
+  POLARIS_CREDENTIAL="${POLARIS_CREDENTIAL:-pending}"
 kubectl -n artio-orchestra delete job polaris-bootstrap >/dev/null 2>&1 || true
 kubectl apply -f "$D/cloud/azure/k8s/polaris.yaml"
 kubectl -n artio-orchestra rollout status deployment/polaris-db --timeout=300s
@@ -106,9 +119,9 @@ r=urllib.request.Request(addr+"/v1/secret/data/artio/cloud/azure", method="POST"
 with urllib.request.urlopen(r, timeout=30) as x: pass
 print("vault: POLARIS_URI, POLARIS_CREDENTIAL, CATALOG_PROPS written to secret/artio/cloud/azure")
 PY
-kubectl -n artio-orchestra create secret generic artio-azure --dry-run=client -o yaml --from-literal=AZURE_TENANT_ID="$AZURE_TENANT_ID" \
-  --from-literal=AZURE_CLIENT_ID="$AZURE_CLIENT_ID" --from-literal=AZURE_CLIENT_SECRET="$AZURE_CLIENT_SECRET" \
-  --from-literal=POLARIS_CREDENTIAL="$CRED" | kubectl apply -f - >/dev/null
+put_secret artio-azure AZURE_TENANT_ID="$AZURE_TENANT_ID" \
+  AZURE_CLIENT_ID="$AZURE_CLIENT_ID" AZURE_CLIENT_SECRET="$AZURE_CLIENT_SECRET" \
+  POLARIS_CREDENTIAL="$CRED"
 # The bus: a verify-full DSN to the EKS bus's public address and its CA.
 EKS_KUBE="$D/.state/vault/eks.kubeconfig"
 aws eks update-kubeconfig --region "${AWS_REGION:?}" --name artio-demo --kubeconfig "$EKS_KUBE" >/dev/null
