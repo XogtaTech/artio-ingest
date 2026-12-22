@@ -276,8 +276,8 @@ github.com/xogtatech/artio-hana v0.3.0 h1:cwt7lBuDy/odrN2qdv4v+ss27idLfgd4Wb+5ti
 github.com/xogtatech/artio-hana v0.3.0/go.mod h1:hkMsZ14ULZ5ZNS9kdFeJfv5vUITUTYx0Tzb5vr5yO2I=
 github.com/xogtatech/artio-ingest/artio-dq v1.1.3 h1:ysuvldx5wv2Fy6jMQ8r2Nsuz3cB5rZf0Iq2SRwXqt3c=
 github.com/xogtatech/artio-ingest/artio-dq v1.1.3/go.mod h1:9VBHxopKg52Jngq3JB/nUdvis0QkylcLAHwX6L/AetM=
-github.com/xogtatech/artio-ingest/artio-obs v1.3.0 h1:izwKba9FPBbaXLiaRYfQAO8zxtG9Y/44S09E3uwq0jc=
-github.com/xogtatech/artio-ingest/artio-obs v1.3.0/go.mod h1:YBKxc9cHkwcM1ku7wT1IA+xgkKe2JRKz98jbuffTT+0=
+github.com/xogtatech/artio-ingest/artio-obs v1.3.1 h1:6o5WsUokY4r+PnevEKkoI+q61vWfY28nb6FpZeWWxok=
+github.com/xogtatech/artio-ingest/artio-obs v1.3.1/go.mod h1:YBKxc9cHkwcM1ku7wT1IA+xgkKe2JRKz98jbuffTT+0=
 github.com/xogtatech/artio-ingest/artio-secrets v1.6.0 h1:kXRQA34P/NJtgOY2bpLH2nxM6qMVckE6tJXVqlQd9VE=
 github.com/xogtatech/artio-ingest/artio-secrets v1.6.0/go.mod h1:O5O6lhaezmWXG6hx8faY9UmkyqaTz8HnyIxk68TI/xI=
 github.com/xogtatech/artio-ingest/artio-tokstage v1.4.0 h1:Xne8t9Ss1Jl4jM35aBwDaQzlbVmMBYqufV0OCP+QE/0=
