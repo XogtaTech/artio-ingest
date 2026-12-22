@@ -64,7 +64,7 @@ require (
 	github.com/uptrace/bun/driver/sqliteshim v1.3.0
 	github.com/uptrace/bun/extra/bundebug v1.3.0
 	github.com/xogtatech/artio-dr/third_party/hdfs v0.12.0-artio.1
-	github.com/xogtatech/thriftsasl v1.0.1
+	github.com/xogtatech/thriftsasl v1.1.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/metric v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0

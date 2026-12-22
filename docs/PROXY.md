@@ -109,6 +109,44 @@ IPv4 address (`08.1.1.1`, `4294967296`) is a name. These readings decide
 only what is always direct; `NO_PROXY` address and CIDR entries match
 address literals as written.
 
+## Explicit JVM properties
+
+A JVM given `-Dhttps.proxyHost` or `-Dhttp.proxyHost` (on its command line
+or in `JAVA_TOOL_OPTIONS`) was configured on purpose, and that wins over
+`HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`: the JVM's own proxy properties
+and `http.nonProxyHosts` decide. Each `-D` value that disagrees with a
+variable is warned once, naming both, and the always-direct destinations
+above stay direct. Every JVM component follows this: artio-dr's daemon and
+Spark driver (`ProxyEnvironment`), Orchestra's Java and Spark runners, and
+artio-etl's reveal jar. Without an explicit `-D`, the variables decide.
+
+## Known limit: JVMs that rely on `http.nonProxyHosts`
+
+Where a job's JVM is handed the rule as `-Dhttp.nonProxyHosts` (Orchestra's
+runners, and any JVM under an explicit `-D` proxy), always-direct is a list
+of host patterns, and a pattern cannot name inet_aton's hex and octal
+spellings of an address without also matching ordinary names. The JDK
+itself refuses those spellings as addresses (unless the JVM runs with
+`-Djdk.net.allowAmbiguousIPAddressLiterals=true`), so it treats them as
+names and sends them to the proxy, where the rule goes direct. The decimal
+forms the JDK does read as addresses (`2852039166`, `169.16689662`,
+`2130706433`) and the NAT64 forms are listed exactly. Eight vectors are
+decided this way by such a JVM, each named in Orchestra's
+`tests/runtime/test_proxy_conformance_jvm.py`:
+
+- `http://0xa9fea9fe/…` and `http://0XA9FEA9FE/…` (169.254.169.254 as one
+  hex number);
+- `http://0xa9.0xfe.0xa9.0xfe/…` (hex parts);
+- `http://0251.0376.0251.0376/…` (octal parts);
+- `http://0251.254.0xa9.254/…` (mixed bases);
+- `https://0x7f.1:8200/` (127.0.0.1 in hex and decimal parts);
+- `http://[FD00:0EC2::0254]/…` and `http://[fd00:ec2:0::23]/` (the AWS
+  metadata addresses in IPv6 spellings the patterns do not list).
+
+The reveal jar, artio-dr's `RuleSelector` and every Go and Python client
+apply the rule itself and decide all eight direct; nothing in Artio writes
+these spellings.
+
 ## The vectors
 
 Each case in `proxy-conformance.json` sets exactly the variables in `env` —

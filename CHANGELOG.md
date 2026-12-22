@@ -149,6 +149,21 @@
   commands pick up these artio-obs and tokclient changes when the next
   release tags them and repins (artio-run, artio-extract, artio-load).
 
+### Changed
+- docs/PROXY.md states two rules every JVM component follows: an explicit
+  `-Dhttps.proxyHost` or `-Dhttp.proxyHost` wins over the variables, with a
+  warning for each `-D` value that disagrees and the always-direct
+  destinations still direct (artio-dr, Orchestra's runners and artio-etl's
+  reveal jar); and the known limit of a JVM handed the rule as
+  `http.nonProxyHosts`, which cannot name inet_aton's hex and octal
+  spellings (the JDK refuses them as addresses unless
+  `jdk.net.allowAmbiguousIPAddressLiterals=true`) or two IPv6 spellings of
+  the metadata addresses: the eight vectors it proxies are listed.
+- artio-obs requires artio-secrets v1.6.0. artio-decode requires
+  gomainframe v1.5.0 and mainframeconv v1.5.0, and, because mainframeconv
+  now reads Avro through avroguard, carries the hamba/avro `replace` that
+  artio-extract has (GO-2026-5046/5047/5048): it installs from the tag's
+  checkout too. The iceberg-go fork requires thriftsasl v1.1.0.
 ### Fixed
 - tokclient no longer turns every 400 from the vault's batch door into
   "vault-token is for card numbers": it reports the server's reason (the
