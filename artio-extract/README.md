@@ -270,16 +270,22 @@ saying what was applied.
   read-only paths, such as a TLS CA file a connector's options name.
 - `ARTIO_CONNECTORS_SANDBOX=strict` refuses to run a connector the kernel
   cannot fully sandbox. It needs Linux 6.12 or later (Landlock ABI 6) with
-  seccomp, and on an older kernel names each missing right. Before Linux
-  7.1 it takes away Unix sockets with seccomp, because Landlock cannot
-  limit them by path there.
+  seccomp (RHEL 10, Debian 13, Ubuntu 24.04.3 HWE and later), and on an
+  older kernel names each missing right. Before Linux 7.1 it takes away Unix
+  sockets with seccomp, because Landlock cannot limit them by path there.
 - `ARTIO_CONNECTORS_SANDBOX=strict-degraded` (artio-connect v1.6.0+) is an
-  operator's explicit choice for an older kernel. It applies every Landlock
-  right the kernel has, and seccomp stands in where it can: `truncate(2)`,
-  signals to other processes, and Unix sockets. Device ioctls before 6.10
-  stay open. Each start logs a warning that names the kernel's Landlock ABI
-  and each right not enforced. artio-connect's README lists which level
-  each distribution can run.
+  operator's explicit choice for an older kernel, never chosen for you. It
+  applies every Landlock right the kernel has, and seccomp stands in where it
+  can: `truncate(2)`, signals to other processes, and Unix sockets. Device
+  ioctls before 6.10 stay open. Each start logs a warning that names the
+  kernel's Landlock ABI and each right not enforced, and the manifest records
+  it (`source.sandbox`). Set it explicitly on Ubuntu 22.04 (where a
+  `tcp-ports` manifest is refused), on Ubuntu 24.04 before the 24.04.3 HWE
+  kernel, on Debian 12, and on RHEL 9.6 or later when its Landlock backport
+  is below ABI 6. RHEL 8 and RHEL 9.0 to 9.5 have no Landlock: there both
+  `strict` and `strict-degraded` refuse, and only `on` runs a connector
+  (seccomp and `no_new_privs`, no filesystem limits). artio-connect's README
+  lists which level each distribution can run.
 - `=off` turns the sandbox off.
 
 What is **not** enforced:
@@ -314,6 +320,9 @@ stay as they are for development and for the demo; a test
 requires signatures, refuses an unsigned connector without running it, and
 selects the strict sandbox. On macOS and Windows `strict` refuses every
 installed connector, as there is no sandbox there; run production on Linux.
+`strict` needs Linux 6.12 or later. On an older kernel, replace it with
+`ARTIO_CONNECTORS_SANDBOX=strict-degraded`, which the file carries as a
+commented example. It is never the default.
 
 `ARTIO_CONNECTORS_ALLOW` still works, independently of signatures. It names
 a file in `sha256sum`'s format, one `<sha256>  <absolute path>` line per
@@ -332,7 +341,7 @@ a check at load only.
 ### Connector contract v2
 
 `connect -contract=v2` reads through artio-connect's contract v2
-(`connectv2`, artio-connect v1.5.0), which is stable under artio-connect's
+(`connectv2`, artio-connect v1.6.0), which is stable under artio-connect's
 `STABILITY.md` from v1.5.0, process protocol 2 included. The default is
 `-contract=v1`, and a contract asks for v2 with `source.contract: v2`.
 
@@ -388,6 +397,14 @@ What the host uses, when the connector declares it:
   `unreported`, never a verified transport. artio-hana (compiled in) and
   artio-connector-mongodb (installed, over protocol 2) report it from
   artio-hana v0.3.0 and artio-connector-mongodb v0.5.0.
+- **Sandbox.** For an installed connector, `source.sandbox` records what
+  confined its process on the run, as artio-connect decided at load
+  (`process.SandboxReport`). It holds `mode` (`on`, `strict`,
+  `strict-degraded` or `off`), `os`, the kernel's `landlock_abi`, `seccomp`,
+  `not_enforced` (each restriction this kernel did not enforce, and what it
+  leaves open), `substituted` (each Landlock right seccomp stood in for) and
+  the logged `note`. A compiled-in connector runs inside artio-extract and
+  records none.
 
 A connector with no v2 side of its own, compiled in or installed, is read
 through v1 under `-contract=v2`, and the command says so on stderr. An

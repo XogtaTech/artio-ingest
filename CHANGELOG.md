@@ -1,20 +1,51 @@
 # Changelog
 
-## Unreleased
+## v1.10.0 — 2026-12-22
+
+artio-extract changed: it is released as `artio-extract/v1.8.0`, on
+artio-connect v1.6.0, and its manifest records the connector's sandbox. The
+other modules are as at v1.9.1: artio-run `v1.8.1`, artio-load `v1.6.1`,
+artio-decode `v1.3.2`, artio-ship `v1.6.0`, artio-secrets `v1.6.0`,
+artio-tokstage `v1.4.0`, artio-dq `v1.1.3`, artio-obs `v1.3.1`,
+artio-catalog `v1.1.1` and `third_party/iceberg-go/v0.8.0-artio.3`. No
+in-house module requires a pseudo-version. The estate fixes below come from
+the SP1 re-rehearsal.
+
+### Added
+- artio-extract records the sandbox an installed connector ran in, as
+  `source.sandbox` in the manifest beside the transport fields. These are
+  artio-connect v1.6.0's `process.SandboxReport` fields, as decided when the
+  executable was loaded: `mode` (`on`, `strict`, `strict-degraded` or `off`),
+  `os`, the kernel's `landlock_abi`, `seccomp`, `not_enforced` (each
+  restriction the kernel did not enforce, with what it leaves open),
+  `substituted` (each Landlock right seccomp stood in for) and the logged
+  `note`. A compiled-in connector runs inside artio-extract and records
+  none. Tests cover three things. The report is copied field for field,
+  key for key with artio-connect's JSON. An installed connector's run
+  records it end to end. A compiled-in read records none.
+
+### Changed
+- artio-extract requires artio-connect v1.6.0 (was v1.5.0). Under
+  `ARTIO_CONNECTORS_SANDBOX=strict`, a kernel below Landlock ABI 6
+  (Linux 6.12) is now refused. On such a host the operator chooses
+  `strict-degraded` explicitly, and it is never a default. It applies what
+  the kernel has, lets seccomp stand in where it can, and logs and records
+  what is not enforced. `release/etc/artio-production.env` still sets
+  `strict`. It now says strict needs Linux 6.12 and carries
+  `ARTIO_CONNECTORS_SANDBOX=strict-degraded` as a commented example, with
+  the distributions that need it per artio-connect's table: Ubuntu 22.04,
+  Ubuntu 24.04 before the 24.04.3 HWE kernel, Debian 12, and RHEL 9.6+ with
+  a backport below ABI 6. RHEL 8 and RHEL 9.0 to 9.5 have no Landlock, so
+  only `on` runs a connector there. artio-extract's README and
+  `docs/ESTATE.md` say the same. A test checks that the shipped file keeps
+  `strict` and offers `strict-degraded` only as a comment.
 
 ### Docs
-- `etc/artio-production.env` and `artio-extract/README.md` state strict
+- `etc/artio-production.env` and `artio-extract/README.md` state the strict
   sandbox's kernel requirement: Linux 6.12 or later (Landlock ABI 6) with
   seccomp. From artio-connect v1.5.1, strict refuses an older kernel and
   names each missing right. Before 7.1, strict takes away Unix sockets with
   seccomp. They also name what each older kernel leaves open outside strict.
-  They also cover `strict-degraded` (artio-connect v1.6.0+): an operator's
-  explicit choice for an older kernel, which warns at every start.
-
-## v1.9.3 — 2026-12-22
-
-The estate rehearsal, from the SP1 re-rehearsal. No Go module changed, so no
-module is tagged; the modules are as at v1.9.1.
 
 ### Fixed
 - `rehearse-lxd.sh reboot` comes back on a target host. It asked every unit

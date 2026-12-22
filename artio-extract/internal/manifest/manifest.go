@@ -157,6 +157,14 @@ type Manifest struct {
 		Transport         string   `json:"transport,omitempty"`
 		TransportSettings []string `json:"transport_settings,omitempty"`
 		TransportNote     string   `json:"transport_note,omitempty"`
+
+		// Sandbox is what confined the connector's process on every run, as
+		// artio-connect decided when it loaded the executable
+		// (process.SandboxReport): the mode, the kernel's Landlock ABI and
+		// each restriction not enforced. Recorded for a connector installed
+		// as an executable; a compiled-in connector runs in this process and
+		// has none.
+		Sandbox *ConnectorSandbox `json:"sandbox,omitempty"`
 	} `json:"source"`
 
 	Output struct {
@@ -500,4 +508,26 @@ func (m *Manifest) Finalize(path, prevManifestPath string) error {
 // CUSTOMER-ID mismatch happened the first time.
 func SanitizeName(name string) string {
 	return strings.ToLower(strings.ReplaceAll(name, "-", "_"))
+}
+
+// ConnectorSandbox is artio-connect's process.SandboxReport as the manifest
+// records it, field for field.
+type ConnectorSandbox struct {
+	// Mode is ARTIO_CONNECTORS_SANDBOX as loaded: "on", "strict",
+	// "strict-degraded" or "off".
+	Mode string `json:"mode"`
+	// OS is the operating system; outside Linux there is no sandbox.
+	OS string `json:"os"`
+	// LandlockABI is the kernel's Landlock ABI version; 0 without Landlock.
+	LandlockABI int `json:"landlock_abi"`
+	// Seccomp says the seccomp filter was applied.
+	Seccomp bool `json:"seccomp"`
+	// NotEnforced names each restriction a capable kernel would enforce that
+	// this one did not, with what it leaves open.
+	NotEnforced []string `json:"not_enforced,omitempty"`
+	// Substituted names each Landlock right the kernel lacks for which
+	// seccomp stood in, and how.
+	Substituted []string `json:"substituted,omitempty"`
+	// Note is the line artio-connect logged when it loaded the connector.
+	Note string `json:"note"`
 }

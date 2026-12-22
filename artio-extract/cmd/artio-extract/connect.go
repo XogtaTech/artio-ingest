@@ -269,6 +269,8 @@ func runConnect(args []string) int {
 	m.Source.Driver = *kind
 	m.Source.Query = describeRead(cfg)
 	recordConsistency(m, v2)
+	box, installed := connectorSandbox(*kind)
+	recordSandbox(m, box, installed)
 	if v2 != nil {
 		// What bounded the read, as the sql path records its WHERE.
 		if f := v2.read.Request.Filter; len(f) > 0 {
@@ -378,14 +380,42 @@ func loadExternalConnectors() (map[string]string, error) {
 	if r, ok := externalLoaded[dir]; ok {
 		return r.paths, r.err
 	}
-	paths, err := registerExternal(dir, explicit)
-	externalLoaded[dir] = externalResult{paths, err}
+	paths, boxes, err := registerExternal(dir, explicit)
+	externalLoaded[dir] = externalResult{paths, boxes, err}
 	return paths, err
 }
 
 type externalResult struct {
 	paths map[string]string
+	// boxes is each installed kind's sandbox, as artio-connect decided it
+	// when it loaded the executable.
+	boxes map[string]process.SandboxReport
 	err   error
+}
+
+// connectorSandbox is the sandbox the installed connector of kind runs in,
+// and false for a kind that is not an installed executable (compiled in).
+func connectorSandbox(kind string) (process.SandboxReport, bool) {
+	dir, _ := connectorsDir()
+	externalMu.Lock()
+	defer externalMu.Unlock()
+	r, ok := externalLoaded[dir]
+	if !ok {
+		return process.SandboxReport{}, false
+	}
+	box, ok := r.boxes[kind]
+	return box, ok
+}
+
+// recordSandbox puts the sandbox an installed connector ran in into the
+// manifest, beside the transport it reported. A compiled-in connector runs
+// in this process: nothing is recorded for it.
+func recordSandbox(m *manifest.Manifest, box process.SandboxReport, installed bool) {
+	if !installed {
+		return
+	}
+	m.Source.Sandbox = &manifest.ConnectorSandbox{Mode: box.Mode, OS: box.OS, LandlockABI: box.LandlockABI,
+		Seccomp: box.Seccomp, NotEnforced: box.NotEnforced, Substituted: box.Substituted, Note: box.Note}
 }
 
 var (
@@ -393,13 +423,13 @@ var (
 	externalLoaded = map[string]externalResult{}
 )
 
-func registerExternal(dir string, explicit bool) (map[string]string, error) {
+func registerExternal(dir string, explicit bool) (map[string]string, map[string]process.SandboxReport, error) {
 	if dir == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if explicit {
 		if _, err := os.Stat(dir); err != nil {
-			return nil, fmt.Errorf("ARTIO_CONNECTORS_DIR: %w", err)
+			return nil, nil, fmt.Errorf("ARTIO_CONNECTORS_DIR: %w", err)
 		}
 	}
 	// Signatures and the sandbox are artio-connect's: trusted keys
@@ -409,7 +439,7 @@ func registerExternal(dir string, explicit bool) (map[string]string, error) {
 	// that cannot be read fails every connect command, before anything runs.
 	opts, err := process.OptionsFromEnv()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// With an allow-list, an unlisted or altered executable is refused
 	// before anything in the directory is run (connect_allow.go), and the
@@ -417,19 +447,21 @@ func registerExternal(dir string, explicit bool) (map[string]string, error) {
 	// signatures are not checked is not printed.
 	if allow := os.Getenv(connectorsAllowEnv); allow != "" {
 		if err := checkConnectorAllowList(dir, allow); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		opts.DigestsPinned = true
 	}
 	found, err := process.RegisterDirWith(dir, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	paths := make(map[string]string, len(found))
+	boxes := make(map[string]process.SandboxReport, len(found))
 	for _, c := range found {
 		paths[c.Kind] = c.Path
+		boxes[c.Kind] = c.Sandbox
 	}
-	return paths, nil
+	return paths, boxes, nil
 }
 
 func printKinds(external map[string]string) int {
