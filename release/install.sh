@@ -15,9 +15,10 @@
 #
 # What it guarantees:
 #   - the archive matches SHA256SUMS, or nothing is installed;
-#   - every tool in it runs on this host and reports the requested version
-#     before the live installation is touched, so a failed upgrade leaves the
-#     previous version exactly as it was;
+#   - every tool in it runs on this host and reports the version the archive
+#     records for it (TOOL_VERSIONS: artio-etl reports its own release, not
+#     the channel's) before the live installation is touched, so a failed
+#     upgrade leaves the previous version exactly as it was;
 #   - all tools switch version together, through one symlink. A mixed set is
 #     the failure docs/INSTALL.md warns about: artio-run passes flags that an
 #     older artio-load rejects.
@@ -171,16 +172,33 @@ main() {
 
 	# Run everything before switching anything. This is where an archive for
 	# another architecture is found while the running installation is still
-	# untouched.
+	# untouched. Each tool must report the version TOOL_VERSIONS records for
+	# it: the archive is artio-ingest's release, and a sibling's tool
+	# (artio-etl) reports its own. An archive without TOOL_VERSIONS (1.4.0)
+	# records one version for every tool, the archive's.
+	listed="$staging/TOOL_VERSIONS"
+	if [ -f "$listed" ]; then
+		while read -r tool want rest; do
+			[ -n "$tool" ] || continue
+			[ -n "$want" ] && [ -z "$rest" ] || fail "TOOL_VERSIONS in $file has a malformed line: $tool $want $rest"
+			[ -f "$staging/bin/$tool" ] || fail "TOOL_VERSIONS in $file lists $tool, which the archive does not contain"
+		done <"$listed"
+	fi
 	tools=""
 	for tool_path in "$staging"/bin/*; do
 		[ -f "$tool_path" ] || continue
 		tool=$(basename "$tool_path")
+		want=$version
+		if [ -f "$listed" ]; then
+			want=$(awk -v t="$tool" '$1 == t { n++; v = $2 } END { if (n == 1) print v }' "$listed")
+			[ -n "$want" ] || fail "$tool is not listed exactly once in TOOL_VERSIONS in $file"
+			check_version "$want"
+		fi
 		chmod 0755 "$tool_path"
 		out=$("$tool_path" --version 2>&1) || fail "$tool does not run on this host: $out"
 		case " $out " in
-			*" $version "*) ;;
-			*) fail "$tool reports '$out', expected version $version" ;;
+			*" $want "*) ;;
+			*) fail "$tool reports '$out', expected version $want" ;;
 		esac
 		tools="$tools $tool"
 	done

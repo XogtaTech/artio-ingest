@@ -12,8 +12,28 @@ Customers get binaries, never source. This directory is how they get them.
     ARTIO_VERSION=1.4.0 sh release/package.sh dist
 
 It refuses to run if any of the four repositories has uncommitted changes, or
-if `dist/1.4.0` already exists. Builds are `CGO_ENABLED=0 -trimpath -s -w`, and
-the script fails if any binary still contains the build machine's path.
+if `dist/1.4.0` already exists. Builds are `CGO_ENABLED=0 -trimpath -s -w`
+(AIX `-w` only: on XCOFF the build information is found through the symbol
+table `-s` removes, and `-w` alone gives the same size), and the script fails
+if any binary still contains the build machine's path or carries build
+information `go version -m` cannot read.
+
+`ARTIO_VERSION` is artio-ingest's release: it names the channel directory and
+the archives, and artio-ingest's tools report it. Each other tool reports its
+own repository's release, the tag its sibling checkout is at, so artio-etl
+in the 1.10.3 archives reports 1.7.4 (a sibling at no release tag is
+refused). `XOGTA_COMPONENT_VERSIONS`, the list
+`release/estate/package-estate.sh` takes, names versions outright:
+
+    ARTIO_VERSION=1.10.3 XOGTA_COMPONENT_VERSIONS="artio-etl=1.7.4" sh release/package.sh dist
+
+Every archive's `TOOL_VERSIONS` lists each tool and the version it reports,
+and `install.sh` checks each tool against it.
+
+`release/test/package-test.sh` builds every default target and checks each
+binary's build information, stamp and `TOOL_VERSIONS`, then installs this
+host's archive; `release/test/install-versions-test.sh` checks the installer
+against stub tools. Both run in CI (`release channel`).
 
 To publish a patch to an older line without making it the default, set
 `ARTIO_SET_LATEST=no`.
@@ -48,8 +68,8 @@ then upload `install.sh` and `latest.txt`. (macOS's `rsync` is openrsync,
 which reports success here without copying anything.) The site's CDN caches
 for a while, so purge it after changing `latest.txt`.
 
-Each archive contains `bin/`, `BUILDINFO.txt`, `SHA256SUMS`, `LICENSE`,
-`THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt`, `VERSION` and
+Each archive contains `bin/`, `BUILDINFO.txt`, `TOOL_VERSIONS`, `SHA256SUMS`,
+`LICENSE`, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt`, `VERSION` and
 `etc/artio-production.env`, the production environment file (connector
 signatures required, sandbox strict; see "Connectors and what they are
 trusted with" in `artio-extract/README.md`). It contains no source.
@@ -62,7 +82,7 @@ shipped extractor:
 
     grep artio-connect BUILDINFO.txt
 
-The archive's own `SHA256SUMS` covers `bin/*` and `BUILDINFO.txt`
+The archive's own `SHA256SUMS` covers `bin/*`, `BUILDINFO.txt` and `TOOL_VERSIONS`
 (`sha256sum -c SHA256SUMS` inside the unpacked archive), and the inventory is
 also published beside the archive and listed in the version's `SHA256SUMS`, so
 it can be read before anything is downloaded and unpacked.
@@ -95,8 +115,10 @@ The build number and every part's release are in the umbrella's
 ## What the installer guarantees
 
 - Nothing is installed unless the archive matches `SHA256SUMS`.
-- Every tool runs, and reports the requested version, from the install
-  directory before the live installation is changed. A wrong-architecture
+- Every tool runs, and reports the version the archive's `TOOL_VERSIONS`
+  records for it, from the install directory before the live installation is
+  changed (an archive without it, 1.4.0, needs every tool to report the
+  archive's version). A wrong-architecture
   archive or a failed upgrade leaves the previous version in place.
 - All tools switch together through `<install-dir>/current`.
 - The version it replaced is kept for rollback, and older versions are removed.

@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `release/package.sh` stopped at its last default target, aix/ppc64, and
+  published nothing: the build linked AIX with `-s`, which on XCOFF removes
+  the symbol table Go finds a binary's build information through, so
+  `release/buildinfo.sh` (which refuses a binary `go version -m` cannot read)
+  failed on `artio-decode`. AIX is linked with `-w` alone, which gives the
+  same size (45,720,778 bytes for artio-decode with `-w` and with `-s -w`);
+  every other target keeps `-s -w`, and buildinfo.sh stays strict.
+- Every tool in a channel archive was stamped with `ARTIO_VERSION`, so
+  artio-etl reported artio-ingest's release instead of its own. Each tool
+  now carries its own repository's release: `XOGTA_COMPONENT_VERSIONS`
+  (the list `release/estate/package-estate.sh` takes) when it names the
+  repository, else `ARTIO_VERSION` for artio-ingest's tools and the release
+  tag a sibling's checkout is at (`v1.7.4` -> `1.7.4`); a sibling at no
+  release tag is refused (`UNTAGGED_SIBLING`) unless `ARTIO_ALLOW_DIRTY=yes`.
+  Each archive lists every tool and its version in `TOOL_VERSIONS`, covered
+  by the archive's `SHA256SUMS`.
+- `release/install.sh` required every tool to report the requested version,
+  which a correct archive with artio-etl at its own release fails. It checks
+  each tool against the version `TOOL_VERSIONS` records for it and refuses a
+  tool that reports anything else, a tool the list leaves out or names
+  twice, a listed tool the archive lacks and a malformed line, before the
+  live installation is touched. An archive without `TOOL_VERSIONS` (1.4.0)
+  still needs every tool to report the archive's version.
+
+### Added
+- CI job `release channel` (inside `ci-required`):
+  `release/test/package-test.sh` runs `release/package.sh` for every default
+  target with artio-etl, artio-keyring and gomainframe at release tags,
+  checks that `go version -m` reads every binary, that each tool carries its
+  own repository's version and is listed with it in `TOOL_VERSIONS`, and
+  installs this host's archive from the channel directory;
+  `release/test/install-versions-test.sh` checks the installer's version
+  rules against stub tools. On v1.10.2 the first fails at aix/ppc64's
+  build information and the second refuses the correct mixed archive.
+
 ## v1.10.2 — 2026-12-22
 
 Fixes from iteration 18. artio-extract is released as `artio-extract/v1.8.2`
