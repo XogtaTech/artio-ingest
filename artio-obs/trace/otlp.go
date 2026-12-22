@@ -67,7 +67,7 @@ func (o *OTLP) Export(ctx context.Context, spans []*Span) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.URL, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return fmt.Errorf("trace: export to %s: %w", ep.Origin, endpoint.WithoutURL(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range o.Headers {
@@ -81,7 +81,7 @@ func (o *OTLP) Export(ctx context.Context, spans []*Span) error {
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return fmt.Errorf("trace: export to %s: %w", ep.Origin, err)
+		return fmt.Errorf("trace: export to %s: %w", ep.Origin, endpoint.WithoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {

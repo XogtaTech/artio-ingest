@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- A customer telemetry endpoint is named in an error or log line by its
+  origin only, `scheme://host[:port]` — never its user info, path or query,
+  any of which can carry a credential (a per-tenant path, an `api_key`
+  parameter). artio-run's lineage error (`EmitError`) printed the
+  OpenLineage collector URL whole, and with it the `*url.Error` that
+  `http.Client` wraps around a transport failure, which repeats the request
+  URL; it now prints `governance.Origin` of the URL and the failure without
+  the URL (an address that does not parse is not echoed at all). artio-run's
+  "pushing run metrics" warning logged the Pushgateway address whole; it now
+  logs the origin. artio-obs' Pushgateway push and OTLP export already named
+  the origin but passed the client's `*url.Error` through, which repeated
+  the path (including the job and grouping labels) and the query; both now
+  drop it (`endpoint.WithoutURL`). artio-ship's webhook already did.
+  Tests: a collector, gateway and OTLP endpoint with user info, a path and
+  an `api_key`/`token` query, unreachable and answering 500, give errors
+  that name the origin and none of the rest; they fail on v1.9.0.
+- ci.yml's comment no longer calls `ci-required` the one check branch
+  protection requires: protection requires it and the six security-scan
+  checks.
+
 ## v1.9.0 — 2026-12-22
 
 Modules released with it: `artio-run/v1.8.0`, `artio-extract/v1.7.0`,

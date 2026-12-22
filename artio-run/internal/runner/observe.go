@@ -12,6 +12,7 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-obs/metrics"
 	"github.com/xogtatech/artio-ingest/artio-obs/trace"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
 )
 
 // Observability for a single run.
@@ -199,7 +200,9 @@ func publish(log *slog.Logger, reg *metrics.Registry, runDir, gateway, pipeline 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := reg.Push(ctx, gateway, "artio-run", map[string]string{"pipeline": pipeline}); err != nil {
-		log.Warn("pushing run metrics", "gateway", gateway, "error", err)
+		// The origin only: the gateway's path or query can carry a tenant
+		// or a token (governance.Origin).
+		log.Warn("pushing run metrics", "gateway", governance.Origin(gateway), "error", err)
 	}
 }
 

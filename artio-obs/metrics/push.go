@@ -69,7 +69,7 @@ func (r *Registry) Push(ctx context.Context, gateway, job string, grouping map[s
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, strings.NewReader(r.String()))
 	if err != nil {
-		return err
+		return fmt.Errorf("metrics: push to %s: %w", ep.Origin, endpoint.WithoutURL(err))
 	}
 	req.Header.Set("Content-Type", ContentType)
 	// Proxies as every Artio HTTPS client: HTTPS_PROXY/NO_PROXY honoured,
@@ -81,7 +81,7 @@ func (r *Registry) Push(ctx context.Context, gateway, job string, grouping map[s
 	}
 	resp, err := (&http.Client{Transport: tr, CheckRedirect: endpoint.SameOrigin}).Do(req)
 	if err != nil {
-		return fmt.Errorf("metrics: push to %s: %w", ep.Origin, err)
+		return fmt.Errorf("metrics: push to %s: %w", ep.Origin, endpoint.WithoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
