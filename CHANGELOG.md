@@ -35,6 +35,15 @@
   owned by root.
 
 ### Fixed
+- The platform demo's Artio Orchestra Agent starts again. Since Artio
+  Orchestra v1.6.0 the Agent verifies every Orchestra-signed token against
+  the issuer's public keys and refuses to start with
+  `ARTIO_ORCHESTRA_IDENTITY_ISSUER_URL` set but no
+  `ARTIO_ORCHESTRA_IDENTITY_ISSUER_PUBLIC_KEYS_FILE`; the demo set only the
+  URL, so the Agent exited at startup and day 1 waited for it until the
+  run's timeout. `artio-orchestra/up.sh` now gives Master and Agent the
+  public-key bundle it already writes (`issuer-public.pem`), and stops at
+  once, with the end of the Agent's log, if the Agent exits at startup.
 - Estate reveal (`roles/target/reveal.sh`) delivers the clear values to a
   `file` connection on an absolute local directory
   (`<work>/reveal/<label>/out/out.parquet`) instead of a landed table under
