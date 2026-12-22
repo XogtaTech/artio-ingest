@@ -2,9 +2,9 @@
 
 ## v1.9.1 — 2026-12-22
 
-Modules released with it: `artio-run/v1.8.1` and `artio-extract/v1.7.1`,
-each re-pinned to `artio-obs/v1.3.1`, which was tagged ahead of it. The
-rest are as at v1.9.0: artio-decode `v1.3.2`, artio-load `v1.6.0`,
+Modules released with it: `artio-run/v1.8.1`, `artio-extract/v1.7.1` and
+`artio-load/v1.6.1`, each re-pinned to `artio-obs/v1.3.1`, which was tagged
+ahead of it. The rest are as at v1.9.0: artio-decode `v1.3.2`,
 artio-ship `v1.6.0`, artio-secrets `v1.6.0`, artio-tokstage `v1.4.0`,
 artio-dq `v1.1.3`, artio-catalog `v1.1.1` and
 `third_party/iceberg-go/v0.8.0-artio.3`. No module requires a
