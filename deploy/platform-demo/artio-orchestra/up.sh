@@ -64,9 +64,14 @@ openssl pkey -in "$ID/issuer-key.pem" -pubout -out "$ID/issuer-public.pem" 2>/de
   --issuer https://orchestra.platform-demo.local/identity --public-keys "$ID/issuer-public.pem" >/dev/null
 cp "$ID/published/.well-known/jwks.json" "$ID/jwks.json"
 cp "$HERE/identity-profiles.json" "$ID/profiles.json"
+# The Agent verifies every Orchestra-signed token against the issuer's public
+# keys before it reads, delivers or logs a claim (Artio Orchestra v1.6.0), and
+# refuses to start with the issuer URL but no keys; the Master publishes the
+# same bundle as its JWKS.
 export ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_FILE="$ID/profiles.json" \
   ARTIO_ORCHESTRA_IDENTITY_ISSUER_URL=https://orchestra.platform-demo.local/identity \
-  ARTIO_ORCHESTRA_IDENTITY_ISSUER_KEY_FILE="$ID/issuer-key.pem"
+  ARTIO_ORCHESTRA_IDENTITY_ISSUER_KEY_FILE="$ID/issuer-key.pem" \
+  ARTIO_ORCHESTRA_IDENTITY_ISSUER_PUBLIC_KEYS_FILE="$ID/issuer-public.pem"
 # nohup: these outlive the terminal that started them. Without it, closing the
 # terminal (or, on Windows, the WSL session ending) hangs them up, and the
 # next day finds Artio Orchestra gone.
@@ -88,6 +93,14 @@ sleep 3
     ARTIO_ORCHESTRA_AGENT_LOG_DIRECTORY="$ST/agent-logs" ARTIO_ORCHESTRA_HEARTBEAT_SECONDS=5 ARTIO_ORCHESTRA_MANAGED_RUNTIMES='' \
     ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_ENABLED=true ARTIO_ORCHESTRA_IDENTITY_EXCHANGE_DIRECTORY="$ID/runs"
   nohup "$VENV/bin/python" -m artio_orchestra_agent > "$ST/logs/agent.log" 2>&1 < /dev/null & echo $! > "$ST/agent.pid" )
+# An Agent that refuses its settings exits at once; without this the day's
+# jobs would wait for it until the run's own timeout.
+sleep 3
+if ! kill -0 "$(cat "$ST/agent.pid")" 2>/dev/null; then
+  echo "artio-orchestra/up.sh: the agent exited at startup; the end of $ST/logs/agent.log:" >&2
+  tail -15 "$ST/logs/agent.log" >&2
+  exit 1
+fi
 for _ in $(seq 1 30); do curl -sf http://127.0.0.1:$PORT/health/ready >/dev/null 2>&1 && break; sleep 1; done
 curl -s http://127.0.0.1:$PORT/health/ready; echo
 echo "master api :$PORT, scheduler, outcome-consumer, agent mac-host-agent (environment platform-demo); logs in $ST/logs"
