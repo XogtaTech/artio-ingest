@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.10.2 — 2026-12-22
+
+Fixes from iteration 18. artio-extract is released as `artio-extract/v1.8.2`
+(mainframeconv v1.5.1, artio-connect v1.6.2); it is the only module whose
+go.mod changed. The other modules are as at v1.10.1: artio-decode `v1.3.3`,
+artio-run `v1.8.1`, artio-load `v1.6.1`, artio-ship `v1.6.0`, artio-secrets
+`v1.6.0`, artio-tokstage `v1.4.0`, artio-dq `v1.1.3`, artio-obs `v1.3.1`,
+artio-catalog `v1.1.1` and `third_party/iceberg-go/v0.8.0-artio.3`. Every
+go.mod in the repository now requires each XogtaTech module at one version,
+the newest released tag: mainframeconv v1.5.1, gomainframe v1.5.0,
+avroguard v0.2.1, `github.com/xogtatech/avro/v2` v2.32.0, artio-connect
+v1.6.2, thriftsasl v1.1.0.
+
+### Fixed
+- artio-extract required mainframeconv v1.5.0 while artio-decode required
+  v1.5.1 (iteration 18 low "extract mainframeconv pin lag"). It now
+  requires v1.5.1, so both decode with the same release;
+  `THIRD_PARTY_NOTICES.md` names v1.5.1.
+- artio-extract requires artio-connect v1.6.2 (was v1.6.1): a negative
+  `process.Options.MaxScriptBytes` is refused with
+  `process.ErrNegativeLimit` instead of silently meaning the 16 MiB default
+  (iteration 18 low "negative MaxScriptBytes defaults"). artio-extract
+  sets no value, so it runs with the default as before.
+- Nothing caught two modules requiring different versions of the same
+  XogtaTech module. `ci/one-version.sh` reads every go.mod in the
+  repository (commands, libraries, `deploy/`, `third_party/`), direct and
+  `// indirect` requirements, and fails naming each version and its
+  requirers when a `github.com/xogtatech/...` module appears at more than
+  one; its `--self-test` proves it refuses a split. It runs in
+  `ci/check.sh` and in its own CI job inside `ci-required`. On v1.10.1 it
+  fails: `mainframeconv v1.5.0 artio-extract/go.mod`,
+  `v1.5.1 artio-decode/go.mod`.
+
 ## v1.10.1 — 2026-12-22
 
 Fixes from iteration 17 and pentest round 4. artio-extract is released as

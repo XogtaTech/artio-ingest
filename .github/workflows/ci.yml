@@ -479,6 +479,24 @@ jobs:
       - run: shellcheck ci/no-test-jars.sh release/buildinfo.sh
       - run: ci/no-test-jars.sh --self-test
 
+  # Every go.mod in the repository requires each github.com/xogtatech/...
+  # module at one version: ci/one-version.sh fails naming each version and
+  # its requirers (the extractor once ran an older mainframeconv than the
+  # decoder). Its self-test proves it refuses a split.
+  one-version:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: one version of each XogtaTech module
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck ci/one-version.sh
+      - run: ci/one-version.sh --self-test
+      - run: ci/one-version.sh
+
   artio-ingest-api:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -568,7 +586,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

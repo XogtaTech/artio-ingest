@@ -343,7 +343,7 @@ a check at load only.
 ### Connector contract v2
 
 `connect -contract=v2` reads through artio-connect's contract v2
-(`connectv2`, artio-connect v1.6.1), which is stable under artio-connect's
+(`connectv2`, artio-connect v1.6.2), which is stable under artio-connect's
 `STABILITY.md` from v1.5.0, process protocol 2 included. The default is
 `-contract=v1`, and a contract asks for v2 with `source.contract: v2`.
 
