@@ -105,6 +105,12 @@ echo "== secrets in contracts"
 echo "== no test-cluster jars in releases"
 sh ci/no-test-jars.sh --self-test
 
+# One version of every XogtaTech module: two go.mod files requiring the same
+# github.com/xogtatech/... module at different versions fail here.
+echo "== one version of each XogtaTech module"
+sh ci/one-version.sh --self-test
+sh ci/one-version.sh
+
 # Pins behind the tree. A command requires this repository's libraries at
 # tagged module versions (<dir>/vX.Y.Z; no replace, so that `go install` of it
 # works), and is built and tested above against those pins, not against the
