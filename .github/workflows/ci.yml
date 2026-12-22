@@ -429,13 +429,20 @@ jobs:
         run: |
           shellcheck -S warning release/estate/lib.sh release/estate/estate.sh release/estate/roles/*/setup.sh \
             release/estate/roles/source/run.sh release/estate/roles/target/reveal.sh \
-            release/estate/package-estate.sh release/estate/test/*.sh
+            release/estate/package-estate.sh release/estate/rehearse-lxd.sh release/estate/test/*.sh
       - name: no download piped into a shell; checksum mismatch refused
         run: release/estate/test/pinned-downloads-test.sh
+      # vaultsvc's principals as the custody role writes them: without
+      # vault:reveal-state the gateway cannot charge a reveal grant and every
+      # reveal answers 503 "state".
+      - name: custody vault principals carry what a reveal needs
+        run: release/estate/test/custody-principals-test.sh
       # The reveal pipeline the estate runs (roles/target/reveal.sh), through
       # the artio-etl release the platform pins: a pipeline that engine
       # refuses (a landed table under --warehouse, say) fails here, not on an
-      # installed estate. Bump ARTIO_ETL_VERSION with the platform's pin.
+      # installed estate, and so does one whose read is not bounded under the
+      # vaults' default bulk_above (REVEAL_ROWS). Bump ARTIO_ETL_VERSION with
+      # the platform's pin.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"

@@ -48,6 +48,31 @@ pkg_install() {
 
 rand_hex() { openssl rand -hex "${1:-32}"; }
 
+# custody_vault_principals <tokenize credential> <gateway credential> <gateway
+# fetch ceiling>: Artio Custody vaultsvc's principals file, on stdout. The
+# tokenize service stores; the gateway fetches (for /v1/reveal/detokenize),
+# reads attributes, and reads and charges the reveal grant counters, which
+# vaultsvc keeps for it (vault:reveal-state: the gateway holds no database).
+# Without vault:reveal-state every reveal is refused 503 "state" and vaultsvc
+# logs "forbidden: gateway lacks vault:reveal-state".
+# test/custody-principals-test.sh holds the lists to these.
+custody_vault_principals() {
+	cat <<EOF
+{
+  "$1": {
+    "Name": "tokenize-service",
+    "Capabilities": ["vault:store"],
+    "MaxRows": 1000000, "CDEAttested": true
+  },
+  "$2": {
+    "Name": "gateway",
+    "Capabilities": ["vault:fetch", "vault:attributes", "vault:attributes:bin", "vault:reveal-state"],
+    "MaxRows": $3, "CDEAttested": true
+  }
+}
+EOF
+}
+
 # host_arch prints this host's architecture as release archives name it.
 host_arch() {
 	case $(uname -m) in

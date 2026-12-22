@@ -212,7 +212,11 @@ What happens after a restart is `VAULT_UNSEAL` in the inventory:
 Changing it is an inventory edit, `estate.sh init`, `push`, and
 `ONLY=<custody host> estate.sh install`. `sh rehearse-lxd.sh reboot cu`
 restarts the custody container and proves the choice: back by itself with
-`local`, waiting until `estate.sh unseal` with `manual`.
+`local`, waiting until `estate.sh unseal` with `manual`. `reboot` on any host
+waits for every enabled `xogta-*` unit to be active (a unit not yet started
+after the boot counts as not back) and, on an orchestra host, for what
+`estate.sh status` checks there: every control-plane pod Ready and the Master
+API answering 200 on https `/health/ready`, verified against the estate CA.
 
 ## What each host generates for itself
 
@@ -484,7 +488,7 @@ release as `dist-estate/` (or point `ESTATE_DIST` at it):
       sh rehearse-lxd.sh up && sh rehearse-lxd.sh install    # one box first
     sh rehearse-lxd.sh down
     sh rehearse-lxd.sh up && sh rehearse-lxd.sh install      # then the eight
-    sh rehearse-lxd.sh smoke 100000                         # every source, into Iceberg, read back
+    sh rehearse-lxd.sh smoke 100000                         # every source, into Iceberg, a sample read back
     sh rehearse-lxd.sh purge                                 # containers, network, profile, proxy
 
 `REHEARSE_BOXES` replaces the eight-box set (`name:roles:extras`, extras
@@ -573,7 +577,8 @@ gateway, and `-reveal-upstream-batch` and `-reveal-upstream-concurrency` from
 `/etc/xogta/custody-reveal.env` (`REVEAL_UPSTREAM_BATCH`, default 4,096, an
 engine's whole request in one fetch, and `REVEAL_UPSTREAM_CONCURRENCY`, default
 4); vaultsvc allows the gateway fetches of up to `REVEAL_FETCH_MAX` (default
-4,096) tokens. The keyring role adds
+4,096) tokens, and keeps the reveal grant counters the gateway charges
+(`vault:reveal-state`: the gateway holds no database). The keyring role adds
 `-reveal-policy` and `-reveal-audience` to artio-keyringd. The gateway,
 vaultsvc and artio-keyringd run with `LogRateLimitIntervalSec=0`: their audit
 lines are a record, and journald's default limit (10,000 lines in 30 seconds a
@@ -584,13 +589,22 @@ leaves the reveal routes off everywhere.
 
     sh estate.sh reveal tgt bench.smoke_src1 recon-1 both
 
-reads the Iceberg table `bench.smoke_src1` (what the smoke run committed for
-`src1`) on `tgt` with artio-etl's Go engine and the `reveal` column property
+reads a bounded sample of the Iceberg table `bench.smoke_src1` (what the smoke
+run committed for `src1`) on `tgt` with artio-etl's Go engine and the `reveal` column property
 (artio-etl `docs/REVEAL.md`): `card_number` detokenised by Custody, `txt_01`
 opened by Keyring under its holder's key. The last word is `card` or `subject`
 for one vault alone, or `none` for the control: the same read and the same
 Parquet write with nothing revealed. The job runs on a target host against its
-catalog, or on a source host against a copy of it taken at the start. It:
+catalog, or on a source host against a copy of it taken at the start.
+
+The sample is the table's first `REVEAL_ROWS` rows (default 1,000; the
+pipeline block's `limit`). A clear reveal stays small and bulk leaves sealed:
+each vault reveals at most a grant's `bulk_above` values in the clear per
+window, across runs (default 10,000 per 24 h), and refuses the rest `bulk`, so
+a whole bench table (a 1M-row smoke run holds 400,000 cards) read back in the
+clear is refused by design. 1,000 leaves room for several reveals in one
+window. An estate whose own grants raise `bulk_above` can raise `REVEAL_ROWS`
+with it. The job:
 
 1. has the issuer sign a token for `REVEAL_PRINCIPAL` (Orchestra's issuer in a
    pod of its own, or this machine) and puts it in the host's `/run/xogta/reveal/token`,
@@ -608,10 +622,11 @@ catalog, or on a source host against a copy of it taken at the start. It:
    `--warehouse` is not. The file is counted and removed
    (`REVEAL_KEEP_OUTPUT=yes` keeps it). CI runs the same pipeline, for every
    mode, through `artio-etl validate` at the pinned release
-   (`release/estate/test/reveal-validate-test.sh`);
+   (`release/estate/test/reveal-validate-test.sh`), which also holds the read
+   to a `limit` under the default `bulk_above`;
 4. copies the vaults' reveal lines for the run home and matches them to the
    engine's own counts: requests to allowed lines, values sent to the lines'
-   `requested` and `returned`, and every row of the table revealed.
+   `requested` and `returned`, and every row read revealed.
 
 Everything lands in `estate-results/reveal/<label>/` (the run, the audit lines,
 the CPU samples, `summary.json`), and one line per run is appended to
@@ -623,7 +638,7 @@ audit lines' `duration`), and whether the audit reconciled.
 
 changes how the gateway resolves one reveal request through vaultsvc (tokens
 per fetch, fetches at once) and restarts it, raising the gateway's ceiling at
-vaultsvc when the batch exceeds it. `rehearse-lxd.sh smoke` ends with a reveal
+vaultsvc when the batch exceeds it. `rehearse-lxd.sh smoke` ends with a sample reveal
 of the first source's table on the target.
 
 ## Verifying an installation
