@@ -16,8 +16,8 @@ import (
 	"github.com/apache/arrow-go/v18/parquet/pqarrow"
 
 	"errors"
-	"github.com/hamba/avro/v2"
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/manifest"
+	"github.com/xogtatech/avro/v2"
 	"github.com/xogtatech/avroguard"
 )
 

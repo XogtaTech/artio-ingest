@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hamba/avro/v2/ocf"
+	"github.com/xogtatech/avro/v2/ocf"
 )
 
 // Arbitrary bytes offered as an Avro file must be refused, not crash the

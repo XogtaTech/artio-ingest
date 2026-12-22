@@ -37,11 +37,13 @@ TARGETS = [("linux", "amd64", TOOLS), ("linux", "arm64", TOOLS),
 
 # The licensor's own modules are not third-party; its copies of others' code
 # are, whatever their module paths say: Apache Iceberg Go (this repository's
-# third_party/iceberg-go) and colinmarc/hdfs (artio-dr's third_party/hdfs,
-# which that copy's HDFS FileIO links).
+# third_party/iceberg-go), colinmarc/hdfs (artio-dr's third_party/hdfs,
+# which that copy's HDFS FileIO links) and hamba/avro (the fork
+# github.com/xogtatech/avro/v2).
 FIRST_PARTY = "github.com/xogtatech/"
 VENDORED = ("github.com/xogtatech/artio-ingest/third_party/",
-            "github.com/xogtatech/artio-dr/third_party/")
+            "github.com/xogtatech/artio-dr/third_party/",
+            "github.com/xogtatech/avro/")
 LICENCE_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "UNLICENSE")
 NOTICE_PREFIXES = ("NOTICE",)
 NOT_TEXT = (".go", ".s", ".c", ".h", ".sh", ".py", ".json", ".yml", ".yaml")

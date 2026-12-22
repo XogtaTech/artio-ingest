@@ -262,15 +262,13 @@ paths, with no checkout to make:
     go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.6.1
     go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.6.0
 
-artio-extract and artio-decode read Avro with the XogtaTech fork of
-hamba/avro (artio-decode through mainframeconv and avroguard), which keeps
-upstream's module path and so is selected by a `replace` in their `go.mod`;
-`go install <path>@<version>` refuses a module with a `replace`. Install
-them from the release's checkout, which honours it:
+From artio-extract v1.8.1 and artio-decode v1.3.3, those two install the same
+way. They read Avro with the XogtaTech fork of hamba/avro
+(`github.com/xogtatech/avro/v2`, artio-decode through mainframeconv and
+avroguard), which has its own module path and is required like any module:
 
-    git clone --branch v1.10.0 --depth 1 https://github.com/xogtatech/artio-ingest
-    cd artio-ingest/artio-extract && go install ./cmd/artio-extract
-    cd ../artio-decode && go install ./cmd/artio-decode
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.8.0
+    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.2
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
@@ -300,8 +298,7 @@ extract, which is deliberately not bundled: see
 ## Building and testing
 
 Every module's path is where it lives
-(`github.com/xogtatech/artio-ingest/<dir>`), and the only `replace` is
-artio-extract's and artio-decode's, which select the hamba/avro fork. The commands require the libraries (and the iceberg-go fork in
+(`github.com/xogtatech/artio-ingest/<dir>`), and no `go.mod` has a `replace`. The commands require the libraries (and the iceberg-go fork in
 `third_party/`) at tagged module versions (`artio-dq/v1.1.2` is
 `github.com/xogtatech/artio-ingest/artio-dq@v1.1.2`; the fork is
 `third_party/iceberg-go/v0.8.0-artio.3`), so a command builds against the

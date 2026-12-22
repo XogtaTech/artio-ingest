@@ -141,8 +141,8 @@ jobs:
         run: go vet ./...
 
       # Any reachable vulnerability fails the job. GO-2026-5046/5047/5048 in
-      # hamba/avro are closed by artio-extract's replace with the XogtaTech
-      # fork (SECURITY.md).
+      # hamba/avro are closed by decoding with the XogtaTech fork,
+      # github.com/xogtatech/avro/v2 (SECURITY.md).
       - name: Vulnerability scan
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0

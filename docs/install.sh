@@ -10,9 +10,9 @@
 # Usage:  sh docs/install.sh [prefix]     (default /usr/local)
 #
 # What it needs: a Go toolchain and this checkout. The modules require each
-# other, artio-keyring and gomainframe by version (the only replace directives,
-# artio-extract's and artio-decode's, select the published hamba/avro fork), so
-# this repository builds on its own. artio-etl is another
+# other, artio-keyring and gomainframe by version (no replace directives; the
+# hamba/avro fork is required as github.com/xogtatech/avro/v2), so this
+# repository builds on its own. artio-etl is another
 # repository: it is built from a checkout beside this one when there is one,
 # and otherwise installed by module path at ARTIO_ETL_VERSION (default latest).
 set -eu
