@@ -18,10 +18,21 @@
 #
 # The table is read through the estate's catalog: on the target host, the
 # catalog itself; on any other host, the copy estate.sh reveal puts at
-# REVEAL_CATALOG_DB. The clear values are written as Parquet under
-# $XOGTA_WORK_DIR/reveal/<label>/out and removed after they are counted
-# (REVEAL_KEEP_OUTPUT=yes keeps them): this host is inside the reveal boundary,
-# the bench is not a delivery.
+# REVEAL_CATALOG_DB. The clear values are delivered as one Parquet file,
+# $XOGTA_WORK_DIR/reveal/<label>/out/out.parquet, through a file connection
+# whose base is that absolute local directory (artio-etl docs/DELIVER.md):
+# artio-etl permits clear values only to a destination on premises, and a
+# directory on the run host is one, where a landed table under --warehouse is
+# not. The file is removed after it is counted (REVEAL_KEEP_OUTPUT=yes keeps
+# it): this host is inside the reveal boundary, the bench is not a delivery.
+#
+#   reveal.sh --pipeline-only <dir> <namespace.table> <label> [mode]
+#
+# writes the three files the engine is given (reveal.pipeline.json,
+# connections.json, catalogs.json) into <dir> and stops, reading no estate
+# configuration: CI runs `artio-etl validate` over them (ci.yml, estate
+# reveal pipeline), so a pipeline the pinned engine would refuse fails there
+# rather than on an installed estate.
 #
 # Tuning, passed through to the engine: ARTIO_REVEAL_BATCH (values per
 # request), ARTIO_REVEAL_CONCURRENCY (requests in flight), ARTIO_REVEAL_TIMEOUT.
@@ -31,11 +42,84 @@
 # to the vaults' audit lines.
 set -eu
 
+pipeline_only=""
+if [ "${1:-}" = --pipeline-only ]; then
+	pipeline_only=${2:?usage: reveal.sh --pipeline-only <dir> <namespace.table> <label> [both|card|subject|none]}
+	shift 2
+fi
 table=${1:?usage: reveal.sh <namespace.table> <label> [both|card|subject|none]}
 label=${2:?usage: reveal.sh <namespace.table> <label> [both|card|subject|none]}
 mode=${3:-both}
 case $mode in both | card | subject | none ) ;; * ) echo "error: mode is both, card, subject or none" >&2; exit 2 ;; esac
 case $label in *[!A-Za-z0-9_.-]* | "" ) echo "error: label '$label' is not [A-Za-z0-9_.-]" >&2; exit 2 ;; esac
+
+# write_pipeline <dir> <catalog db> <s3 endpoint> <bucket> <secret dir>
+#
+# The clear values go to a file connection whose base is <dir>/out, an
+# absolute directory on this host; the table is reached through the catalog.
+write_pipeline() {
+	wdir=$1 wdb=$2 wendpoint=$3 wbucket=$4 wrun=$5
+	# Read when called: target.env or source.env may set either.
+	PURPOSE=${REVEAL_PURPOSE:-reconciliation}
+	SUBJECT_TYPE=${XOGTA_SUBJECT_TYPE:-holder}
+	mkdir -p "$wdir/out"
+	cat >"$wdir/connections.json" <<EOF
+{"connections": {"out": {"driver": "file", "basePath": "$wdir/out"}}}
+EOF
+	# A SQL catalog keeps each table under the name of the catalog that
+	# created it, and artio-load commits as "artio-load": the entry carries
+	# that name.
+	cat >"$wdir/catalogs.json" <<EOF
+{"artio-load": {
+  "kind": "sql",
+  "warehouse": "s3://$wbucket/warehouse",
+  "properties": {
+    "uri": "file:$wdb", "sql.driver": "sqlite", "sql.dialect": "sqlite",
+    "s3.endpoint": "$wendpoint", "s3.path-style-access": "true", "s3.region": "us-east-1"
+  },
+  "propertiesRef": {
+    "s3.access-key-id": "file:$wrun/s3-access-key",
+    "s3.secret-access-key": "file:$wrun/s3-secret-key"
+  }
+}}
+EOF
+	# The columns every source kind writes (roles/source/run.sh, "tokspec"); a
+	# wide EBCDIC table has more, which are not read. ssn is FF1 and phone a
+	# pseudonym: fpe is not reversed yet and a pseudonym never is (ADR 0004,
+	# section 4), so they are read as they are.
+	card=""
+	subject=""
+	case $mode in both | card ) card=', "reveal": {"protection": "vault-token", "purpose": "'"$PURPOSE"'", "class": "pci"}' ;; esac
+	case $mode in both | subject ) subject=', "reveal": {"protection": "encrypt", "purpose": "'"$PURPOSE"'", "class": "pii", "subjectColumn": "cust_id", "subjectType": "'"$SUBJECT_TYPE"'"}' ;; esac
+	cat >"$wdir/reveal.pipeline.json" <<EOF
+{
+  "version": "1.13",
+  "pipeline": {
+    "name": "reveal_$(printf '%s' "$label" | tr -c 'A-Za-z0-9_\n' _)",
+    "blocks": [{
+      "name": "protected",
+      "source": {"kind": "iceberg", "catalog": "artio-load", "table": "$table"},
+      "columns": [
+        {"name": "cust_id", "type": "bigint", "keep": true},
+        {"name": "card_number", "type": "string", "keep": true$card},
+        {"name": "ssn", "type": "string", "keep": true},
+        {"name": "phone", "type": "string", "keep": true},
+        {"name": "txt_01", "type": "string", "keep": true$subject},
+        {"name": "txt_02", "type": "string", "keep": true}
+      ]
+    }],
+    "targets": [{"block": "protected",
+                 "deliver": {"connection": "out", "kind": "file", "path": "out.parquet", "format": "parquet", "mode": "replace"}}]
+  }
+}
+EOF
+}
+
+if [ -n "$pipeline_only" ]; then
+	case $pipeline_only in /*) ;; *) pipeline_only=$(pwd)/$pipeline_only ;; esac
+	write_pipeline "$pipeline_only" /srv/xogta/reveal/catalog.db https://s3.invalid:9000 landing /run/xogta/reveal/"$label"
+	exit 0
+fi
 
 # shellcheck disable=SC1091 # /etc/xogta/estate.conf exists only on an installed host (install.sh writes it)
 set -a; . /etc/xogta/estate.conf; set +a
@@ -52,8 +136,6 @@ BIN=${XOGTA_BIN_DIR:-/usr/local/bin}
 WORK=${XOGTA_WORK_DIR:-/srv/xogta}/reveal/$label
 TLS=/etc/xogta/tls
 TOKEN=${REVEAL_TOKEN_FILE:-/run/xogta/reveal/token}
-PURPOSE=${REVEAL_PURPOSE:-reconciliation}
-SUBJECT_TYPE=${XOGTA_SUBJECT_TYPE:-holder}
 
 # The catalog: the target's own, or the copy beside this host's run.
 case $envfile in
@@ -77,55 +159,7 @@ prop() { tr ',' '\n' <"$props" | sed -n "s/^$1=//p" | head -1; }
 (umask 077; prop s3.access-key-id >"$run/s3-access-key"; prop s3.secret-access-key >"$run/s3-secret-key")
 endpoint=$(prop s3.endpoint)
 bucket=${XOGTA_S3_BUCKET:-landing}
-# The table is reached through the catalog alone; the engine asks for a
-# connections file all the same.
-echo '{}' >"$WORK/connections.json"
-# A SQL catalog keeps each table under the name of the catalog that created
-# it, and artio-load commits as "artio-load": the entry carries that name.
-cat >"$WORK/catalogs.json" <<EOF
-{"artio-load": {
-  "kind": "sql",
-  "warehouse": "s3://$bucket/warehouse",
-  "properties": {
-    "uri": "file:$db", "sql.driver": "sqlite", "sql.dialect": "sqlite",
-    "s3.endpoint": "$endpoint", "s3.path-style-access": "true", "s3.region": "us-east-1"
-  },
-  "propertiesRef": {
-    "s3.access-key-id": "file:$run/s3-access-key",
-    "s3.secret-access-key": "file:$run/s3-secret-key"
-  }
-}}
-EOF
-
-# The columns every source kind writes (roles/source/run.sh, "tokspec"); a
-# wide EBCDIC table has more, which are not read. ssn is FF1 and phone a
-# pseudonym: fpe is not reversed yet and a pseudonym never is (ADR 0004,
-# section 4), so they are read as they are.
-card=""
-subject=""
-case $mode in both | card ) card=', "reveal": {"protection": "vault-token", "purpose": "'"$PURPOSE"'", "class": "pci"}' ;; esac
-case $mode in both | subject ) subject=', "reveal": {"protection": "encrypt", "purpose": "'"$PURPOSE"'", "class": "pii", "subjectColumn": "cust_id", "subjectType": "'"$SUBJECT_TYPE"'"}' ;; esac
-cat >"$WORK/reveal.pipeline.json" <<EOF
-{
-  "version": "1.12",
-  "pipeline": {
-    "name": "reveal_$(printf '%s' "$label" | tr -c 'A-Za-z0-9_\n' _)",
-    "blocks": [{
-      "name": "protected",
-      "source": {"kind": "iceberg", "catalog": "artio-load", "table": "$table"},
-      "columns": [
-        {"name": "cust_id", "type": "bigint", "keep": true},
-        {"name": "card_number", "type": "string", "keep": true$card},
-        {"name": "ssn", "type": "string", "keep": true},
-        {"name": "phone", "type": "string", "keep": true},
-        {"name": "txt_01", "type": "string", "keep": true$subject},
-        {"name": "txt_02", "type": "string", "keep": true}
-      ]
-    }],
-    "targets": [{"block": "protected", "format": "parquet", "table": "out", "load": {"mode": "overwrite"}}]
-  }
-}
-EOF
+write_pipeline "$WORK" "$db" "$endpoint" "$bucket" "$run"
 
 export ARTIO_VAULT_URI="https://$CUSTODY_BIND_IP:${GATEWAY_PORT:-8443}"
 export ARTIO_KEYRING_URI="https://$KEYRING_BIND_IP:${KEYRING_PORT:-18090}"
@@ -144,7 +178,7 @@ u = resource.getrusage(resource.RUSAGE_CHILDREN)
 open(sys.argv[1] + "/time", "w").write("0 %.2f %.2f %d\n" % (u.ru_utime, u.ru_stime, u.ru_maxrss))
 sys.exit(rc)' "$WORK" \
 	"$BIN/artio-etl" run --file "$WORK/reveal.pipeline.json" --catalogs-file "$WORK/catalogs.json" --connections-file "$WORK/connections.json" \
-	--warehouse "$WORK/out" --format parquet --manifest-dir "$WORK" || rc=$?
+	--manifest-dir "$WORK" || rc=$?
 end=$(date +%s.%N)
 python3 - "$WORK" "$label" "$mode" "$table" "$start" "$end" "$rc" <<'PY'
 import json, os, sys

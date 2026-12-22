@@ -1404,6 +1404,28 @@ status_one() {
 		df -h /srv/pg /srv/xogta 2>/dev/null | awk "NR>1 {printf \"  disk %s %s used of %s\n\", \$6, \$5, \$2}"
 		true
 	' 2>/dev/null || say "  unreachable"
+	if has_role "$role" orchestra; then
+		orchestra_status "$public" "$private"
+	fi
+}
+
+# orchestra_status <public> <private>: the control plane's pods, each with its
+# readiness and restarts, and whether the Master API answers on the mesh over
+# https, verified against the estate CA. A pod that is not Ready, or is
+# waiting in CrashLoopBackOff, is called out rather than left in a table.
+orchestra_status() {
+	ns=${ARTIO_ORCHESTRA_NS:-artio-orchestra}
+	port=${ARTIO_ORCHESTRA_API_TLS_PORT:-30443}
+	# shellcheck disable=SC2029 # $ns, $2 and $port are expanded here on purpose, into the command for the operator's own orchestra host
+	ssh -o ConnectTimeout=10 "$SSH_USER@$1" "
+		command -v k3s >/dev/null 2>&1 || { echo '  orchestra: k3s not installed'; exit 0; }
+		k3s kubectl -n $ns get pods -o jsonpath='{range .items[*]}{.metadata.name}{\" \"}{.status.phase}{\" \"}{range .status.conditions[?(@.type==\"Ready\")]}{.status}{end}{\" \"}{range .status.containerStatuses[*]}{.restartCount}{\",\"}{.state.waiting.reason}{\" \"}{end}{\"\\n\"}{end}' 2>/dev/null |
+			awk '{ r = 0; why = \"\"; for (i = 4; i <= NF; i++) { split(\$i, c, \",\"); r += c[1]; if (c[2] != \"\") why = c[2] }
+			       bad = (\$3 != \"True\" && \$2 != \"Succeeded\") || why != \"\"
+			       printf \"  pod %s %s ready=%s restarts=%d%s%s\\n\", \$1, \$2, \$3, r, (why != \"\" ? \" \" why : \"\"), (bad ? \"  <- NOT HEALTHY\" : \"\") }'
+		code=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --cacert /etc/xogta/tls/ca.pem https://$2:$port/health/ready 2>/dev/null || true)
+		echo \"  orchestra api https://$2:$port/health/ready: \${code:-no answer}\"
+	" 2>/dev/null || say "  orchestra: unreachable"
 }
 
 cmd_status() { load_inventory; hosts_each status_one; }

@@ -31,6 +31,15 @@ set -eu
 run_kind=${XOGTA_RUN_KIND:-}
 # shellcheck disable=SC1091 # /etc/xogta/source.env exists only on an installed source host (setup.sh writes it)
 set -a; . /etc/xogta/source.env; set +a
+# The production environment the source archive ships (etc/artio-production.env,
+# from release/etc): the strict connector sandbox and the trusted signing keys.
+# Loaded after source.env, so nothing there can relax it.
+prodenv=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)/etc/artio-production.env
+[ -r "$prodenv" ] || { printf 'error: no %s: the source archive ships it (package-estate.sh)\n' "$prodenv" >&2; exit 1; }
+set -a
+# shellcheck disable=SC1090 # in the installed archive beside role/, so its path is known only at run time
+. "$prodenv"
+set +a
 : "${XOGTA_WORK_DIR:?source.env must set XOGTA_WORK_DIR}"
 KIND=${XOGTA_SOURCE_KIND:-ebcdic}
 case ${run_kind:-$KIND} in

@@ -600,7 +600,15 @@ catalog, or on a source host against a copy of it taken at the start. It:
 3. runs `role/reveal.sh` on the host: artio-etl with `ARTIO_VAULT_URI`,
    `ARTIO_KEYRING_URI`, the token file and the host's estate certificate for
    mutual TLS. `ARTIO_REVEAL_BATCH` and `ARTIO_REVEAL_CONCURRENCY` pass through.
-   The clear Parquet is counted and removed (`REVEAL_KEEP_OUTPUT=yes` keeps it);
+   The clear values are delivered as one Parquet file,
+   `$XOGTA_WORK_DIR/reveal/<label>/out/out.parquet`, through a `file`
+   connection whose base is that absolute directory on the host (artio-etl
+   `docs/DELIVER.md`): artio-etl permits clear values only to a destination on
+   premises, which a directory on the run host is and a landed table under
+   `--warehouse` is not. The file is counted and removed
+   (`REVEAL_KEEP_OUTPUT=yes` keeps it). CI runs the same pipeline, for every
+   mode, through `artio-etl validate` at the pinned release
+   (`release/estate/test/reveal-validate-test.sh`);
 4. copies the vaults' reveal lines for the run home and matches them to the
    engine's own counts: requests to allowed lines, values sent to the lines'
    `requested` and `returned`, and every row of the table revealed.
@@ -621,8 +629,35 @@ of the first source's table on the target.
 ## Verifying an installation
 
 `estate.sh status` reports each host's mesh handshakes, its `xogta-*` units and
-its Postgres clusters. On the source host, the installer already checked that
-it can reach both vaults over TLS with its own certificate, and said so.
+its Postgres clusters. On the orchestra host it also lists every pod in
+Orchestra's namespace with its readiness and restarts, marks one that is not
+Ready or is waiting (`CrashLoopBackOff`) as `NOT HEALTHY`, and says whether the
+Master API answers `/health/ready` over https, verified against the estate CA.
+On the source host, the installer already checked that it can reach both
+vaults over TLS with its own certificate, and said so.
+
+**The orchestra role's "ready" is the pods'.** After each chart it waits for
+every pod of the release to be Ready (`kubectl wait --for=condition=Ready`),
+then for a minute in which no container restarts, then for the API over https;
+any of these failing fails the role with the pods listed. The Master API is
+served on the mesh only over https: the chart's Service stays ClusterIP, and
+`xogta-orchestra-api-tls` (stunnel) answers on
+`https://<orchestra mesh address>:30443` (`ARTIO_ORCHESTRA_API_TLS_PORT`) with
+the host's estate certificate, so a client verifies it with
+`--cacert /etc/xogta/tls/ca.pem` like any vault link. The notification worker's
+two channels are https placeholders on the loopback discard port: Orchestra
+refuses a plain-http channel, and nothing in the estate sends a notification.
+
+**The source role runs under the production environment.** The source archive
+ships `etc/artio-production.env` (`release/etc/artio-production.env`, the file
+every binary archive carries) and `role/run.sh` loads it for every job, after
+`source.env`: connectors only from `ARTIO_CONNECTORS_DIR`
+(`/opt/artio/connectors`), each signed by a key in
+`ARTIO_CONNECTORS_TRUSTED_KEYS` (`/etc/artio/connector-keys`), under the strict
+sandbox. The role creates both directories, owned by root; the estate installs
+no connector, so an operator who adds one puts the executable, its `.sig` and
+the signer's public key there. A connect command with no trusted key fails,
+naming why; the built-in readers (`unload`, `sql`, `kafka`) load no connector.
 
 To check a refusal rather than an acceptance — the more useful direction — call
 a vault with a certificate the estate CA did not sign:

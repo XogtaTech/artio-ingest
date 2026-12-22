@@ -40,7 +40,11 @@ ARTIO_ORCHESTRA_NS=${ARTIO_ORCHESTRA_NS:-artio-orchestra}
 ARTIO_ORCHESTRA_VERSION=${ARTIO_ORCHESTRA_IMAGE_TAG:-$(cat "$here/orchestra-image-tag" 2>/dev/null || true)}
 [ -n "$ARTIO_ORCHESTRA_VERSION" ] || fail "no image tag: the archive has no orchestra-image-tag and ARTIO_ORCHESTRA_IMAGE_TAG is not set"
 ARTIO_ORCHESTRA_API_PORT=${ARTIO_ORCHESTRA_API_PORT:-8080}
-ARTIO_ORCHESTRA_NODEPORT=${ARTIO_ORCHESTRA_NODEPORT:-30080}
+# The Master API is served on the mesh over https only, on this port, with
+# this host's estate certificate (the CA the vault links verify against); the
+# chart's own Service stays ClusterIP, reached from this host alone.
+ARTIO_ORCHESTRA_API_TLS_PORT=${ARTIO_ORCHESTRA_API_TLS_PORT:-30443}
+TLS=/etc/xogta/tls
 
 # Pinned upstream releases this role installs when the host does not already
 # have them, each with the sha256 the download must match. Bumping one means
@@ -61,8 +65,12 @@ CHARTS=$here/charts
 
 tls_prepare
 
+for f in ca.pem host.crt host.key; do
+	[ -s "$TLS/$f" ] || fail "no $TLS/$f: estate.sh pushes this host's estate certificate before the role runs"
+done
+
 step "packages"
-pkg_install ca-certificates curl openssl
+pkg_install ca-certificates curl openssl stunnel4
 
 step "network"
 net_setup "$TRANSPORT"
@@ -193,6 +201,20 @@ kc_secret() {
 	name=$1; shift
 	kc create secret generic "$name" "$@" --dry-run=client -o yaml | kc apply -f - >/dev/null
 }
+# pods_ready <release> <seconds>: every pod of the Helm release is Ready.
+# "helm --wait" is not that: a container that starts, passes its first probe
+# and then crash-loops (the notification worker refusing its channels did)
+# left the role saying ready.
+pods_ready() {
+	kc wait --for=condition=Ready pod -l "app.kubernetes.io/instance=$1" --timeout="${2}s" >/dev/null
+}
+# restarts <release>: the containers' restart count, summed.
+restarts() {
+	kc get pods -l "app.kubernetes.io/instance=$1" \
+		-o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{end}' |
+		awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
+}
+
 if kc get secret artio-orchestra-postgres-auth >/dev/null 2>&1; then
 	db_pass=$(kc get secret artio-orchestra-postgres-auth -o 'jsonpath={.data.password}' | base64 -d)
 else
@@ -206,10 +228,13 @@ dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_OR
 kc_secret artio-orchestra-master-postgres --from-literal=dsn="$dsn"
 kc_secret artio-orchestra-bus-database --from-literal=dsn="$dsn"
 unset db_pass dsn
-# The delivery worker refuses to start without a channel. Nothing in this
-# estate authors a NOTIFY action, so both point at the discard port.
+# The delivery worker refuses to start without a channel, and a channel URL
+# is an own link: https, which Orchestra v1.6 checks at start (plain http is
+# allowed only to loopback behind a development flag, which an estate does
+# not set). Nothing in this estate authors a NOTIFY action, so both channels
+# point at https on the loopback discard port: valid, and never delivered to.
 kc_secret artio-orchestra-notification-webhooks \
-	--from-literal=webhooks.json='{"estate":"http://127.0.0.1:9/notifications","sla":"http://127.0.0.1:9/sla"}'
+	--from-literal=webhooks.json='{"estate":"https://127.0.0.1:9/notifications","sla":"https://127.0.0.1:9/sla"}'
 
 db_values=/etc/xogta/artio-orchestra-postgres-values.yaml
 cat >"$db_values" <<EOF
@@ -233,6 +258,7 @@ EOF
 helm upgrade --install artio-orchestra-postgres "$CHARTS/postgres" \
 	--namespace "$ARTIO_ORCHESTRA_NS" -f "$db_values" --wait --timeout 10m >/dev/null ||
 	{ kc get pods; fail "the control plane's database did not become ready"; }
+pods_ready artio-orchestra-postgres 600 || { kc get pods; fail "the control plane's database pods are not Ready"; }
 say "database up"
 
 step "master"
@@ -292,11 +318,54 @@ fi
 helm upgrade --install artio-orchestra-master "$CHARTS/master" \
 	--namespace "$ARTIO_ORCHESTRA_NS" -f "$values" --wait --timeout 15m >/dev/null ||
 	{ kc get pods; fail "the master chart did not become ready"; }
+pods_ready artio-orchestra-master 600 || { kc get pods; fail "the master pods are not Ready"; }
 
-# One way in, on the mesh: a NodePort the mesh address answers on. The chart's
-# Service is ClusterIP, which nothing outside the cluster can reach.
-k3s kubectl -n "$ARTIO_ORCHESTRA_NS" patch service artio-orchestra-master-api \
-	-p "{\"spec\":{\"type\":\"NodePort\",\"ports\":[{\"port\":$ARTIO_ORCHESTRA_API_PORT,\"targetPort\":$ARTIO_ORCHESTRA_API_PORT,\"nodePort\":$ARTIO_ORCHESTRA_NODEPORT,\"name\":\"http\"}]}}" >/dev/null
+step "api over https"
+# One way in, on the mesh, over TLS. The chart's Service is ClusterIP and stays
+# so (an earlier estate patched it to a plain-http NodePort, which this
+# removes): stunnel on this host answers https on the mesh address with the
+# host's estate certificate and forwards to the Service's cluster address,
+# which only this host can reach. Clients verify against the estate CA.
+if [ "$(kc get service artio-orchestra-master-api -o jsonpath='{.spec.type}')" != ClusterIP ]; then
+	kc patch service artio-orchestra-master-api --type=json \
+		-p '[{"op":"replace","path":"/spec/type","value":"ClusterIP"},{"op":"remove","path":"/spec/ports/0/nodePort"}]' >/dev/null
+fi
+api_ip=$(kc get service artio-orchestra-master-api -o jsonpath='{.spec.clusterIP}')
+[ -n "$api_ip" ] || fail "the master API Service has no cluster address"
+stunnel_bin=$(command -v stunnel4 || command -v stunnel || true)
+[ -n "$stunnel_bin" ] || fail "stunnel is not installed"
+install -d -m 0755 /etc/xogta/stunnel
+cat >/etc/xogta/stunnel/artio-orchestra-api.conf <<EOF
+; Written by the estate installer: the Artio Orchestra Master API on the
+; mesh, https with this host's estate certificate.
+foreground = yes
+pid =
+[artio-orchestra-api]
+accept = $THIS_BIND_IP:$ARTIO_ORCHESTRA_API_TLS_PORT
+connect = $api_ip:$ARTIO_ORCHESTRA_API_PORT
+cert = $TLS/host.crt
+key = $TLS/host.key
+sslVersionMin = TLSv1.2
+EOF
+install_unit xogta-orchestra-api-tls.service <<EOF
+[Unit]
+Description=Artio Orchestra Master API over https on the mesh (stunnel)
+After=network-online.target k3s.service
+Wants=network-online.target
+
+[Service]
+ExecStart=$stunnel_bin /etc/xogta/stunnel/artio-orchestra-api.conf
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl restart xogta-orchestra-api-tls.service
 
 step "metrics"
 metrics_node
@@ -308,10 +377,23 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
 
 step "ready"
-if wait_http "http://$THIS_BIND_IP:$ARTIO_ORCHESTRA_NODEPORT/health/ready" 120; then
-	say "artio-orchestra master ready at http://$THIS_BIND_IP:$ARTIO_ORCHESTRA_NODEPORT"
+# Ready means every pod is Ready and stays so (no container restarting over
+# a minute), and the API answers on the mesh over https, verified against the
+# estate CA.
+before=$(restarts artio-orchestra-master)
+sleep 60
+if ! pods_ready artio-orchestra-master 120 || ! pods_ready artio-orchestra-postgres 120; then
+	kc get pods
+	fail "a control-plane pod is not Ready"
+fi
+after=$(restarts artio-orchestra-master)
+[ "$before" = "$after" ] ||
+	{ kc get pods; fail "the master's containers restarted $((after - before)) time(s) in the last minute"; }
+url=https://$THIS_BIND_IP:$ARTIO_ORCHESTRA_API_TLS_PORT
+if wait_http "$url/health/ready" 120 "$TLS/ca.pem"; then
+	say "artio-orchestra master ready at $url (estate CA)"
 else
-	k3s kubectl -n "$ARTIO_ORCHESTRA_NS" get pods
-	fail "the master API did not answer /health/ready"
+	kc get pods
+	fail "the master API did not answer /health/ready at $url"
 fi
 say "done: artio-orchestra. kubeconfig at /etc/rancher/k3s/k3s.yaml"
