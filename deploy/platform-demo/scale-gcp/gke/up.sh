@@ -123,6 +123,20 @@ step_image() {
 		--secret id=artio_token,env=ARTIO_DOWNLOAD_TOKEN -t "$REPO/artio-orchestra-agent:$VERSION" --push "$H/gke"
 }
 
+# put_secret NAME KEY=VALUE...: create or replace a Secret in artio-orchestra
+# with no value on a command line (ps shows a process's arguments to every
+# user): the manifest goes to kubectl on stdin, each value base64-encoded by
+# the shell's printf, a builtin, as cloud/artio/daemon.sh does.
+put_secret() {
+	_ps_name=$1; shift
+	{
+		printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: Opaque\ndata:\n' "$_ps_name"
+		for _ps_kv in "$@"; do
+			printf '  %s: %s\n' "${_ps_kv%%=*}" "$(printf '%s' "${_ps_kv#*=}" | base64 | tr -d '\n')"
+		done
+	} | kubectl -n artio-orchestra apply -f - >/dev/null
+}
+
 step_bus() {
 	say "bus: artio-orchestra-bus in the cluster"
 	export KUBECONFIG="$KUBE"
@@ -130,8 +144,8 @@ step_bus() {
 	if ! kubectl -n artio-orchestra get secret artio-orchestra-bus-password >/dev/null 2>&1; then
 		(umask 077; openssl rand -hex 24 | tr -d "\n" >"$ST/bus-password")
 		kubectl -n artio-orchestra create secret generic artio-orchestra-bus-password --from-file=password="$ST/bus-password" >/dev/null
-		kubectl -n artio-orchestra create secret generic artio-orchestra-bus-database \
-			--from-literal=dsn="postgres://artio-orchestra:$(cat "$ST/bus-password")@artio-orchestra-bus.artio-orchestra.svc.cluster.local:5432/artio-orchestra?sslmode=disable" >/dev/null
+		put_secret artio-orchestra-bus-database \
+			dsn="postgres://artio-orchestra:$(cat "$ST/bus-password")@artio-orchestra-bus.artio-orchestra.svc.cluster.local:5432/artio-orchestra?sslmode=disable"
 	fi
 	kubectl apply -f "$H/gke/bus.yaml"
 	kubectl -n artio-orchestra rollout status statefulset/artio-orchestra-bus --timeout=10m

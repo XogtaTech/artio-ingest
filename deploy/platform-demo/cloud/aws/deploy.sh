@@ -25,12 +25,23 @@ if [ "${PUSH:-1}" = 1 ]; then push artio-orchestra-master:demo artio-orchestra-m
 aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER" >/dev/null
 kubectl apply -f "$D/cloud/aws/k8s/namespace-and-storage.yaml"
 NS=artio-orchestra; BUS=artio-orchestra-bus.artio-orchestra.svc.cluster.local
-# apply_secret NAME ARGS...: create or replace a generic Secret.
-apply_secret() { n=$1; shift; kubectl -n $NS create secret generic "$n" "$@" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; }
+# put_secret NAME KEY=VALUE...: create or replace a Secret in artio-orchestra
+# with no value on a command line (ps shows a process's arguments to every
+# user): the manifest goes to kubectl on stdin, each value base64-encoded by
+# the shell's printf, a builtin, as cloud/artio/daemon.sh does.
+put_secret() {
+  _ps_name=$1; shift
+  {
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: Opaque\ndata:\n' "$_ps_name"
+    for _ps_kv in "$@"; do
+      printf '  %s: %s\n' "${_ps_kv%%=*}" "$(printf '%s' "${_ps_kv#*=}" | base64 | tr -d '\n')"
+    done
+  } | kubectl -n artio-orchestra apply -f - >/dev/null
+}
 # secret_password NAME: the password in Secret NAME, made the first time.
 secret_password() {
   kubectl -n $NS get secret "$1" >/dev/null 2>&1 ||
-    kubectl -n $NS create secret generic "$1" --from-literal=password="$(openssl rand -hex 16)" >/dev/null
+    put_secret "$1" password="$(openssl rand -hex 16)"
   kubectl -n $NS get secret "$1" -o jsonpath='{.data.password}' | base64 -d
 }
 # Three logins. The bootstrap superuser's password only starts PostgreSQL;
@@ -79,11 +90,11 @@ BUS_SANS="$SANS" "$D/cloud/aws/bus-renew.sh"
 CA_PATH=/var/run/artio-orchestra/postgres-ca/ca.crt
 MASTER_DSN="postgresql://artio_orchestra_master:$MASTER_PW@$BUS:5432/artio-orchestra?sslmode=verify-full&sslrootcert=$CA_PATH"
 AGENT_DSN="postgresql://artio_orchestra_agent:$AGENT_PW@$BUS:5432/artio-orchestra?sslmode=verify-full&sslrootcert=$CA_PATH"
-apply_secret artio-orchestra-master-postgres --from-literal=dsn="$MASTER_DSN"
-apply_secret artio-orchestra-master-bus --from-literal=dsn="$MASTER_DSN"
-apply_secret artio-orchestra-bus-agent --from-literal=dsn="$AGENT_DSN"
+put_secret artio-orchestra-master-postgres dsn="$MASTER_DSN"
+put_secret artio-orchestra-master-bus dsn="$MASTER_DSN"
+put_secret artio-orchestra-bus-agent dsn="$AGENT_DSN"
 # The notification delivery wants at least one channel, so it gets an inert one.
-apply_secret artio-orchestra-notification-webhooks --from-literal=webhooks.json='{"demo":"http://artio-orchestra-bus.artio-orchestra.svc.cluster.local:9/"}'
+put_secret artio-orchestra-notification-webhooks webhooks.json='{"demo":"http://artio-orchestra-bus.artio-orchestra.svc.cluster.local:9/"}'
 HBA_BEFORE=$(kubectl -n $NS get configmap artio-orchestra-bus-hba -o jsonpath='{.data}' 2>/dev/null || true)
 kubectl apply -f "$D/cloud/aws/k8s/bus-postgres.yaml"
 if [ -n "$HBA_BEFORE" ] && [ "$HBA_BEFORE" != "$(kubectl -n $NS get configmap artio-orchestra-bus-hba -o jsonpath='{.data}')" ]; then

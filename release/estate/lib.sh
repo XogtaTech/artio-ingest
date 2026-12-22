@@ -1132,3 +1132,47 @@ units_ready() {
 	done
 	return "$_ur_ok"
 }
+
+# kube_secret <namespace> <name> [--type=<type>] <key> <value> [<key> <value> ...]
+#
+# Creates or replaces a Secret through k3s kubectl without a value on any
+# command line: a process's argument list is readable by every user on the
+# host (ps, /proc/<pid>/cmdline), and --from-literal and --docker-password put
+# the value there. Each value is written, by the shell's own printf, to a 0600
+# file in a 0700 directory that kubectl reads with --from-file; the manifest
+# goes to kubectl apply on stdin, and the directory is removed afterwards.
+kube_secret() {
+	_ks_ns=$1 _ks_name=$2
+	shift 2
+	_ks_type=""
+	case ${1:-} in --type=*) _ks_type=$1; shift ;; esac
+	{ [ $# -ge 2 ] && [ $(($# % 2)) = 0 ]; } || fail "kube_secret $_ks_name: give <key> <value> pairs"
+	_ks_dir=$(mktemp -d)
+	chmod 0700 "$_ks_dir"
+	_ks_args="" _ks_i=0
+	while [ $# -gt 0 ]; do
+		case $1 in
+			"" | *[!A-Za-z0-9._-]* ) rm -rf "$_ks_dir"; fail "kube_secret $_ks_name: key '$1' is not [A-Za-z0-9._-]" ;;
+		esac
+		_ks_i=$((_ks_i + 1))
+		(umask 077; printf '%s' "$2" >"$_ks_dir/$_ks_i")
+		_ks_args="$_ks_args --from-file=$1=$_ks_dir/$_ks_i"
+		shift 2
+	done
+	_ks_rc=0
+	# shellcheck disable=SC2086 # keys are checked above and the paths are mktemp's: no spaces or globs
+	k3s kubectl -n "$_ks_ns" create secret generic "$_ks_name" $_ks_type $_ks_args --dry-run=client -o yaml |
+		k3s kubectl -n "$_ks_ns" apply -f - >/dev/null || _ks_rc=$?
+	rm -rf "$_ks_dir"
+	return "$_ks_rc"
+}
+
+# dockerconfigjson <registry> <username> <token>: a registry credential as
+# kubernetes.io/dockerconfigjson holds it, built in the shell so neither value
+# is an argument to a command (base64 reads its input on stdin).
+dockerconfigjson() {
+	case $2$3 in *'"'* | *'\'* ) fail "the $1 username or token contains a quote or a backslash" ;; esac
+	_dc_auth=$(printf '%s:%s' "$2" "$3" | base64 | tr -d '\n')
+	printf '{"auths":{"%s":{"username":"%s","password":"%s","auth":"%s"}}}' "$1" "$2" "$3" "$_dc_auth"
+	unset _dc_auth
+}
