@@ -269,14 +269,21 @@ saying what was applied.
 - `ARTIO_CONNECTORS_SANDBOX_READ=/path/ca.pem:/other` grants more
   read-only paths, such as a TLS CA file a connector's options name.
 - `ARTIO_CONNECTORS_SANDBOX=strict` refuses to run a connector the kernel
-  cannot fully sandbox.
+  cannot fully sandbox. It needs Linux 6.12 or later (Landlock ABI 6) with
+  seccomp, and on an older kernel names each missing right. Before Linux
+  7.1 it takes away Unix sockets with seccomp, because Landlock cannot
+  limit them by path there.
 - `=off` turns the sandbox off.
 
 What is **not** enforced:
 - Network limits are by TCP port, never by host. UDP is not limited.
-  An unsigned connector's network is not limited at all.
-- On kernels whose Landlock cannot restrict Unix sockets by path, a
-  connector can reach any socket the account can, such as Docker's.
+  An unsigned connector's network is not limited at all, by design, and
+  the log line says so.
+- Outside strict mode, older kernels leave more open, and the log line names
+  each gap. Before Linux 6.2, files can be truncated. Before 6.12, any
+  process of the account can be signalled and abstract Unix sockets can be
+  reached. Before 7.1, any Unix socket the account can reach by path (such
+  as Docker's) can be reached.
 - The seccomp filter is a deny-list, not a full sandbox.
 - There are no memory or CPU limits.
 - On macOS and Windows there is no sandbox at all.
