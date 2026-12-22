@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## v1.10.1 — 2026-12-22
+
+Fixes from iteration 17 and pentest round 4. artio-extract is released as
+`artio-extract/v1.8.1` (artio-connect v1.6.1; the avro fork by its own module
+path) and artio-decode as `artio-decode/v1.3.3` (mainframeconv v1.5.1); both
+now install with `go install …@version`. The other modules are as at
+v1.10.0: artio-run `v1.8.1`, artio-load `v1.6.1`, artio-ship `v1.6.0`,
+artio-secrets `v1.6.0`, artio-tokstage `v1.4.0`, artio-dq `v1.1.3`,
+artio-obs `v1.3.1`, artio-catalog `v1.1.1` and
+`third_party/iceberg-go/v0.8.0-artio.3`. No in-house module requires a
+pseudo-version.
 
 ### Changed
 - artio-extract requires artio-connect v1.6.1 (was v1.6.0). It logs one
@@ -13,6 +23,13 @@
   end-to-end test checks.
 
 ### Fixed
+- artio-extract and artio-decode install with `go install …@version`
+  (iteration 17 low "avro replace blocks `go install @version`"); they were
+  checkout-only. Neither go.mod has a `replace`: artio-extract requires
+  `github.com/xogtatech/avro/v2` v2.32.0, the XogtaTech hamba/avro fork with
+  the GO-2026-5046/5047/5048 fixes under its own module path, and avroguard
+  v0.2.1; artio-decode requires mainframeconv v1.5.1. The README's install
+  block names `artio-extract/v1.8.1` and `artio-decode/v1.3.3`.
 - `kube_secret` (`release/estate/lib.sh`) broke when `TMPDIR` held a space:
   the `--from-file` paths were word-split (iteration 17). Each path is now
   one argument, and the directory is made in `$TMPDIR` explicitly.
