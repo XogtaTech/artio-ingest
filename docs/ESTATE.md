@@ -680,9 +680,9 @@ refuses every connector. Ubuntu 22.04, Ubuntu 24.04 on an older kernel and
 Debian 12 hosts that run a connector must set
 `ARTIO_CONNECTORS_SANDBOX=strict-degraded` explicitly. Do that in the source
 host's `etc/artio-production.env`, which carries it as a commented example;
-it is never the default. Every load then logs a `WARNING:` naming the
-kernel's Landlock ABI and each right not enforced, and each run's manifest
-records it under `source.sandbox`. RHEL hosts are outside this installer, but
+it is never the default. The first connector load then logs one `WARNING:`
+naming the kernel's Landlock ABI and only the rights it leaves unenforced or
+to seccomp, and each run's manifest records it under `source.sandbox`. RHEL hosts are outside this installer, but
 the same choice applies to them. RHEL 10 runs strict, and RHEL 9.6 or later
 needs strict-degraded when its Landlock backport is below ABI 6. RHEL 8 and
 RHEL 9.0 to 9.5 have no Landlock, so both strict and strict-degraded refuse

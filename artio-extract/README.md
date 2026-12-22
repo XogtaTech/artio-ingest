@@ -277,8 +277,10 @@ saying what was applied.
   operator's explicit choice for an older kernel, never chosen for you. It
   applies every Landlock right the kernel has, and seccomp stands in where it
   can: `truncate(2)`, signals to other processes, and Unix sockets. Device
-  ioctls before 6.10 stay open. Each start logs a warning that names the
-  kernel's Landlock ABI and each right not enforced, and the manifest records
+  ioctls before 6.10 stay open. The first connector load logs one warning
+  that names the kernel's Landlock ABI and only the rights it leaves
+  unenforced or to seccomp (none from Linux 7.1, and no warning), and the
+  manifest records
   it (`source.sandbox`). Set it explicitly on Ubuntu 22.04 (where a
   `tcp-ports` manifest is refused), on Ubuntu 24.04 before the 24.04.3 HWE
   kernel, on Debian 12, and on RHEL 9.6 or later when its Landlock backport
@@ -341,7 +343,7 @@ a check at load only.
 ### Connector contract v2
 
 `connect -contract=v2` reads through artio-connect's contract v2
-(`connectv2`, artio-connect v1.6.0), which is stable under artio-connect's
+(`connectv2`, artio-connect v1.6.1), which is stable under artio-connect's
 `STABILITY.md` from v1.5.0, process protocol 2 included. The default is
 `-contract=v1`, and a contract asks for v2 with `source.contract: v2`.
 

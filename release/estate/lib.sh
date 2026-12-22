@@ -1140,38 +1140,65 @@ units_ready() {
 # host (ps, /proc/<pid>/cmdline), and --from-literal and --docker-password put
 # the value there. Each value is written, by the shell's own printf, to a 0600
 # file in a 0700 directory that kubectl reads with --from-file; the manifest
-# goes to kubectl apply on stdin, and the directory is removed afterwards.
-kube_secret() {
+# goes to kubectl apply on stdin.
+#
+# It runs in a subshell, so that its traps are its own: the directory is
+# removed on every way out, a refused key, a failed write, kubectl failing, or
+# a HUP, INT or TERM part way through. Every path is passed as one argument,
+# so a TMPDIR with spaces in it works. A failure exits the subshell, so the
+# function returns non-zero, which stops a caller under set -e.
+kube_secret() (
 	_ks_ns=$1 _ks_name=$2
 	shift 2
 	_ks_type=""
 	case ${1:-} in --type=*) _ks_type=$1; shift ;; esac
 	{ [ $# -ge 2 ] && [ $(($# % 2)) = 0 ]; } || fail "kube_secret $_ks_name: give <key> <value> pairs"
-	_ks_dir=$(mktemp -d)
-	chmod 0700 "$_ks_dir"
-	_ks_args="" _ks_i=0
-	while [ $# -gt 0 ]; do
+	_ks_dir=""
+	trap '[ -z "$_ks_dir" ] || rm -rf -- "$_ks_dir"' EXIT
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	_ks_dir=$(mktemp -d "${TMPDIR:-/tmp}/artio-secret.XXXXXX") || fail "kube_secret $_ks_name: cannot make a temporary directory"
+	chmod 0700 "$_ks_dir" || fail "kube_secret $_ks_name: cannot make $_ks_dir private"
+	# Each pair is taken off the front of the arguments and its
+	# --from-file=<key>=<path> put on the end, so that after the loop the
+	# arguments are exactly kubectl's, each one word whatever the path holds.
+	_ks_n=$(($# / 2)) _ks_i=0
+	while [ "$_ks_i" -lt "$_ks_n" ]; do
 		case $1 in
-			"" | *[!A-Za-z0-9._-]* ) rm -rf "$_ks_dir"; fail "kube_secret $_ks_name: key '$1' is not [A-Za-z0-9._-]" ;;
+			"" | *[!A-Za-z0-9._-]* ) fail "kube_secret $_ks_name: key '$1' is not [A-Za-z0-9._-]" ;;
 		esac
 		_ks_i=$((_ks_i + 1))
-		(umask 077; printf '%s' "$2" >"$_ks_dir/$_ks_i")
-		_ks_args="$_ks_args --from-file=$1=$_ks_dir/$_ks_i"
+		(umask 077; printf '%s' "$2" >"$_ks_dir/$_ks_i") || fail "kube_secret $_ks_name: cannot write the value of $1"
+		_ks_key=$1
 		shift 2
+		set -- "$@" "--from-file=$_ks_key=$_ks_dir/$_ks_i"
 	done
-	_ks_rc=0
-	# shellcheck disable=SC2086 # keys are checked above and the paths are mktemp's: no spaces or globs
-	k3s kubectl -n "$_ks_ns" create secret generic "$_ks_name" $_ks_type $_ks_args --dry-run=client -o yaml |
-		k3s kubectl -n "$_ks_ns" apply -f - >/dev/null || _ks_rc=$?
-	rm -rf "$_ks_dir"
-	return "$_ks_rc"
-}
+	k3s kubectl -n "$_ks_ns" create secret generic "$_ks_name" ${_ks_type:+"$_ks_type"} "$@" --dry-run=client -o yaml |
+		k3s kubectl -n "$_ks_ns" apply -f - >/dev/null
+)
 
 # dockerconfigjson <registry> <username> <token>: a registry credential as
 # kubernetes.io/dockerconfigjson holds it, built in the shell so neither value
-# is an argument to a command (base64 reads its input on stdin).
+# is an argument to a command (base64 reads its input on stdin). A value with a
+# quote, a backslash or a control character (newline, tab, escape, DEL...) is
+# refused, naming which of the three it is and never echoing it: JSON would
+# need it escaped, and none belongs in a registry, username or token. Call it
+# in an assignment, not inside another command's arguments, so that a refusal
+# stops a caller under set -e.
 dockerconfigjson() {
-	case $2$3 in *'"'* | *'\'* ) fail "the $1 username or token contains a quote or a backslash" ;; esac
+	for _dc_what in registry username password; do
+		case $_dc_what in
+			registry ) _dc_v=$1 ;;
+			username ) _dc_v=$2 ;;
+			password ) _dc_v=$3 ;;
+		esac
+		case $_dc_v in
+			*[[:cntrl:]]* ) unset _dc_v; fail "dockerconfigjson: the $_dc_what contains a control character (refused; the value is not shown)" ;;
+			*'"'* | *'\'* ) unset _dc_v; fail "dockerconfigjson: the $_dc_what contains a quote or a backslash (refused; the value is not shown)" ;;
+		esac
+	done
+	unset _dc_v _dc_what
 	_dc_auth=$(printf '%s:%s' "$2" "$3" | base64 | tr -d '\n')
 	printf '{"auths":{"%s":{"username":"%s","password":"%s","auth":"%s"}}}' "$1" "$2" "$3" "$_dc_auth"
 	unset _dc_auth
