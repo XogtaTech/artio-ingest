@@ -94,6 +94,109 @@ then ok "the dockerconfigjson carries the registry credential"; else no "the doc
 if (run kube_secret artio-orchestra bad 'a key' v) >/dev/null 2>&1; then no "a key with a space was accepted"; else ok "a key outside [A-Za-z0-9._-] is refused"; fi
 if (run kube_secret artio-orchestra bad password) >/dev/null 2>&1; then no "a key without a value was accepted"; else ok "a key without a value is refused"; fi
 
+# A TMPDIR with spaces in it (iteration 17): each --from-file path is one
+# argument, and the values still arrive whole.
+spaced="$tmp/tmp dir with spaces"
+mkdir -p "$spaced"
+if (TMPDIR=$spaced; export TMPDIR; run kube_secret artio-orchestra spaced password "$pass" dsn "$dsn") &&
+	[ "$(cat "$LOG/files/password")" = "$pass" ] && [ "$(cat "$LOG/files/dsn")" = "$dsn" ]; then
+	ok "kube_secret works with a TMPDIR containing spaces"
+else
+	no "kube_secret fails with a TMPDIR containing spaces"
+fi
+case $(sed -n 1p "$LOG/dirs") in
+	"$spaced"/*) ok "the secret directory is made in TMPDIR" ;;
+	*) no "the secret directory is not in TMPDIR: $(sed -n 1p "$LOG/dirs")" ;;
+esac
+if grep -Fx -e "--from-file=password=$(sed -n 1p "$LOG/dirs")/1" "$LOG/argv" >/dev/null; then
+	ok "each --from-file path reaches kubectl as one argument"
+else
+	no "a --from-file path was split"
+fi
+# left_in <dir>: what is left in dir, after giving a dying process up to 5 s.
+left_in() {
+	_li=0
+	while [ "$_li" -lt 50 ] && [ -n "$(ls -A "$1")" ]; do sleep 0.1; _li=$((_li + 1)); done
+	ls -A "$1"
+}
+if [ -z "$(left_in "$spaced")" ]; then ok "the secret directory is removed after a run"; else no "a run left $(ls -A "$spaced") in TMPDIR"; fi
+
+# The secret directory goes on every way out (iteration 17): a refused key part
+# way through the pairs, kubectl failing, and a TERM part way through the loop.
+if (TMPDIR=$spaced; export TMPDIR; run kube_secret artio-orchestra bad k1 v1 k2 v2 'bad key' v3 k4 v4) >/dev/null 2>&1; then
+	no "a bad key part way through was accepted"
+elif [ -z "$(left_in "$spaced")" ]; then
+	ok "a key refused part way through leaves no secret directory"
+else
+	no "a key refused part way through left $(ls -A "$spaced") in TMPDIR"
+fi
+cat >"$tmp/bin/k3s-fails" <<'STUB'
+#!/bin/sh
+exit 1
+STUB
+chmod +x "$tmp/bin/k3s-fails"
+if (TMPDIR=$spaced; export TMPDIR; k3s() { "$tmp/bin/k3s-fails" "$@"; }; run kube_secret artio-orchestra x password "$pass") >/dev/null 2>&1; then
+	no "kube_secret succeeded although kubectl failed"
+elif [ -z "$(left_in "$spaced")" ]; then
+	ok "kubectl failing leaves no secret directory"
+else
+	no "kubectl failing left $(ls -A "$spaced") in TMPDIR"
+fi
+# Killed mid-loop: ten pairs, with the loop held at the sixth (umask, which
+# the loop calls before each write, is a function here that waits there), run
+# in a session of their own so that the TERM reaches every process of it, sent
+# once the fifth value is written.
+rm -rf "$LOG"; mkdir -p "$LOG"
+TMPDIR=$spaced python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+	sh -c '. "$1/lib.sh"
+		umask() { [ "$_ks_i" != 6 ] || sleep 60; command umask "$@"; }
+		kube_secret artio-orchestra big k1 v1 k2 v2 k3 v3 k4 v4 k5 v5 k6 v6 k7 v7 k8 v8 k9 v9 k10 v10' sh "$ESTATE" &
+victim=$!
+seen="" waited=0
+while [ -z "$seen" ] && [ "$waited" -lt 3000 ]; do
+	for d in "$spaced"/*/; do
+		[ -e "${d}5" ] && seen=$d
+	done
+	[ -n "$seen" ] || { sleep 0.01; waited=$((waited + 1)); }
+done
+# The session's process group (its id is the leader's pid): dash's kill does
+# not take a negative pid after --, so Python sends it.
+python3 -I -c 'import os, signal, sys; os.killpg(int(sys.argv[1]), signal.SIGTERM)' "$victim"
+wait "$victim" || true
+if [ -z "$seen" ]; then
+	no "the killed run never wrote its fifth value; the test proves nothing"
+elif [ -e "$LOG/argv" ]; then
+	no "the run reached kubectl before it was killed; the test proves nothing"
+elif [ -z "$(left_in "$spaced")" ]; then
+	ok "a kube_secret killed with TERM mid-loop removes its secret directory"
+else
+	no "a kube_secret killed with TERM mid-loop left $(ls -A "$spaced") in TMPDIR"
+fi
+
+# dockerconfigjson refuses a control character in the registry, username or
+# password, naming which and never printing the value (iteration 17).
+esc=$(printf '\033') tab=$(printf '\t') del=$(printf '\177') nl='
+'
+for c in "$nl" "$tab" "$esc" "$del"; do
+	for which in registry username password; do
+		r=ghcr.io u=$user p=$token
+		case $which in
+			registry ) r="ghcr.io${c}evil" ;;
+			username ) u="estate${c}bot" ;;
+			password ) p="${token}${c}x" ;;
+		esac
+		if err=$( (dockerconfigjson "$r" "$u" "$p" >/dev/null) 2>&1); then
+			no "dockerconfigjson accepted a control character ($(printf '%s' "$c" | od -An -c | tr -d ' ')) in the $which"
+		elif case $err in *"the $which contains a control character"*) false ;; *) true ;; esac; then
+			no "dockerconfigjson's refusal does not name the $which: $err"
+		elif printf '%s' "$err" | grep -F -e "$token" -e evil -e estate >/dev/null; then
+			no "dockerconfigjson's refusal echoes the value"
+		else
+			ok "dockerconfigjson refuses a control character in the $which ($(printf '%s' "$c" | od -An -c | tr -d ' ')), naming it, value not shown"
+		fi
+	done
+done
+
 # The orchestra role creates its Secrets only through kube_secret.
 setup=$ESTATE/roles/orchestra/setup.sh
 if grep -n -e '--from-literal' -e '--docker-password' -e 'create secret docker-registry' "$setup"; then

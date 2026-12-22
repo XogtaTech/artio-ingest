@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- artio-extract requires artio-connect v1.6.1 (was v1.6.0). It logs one
+  strict-degraded `WARNING:` per process, naming only the rights the
+  kernel's Landlock ABI leaves unenforced or to seccomp (iteration 17), caps
+  a script connector's sealed copy (`process.Options.MaxScriptBytes`, 16 MiB
+  by default), and its CI runs an adversarial connector under every sandbox
+  level (pentest round 4, surface C). The manifest's `source.sandbox` still
+  records the level (`mode`) and the rest of artio-connect's report, as the
+  end-to-end test checks.
+
+### Fixed
+- `kube_secret` (`release/estate/lib.sh`) broke when `TMPDIR` held a space:
+  the `--from-file` paths were word-split (iteration 17). Each path is now
+  one argument, and the directory is made in `$TMPDIR` explicitly.
+- `kube_secret` left its directory of secret values behind when it failed
+  part way through, or was killed (iteration 17). It now runs in a subshell
+  with its own traps: the directory goes on every way out, a refused key, a
+  failed write, kubectl failing, HUP, INT or TERM. A failure returns
+  non-zero instead of exiting the caller's shell, which still stops a caller
+  under `set -e`.
+- `dockerconfigjson` accepted control characters (iteration 17). A
+  registry, username or password with one (newline, tab, escape, DEL...) is
+  now refused with an error naming which of the three it is, never the
+  value. The orchestra role builds the config in an assignment first, so a
+  refusal stops the role rather than writing an empty pull secret.
+- Stale version mentions (iteration 17): `release/etc/artio-production.env`
+  said strict refuses older kernels "from artio-connect v1.5.1"; it now
+  states the behaviour of the pinned release. `artio-extract/README.md`
+  names v1.6.1 as the pinned connect, `docs/COMPATIBILITY.md` gomainframe
+  v1.5.0 (the pin, was v1.3.0), and the env file, extract README and
+  `docs/ESTATE.md` describe the single strict-degraded warning.
+- Tests, in `release/estate/test/secrets-off-argv-test.sh` (CI): a `TMPDIR`
+  with spaces; a refused key part way through, kubectl failing, and a TERM
+  to the process group mid-loop each leave no secret directory; a control
+  character in each dockerconfigjson field is refused, named and not shown.
+  Each fails on v1.10.0.
+
 ## v1.10.0 — 2026-12-22
 
 artio-extract changed: it is released as `artio-extract/v1.8.0`, on

@@ -171,9 +171,11 @@ if [ -r /etc/xogta/secrets.env ]; then
 fi
 if [ -n "${GHCR_USERNAME:-}" ] && [ -n "${GHCR_TOKEN:-}" ]; then
 	# The token never reaches a command line (kube_secret, lib.sh).
+	# An assignment, so that dockerconfigjson refusing a value stops the role.
+	ghcr_config=$(dockerconfigjson ghcr.io "$GHCR_USERNAME" "$GHCR_TOKEN")
 	k3s kubectl -n "$ARTIO_ORCHESTRA_NS" delete secret ghcr --ignore-not-found >/dev/null
-	kube_secret "$ARTIO_ORCHESTRA_NS" ghcr --type=kubernetes.io/dockerconfigjson \
-		.dockerconfigjson "$(dockerconfigjson ghcr.io "$GHCR_USERNAME" "$GHCR_TOKEN")"
+	kube_secret "$ARTIO_ORCHESTRA_NS" ghcr --type=kubernetes.io/dockerconfigjson .dockerconfigjson "$ghcr_config"
+	unset ghcr_config
 	pull_secret=ghcr
 	say "image pull secret installed for ghcr.io"
 elif ls /opt/xogta/images/*.tar >/dev/null 2>&1; then
