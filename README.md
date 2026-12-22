@@ -267,12 +267,12 @@ way. They read Avro with the XogtaTech fork of hamba/avro
 (`github.com/xogtatech/avro/v2`, artio-decode through mainframeconv and
 avroguard), which has its own module path and is required like any module:
 
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.8.0
-    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.2
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.8.1
+    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.3
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.10.0 ships artio-decode v1.3.2, artio-extract v1.8.0, artio-load v1.6.1,
+v1.10.1 ships artio-decode v1.3.3, artio-extract v1.8.1, artio-load v1.6.1,
 artio-run v1.8.1, artio-ship v1.6.0, artio-secrets v1.6.0, artio-tokstage
 v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1, artio-catalog v1.1.1 and the
 iceberg-go fork `third_party/iceberg-go/v0.8.0-artio.3`. Each release in
