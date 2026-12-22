@@ -16,7 +16,8 @@ require (
 	github.com/sijms/go-ora/v2 v2.8.19
 	github.com/thda/tds v0.1.7
 	github.com/xogtatech/artio-ingest/artio-secrets v1.6.0
-	github.com/xogtatech/avroguard v0.2.0
+	github.com/xogtatech/avro/v2 v2.32.0
+	github.com/xogtatech/avroguard v0.2.1
 	github.com/xogtatech/gomainframe v1.5.0
 	github.com/xogtatech/mainframeconv v1.5.0
 	gocloud.dev v0.46.0
@@ -116,7 +117,6 @@ require (
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/flatbuffers v25.12.19+incompatible // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/hamba/avro/v2 v2.31.0
 	github.com/ibmruntimes/go-recordio/v2 v2.0.0-20240416213906-ae0ad556db70 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
@@ -159,5 +159,3 @@ require (
 // building that variant:
 //   go get github.com/alexbrainman/odbc@latest
 // go mod tidy fills the indirect block (pgpassfile, edwards25519, etc).
-
-replace github.com/hamba/avro/v2 => github.com/xogtatech/avro/v2 v2.31.0-artio.2
