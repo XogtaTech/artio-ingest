@@ -291,7 +291,8 @@ cmd_reboot() {
 		ssh -o ConnectTimeout=3 "root@$ip" true 2>/dev/null && break
 		sleep 2
 	done
-	# ready: every enabled xogta unit active, the custody gateway ready, and
+	# ready: every enabled xogta unit up (units_ready in lib.sh: a timer's
+	# oneshot is done when it has run), the custody gateway ready, and
 	# on an orchestra host what estate.sh status checks: every control-plane
 	# pod Ready (or Completed) with none waiting, and the Master API answering
 	# 200 on https /health/ready, verified against the estate CA. Its stunnel
@@ -299,18 +300,10 @@ cmd_reboot() {
 	# so a unit check alone reported an orchestra host back ~70 s before its
 	# API answered.
 	ready() {
-		ssh "root@$ip" '. /etc/xogta/estate.conf; ok=yes
-			for p in $(systemctl list-unit-files "xogta-*.service" --no-legend | awk "{print \$1}"); do
-				systemctl is-enabled -q "$p" || continue
-				case $p in xogta-vault-unseal.service ) continue ;; esac
-				# A unit skipped by its own condition (xogta-thp in a container).
-				# ConditionResult is "no" too for a unit not yet started this
-				# boot, whose condition was never checked: only a checked one
-				# (a condition timestamp) is skipped.
-				[ "$(systemctl show -p ConditionResult --value "$p")" = no ] &&
-					[ "$(systemctl show -p ConditionTimestampMonotonic --value "$p")" != 0 ] && continue
-				systemctl is-active -q "$p" || { echo "  $p: $(systemctl is-active "$p")"; ok=no; }
-			done
+		# lib.sh is function definitions only; units_ready is the one used.
+		{ cat "$HERE/lib.sh"; cat <<'EOF'
+			. /etc/xogta/estate.conf; ok=yes
+			units_ready || ok=no
 			[ -e /etc/systemd/system/xogta-tok-gateway.service ] &&
 				{ curl -fs -o /dev/null "http://$THIS_BIND_IP:9464/ready" || { echo "  gateway not ready"; ok=no; }; }
 			if [ -e /etc/systemd/system/xogta-orchestra-api-tls.service ]; then
@@ -322,7 +315,9 @@ cmd_reboot() {
 				code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 --cacert /etc/xogta/tls/ca.pem "https://$api/health/ready" 2>/dev/null || true)
 				[ "$code" = 200 ] || { echo "  orchestra api https://$api/health/ready: ${code:-no answer}"; ok=no; }
 			fi
-			[ $ok = yes ]'
+			[ $ok = yes ]
+EOF
+		} | ssh "root@$ip" sh -s
 	}
 	waited=0
 	until ready >/dev/null 2>&1; do

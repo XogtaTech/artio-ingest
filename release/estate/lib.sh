@@ -1096,3 +1096,39 @@ EOF
 	nft -f /etc/nftables.conf || fail "the firewall did not load (/etc/nftables.conf)"
 	systemctl enable nftables >/dev/null 2>&1 || true
 }
+
+# units_ready: every xogta unit this host runs is where it should be, printing
+# each that is not; false if any is not. rehearse-lxd.sh reboot asks it over
+# ssh until a restarted host is back.
+#
+# Only units enabled by name are asked: a static unit (no [Install]) is started
+# by something else, and xogta-seaweedfs-health.service is one, a Type=oneshot
+# its timer runs every minute and is inactive between runs. The timer, which
+# is enabled, is what is checked. A oneshot without RemainAfterExit is done
+# when it has run, so inactive with Result=success after a run this boot is
+# ready; a failed run, or none yet, is not. A unit skipped by its own condition (xogta-thp in a container) is not
+# expected to run; ConditionResult is "no" too for a unit not yet started this
+# boot, whose condition was never checked, so only a checked one (a condition
+# timestamp) is skipped. xogta-vault-unseal waits for an operator under
+# VAULT_UNSEAL=manual, so it is not asked.
+units_ready() {
+	_ur_ok=0
+	for _ur_u in $(systemctl list-unit-files 'xogta-*.service' 'xogta-*.timer' --no-legend | awk '{ print $1 }'); do
+		[ "$(systemctl is-enabled "$_ur_u")" = enabled ] || continue
+		case $_ur_u in xogta-vault-unseal.service ) continue ;; esac
+		[ "$(systemctl show -p ConditionResult --value "$_ur_u")" = no ] &&
+			[ "$(systemctl show -p ConditionTimestampMonotonic --value "$_ur_u")" != 0 ] && continue
+		_ur_state=$(systemctl is-active "$_ur_u") || true   # not active exits non-zero; the state is the answer
+		[ "$_ur_state" = active ] && continue
+		if [ "$_ur_state" = inactive ] &&
+			[ "$(systemctl show -p Type --value "$_ur_u")" = oneshot ] &&
+			[ "$(systemctl show -p RemainAfterExit --value "$_ur_u")" = no ] &&
+			[ "$(systemctl show -p Result --value "$_ur_u")" = success ] &&
+			[ "$(systemctl show -p ExecMainExitTimestampMonotonic --value "$_ur_u")" != 0 ]; then
+			continue
+		fi
+		printf '  %s: %s\n' "$_ur_u" "$_ur_state"
+		_ur_ok=1
+	done
+	return "$_ur_ok"
+}

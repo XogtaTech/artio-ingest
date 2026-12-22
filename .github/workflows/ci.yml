@@ -437,6 +437,11 @@ jobs:
       # reveal answers 503 "state".
       - name: custody vault principals carry what a reveal needs
         run: release/estate/test/custody-principals-test.sh
+      # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
+      # is back: a static timer-driven oneshot, inactive between runs, is not
+      # waited on, and a failed unit is not passed.
+      - name: reboot readiness asks the right units
+        run: release/estate/test/units-ready-test.sh
       # The reveal pipeline the estate runs (roles/target/reveal.sh), through
       # the artio-etl release the platform pins: a pipeline that engine
       # refuses (a landed table under --warehouse, say) fails here, not on an
