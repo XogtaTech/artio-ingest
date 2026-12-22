@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## v1.9.1 — 2026-12-22
+
+Modules released with it: `artio-run/v1.8.1` and `artio-extract/v1.7.1`,
+each re-pinned to `artio-obs/v1.3.1`, which was tagged ahead of it. The
+rest are as at v1.9.0: artio-decode `v1.3.2`, artio-load `v1.6.0`,
+artio-ship `v1.6.0`, artio-secrets `v1.6.0`, artio-tokstage `v1.4.0`,
+artio-dq `v1.1.3`, artio-catalog `v1.1.1` and
+`third_party/iceberg-go/v0.8.0-artio.3`. No module requires a
+pseudo-version. The blogstack cryptobench (not shipped) is re-pinned from
+artio-keyring client v1.5.0 to v1.6.0.
 
 ### Security
 - A customer telemetry endpoint is named in an error or log line by its
@@ -18,7 +27,10 @@
   drop it (`endpoint.WithoutURL`). artio-ship's webhook already did.
   Tests: a collector, gateway and OTLP endpoint with user info, a path and
   an `api_key`/`token` query, unreachable and answering 500, give errors
-  that name the origin and none of the rest; they fail on v1.9.0.
+  that name the origin and none of the rest; they fail on v1.9.0. With
+  artio-run on artio-obs v1.3.1, the "pushing run metrics" warning's error
+  attribute no longer carries the gateway's path or query either (a test
+  pushes to an unreachable gateway; it fails on artio-obs v1.3.0).
 - ci.yml's comment no longer calls `ci-required` the one check branch
   protection requires: protection requires it and the six security-scan
   checks.

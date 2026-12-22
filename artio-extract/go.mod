@@ -133,7 +133,7 @@ require (
 	github.com/xogtatech/artio-connect v1.5.0
 	github.com/xogtatech/artio-hana v0.3.0
 	github.com/xogtatech/artio-ingest/artio-dq v1.1.3
-	github.com/xogtatech/artio-ingest/artio-obs v1.3.0
+	github.com/xogtatech/artio-ingest/artio-obs v1.3.1
 	github.com/xogtatech/artio-ingest/artio-tokstage v1.4.0
 	github.com/xogtatech/artio-keyring/client v1.6.0
 	github.com/zeebo/xxh3 v1.1.0 // indirect
