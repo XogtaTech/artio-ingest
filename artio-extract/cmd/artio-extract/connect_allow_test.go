@@ -105,7 +105,7 @@ func TestAnUnlistedConnectorIsNeverRun(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	writeConnector(t, dir, "allowneverrun", marker)
 	t.Setenv(connectorsAllowEnv, writeAllow(t, "# empty"))
-	if _, err := registerExternal(dir, true); err == nil {
+	if _, _, err := registerExternal(dir, true); err == nil {
 		t.Fatal("an unlisted connector was registered")
 	}
 	if _, err := os.Stat(marker); err == nil {
@@ -117,8 +117,12 @@ func TestAnUnlistedConnectorIsNeverRun(t *testing.T) {
 	okMarker := filepath.Join(t.TempDir(), "ran")
 	path, sum := writeConnector(t, okDir, "allowloads", okMarker)
 	t.Setenv(connectorsAllowEnv, writeAllow(t, sum+"  "+path))
-	paths, err := registerExternal(okDir, true)
+	paths, boxes, err := registerExternal(okDir, true)
 	if err != nil || paths["allowloads"] != path {
 		t.Fatalf("listed connector: %v %v", paths, err)
+	}
+	// Each loaded connector comes with the sandbox it runs in.
+	if box, ok := boxes["allowloads"]; !ok || box.Mode == "" || box.OS != runtime.GOOS {
+		t.Fatalf("listed connector's sandbox: %+v (%v)", box, ok)
 	}
 }

@@ -128,3 +128,33 @@ func TestTheShippedProductionConfigRequiresSignaturesAndAStrictSandbox(t *testin
 		t.Fatal("the unsigned connector was run")
 	}
 }
+
+// strict-degraded, for a kernel below Linux 6.12, is in the shipped file only
+// as a commented example: production's setting stays strict, and the example
+// is a value artio-connect reads as strict-degraded.
+func TestTheShippedProductionConfigOffersStrictDegradedOnlyAsAComment(t *testing.T) {
+	env := readEnvFile(t, productionEnv)
+	if env[process.SandboxEnv] != "strict" {
+		t.Fatalf("%s = %q; production sets strict", process.SandboxEnv, env[process.SandboxEnv])
+	}
+	raw, err := os.ReadFile(productionEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	example := "# " + process.SandboxEnv + "=strict-degraded"
+	found := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == example {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("%s has no commented example %q", productionEnv, example)
+	}
+	if mode, err := process.ParseSandboxMode("strict-degraded"); err != nil || mode != process.SandboxStrictDegraded {
+		t.Fatalf("artio-connect reads strict-degraded as %v (%v)", mode, err)
+	}
+	if !strings.Contains(string(raw), "Linux 6.12") {
+		t.Fatalf("%s does not say strict needs Linux 6.12", productionEnv)
+	}
+}

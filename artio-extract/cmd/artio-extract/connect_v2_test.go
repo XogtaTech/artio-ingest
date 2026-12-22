@@ -499,6 +499,11 @@ func TestV2OutOfProcessMatchesV1(t *testing.T) {
 	if m.Output.Rows != 50 || m.Watermark.Value != "1998" {
 		t.Fatalf("incremental over protocol 2: %d rows, %+v", m.Output.Rows, m.Watermark)
 	}
+	// The manifest records the sandbox the installed connector ran in, as
+	// artio-connect decided it at load (the default mode here: on).
+	if b := m.Source.Sandbox; b == nil || b.Mode != "on" || b.OS != runtime.GOOS || b.Note == "" {
+		t.Fatalf("the installed connector's sandbox in the manifest: %+v", b)
+	}
 
 	// Without the credential the connector refuses, and says nothing of it.
 	setDSNFile(t, "wrong-pw")

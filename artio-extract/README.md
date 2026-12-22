@@ -269,7 +269,18 @@ saying what was applied.
 - `ARTIO_CONNECTORS_SANDBOX_READ=/path/ca.pem:/other` grants more
   read-only paths, such as a TLS CA file a connector's options name.
 - `ARTIO_CONNECTORS_SANDBOX=strict` refuses to run a connector the kernel
-  cannot fully sandbox.
+  cannot fully sandbox. It needs Landlock ABI 6, so Linux 6.12 or later
+  (RHEL 10, Debian 13, Ubuntu 24.04.3 HWE and later).
+- `=strict-degraded` is for an older kernel, and is never chosen for you.
+  It applies every Landlock right the kernel has, and seccomp stands in where
+  it can. Each load logs a `WARNING:` naming the kernel's ABI and each right
+  not enforced. Set it explicitly on Ubuntu 22.04 (where a `tcp-ports`
+  manifest is refused), on Ubuntu 24.04 before the 24.04.3 HWE kernel, on
+  Debian 12, and on RHEL 9.6 or later when its Landlock backport is below
+  ABI 6. RHEL 8 and RHEL 9.0 to 9.5 have no Landlock: there both `strict`
+  and `strict-degraded` refuse, and only `on` runs a connector (seccomp and
+  `no_new_privs`, no filesystem limits). artio-connect's README has the
+  table per distribution.
 - `=off` turns the sandbox off.
 
 What is **not** enforced:
@@ -300,6 +311,9 @@ stay as they are for development and for the demo; a test
 requires signatures, refuses an unsigned connector without running it, and
 selects the strict sandbox. On macOS and Windows `strict` refuses every
 installed connector, as there is no sandbox there; run production on Linux.
+`strict` needs Linux 6.12 or later. On an older kernel, replace it with
+`ARTIO_CONNECTORS_SANDBOX=strict-degraded`, which the file carries as a
+commented example. It is never the default.
 
 `ARTIO_CONNECTORS_ALLOW` still works, independently of signatures. It names
 a file in `sha256sum`'s format, one `<sha256>  <absolute path>` line per
@@ -318,7 +332,7 @@ a check at load only.
 ### Connector contract v2
 
 `connect -contract=v2` reads through artio-connect's contract v2
-(`connectv2`, artio-connect v1.5.0), which is stable under artio-connect's
+(`connectv2`, artio-connect v1.6.0), which is stable under artio-connect's
 `STABILITY.md` from v1.5.0, process protocol 2 included. The default is
 `-contract=v1`, and a contract asks for v2 with `source.contract: v2`.
 
@@ -374,6 +388,14 @@ What the host uses, when the connector declares it:
   `unreported`, never a verified transport. artio-hana (compiled in) and
   artio-connector-mongodb (installed, over protocol 2) report it from
   artio-hana v0.3.0 and artio-connector-mongodb v0.5.0.
+- **Sandbox.** For an installed connector, `source.sandbox` records what
+  confined its process on the run, as artio-connect decided at load
+  (`process.SandboxReport`). It holds `mode` (`on`, `strict`,
+  `strict-degraded` or `off`), `os`, the kernel's `landlock_abi`, `seccomp`,
+  `not_enforced` (each restriction this kernel did not enforce, and what it
+  leaves open), `substituted` (each Landlock right seccomp stood in for) and
+  the logged `note`. A compiled-in connector runs inside artio-extract and
+  records none.
 
 A connector with no v2 side of its own, compiled in or installed, is read
 through v1 under `-contract=v2`, and the command says so on stderr. An
