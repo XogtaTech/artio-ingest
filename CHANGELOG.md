@@ -22,6 +22,32 @@
 - ci.yml's comment no longer calls `ci-required` the one check branch
   protection requires: protection requires it and the six security-scan
   checks.
+- Estate: the Artio Orchestra Master API is served on the mesh over https
+  only. The chart's Service stays ClusterIP (the plain-http NodePort on
+  30080 is gone, and an earlier install's is turned back), and
+  `xogta-orchestra-api-tls` (stunnel) answers on port 30443 with the host's
+  estate certificate; the role's readiness check and `estate.sh status`
+  verify it against the estate CA.
+- Estate source hosts run every job under `etc/artio-production.env`: the
+  source archive ships it (package-estate.sh did not) and `role/run.sh` loads
+  it after `source.env`, so connectors load only signed, under the strict
+  sandbox. The role creates the connectors and trusted-keys directories,
+  owned by root.
+
+### Fixed
+- Estate reveal (`roles/target/reveal.sh`) delivers the clear values to a
+  `file` connection on an absolute local directory
+  (`<work>/reveal/<label>/out/out.parquet`) instead of a landed table under
+  `--warehouse`, which artio-etl v1.7.0 refuses (`EGRESS_REFUSED`: a landed
+  table is not on premises). CI now runs the estate's reveal pipeline, every
+  mode, through `artio-etl validate` at the pinned release (v1.7.0), so a
+  pipeline that engine refuses fails CI; the v1.9.0 pipeline fails it.
+- Estate orchestra role: the notification channels are https placeholders
+  (Orchestra v1.6 refuses plain http, and master-control crash-looped while
+  the role said ready), and "ready" now means every pod of each release
+  Ready (`kubectl wait`), no container restarting for a minute, and the API
+  answering over https. `estate.sh status` lists the orchestra host's pods
+  with readiness and restarts and marks an unhealthy one.
 
 ## v1.9.0 — 2026-12-22
 

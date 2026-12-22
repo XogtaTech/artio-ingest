@@ -460,6 +460,10 @@ for target in $targets; do
 		# a benchmark on a fresh host needs nothing copied by hand.
 		if [ "$role" = source ]; then
 			cp "$here/docs/measurements/100m-ebcdic/harness/cust100.cpy" "$root/role/cust100.cpy"
+			# The production environment every binary archive ships
+			# (release/package.sh): run.sh loads it for every job.
+			mkdir -p "$root/etc"
+			cp "$here/release/etc/artio-production.env" "$root/etc/artio-production.env"
 			# The reveal job runs on a source host as well as the target (estate.sh
 			# reveal): the same script, reading a copy of the target's catalog.
 			cp "$here/release/estate/roles/target/reveal.sh" "$root/role/reveal.sh"

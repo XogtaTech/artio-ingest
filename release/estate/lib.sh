@@ -132,11 +132,16 @@ install_unit() {
 
 # wait_http polls a URL until it answers 200, or gives up. A service that is
 # "started" is not a service that is ready, and the next step of an install
-# usually needs ready.
+# usually needs ready. wait_http <url> [tries] [ca file]: with a CA file the
+# server's certificate is verified against it.
 wait_http() {
-	url=$1 tries=${2:-60}
+	url=$1 tries=${2:-60} cafile=${3:-}
 	while [ "$tries" -gt 0 ]; do
-		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$url" 2>/dev/null || true)
+		if [ -n "$cafile" ]; then
+			code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 --cacert "$cafile" "$url" 2>/dev/null || true)
+		else
+			code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$url" 2>/dev/null || true)
+		fi
 		[ "$code" = 200 ] && return 0
 		tries=$((tries - 1))
 		sleep 1

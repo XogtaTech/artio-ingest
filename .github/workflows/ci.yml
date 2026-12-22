@@ -428,9 +428,25 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck -S warning release/estate/lib.sh release/estate/estate.sh release/estate/roles/*/setup.sh \
-            release/estate/test/pinned-downloads-test.sh
+            release/estate/roles/source/run.sh release/estate/roles/target/reveal.sh \
+            release/estate/package-estate.sh release/estate/test/*.sh
       - name: no download piped into a shell; checksum mismatch refused
         run: release/estate/test/pinned-downloads-test.sh
+      # The reveal pipeline the estate runs (roles/target/reveal.sh), through
+      # the artio-etl release the platform pins: a pipeline that engine
+      # refuses (a landed table under --warehouse, say) fails here, not on an
+      # installed estate. Bump ARTIO_ETL_VERSION with the platform's pin.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache: false
+      - name: estate reveal pipeline passes the pinned artio-etl validate
+        env:
+          ARTIO_ETL_VERSION: v1.7.0
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/xogtatech/artio-etl/cmd/artio-etl@$ARTIO_ETL_VERSION"
+          release/estate/test/reveal-validate-test.sh "$RUNNER_TEMP/bin/artio-etl"
 
   # The Kerberos test cluster's libraries (tests/kerberos-cdp, some at the
   # Cloudera floor's own old releases) never reach a release archive: both

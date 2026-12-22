@@ -651,6 +651,23 @@ write_secret_env /etc/xogta/source.env \
 	"$TARGET_ENV"
 say "wrote /etc/xogta/source.env"
 
+step "production environment"
+# etc/artio-production.env (release/etc/artio-production.env), shipped in this
+# archive and loaded by run.sh for every job: connectors only from
+# ARTIO_CONNECTORS_DIR, each signed by a key in ARTIO_CONNECTORS_TRUSTED_KEYS,
+# run under the strict sandbox. The estate installs no connector; the
+# directories exist, owned by root, so an operator who adds one puts the
+# executable, its .sig and the public key where the file says, and nothing
+# else can.
+prodenv=$here/../etc/artio-production.env
+[ -r "$prodenv" ] || fail "the source archive has no etc/artio-production.env (package-estate.sh ships it)"
+conn_dir=$(sed -n 's/^ARTIO_CONNECTORS_DIR=//p' "$prodenv")
+keys_dir=$(sed -n 's/^ARTIO_CONNECTORS_TRUSTED_KEYS=//p' "$prodenv")
+for d in "$conn_dir" "$keys_dir"; do
+	case $d in /*) install -d -m 0755 -o root -g root "$d" ;; *) fail "artio-production.env: $d is not an absolute path" ;; esac
+done
+say "production environment: $(sed -n 's/^ARTIO_CONNECTORS_SANDBOX=//p' "$prodenv") sandbox, signatures from $keys_dir, connectors in $conn_dir"
+
 if [ "$SOURCE_KIND" = db2 ]; then
 	step "db2 client"
 	# The extract's own connect, through IBM's driver, with the credential
