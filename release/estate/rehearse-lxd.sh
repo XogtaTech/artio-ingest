@@ -4,7 +4,8 @@
 #   sh rehearse-lxd.sh up        make the containers and write an inventory
 #   sh rehearse-lxd.sh install   run estate.sh push + install against them
 #   sh rehearse-lxd.sh smoke     a 1M-row run through every source, into Iceberg,
-#                                and the first source's table read back to clear
+#                                and a bounded sample of the first source's table
+#                                (REVEAL_ROWS, default 1,000) read back to clear
 #                                values under the reveal grant (REHEARSE_REVEAL=no
 #                                skips that)
 #   sh rehearse-lxd.sh reboot cu restart a container, prove its services return
@@ -290,17 +291,37 @@ cmd_reboot() {
 		ssh -o ConnectTimeout=3 "root@$ip" true 2>/dev/null && break
 		sleep 2
 	done
+	# ready: every enabled xogta unit active, the custody gateway ready, and
+	# on an orchestra host what estate.sh status checks: every control-plane
+	# pod Ready (or Completed) with none waiting, and the Master API answering
+	# 200 on https /health/ready, verified against the estate CA. Its stunnel
+	# unit comes back seconds after boot while k3s is still starting the pods,
+	# so a unit check alone reported an orchestra host back ~70 s before its
+	# API answered.
 	ready() {
 		ssh "root@$ip" '. /etc/xogta/estate.conf; ok=yes
 			for p in $(systemctl list-unit-files "xogta-*.service" --no-legend | awk "{print \$1}"); do
 				systemctl is-enabled -q "$p" || continue
 				case $p in xogta-vault-unseal.service ) continue ;; esac
 				# A unit skipped by its own condition (xogta-thp in a container).
-				[ "$(systemctl show -p ConditionResult --value "$p")" = no ] && continue
+				# ConditionResult is "no" too for a unit not yet started this
+				# boot, whose condition was never checked: only a checked one
+				# (a condition timestamp) is skipped.
+				[ "$(systemctl show -p ConditionResult --value "$p")" = no ] &&
+					[ "$(systemctl show -p ConditionTimestampMonotonic --value "$p")" != 0 ] && continue
 				systemctl is-active -q "$p" || { echo "  $p: $(systemctl is-active "$p")"; ok=no; }
 			done
 			[ -e /etc/systemd/system/xogta-tok-gateway.service ] &&
 				{ curl -fs -o /dev/null "http://$THIS_BIND_IP:9464/ready" || { echo "  gateway not ready"; ok=no; }; }
+			if [ -e /etc/systemd/system/xogta-orchestra-api-tls.service ]; then
+				pods=$(k3s kubectl -n "${ARTIO_ORCHESTRA_NS:-artio-orchestra}" get pods --no-headers 2>/dev/null || true)
+				notready=$(printf "%s\n" "$pods" | awk "NF >= 3 { split(\$2, r, \"/\"); if (!((\$3 == \"Running\" && r[1] == r[2]) || \$3 == \"Completed\")) print \$1 }")
+				if [ -z "$pods" ]; then echo "  orchestra: no pods yet"; ok=no
+				elif [ -n "$notready" ]; then echo "  orchestra pods not ready:" $notready; ok=no; fi
+				api=$(sed -n "s/^accept = //p" /etc/xogta/stunnel/artio-orchestra-api.conf)
+				code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 --cacert /etc/xogta/tls/ca.pem "https://$api/health/ready" 2>/dev/null || true)
+				[ "$code" = 200 ] || { echo "  orchestra api https://$api/health/ready: ${code:-no answer}"; ok=no; }
+			fi
 			[ $ok = yes ]'
 	}
 	waited=0
@@ -384,7 +405,10 @@ cmd_smoke() {
 	done
 	# The reverse path: the first source's table read back on the target,
 	# card numbers through Custody and the sealed column through Keyring,
-	# under the estate's grant, and matched to the vaults' audit.
+	# under the estate's grant, and matched to the vaults' audit. A sample
+	# of REVEAL_ROWS rows (reveal.sh, default 1,000), not the table: a clear
+	# reveal stays under the grant's bulk_above (10,000 a window by default),
+	# and the table's 400k cards would be refused `bulk`, as designed.
 	first=$(printf '%s\n' "$srcs" | awk 'NR == 1 {print $1}')
 	if [ -n "$tgt" ] && [ "${REHEARSE_REVEAL:-yes}" != no ]; then
 		step "$tgt: reveal $first's $label"
@@ -421,5 +445,5 @@ case ${1:-} in
 	reboot )  shift; cmd_reboot "$@" ;;
 	down )    shift; cmd_down "$@" ;;
 	purge )   shift; cmd_purge "$@" ;;
-	* ) sed -n '2,28p' "$0"; exit 2 ;;
+	* ) sed -n '2,29p' "$0"; exit 2 ;;
 esac

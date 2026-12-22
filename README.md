@@ -19,7 +19,7 @@ the [Artio data platform](https://github.com/xogtatech/artio).
 
 ## Status
 
-The current release is v1.9.1 ([CHANGELOG.md](CHANGELOG.md)), and every push
+The current release is v1.9.2 ([CHANGELOG.md](CHANGELOG.md)), and every push
 to `main` is gated by CI. Two words below mean two different things:
 
 - **Live-tested**: run end to end against real servers or files in a recorded
@@ -268,13 +268,13 @@ upstream's module path and so is selected by a `replace` in their `go.mod`;
 `go install <path>@<version>` refuses a module with a `replace`. Install
 them from the release's checkout, which honours it:
 
-    git clone --branch v1.9.1 --depth 1 https://github.com/xogtatech/artio-ingest
+    git clone --branch v1.9.2 --depth 1 https://github.com/xogtatech/artio-ingest
     cd artio-ingest/artio-extract && go install ./cmd/artio-extract
     cd ../artio-decode && go install ./cmd/artio-decode
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.9.1 ships artio-decode v1.3.2, artio-extract v1.7.1, artio-load v1.6.1,
+v1.9.2 ships artio-decode v1.3.2, artio-extract v1.7.1, artio-load v1.6.1,
 artio-run v1.8.1, artio-ship v1.6.0, artio-secrets v1.6.0, artio-tokstage
 v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1, artio-catalog v1.1.1 and the
 iceberg-go fork `third_party/iceberg-go/v0.8.0-artio.3`. Each release in

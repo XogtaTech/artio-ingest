@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.9.2 — 2026-12-22
+
+The estate installer, from the SP1 re-rehearsal. No Go module changed, so no
+module is tagged; the modules are as at v1.9.1.
+
+### Fixed
+- Estate custody role: the gateway's vaultsvc principal holds
+  `vault:reveal-state`. Custody v1.6 keeps a reveal grant's counters in
+  vaultsvc's database and the gateway charges them there; without the
+  capability every reveal was refused 503 `state` (vaultsvc logged
+  `forbidden: gateway lacks vault:reveal-state`). The principals file is
+  written by `custody_vault_principals` (lib.sh), and
+  `release/estate/test/custody-principals-test.sh`, run in CI, holds both
+  principals' capabilities to what they need.
+- Estate reveal reads a bounded sample: `reveal.sh` (and with it
+  `estate.sh reveal` and the `rehearse-lxd.sh smoke` reveal) reads the
+  table's first `REVEAL_ROWS` rows, default 1,000, as the pipeline block's
+  `limit`. A clear reveal stays small and bulk leaves sealed: each vault
+  reveals at most a grant's `bulk_above` values in the clear per window
+  (10,000 per 24 h by default) and refuses the rest `bulk`, so the smoke
+  run's whole table (400,000 cards in 1M rows) was refused. `REVEAL_ROWS`
+  must be a positive whole number. CI's estate reveal pipeline check now
+  also fails a pipeline whose read is not bounded under the default
+  `bulk_above`, and checks `REVEAL_ROWS` is applied and validated.
+- `rehearse-lxd.sh reboot` waits for an orchestra host to be back: every
+  control-plane pod Ready and the Master API answering 200 on https
+  `/health/ready` (verified against the estate CA), as `estate.sh status`
+  reports. It had reported "every service back after 0s" while
+  `xogta-orchestra-api-tls` was not yet running and the API answered nothing
+  for another ~70 s: a unit not yet started after the boot reports
+  `ConditionResult=no` and was skipped as if its condition had failed. Only
+  a unit whose condition was actually checked is skipped now.
+  `rehearse-lxd.sh` is linted by CI's estate shellcheck too.
+
 ## v1.9.1 — 2026-12-22
 
 Modules released with it: `artio-run/v1.8.1`, `artio-extract/v1.7.1` and

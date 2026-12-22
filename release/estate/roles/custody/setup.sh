@@ -536,20 +536,7 @@ if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -s "$CONF/tokenize-vault-credential" ]
 	TOKENIZE_STORE_CRED=$(cat "$CONF/tokenize-vault-credential")
 fi
 TOKENIZE_STORE_CRED=${TOKENIZE_STORE_CRED:-$(rand_hex 16)}
-cat >"$CONF/vault-principals.json" <<EOF
-{
-  "$TOKENIZE_STORE_CRED": {
-    "Name": "tokenize-service",
-    "Capabilities": ["vault:store"],
-    "MaxRows": 1000000, "CDEAttested": true
-  },
-  "$GATEWAY_VAULT_CRED": {
-    "Name": "gateway",
-    "Capabilities": ["vault:fetch", "vault:attributes", "vault:attributes:bin"],
-    "MaxRows": $REVEAL_FETCH_MAX, "CDEAttested": true
-  }
-}
-EOF
+custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" >"$CONF/vault-principals.json"
 cat >"$CONF/gw-principals.json" <<EOF
 {
   "$CUSTODY_SOURCE_CREDENTIAL": {

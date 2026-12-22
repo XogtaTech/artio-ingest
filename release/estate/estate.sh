@@ -1144,7 +1144,7 @@ cmd_reveal() {
 	# shellcheck disable=SC2029 # the reveal settings and the table, label and mode are the operator's own env and arguments, expanded here on purpose into the command for the operator's host
 	ssh "$SSH_USER@$public" "ARTIO_REVEAL_BATCH='${ARTIO_REVEAL_BATCH:-}' ARTIO_REVEAL_CONCURRENCY='${ARTIO_REVEAL_CONCURRENCY:-}' \
 		ARTIO_REVEAL_TIMEOUT='${ARTIO_REVEAL_TIMEOUT:-}' REVEAL_PURPOSE='${REVEAL_PURPOSE:-${REVEAL_PURPOSES:-reconciliation}}' \
-		REVEAL_KEEP_OUTPUT='${REVEAL_KEEP_OUTPUT:-no}' sh $rdir/reveal.sh '$table' '$label' '$mode'" \
+		REVEAL_KEEP_OUTPUT='${REVEAL_KEEP_OUTPUT:-no}' REVEAL_ROWS='${REVEAL_ROWS:-}' sh $rdir/reveal.sh '$table' '$label' '$mode'" \
 		>"$out/run.json" 2>"$out/run.err" || rc=$?
 	[ -z "$refresher" ] || kill "$refresher" 2>/dev/null || true
 	ssh "$SSH_USER@$public" 'rm -f /run/xogta/reveal/token' || true

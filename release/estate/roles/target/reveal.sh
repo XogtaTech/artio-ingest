@@ -34,6 +34,15 @@
 # reveal pipeline), so a pipeline the pinned engine would refuse fails there
 # rather than on an installed estate.
 #
+# The read is a bounded sample: the first REVEAL_ROWS rows of the table
+# (default 1,000, the block's `limit`). A clear reveal stays small and bulk
+# leaves sealed: each vault reveals at most bulk_above values of a grant in the
+# clear per window, across runs (default 10,000 per 24 h), and refuses the rest
+# `bulk`, so a whole bench table read back in the clear is refused by design.
+# 1,000 leaves room for several reveals in one window (the smoke run's, then a
+# card or subject run). An estate whose own grants raise bulk_above
+# (REVEAL_POLICY_CUSTODY, REVEAL_POLICY_KEYRING) can raise REVEAL_ROWS with it.
+#
 # Tuning, passed through to the engine: ARTIO_REVEAL_BATCH (values per
 # request), ARTIO_REVEAL_CONCURRENCY (requests in flight), ARTIO_REVEAL_TIMEOUT.
 #
@@ -52,6 +61,8 @@ label=${2:?usage: reveal.sh <namespace.table> <label> [both|card|subject|none]}
 mode=${3:-both}
 case $mode in both | card | subject | none ) ;; * ) echo "error: mode is both, card, subject or none" >&2; exit 2 ;; esac
 case $label in *[!A-Za-z0-9_.-]* | "" ) echo "error: label '$label' is not [A-Za-z0-9_.-]" >&2; exit 2 ;; esac
+rows=${REVEAL_ROWS:-1000}
+case $rows in *[!0-9]* | "" | 0* ) echo "error: REVEAL_ROWS '$rows' is not a positive whole number" >&2; exit 2 ;; esac
 
 # write_pipeline <dir> <catalog db> <s3 endpoint> <bucket> <secret dir>
 #
@@ -99,6 +110,7 @@ EOF
     "blocks": [{
       "name": "protected",
       "source": {"kind": "iceberg", "catalog": "artio-load", "table": "$table"},
+      "limit": $rows,
       "columns": [
         {"name": "cust_id", "type": "bigint", "keep": true},
         {"name": "card_number", "type": "string", "keep": true$card},
