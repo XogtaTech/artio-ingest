@@ -40,6 +40,13 @@ the SP1 re-rehearsal.
   `docs/ESTATE.md` say the same. A test checks that the shipped file keeps
   `strict` and offers `strict-degraded` only as a comment.
 
+### Docs
+- `etc/artio-production.env` and `artio-extract/README.md` state the strict
+  sandbox's kernel requirement: Linux 6.12 or later (Landlock ABI 6) with
+  seccomp. From artio-connect v1.5.1, strict refuses an older kernel and
+  names each missing right. Before 7.1, strict takes away Unix sockets with
+  seccomp. They also name what each older kernel leaves open outside strict.
+
 ### Fixed
 - `rehearse-lxd.sh reboot` comes back on a target host. It asked every unit
   `systemctl is-enabled` accepts, static ones included, and
