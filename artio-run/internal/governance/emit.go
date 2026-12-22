@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -73,7 +74,14 @@ func WriteEvents(path string, events []OpenLineageRunEvent) error {
 // EmitError reports a collector that could not be reached, without implying the
 // run failed. Lineage transmission is not part of the data path: a pipeline that
 // moved its rows correctly did so whether or not Marquez was listening.
+//
+// The collector is the customer's, and its URL can carry a path or query
+// that is itself a credential (a per-tenant path, an api_key parameter) or
+// user info. Error therefore names the origin only, scheme://host[:port],
+// and never the URL whole — neither from URL nor from the *url.Error that
+// http.Client wraps around a transport failure, which repeats it.
 type EmitError struct {
+	// URL is the collector as configured. It is never printed whole.
 	URL   string
 	Sent  int
 	Total int
@@ -82,7 +90,29 @@ type EmitError struct {
 
 func (e *EmitError) Error() string {
 	return fmt.Sprintf("lineage: sent %d of %d events to %s: %v",
-		e.Sent, e.Total, e.URL, e.Err)
+		e.Sent, e.Total, Origin(e.URL), withoutURL(e.Err))
+}
+
+// Origin is raw's scheme://host[:port], with no user info, path, query or
+// fragment: what a log line or an error may show of a customer endpoint. An
+// address that does not parse, or names no scheme or host, is not echoed.
+func Origin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "the configured endpoint"
+	}
+	return strings.ToLower(u.Scheme) + "://" + u.Host
+}
+
+// withoutURL drops the URL a *url.Error carries (http.Client.Do and
+// http.NewRequest both return one, naming the request URL whole) and keeps
+// what went wrong.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
 }
 
 // Emit POSTs events to an OpenLineage collector — Marquez, or anything else
@@ -94,35 +124,35 @@ func (e *EmitError) Error() string {
 // client carries the transport and redirect policy (the runner's
 // lineageClient: the proxy rule and same-origin redirects only); nil is
 // refused rather than falling back to Go's defaults.
-func Emit(client *http.Client, url string, events []OpenLineageRunEvent) error {
-	if url == "" || len(events) == 0 {
+func Emit(client *http.Client, collector string, events []OpenLineageRunEvent) error {
+	if collector == "" || len(events) == 0 {
 		return nil
 	}
 	if client == nil {
-		return &EmitError{URL: url, Total: len(events), Err: errors.New("no HTTP client")}
+		return &EmitError{URL: collector, Total: len(events), Err: errors.New("no HTTP client")}
 	}
-	endpoint := url
+	endpoint := collector
 	if !strings.HasSuffix(endpoint, "/api/v1/lineage") {
-		endpoint = strings.TrimRight(url, "/") + "/api/v1/lineage"
+		endpoint = strings.TrimRight(collector, "/") + "/api/v1/lineage"
 	}
 
 	for i, event := range events {
 		body, err := json.Marshal(event)
 		if err != nil {
-			return &EmitError{URL: url, Sent: i, Total: len(events), Err: err}
+			return &EmitError{URL: collector, Sent: i, Total: len(events), Err: err}
 		}
 		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 		if err != nil {
-			return &EmitError{URL: url, Sent: i, Total: len(events), Err: err}
+			return &EmitError{URL: collector, Sent: i, Total: len(events), Err: err}
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
-			return &EmitError{URL: url, Sent: i, Total: len(events), Err: err}
+			return &EmitError{URL: collector, Sent: i, Total: len(events), Err: err}
 		}
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return &EmitError{URL: url, Sent: i, Total: len(events),
+			return &EmitError{URL: collector, Sent: i, Total: len(events),
 				Err: fmt.Errorf("collector returned %s", resp.Status)}
 		}
 	}

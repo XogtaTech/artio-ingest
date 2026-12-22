@@ -76,6 +76,18 @@ func Check(name, raw string, credential bool) (Endpoint, error) {
 	return ep, nil
 }
 
+// WithoutURL drops the URL a *url.Error carries and keeps what went wrong.
+// http.Client.Do wraps every transport failure in one, naming the request
+// URL whole — the endpoint's path and query included — so an error that
+// already names ep.Origin passes the client's error through this first.
+func WithoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
 // IsLoopbackHost reports whether host is localhost or a loopback address.
 func IsLoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
