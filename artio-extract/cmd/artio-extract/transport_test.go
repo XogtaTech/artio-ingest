@@ -21,7 +21,7 @@ import (
 // mongodbConnector is the artio-connector-mongodb release the platform
 // installs as its out-of-process MongoDB connector (deploy/platform-demo
 // setup.sh), and the one these tests read through.
-const mongodbConnector = "github.com/xogtatech/artio-connector-mongodb@v0.5.0"
+const mongodbConnector = "github.com/xogtatech/artio-connector-mongodb@v0.6.0"
 
 // A read whose connector reports no transport — every v1 read, and a v2
 // connector without a transport on its plan — records "unreported", never

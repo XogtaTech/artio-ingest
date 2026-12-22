@@ -10999,7 +10999,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 ------------------------------------------------------------------------------
 github.com/go-viper/mapstructure/v2 v2.4.0
 Licence: MIT
-Used by: artio-extract
+Used by: artio-decode, artio-extract
 Source: https://pkg.go.dev/github.com/go-viper/mapstructure/v2@v2.4.0
 ------------------------------------------------------------------------------
 
@@ -12353,7 +12353,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ------------------------------------------------------------------------------
 github.com/hamba/avro/v2 v2.31.0-artio.2
 Licence: MIT
-Used by: artio-extract
+Used by: artio-decode, artio-extract
 Source: https://pkg.go.dev/github.com/hamba/avro/v2@v2.31.0-artio.2
 ------------------------------------------------------------------------------
 
@@ -14415,7 +14415,7 @@ SOFTWARE.
 ------------------------------------------------------------------------------
 github.com/json-iterator/go v1.1.12
 Licence: MIT
-Used by: artio-extract
+Used by: artio-decode, artio-extract
 Source: https://pkg.go.dev/github.com/json-iterator/go@v1.1.12
 ------------------------------------------------------------------------------
 
@@ -15439,7 +15439,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ------------------------------------------------------------------------------
 github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd
 Licence: Apache-2.0
-Used by: artio-extract
+Used by: artio-decode, artio-extract
 Source: https://pkg.go.dev/github.com/modern-go/concurrent@v0.0.0-20180306012644-bacd9c7ef1dd
 ------------------------------------------------------------------------------
 
@@ -15650,7 +15650,7 @@ Source: https://pkg.go.dev/github.com/modern-go/concurrent@v0.0.0-20180306012644
 ------------------------------------------------------------------------------
 github.com/modern-go/reflect2 v1.0.2
 Licence: Apache-2.0
-Used by: artio-extract
+Used by: artio-decode, artio-extract
 Source: https://pkg.go.dev/github.com/modern-go/reflect2@v1.0.2
 ------------------------------------------------------------------------------
 
@@ -18544,10 +18544,10 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.2
+github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.3
 Licence: Apache-2.0
 Used by: artio-load
-Source: https://pkg.go.dev/github.com/xogtatech/artio-ingest/third_party/iceberg-go@v0.8.0-artio.2
+Source: https://pkg.go.dev/github.com/xogtatech/artio-ingest/third_party/iceberg-go@v0.8.0-artio.3
 ------------------------------------------------------------------------------
 
 --- LICENSE ---

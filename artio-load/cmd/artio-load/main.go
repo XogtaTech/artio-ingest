@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/xogtatech/artio-ingest/artio-obs/version"
 	"github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog"
+	icerest "github.com/xogtatech/artio-ingest/third_party/iceberg-go/catalog/rest"
 	"os"
 	"path/filepath"
 	"sort"
@@ -68,6 +69,24 @@ upsert options:
 `)
 }
 
+// startProxy reads the proxy variables (a malformed one is refused, a proxy
+// in use is announced) and hands the same rule to the iceberg-go fork's REST
+// catalog, whose own transports (the catalog's and the OAuth token
+// endpoint's) would otherwise use http.ProxyFromEnvironment: no always-direct
+// hosts, and a malformed variable ignored (docs/PROXY.md).
+func startProxy() (*string, error) {
+	p, err := unity.ProxyStartup()
+	if err != nil {
+		return nil, err
+	}
+	f, err := unity.ProxyFunc()
+	if err != nil {
+		return nil, err
+	}
+	icerest.SetProxy(f)
+	return p, nil
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -78,7 +97,7 @@ func main() {
 	default:
 		// Before any connection: a malformed proxy variable is refused, a
 		// proxy in use is announced, and the ingest manifest records it.
-		p, err := unity.ProxyStartup()
+		p, err := startProxy()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "artio-load:", err)
 			os.Exit(2)
