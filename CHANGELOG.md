@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.9.3 — 2026-12-22
+
+The estate rehearsal, from the SP1 re-rehearsal. No Go module changed, so no
+module is tagged; the modules are as at v1.9.1.
+
+### Fixed
+- `rehearse-lxd.sh reboot` comes back on a target host. It asked every unit
+  `systemctl is-enabled` accepts, static ones included, and
+  `xogta-seaweedfs-health.service` is a static Type=oneshot its timer runs
+  every minute, `inactive` between runs, so the reboot waited on it for
+  3 minutes and failed. Readiness is now `units_ready` in `lib.sh`: only
+  units enabled by name are asked (a timer's oneshot is not; the timer is),
+  and an enabled oneshot without `RemainAfterExit` is ready when it ran this
+  boot with `Result=success`. A failed unit, a stopped timer and a unit not
+  yet started still hold the reboot. v1.9.2's Orchestra readiness (pods and
+  the https Master API) and its condition check for `xogta-thp` are kept.
+  `release/estate/test/units-ready-test.sh`, run in CI, holds `units_ready`
+  to each case against a stubbed `systemctl`.
+
 ## v1.9.2 — 2026-12-22
 
 The estate installer, from the SP1 re-rehearsal. No Go module changed, so no
