@@ -1,8 +1,25 @@
 # Changelog
 
-## Unreleased
+## v1.9.0 — 2026-12-22
+
+Modules released with it: `artio-run/v1.8.0`, `artio-extract/v1.7.0`,
+`artio-load/v1.6.0`, `artio-ship/v1.6.0`, `artio-decode/v1.3.2`, and the
+libraries tagged ahead of it so that every command links them:
+`artio-secrets/v1.6.0`, `artio-tokstage/v1.4.0`, `artio-dq/v1.1.3`,
+`artio-obs/v1.3.0` and `third_party/iceberg-go/v0.8.0-artio.3`.
+artio-catalog (`v1.1.1`) is as at v1.8.0. No module requires a
+pseudo-version.
 
 ### Security
+- artio-load hands its proxy rule to the iceberg-go fork's REST catalog:
+  right after `ProxyStartup`, `rest.SetProxy(unity.ProxyFunc())`, so the
+  catalog's own transports (the catalog's and the OAuth token endpoint's)
+  keep loopback, link-local and metadata addresses and the in-cluster
+  Kubernetes API direct and use the rule's `NO_PROXY`, instead of
+  `http.ProxyFromEnvironment`. Tests: after startup a REST catalog at
+  `kubernetes.default.svc` is not sent to the proxy and one at an ordinary
+  host is (a CONNECT recorder; the test fails if `SetProxy` is not called),
+  and a malformed variable stops startup.
 - The iceberg-go fork's REST catalog no longer lets the server's
   `/v1/config` defaults or overrides move `oauth2-server-uri` (or
   `rest.authorization-url`) or `uri` to another scheme or host, or set
@@ -73,7 +90,6 @@
   artio-load picks it up once the fork is tagged `v0.8.0-artio.3` and
   artio-load sets it from its proxy rule at startup.
 
-### Security
 - One proxy rule, as test vectors: `docs/PROXY.md` is the rule and
   `docs/proxy-conformance.json` its vectors, which every implementation in
   the estate loads in its tests (here: the Go `proxy.go` in every module
@@ -150,6 +166,17 @@
   release tags them and repins (artio-run, artio-extract, artio-load).
 
 ### Changed
+- Every command at its libraries' releases: artio-run, artio-extract,
+  artio-load and artio-ship require artio-secrets v1.6.0; artio-run,
+  artio-extract and artio-load artio-obs v1.3.0; artio-extract and
+  artio-load artio-dq v1.1.3; artio-extract artio-tokstage v1.4.0,
+  artio-keyring `client/v1.6.0`, avroguard v0.2.0, gomainframe v1.5.0 and
+  mainframeconv v1.5.0; artio-load the iceberg-go fork v0.8.0-artio.3 and
+  thriftsasl v1.1.0. The platform demo installs artio-connector-mongodb
+  v0.6.0 as its out-of-process MongoDB connector (was v0.5.0).
+  `THIRD_PARTY_LICENSES.txt` regenerated.
+- artio-decode installs from the release's checkout, as artio-extract does
+  (README, docs/INSTALL.md): its `replace` selects the hamba/avro fork.
 - docs/PROXY.md states two rules every JVM component follows: an explicit
   `-Dhttps.proxyHost` or `-Dhttp.proxyHost` wins over the variables, with a
   warning for each `-D` value that disagrees and the always-direct

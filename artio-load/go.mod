@@ -13,8 +13,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/glue v1.174.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.114.9
 	github.com/rivian/delta-go v0.0.0-20250505155909-2bc9f0a2fdda
-	github.com/xogtatech/artio-ingest/artio-secrets v1.5.0
-	github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.2
+	github.com/xogtatech/artio-ingest/artio-secrets v1.6.0
+	github.com/xogtatech/artio-ingest/third_party/iceberg-go v0.8.0-artio.3
 	modernc.org/sqlite v1.61.1
 )
 
@@ -41,7 +41,7 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/twpayne/go-geom v1.7.0 // indirect
 	github.com/xogtatech/artio-dr/third_party/hdfs v0.12.0-artio.1 // indirect
-	github.com/xogtatech/thriftsasl v1.0.2 // indirect
+	github.com/xogtatech/thriftsasl v1.1.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	modernc.org/libc v1.79.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
@@ -148,8 +148,8 @@ require (
 	github.com/vmihailenco/msgpack/v5 v5.4.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	github.com/xogtatech/artio-ingest/artio-catalog v1.1.1
-	github.com/xogtatech/artio-ingest/artio-dq v1.1.2
-	github.com/xogtatech/artio-ingest/artio-obs v1.2.2
+	github.com/xogtatech/artio-ingest/artio-dq v1.1.3
+	github.com/xogtatech/artio-ingest/artio-obs v1.3.0
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/detectors/gcp v1.46.0 // indirect

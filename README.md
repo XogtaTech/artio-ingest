@@ -254,29 +254,32 @@ dialled.
 
 ## Install
 
-Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed). Each
-command but artio-extract installs on its own from its module path, with no
-checkout to make:
+Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed).
+artio-run, artio-load and artio-ship install on their own from their module
+paths, with no checkout to make:
 
-    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.7.0
-    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.5.0
-    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.1
-    go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.5.0
+    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.8.0
+    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.6.0
+    go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.6.0
 
-artio-extract decodes Avro with the XogtaTech fork of hamba/avro, which keeps
-upstream's module path and so is selected by a `replace` in
-`artio-extract/go.mod`; `go install <path>@<version>` refuses a module with a
-`replace`. Install it from the tag's checkout, which honours it:
+artio-extract and artio-decode read Avro with the XogtaTech fork of
+hamba/avro (artio-decode through mainframeconv and avroguard), which keeps
+upstream's module path and so is selected by a `replace` in their `go.mod`;
+`go install <path>@<version>` refuses a module with a `replace`. Install
+them from the release's checkout, which honours it:
 
-    git clone --branch artio-extract/v1.6.0 --depth 1 https://github.com/xogtatech/artio-ingest
+    git clone --branch v1.9.0 --depth 1 https://github.com/xogtatech/artio-ingest
     cd artio-ingest/artio-extract && go install ./cmd/artio-extract
+    cd ../artio-decode && go install ./cmd/artio-decode
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.8.0 ships artio-decode v1.3.1, artio-extract v1.6.0, artio-load v1.5.0,
-artio-run v1.7.0, artio-ship v1.5.0, artio-secrets v1.5.0, artio-tokstage
-v1.3.0, artio-dq v1.1.2 and artio-obs v1.2.2, and the rest as they were. Each release in [CHANGELOG.md](CHANGELOG.md) lists the module versions
-it ships, and those above are the current ones.
+v1.9.0 ships artio-decode v1.3.2, artio-extract v1.7.0, artio-load v1.6.0,
+artio-run v1.8.0, artio-ship v1.6.0, artio-secrets v1.6.0, artio-tokstage
+v1.4.0, artio-dq v1.1.3, artio-obs v1.3.0, artio-catalog v1.1.1 and the
+iceberg-go fork `third_party/iceberg-go/v0.8.0-artio.3`. Each release in
+[CHANGELOG.md](CHANGELOG.md) lists the module versions it ships, and those
+above are the current ones.
 
 From a checkout, `sh docs/install.sh [prefix]` builds all of them and
 `artio-etl` into `<prefix>/bin` (see [docs/INSTALL.md](docs/INSTALL.md)). To
@@ -298,10 +301,10 @@ extract, which is deliberately not bundled: see
 
 Every module's path is where it lives
 (`github.com/xogtatech/artio-ingest/<dir>`), and the only `replace` is
-artio-extract's, which selects the hamba/avro fork. The commands require the libraries (and the iceberg-go fork in
+artio-extract's and artio-decode's, which select the hamba/avro fork. The commands require the libraries (and the iceberg-go fork in
 `third_party/`) at tagged module versions (`artio-dq/v1.1.2` is
 `github.com/xogtatech/artio-ingest/artio-dq@v1.1.2`; the fork is
-`third_party/iceberg-go/v0.8.0-artio.2`), so a command builds against the
+`third_party/iceberg-go/v0.8.0-artio.3`), so a command builds against the
 library as of its pin, not the working tree. To change a library and a
 command together, work in a local `go.work` (`go work init ./artio-dq
 ./artio-extract`, ignored by git); to ship it, push and tag the library, then
