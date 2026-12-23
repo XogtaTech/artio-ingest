@@ -6,9 +6,11 @@ mainframe files, databases, files and Kafka, protects sensitive columns in the
 extract itself (tokenised through Artio Custody, encrypted under a per-person
 Artio Keyring key, or format-preserving encrypted, pseudonymised or masked)
 before any file is written, moves the files to any cloud, and commits them to
-Apache Iceberg. Every run is one `artio-run` contract and leaves hash-chained
-manifests, a governance bundle and OpenLineage events. All Go, no JVM in the
-data path.
+Apache Iceberg. Every run is one `artio-run` contract and leaves manifests, a
+governance bundle and OpenLineage events; each run's extract manifest records
+the digest of the run's before it, and `artio-extract verify -chain` checks
+the sequence ([what the chain covers](artio-run/README.md#the-manifest-chain)).
+All Go, no JVM in the data path.
 
 This README is the current record. How it got here, with the measurements
 taken on the way, is under [docs/history/](docs/history/),

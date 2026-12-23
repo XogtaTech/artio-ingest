@@ -1,5 +1,51 @@
 # Changelog
 
+## v1.10.5 — unreleased
+
+Each run's extract manifest is linked to the run's before it. The chain was
+documented and artio-extract could write and check a link, but artio-run
+never asked for one, so orchestrated runs left manifests with no link.
+artio-extract, artio-load and artio-run change and need releasing together
+(`artio-extract/v1.8.3`, `artio-load/v1.6.2`, `artio-run/v1.8.3`); no other
+module does.
+
+### Fixed
+- artio-run: every extract is given the previous successful run's manifest
+  (`-prev-manifest`), found through the checkpoint the state directory already
+  keeps, after checking that manifest against its own hash and the digest its
+  `run.json` recorded. A run that first replayed an owed batch links to that
+  batch's manifest. The manifest's `chain` and `run.json`'s say `first`,
+  `linked` or `break` with a reason; an earlier manifest that is missing or
+  altered is a recorded break, logged and in the metrics
+  (`artio_run_last_chain_state`), never a first run. The first run after an
+  upgrade links to the last run's manifest. See *The manifest chain* in
+  artio-run/README.md, which also says where the chain does not reach.
+- artio-run: a previous manifest that was altered is no longer used to decide
+  where an incremental read starts (the run is refused) or as the baseline of
+  `row_count_delta_pct_max` (`baseline_damaged`, by the rule's `on_fail`).
+- artio-run: two runs of one contract that finish at the same moment no longer
+  report a committed run's checkpoint as pending (exit 3) because the other
+  published `latest` between its write and its read back.
+- artio-load: `-run-chain`, which artio-run passes, leaves the previous run's
+  manifest out of the batch key. That key names a window, and with the link in
+  it a window extracted again after another run would have loaded twice. Keys
+  are the ones earlier versions committed. An artio-load without the flag
+  refuses artio-run's command, before committing anything.
+- artio-extract: a previous manifest is read when the extract starts, not when
+  it ends, so one that is missing costs nothing.
+- artio-extract `verify`: the self hash is computed over the manifest's bytes.
+  It was computed over a re-encoding, which missed a field added to a manifest
+  and reported untouched manifests from older versions as edited.
+
+### Added
+- artio-extract `verify -chain <state>/<contract>`, or `-chain <oldest> <next>
+  ...`: checks every manifest of a sequence and every link between them.
+- `tests/manifest-chain/run.sh`, run by `ci/check.sh`: the three tools over
+  SQLite and local Iceberg catalogs: consecutive runs, a retry after a failed
+  catalog, a repeated window, business dates out of order, two runs at once,
+  an altered and a missing manifest and an empty state directory, with the
+  tables' row counts checked throughout.
+
 ## v1.10.4 — 2026-12-23
 
 Every evidence event artio-run writes carries an operation type inside Artio

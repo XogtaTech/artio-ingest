@@ -1,6 +1,9 @@
 package runner
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
@@ -94,7 +98,7 @@ func runRequestedFlow(t *testing.T, flow string, wantSteps []string) {
 	}
 	c := testContract(flow, inputPath)
 	fingerprint := c.Fingerprint()
-	writeExtractManifest(t, inputPath+".manifest.json", inputPath, fingerprint)
+	writeExtractManifest(t, inputPath+".manifest.json", inputPath, fingerprint, nil)
 	t.Setenv("TEST_PARQ_FINGERPRINT", fingerprint)
 	t.Setenv("TEST_PARQ_BINARY", os.Args[0])
 	t.Setenv("TEST_DSN", "driver-secret")
@@ -303,7 +307,12 @@ func TestToolProcess(t *testing.T) {
 		if err := os.WriteFile(output, []byte("parquet"), 0o640); err != nil {
 			t.Fatal(err)
 		}
-		writeExtractManifest(t, flagValue(args, "-manifest"), output, os.Getenv("TEST_PARQ_FINGERPRINT"))
+		// A run started while another is extracting: each waits for the other.
+		if dir := os.Getenv("TEST_EXTRACT_RENDEZVOUS"); dir != "" {
+			fakeRendezvous(t, dir, filepath.Base(filepath.Dir(flagValue(args, "-manifest"))))
+		}
+		writeExtractManifest(t, flagValue(args, "-manifest"), output, os.Getenv("TEST_PARQ_FINGERPRINT"),
+			fakeChain(t, args))
 	case "artio-ship":
 		path := filepath.Join(flagValue(args, "--log-dir"), "manifest_"+flagValue(args, "--job-id")+".json")
 		if err := os.WriteFile(path, []byte("{}\n"), 0o640); err != nil {
@@ -457,9 +466,60 @@ func flagValue(args []string, name string) string {
 	return ""
 }
 
-func writeExtractManifest(t *testing.T, path, output, fingerprint string) {
+// fakeRendezvous holds an extract until two are running.
+func fakeRendezvous(t *testing.T, dir, run string) {
 	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, run), nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if there, _ := os.ReadDir(dir); len(there) >= 2 {
+			return
+		}
+	}
+	t.Fatal("the other run never extracted")
+}
+
+// fakeChain is the chain artio-extract writes for the flags it was given, and
+// the check it makes: the file linked to is the one artio-run digested.
+func fakeChain(t *testing.T, args []string) map[string]string {
+	t.Helper()
+	chain := map[string]string{}
+	spec := flagValue(args, "-run-chain")
+	if spec == "" {
+		return chain
+	}
+	var given map[string]string
+	if err := json.Unmarshal([]byte(spec), &given); err != nil {
+		t.Fatal(err)
+	}
+	for from, to := range map[string]string{"status": "status", "reason": "break_reason", "prev_run": "prev_run"} {
+		if given[from] != "" {
+			chain[to] = given[from]
+		}
+	}
+	prev := flagValue(args, "-prev-manifest")
+	if (given["status"] == "linked") != (prev != "") {
+		t.Fatalf("status %s with -prev-manifest %q", given["status"], prev)
+	}
+	if prev != "" {
+		digest, err := fileSHA256(prev)
+		if err != nil || digest != given["expected_sha256"] {
+			t.Fatalf("previous manifest is %s (%v), told %s", digest, err, given["expected_sha256"])
+		}
+		chain["prev_manifest_sha256"] = digest
+	}
+	return chain
+}
+
+func writeExtractManifest(t *testing.T, path, output, fingerprint string, chain map[string]string) {
+	t.Helper()
+	if chain == nil {
+		chain = map[string]string{}
+	}
+	chain["self_sha256"] = ""
 	manifest := map[string]any{
+		"zchain": chain, // last, as in the real document; renamed below
 		"output": map[string]any{"path": output, "rows": 1},
 		"schema": map[string]any{
 			"fields":      []map[string]any{{"name": "CUSTOMER_ID", "type": "integer", "nullable": false}},
@@ -474,10 +534,14 @@ func writeExtractManifest(t *testing.T, path, output, fingerprint string) {
 	if v := os.Getenv("TEST_BATCH_WATERMARK"); v != "" {
 		manifest["watermark"] = map[string]any{"column": "updated_at", "value": v}
 	}
-	data, err := json.Marshal(manifest)
+	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
+	data = bytes.Replace(data, []byte(`"zchain"`), []byte(`"chain"`), 1)
+	sum := sha256.Sum256(data)
+	data = bytes.Replace(data, []byte(`"self_sha256": ""`),
+		[]byte(`"self_sha256": "sha256:`+hex.EncodeToString(sum[:])+`"`), 1)
 	if err := os.WriteFile(path, data, 0o640); err != nil {
 		t.Fatal(err)
 	}

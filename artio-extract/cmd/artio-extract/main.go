@@ -47,6 +47,8 @@ Usage:
   artio-extract connect -kind <k> (-location <l> | -query <q>) [-options <json>] -out <f.parquet>
   artio-extract connect -kinds | -kind <k> -options <json> (-list-tables | -describe-keys -schema <s> | -sample <n> ...)
   artio-extract verify -manifest <file.manifest.json> [-prev-manifest <file>]
+  artio-extract verify -chain <artio-run state>/<contract>
+  artio-extract verify -chain <oldest.manifest.json> <next.manifest.json> ...
 
 unload options:
   -loadcard string      DB2 UNLOAD LOAD control card (SYSPUNCH) — a schema source
@@ -220,7 +222,7 @@ func runUnload(args []string) int {
 		"also write every shard here, at the same time as -out. Repeatable. One\n\t\tread of the source, so the copies cannot disagree; any location failing\n\t\tfails the run")
 	table := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
-	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
+	resolveChain := addChainFlags(fs)
 	manifestPath := fs.String("manifest", "", "manifest output path")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...] (contract schema.fields[].target)")
 	dropSpec := fs.String("drop", "", "columns to leave out of the output, comma separated (contract schema.fields[].skip)")
@@ -247,6 +249,11 @@ func runUnload(args []string) int {
 	vaultWindow := addVaultWindowFlag(fs)
 	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
+	link, err := resolveChain()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	applyPipelineFlags()
 
 	given := 0
@@ -294,7 +301,6 @@ func runUnload(args []string) int {
 		schemaPath = *copybookPath
 	}
 	var schemaText []byte
-	var err error
 	if *layoutSpec == "" {
 		schemaText, err = os.ReadFile(schemaPath) // #nosec G304 -- schemaPath is the -loadcard or -copybook flag of unload; read-only schema text
 		if err != nil {
@@ -505,7 +511,7 @@ func runUnload(args []string) int {
 
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)
-	if err := m.Finalize(*manifestPath, *prev); err != nil {
+	if err := m.Finalize(*manifestPath, link); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1
 	}

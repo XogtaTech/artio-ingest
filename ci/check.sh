@@ -73,6 +73,12 @@ echo "== artio-ship cross-compile"
 echo "== memory (no -race)"
 (cd artio-load && go test ./internal/ingest/ -run 'Holds|Memory|Heap' -count=1 -timeout=300s)
 
+# The manifest chain through the three tools together, over SQLite and local
+# Iceberg catalogs (needs sqlite3 and jq). The unit tests hold each tool to its
+# half; this is the two halves meeting, with the rows counted.
+echo "== manifest chain"
+tests/manifest-chain/run.sh
+
 # The guide's evidence. Every screenshot it shows is a file in the repository,
 # and a guide that points at one which is no longer there is broken for the
 # reader and nobody else — the document renders, the image is a blank, and the

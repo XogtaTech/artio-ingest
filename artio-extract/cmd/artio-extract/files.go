@@ -35,7 +35,7 @@ func runFiles(args []string) int {
 	delimiter := fs.String("delimiter", "",
 		"CSV field separator (default comma); a single character")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
-	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
+	resolveChain := addChainFlags(fs)
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
 	schemaOnly := fs.Bool("schema-only", false, "print the schema as JSON and exit")
 	renameSpec := fs.String("rename", "", "column aliases as src=dst[,src=dst...]")
@@ -50,6 +50,11 @@ func runFiles(args []string) int {
 	vaultWindow := addVaultWindowFlag(fs)
 	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
+	link, err := resolveChain()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	applyPipelineFlags()
 
 	if *src == "" {
@@ -208,7 +213,7 @@ func runFiles(args []string) int {
 
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)
-	if err := m.Finalize(*manifestPath, *prev); err != nil {
+	if err := m.Finalize(*manifestPath, link); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1
 	}

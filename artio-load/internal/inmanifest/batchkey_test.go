@@ -89,3 +89,21 @@ func TestBatchKeyFieldsCannotBeReSplit(t *testing.T) {
 		t.Error("two different (table, mode) pairs share a batch key")
 	}
 }
+
+// A manifest artio-run linked names the run before it, which moves on with
+// every run. The same window extracted again after another run is still the
+// same batch, under the key a manifest had before artio-run linked them.
+func TestTheRunBeforeIsNotPartOfTheBatch(t *testing.T) {
+	unlinked := manifest(func(m *Manifest) { m.Chain.PrevManifestSHA256 = "" }).BatchKey()
+	for _, prev := range []string{"", "sha256:prev", "sha256:other"} {
+		if got := manifest(func(m *Manifest) { m.Chain.PrevManifestSHA256 = prev }).RunBatchKey(); got != unlinked {
+			t.Errorf("predecessor %q changed the key; a window extracted again would load twice", prev)
+		}
+	}
+	if manifest(func(m *Manifest) { m.Watermark.Value = "2026-09-09" }).RunBatchKey() == unlinked {
+		t.Error("the next window has the same key; its rows would be refused as a replay")
+	}
+	if got := manifest(func(m *Manifest) { m.Watermark = nil }).RunBatchKey(); got != "" {
+		t.Errorf("no watermark, and batch key %q", got)
+	}
+}

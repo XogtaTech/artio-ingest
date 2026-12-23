@@ -141,9 +141,15 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   README's *Supported platforms*.
 
 - **`artio-extract verify`**: re-checks a manifest: every output/part
-  digest and size, the manifest's own self hash, and with `-prev-manifest`
-  the chain link to the previous manifest. The audit half of
-  chain-of-custody.
+  digest and size, the manifest's own self hash (over the file's bytes, so a
+  manifest of any version verifies and an added field does not), and with
+  `-prev-manifest` the chain link to the previous manifest. `verify -chain`
+  checks a whole sequence: `verify -chain <state>/<contract>` for every run
+  artio-run keeps for a contract, or `verify -chain <oldest> <next> ...` for
+  manifests named one by one. It checks the manifests and their links, not
+  the data files, which may have been loaded and removed since. Exit 0 when
+  every link holds, 1 when one does not or the chain records a break. The
+  audit half of chain-of-custody.
 
 - **`artio-extract resync`**: pushes the shards a run had to hold locally
   (unload's `-spill-dir`) because the destination was unreachable; works from the
@@ -442,9 +448,18 @@ digests), a `-description` for lineage, output checksum (sha256), byte size
 and row count, per-part entries for sharded or parallel output with a
 combined digest, mirror locations and any `pending_sync` shards, the schema
 with a canonical fingerprint, the watermark, DQ verdicts, tokenization
-counts (values tokenized, empty, minted, looked up), run timestamps, and a
-hash chain (`prev_manifest_sha256` -> `self_sha256`) so a sequence of
-extracts is tamper-evident.
+counts (values tokenized, empty, minted, looked up), run timestamps, and
+`chain`: the manifest's own hash (`self_sha256`) and, when it was given one,
+the SHA-256 of the previous manifest's file (`prev_manifest_sha256`), so an
+edit to a manifest that a later one links to shows. Used on its own,
+artio-extract links only to what `-prev-manifest` names, and links nothing
+without it. artio-run passes it on every run, with `-run-chain`, which also
+records `status` (`first`, `linked` or `break`), `prev_run` and a break's
+`break_reason`; what that chain covers and does not is in
+[artio-run's README](../artio-run/README.md#the-manifest-chain).
+`artio-extract resync` rewrites a manifest's `pending_sync` list and not its
+hash, so a manifest it has updated no longer verifies; artio-run does not use
+`-spill-dir` and never leaves one to resync.
 
 ## Example
 

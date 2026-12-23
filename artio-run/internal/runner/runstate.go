@@ -248,7 +248,10 @@ var publishCheckpoint = publishLatest
 // came to read a window again.
 func publishLatest(contractStateDir, target string) error {
 	link := filepath.Join(contractStateDir, "latest")
-	tmp := link + ".tmp"
+	// Named for the run: two runs of one contract that finish together must
+	// not take each other's.
+	tmp := fmt.Sprintf("%s.tmp-%s-%d", link, filepath.Base(target), os.Getpid())
+	before, _ := readLatest(contractStateDir)
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("publish checkpoint: %w", err)
 	}
@@ -265,7 +268,9 @@ func publishLatest(contractStateDir, target string) error {
 	if err != nil {
 		return fmt.Errorf("publish checkpoint: reading it back: %w", err)
 	}
-	if got != filepath.Clean(target) {
+	// Another value than the one it had is another run that finished at the
+	// same moment and published after this one, which is not a failure to.
+	if got != filepath.Clean(target) && got == before {
 		return fmt.Errorf("publish checkpoint: latest names %q after writing %q", got, target)
 	}
 	return nil
@@ -278,7 +283,20 @@ var errNoLatest = errors.New("no latest checkpoint")
 // state directory (runs/<ts>). It distinguishes a pointer that does not exist
 // (errNoLatest) from one that cannot be read or makes no sense, which is an
 // error and is never taken for a first run.
-func readLatest(contractStateDir string) (string, error) {
+//
+// Asked again before it is called unreadable: macOS can answer a readlink
+// with EINVAL while another run's rename replaces the link.
+func readLatest(contractStateDir string) (target string, err error) {
+	for range 3 {
+		if target, err = readLatestOnce(contractStateDir); err == nil || errors.Is(err, errNoLatest) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return target, err
+}
+
+func readLatestOnce(contractStateDir string) (string, error) {
 	link := filepath.Join(contractStateDir, "latest")
 	info, err := os.Lstat(link)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -309,6 +327,17 @@ func readLatest(contractStateDir string) (string, error) {
 // errNoPreviousRun is a verified first run: no `latest`, and no run directory
 // that recorded a success. Nothing else is.
 var errNoPreviousRun = errors.New("no previous run")
+
+// lostManifestError is an earlier run that is known by name and whose extract
+// manifest cannot be had. It is what the text says it is; the type is for the
+// chain, which records which run it could not link to.
+type lostManifestError struct {
+	runDir string
+	err    error
+}
+
+func (e *lostManifestError) Error() string { return e.err.Error() }
+func (e *lostManifestError) Unwrap() error { return e.err }
 
 // previousExtractManifest is the extract manifest of the run this one
 // continues from.
@@ -342,23 +371,23 @@ func previousExtractManifest(contractStateDir string) (string, error) {
 	}
 	runDir := filepath.Join(contractStateDir, target)
 	if _, err := os.Stat(runDir); err != nil {
-		return "", fmt.Errorf("checkpoint names %s, which cannot be opened: %w", runDir, err)
+		return "", &lostManifestError{runDir, fmt.Errorf("checkpoint names %s, which cannot be opened: %w", runDir, err)}
 	}
 	p := filepath.Join(runDir, "extract.manifest.json")
 	if _, err := os.Stat(p); err == nil {
 		return p, nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("previous extract manifest %s cannot be read: %w", p, err)
+		return "", &lostManifestError{runDir, fmt.Errorf("previous extract manifest %s cannot be read: %w", p, err)}
 	}
 	// No manifest. Only a run that says it extracted nothing may lack one.
 	rm, err := readRunManifest(runDir)
 	if err != nil {
-		return "", fmt.Errorf("checkpoint names %s, which has neither an extract manifest nor a "+
-			"readable run manifest: %w", runDir, err)
+		return "", &lostManifestError{runDir, fmt.Errorf("checkpoint names %s, which has neither an extract manifest nor a "+
+			"readable run manifest: %w", runDir, err)}
 	}
 	if hasStep(rm, "extract") {
-		return "", fmt.Errorf("checkpoint names %s, whose run extracted, but its extract manifest "+
-			"is missing", runDir)
+		return "", &lostManifestError{runDir, fmt.Errorf("checkpoint names %s, whose run extracted, but its extract manifest "+
+			"is missing", runDir)}
 	}
 	return earlierExtractManifest(contractStateDir, filepath.Base(target))
 }
@@ -390,7 +419,7 @@ func earlierExtractManifest(contractStateDir, before string) (string, error) {
 		}
 		p := filepath.Join(runDir, "extract.manifest.json")
 		if _, err := os.Stat(p); err != nil {
-			return "", fmt.Errorf("run %s extracted, but its extract manifest cannot be read: %w", runDir, err)
+			return "", &lostManifestError{runDir, fmt.Errorf("run %s extracted, but its extract manifest cannot be read: %w", runDir, err)}
 		}
 		return p, nil
 	}

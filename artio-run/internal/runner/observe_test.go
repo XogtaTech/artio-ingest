@@ -43,7 +43,7 @@ func TestARunIsTracedAndItsMetricsArePublished(t *testing.T) {
 	inputPath := filepath.Join(tempDir, "input.parquet")
 	os.WriteFile(inputPath, []byte("parquet"), 0o640)
 	c := testContract(contract.FlowExtractTransferIngest, inputPath)
-	writeExtractManifest(t, inputPath+".manifest.json", inputPath, c.Fingerprint())
+	writeExtractManifest(t, inputPath+".manifest.json", inputPath, c.Fingerprint(), nil)
 	t.Setenv("TEST_PARQ_FINGERPRINT", c.Fingerprint())
 	t.Setenv("TEST_PARQ_BINARY", os.Args[0])
 	t.Setenv("TEST_DSN", "driver-secret")

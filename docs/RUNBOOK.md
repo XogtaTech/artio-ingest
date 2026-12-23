@@ -62,12 +62,37 @@ a full-load contract would append them twice.
 No destination records a watermark, and the local checkpoint
 (`<state>/<contract>/latest`) exists and cannot be used: it cannot be read,
 it names something that is not a run, the run it names has lost its extract
-manifest, or it is missing beside runs that succeeded. Reading from the
+manifest or the manifest was altered since the run wrote it, or it is missing
+beside runs that succeeded. Reading from the
 beginning would re-read rows the destination holds, so the run refuses. Fix
 the cause the message names — permissions, a restored file, the pointer's
 content (`runs/<ts>`, the last run that succeeded) — and run again; it
 continues from that run's batch. Only a contract with no successful run at all
 reads from the beginning.
+
+## `manifest chain break recorded`
+
+A warning, not a failure: the rows moved. The run could not link its extract
+manifest to the previous run's, and `chain` in `run.json` says which run and
+why, with the digest that manifest had when it is known.
+
+- `previous_manifest_altered`, `previous_manifest_missing` — somebody or
+  something changed or removed a file under `<state>/<contract>/runs`. Find
+  out what. A copy whose SHA-256 is the recorded `expected_sha256` is the
+  original; put it back as evidence, though the break stays on record.
+- `previous_manifest_unverified` — the manifest carries no hash of its own and
+  its run recorded none.
+- `checkpoint_unusable` — `latest` is missing or damaged. The run has written
+  a new one.
+- `no_local_history` — the destination was loaded before and this state
+  directory is empty: usually a container whose state directory is not on a
+  volume.
+
+`artio-extract verify -chain <state>/<contract>` checks every run and exits 1
+from then on, because the chain is not whole. The part after the break is
+checked by naming its manifests, oldest first, starting with the run that
+recorded the break. See
+[artio-run's README](../artio-run/README.md#the-manifest-chain).
 
 ---
 
@@ -243,7 +268,8 @@ carry a password. Fix or unset it.
 Escalate when the data is wrong rather than absent. A stopped pipeline is
 recoverable and the platform is built to stop; a table with duplicated or
 missing rows is neither, and the manifest chain is what an investigation will
-need. Keep the state directory.
+need. Keep the state directory. `artio-extract verify -chain
+<state>/<contract>` says whether its manifests are the ones the runs wrote.
 
 ## What this runbook does not cover
 
