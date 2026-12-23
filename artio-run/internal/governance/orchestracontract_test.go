@@ -55,7 +55,7 @@ func TestTheBundleSatisfiesArtioOrchestrasOwnValidator(t *testing.T) {
 		RunManifestPath: runManifestPath,
 		Steps: []Step{
 			{Name: "extract", ExitCode: 0, CompletedAt: "2026-08-01T10:00:01Z"},
-			{Name: "load", ExitCode: 0, CompletedAt: "2026-08-01T10:00:01Z"},
+			{Name: "ingest", ExitCode: 0, CompletedAt: "2026-08-01T10:00:01Z"},
 		},
 		Inputs: []LineageDataset{{
 			Namespace: "db2://prod", Name: "APP.CUSTOMER",

@@ -554,7 +554,7 @@ func eventForStep(context *Context, runID string, step Step) EvidenceEvent {
 		ComponentVersion: context.ComponentVersion, NativeRunID: runID,
 		EnvironmentID: context.EnvironmentID, IdentityAuditHandle: context.IdentityAuditHandle,
 		ContainerImageDigest: context.ContainerImageDigest,
-		OperationType:        strings.ToUpper(step.Name), InputArtifactIDs: []string{},
+		OperationType:        operationOrIngest(step.Name), InputArtifactIDs: []string{},
 		OutputArtifactIDs: []string{}, ConsumedDatasetVersionIDs: []string{},
 		ProducedDatasetVersionIDs: []string{}, OccurredAt: step.CompletedAt,
 	}
@@ -570,13 +570,77 @@ func eventForStep(context *Context, runID string, step Step) EvidenceEvent {
 	return event
 }
 
+// Artio Orchestra's OperationType enum (schemas/governance/evidence_event.avsc),
+// the values artio-run emits. Orchestra's importer builds each event's
+// operation_type with OperationType(value) and quarantines the whole outcome,
+// signed bundle and all, on a value outside the enum.
+const (
+	OperationExtract  = "EXTRACT"
+	OperationTransfer = "TRANSFER"
+	OperationIngest   = "INGEST"
+)
+
+// OperationForStep is the Orchestra operation type for a step artio-run
+// records, and whether the step is one it knows.
+//
+// Every step name artio-run produces is listed here explicitly. The step name
+// is not uppercased into an operation type: a catalogs_also step is named
+// "ingest:<name>" so that its event and manifest ids are its own, and
+// "INGEST:<NAME>" is not an operation Orchestra knows. Which catalog a step
+// delivered to stays in the event's event_id (<run>:<step>), its manifest
+// artifact id and, on failure, its error_category; the evidence event has no
+// free field for it.
+//
+//	extract             EXTRACT   artio-extract reads the source
+//	transfer            TRANSFER  artio-ship moves the landed files
+//	ingest              INGEST    artio-load commits to the primary catalog
+//	ingest:<name>       INGEST    artio-load commits to a catalogs_also catalog
+//	replay:destination  INGEST    an unfinished batch re-offered to the primary
+//	replay:<name>       INGEST    the same, to a catalogs_also catalog
+//	run                 INGEST    the run as a whole (live stream only); artio-run
+//	                              is an ingestion pipeline end to end
+func OperationForStep(name string) (string, bool) {
+	switch {
+	case name == "extract":
+		return OperationExtract, true
+	case name == "transfer":
+		return OperationTransfer, true
+	case name == "ingest", isNamedStep(name, "ingest:"):
+		return OperationIngest, true
+	case isNamedStep(name, "replay:"):
+		return OperationIngest, true
+	case name == runStepName:
+		return OperationIngest, true
+	default:
+		return "", false
+	}
+}
+
+// runStepName is the step name the live stream's whole-run events use.
+const runStepName = "run"
+
+func isNamedStep(name, prefix string) bool {
+	return strings.HasPrefix(name, prefix) && len(name) > len(prefix)
+}
+
+// operationOrIngest keeps an event valid for a step OperationForStep has not
+// been taught: artio-run is an ingestion component, and an event Orchestra
+// can import is worth more than one that gets the whole bundle quarantined.
+// The tests hold every step the runner produces to the explicit list.
+func operationOrIngest(name string) string {
+	if operation, ok := OperationForStep(name); ok {
+		return operation
+	}
+	return OperationIngest
+}
+
 func componentForStep(name string) string {
-	switch name {
-	case "extract":
+	switch {
+	case name == "extract":
 		return "artio-extract"
-	case "transfer":
+	case name == "transfer":
 		return "artio-ship"
-	case "ingest":
+	case name == "ingest", isNamedStep(name, "ingest:"), isNamedStep(name, "replay:"):
 		return "artio-load"
 	default:
 		return "artio-run"

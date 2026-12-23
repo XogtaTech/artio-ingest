@@ -95,12 +95,16 @@ func StepStarted(context *Context, runID, step string) EvidenceEvent {
 }
 
 // RunEvent is the event for the run as a whole, at its start and at its end.
+//
+// Its operation type is INGEST, from OperationForStep: the stream carries
+// Orchestra's EvidenceEvent shape, whose enum has no RUN, and the run as a
+// whole is an ingestion. What marks it as the run rather than a step is its
+// event_id (<run>:run:<status>) and component_name artio-run.
 func RunEvent(context *Context, runID, status string) EvidenceEvent {
 	event := eventForStep(context, runID, Step{
-		Name: "run", CompletedAt: time.Now().UTC().Format(time.RFC3339),
+		Name: runStepName, CompletedAt: time.Now().UTC().Format(time.RFC3339),
 	})
-	event.EventID = runID + ":run:" + status
-	event.OperationType = "RUN"
+	event.EventID = runID + ":" + runStepName + ":" + status
 	event.Status = status
 	event.Retryable = nil
 	event.ErrorCode = ""
