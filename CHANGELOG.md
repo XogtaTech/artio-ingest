@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## v1.10.3 — 2026-12-22
+
+The command-line tools' channel (downloads.xogtatech.com/artio): every
+default target, AIX included, builds with readable build information, each
+tool reports its own repository's release, and the installer checks each
+tool against the version its archive records. Release tooling and CI only;
+no Go module changed, so every module is as at v1.10.2: artio-extract
+`v1.8.2`, artio-decode `v1.3.3`, artio-run `v1.8.1`, artio-load `v1.6.1`,
+artio-ship `v1.6.0`, artio-secrets `v1.6.0`, artio-tokstage `v1.4.0`,
+artio-dq `v1.1.3`, artio-obs `v1.3.1`, artio-catalog `v1.1.1` and
+`third_party/iceberg-go/v0.8.0-artio.3`.
 
 ### Fixed
 - `release/package.sh` stopped at its last default target, aix/ppc64, and
