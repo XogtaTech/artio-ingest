@@ -10,10 +10,10 @@
 # dependency and its resolved version and sum, and the build settings — and
 # that is written per binary to <root>/BUILDINFO.txt.
 #
-# <root>/SHA256SUMS then covers every file under bin/ and BUILDINFO.txt, so an
-# inventory that has been edited, or a binary swapped after it was described,
-# no longer matches. Paths are relative to <root>: nothing names the build
-# machine.
+# <root>/SHA256SUMS then covers every file under bin/, BUILDINFO.txt and
+# TOOL_VERSIONS when there is one, so an inventory that has been edited, or a
+# binary swapped after it was described, no longer matches. Paths are relative
+# to <root>: nothing names the build machine.
 set -eu
 
 root=${1:?usage: buildinfo.sh <archive root>}
@@ -53,5 +53,10 @@ fi
 	done
 } >BUILDINFO.txt
 
-# shellcheck disable=SC2086 # the list is word-split on purpose
-sha256 $binaries BUILDINFO.txt >SHA256SUMS
+# The version each tool reports (release/package.sh writes it), covered too
+# when the archive has one.
+listed=""
+[ -f TOOL_VERSIONS ] && listed=TOOL_VERSIONS
+
+# shellcheck disable=SC2086 # the lists are word-split on purpose
+sha256 $binaries BUILDINFO.txt $listed >SHA256SUMS

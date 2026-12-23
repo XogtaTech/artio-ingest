@@ -26,6 +26,21 @@
 #   ARTIO_SET_LATEST=no   publish without moving latest.txt (a patch to an
 #                         older line)
 #   ARTIO_ALLOW_DIRTY=yes rehearse from uncommitted trees; never publish that
+#   XOGTA_COMPONENT_VERSIONS="artio-ingest=1.10.3 artio-etl=1.7.4"
+#                         the version each repository's tools are stamped with,
+#                         as release/estate/package-estate.sh takes it (the
+#                         artio umbrella's `platform.py components --format
+#                         stamps` prints it for a platform drop). Unlisted,
+#                         artio-ingest's tools carry ARTIO_VERSION and a
+#                         sibling's carry the release tag its checkout is at
+#                         (artio-etl v1.7.4 -> 1.7.4); a sibling at no tag is
+#                         refused unless ARTIO_ALLOW_DIRTY=yes
+#
+# ARTIO_VERSION names the channel directory and the archives, and is
+# artio-ingest's release. Each tool reports its own repository's release, so
+# artio-etl in the 1.10.3 archives reports 1.7.4; every archive's
+# TOOL_VERSIONS lists each tool and the version it reports, and install.sh
+# checks every tool against it.
 #
 # Needs a Go toolchain and the estate checked out as siblings, the same as
 # docs/install.sh.
@@ -87,11 +102,41 @@ git_head() {
 revision=${ARTIO_REVISION:-$(git_head "$here")}
 etlrevision=${ARTIO_ETL_REVISION:-$(git_head "$estate/artio-etl")}
 
+# Each repository's release: XOGTA_COMPONENT_VERSIONS when it names the
+# repository (the same list package-estate.sh takes), else ARTIO_VERSION for
+# this one and the exact release tag of a sibling's checkout.
+for pair in ${XOGTA_COMPONENT_VERSIONS:-}; do
+	case ${pair#*=} in
+		*[!0-9A-Za-z.+-]* | "" | .* ) echo "BAD_VERSION: '$pair' in XOGTA_COMPONENT_VERSIONS" >&2; exit 1 ;;
+	esac
+done
+version_of() {
+	for pair in ${XOGTA_COMPONENT_VERSIONS:-}; do
+		[ "${pair%%=*}" = "$1" ] && { printf '%s' "${pair#*=}"; return; }
+	done
+	if [ "$1" = artio-ingest ]; then
+		printf '%s' "$version"
+		return
+	fi
+	tag=$(cd "$estate/$1" && git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null) || tag=""
+	if [ -z "$tag" ] && [ "${ARTIO_ALLOW_DIRTY:-no}" = yes ]; then
+		tag=$(cd "$estate/$1" && git describe --tags --always --match 'v[0-9]*' HEAD 2>/dev/null) || tag=""
+	fi
+	if [ -z "$tag" ]; then
+		echo "UNTAGGED_SIBLING: $estate/$1 is not at a release tag; check one out or name it in XOGTA_COMPONENT_VERSIONS." >&2
+		return 1
+	fi
+	printf '%s' "${tag#v}"
+}
+ingestversion=$(version_of artio-ingest)
+etlversion=$(version_of artio-etl)
+
 # -X on a symbol a binary does not have is ignored, so every tool gets every
 # stamp: artio-obs's for extract, load and run, and main.version for decode and
-# ship (which docs/install.sh never set, so both installed as "dev").
-stamp="-s -w -X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$version -X main.version=$version"
-etlstamp="-s -w -X github.com/xogtatech/artio-etl/internal/version.Version=$version"
+# ship (which docs/install.sh never set, so both installed as "dev"). The
+# strip flags (-s -w) are added per target below.
+stamp="-X github.com/xogtatech/artio-ingest/artio-obs/version.Version=$ingestversion -X main.version=$ingestversion"
+etlstamp="-X github.com/xogtatech/artio-etl/internal/version.Version=$etlversion"
 if [ -n "$revision" ]; then
 	stamp="$stamp -X github.com/xogtatech/artio-ingest/artio-obs/version.Revision=$revision"
 fi
@@ -134,19 +179,34 @@ stage="$work/$version"
 mkdir -p "$stage"
 
 echo "release $version${revision:+ ($revision)} -> $out/$version"
+echo "tools: artio-ingest $ingestversion, artio-etl $etlversion"
 echo "$targets" | while IFS=: read -r target wanted; do
 	os=${target%/*}
 	arch=${target#*/}
 	name="artio-$version-$os-$arch"
 	root="$work/$name"
 	mkdir -p "$root/bin"
+	# -s removes the symbol table and -w the DWARF. On AIX's XCOFF the build
+	# information `go version -m` reads (release/buildinfo.sh, which refuses a
+	# binary without it) is found through the symbol table, and -w alone
+	# already gives the same size: artio-decode for aix/ppc64 is 45,720,778
+	# bytes with -w and with -s -w, 102,299,924 with neither. So AIX keeps its
+	# symbols; every other target is stripped of both.
+	strip="-s -w"
+	[ "$os" = aix ] && strip="-w"
+	: >"$root/TOOL_VERSIONS"
 
 	echo "$tools" | while IFS=: read -r dir tool; do
 		if [ "$wanted" != all ]; then
 			case " $wanted " in *" $tool "*) ;; *) continue ;; esac
 		fi
-		flags=$stamp
-		[ "$tool" = artio-etl ] && flags=$etlstamp
+		flags="$strip $stamp"
+		toolversion=$ingestversion
+		if [ "$tool" = artio-etl ]; then
+			flags="$strip $etlstamp"
+			toolversion=$etlversion
+		fi
+		printf '%s %s\n' "$tool" "$toolversion" >>"$root/TOOL_VERSIONS"
 		printf '  %-14s %s\n' "$target" "$tool"
 		( cd "$estate/$dir" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
 			go build -trimpath -buildvcs=false -ldflags "$flags" -o "$root/bin/$tool" "./cmd/$tool" )

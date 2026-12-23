@@ -479,6 +479,50 @@ jobs:
       - run: shellcheck ci/no-test-jars.sh release/buildinfo.sh
       - run: ci/no-test-jars.sh --self-test
 
+  # The command-line tools' channel (downloads.xogtatech.com/artio), built as
+  # a release builds it: release/package.sh for every default target with the
+  # siblings at release tags. Every binary, AIX included, must carry build
+  # information `go version -m` reads (aix/ppc64 linked with -s had none, and
+  # the release stopped there); each tool must carry its own repository's
+  # version (artio-etl its own release, not artio-ingest's), listed in the
+  # archive's TOOL_VERSIONS; and install.sh must install the result and
+  # refuse a tool that reports anything other than its recorded version.
+  # Bump ARTIO_ETL_TAG with the platform's pin.
+  release-channel:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: release channel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ARTIO_ETL_TAG: v1.7.4
+      ARTIO_KEYRING_TAG: v1.6.4
+      GOMAINFRAME_TAG: v1.5.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck -S warning release/package.sh release/install.sh release/buildinfo.sh release/test/*.sh
+      - name: install.sh checks each tool against TOOL_VERSIONS
+        run: release/test/install-versions-test.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache: false
+      - name: Siblings at release tags, beside this checkout
+        run: |
+          set -euo pipefail
+          cd ..
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "$ARTIO_ETL_TAG" https://github.com/xogtatech/artio-etl.git artio-etl
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "$ARTIO_KEYRING_TAG" https://github.com/xogtatech/artio-keyring.git artio-keyring
+          git -c advice.detachedHead=false clone -q --depth 1 --branch "$GOMAINFRAME_TAG" https://github.com/xogtatech/gomainframe.git mainframego
+      - name: every default target built, readable, stamped and installed
+        env:
+          EXPECT_ETL_VERSION: ${{ env.ARTIO_ETL_TAG }}
+        run: release/test/package-test.sh
+
   # Every go.mod in the repository requires each github.com/xogtatech/...
   # module at one version: ci/one-version.sh fails naming each version and
   # its requirers (the extractor once ran an older mainframeconv than the
@@ -586,7 +630,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, release-channel, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

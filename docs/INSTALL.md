@@ -172,8 +172,12 @@ variable. `docs/AUTHORIZATION.md` is the full description.
     artio-extract -version
     artio-etl -version
 
-Four lines naming the same version and revision is a complete installation. A
-mixed set means a partial upgrade, which is the failure this check is for:
+Built from source, four lines naming the same version and revision is a
+complete installation. A binary release's tools report their own
+repositories' releases (artio-etl in 1.10.3 reports 1.7.4), and
+`current/TOOL_VERSIONS` in the install directory lists what each must say;
+`install.sh` refuses an archive whose tools say anything else. A mixed set
+other than that means a partial upgrade, which is the failure this check is for:
 `artio-run` passes `-business-date` to `artio-load`, and an older `artio-load`
 rejects it.
 
