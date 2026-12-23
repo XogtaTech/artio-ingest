@@ -1,6 +1,15 @@
 # Changelog
 
-## v1.10.4 — unreleased
+## v1.10.4 — 2026-12-23
+
+Every evidence event artio-run writes carries an operation type inside Artio
+Orchestra's `OperationType` enum, so a multi-catalog run's signed governance
+bundle imports. artio-run is released as `artio-run/v1.8.2`; it is the only
+module that changed. The other modules are as at v1.10.3: artio-extract
+`v1.8.2`, artio-decode `v1.3.3`, artio-load `v1.6.1`, artio-ship `v1.6.0`,
+artio-secrets `v1.6.0`, artio-tokstage `v1.4.0`, artio-dq `v1.1.3`,
+artio-obs `v1.3.1`, artio-catalog `v1.1.1` and
+`third_party/iceberg-go/v0.8.0-artio.3`.
 
 ### Fixed
 - artio-run: evidence events for `catalogs_also` steps carried operation
