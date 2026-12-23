@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.10.4 — unreleased
+
+### Fixed
+- artio-run: evidence events for `catalogs_also` steps carried operation
+  types outside Artio Orchestra's `OperationType` enum, so the signed
+  governance bundle for a multi-catalog run was quarantined. The operation
+  type was the step name uppercased, which gave `INGEST:<NAME>` for each
+  further catalog and `REPLAY:DESTINATION` / `REPLAY:<NAME>` when an
+  unfinished batch was re-offered; Orchestra's importer builds every event
+  with `OperationType(...)`, rejects the bundle on the first value outside
+  the enum and dead-letters the outcome. Every step artio-run records is now
+  mapped explicitly (`governance.OperationForStep`): `extract` -> `EXTRACT`,
+  `transfer` -> `TRANSFER`, `ingest`, `ingest:<name>`, `replay:destination`
+  and `replay:<name>` -> `INGEST`. Which catalog a step served stays in its
+  `event_id` (`<run>:ingest:<name>`), its manifest artifact id and, on
+  failure, its `error_category`; those steps' `component_name` is now
+  `artio-load`, the tool that ran them, instead of `artio-run`.
+- artio-run: the whole-run events on the `-events-out` stream carried
+  operation type `RUN`, also outside the enum. Orchestra does not read that
+  stream, but it uses the same `EvidenceEvent` shape on purpose, so the run
+  events now carry `INGEST` and stay identified by `event_id`
+  `<run>:run:<status>` and `component_name` `artio-run`.
+- A contract test reads the `OperationType` enum from a vendored copy of
+  Orchestra's `schemas/governance/evidence_event.avsc` and holds every
+  operation type artio-run emits to it, including a `catalogs_also` run end
+  to end (bundles and live stream, through a failed mirror and its replay).
+
 ## v1.10.3 — 2026-12-22
 
 The command-line tools' channel (downloads.xogtatech.com/artio): every

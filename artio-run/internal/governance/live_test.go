@@ -64,8 +64,8 @@ func TestEventsAreReadableBeforeTheStreamIsClosed(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("got %d events before close, want 2", len(events))
 	}
-	if events[0].OperationType != "RUN" || events[0].Status != "STARTED" {
-		t.Errorf("first event = %s/%s, want RUN/STARTED", events[0].OperationType, events[0].Status)
+	if events[0].OperationType != "INGEST" || events[0].EventID != "run-1:run:STARTED" {
+		t.Errorf("first event = %s/%s, want INGEST, the run (run-1:run:STARTED)", events[0].OperationType, events[0].Status)
 	}
 	if events[1].Status != "STARTED" || events[1].OperationType != "EXTRACT" {
 		t.Errorf("second event = %s/%s, want EXTRACT/STARTED",
