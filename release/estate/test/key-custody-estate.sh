@@ -188,7 +188,11 @@ all_there "after rejoin and failback"; new_ones 5 "after rejoin and failback"
 ok "the three processes that hold a key are the ones that were there"
 docker restart -t 5 "$N-kr" "$N-cu" >/dev/null
 sleep 90
-on kr 'systemctl is-active xogta-artio-keyringd' | grep -qx activating || die "the keyring is not waiting for the KMS"
+for u in kr:xogta-artio-keyringd cu:xogta-tok-hmacsvc; do
+	on "${u%%:*}" "journalctl -b -u ${u#*:} -o cat --no-pager | grep -c 'the KMS did not answer' >/dev/null" || die "${u#*:} is not waiting for the KMS"
+done
+if (opens customer:1 "$A" first x) 2>/dev/null; then die "the keyring serves without having been given its keys"; fi
+ok "both hosts restarted: the services wait for the KMS, and serve nothing"
 docker unpause "$N-kms" >/dev/null
 for i in $(seq 1 120); do (opens customer:1 "$A" first x; known x) 2>/dev/null && break; sleep 1; done
 all_there "both hosts restarted in the outage, ${i}s after it ended, without anyone"
