@@ -398,6 +398,11 @@ write_host_conf() {
 				[ -n "$v" ] && printf '%s=%s\n' "$k" "$v"
 			done
 		fi
+		# The Orchestra images' tag, when not the one the archives name
+		# (roles/orchestra/setup.sh, roles/agent/setup.sh).
+		if has_role "$role" orchestra || has_role "$role" agent; then
+			[ -n "${ARTIO_ORCHESTRA_IMAGE_TAG:-}" ] && printf 'ARTIO_ORCHESTRA_IMAGE_TAG=%s\n' "$ARTIO_ORCHESTRA_IMAGE_TAG"
+		fi
 		# And the object store's (roles/target/setup.sh): a SeaweedFS release
 		# other than the pinned one, with its sha256.
 		if has_role "$role" target; then

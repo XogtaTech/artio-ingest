@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.10.8 — unreleased
+
+### Fixed
+- Estate installer: `ARTIO_ORCHESTRA_IMAGE_TAG`, another tag for the Orchestra
+  Master and Agent images, had no effect at the top of the inventory, only
+  after a host's private address. It now reaches every host with the
+  `orchestra` or `agent` role, and `docs/ESTATE.md` describes it.
+
+### Documentation
+- `docs/ESTATE.md` says how to upgrade an estate, and to pause scheduled jobs
+  while it is done.
+
 ## v1.10.7 — 2026-12-24
 
 Five modules change and are released with it: `artio-extract/v1.8.5`,

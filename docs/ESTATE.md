@@ -147,6 +147,27 @@ shared credentials — the keyring API token, the gateway credential and both
 replication passwords — and, per custody host, `<host>/vault-operator.env`
 (below). It is the most sensitive directory on the operator's machine.
 
+## Upgrading one
+
+Change `VERSION` in the inventory, then:
+
+    sh estate.sh init && sh estate.sh push && sh estate.sh install
+    sh estate.sh status
+    sh estate.sh verify
+
+`install` restarts the vaults, the object store, the Master and each Agent in
+turn, and a load that is under way when one of them restarts can fail. Where
+Orchestra runs the loads, pause their schedules first: give each job a date
+that never comes, wait until none is running, and give it its time back
+afterwards.
+
+    sh estate.sh job src1 cards.yaml "0 0 30 2 *"     # 30 February: paused
+    sh estate.sh api GET /projects/src1/runs          # none may be RUNNING
+    sh estate.sh job src1 cards.yaml "0 6 * * 1-5"    # after the upgrade
+
+A time that passes while a job is paused is not made up afterwards; run the
+job once with `api POST /projects/src1/jobs/cards/runs` if you need that load.
+
 ## Which host holds which credential
 
 Each host gets a `secrets.env` (`/etc/xogta/secrets.env`, 0600 root) holding
@@ -737,6 +758,13 @@ A command that needs a shell or a dynamically linked library cannot run there;
 that includes `run.sh` and `artio-extract-db2`. An Agent runs one job at a time.
 A host with no route to `ghcr.io` loads the image from
 `/opt/xogta/images/*.tar`.
+
+The archives name the image tag they were built with, for the Master and the
+Agents alike. `ARTIO_ORCHESTRA_IMAGE_TAG=<tag>` names another. At the top of the
+inventory it goes to every host with the `orchestra` or `agent` role; after one
+host's private address, to that host alone, where it wins over the top. Run
+`init`, `push` and `install` again after setting or removing it. `helm list`
+goes on showing the version of the chart, not of the image.
 
 ### Between the Agent and the Master
 
