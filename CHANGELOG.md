@@ -1,5 +1,71 @@
 # Changelog
 
+## v1.10.6 — 2026-12-24
+
+artio-extract changes and is released as `artio-extract/v1.8.4`. The other
+modules are as at v1.10.5: artio-run `v1.8.3`, artio-load `v1.6.2`,
+artio-decode `v1.3.3`, artio-ship `v1.6.0`, artio-secrets `v1.6.0`,
+artio-tokstage `v1.4.0`, artio-dq `v1.1.3`, artio-obs `v1.3.1`, artio-catalog
+`v1.1.1` and `third_party/iceberg-go/v0.8.0-artio.3`.
+
+The estate installer's fixes come from installing it on eight hosts over three
+machines joined by WireGuard, one of them behind NAT: loads from two machines
+at once, both vaults failed over to another machine and back, an erasure, and
+a standby lost. The release channel builds with Artio Keyring v1.6.6.
+
+### Fixed
+- **artio-extract: an incremental extract could skip rows, silently.** It
+  happened when the watermark column holds instants (Postgres `timestamptz`,
+  Oracle `TIMESTAMP WITH TIME ZONE`, SQL Server `datetimeoffset`) and the
+  window's bound was sent without its UTC offset. The database read it in its
+  own session's zone: on a host east of that zone, or in SQL Server for values
+  stored with a positive offset, the bound was hours in the future, and a row
+  that arrived before it was never extracted. West of it, rows were extracted
+  late but not lost. With the host, the database and the values all in UTC the
+  bound was right, and so were `timestamp`, `datetime` and text columns.
+  Bounds now name their offset, and the watermark is recorded in UTC
+  (`...+00:00`).
+  **Upgrading** is safe from any earlier watermark: the next window opens at
+  the earlier of the two readings, so nothing is skipped or read twice. It
+  recovers rows skipped since the last run, not before it: where the
+  description above fits a table you load incrementally, compare its row count
+  with the source and re-extract if they differ.
+- artio-extract: Postgres `timestamptz` lands in UTC (`...Z`) from any host.
+  It was rendered in the extracting host's zone, so the same row differed
+  between hosts. On a host that is not in UTC the text changes with this
+  release, and the instant does not; reload a table that uses such a column as
+  a key.
+- Estate installer: with `TRANSPORT=wireguard`, the default, no vault, standby
+  or target host installed. The step that writes the tunnel's key left the
+  installer's umask at 077, so what the role made afterwards was root-only:
+  apt could not read the PostgreSQL signing key, and the object store could
+  not open its data directory. The umask no longer outlives the key file, and
+  installing over a host an earlier installer left that way repairs it. An
+  estate on `TRANSPORT=vlan` was not affected.
+- Estate installer: a host added to an estate running over WireGuard could
+  not reach it. The other hosts wrote the new peer to their configuration and
+  left the running tunnel as it was. Installing them again now applies it,
+  without dropping the sessions there are.
+- Estate installer: a vault whose two machines have different core counts could
+  not get its standby back after `estate.sh promote`. `max_worker_processes`
+  followed the host's cores, and PostgreSQL refuses a standby whose value is
+  below its primary's. It is 256 on every host now (`PG_MAX_WORKER_PROCESSES`).
+- Estate installer: a failover that stopped part-way, because the rebuild
+  failed or the network went, could not be finished: `promote` and `rejoin`
+  both refused and the vault stayed stopped. Interrupted a step later, running
+  `promote` again failed back to the half-built side. `promote` run again now
+  finishes the failover first. To recover a vault stopped by the item above,
+  `push` this release, run `install.sh --role <role> ... --skip-setup` on both
+  its hosts, then `estate.sh promote` again.
+- Estate installer: a service an earlier install left crash-looping is started
+  by the next one, instead of being refused by its start limit.
+- Estate installer: the keyring host has `/etc/xogta/keyring-operator.env`,
+  which gives `artio-keyring` the vault's address, CA and certificate. The CLI
+  could not reach an installed vault before (Artio Keyring v1.6.6), and
+  docs/ESTATE.md now says how to turn erasure on and run one.
+- Estate installer: the source and target roles install python3 and `time`,
+  which their job scripts use. On a minimal image every job stopped with 127.
+
 ## v1.10.5 — 2026-12-23
 
 Each run's extract manifest is linked to the run's before it. The chain was

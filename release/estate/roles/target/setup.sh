@@ -56,7 +56,8 @@ BIN=$XOGTA_INSTALL_DIR/current/bin
 tls_prepare
 
 step "packages"
-pkg_install ca-certificates curl openssl
+# load.sh and reveal.sh use python3, and reveal.sh /usr/bin/time; a minimal image has neither.
+pkg_install ca-certificates curl openssl python3 time
 
 step "network"
 net_setup "$TRANSPORT"

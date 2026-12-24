@@ -1441,7 +1441,9 @@ cmd_status() { load_inventory; hosts_each status_one; }
 # <VAULT>_PG_STANDBY_PORT when the inventory gives the vault no standby host).
 # Whichever side is in recovery is promoted; the other is fenced, rebuilt as
 # its synchronous standby, and the DSN files are pointed at the new primary.
-# Run it again to fail back: the sides have simply swapped.
+# Run it again to fail back: the sides have simply swapped. A run that stopped
+# part-way is finished by running it again: it does not fail back until the
+# DSN files name the new primary, which is the last thing a promote does.
 #
 # The rebuilt side gets a fresh base backup. That is the whole database over
 # the network: minutes for a rehearsal, longer for a vault holding hundreds of
@@ -1540,7 +1542,8 @@ fence )
 		echo "fenced: $CL is down (no live postmaster, no postgres process in its data directory, nothing answers on port $PORT)"
 	fi ;;
 promote )
-	pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null
+	# Already the primary when an interrupted promote is being finished.
+	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null
 	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
 		n=$((n + 1)); [ $n -lt 60 ] || fail "$CL did not leave recovery"; sleep 1
 	done
@@ -1653,6 +1656,18 @@ promote_sides() {
 	if [ "$B_IP" = 127.0.0.1 ]; then A_PEER_IP=127.0.0.1; else A_PEER_IP=$A_IP; fi
 }
 
+# dsn_side: which side the vault's DSN files name, A or B; empty when neither.
+# dsn is left holding what they say.
+dsn_side() {
+	dsn=$(promote_on "$A_PUB" ACT=dsn DSN_FILES="'$DSN_FILES'") || fail "could not read the vault's DSN on $A_NAME"
+	host=${dsn%:*} port=${dsn##*:}
+	SIDE=""
+	if [ "$B_IP" != 127.0.0.1 ] && [ "$host" = "$B_IP" ]; then SIDE=B
+	elif [ "$port" = "$A_PORT" ]; then SIDE=A
+	elif [ "$port" = "$B_PORT" ]; then SIDE=B
+	fi
+}
+
 side_state() { promote_on "$1" ACT=state CL="$2" PORT="$3" 2>/dev/null || echo unreachable; }
 
 # A note in $STATE/fence-audit.log, made before the action it records, so a
@@ -1680,13 +1695,28 @@ cmd_promote() {
 	a=$(side_state "$A_PUB" "$A_CL" "$A_PORT")
 	b=$(side_state "$B_PUB" "$B_CL" "$B_PORT")
 	say "$vault: $A_NAME/$A_CL is $a, $B_NAME/$B_CL is $b"
-	if [ "$b" = standby ]; then
+	# The DSN files change last, so a primary they do not name is one an
+	# earlier promote made and did not finish with: the rebuild failed, or the
+	# network went. Finish that one. Taking the pair at face value instead
+	# would refuse (neither side a standby), or fail back to a half-built side.
+	resume=""
+	if { [ "$a" = primary ] && { [ "$b" = down ] || [ "$b" = standby ]; }; } ||
+		{ [ "$b" = primary ] && { [ "$a" = down ] || [ "$a" = standby ]; }; }; then
+		dsn_side
+		if [ "$b" = primary ] && [ "$SIDE" = A ]; then resume=B
+		elif [ "$a" = primary ] && [ "$SIDE" = B ]; then resume=A
+		elif [ "$a" = down ] || [ "$b" = down ]; then
+			fail "$vault: the primary has no standby to promote; run estate.sh rejoin $vault to rebuild the side that is down"
+		fi
+		[ -z "$resume" ] || say "$vault: an earlier promote stopped part-way (the vault's DSN still names $dsn); finishing it"
+	fi
+	if [ "$resume" = B ] || { [ -z "$resume" ] && [ "$b" = standby ]; }; then
 		# Fail over: the standby side becomes the primary.
 		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
 		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT O_STATE=$a O_PEER=$A_PEER_IP
 		DSN_HOST=$B_IP; [ "$B_IP" = 127.0.0.1 ] && DSN_HOST=localhost
 		APP_FROM=$A_IP; [ "$B_IP" = 127.0.0.1 ] && APP_FROM=""
-	elif [ "$a" = standby ]; then
+	elif [ "$resume" = A ] || [ "$a" = standby ]; then
 		# Fail back: the vault host's own cluster becomes the primary again.
 		N_NAME=$A_NAME N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
 		O_NAME=$B_NAME O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT O_STATE=$b O_PEER=$B_IP
@@ -1743,8 +1773,8 @@ cmd_promote() {
 	fi
 	step "$vault: rebuild $O_CL as the synchronous standby"
 	promote_on "$O_PUB" ACT=rebuild CL="$O_CL" PORT="$O_PORT" PEER="$N_IP" PEERPORT="$N_PORT" \
-		REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed"
-	promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous"
+		REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed; the vault is stopped. Run estate.sh promote $vault again to finish"
+	promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous; the vault is stopped. Run estate.sh promote $vault again to finish"
 	step "$vault: point the services at the new primary"
 	promote_on "$A_PUB" ACT=repoint DSN_FILES="'$DSN_FILES'" DSN_HOST="$DSN_HOST" DSN_PORT="$DSN_PORT" \
 		UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "the services did not come back"
@@ -1758,15 +1788,11 @@ cmd_promote() {
 cmd_rejoin() {
 	load_inventory
 	promote_sides "${1:-}"
-	dsn=$(promote_on "$A_PUB" ACT=dsn DSN_FILES="'$DSN_FILES'") || fail "could not read the vault's DSN on $A_NAME"
-	host=${dsn%:*} port=${dsn##*:}
-	if [ "$B_IP" != 127.0.0.1 ] && [ "$host" = "$B_IP" ]; then
-		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
-		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT
-	elif [ "$port" = "$A_PORT" ]; then
+	dsn_side
+	if [ "$SIDE" = A ]; then
 		N_NAME=$A_NAME N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
 		O_NAME=$B_NAME O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT
-	elif [ "$port" = "$B_PORT" ]; then
+	elif [ "$SIDE" = B ]; then
 		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
 		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT
 	else
@@ -1775,6 +1801,9 @@ cmd_rejoin() {
 	n=$(side_state "$N_PUB" "$N_CL" "$N_PORT")
 	o=$(side_state "$O_PUB" "$O_CL" "$O_PORT")
 	say "$vault: the vault uses $N_NAME/$N_CL ($n); $O_NAME/$O_CL is $o"
+	if [ "$n" != primary ] && [ "$o" = primary ]; then
+		fail "$vault: an earlier promote stopped part-way; run estate.sh promote $vault again to finish it"
+	fi
 	[ "$n" = primary ] || fail "$vault: $N_NAME/$N_CL is $n, not a primary; nothing to rejoin to"
 	[ "$o" != unreachable ] || fail "$vault: $O_NAME is still unreachable"
 	if [ "$o" = standby ]; then

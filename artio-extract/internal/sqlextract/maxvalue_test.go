@@ -21,13 +21,13 @@ func TestMaxValueReportsText(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	v, valid, text, err := MaxValue(db, "SELECT * FROM t", "updated_ts")
-	if err != nil || !valid || !text || v != "2026-12-28T21:12:00" {
-		t.Fatalf("text column: %q valid=%v text=%v err=%v", v, valid, text, err)
+	v, valid, kind, err := MaxValue(db, "SELECT * FROM t", "updated_ts")
+	if err != nil || !valid || kind != BoundText || v != "2026-12-28T21:12:00" {
+		t.Fatalf("text column: %q valid=%v kind=%v err=%v", v, valid, kind, err)
 	}
-	v, valid, text, err = MaxValue(db, "SELECT * FROM t", "n")
-	if err != nil || !valid || text || v != "7" {
-		t.Fatalf("integer column: %q valid=%v text=%v err=%v", v, valid, text, err)
+	v, valid, kind, err = MaxValue(db, "SELECT * FROM t", "n")
+	if err != nil || !valid || kind != BoundValue || v != "7" {
+		t.Fatalf("integer column: %q valid=%v kind=%v err=%v", v, valid, kind, err)
 	}
 	if _, valid, _, err = MaxValue(db, "SELECT * FROM t WHERE id > 9", "n"); err != nil || valid {
 		t.Fatalf("empty: valid=%v err=%v", valid, err)

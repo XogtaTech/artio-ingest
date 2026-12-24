@@ -77,7 +77,8 @@ fi
 tls_prepare
 
 step "packages"
-pkg_install ca-certificates curl openssl
+# run.sh reads manifests with python3 and records each stage with /usr/bin/time; a minimal image has neither.
+pkg_install ca-certificates curl openssl python3 time
 
 step "network"
 net_setup "$TRANSPORT"

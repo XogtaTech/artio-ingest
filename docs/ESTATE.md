@@ -512,7 +512,9 @@ application role over TLS), rebuilds the old primary as the new synchronous
 standby from a fresh base backup, points the services' DSN files at the new
 primary and waits for them to be ready. Both vaults refuse to mint without a
 synchronous standby, so minting resumes once the rebuild is synchronous.
-Running the same command again fails back.
+Running the same command again fails back. If a promote stops part-way (the
+network goes, or the rebuild fails), the vault stays stopped and the command
+says so; run it again and it finishes that failover before anything else.
 
 **Fencing fails closed.** After stopping the services and the old primary's
 cluster, `promote` checks on that host that the services are inactive and the
@@ -640,6 +642,32 @@ changes how the gateway resolves one reveal request through vaultsvc (tokens
 per fetch, fetches at once) and restarts it, raising the gateway's ceiling at
 vaultsvc when the batch exceeds it. `rehearse-lxd.sh smoke` ends with a sample reveal
 of the first source's table on the target.
+
+## Erasing a person
+
+Erasure, identity links, key rotation and investigations need a capability
+beside the API token, so that a source host, which holds the token, cannot
+destroy a key. The installer does not make one: whoever answers for erasures
+does, once, on the keyring host, and installs the role again:
+
+    umask 077; openssl rand -hex 32 >/etc/xogta/keyring/restricted-capability
+    chown keyvault:keyvault /etc/xogta/keyring/restricted-capability
+    chmod 0400 /etc/xogta/keyring/restricted-capability
+
+    ONLY=<keyring host> sh estate.sh install     # on the operator's machine
+
+Then, as root on the keyring host:
+
+    set -a; . /etc/xogta/keyring-operator.env; set +a
+    artio-keyring status -subject holder:42
+    artio-keyring erase  -subject holder:42 -reason DSR-1042 -requested 2026-12-01 \
+      -evidence-dir /root/erasures
+
+`keyring-operator.env` names the vault, the estate CA, this host's certificate
+and the credential files (0600 root, no secret in it). An erasure covers every
+identifier linked to the person, and is refused, with nothing destroyed, while
+the vault has no synchronous standby. A later load that still carries an
+erased person is refused too: remove them from the source first.
 
 ## Verifying an installation
 

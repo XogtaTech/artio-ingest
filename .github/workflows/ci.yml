@@ -437,6 +437,15 @@ jobs:
       # reveal answers 503 "state".
       - name: custody vault principals carry what a reveal needs
         run: release/estate/test/custody-principals-test.sh
+      # The tunnel's key file is owner-only and nothing made after it is.
+      - name: the WireGuard step leaves the umask alone, and adds a new peer
+        run: release/estate/test/wireguard-test.sh
+      # Either side of a vault's pair may be the primary, on unequal machines.
+      - name: a standby's settings do not follow the host's cores
+        run: release/estate/test/pg-pair-settings-test.sh
+      # A failover that stopped part-way is finished by running it again.
+      - name: an interrupted promote is finished, not refused or reversed
+        run: release/estate/test/promote-resume-test.sh
       # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
       # is back: a static timer-driven oneshot, inactive between runs, is not
       # waited on, and a failed unit is not passed.
@@ -496,7 +505,7 @@ jobs:
     timeout-minutes: 60
     env:
       ARTIO_ETL_TAG: v1.7.4
-      ARTIO_KEYRING_TAG: v1.6.5
+      ARTIO_KEYRING_TAG: v1.6.6
       GOMAINFRAME_TAG: v1.5.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -546,6 +555,43 @@ jobs:
             artio-load/go.sum
             artio-run/go.sum
       - run: tests/manifest-chain/run.sh
+
+  # The extractor's tests that need a live Postgres: incremental windows over
+  # timestamptz whatever zone the host, the server and the values are in, the
+  # text those values land as, and -bulk against the ordinary read. The host
+  # and the server are kept in different zones: in one zone a bound that loses
+  # its offset still looks right.
+  extract-postgres:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: artio-extract on postgres
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: Asia/Kolkata
+      ARTIO_TEST_PG_DSN: postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: artio-extract/go.sum
+      - name: a Postgres in another zone
+        run: |
+          set -euo pipefail
+          docker run -d --name pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 \
+            postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 -c timezone=America/New_York
+          for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -q && exit 0; sleep 1; done
+          docker logs pg; exit 1
+      - name: windows, text and -bulk; none skipped
+        working-directory: artio-extract
+        run: |
+          set -euo pipefail
+          go test ./cmd/artio-extract -count=1 -v -run 'Bulk|WindowsLeaveNoGapAcrossZones/pgx|TimestamptzText' | tee out.txt
+          ! grep -E -- '--- SKIP|no tests to run' out.txt
 
   # Every go.mod in the repository requires each github.com/xogtatech/...
   # module at one version: ci/one-version.sh fails naming each version and
@@ -654,7 +700,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, release-channel, manifest-chain, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

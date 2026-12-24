@@ -42,7 +42,15 @@ apt_quiet() {
 }
 
 pkg_install() {
-	[ -n "${APT_UPDATED:-}" ] || { apt_quiet update; APT_UPDATED=1; }
+	if [ -z "${APT_UPDATED:-}" ]; then
+		# apt checks signatures as its own user. An installer before v1.10.6
+		# left the keys the roles add root-only on a WireGuard host, and then
+		# every update fails, this one first.
+		for k in pgdg hashicorp grafana; do
+			[ ! -f "/usr/share/keyrings/$k.gpg" ] || chmod 0644 "/usr/share/keyrings/$k.gpg"
+		done
+		apt_quiet update; APT_UPDATED=1
+	fi
 	apt_quiet install -y --no-install-recommends "$@" >/dev/null
 }
 
@@ -152,6 +160,9 @@ install_unit() {
 	cat >"/etc/systemd/system/$name"
 	chmod 0644 "/etc/systemd/system/$name"
 	systemctl daemon-reload
+	# A unit an earlier install left crash-looping has used up its start limit,
+	# and systemd would refuse the restart that follows.
+	systemctl reset-failed "$name" >/dev/null 2>&1 || true
 	systemctl enable "$name" >/dev/null 2>&1 || true
 }
 
@@ -273,6 +284,9 @@ EOF
 storage_prepare() {
 	mountpoint=$1 mode=${2:-single}
 	mkdir -p "$mountpoint"
+	# The services below it run as their own users. An installer before v1.10.6
+	# left it root-only on a WireGuard host.
+	chmod 0755 "$mountpoint"
 	if mountpoint -q "$mountpoint" 2>/dev/null; then
 		say "$mountpoint is already a mount: $(df -h "$mountpoint" | awk 'NR==2 {print $2 " on " $1}')"
 		return 0
@@ -406,10 +420,13 @@ wg_install() {
 # peers-file holds one "<pubkey> <allowed-ips> <endpoint-or-->" per line.
 wg_configure() {
 	iface=$1 cidr=$2 port=$3 keyfile=$4 peers=$5
-	umask 077
-	conf=/etc/wireguard/$iface.conf
-	mkdir -p /etc/wireguard
-	{
+	conf=${WG_DIR:-/etc/wireguard}/$iface.conf
+	mkdir -p "${WG_DIR:-/etc/wireguard}"
+	# In a subshell, as write_secret_env's: the umask must not outlive the key.
+	# It did, and everything the role made afterwards was root-only.
+	(
+		umask 077
+		{
 		printf '[Interface]\n'
 		printf 'Address = %s\n' "$cidr"
 		printf 'ListenPort = %s\n' "$port"
@@ -419,9 +436,21 @@ wg_configure() {
 			printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n' "$pub" "$allowed"
 			[ "$endpoint" = "-" ] || printf 'Endpoint = %s\nPersistentKeepalive = 25\n' "$endpoint"
 		done <"$peers"
-	} >"$conf"
+		} >"$conf"
+	)
 	chmod 0600 "$conf"
-	systemctl enable --now "wg-quick@$iface" >/dev/null 2>&1 || systemctl restart "wg-quick@$iface"
+	if systemctl is-active --quiet "wg-quick@$iface"; then
+		# Up already: "enable --now" would leave it as it is, and a host added
+		# to the inventory would be in the file and never in the tunnel.
+		# syncconf applies the difference and keeps the sessions there are,
+		# so a vault's replication does not drop for it.
+		wg-quick strip "$conf" >"$conf.strip" && wg syncconf "$iface" "$conf.strip" ||
+			{ rm -f "$conf.strip"; fail "wireguard would not take the new peers ($conf)"; }
+		rm -f "$conf.strip"
+		systemctl enable "wg-quick@$iface" >/dev/null 2>&1 || true
+	else
+		systemctl enable --now "wg-quick@$iface" >/dev/null 2>&1 || systemctl restart "wg-quick@$iface"
+	fi
 	ip -brief addr show "$iface" >/dev/null 2>&1 || fail "wireguard interface $iface did not come up"
 }
 
@@ -499,7 +528,7 @@ pg_tune() {
 			printf 'vm.nr_hugepages = %s\n' "$pages" >/etc/sysctl.d/60-xogta-pg.conf
 	fi
 	cpus=$(nproc 2>/dev/null || echo 8)
-	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
+	conf="${PG_ETC:-/etc/postgresql}/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
 	mkdir -p "$(dirname "$conf")"
 	chmod 0755 "$(dirname "$conf")"
 	{
@@ -531,7 +560,11 @@ pg_tune() {
 		# primary's, so this one default serves both; override it per host
 		# only in pairs.
 		printf 'max_connections = %s\n' "${PG_MAX_CONNECTIONS:-1000}"
-		printf 'max_worker_processes = %s\n' "$cpus"
+		# The same rule, so not this host's core count: with 4 cores on one
+		# side and 12 on the other, the old primary could not rejoin after a
+		# failover and the vault was left with no standby. A slot costs a few
+		# hundred bytes; max_parallel_workers is what follows the cores.
+		printf 'max_worker_processes = %s\n' "${PG_MAX_WORKER_PROCESSES:-256}"
 		printf 'max_parallel_workers = %s\n' "$((cpus / 2))"
 		printf 'max_parallel_maintenance_workers = 4\n'
 		# An index build or a vacuum on tens of millions of rows should use the

@@ -205,6 +205,8 @@ func valueFuncs(m *pgtype.Map, cols []Column) []valueFunc {
 				if err := plan.Scan(src, &d); err != nil {
 					return nil, err
 				}
+				// In UTC, as the ordinary read's connection reads it (openDriver).
+				d.Time = d.Time.UTC()
 				return d.Value()
 			}
 		default:
