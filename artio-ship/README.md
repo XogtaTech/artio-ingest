@@ -333,7 +333,7 @@ server, that case included; what it covers is in
 |---|---|---|
 | `--dry-run` | `false` | Write a local manifest with status `DRY_RUN` and stop: nothing is sent, deleted or posted |
 | `--upload-manifest` | `true` | Upload manifest as trigger |
-| `--delete-on-success` | `false` | Delete the files the transfer sent, and the directories that leaves empty |
+| `--delete-on-success` | `false` | Delete the files the transfer sent, and the directories that leaves empty. Each is hashed again first; one that changed after its checksum was taken is kept, and the log names it |
 | `--send-webhook` | `false` | POST manifest to webhook |
 | `--webhook-url` | | Webhook endpoint (required with `--send-webhook`): `https`, or `http` (the receiver is the customer's: plain http to another host is warned, and the manifest records the webhook's origin and transport under `webhook`, never the path); user info in the URL is refused |
 | `--log-level` | `INFO` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `NONE` |

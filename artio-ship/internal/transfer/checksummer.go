@@ -176,19 +176,33 @@ func checksumFile(path, base string) (FileChecksum, error) {
 
 // DeleteSource removes the files a transfer sent, and the directories that
 // leaves empty. A file the transfer did not select, or one that arrived after
-// it began, stays.
-func DeleteSource(source string, sent *ChecksumSummary) error {
+// it began, stays. So does one whose contents are no longer what the manifest
+// records: what was sent may not be what is here now. Those are named in kept.
+func DeleteSource(source string, sent *ChecksumSummary) (kept []string, err error) {
 	info, err := os.Stat(source)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	root := source
 	if !info.IsDir() {
-		return os.Remove(source)
+		root = filepath.Dir(source)
 	}
 	for _, f := range sent.Files {
-		if err := os.Remove(filepath.Join(source, filepath.FromSlash(f.RelativePath))); err != nil {
-			return err
+		path := filepath.Join(root, filepath.FromSlash(f.RelativePath))
+		now, err := checksumFile(path, root)
+		if err != nil {
+			return kept, err
 		}
+		if now.SHA256 != f.SHA256 {
+			kept = append(kept, f.RelativePath)
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return kept, err
+		}
+	}
+	if !info.IsDir() {
+		return kept, nil
 	}
 	var dirs []string
 	err = filepath.WalkDir(source, func(path string, d os.DirEntry, err error) error {
@@ -200,7 +214,7 @@ func DeleteSource(source string, sent *ChecksumSummary) error {
 	for i := len(dirs) - 1; i >= 0; i-- { // the deepest first
 		_ = os.Remove(dirs[i]) // refused while it holds a file, which is the point
 	}
-	return err
+	return kept, err
 }
 
 // computeFilesHash computes SHA-256 of all individual file SHA-256s

@@ -9,7 +9,8 @@ backends that speak S3. What it found is fixed:
   signal a downstream job starts on, and with `--delete-on-success` deleted a
   source it had not sent. It now writes a local `DRY_RUN` manifest and stops.
 - **`--delete-on-success` deleted files it had not sent**: those a pattern had
-  excluded, or that arrived during the transfer. It deletes what it sent.
+  excluded, or that arrived during the transfer. It deletes what it sent,
+  and keeps and names a file that changed after its checksum was taken.
 - The rclone backend, the default for S3 and GCS, could not transfer: it was
   not told to use the credentials it was handed, and the `aws` and `gcs`
   remotes named a configuration that does not exist. A GCS service account's

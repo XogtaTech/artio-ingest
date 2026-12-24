@@ -475,7 +475,11 @@ func runPipeline(cfg *config.Config) int {
 	// 11. Optional: delete source
 	if cfg.DeleteOnSuccess && !transfer.IsRemote(cfg.Source) {
 		log.Warn("Deleting source: %s", cfg.Source)
-		if err := transfer.DeleteSource(cfg.Source, summary); err != nil {
+		kept, err := transfer.DeleteSource(cfg.Source, summary)
+		for _, f := range kept {
+			log.Warn("Kept %s: it changed after its checksum was taken, so the manifest does not vouch for it. Transfer it again", f)
+		}
+		if err != nil {
 			log.Warn("Delete source failed (non-fatal): %v", err)
 		}
 	}
