@@ -1,5 +1,11 @@
 # Where this actually wins
 
+> **Record, August 2026: an internal argument, not a statement of what the
+> product does now.** Since it was written, `artio-extract kafka` reads bounded
+> windows of a topic, so there is a Kafka source (there is still no continuous
+> streaming), and the measurements it asks for are in `docs/measurements/` and
+> `deploy/`.
+
 Three claims worth making, each narrowed to the version that survives a proof
 of concept. The broad version of each is more exciting and would lose the deal
 the first time a prospect tested it on their largest table.

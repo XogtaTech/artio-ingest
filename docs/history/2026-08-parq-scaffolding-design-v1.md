@@ -1,5 +1,14 @@
 # Contract Scaffolding & Pipeline Orchestration — Design v1
 
+> **Record, August 2026: the design artio-run was built from, not its
+> documentation.** [artio-run's README](../../artio-run/README.md) is the current
+> contract and command reference. Of what section 7 asks for: a local batch is
+> pushed by plain `artio-load append` (there is no `-local` flag),
+> `destination.create_if_absent` creates the table (there is no `provision`
+> command), and column DQ rules are evaluated by artio-extract in the stream.
+> The tools' `-json` output modes and artio-ship's `-input-manifest` were not
+> built.
+
 Working name for the orchestrator binary: **`artio-run`** (umbrella CLI:
 `artio-run scaffold`, `artio-run run`, `artio-run status`). Naming open — see Open
 Questions.

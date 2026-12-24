@@ -208,10 +208,12 @@ succeed.
 On a current build this means the loader died mid-step; its own output above
 the failure will say why.
 
-## `MISSING_SIBLING` at install time
+## `MISSING_SIBLING` when packaging a release
 
-The estate builds as a group. `artio`, `keyring`, `artio-etl` and `mainframego`
-must sit under one parent directory. See `docs/INSTALL.md`.
+Only `release/package.sh` and `release/estate/package-estate.sh` say this: they
+build from checkouts of the other repositories beside this one, and the message
+names the one that is missing. Installing a release, or building from source
+with `docs/install.sh`, needs no sibling checkout.
 
 ## The run succeeded and the numbers look wrong
 

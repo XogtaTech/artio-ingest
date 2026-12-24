@@ -1,5 +1,12 @@
 # Should this be one package?
 
+> **Record, August 2026: an argument about packaging, overtaken in part.**
+> artio-extract has since gained an object-store writer (`-out s3://...`,
+> `gs://`, `abfss://`), readers for CSV, JSONL and Avro, and a SQLite driver, and
+> `direct-ingest`, one write at the destination, is the default flow. The tools
+> stayed separate binaries, and Artio Custody and Artio Keyring separate
+> repositories.
+
 Short answer: **yes for extract and load, no for the rest** — and the evidence
 for the first half is stronger than I expected before the scale run.
 
