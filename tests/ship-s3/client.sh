@@ -84,7 +84,7 @@ force_path_style = true
 EOF
 rclone mkdir v:landing
 
-# Seven files: a two-part one and one of exactly a part, a small one, an empty
+# Seven files: one of three parts and one of exactly a part, a small one, an empty
 # one, a nested one, and names S3 has to encode.
 mkdir -p "/tmp/src/day=2026-12-24/région"
 cd /tmp/src
