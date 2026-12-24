@@ -570,6 +570,7 @@ jobs:
     env:
       TZ: Asia/Kolkata
       ARTIO_TEST_PG_DSN: postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable
+      ARTIO_TEST_MYSQL_DSN: root:test@tcp(127.0.0.1:53306)/d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -590,7 +591,17 @@ jobs:
         working-directory: artio-extract
         run: |
           set -euo pipefail
-          go test ./cmd/artio-extract -count=1 -v -run 'Bulk|WindowsLeaveNoGapAcrossZones/pgx|TimestamptzText' | tee out.txt
+          go test ./cmd/artio-extract -count=1 -v -run 'Bulk|WindowsLeaveNoGapAcrossZones/pgx|TimestamptzText|ParallelReadOfRepeatedTimes' | tee out.txt
+          ! grep -E -- '--- SKIP|no tests to run' out.txt
+      # The zone repeats an hour on 1 November 2026, which the test is about.
+      - name: a MySQL in New York; its repeated hour
+        working-directory: artio-extract
+        run: |
+          set -euo pipefail
+          docker run -d --name my -e MYSQL_ROOT_PASSWORD=test -e MYSQL_DATABASE=d -p 127.0.0.1:53306:3306 \
+            mysql@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac --default-time-zone=America/New_York
+          for _ in $(seq 1 90); do docker exec my mysqladmin ping -h127.0.0.1 -uroot -ptest --silent && break; sleep 1; done
+          go test ./cmd/artio-extract -count=1 -v -run RepeatedHour | tee out.txt
           ! grep -E -- '--- SKIP|no tests to run' out.txt
 
   # Every go.mod in the repository requires each github.com/xogtatech/...

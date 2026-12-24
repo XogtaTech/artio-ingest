@@ -2,6 +2,22 @@
 
 ## v1.10.7 — unreleased
 
+### artio-extract: rows a parallel or incremental read could lose
+- **A parallel read split on a column that is not numeric (a time, a text key)
+  and has repeated values lost rows and read others twice**, with the total
+  still right: 12,734 of 200,000 in the case that found it. Such a column is
+  read in one part now, with a warning. Extract again any table read with
+  `-parallel` (`extract.parallel`) and such a `partition_column`: the
+  manifest's part queries say `LIMIT`/`OFFSET` or `FETCH NEXT`.
+- An incremental window over a MySQL or MariaDB `TIMESTAMP` could skip rows
+  written in the hour the session's zone repeats in autumn. A window no longer
+  ends in that hour.
+- Db2 and Sybase times no longer pass through the extracting host's zone. They
+  landed with the host's offset, and on a day its clocks change they were
+  wrong: Sybase's by an hour from the change on, which could also skip rows of
+  an incremental window, Db2's in the hour that does not exist. On a host not
+  in UTC the text changes (`...Z`) and the date and time in it do not.
+
 ### Docs
 - The scope and design papers that code has overtaken (tokenising in the
   extract, the artio-run design, packaging, positioning and two checklists)
