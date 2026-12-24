@@ -26,9 +26,9 @@ No JVM. No Python. No runtime dependencies. Just run the binary.
 
 ## Quick start
 
-There are no published release archives in this repository. Build the binary
-for the host, or cross-compile with `scripts/release.sh` (see
-[Build from source](#build-from-source)).
+`artio-ship` is in the Artio binary release
+([docs/INSTALL.md](../docs/INSTALL.md)). To build it instead, for this host or
+another, see [Build from source](#build-from-source).
 
 ```bash
 CGO_ENABLED=0 go build -o artio-ship ./cmd/artio-ship

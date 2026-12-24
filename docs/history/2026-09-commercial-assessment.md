@@ -1,5 +1,10 @@
 # Commercial packaging: what is actually there
 
+> **Record, September 2026.** The gaps it lists on the engineering side have been
+> closed since: the operator's runbook is [docs/RUNBOOK.md](../RUNBOOK.md) and
+> the statement of the offering is
+> [docs/commercial/OFFERING.md](../commercial/OFFERING.md).
+
 A 4/10 was quoted for packaging. It was not a fresh review of this material, and
 treating it as six points of proven missing work would be wrong in both
 directions — some of what it implies is missing exists and is unusually well
