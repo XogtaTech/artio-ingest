@@ -89,6 +89,15 @@ for sibling in artio-keyring artio-custody artio-etl mainframego; do
 	fi
 done
 
+# The units send these two a SIGHUP to follow a failover, and only from these
+# releases on do they take it as that: an earlier one would end.
+for need in artio-keyring/keyvault/cmd/artio-keyringd/follow.go artio-custody/vaultsvc/cmd/vaultsvc/follow.go; do
+	if [ ! -f "$estate/$need" ]; then
+		echo "OLD_SIBLING: ${need%%/*} is earlier than v1.7.0, which this installer needs." >&2
+		exit 1
+	fi
+done
+
 if command -v sha256sum >/dev/null 2>&1; then
 	sha256() { sha256sum "$@"; }
 elif command -v shasum >/dev/null 2>&1; then
