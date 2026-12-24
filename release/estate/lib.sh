@@ -42,7 +42,15 @@ apt_quiet() {
 }
 
 pkg_install() {
-	[ -n "${APT_UPDATED:-}" ] || { apt_quiet update; APT_UPDATED=1; }
+	if [ -z "${APT_UPDATED:-}" ]; then
+		# apt checks signatures as its own user. An installer before v1.10.6
+		# left the keys the roles add root-only on a WireGuard host, and then
+		# every update fails, this one first.
+		for k in pgdg hashicorp grafana; do
+			[ ! -f "/usr/share/keyrings/$k.gpg" ] || chmod 0644 "/usr/share/keyrings/$k.gpg"
+		done
+		apt_quiet update; APT_UPDATED=1
+	fi
 	apt_quiet install -y --no-install-recommends "$@" >/dev/null
 }
 
@@ -449,9 +457,6 @@ pg_install() {
 			"$OS_CODENAME" >/etc/apt/sources.list.d/pgdg.list
 		APT_UPDATED=
 	fi
-	# apt reads both as its own user. An installer before v1.10.6 left them
-	# root-only on a WireGuard host, and the test above would keep them so.
-	chmod 0644 /usr/share/keyrings/pgdg.gpg /etc/apt/sources.list.d/pgdg.list
 	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
 	# Debian creates a "main" cluster on install. The roles create their own
 	# with their own tuning, so the default is removed rather than left running
