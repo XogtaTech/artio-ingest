@@ -1,13 +1,16 @@
 # Changelog
 
-## v1.10.5 — unreleased
+## v1.10.5 — 2026-12-23
 
 Each run's extract manifest is linked to the run's before it. The chain was
 documented and artio-extract could write and check a link, but artio-run
 never asked for one, so orchestrated runs left manifests with no link.
-artio-extract, artio-load and artio-run change and need releasing together
-(`artio-extract/v1.8.3`, `artio-load/v1.6.2`, `artio-run/v1.8.3`); no other
-module does.
+artio-extract, artio-load and artio-run change and are released together:
+`artio-extract/v1.8.3`, `artio-load/v1.6.2` and `artio-run/v1.8.3`. **Install
+all three together.** The other modules are as at v1.10.4: artio-decode
+`v1.3.3`, artio-ship `v1.6.0`, artio-secrets `v1.6.0`, artio-tokstage
+`v1.4.0`, artio-dq `v1.1.3`, artio-obs `v1.3.1`, artio-catalog `v1.1.1` and
+`third_party/iceberg-go/v0.8.0-artio.3`.
 
 ### Fixed
 - artio-run: every extract is given the previous successful run's manifest
@@ -45,6 +48,15 @@ module does.
   catalog, a repeated window, business dates out of order, two runs at once,
   an altered and a missing manifest and an empty state directory, with the
   tables' row counts checked throughout.
+- The platform demo's key management (`keys/keys.sh`) links a second
+  identifier to the customer it erases, reads values written before and after
+  the link by either name, and checks that the erasure covers both.
+
+### Changed
+- The platform demo's and the scale test's forwarder to Artio Custody's batch
+  door presents a client certificate, which Custody v1.6.5 requires. An
+  environment made by an older Custody has none and is used as before.
+- The release channel builds with Artio Keyring v1.6.5.
 
 ## v1.10.4 — 2026-12-23
 
