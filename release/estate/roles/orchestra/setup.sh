@@ -240,13 +240,17 @@ dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_OR
 kc_secret artio-orchestra-master-postgres dsn "$dsn"
 kc_secret artio-orchestra-bus-database dsn "$dsn"
 unset db_pass dsn
-# The delivery worker refuses to start without a channel, and a channel URL
-# is an own link: https, which Orchestra v1.6 checks at start (plain http is
-# allowed only to loopback behind a development flag, which an estate does
-# not set). Nothing in this estate authors a NOTIFY action, so both channels
-# point at https on the loopback discard port: valid, and never delivered to.
-kc_secret artio-orchestra-notification-webhooks \
-	webhooks.json '{"estate":"https://127.0.0.1:9/notifications","sla":"https://127.0.0.1:9/sla"}'
+# Where alerts go: the inventory's ALERT_CHANNELS_FILE, which estate.sh checked
+# and pushed here (docs/ESTATE.md, "Alerts"). Without one the delivery worker
+# still refuses to start with no channel at all, so it gets one that no job
+# would name, on the loopback discard port: an alert then stays in Orchestra
+# as "unknown notification channel", and nothing looks configured.
+alerts=/etc/xogta/alerts/channels.json
+if [ -s "$alerts" ]; then
+	kc_secret artio-orchestra-notification-webhooks webhooks.json "$(cat "$alerts")"
+else
+	kc_secret artio-orchestra-notification-webhooks webhooks.json '{"no-channel-configured":"https://127.0.0.1:9/"}'
+fi
 
 db_values=/etc/xogta/artio-orchestra-postgres-values.yaml
 cat >"$db_values" <<EOF
@@ -333,7 +337,8 @@ if [ -s /etc/xogta/reveal/issuer.key ] && [ -n "${REVEAL_ISSUER:-}" ]; then
 fi
 helm upgrade --install artio-orchestra-master "$CHARTS/master" \
 	--namespace "$ARTIO_ORCHESTRA_NS" -f "$values" --wait --timeout 15m >/dev/null ||
-	{ kc get pods; fail "the master chart did not become ready"; }
+	{ kc get pods; kc logs deploy/artio-orchestra-master-control -c notification-delivery --tail=3 || true; fail "the master chart did not become ready"; }
+sh "$here/alerts.sh"
 pods_ready artio-orchestra-master 600 || { kc get pods; fail "the master pods are not Ready"; }
 
 step "api over https"

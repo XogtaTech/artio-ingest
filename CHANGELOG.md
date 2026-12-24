@@ -21,7 +21,22 @@
 
 ## v1.10.8 — unreleased
 
+### Added
+- Estate installer: `ALERT_CHANNELS_FILE` in the inventory names a file of
+  alert channels (webhook, Slack, PagerDuty, email) for Orchestra, and
+  `ALERT_CA_FILE` the CA of receivers that no public one signs. Both go to the
+  orchestra host alone. Until now every install set up two placeholder channels,
+  `estate` and `sla`, that looked configured and delivered nothing; they are
+  gone. `estate.sh verify` fails when a job names a channel that does not exist
+  or is one of those.
+- `estate.sh pause` and `resume` turn off the jobs of the estate's Agents for an
+  upgrade, and turn the same ones on again.
+
 ### Fixed
+- Estate installer: `estate.sh job` on a job already registered put back the
+  defaults of everything it does not set, among them the `recovery_policy` an
+  operator had given it in Orchestra, its time limit, and whether it was
+  enabled. It keeps them, as it keeps the schedule.
 - Estate installer: `ARTIO_ORCHESTRA_IMAGE_TAG`, another tag for the Orchestra
   Master and Agent images, had no effect at the top of the inventory, only
   after a host's private address. It now reaches every host with the

@@ -151,25 +151,23 @@ replication passwords — and, per custody host, `<host>/vault-operator.env`
 
 Change `VERSION` in the inventory, then:
 
+    sh estate.sh pause      # where Orchestra runs the loads; again, until none is running
     sh estate.sh init && sh estate.sh push && sh estate.sh install
     sh estate.sh status
     sh estate.sh verify
+    sh estate.sh resume
 
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
 object store, the Master and each Agent in turn, and a load that is under way
-when one of them restarts can fail. Where Orchestra runs the loads, pause their
-schedules first: give each job a date that never comes, wait until none is
-running, and give it its time back afterwards.
+when one of them restarts can fail, which is what the pause is for.
 
-    sh estate.sh job src1 cards.yaml "0 0 30 2 *"     # 30 February: paused
-    sh estate.sh api GET /projects/src1/runs          # none may be RUNNING
-    sh estate.sh job src1 cards.yaml "0 6 * * 1-5"    # after the upgrade
-
-`job` writes the job afresh, so set a `recovery_policy` it had in Orchestra
-again after the last step. A time that passes while a job is paused is not made
-up afterwards; run the job once with `api POST /projects/src1/jobs/cards/runs`
-if you need that load.
+`pause` turns off, in Orchestra, every job of the Agents' hosts that is on, and
+writes down which on the orchestra host; `resume` turns those same jobs on
+again. Schedules are not touched, a job that was off stays off, and a host that
+is down does not matter to either. While a job is off, "run it now" is refused.
+A time that passes is not made up, unless the job's `misfire_policy` says so. A
+job registered in between is on; run `pause` again to include it.
 
 ## Which host holds which credential
 
@@ -184,7 +182,7 @@ only what its roles' setup reads; `estate.sh init` writes one per host into
 | standby | the replication password of the vault in its `STANDBY_OF`, and no other |
 | source | `ARTIO_KEYRING_API_TOKEN`, `CUSTODY_SOURCE_CREDENTIAL`; `S3_ACCESS_KEY`, `S3_SECRET_KEY` when the estate has a target |
 | target | `S3_ACCESS_KEY`, `S3_SECRET_KEY` |
-| orchestra | `GHCR_USERNAME`, `GHCR_TOKEN`, when the inventory gives them; every Agent's `ORCHESTRA_AGENT_PASS_<HOST>` |
+| orchestra | `GHCR_USERNAME`, `GHCR_TOKEN`, when the inventory gives them; every Agent's `ORCHESTRA_AGENT_PASS_<HOST>`. The alert channels, which can hold a credential, are a file of their own there ("Alerts", below) |
 | agent | its own `ORCHESTRA_AGENT_PASS_<HOST>` |
 
 One more key is not in `secrets.env`: the workload identity issuer's signing
@@ -807,8 +805,9 @@ A job is an artio-run contract on the host that has the data:
 `job` puts the contract in the host's `/etc/xogta/contracts`, where only root
 can change it, has artio-run validate it there, and registers it with the table
 it writes, as a dataset you own until its entry in Orchestra says otherwise.
-Run it again after an edit: the job is updated and its schedule kept, but not a
-`recovery_policy` you gave the job in Orchestra, which you set again. `api`
+Run it again after an edit: the command, the environment and the table follow the
+contract, and the rest of the job is kept as it is in Orchestra: its schedule,
+`recovery_policy`, time limit and resources, and whether it is enabled. `api`
 calls any route of the Master's API ([operator
 quickstart](https://github.com/XogtaTech/artio-orchestra/blob/main/docs/operator-quickstart.md)).
 
@@ -887,6 +886,42 @@ again ends its access: its certificate is refused and its role cannot log in.
 Its container is the host's; stop it there with
 `systemctl disable --now xogta-orchestra-agent`.
 
+### Alerts
+
+A job alerts the channels that its `recovery_policy` or an action names; a job
+with a deadline (`must_complete_by`) alerts the channel `sla`. Name the channels
+in a file, in Orchestra's own format, that only you can read:
+
+    # alert-channels.json, mode 0600
+    {
+      "ops":   "https://alerts.example.com/hooks/artio",
+      "sla":   {"type": "slack", "url": "https://hooks.slack.com/services/..."},
+      "pager": {"type": "pagerduty", "url": "https://events.pagerduty.com/v2/enqueue",
+                "routing_key": "...", "severity": "error"}
+    }
+
+and that file at the top of the inventory:
+
+    ALERT_CHANNELS_FILE=./alert-channels.json
+    ALERT_CA_FILE=./alerts-ca.pem      # only for a receiver no public CA signs
+
+Then run `init`, `push` and `install`. Every address is https and verified; a
+webhook receives the alert as JSON. The file goes to the orchestra host alone, and
+only its path is in the inventory. It is pushed each time, so it is the list: a
+channel you take out of it is gone, and without the setting there are none.
+A receiver with a private CA needs a certificate that names its issuer's key
+(`authorityKeyIdentifier`), which Orchestra's Python insists on.
+
+To have a job retried once and both failures reported to `ops`, set its
+`recovery_policy` in Orchestra:
+
+    {"restart": true, "escalation_channels": ["ops"]}
+
+`verify` fails when a job names a channel that is not in the file. An alert to
+such a channel is not lost: it stays `PENDING` in Orchestra
+(`api GET /projects/src1/notifications`), and is delivered once the channel
+exists.
+
 ### When a host is unreachable
 
 A job for a host that is down or cut off waits on the bus and runs when the
@@ -957,12 +992,7 @@ served on the mesh only over https: the chart's Service stays ClusterIP, and
 `xogta-orchestra-api-tls` (stunnel) answers on
 `https://<orchestra mesh address>:30443` (`ARTIO_ORCHESTRA_API_TLS_PORT`) with
 the host's estate certificate, so a client verifies it with
-`--cacert /etc/xogta/tls/ca.pem` like any vault link. The notification worker's
-two channels are https placeholders on the loopback discard port: Orchestra
-refuses a plain-http channel, and nothing the installer registers sends a
-notification. An alert from a job you give a `recovery_policy` is recorded in
-Orchestra (`api GET /projects/src1/notifications`) and stays `PENDING` there:
-no one receives it.
+`--cacert /etc/xogta/tls/ca.pem` like any vault link.
 
 **The source role runs under the production environment.** The source archive
 ships `etc/artio-production.env` (`release/etc/artio-production.env`, the file
