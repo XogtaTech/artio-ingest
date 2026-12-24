@@ -11,8 +11,11 @@
 # (endpoints and the names of files, no secret) and its evidence names the
 # contract by digest. A contract that names an extract.watermark_column is an
 # incremental load: each run continues from the last, and the first reads
-# everything. The schedule already registered is kept, but for its
-# time when a cron line (UTC) is given; a first one runs only when asked.
+# everything. What this writes is the command, the image, the environment and
+# the evidence's account of itself. The rest of a job already registered is
+# kept (its recovery policy, time limit, resources, whether it is enabled), and
+# so is its schedule, but for its time when a cron line (UTC) is given; a first
+# one runs only when asked.
 set -eu
 usage="usage: job.sh <contract name> <who asks> [cron]"
 name=${1:?$usage} who=${2:?$usage} cron=${3:-}
@@ -55,24 +58,37 @@ governance = {
     "container_image_digest": digest,
     "definition_version": "sha256:" + hashlib.sha256(text.encode()).hexdigest(),
 }
-extra = json.dumps({"artio_orchestra_governance": governance}).encode()
-job = {
+# What is registered now, kept but for what is written over it below. A new job
+# starts from the first three settings.
+now = registered["job"] or {}
+job = {"name": "%s on %s" % (name, host), "job_type": "batch", "timeout_seconds": 21600}
+job.update({k: v for k, v in now.items() if k not in ("project_id", "version", "retries")})
+spec = dict({"resources": {"max_concurrent": 1}}, **now.get("launch_spec", {}))
+dropped = sorted(set(spec.get("env") or {}) - set(env))
+if dropped:
+    print("  the job's environment is source.env's; no longer set: " + ", ".join(dropped), file=sys.stderr)
+spec.update({
+    "runtime_type": "SHELL",
+    "target_environment_ref": host,
+    "execution_mode": "LOCAL_POD",
+    "image": "host",
+    "command": [binaries + "/artio-run", "run", contract, "-state", out + "/state", "-bin-dir", binaries]
+    + (["-incremental"] if watermark else []),
+    "env": env,
+})
+try:
+    extra = json.loads(base64.b64decode(now.get("extra_attributes_base64") or "e30="))
+except ValueError:
+    extra = {}
+if not isinstance(extra, dict):
+    extra = {}
+described = extra.get("artio_orchestra_governance")
+extra["artio_orchestra_governance"] = dict(described if isinstance(described, dict) else {}, **governance)
+job.update({
     "job_id": name,
-    "name": "%s on %s" % (name, host),
-    "job_type": "batch",
-    "launch_spec": {
-        "runtime_type": "SHELL",
-        "target_environment_ref": host,
-        "execution_mode": "LOCAL_POD",
-        "image": "host",
-        "command": [binaries + "/artio-run", "run", contract, "-state", out + "/state", "-bin-dir", binaries]
-        + (["-incremental"] if watermark else []),
-        "env": env,
-        "resources": {"max_concurrent": 1},
-    },
-    "timeout_seconds": 21600,
-    "extra_attributes_base64": base64.b64encode(extra).decode(),
-}
+    "launch_spec": spec,
+    "extra_attributes_base64": base64.b64encode(json.dumps(extra).encode()).decode(),
+})
 # The Master takes evidence only about a dataset it knows. Whoever registers the
 # job answers for a new one, until its entry in Orchestra says otherwise.
 print(json.dumps({"dataset_id": table.group(1), "tenant_id": estate, "name": table.group(1),

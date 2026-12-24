@@ -24,6 +24,8 @@
 #                          the custody gateway's fetches per reveal request
 #   sh estate.sh job <host> <contract.yaml> ["<cron, UTC>"]
 #                          register a contract as a job of the Agent on a host
+#   sh estate.sh pause     stop Orchestra starting jobs, for an upgrade
+#   sh estate.sh resume    let the jobs that pause stopped start again
 #   sh estate.sh api <method> <path> [json file]
 #                          call the Orchestra Master's API (see "agents" below)
 #   sh estate.sh signed-bundle <host> <run id>
@@ -173,6 +175,88 @@ load_inventory() {
 		* ) fail "VAULT_UNSEAL must be local or manual, not '$VAULT_UNSEAL'" ;;
 	esac
 	check_inventory
+}
+
+# check_alerts: ALERT_CHANNELS_FILE, the alert channels as Orchestra takes them
+# ({"ops": "https://...", "pager": {"type": "pagerduty", ...}}), and
+# ALERT_CA_FILE, the CA of receivers that no public one signs. Refused here,
+# before any host has it. What is wrong is said by channel and never with the
+# address, which for some services is the credential.
+check_alerts() {
+	[ -n "${ALERT_CHANNELS_FILE:-}${ALERT_CA_FILE:-}" ] || return 0
+	[ -n "${ALERT_CHANNELS_FILE:-}" ] || fail "ALERT_CA_FILE is set without ALERT_CHANNELS_FILE"
+	[ -n "$(role_addr orchestra)" ] || fail "ALERT_CHANNELS_FILE is set, and no host has the orchestra role"
+	python3 - "$ALERT_CHANNELS_FILE" <<'PY' || fail "ALERT_CHANNELS_FILE cannot be used (above)"
+import ipaddress, json, os, re, sys
+from urllib.parse import urlsplit
+
+KEYS = {"webhook": {"type", "url"}, "slack": {"type", "url"},
+        "pagerduty": {"type", "url", "routing_key", "severity"}, "email": {"type", "url", "to", "from"}}
+NEEDS = {"pagerduty": "routing_key", "email": "to"}
+
+
+def once(pairs):
+    names = [k for k, _ in pairs]
+    for name in names:
+        if names.count(name) > 1:
+            raise ValueError("%s is there twice" % name)
+    return dict(pairs)
+
+
+def problem(route):
+    if isinstance(route, str):
+        route = {"type": "webhook", "url": route}
+    if not isinstance(route, dict) or not all(isinstance(v, str) for v in route.values()):
+        return "must be an address, or an object of strings"
+    kind = route.get("type")
+    if kind not in KEYS:
+        return "type must be one of " + ", ".join(sorted(KEYS))
+    if set(route) - KEYS[kind]:
+        return "%s takes no %s" % (kind, ", ".join(sorted(set(route) - KEYS[kind])))
+    if kind in NEEDS and not route.get(NEEDS[kind], "").strip():
+        return "%s needs %s" % (kind, NEEDS[kind])
+    try:
+        url = urlsplit(route.get("url", ""))
+        host, _ = url.hostname, url.port
+    except ValueError:
+        return "url is not an address"
+    if url.scheme != "https" or not host:
+        return "url must be https://"
+    if "@" in url.netloc:
+        return "url must not carry a user or a password"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if host == "localhost" or host.endswith(".localhost") or address and (
+            address.is_loopback or address.is_unspecified or address.is_link_local):
+        return "url names no other machine: Orchestra would be calling itself"
+
+
+path = sys.argv[1]
+try:
+    if os.stat(path).st_mode & 0o077:
+        sys.exit("error: %s can be read by others on this machine, and it may hold credentials: chmod 600 it" % path)
+    with open(path, encoding="utf-8") as f:
+        channels = json.load(f, object_pairs_hook=once)
+except OSError as e:
+    sys.exit("error: %s: %s" % (path, e.strerror))
+except ValueError as e:
+    # A JSON error's own text has a position in it and no value.
+    sys.exit("error: %s is not JSON: %s" % (path, e))
+if not isinstance(channels, dict) or not channels:
+    sys.exit('error: %s must be an object of channels: {"ops": "https://..."}' % path)
+bad = 0
+for name, route in channels.items():
+    why = problem(route) if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) else "a channel's name is letters, digits, dots, hyphens and underscores"
+    if why:
+        bad = 1
+        print("error: %s: channel %s: %s" % (path, name, why), file=sys.stderr)
+sys.exit(bad)
+PY
+	[ -n "${ALERT_CA_FILE:-}" ] || return 0
+	openssl x509 -in "$ALERT_CA_FILE" -noout 2>/dev/null || fail "ALERT_CA_FILE: $ALERT_CA_FILE is not a certificate in PEM"
+	! grep -q 'PRIVATE KEY' "$ALERT_CA_FILE" || fail "ALERT_CA_FILE: $ALERT_CA_FILE has a private key in it; give the certificate alone"
 }
 
 # known_hosts_prime learns every host's key once, sequentially.
@@ -430,6 +514,7 @@ write_host_conf() {
 
 cmd_init() {
 	load_inventory
+	check_alerts
 	mkdir -p "$STATE"; chmod 700 "$STATE"; umask 077
 
 	step "certificate authority"
@@ -567,12 +652,28 @@ push_host() {
 	[ -r "$STATE/prometheus.yml" ] && has_role "$roles" orchestra &&
 		scp -q "$STATE/prometheus.yml" "$SSH_USER@$public:/etc/xogta/prometheus.yml"
 	push_reveal "$name" "$roles" "$public"
+	push_alerts "$name" "$roles" "$public"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; true"
 }
 
+# push_alerts <host> <roles> <public>: the alert channels, on the orchestra host
+# and no other. An inventory that no longer names a file takes them away.
+push_alerts() {
+	has_role "$2" orchestra || return 0
+	if [ -z "${ALERT_CHANNELS_FILE:-}" ]; then
+		ssh "$SSH_USER@$3" "rm -rf /etc/xogta/alerts"
+		return 0
+	fi
+	ssh "$SSH_USER@$3" "install -d -m 0700 /etc/xogta/alerts && rm -f /etc/xogta/alerts/ca.pem && umask 077 && cat >/etc/xogta/alerts/channels.json.new" <"$ALERT_CHANNELS_FILE" &&
+		{ [ -z "${ALERT_CA_FILE:-}" ] || scp -q "$ALERT_CA_FILE" "$SSH_USER@$3:/etc/xogta/alerts/ca.pem"; } &&
+		ssh "$SSH_USER@$3" "mv -f /etc/xogta/alerts/channels.json.new /etc/xogta/alerts/channels.json" ||
+		fail "$1: could not push the alert channels"
+}
+
 cmd_push() {
 	load_inventory
+	check_alerts
 	[ -d "$STATE" ] || fail "no $STATE; run: sh estate.sh init"
 	[ -d "$DIST/$VERSION" ] ||
 		fail "no release at $DIST/$VERSION; run: XOGTA_VERSION=$VERSION sh release/estate/package-estate.sh $DIST"
@@ -841,6 +942,170 @@ cmd_job() {
 	fi
 	cj_said=$(orchestra_api PUT "$cj_path/registration" "$(printf '%s\n' "$cj_new" | sed 1d)") || fail "the Master refused the job: $cj_said"
 	say "job $cj_name registered for $1. Run it now with:  sh estate.sh api POST $cj_path/runs"
+}
+
+# orchestra_jobs channels|pause|resume <project> ...: what "verify", "pause" and
+# "resume" ask of the Master, in one script sent to the orchestra host, where
+# its API answers.
+orchestra_jobs() {
+	oj_what=$1; shift
+	# shellcheck disable=SC2029 # every value is expanded here on purpose, into the command for the operator's own orchestra host
+	ssh -o ConnectTimeout=10 "$SSH_USER@$(role_public orchestra)" "python3 - '$oj_what' 'https://$(role_addr orchestra):${ARTIO_ORCHESTRA_API_TLS_PORT:-30443}' \
+		'${ARTIO_ORCHESTRA_NS:-artio-orchestra}' '$(operator_id)' '${ARTIO_ORCHESTRA_ADMIN_ROLE:-artio-orchestra-admins}' $*" <<'PY'
+import base64, json, os, ssl, subprocess, sys, urllib.error, urllib.request
+from urllib.parse import quote, urlsplit
+
+what, master, namespace, operator, role, *projects = sys.argv[1:]
+tls = ssl.create_default_context(cafile="/etc/xogta/tls/ca.pem")
+# The chain, the name and the dates are verified. Python 3.13 also refuses a
+# certificate with no key identifier, which the estate's do not carry.
+tls.verify_flags &= ~ssl.VERIFY_X509_STRICT
+tls.load_cert_chain("/etc/xogta/tls/host.crt", "/etc/xogta/tls/host.key")
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=tls))
+# The jobs that pause turned off, as [project, job]. It is on this host, beside
+# the Master, so any operator can resume.
+PAUSED = "/etc/xogta/paused-jobs.json"
+
+
+def call(method, project, path, body=None):
+    request = urllib.request.Request(
+        master + "/projects/" + quote(project, safe="") + path, method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "X-Artio-Orchestra-Project-ID": project,
+                 "X-Artio-Orchestra-Operator-ID": operator, "X-Artio-Orchestra-Operator-Roles": role})
+    with opener.open(request, timeout=60) as answer:
+        return json.load(answer)
+
+
+def recorded():
+    try:
+        with open(PAUSED, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return []
+
+
+def record(jobs):
+    if not jobs:
+        if os.path.exists(PAUSED):
+            os.unlink(PAUSED)
+        return
+    with open(PAUSED + ".new", "w", encoding="utf-8") as f:
+        json.dump(jobs, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(PAUSED + ".new", PAUSED)
+
+
+def switch(project, name, on):
+    """Turn one job on or off: its enabled flag and nothing else, at the version
+    read, so a change somebody makes meanwhile is not written over. Its schedule
+    is not sent, so it cannot change. False when there is no such job."""
+    path = "/jobs/" + quote(name, safe="")
+    for attempt in range(5):
+        try:
+            job = call("GET", project, path)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return False
+            raise
+        if job["enabled"] == on:
+            return True
+        version = job.pop("version")
+        job.pop("project_id")
+        job["enabled"] = on
+        try:
+            call("PUT", project, path + "?expected_version=%d" % version, job)
+            return True
+        except urllib.error.HTTPError as error:
+            if error.code != 409 or attempt == 4:
+                raise
+
+
+def pause():
+    done = recorded()
+    for project in projects:
+        for job in call("GET", project, "/jobs"):
+            if job["enabled"]:
+                # Written down first: a job is never off with nobody knowing.
+                entry = [project, job["job_id"]]
+                if entry not in done:
+                    done.append(entry)
+                    record(done)
+                switch(project, job["job_id"], False)
+    held = [entry for entry in done if entry[0] in projects]
+    print("paused: %d job(s)%s" % (len(held), "".join("\n  %s %s" % tuple(entry) for entry in held)))
+    busy = [(project, run["job_id"], run["run_id"]) for project in projects
+            for run in call("GET", project, "/runs?limit=1000") if run["status"] == "RUNNING"]
+    for project, job, run in busy:
+        print("still running: %s %s (%s)" % (project, job, run))
+    if busy:
+        print("run pause again until none is")
+
+
+def resume():
+    left = recorded()
+    mine = [entry for entry in left if entry[0] in projects]
+    for entry in mine:
+        there = switch(entry[0], entry[1], True)
+        print("resumed: %s %s" % tuple(entry) if there else "gone since: %s %s" % tuple(entry))
+        left.remove(entry)
+        record(left)
+    if not mine:
+        print("nothing is paused")
+
+
+def channels():
+    secret = json.loads(subprocess.run(
+        ["k3s", "kubectl", "-n", namespace, "get", "secret", "artio-orchestra-notification-webhooks", "-o", "json"],
+        check=True, stdout=subprocess.PIPE).stdout)["data"]["webhooks.json"]
+    real, placeholder = [], []
+    for name, route in json.loads(base64.b64decode(secret)).items():
+        url = route if isinstance(route, str) else route["url"]
+        (placeholder if urlsplit(url).hostname == "127.0.0.1" else real).append(name)
+    print("  alert channels: " + (" ".join(sorted(real)) or "none configured (ALERT_CHANNELS_FILE); alerts stay in Orchestra"))
+    bad = False
+    for project in projects:
+        named = [(job["job_id"], channel, "its recovery policy") for job in call("GET", project, "/jobs")
+                 for channel in job["recovery_policy"]["escalation_channels"]]
+        for schedule in call("GET", project, "/schedules"):
+            named += [(schedule["job_id"], action["parameters"].get("channel", ""), "an action")
+                      for action in schedule["actions"] if action["action_type"] == "NOTIFY"]
+            if schedule.get("must_complete_by"):
+                named.append((schedule["job_id"], "sla", "its deadline"))
+        for job, channel, by in sorted(set(named)):
+            if channel not in real:
+                bad = True
+                print("  FAIL %s %s: %s names the channel %s, which %s: its alerts reach nobody" % (
+                    project, job, by, channel, "is a placeholder" if channel in placeholder else "does not exist"))
+    sys.exit(3 if bad else 0)
+
+
+try:
+    {"pause": pause, "resume": resume, "channels": channels}[what]()
+except (OSError, subprocess.CalledProcessError) as error:
+    detail = ""
+    if isinstance(error, urllib.error.HTTPError):
+        detail = ": " + error.read(500).decode("utf-8", "replace")
+    sys.exit("error: the Master did not answer as expected: %s%s" % (error, detail))
+PY
+}
+
+# cmd_pause pause|resume: turn off every job of the estate's Agents that is on,
+# and turn those same jobs on again. It is the job's enabled flag in the
+# Master: no schedule is touched, no Agent's host is asked, and a job that was
+# off already stays off through both. Either can be run again after it stopped
+# part-way. ONLY limits it to some hosts' jobs.
+cmd_pause() {
+	load_inventory
+	cp_names=""
+	for a in $(agent_names); do
+		if [ -n "${ONLY:-}" ]; then case " $ONLY " in *" $a "* ) ;; * ) continue ;; esac; fi
+		cp_names="$cp_names $a"
+	done
+	[ -n "$cp_names" ] || fail "$1: no host here has the agent role"
+	# shellcheck disable=SC2086 # host names, one argument each
+	orchestra_jobs "$1" $cp_names || fail "$1 did not finish; run it again"
 }
 
 # cmd_signed_bundle <host> <run id>: artio-orchestra's own export, run where
@@ -1497,6 +1762,8 @@ key=no; [ -e /etc/xogta/reveal/issuer.key ] && key=yes
 [ "$key" = "$ISSUER" ] || bad="$bad the identity issuer signing key is here: $key, should be: $ISSUER;"
 key=no; [ -e /etc/xogta/agent/signing-key.pem ] && key=yes
 [ "$key" = "$AGENT" ] || bad="$bad an Agent signing key is here: $key, should be: $AGENT;"
+key=no; [ -e /etc/xogta/alerts ] && key=yes
+[ "$key" = "$ALERTS" ] || bad="$bad alert channels are here: $key, should be: $ALERTS (push);"
 if [ -n "$bad" ]; then echo "FAIL$bad"; else echo "ok: [$have]"; fi
 '
 
@@ -1509,8 +1776,10 @@ verify_host() {
 	if reveal_enabled && has_role "$roles" orchestra; then issuer=yes; fi
 	agent=no
 	if has_role "$roles" agent; then agent=yes; fi
+	alerts=no
+	if [ -n "${ALERT_CHANNELS_FILE:-}" ] && has_role "$roles" orchestra; then alerts=yes; fi
 	out=$(printf '%s' "$VERIFY_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
-		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal ISSUER=$issuer AGENT=$agent sh -s" 2>&1) || out="FAIL unreachable: $out"
+		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal ISSUER=$issuer AGENT=$agent ALERTS=$alerts sh -s" 2>&1) || out="FAIL unreachable: $out"
 	printf '  %-8s %-18s %s\n' "$name" "$roles" "$out"
 	case $out in *FAIL*) echo "$name" >>"$STATE/.verify-failed" ;; esac
 	true
@@ -1527,6 +1796,24 @@ cmd_verify() {
 		fail "secrets check failed on: $failed"
 	fi
 	say "every host holds only its roles' secrets"
+	verify_alerts
+}
+
+# verify_alerts: every channel a job names is one that delivers. Skipped when
+# ONLY leaves the orchestra host out.
+verify_alerts() {
+	va_host=$(hosts_lines | awk '$2 ~ /(^|,)orchestra(,|$)/ { print $1 }')
+	[ -n "$va_host" ] || return 0
+	if [ -n "${ONLY:-}" ]; then case " $ONLY " in *" $va_host "* ) ;; * ) return 0 ;; esac; fi
+	step "each channel a job alerts exists"
+	va_rc=0
+	# shellcheck disable=SC2046 # host names, one argument each
+	orchestra_jobs channels $(agent_names) || va_rc=$?
+	case $va_rc in
+		0 ) ;;
+		3 ) fail "a job names an alert channel that delivers nothing (above): add it to ALERT_CHANNELS_FILE, then push and install; or take it off the job" ;;
+		* ) fail "could not check the alert channels" ;;
+	esac
 }
 
 # --------------------------------------------------------------------- unseal
@@ -2025,7 +2312,9 @@ case ${1:-} in
 	reveal )  shift; cmd_reveal "$@" ;;
 	reveal-upstream ) shift; cmd_reveal_upstream "$@" ;;
 	job )     shift; cmd_job "$@" ;;
+	pause )   shift; cmd_pause pause ;;
+	resume )  shift; cmd_pause resume ;;
 	api )     shift; cmd_api "$@" ;;
 	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
-	* ) sed -n '2,52p' "$0"; exit 2 ;;
+	* ) sed -n '2,54p' "$0"; exit 2 ;;
 esac

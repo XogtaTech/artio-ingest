@@ -475,6 +475,8 @@ jobs:
         run: release/estate/test/agent-estate-test.sh
       - name: the job a contract becomes, incremental when it has a watermark
         run: release/estate/test/agent-job-test.sh
+      - name: alert channels, checked and pushed; pause and resume
+        run: release/estate/test/alerts-test.sh
       # A bucket an earlier install made is not a failure; none at all is.
       - name: the target's bucket is there, or the install fails
         run: release/estate/test/bucket-ready-test.sh
