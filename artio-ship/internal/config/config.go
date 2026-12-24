@@ -8,6 +8,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/backend"
@@ -141,6 +142,19 @@ func (c *Config) Validate() error {
 	}
 	if c.CapMbps < 0 {
 		errs = append(errs, "--cap-mbps must be >= 0")
+	}
+	for _, p := range append(provider.Patterns(c.IncludePattern), provider.Patterns(c.ExcludePattern)...) {
+		if _, err := path.Match(p, ""); err != nil {
+			errs = append(errs, fmt.Sprintf("--include-pattern/--exclude-pattern: %q is not a glob", p))
+		}
+	}
+	for flag, v := range map[string]string{"--include-after": c.IncludeAfter, "--include-before": c.IncludeBefore} {
+		if v == "" {
+			continue
+		}
+		if _, err := provider.ParseTime(v); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", flag, err))
+		}
 	}
 	if c.SendWebhook && strings.TrimSpace(c.WebhookURL) == "" {
 		errs = append(errs, "--webhook-url required when --send-webhook=true")

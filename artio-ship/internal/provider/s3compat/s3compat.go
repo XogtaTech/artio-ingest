@@ -89,6 +89,9 @@ func (p *S3CompatProvider) Env(creds *provider.Credentials) []string {
 	env := []string{
 		"AWS_ACCESS_KEY_ID=" + string(creds.AccessKeyID),
 		"AWS_SECRET_ACCESS_KEY=" + string(creds.SecretAccessKey),
+		// Without env_auth rclone ignores the two above and asks as nobody.
+		"RCLONE_S3_ENV_AUTH=true",
+		"RCLONE_S3_PROVIDER=Other",
 		// Tell rclone to use path-style addressing (required by MinIO and most S3-compat stores)
 		"RCLONE_S3_FORCE_PATH_STYLE=true",
 		// Disable AWS-specific checksum validation that breaks on some S3-compat stores

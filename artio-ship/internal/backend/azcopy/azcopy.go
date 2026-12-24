@@ -197,6 +197,7 @@ func (b *AzCopyBackend) buildEnv(extra []string, planDir string) []string {
 	if p := os.Getenv("PATH"); p != "" {
 		env = append(env, "PATH="+p)
 	}
+	env = append(env, backend.HostEnv()...)
 	if planDir != "" {
 		env = append(env, "AZCOPY_LOG_LOCATION="+planDir)
 	}

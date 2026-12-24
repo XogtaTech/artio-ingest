@@ -3,6 +3,7 @@ package provider_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider/aws"
@@ -242,7 +243,7 @@ func TestAWS_BuildDestURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildDestURL: %v", err)
 	}
-	if url.Full != "s3:my-bucket/prefix/2024" {
+	if url.Full != ":s3:my-bucket/prefix/2024" {
 		t.Errorf("unexpected URL: %s", url.Full)
 	}
 }
@@ -254,7 +255,7 @@ func TestAWS_BuildDestURL_EmptyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildDestURL: %v", err)
 	}
-	if url.Full != "s3:my-bucket" {
+	if url.Full != ":s3:my-bucket" {
 		t.Errorf("unexpected URL: %s", url.Full)
 	}
 }
@@ -281,11 +282,72 @@ func TestAWS_Env_InjectsCredentials(t *testing.T) {
 	}
 }
 
-func TestAWS_Env_IAMRole_NoEnvVars(t *testing.T) {
-	p := &aws.AWSProvider{}
-	creds := &provider.Credentials{Auth: provider.AuthAWSRole}
-	if env := p.Env(creds); len(env) != 0 {
-		t.Errorf("IAM role should produce no env vars, got: %v", env)
+// A role's credentials come from the host: rclone is told to look, and is given
+// what names a web identity or a container role.
+func TestAWS_Env_IAMRole_AmbientChain(t *testing.T) {
+	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::1:role/r")
+	env := strings.Join((&aws.AWSProvider{}).Env(&provider.Credentials{Auth: provider.AuthAWSRole}), "\n")
+	for _, want := range []string{"RCLONE_S3_ENV_AUTH=true", "AWS_ROLE_ARN=arn:aws:iam::1:role/r"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("missing %s in %s", want, env)
+		}
+	}
+}
+
+// rclone reads AWS_* only with env_auth; without it every request is anonymous.
+func TestS3FamilyEnvTurnsEnvAuthOn(t *testing.T) {
+	for name, env := range map[string][]string{
+		"aws":      (&aws.AWSProvider{}).Env(&provider.Credentials{Auth: provider.AuthAWSAccessKey}),
+		"s3compat": (&s3compat.S3CompatProvider{}).Env(&provider.Credentials{}),
+		"gcs hmac": (&gcs.GCSProvider{}).Env(&provider.Credentials{Auth: provider.AuthGCSHMAC}),
+	} {
+		if !strings.Contains(strings.Join(env, "\n"), "RCLONE_S3_ENV_AUTH=true") {
+			t.Errorf("%s: %v", name, env)
+		}
+	}
+}
+
+// A service account goes through rclone's gcs backend, its JSON in the
+// environment and in no file.
+func TestGCS_ServiceAccount(t *testing.T) {
+	p := &gcs.GCSProvider{}
+	creds := &provider.Credentials{Auth: provider.AuthGCSServiceAccount, GCSServiceAccountJSON: []byte("{}")}
+	u, err := p.BuildDestURL(creds, "b", "/d")
+	if err != nil || u.Full != ":gcs:b/d" {
+		t.Errorf("url %v, err %v", u, err)
+	}
+	if env := p.Env(creds); len(env) != 1 || env[0] != "RCLONE_GCS_SERVICE_ACCOUNT_CREDENTIALS={}" {
+		t.Errorf("env %v", env)
+	}
+}
+
+func TestSelects(t *testing.T) {
+	day := func(s string) time.Time {
+		v, err := provider.ParseTime(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, c := range []struct {
+		name string
+		o    *provider.CopyOptions
+		rel  string
+		mod  string
+		want bool
+	}{
+		{"no options", nil, "a/b.csv", "2026-01-02", true},
+		{"second pattern of a list", &provider.CopyOptions{Recursive: true, IncludePattern: "*.orc; *.csv"}, "a/b.csv", "2026-01-02", true},
+		{"no pattern matches", &provider.CopyOptions{Recursive: true, IncludePattern: "*.orc"}, "a/b.csv", "2026-01-02", false},
+		{"exclude wins", &provider.CopyOptions{Recursive: true, IncludePattern: "*.csv", ExcludePattern: "b*"}, "a/b.csv", "2026-01-02", false},
+		{"not recursive", &provider.CopyOptions{}, "a/b.csv", "2026-01-02", false},
+		{"before the window", &provider.CopyOptions{IncludeAfter: "2026-01-03"}, "b", "2026-01-02", false},
+		{"on its first instant", &provider.CopyOptions{IncludeAfter: "2026-01-03"}, "b", "2026-01-03", true},
+		{"after the window", &provider.CopyOptions{IncludeBefore: "2026-01-01T00:00:00Z"}, "b", "2026-01-03", false},
+	} {
+		if got := c.o.Selects(c.rel, day(c.mod)); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
 	}
 }
 
@@ -322,7 +384,7 @@ func TestGCS_BuildDestURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildDestURL: %v", err)
 	}
-	if url.Full != "gcs:my-gcs-bucket/data/2024" {
+	if url.Full != ":s3:my-gcs-bucket/data/2024" {
 		t.Errorf("unexpected URL: %s", url.Full)
 	}
 }
@@ -337,10 +399,10 @@ func TestGCS_Env_HMAC(t *testing.T) {
 	env := p.Env(creds)
 	hasKey, hasSecret := false, false
 	for _, e := range env {
-		if strings.HasPrefix(e, "RCLONE_GCS_ACCESS_KEY_ID=") {
+		if strings.HasPrefix(e, "AWS_ACCESS_KEY_ID=") {
 			hasKey = true
 		}
-		if strings.HasPrefix(e, "RCLONE_GCS_SECRET_ACCESS_KEY=") {
+		if strings.HasPrefix(e, "AWS_SECRET_ACCESS_KEY=") {
 			hasSecret = true
 		}
 	}

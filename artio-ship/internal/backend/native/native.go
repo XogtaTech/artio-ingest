@@ -353,26 +353,16 @@ func collectFiles(source string, opts *provider.CopyOptions) ([]fileEntry, int64
 		if d.IsDir() {
 			return nil
 		}
-		base := d.Name()
-		if opts != nil {
-			if opts.IncludePattern != "" {
-				if ok, _ := filepath.Match(opts.IncludePattern, base); !ok {
-					return nil
-				}
-			}
-			if opts.ExcludePattern != "" {
-				if ok, _ := filepath.Match(opts.ExcludePattern, base); ok {
-					return nil
-				}
-			}
-		}
-		info, err := d.Info()
+		info, err := os.Stat(p)
 		if err != nil {
 			return err
 		}
 		rel, err := filepath.Rel(source, p)
 		if err != nil {
 			return err
+		}
+		if !opts.Selects(filepath.ToSlash(rel), info.ModTime()) {
+			return nil
 		}
 		out = append(out, fileEntry{abs: p, rel: filepath.ToSlash(rel), size: info.Size()})
 		total += info.Size()

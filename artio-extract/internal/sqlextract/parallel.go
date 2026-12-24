@@ -68,6 +68,19 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 		return 0, nil, nil, err
 	}
 	strategy := ChooseStrategy(analysis, forced)
+	if strategy == StrategyPagination && parts > 1 && !analysis.Unique() {
+		// Each window is a query of its own, and rows with equal keys come in
+		// whatever order that query finds them: some land in two windows and
+		// others in none, with the total still right.
+		if strategy = ChooseStrategy(analysis, ""); strategy == StrategyPagination {
+			parts = 1
+			fmt.Fprintf(os.Stderr, "artio-extract: warning: %s is not numeric and has repeated or NULL values, "+
+				"so windows over it cannot be cut without losing rows; reading in one part\n", partCol)
+		} else {
+			fmt.Fprintf(os.Stderr, "artio-extract: warning: %s has repeated or NULL values, so it is split by %s, "+
+				"not into windows, which would lose rows\n", partCol, strategy)
+		}
+	}
 	boundaries, err := Boundaries(analysis, parts, strategy, dialectOf(db))
 	if err != nil {
 		return 0, nil, nil, err
@@ -205,50 +218,112 @@ var instantTypes = map[string]bool{
 // is ordered by its characters, so rewriting it as a timestamp literal
 // ("… 21:12:00") moves the bound: every row later on the same day sorts
 // after it.
+//
+// For a MySQL TIMESTAMP it is a bound near that value when the value lies in an
+// hour that is shown twice (repeatedHour).
 func MaxValue(db *sql.DB, query, col string) (v string, valid bool, kind BoundKind, err error) {
+	v, valid, kind, typ, err := maxValue(db, query, col)
+	if err == nil && valid && typ == "TIMESTAMP" && isMySQL(db) {
+		if v, err = repeatedHour(db, v); err != nil {
+			err = fmt.Errorf("max(%s): %w", col, err)
+		}
+	}
+	return v, valid, kind, err
+}
+
+func maxValue(db *sql.DB, query, col string) (v string, valid bool, kind BoundKind, typ string, err error) {
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); col is -watermark-column (or the -since manifest's column) after QuoteIdent in runSQL
 	q := fmt.Sprintf("SELECT MAX(%s) FROM (%s) artio_extract_w", col, query) // #nosec G201 -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); col is -watermark-column (or the -since manifest's column) after QuoteIdent in runSQL
 	var raw any
 	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- q is the MAX(col) statement built on the line above from the author's -query/-from-table SQL (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 	rows, err := db.Query(q)
 	if err != nil {
-		return "", false, BoundValue, fmt.Errorf("max(%s): %w", col, err)
+		return "", false, BoundValue, typ, fmt.Errorf("max(%s): %w", col, err)
 	}
 	defer rows.Close()
 	cts, err := rows.ColumnTypes()
 	if err != nil {
-		return "", false, BoundValue, fmt.Errorf("max(%s): %w", col, err)
+		return "", false, BoundValue, typ, fmt.Errorf("max(%s): %w", col, err)
 	}
-	if len(cts) == 1 && instantTypes[strings.ToUpper(cts[0].DatabaseTypeName())] {
+	if len(cts) == 1 {
+		typ = strings.ToUpper(cts[0].DatabaseTypeName())
+	}
+	if instantTypes[typ] {
 		kind = BoundInstant
 	}
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return "", false, kind, fmt.Errorf("max(%s): %w", col, err)
+			return "", false, kind, typ, fmt.Errorf("max(%s): %w", col, err)
 		}
-		return "", false, kind, nil
+		return "", false, kind, typ, nil
 	}
 	if err := rows.Scan(&raw); err != nil {
-		return "", false, kind, fmt.Errorf("max(%s): %w", col, err)
+		return "", false, kind, typ, fmt.Errorf("max(%s): %w", col, err)
 	}
 	// Close reports what a driver learns only at the end of the result.
 	if err := rows.Close(); err != nil {
-		return "", false, kind, fmt.Errorf("max(%s): %w", col, err)
+		return "", false, kind, typ, fmt.Errorf("max(%s): %w", col, err)
 	}
 	switch x := raw.(type) {
 	case nil:
-		return "", false, kind, nil
+		return "", false, kind, typ, nil
 	case string:
-		return x, true, BoundText, nil
+		return x, true, BoundText, typ, nil
 	case []byte:
-		return string(x), true, BoundText, nil
+		return string(x), true, BoundText, typ, nil
 	case time.Time:
 		if kind == BoundInstant {
-			return x.UTC().Format(InstantLayout), true, kind, nil
+			return x.UTC().Format(InstantLayout), true, kind, typ, nil
 		}
 		// What scanning into a string gave before: the same instant, RFC 3339.
-		return x.Format(time.RFC3339Nano), true, BoundValue, nil
+		return x.Format(time.RFC3339Nano), true, BoundValue, typ, nil
 	default:
-		return fmt.Sprint(x), true, BoundValue, nil
+		return fmt.Sprint(x), true, BoundValue, typ, nil
 	}
+}
+
+// repeatedHour moves the largest value of a MySQL TIMESTAMP column out of the
+// hour its session's zone repeats in autumn; any other value it returns as it
+// is.
+//
+// MySQL shows and compares a TIMESTAMP in the session's zone and names none, so
+// in that hour a row written after 01:30 can read 01:15: below the bound, and
+// never extracted. (UNIX_TIMESTAMP of the column is no way round it: MySQL
+// answers from the shown value once the column comes through a subquery.) So a
+// window never ends there. While the hour may still be going on it ends an hour
+// earlier, and the rows since are the next run's; once it is over it ends an
+// hour later, which takes in all of it.
+func repeatedHour(db *sql.DB, v string) (string, error) {
+	const layout = "2006-01-02 15:04:05.999999"
+	t, ok := WallTime(v)
+	if !ok {
+		return v, nil // a zero date, which is not a time
+	}
+	lit := t.Format(layout)
+	var repeated, over sql.NullBool
+	// #nosec G201 -- lit is a time this function formatted
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli, go.lang.security.audit.database.string-formatted-query.string-formatted-query -- lit is a time this function formatted
+	err := db.QueryRow(fmt.Sprintf("SELECT FROM_UNIXTIME(UNIX_TIMESTAMP('%[1]s') + 3600) = '%[1]s' OR "+
+		"FROM_UNIXTIME(UNIX_TIMESTAMP('%[1]s') - 3600) = '%[1]s', "+
+		"UNIX_TIMESTAMP() >= UNIX_TIMESTAMP('%[1]s') + 7200", lit)).Scan(&repeated, &over)
+	switch {
+	case err != nil:
+		return "", err
+	case !repeated.Bool:
+		return v, nil
+	case over.Bool:
+		return t.Add(time.Hour).Format(layout), nil
+	}
+	return t.Add(-time.Hour).Format(layout), nil
+}
+
+// WallTime is a date and time as the database showed it, whatever offset the
+// driver put on it.
+func WallTime(v string) (time.Time, bool) {
+	for _, layout := range []string{"2006-01-02 15:04:05.999999999", time.RFC3339Nano} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC), true
+		}
+	}
+	return time.Time{}, false
 }
