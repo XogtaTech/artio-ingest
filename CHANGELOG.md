@@ -3,10 +3,12 @@
 ## v1.10.6 — unreleased
 
 ### Fixed
-- Estate installer: with `TRANSPORT=wireguard`, the default, the target host
-  did not install. The step that writes the tunnel's key left the installer's
-  umask at 077, so `/srv/target` was root-only and the object store could not
-  open its data directory. The umask no longer outlives the key file. An
+- Estate installer: with `TRANSPORT=wireguard`, the default, no vault, standby
+  or target host installed. The step that writes the tunnel's key left the
+  installer's umask at 077, so what the role made afterwards was root-only:
+  apt could not read the PostgreSQL signing key, and the object store could
+  not open its data directory. The umask no longer outlives the key file, and
+  installing over a host an earlier installer left that way repairs it. An
   estate on `TRANSPORT=vlan` was not affected.
 
 ## v1.10.5 — 2026-12-23

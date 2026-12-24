@@ -273,6 +273,9 @@ EOF
 storage_prepare() {
 	mountpoint=$1 mode=${2:-single}
 	mkdir -p "$mountpoint"
+	# The services below it run as their own users. An installer before v1.10.6
+	# left it root-only on a WireGuard host.
+	chmod 0755 "$mountpoint"
 	if mountpoint -q "$mountpoint" 2>/dev/null; then
 		say "$mountpoint is already a mount: $(df -h "$mountpoint" | awk 'NR==2 {print $2 " on " $1}')"
 		return 0
@@ -446,6 +449,9 @@ pg_install() {
 			"$OS_CODENAME" >/etc/apt/sources.list.d/pgdg.list
 		APT_UPDATED=
 	fi
+	# apt reads both as its own user. An installer before v1.10.6 left them
+	# root-only on a WireGuard host, and the test above would keep them so.
+	chmod 0644 /usr/share/keyrings/pgdg.gpg /etc/apt/sources.list.d/pgdg.list
 	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
 	# Debian creates a "main" cluster on install. The roles create their own
 	# with their own tuning, so the default is removed rather than left running
