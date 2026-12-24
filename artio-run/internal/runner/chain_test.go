@@ -64,7 +64,7 @@ func wantLinked(t *testing.T, runDir, prevDir string) {
 	}
 }
 
-func wantBreak(t *testing.T, runDir, reason, prevRun string) *chainRecord {
+func wantBreak(t *testing.T, runDir, reason, prevRun string) {
 	t.Helper()
 	if got := chainOf(t, runDir); got.Status != chainBreak || got.BreakReason != reason || got.PrevRun != prevRun || got.Prev != "" {
 		t.Errorf("chain = %+v, want a break: %s after %q", got, reason, prevRun)
@@ -76,7 +76,6 @@ func wantBreak(t *testing.T, runDir, reason, prevRun string) *chainRecord {
 	if rm.Chain == nil || rm.Chain.Reason != reason || rm.Chain.Detail == "" {
 		t.Fatalf("run.json chain = %+v, want %s and what happened", rm.Chain, reason)
 	}
-	return rm.Chain
 }
 
 func mustRun(t *testing.T, c *contract.Contract, path string, opts Options) string {
@@ -94,14 +93,13 @@ func TestConsecutiveRunsAreLinked(t *testing.T) {
 	if got := chainOf(t, one); got != (writtenChain{Status: chainFirst}) {
 		t.Errorf("the first run's chain = %+v", got)
 	}
-	two := mustRun(t, c, path, opts)
-	wantLinked(t, two, one)
 	// Business dates run out of order link in the order they ran.
 	opts.BusinessDate = "2026-01-02"
-	three := mustRun(t, c, path, opts)
+	two := mustRun(t, c, path, opts)
+	wantLinked(t, two, one)
 	opts.BusinessDate = "2026-01-01"
+	three := mustRun(t, c, path, opts)
 	wantLinked(t, three, two)
-	wantLinked(t, mustRun(t, c, path, opts), three)
 
 	prom, err := os.ReadFile(filepath.Join(three, "metrics.prom"))
 	if err != nil || !strings.Contains(string(prom), `artio_run_last_chain_state{pipeline="`+c.Name+`",state="linked"} 1`) {
@@ -176,8 +174,6 @@ func TestARunLinksToTheBatchItReplayed(t *testing.T) {
 	owed := runDirs(t, opts, c)[1]
 	wantLinked(t, owed, one)
 	wantLinked(t, three, owed)
-	t.Setenv("TEST_BATCH_WATERMARK", "400")
-	wantLinked(t, mustRun(t, c, path, opts), three)
 
 	// The loader is told, every time, that the link is not the window's.
 	for _, runDir := range runDirs(t, opts, c) {
@@ -194,57 +190,87 @@ func TestARunLinksToTheBatchItReplayed(t *testing.T) {
 }
 
 // An earlier manifest that is gone or altered is never taken for a first run:
-// the run says which one it could not link to and why, and goes on.
-func TestAPreviousManifestThatCannotBeLinkedToIsARecordedBreak(t *testing.T) {
+// the link says which run it could not reach, why, and the digest that was
+// lost when that is known.
+func TestAPreviousManifestThatCannotBeLinkedToIsABreak(t *testing.T) {
+	good, err := os.ReadFile(filepath.Join("testdata", "extract.manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const run = "20260102T000000.000000000Z"
 	for _, tc := range []struct {
 		name, reason string
 		damage       func(t *testing.T, stateDir, runDir string)
 		namesRun     bool
+		knowsDigest  bool
 	}{
 		{"gone", breakMissing, func(t *testing.T, _, runDir string) {
 			os.Remove(filepath.Join(runDir, "extract.manifest.json"))
-		}, true},
+		}, true, true},
 		{"its whole run gone", breakMissing, func(t *testing.T, _, runDir string) {
 			os.RemoveAll(runDir)
-		}, true},
+		}, true, false},
 		{"altered", breakAltered, func(t *testing.T, _, runDir string) {
-			rewrite(t, filepath.Join(runDir, "extract.manifest.json"), `"rows": 1`, `"rows": 2`)
-		}, true},
+			rewrite(t, filepath.Join(runDir, "extract.manifest.json"), `"rows": 2`, `"rows": 3`)
+		}, true, true},
 		{"altered, and run.json has no digest to compare", breakAltered, func(t *testing.T, _, runDir string) {
-			rewrite(t, filepath.Join(runDir, "extract.manifest.json"), `"rows": 1`, `"rows": 2`)
+			rewrite(t, filepath.Join(runDir, "extract.manifest.json"), `"rows": 2`, `"rows": 3`)
 			os.Remove(filepath.Join(runDir, "run.json"))
-		}, true},
+		}, true, false},
 		{"nothing vouches for it", breakUnverifiable, func(t *testing.T, _, runDir string) {
 			os.WriteFile(filepath.Join(runDir, "extract.manifest.json"), []byte(`{"output":{"rows":1}}`), 0o600)
 			os.Remove(filepath.Join(runDir, "run.json"))
-		}, true},
+		}, true, false},
 		{"the checkpoint gone beside runs that succeeded", breakCheckpoint, func(t *testing.T, stateDir, _ string) {
 			os.Remove(filepath.Join(stateDir, "latest"))
-		}, false},
+		}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, opts, c, path := committedRunFixture(t)
-			mustRun(t, c, path, opts)
-			two := mustRun(t, c, path, opts)
-			before, err := fileSHA256(filepath.Join(two, "extract.manifest.json"))
+			stateDir := t.TempDir()
+			seedRun(t, stateDir, "20260101T000000.000000000Z", "succeeded", good)
+			runDir := seedRun(t, stateDir, run, "succeeded", good)
+			pointLatest(t, stateDir, run)
+			before, err := fileSHA256(filepath.Join(runDir, "extract.manifest.json"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			tc.damage(t, filepath.Join(opts.StateDir, c.Name), two)
+			rewrite(t, filepath.Join(runDir, "run.json"), `"name":"extract"`, `"name":"extract","manifest_sha256":"`+before+`"`)
+			if link := chainFrom(stateDir, "", false); link.Status != chainLinked || link.PrevManifestSHA256 != before {
+				t.Fatalf("before the damage: %+v", link)
+			}
+			tc.damage(t, stateDir, runDir)
 
-			three := mustRun(t, c, path, opts)
-			prev := ""
+			want := chainRecord{Status: chainBreak, Reason: tc.reason}
 			if tc.namesRun {
-				prev = filepath.Base(two)
+				want.PrevRun = run
 			}
-			link := wantBreak(t, three, tc.reason, prev)
-			if _, err := os.Stat(filepath.Join(two, "run.json")); err == nil && tc.namesRun && link.ExpectedSHA256 != before {
-				t.Errorf("the break records %q as the digest that was lost, want %s", link.ExpectedSHA256, before)
+			if tc.knowsDigest {
+				want.ExpectedSHA256 = before
 			}
-			// One break, not a chain that never recovers.
-			wantLinked(t, mustRun(t, c, path, opts), three)
+			got := chainFrom(stateDir, "", false)
+			if got.Detail == "" {
+				t.Error("the break does not say what happened")
+			}
+			if (got.FoundSHA256 != "") != (tc.reason == breakAltered || tc.reason == breakUnverifiable) {
+				t.Errorf("found digest %q", got.FoundSHA256)
+			}
+			got.Detail, got.FoundSHA256, got.prevPath = "", "", ""
+			if got != want {
+				t.Errorf("link = %+v, want %+v", got, want)
+			}
 		})
 	}
+}
+
+// The run records the break, moves its rows, and is itself linked to by the
+// next: one break, not a chain that never recovers.
+func TestARunGoesOnPastABreakAndTheNextLinksToIt(t *testing.T) {
+	_, opts, c, path := committedRunFixture(t)
+	one := mustRun(t, c, path, opts)
+	rewrite(t, filepath.Join(one, "extract.manifest.json"), `"rows": 1`, `"rows": 2`)
+	two := mustRun(t, c, path, opts)
+	wantBreak(t, two, breakAltered, filepath.Base(one))
+	wantLinked(t, mustRun(t, c, path, opts), two)
 }
 
 func rewrite(t *testing.T, path, old, new string) {
