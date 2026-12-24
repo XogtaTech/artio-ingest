@@ -1,5 +1,11 @@
 # The generic ingestion metadata, checked against the platform
 
+> **Record, August 2026.** One checklist against the authoring UI as it was that
+> month. Some of the gaps have closed since (a CSV source's delimiter and
+> header, and `direct-ingest` for file sources, among them). The current fields
+> are in [artio-run's README](../../artio-run/README.md) and
+> [docs/CONFIG-FILES.md](../CONFIG-FILES.md).
+
 Every field in `journey/ingestion.txt` entered through the UI on a new pipeline,
 saved, and executed with `artio-run`. No API shortcuts and no harness: the UI
 authors a contract and stops, so `artio-run run <contract.yaml>` is the product's

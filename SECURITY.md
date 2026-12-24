@@ -15,8 +15,8 @@ There is no bug bounty: we cannot pay for reports.
 
 ## What is in scope
 
-This repository's code, on its `main` branch (there are no tagged releases
-yet, so `main` is the supported version):
+This repository's code, in the latest release ([CHANGELOG.md](CHANGELOG.md))
+and on its `main` branch; fixes go into the next release:
 
 - the commands `artio-decode`, `artio-extract`, `artio-ship`, `artio-load`
   and `artio-run`, and the libraries beside them (`artio-tokstage` and its
