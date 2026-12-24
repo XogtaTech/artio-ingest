@@ -473,6 +473,11 @@ jobs:
         run: release/estate/test/until-ready-test.sh
       - name: Agents, which host gets what, and how a job is registered
         run: release/estate/test/agent-estate-test.sh
+      - name: the job a contract becomes, incremental when it has a watermark
+        run: release/estate/test/agent-job-test.sh
+      # A bucket an earlier install made is not a failure; none at all is.
+      - name: the target's bucket is there, or the install fails
+        run: release/estate/test/bucket-ready-test.sh
       # An Agent's database role on the bus, with the tables and the grants of
       # the artio-orchestra release the platform pins. Bump
       # ARTIO_ORCHESTRA_VERSION with the platform's pin. Then the same estate
