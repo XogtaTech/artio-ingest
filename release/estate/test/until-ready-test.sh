@@ -7,7 +7,9 @@ set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck disable=SC1091 # lib.sh is found at run time from this script's directory; CI lints without -x
 . "$HERE/../lib.sh"
-UNTIL_READY_PAUSE=0 n=0
+# shellcheck disable=SC2034 # until_ready, in lib.sh, reads it
+UNTIL_READY_PAUSE=0
+n=0
 gone_once() { n=$((n + 1)); [ "$n" -gt 1 ]; }
 never() { sleep 1; return 1; }
 until_ready 30 gone_once wait || { echo "FAIL a pod that went away failed the wait"; exit 1; }
