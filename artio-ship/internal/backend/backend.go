@@ -10,6 +10,7 @@ package backend
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 
@@ -31,6 +32,7 @@ type CopyResult struct {
 	BytesTransferred int64
 	FilesTransferred int64
 	FinalJobStatus   string
+	Detail           string // the backend's last error message, when it gave one
 	IsDryRun         bool
 }
 
@@ -68,6 +70,20 @@ type Backend interface {
 
 	// Available returns nil if the binary is on PATH.
 	Available() error
+}
+
+// HostEnv is what an external backend inherits of this host's network set-up:
+// the CA bundle and the proxy, which artio-ship's own clients use too. The
+// rest of the environment is withheld from it.
+func HostEnv() []string {
+	var env []string
+	for _, name := range []string{"SSL_CERT_FILE", "SSL_CERT_DIR",
+		"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"} {
+		if v := os.Getenv(name); v != "" {
+			env = append(env, name+"="+v)
+		}
+	}
+	return env
 }
 
 // registry maps backend names to constructor functions.

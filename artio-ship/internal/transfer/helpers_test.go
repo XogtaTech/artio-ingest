@@ -82,7 +82,7 @@ func localChecksumSummary(t *testing.T) *transfer.ChecksumSummary {
 	dir := t.TempDir()
 	mustWriteFile(t, filepath.Join(dir, "part-00000.parquet"), []byte("data1"))
 	mustWriteFile(t, filepath.Join(dir, "part-00001.parquet"), []byte("data2"))
-	s, err := transfer.Compute(dir)
+	s, err := transfer.Compute(dir, nil)
 	if err != nil {
 		t.Fatalf("Compute checksums: %v", err)
 	}

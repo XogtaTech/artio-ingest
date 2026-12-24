@@ -79,7 +79,9 @@ func (b *RCloneBackend) Copy(
 	env := b.buildEnv(extraEnv)
 
 	cmd := b.cmdFactory(b.binPath, args...)
-	cmd.Env = env
+	// Append, as azcopy does: a factory's own environment survives, and a fresh
+	// exec.Cmd has none.
+	cmd.Env = append(cmd.Env, env...)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -132,7 +134,10 @@ func (b *RCloneBackend) CopyFile(
 		"--no-traverse",
 		"--checksum",
 	}
-	// rclone supports metadata via --metadata-set KEY=VALUE (rclone 1.62+)
+	// --metadata-set (rclone 1.62+) does nothing without --metadata.
+	if len(metadata) > 0 {
+		args = append(args, "--metadata")
+	}
 	for k, v := range metadata {
 		args = append(args, "--metadata-set", k+"="+v)
 	}
@@ -149,10 +154,12 @@ func (b *RCloneBackend) CopyFile(
 
 // buildArgs translates CopyOptions to rclone CLI flags.
 func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOptions) []string {
-	// rclone copy <source> <dest> [flags]
-	// For recursive, rclone copies directory contents by default
-	// --no-traverse skips listing destination for small transfers
-	args := []string{"copy", source, destURL}
+	// --copy-links: a link is sent as the file it names, as its checksum in the
+	// manifest is taken.
+	args := []string{"copy", source, destURL, "--copy-links"}
+	if !opts.Recursive {
+		args = append(args, "--max-depth=1")
+	}
 
 	// rclone verbosity: -q (quiet), default, -v, -vv
 	switch strings.ToUpper(opts.LogLevel) {
@@ -164,8 +171,9 @@ func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOpt
 		args = append(args, "--log-level=INFO")
 	}
 
-	// Progress stats in JSON format for parsing
-	args = append(args, "--use-json-log", "--stats=10s", "--stats-one-line")
+	// Stats in JSON, at a level no --log-level hides: the manifest's counts are
+	// read from them.
+	args = append(args, "--use-json-log", "--stats=10s", "--stats-one-line", "--stats-log-level=ERROR")
 
 	// Overwrite control
 	switch opts.Overwrite {
@@ -196,28 +204,25 @@ func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOpt
 	}
 
 	// Include/exclude patterns
-	if opts.IncludePattern != "" {
-		// rclone uses --include, semicolons separate patterns
-		for _, pat := range strings.Split(opts.IncludePattern, ";") {
-			if p := strings.TrimSpace(pat); p != "" {
-				args = append(args, "--include="+p)
-			}
-		}
+	// as ordered filters, so an exclude wins (rclone applies --include before
+	// --exclude, whichever comes first).
+	for _, p := range provider.Patterns(opts.ExcludePattern) {
+		args = append(args, "--filter=- "+p)
 	}
-	if opts.ExcludePattern != "" {
-		for _, pat := range strings.Split(opts.ExcludePattern, ";") {
-			if p := strings.TrimSpace(pat); p != "" {
-				args = append(args, "--exclude="+p)
-			}
+	if inc := provider.Patterns(opts.IncludePattern); len(inc) > 0 {
+		for _, p := range inc {
+			args = append(args, "--filter=+ "+p)
 		}
+		args = append(args, "--filter=- *")
 	}
 
-	// Time filters
-	if opts.IncludeAfter != "" {
-		args = append(args, "--min-age="+opts.IncludeAfter)
+	// Time filters: rclone's age is how old a file may be, so the earliest
+	// time is --max-age and the latest --min-age.
+	if t, err := provider.ParseTime(opts.IncludeAfter); err == nil {
+		args = append(args, "--max-age="+t.Format(time.RFC3339))
 	}
-	if opts.IncludeBefore != "" {
-		args = append(args, "--max-age="+opts.IncludeBefore)
+	if t, err := provider.ParseTime(opts.IncludeBefore); err == nil {
+		args = append(args, "--min-age="+t.Format(time.RFC3339))
 	}
 
 	return args
@@ -233,6 +238,7 @@ func (b *RCloneBackend) buildEnv(extra []string) []string {
 	if p := os.Getenv("PATH"); p != "" {
 		env = append(env, "PATH="+p)
 	}
+	env = append(env, backend.HostEnv()...)
 	return append(env, extra...)
 }
 
@@ -240,8 +246,7 @@ func zeroEnvSecrets(env []string) {
 	sensitiveKeys := []string{
 		"AWS_SECRET_ACCESS_KEY=",
 		"AWS_SESSION_TOKEN=",
-		"RCLONE_GCS_SECRET_ACCESS_KEY=",
-		"GOOGLE_APPLICATION_CREDENTIALS=", // path, not secret — but zero anyway
+		"RCLONE_GCS_SERVICE_ACCOUNT_CREDENTIALS=",
 	}
 	for i, e := range env {
 		for _, key := range sensitiveKeys {
@@ -264,11 +269,18 @@ type rcloneStats struct {
 }
 
 func parseRCloneStats(line string, result *backend.CopyResult) {
-	if !strings.Contains(line, `"stats"`) {
-		return
-	}
 	var s rcloneStats
 	if err := json.Unmarshal([]byte(line), &s); err != nil {
+		// A refusal before logging is set up is plain text.
+		if line = strings.TrimSpace(line); line != "" {
+			result.Detail = line
+		}
+		return
+	}
+	if !strings.Contains(line, `"stats"`) {
+		if s.Level == "error" || s.Level == "critical" {
+			result.Detail = strings.TrimSpace(s.Msg)
+		}
 		return
 	}
 	// Keep the latest stats — final line has the complete totals

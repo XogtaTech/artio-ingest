@@ -65,7 +65,7 @@ func TestIsRemote(t *testing.T) {
 // ── Checksummer ───────────────────────────────────────────────────────────────
 
 func TestCompute_RemoteSource(t *testing.T) {
-	summary, err := transfer.Compute("https://acct.dfs.core.windows.net/raw/path")
+	summary, err := transfer.Compute("https://acct.dfs.core.windows.net/raw/path", nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestCompute_SingleFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	summary, err := transfer.Compute(f)
+	summary, err := transfer.Compute(f, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestCompute_Directory_SortedPaths(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a_first.parquet"), []byte("a"), 0o644)
 	os.WriteFile(filepath.Join(sub, "m_mid.orc"), []byte("m"), 0o644)
 
-	summary, err := transfer.Compute(dir)
+	summary, err := transfer.Compute(dir, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -143,8 +143,8 @@ func TestCompute_FilesHashDeterministic(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.parquet"), []byte("aaa"), 0o644)
 	os.WriteFile(filepath.Join(dir, "b.parquet"), []byte("bbb"), 0o644)
 
-	s1, _ := transfer.Compute(dir)
-	s2, _ := transfer.Compute(dir)
+	s1, _ := transfer.Compute(dir, nil)
+	s2, _ := transfer.Compute(dir, nil)
 	if *s1.FilesHash != *s2.FilesHash {
 		t.Error("files_hash should be deterministic")
 	}
@@ -154,10 +154,10 @@ func TestCompute_FilesHashChangesOnModification(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "data.parquet")
 	os.WriteFile(f, []byte("original"), 0o644)
-	before, _ := transfer.Compute(dir)
+	before, _ := transfer.Compute(dir, nil)
 
 	os.WriteFile(f, []byte("modified"), 0o644)
-	after, _ := transfer.Compute(dir)
+	after, _ := transfer.Compute(dir, nil)
 
 	if *before.FilesHash == *after.FilesHash {
 		t.Error("files_hash should change when content changes")
@@ -170,7 +170,7 @@ func TestCompute_ForwardSlashPaths(t *testing.T) {
 	os.MkdirAll(sub, 0o755)
 	os.WriteFile(filepath.Join(sub, "data.parquet"), []byte("x"), 0o644)
 
-	summary, _ := transfer.Compute(dir)
+	summary, _ := transfer.Compute(dir, nil)
 	if !strings.Contains(summary.Files[0].RelativePath, "/") {
 		t.Errorf("expected forward slash in path, got %q", summary.Files[0].RelativePath)
 	}
@@ -180,7 +180,7 @@ func TestCompute_ForwardSlashPaths(t *testing.T) {
 }
 
 func TestCompute_NonExistentPath(t *testing.T) {
-	_, err := transfer.Compute("/nonexistent/path/to/data")
+	_, err := transfer.Compute("/nonexistent/path/to/data", nil)
 	if err == nil {
 		t.Fatal("expected error for non-existent path")
 	}
@@ -188,7 +188,7 @@ func TestCompute_NonExistentPath(t *testing.T) {
 
 func TestCompute_EmptyDirectory(t *testing.T) {
 	dir := t.TempDir()
-	summary, err := transfer.Compute(dir)
+	summary, err := transfer.Compute(dir, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

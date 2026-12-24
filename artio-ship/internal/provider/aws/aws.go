@@ -7,6 +7,7 @@ package aws
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
@@ -61,7 +62,9 @@ func (p *AWSProvider) BuildCredentials(
 	return creds, nil
 }
 
-// BuildDestURL builds an S3 URL in rclone format: s3:<bucket>/<path>
+// BuildDestURL builds an S3 URL in rclone format, :s3:<bucket>/<path>. The
+// leading colon is a remote made from the environment: a plain s3: names a
+// section of a configuration file, and artio-ship gives rclone none.
 // rclone handles the HTTPS transport — the URL scheme is its own abstraction.
 func (p *AWSProvider) BuildDestURL(
 	creds *provider.Credentials,
@@ -71,7 +74,7 @@ func (p *AWSProvider) BuildDestURL(
 		return nil, fmt.Errorf("aws: --bucket is required")
 	}
 	clean := strings.Trim(destPath, "/")
-	dest := "s3:" + bucket
+	dest := ":s3:" + bucket
 	if clean != "" {
 		dest += "/" + clean
 	}
@@ -83,21 +86,28 @@ func (p *AWSProvider) BuildManifestURL(
 	creds *provider.Credentials,
 	bucket, manifestKey string,
 ) (*provider.DestURL, error) {
-	url := fmt.Sprintf("s3:%s/_manifests/%s", bucket, manifestKey)
+	url := fmt.Sprintf(":s3:%s/_manifests/%s", bucket, manifestKey)
 	return &provider.DestURL{Full: url, Safe: url}, nil
 }
 
-// Env injects AWS credentials as standard environment variables.
-// rclone and the AWS SDK both read these automatically.
+// Env injects AWS credentials as standard environment variables, which rclone
+// reads when env_auth is set.
 func (p *AWSProvider) Env(creds *provider.Credentials) []string {
+	env := []string{"RCLONE_S3_ENV_AUTH=true", "RCLONE_S3_PROVIDER=AWS"}
 	if creds.Auth == provider.AuthAWSRole {
-		// Instance role — no env vars needed
-		return nil
+		// The ambient chain: what names a web identity, a container role or a
+		// profile is in AWS_*; an instance profile needs none of it.
+		for _, e := range os.Environ() {
+			if strings.HasPrefix(e, "AWS_") {
+				env = append(env, e)
+			}
+		}
+		return env
 	}
-	env := []string{
-		"AWS_ACCESS_KEY_ID=" + string(creds.AccessKeyID),
-		"AWS_SECRET_ACCESS_KEY=" + string(creds.SecretAccessKey),
-	}
+	env = append(env,
+		"AWS_ACCESS_KEY_ID="+string(creds.AccessKeyID),
+		"AWS_SECRET_ACCESS_KEY="+string(creds.SecretAccessKey),
+	)
 	if len(creds.SessionToken) > 0 {
 		env = append(env, "AWS_SESSION_TOKEN="+string(creds.SessionToken))
 	}

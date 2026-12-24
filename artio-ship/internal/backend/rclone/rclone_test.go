@@ -72,18 +72,18 @@ func TestRCloneBackend_IncludePatterns_Semicolon(t *testing.T) {
 	parquetFound := false
 	orcFound := false
 	for _, a := range capturedArgs {
-		if a == "--include=*.parquet" {
+		if a == "--filter=+ *.parquet" {
 			parquetFound = true
 		}
-		if a == "--include=*.orc" {
+		if a == "--filter=+ *.orc" {
 			orcFound = true
 		}
 	}
 	if !parquetFound {
-		t.Errorf("--include=*.parquet not in args: %v", capturedArgs)
+		t.Errorf("--filter=+ *.parquet not in args: %v", capturedArgs)
 	}
 	if !orcFound {
-		t.Errorf("--include=*.orc not in args: %v", capturedArgs)
+		t.Errorf("--filter=+ *.orc not in args: %v", capturedArgs)
 	}
 }
 
@@ -227,5 +227,38 @@ func TestRCloneBackend_ExtraEnvInjected(t *testing.T) {
 	// The secret is injected but zeroed in place once the process has started.
 	if !envHas("AWS_SECRET_ACCESS_KEY=") {
 		t.Errorf("AWS_SECRET_ACCESS_KEY not zeroed post-start: %v", captured.Env)
+	}
+}
+
+// rclone's --max-age keeps what is younger than a time, so it is the bound for
+// --include-after; the two were the wrong way round. An exclude comes before
+// the includes, because the first filter that matches decides.
+func TestRCloneBackend_SelectionFlags(t *testing.T) {
+	var got []string
+	be := gorclone.NewBackendWithFactory("rclone", func(name string, args ...string) *exec.Cmd {
+		got = args
+		return mockFactory("success")(name, args...)
+	})
+	_, _ = be.Copy("/source", &provider.DestURL{Full: ":s3:b"}, &provider.CopyOptions{
+		Recursive: true, IncludePattern: "*.csv", ExcludePattern: "tmp*",
+		IncludeAfter: "2026-01-01T00:00:00Z", IncludeBefore: "2026-02-01T00:00:00Z",
+	}, nil, "j1", t.TempDir())
+	all := strings.Join(got, "|")
+	for _, want := range []string{
+		"--filter=- tmp*|--filter=+ *.csv|--filter=- *",
+		"--max-age=2026-01-01T00:00:00Z", "--min-age=2026-02-01T00:00:00Z",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("%s not in %s", want, all)
+		}
+	}
+}
+
+// What rclone says went wrong reaches the caller.
+func TestRCloneBackend_FailureDetail(t *testing.T) {
+	be := gorclone.NewBackendWithFactory("rclone", mockFactory("failure"))
+	r, err := be.Copy("/source", &provider.DestURL{Full: ":s3:b"}, &provider.CopyOptions{}, nil, "j1", t.TempDir())
+	if err != nil || r.Success() || r.Detail != "rclone: failed" {
+		t.Errorf("result %+v, err %v", r, err)
 	}
 }

@@ -101,7 +101,7 @@ func TestIntegration_FullPipeline_VaultToAzurite(t *testing.T) {
 	defer creds.Zero()
 
 	// Checksum
-	summary, err := transfer.Compute(cfg.Source)
+	summary, err := transfer.Compute(cfg.Source, nil)
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}

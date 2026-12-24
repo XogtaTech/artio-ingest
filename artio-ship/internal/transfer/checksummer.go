@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 const checksumBufSize = 64 * 1024 // 64 KB streaming buffer
@@ -43,9 +45,10 @@ func RemoteSummary() *ChecksumSummary {
 	}
 }
 
-// Compute calculates SHA-256 checksums for the given source path.
+// Compute calculates SHA-256 checksums for the files of the source that a
+// transfer with these options carries; nil options carry every file.
 // Returns a RemoteSummary if the source is an HTTP/HTTPS URL.
-func Compute(sourcePath string) (*ChecksumSummary, error) {
+func Compute(sourcePath string, opts *provider.CopyOptions) (*ChecksumSummary, error) {
 	if IsRemote(sourcePath) {
 		return RemoteSummary(), nil
 	}
@@ -60,7 +63,7 @@ func Compute(sourcePath string) (*ChecksumSummary, error) {
 
 	var files []FileChecksum
 	if info.IsDir() {
-		files, err = checksumDir(sourcePath)
+		files, err = checksumDir(sourcePath, opts)
 	} else {
 		var fc FileChecksum
 		fc, err = checksumFile(sourcePath, filepath.Dir(sourcePath))
@@ -96,14 +99,25 @@ func Compute(sourcePath string) (*ChecksumSummary, error) {
 	}, nil
 }
 
-// checksumDir walks a directory and returns checksums for every regular file.
-func checksumDir(root string) ([]FileChecksum, error) {
+// checksumDir walks a directory and returns checksums for every file opts selects.
+func checksumDir(root string, opts *provider.CopyOptions) ([]FileChecksum, error) {
 	var results []FileChecksum
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			return nil
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if !opts.Selects(filepath.ToSlash(rel), info.ModTime()) {
 			return nil
 		}
 		fc, err := checksumFile(path, root)
@@ -158,6 +172,35 @@ func checksumFile(path, base string) (FileChecksum, error) {
 		SHA256:       hex.EncodeToString(h.Sum(nil)),
 		LastModified: info.ModTime().UTC().Format(time.RFC3339),
 	}, nil
+}
+
+// DeleteSource removes the files a transfer sent, and the directories that
+// leaves empty. A file the transfer did not select, or one that arrived after
+// it began, stays.
+func DeleteSource(source string, sent *ChecksumSummary) error {
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return os.Remove(source)
+	}
+	for _, f := range sent.Files {
+		if err := os.Remove(filepath.Join(source, filepath.FromSlash(f.RelativePath))); err != nil {
+			return err
+		}
+	}
+	var dirs []string
+	err = filepath.WalkDir(source, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			dirs = append(dirs, path)
+		}
+		return err
+	})
+	for i := len(dirs) - 1; i >= 0; i-- { // the deepest first
+		_ = os.Remove(dirs[i]) // refused while it holds a file, which is the point
+	}
+	return err
 }
 
 // computeFilesHash computes SHA-256 of all individual file SHA-256s

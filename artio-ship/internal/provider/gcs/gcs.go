@@ -8,8 +8,6 @@ package gcs
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
@@ -66,7 +64,17 @@ func (p *GCSProvider) BuildCredentials(
 	return creds, nil
 }
 
-// BuildDestURL builds a GCS URL in rclone format: gcs:<bucket>/<path>
+// remote is the rclone remote for these credentials, made from the environment
+// (see Env). HMAC keys are for GCS's S3-compatible API, which rclone reaches
+// through its s3 backend; its gcs backend takes a service account.
+func remote(creds *provider.Credentials) string {
+	if creds != nil && creds.Auth == provider.AuthGCSHMAC {
+		return ":s3:"
+	}
+	return ":gcs:"
+}
+
+// BuildDestURL builds a GCS destination in rclone format.
 func (p *GCSProvider) BuildDestURL(
 	creds *provider.Credentials,
 	bucket, destPath string,
@@ -74,9 +82,8 @@ func (p *GCSProvider) BuildDestURL(
 	if bucket == "" {
 		return nil, fmt.Errorf("gcs: --bucket is required")
 	}
-	clean := strings.Trim(destPath, "/")
-	dest := "gcs:" + bucket
-	if clean != "" {
+	dest := remote(creds) + bucket
+	if clean := strings.Trim(destPath, "/"); clean != "" {
 		dest += "/" + clean
 	}
 	return &provider.DestURL{Full: dest, Safe: dest}, nil
@@ -86,28 +93,25 @@ func (p *GCSProvider) BuildManifestURL(
 	creds *provider.Credentials,
 	bucket, manifestKey string,
 ) (*provider.DestURL, error) {
-	url := fmt.Sprintf("gcs:%s/_manifests/%s", bucket, manifestKey)
+	url := fmt.Sprintf("%s%s/_manifests/%s", remote(creds), bucket, manifestKey)
 	return &provider.DestURL{Full: url, Safe: url}, nil
 }
 
-// Env injects GCS credentials for rclone.
-// Service account JSON is written to a temp file and GOOGLE_APPLICATION_CREDENTIALS
-// is set — the JSON itself is never passed as a CLI arg or env value.
+// Env injects GCS credentials for rclone. The service account's JSON goes in
+// its environment, as the other providers' secrets do, and never on a command
+// line or in a file.
 func (p *GCSProvider) Env(creds *provider.Credentials) []string {
 	switch creds.Auth {
 	case provider.AuthGCSHMAC:
 		return []string{
-			"RCLONE_GCS_ACCESS_KEY_ID=" + string(creds.GCSAccessKeyID),
-			"RCLONE_GCS_SECRET_ACCESS_KEY=" + string(creds.GCSSecretAccessKey),
+			"AWS_ACCESS_KEY_ID=" + string(creds.GCSAccessKeyID),
+			"AWS_SECRET_ACCESS_KEY=" + string(creds.GCSSecretAccessKey),
+			"RCLONE_S3_ENV_AUTH=true",
+			"RCLONE_S3_PROVIDER=GCS",
+			"RCLONE_S3_ENDPOINT=https://storage.googleapis.com",
 		}
 	case provider.AuthGCSServiceAccount:
-		// Write SA JSON to a temp file scoped to this process
-		// The file is created with 0600 permissions
-		path, err := writeTempSAJSON(creds.GCSServiceAccountJSON)
-		if err != nil {
-			return nil
-		}
-		return []string{"GOOGLE_APPLICATION_CREDENTIALS=" + path}
+		return []string{"RCLONE_GCS_SERVICE_ACCOUNT_CREDENTIALS=" + string(creds.GCSServiceAccountJSON)}
 	}
 	return nil
 }
@@ -122,26 +126,6 @@ func (p *GCSProvider) ValidateConfig(cfg provider.ProviderConfig) error {
 	default:
 		return fmt.Errorf("gcs: --auth-method must be hmac or service_account")
 	}
-}
-
-// writeTempSAJSON writes service account JSON to a temp file with 0600 perms.
-// The file path is returned; the caller should os.Remove it after the process exits.
-func writeTempSAJSON(jsonBytes []byte) (string, error) {
-	dir := os.TempDir()
-	f, err := os.CreateTemp(dir, "artio-ship-gcs-sa-*.json")
-	if err != nil {
-		return "", fmt.Errorf("create sa json temp file: %w", err)
-	}
-	defer f.Close()
-	if err := os.Chmod(f.Name(), 0o600); err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	if _, err := f.Write(jsonBytes); err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return filepath.Clean(f.Name()), nil
 }
 
 func init() {
