@@ -153,6 +153,33 @@ ensure_user() {
 	useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$1"
 }
 
+# docker_install puts Docker on this host when it has none, for the two things
+# the estate runs from an image outside Kubernetes: a source host's Db2 and an
+# Orchestra Agent. A Docker already here is used as it is.
+docker_install() {
+	if ! command -v docker >/dev/null 2>&1; then
+		# A Docker installed here stays out of the firewall: both containers use
+		# the host's network, and without these it adds iptables chains and a
+		# bridge that the estate's nftables table neither needs nor expects.
+		install -d -m 0755 /etc/docker
+		[ -s /etc/docker/daemon.json ] ||
+			printf '{\n  "iptables": false,\n  "ip6tables": false,\n  "bridge": "none"\n}\n' >/etc/docker/daemon.json
+		pkg_install docker.io
+		systemctl restart docker
+	fi
+	# Behind a proxy, the daemon pulls through it too: it does not read the
+	# environment this script runs in. Without one, nothing is written.
+	if [ -n "${https_proxy:-${HTTPS_PROXY:-}}" ]; then
+		install -d -m 0755 /etc/systemd/system/docker.service.d
+		cat >/etc/systemd/system/docker.service.d/xogta-proxy.conf <<PROXY
+[Service]
+Environment="HTTP_PROXY=${http_proxy:-${HTTP_PROXY:-}}" "HTTPS_PROXY=${https_proxy:-${HTTPS_PROXY:-}}" "NO_PROXY=${no_proxy:-${NO_PROXY:-}}"
+PROXY
+		systemctl daemon-reload
+		systemctl restart docker
+	fi
+}
+
 # install_unit writes a unit from stdin and enables it. The caller starts it,
 # so a role can write every unit first and then bring them up in order.
 install_unit() {
@@ -168,13 +195,15 @@ install_unit() {
 
 # wait_http polls a URL until it answers 200, or gives up. A service that is
 # "started" is not a service that is ready, and the next step of an install
-# usually needs ready. wait_http <url> [tries] [ca file]: with a CA file the
-# server's certificate is verified against it.
+# usually needs ready. wait_http <url> [tries] [ca file] [cert] [key]: with a CA
+# file the server's certificate is verified against it, and with a certificate
+# and its key this host presents them.
 wait_http() {
-	url=$1 tries=${2:-60} cafile=${3:-}
+	url=$1 tries=${2:-60} cafile=${3:-} wh_cert=${4:-} wh_key=${5:-}
 	while [ "$tries" -gt 0 ]; do
 		if [ -n "$cafile" ]; then
-			code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 --cacert "$cafile" "$url" 2>/dev/null || true)
+			code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 --cacert "$cafile" \
+				${wh_cert:+--cert "$wh_cert" --key "$wh_key"} "$url" 2>/dev/null || true)
 		else
 			code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$url" 2>/dev/null || true)
 		fi
@@ -1167,14 +1196,16 @@ units_ready() {
 }
 
 # until_ready <seconds> <command...>: run the command until it succeeds or the
-# time is up, passing it the time left as --timeout. "kubectl wait" lists the
-# pods once and fails when one of them is gone, which an upgrade's old pod is
-# a moment later, so it is asked again rather than believed.
+# time is up, passing it a --timeout of at most 30 s. "kubectl wait" lists the
+# pods once: when one of them is gone, which an upgrade's old pod is a moment
+# later, it fails at once or waits for the gone pod until its own timeout. So
+# it is asked often rather than given all the time there is.
 until_ready() {
 	_ur_end=$(($(date +%s) + $1)); shift
 	while :; do
 		_ur_left=$((_ur_end - $(date +%s)))
 		[ "$_ur_left" -gt 0 ] || return 1
+		[ "$_ur_left" -le 30 ] || _ur_left=30
 		"$@" --timeout="${_ur_left}s" && return 0
 		sleep "${UNTIL_READY_PAUSE:-3}"
 	done

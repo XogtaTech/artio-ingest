@@ -147,7 +147,7 @@ artio-ingest/artio-load:./cmd/artio-load:artio-load
 artio-ingest/artio-run:./cmd/artio-run:artio-run
 artio-etl:./cmd/artio-etl:artio-etl"
 
-roles=${XOGTA_ROLES:-keyring custody source orchestra standby target}
+roles=${XOGTA_ROLES:-keyring custody source orchestra standby target agent}
 targets=${XOGTA_TARGETS:-linux/amd64}
 
 tarflags=""
@@ -258,7 +258,7 @@ for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/r
 	# which is how a guard against this defect failed to catch this defect.
 	# Comments go first so that prose naming a helper cannot fail a build.
 	called=$(sed 's/#.*//' "$rolefile" |
-		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|install_unit|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
+		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|install_unit|docker_install|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
 		grep -oE '[a-z0-9_]+$' | sort -u)
 	for fn in $called; do
 		skip=no
@@ -394,7 +394,7 @@ for target in $targets; do
 			keyring ) tools=$keyring_tools ;;
 			custody ) tools=$custody_tools ;;
 			source )  tools=$source_tools ;;
-			orchestra )   tools="" ;;
+			orchestra | agent ) tools="" ;;   # images, which artio-orchestra publishes
 			standby ) tools="" ;;   # postgres only: the distribution's, not ours
 			target )  tools=$target_tools ;;
 			* ) echo "UNKNOWN_ROLE: $role" >&2; exit 1 ;;
@@ -469,20 +469,10 @@ for target in $targets; do
 			cp "$here/release/estate/roles/target/reveal.sh" "$root/role/reveal.sh"
 			[ "${BUNDLE_KAFKA:-}" = "" ] || [ "${BUNDLE_KAFKA:-}" = 0 ] || bundle_kafka "$root/role"
 		fi
-		# The artio-orchestra role carries the charts rather than binaries: the control
-		# plane is deployed, not installed.
-		if [ "$role" = orchestra ]; then
+		if [ "$role" = orchestra ] || [ "$role" = agent ]; then
 			[ -d "$estate/artio-orchestra/deploy/helm/master" ] ||
-				{ echo "MISSING_SIBLING: $estate/artio-orchestra (needed for the orchestra role)" >&2; exit 1; }
-			mkdir -p "$root/role/charts"
-			# master and its bus only. The agent chart carries an Airflow DAG,
-			# which is source, and this estate deploys no agents: the source
-			# hosts are the workload.
-			for chart in master postgres; do
-				[ -d "$estate/artio-orchestra/deploy/helm/$chart" ] &&
-					cp -R "$estate/artio-orchestra/deploy/helm/$chart" "$root/role/charts/$chart"
-			done
-			# The image the master chart runs is the one this artio-orchestra
+				{ echo "MISSING_SIBLING: $estate/artio-orchestra (needed for the $role role)" >&2; exit 1; }
+			# The image the master chart or the Agent runs is the one this artio-orchestra
 			# checkout was released as. The chart's own default tag is a
 			# placeholder no registry holds, so the role used to deploy an
 			# image that could never be pulled. A tagged checkout names its
@@ -501,6 +491,19 @@ for target in $targets; do
 				exit 1
 			fi
 			printf '%s\n' "$orch_tag" >"$root/role/orchestra-image-tag"
+		fi
+		# The artio-orchestra role carries the charts rather than binaries: the control
+		# plane is deployed, not installed.
+		if [ "$role" = orchestra ]; then
+			mkdir -p "$root/role/charts"
+			# What an Agent's role may do on the bus is artio-orchestra's to say.
+			cp "$estate/artio-orchestra/deploy/postgres/bus-agent-grants.sql" "$root/role/"
+			# master and its bus only. The Agents run on the source hosts, not in
+			# this cluster, from the agent role rather than its chart.
+			for chart in master postgres; do
+				[ -d "$estate/artio-orchestra/deploy/helm/$chart" ] &&
+					cp -R "$estate/artio-orchestra/deploy/helm/$chart" "$root/role/charts/$chart"
+			done
 			# shellcheck disable=SC2043 # one chart today; the loop is where another chart would be added
 			for chart in "$root"/role/charts/master; do
 				sed "s/^appVersion:.*/appVersion: \"$orch_tag\"/" "$chart/Chart.yaml" >"$chart/Chart.yaml.new" &&

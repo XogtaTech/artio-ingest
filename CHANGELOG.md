@@ -6,6 +6,11 @@ artio-extract and artio-ship change and need releasing with it
 (`artio-extract/v1.8.5`, `artio-ship/v1.6.1`); no other module does. Two
 artio-extract entries below say when to extract a table again.
 
+### Changed
+- Estate installer: in an estate with an Agent, the Orchestra Master's API
+  answers only the orchestra host, because it now decides what other hosts run.
+  Without one it answers the mesh, as before.
+
 ### Fixed
 - **artio-extract: a parallel read split on a column that is not numeric (a
   time, a text key) and has repeated values lost rows and read others
@@ -67,9 +72,18 @@ artio-extract entries below say when to extract a table again.
   azcopy skipped any file, which it does not name, nothing is deleted.
 - Estate installer: upgrading a host that runs Artio Orchestra could report
   "the master pods are not Ready" after a good upgrade, because the wait
-  failed when an old pod went away. It asks again until its time is up.
+  failed when an old pod went away. It asks again until its time is up, and no
+  one ask takes longer than 30 seconds: one could wait ten minutes for a pod
+  that was gone.
 
 ### Added
+- Estate installer: role `agent`, for a source host. The estate's one Orchestra
+  Master then runs jobs on as many machines as have it. The Agent reaches the
+  Master's bus over TLS with the host's estate certificate and a database role
+  that sees its own host's work only, and signs each run's evidence with a key
+  made on that host. `estate.sh job` registers a contract as a job, `api` calls
+  the Master, and `signed-bundle` exports a run's evidence to be verified
+  offline. See "Running jobs from Orchestra" in `docs/ESTATE.md`.
 - `tests/ship-s3`: artio-ship's `native` and `rclone` backends against a live
   S3 server over TLS, in CI. It found the artio-ship faults above.
 - artio-ship's manifest says of each file whether it was `sent` or `skipped`,

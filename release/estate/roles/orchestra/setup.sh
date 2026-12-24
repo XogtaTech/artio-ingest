@@ -10,6 +10,12 @@
 # MessageBus contract, one process instead of a broker, on a box whose job is
 # the control plane rather than the data path.
 #
+# With Agents in the estate (the agent role, on source hosts) it also gives
+# them their way in: a database role each on the bus, and that database over
+# TLS on the mesh ("agents" below). Whoever reaches the Master's API then
+# decides what those hosts run, so the API stops trusting the mesh and answers
+# this host alone.
+#
 # Images come from one of two places, in this order:
 #
 #   a pull secret, when secrets.env carries GHCR_USERNAME and GHCR_TOKEN
@@ -44,7 +50,10 @@ ARTIO_ORCHESTRA_API_PORT=${ARTIO_ORCHESTRA_API_PORT:-8080}
 # this host's estate certificate (the CA the vault links verify against); the
 # chart's own Service stays ClusterIP, reached from this host alone.
 ARTIO_ORCHESTRA_API_TLS_PORT=${ARTIO_ORCHESTRA_API_TLS_PORT:-30443}
+ARTIO_ORCHESTRA_BUS_TLS_PORT=${ARTIO_ORCHESTRA_BUS_TLS_PORT:-30432}
 TLS=/etc/xogta/tls
+# The source hosts with the agent role, by name (estate.sh).
+ORCHESTRA_AGENTS=${ORCHESTRA_AGENTS:-}
 
 # Pinned upstream releases this role installs when the host does not already
 # have them, each with the sha256 the download must match. Bumping one means
@@ -223,9 +232,10 @@ else
 	db_pass=$(rand_hex 16)
 	kc_secret artio-orchestra-postgres-auth password "$db_pass"
 fi
-# The database is reached only inside the cluster, over the pod network of
-# this one host, so it runs without TLS: the chart's TLS wants a server
-# certificate for a cluster DNS name, which this estate's CA does not issue.
+# Inside the cluster the database is reached over the pod network of this one
+# host, so it runs without TLS: the chart's TLS wants a server certificate for
+# a cluster DNS name, which this estate's CA does not issue. An Agent on
+# another host reaches it over TLS ("agents" below).
 dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
 kc_secret artio-orchestra-master-postgres dsn "$dsn"
 kc_secret artio-orchestra-bus-database dsn "$dsn"
@@ -264,6 +274,10 @@ pods_ready artio-orchestra-postgres 600 || { kc get pods; fail "the control plan
 say "database up"
 
 step "master"
+# A request on a mesh address is believed about who sends it only when no host
+# on the mesh runs jobs for this Master.
+trusted="\"$PRIVATE_CIDR\", "
+[ -z "$ORCHESTRA_AGENTS" ] || trusted=""
 values=/etc/xogta/artio-orchestra-master-values.yaml
 cat >"$values" <<EOF
 # Written by the estate installer. The control plane for this estate: one
@@ -296,7 +310,7 @@ master:
     headerRolesTrusted: true
     # A NodePort request arrives from the mesh, or from the pod network's own
     # gateway once kube-proxy has rewritten it.
-    trustedProxies: ["$PRIVATE_CIDR", "${ARTIO_ORCHESTRA_POD_CIDR:-10.42.0.0/16}", "127.0.0.1/32"]
+    trustedProxies: [$trusted"${ARTIO_ORCHESTRA_POD_CIDR:-10.42.0.0/16}", "127.0.0.1/32"]
 EOF
 if [ -n "$pull_secret" ]; then
 	printf '  imagePullSecrets:\n    - name: %s\n' "$pull_secret" >>"$values"
@@ -337,26 +351,33 @@ api_ip=$(kc get service artio-orchestra-master-api -o jsonpath='{.spec.clusterIP
 stunnel_bin=$(command -v stunnel4 || command -v stunnel || true)
 [ -n "$stunnel_bin" ] || fail "stunnel is not installed"
 install -d -m 0755 /etc/xogta/stunnel
-cat >/etc/xogta/stunnel/artio-orchestra-api.conf <<EOF
-; Written by the estate installer: the Artio Orchestra Master API on the
-; mesh, https with this host's estate certificate.
-foreground = yes
-pid =
-[artio-orchestra-api]
-accept = $THIS_BIND_IP:$ARTIO_ORCHESTRA_API_TLS_PORT
-connect = $api_ip:$ARTIO_ORCHESTRA_API_PORT
-cert = $TLS/host.crt
-key = $TLS/host.key
-sslVersionMin = TLSv1.2
-EOF
-install_unit xogta-orchestra-api-tls.service <<EOF
+# mesh_front <unit name> <description> <port> <cluster address:port> [<host> ...]:
+# a TLS listener on the mesh address with this host's estate certificate, in
+# front of one cluster Service. With hosts named, only a client that presents
+# the estate certificate of one of them is let in. Settings of the Service's
+# own come on stdin.
+mesh_front() {
+	mf_name=$1 mf_what=$2 mf_port=$3 mf_to=$4
+	shift 4
+	{
+		printf '; Written by the estate installer: %s.\n' "$mf_what"
+		printf 'foreground = yes\npid =\n[%s]\n' "$mf_name"
+		printf 'accept = %s:%s\nconnect = %s\n' "$THIS_BIND_IP" "$mf_port" "$mf_to"
+		printf 'cert = %s/host.crt\nkey = %s/host.key\nsslVersionMin = TLSv1.2\n' "$TLS" "$TLS"
+		cat
+		if [ $# -gt 0 ]; then
+			printf 'CAfile = %s/ca.pem\nverifyChain = yes\n' "$TLS"
+			for mf_host in "$@"; do printf 'checkHost = %s.%s\n' "$mf_host" "$ESTATE_NAME"; done
+		fi
+	} >"/etc/xogta/stunnel/$mf_name.conf"
+	install_unit "xogta-${mf_name#artio-}-tls.service" <<EOF
 [Unit]
-Description=Artio Orchestra Master API over https on the mesh (stunnel)
+Description=$mf_what (stunnel)
 After=network-online.target k3s.service
 Wants=network-online.target
 
 [Service]
-ExecStart=$stunnel_bin /etc/xogta/stunnel/artio-orchestra-api.conf
+ExecStart=$stunnel_bin /etc/xogta/stunnel/$mf_name.conf
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes
@@ -367,7 +388,42 @@ PrivateTmp=yes
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl restart xogta-orchestra-api-tls.service
+	systemctl restart "xogta-${mf_name#artio-}-tls.service"
+}
+# shellcheck disable=SC2086 # empty, or this host's name: no argument, or one
+mesh_front artio-orchestra-api "Artio Orchestra Master API over https on the mesh" \
+	"$ARTIO_ORCHESTRA_API_TLS_PORT" "$api_ip:$ARTIO_ORCHESTRA_API_PORT" ${ORCHESTRA_AGENTS:+"$THIS_NAME"} </dev/null
+
+step "agents"
+# Each Agent has a role of its own on the bus. agent-role.sql says what it may
+# do; the password is on stdin, as everything else psql is given here.
+bus_sql() { kc exec -i artio-orchestra-postgres-0 -- psql -q -v ON_ERROR_STOP=1 -U artio-orchestra -d artio-orchestra -f - >/dev/null; }
+for agent in $ORCHESTRA_AGENTS; do
+	pass=$(sed -n "s/^ORCHESTRA_AGENT_PASS_$(printf '%s' "$agent" | tr 'a-z-' 'A-Z_')=//p" /etc/xogta/secrets.env)
+	[ -n "$pass" ] || fail "secrets.env has no password for the agent $agent (estate.sh init and push write it)"
+	{
+		printf '\\set agent %s\n\\set agent_role agent_%s\n\\set tenant %s\n\\set password %s\n' \
+			"$agent" "$agent" "$(printf '%s' "$ESTATE_NAME" | tr 'A-Z' 'a-z')" "$pass"
+		sed -e "/^\\\\ir /r $here/bus-agent-grants.sql" -e '/^\\ir /d' "$here/agent-role.sql"
+	} | bus_sql || fail "could not give the agent $agent its role on the bus"
+done
+unset pass
+# An Agent taken out of the inventory can no longer log in.
+bus_sql <<EOF
+SELECT format('ALTER ROLE %I NOLOGIN', rolname) FROM pg_roles
+WHERE left(rolname, 6) = 'agent_' AND NOT substr(rolname, 7) = ANY (string_to_array('$ORCHESTRA_AGENTS', ' '))
+\gexec
+EOF
+if [ -n "$ORCHESTRA_AGENTS" ]; then
+	bus_ip=$(kc get service artio-orchestra-postgres-rw -o jsonpath='{.spec.clusterIP}')
+	# shellcheck disable=SC2086 # host names, one argument each
+	echo 'protocol = pgsql' | mesh_front artio-orchestra-bus "Artio Orchestra bus over TLS on the mesh, for the Agents" \
+		"$ARTIO_ORCHESTRA_BUS_TLS_PORT" "$bus_ip:5432" $ORCHESTRA_AGENTS
+	say "bus on $THIS_BIND_IP:$ARTIO_ORCHESTRA_BUS_TLS_PORT for: $ORCHESTRA_AGENTS"
+else
+	systemctl disable --now xogta-orchestra-bus-tls.service >/dev/null 2>&1 || true
+	say "none in this estate"
+fi
 
 step "metrics"
 metrics_node
@@ -392,7 +448,7 @@ after=$(restarts artio-orchestra-master)
 [ "$before" = "$after" ] ||
 	{ kc get pods; fail "the master's containers restarted $((after - before)) time(s) in the last minute"; }
 url=https://$THIS_BIND_IP:$ARTIO_ORCHESTRA_API_TLS_PORT
-if wait_http "$url/health/ready" 120 "$TLS/ca.pem"; then
+if wait_http "$url/health/ready" 120 "$TLS/ca.pem" "$TLS/host.crt" "$TLS/host.key"; then
 	say "artio-orchestra master ready at $url (estate CA)"
 else
 	kc get pods

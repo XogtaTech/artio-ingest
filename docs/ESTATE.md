@@ -6,7 +6,7 @@ command per host.
 
     curl -fsSL https://downloads.xogtatech.com/estate/install.sh | sudo sh -s -- --role keyring
 
-Five roles, as many hosts as the estate has:
+Seven roles, as many hosts as the estate has:
 
 | role | what runs there | reachable from |
 |---|---|---|
@@ -16,6 +16,7 @@ Five roles, as many hosts as the estate has:
 | `source` | the Artio Ingest tools; no listener at all — may appear many times (six in `estate.inventory.11box`) | nothing |
 | `orchestra` | k3s, the Artio Orchestra master chart, Prometheus and Grafana — usually rides on a standby host (`standby,orchestra`) | an operator |
 | `target` | SeaweedFS (S3), an Iceberg catalog and the loader | the source systems |
+| `agent` | an Artio Orchestra Agent, on a source host (`source,agent`): Orchestra then runs that host's jobs | nothing |
 
 A source host declares `SOURCE_KIND=ebcdic`, `postgres`, `kafka` or `db2`,
 and the role installs the upstream to match: the generator, a Postgres source
@@ -159,7 +160,8 @@ only what its roles' setup reads; `estate.sh init` writes one per host into
 | standby | the replication password of the vault in its `STANDBY_OF`, and no other |
 | source | `ARTIO_KEYRING_API_TOKEN`, `CUSTODY_SOURCE_CREDENTIAL`; `S3_ACCESS_KEY`, `S3_SECRET_KEY` when the estate has a target |
 | target | `S3_ACCESS_KEY`, `S3_SECRET_KEY` |
-| orchestra | `GHCR_USERNAME`, `GHCR_TOKEN`, when the inventory gives them |
+| orchestra | `GHCR_USERNAME`, `GHCR_TOKEN`, when the inventory gives them; every Agent's `ORCHESTRA_AGENT_PASS_<HOST>` |
+| agent | its own `ORCHESTRA_AGENT_PASS_<HOST>` |
 
 One more key is not in `secrets.env`: the workload identity issuer's signing
 key ("Reading data back", below). It goes to the orchestra host alone, in
@@ -668,6 +670,135 @@ and the credential files (0600 root, no secret in it). An erasure covers every
 identifier linked to the person, and is refused, with nothing destroyed, while
 the vault has no synchronous standby. A later load that still carries an
 erased person is refused too: remove them from the source first.
+
+## Running jobs from Orchestra
+
+Give a source host the `agent` role as well, and the estate's Orchestra runs
+that host's jobs: one Master, and an Agent on every machine that has work.
+
+    src1    source,agent    203.0.113.16  10.0.0.16  SOURCE_KIND=ebcdic
+    src2    source,agent    203.0.113.17  10.0.0.17  SOURCE_KIND=postgres
+
+`up` installs it. To add Agents to an estate that is running, run `init`,
+`push`, and `ONLY="<orchestra host> <source hosts>" sh estate.sh install`. The
+vaults are not touched.
+
+A job is an artio-run contract on the host that has the data:
+
+    sh estate.sh job src1 cards.yaml                  # register it
+    sh estate.sh job src1 cards.yaml "0 6 * * 1-5"    # and give it a time, UTC
+    sh estate.sh api POST /projects/src1/jobs/cards/runs    # run it now
+    sh estate.sh api GET  /projects/src1/runs
+
+`job` puts the contract in the host's `/etc/xogta/contracts`, where only root
+can change it, has artio-run validate it there, and registers it with the table
+it writes, as a dataset you own until its entry in Orchestra says otherwise.
+Run it again after an edit: the job is updated and its schedule kept. `api`
+calls any route of the Master's API
+([operator quickstart](https://github.com/XogtaTech/artio-orchestra/blob/main/docs/operator-quickstart.md)).
+
+**What a contract finds on the host.** The endpoints and credential files of
+`source.env`, under the same paths. A database source's DSN is
+`dsn_ref: file:/etc/xogta/source-secrets/source-dsn`. With a target in the
+estate, `catalog: estate` (`/etc/xogta/contracts/catalogs.json`, which is
+yours to edit) commits to Iceberg tables in the estate's object store through
+a catalog kept on the source host itself. It is not the target's catalog, which
+is a file on the target; name a catalog of your own there to share tables
+between hosts.
+
+**Each host is a project** in Orchestra, an environment and an Agent, all under
+the host's name. A job on one host can wait for one on another: in its
+schedule, a dependency that names the other host's project,
+
+    {"condition": "SUCCESS", "job_id": "cards", "cross_project": true, "project_id": "src1"}
+
+### How the Agent runs
+
+`xogta-orchestra-agent` runs the published Agent image under Docker, on the
+host's network, read-only, with no capabilities and as a user of its own
+(`artio-agent`). The image holds Python and no shell. artio-run and the tools
+it calls are static binaries, so the container mounts the source role's own
+and runs those. A job sees what the container does:
+
+| Path | |
+|---|---|
+| `/opt/xogta/source` | the tools, read-only |
+| the work area (`/srv/xogta`) | read-only, but for `results/orchestra`: run state, evidence and one log per run |
+| `/etc/xogta/contracts` | read-only |
+| `/etc/xogta/source-secrets`, `/etc/xogta/tls` | copies made for the Agent's user |
+
+A command that needs a shell or a dynamically linked library cannot run there;
+that includes `run.sh` and `artio-extract-db2`. An Agent runs one job at a time.
+A host with no route to `ghcr.io` loads the image from
+`/opt/xogta/images/*.tar`.
+
+### Between the Agent and the Master
+
+An Agent makes one connection, to the Master's bus: a PostgreSQL inside the
+cluster, which `xogta-orchestra-bus-tls` (stunnel) answers for on the mesh at
+port 30432 (`ARTIO_ORCHESTRA_BUS_TLS_PORT`), with the orchestra host's estate
+certificate. Three things are checked:
+
+- **the Master**, by the Agent, against the estate CA and its mesh address;
+- **the host**, by stunnel: only the certificates of the hosts with the `agent`
+  role are let in;
+- **the role**: each Agent logs in as its own, with a password of its own. It
+  can read its own project's messages, claim its own work, and publish outcomes
+  and heartbeats. It cannot publish work, read another host's jobs, change a
+  message, or create anything (`roles/orchestra/agent-role.sql`).
+
+**The Master's API decides what the source hosts run**, so once the estate has
+an Agent the API stops answering the mesh: only the orchestra host's own
+certificate is let in. `estate.sh api` calls it from there, over your ssh key.
+For the console, forward the Service's port and open `http://localhost:8080`:
+
+    ssh -L "8080:$(ssh root@<orchestra host> k3s kubectl -n artio-orchestra get svc artio-orchestra-master-api -o jsonpath='{.spec.clusterIP}'):8080" root@<orchestra host>
+
+Taking `agent` off a host in the inventory and installing the orchestra host
+again ends its access: its certificate is refused and its role cannot log in.
+Its container is the host's; stop it there with
+`systemctl disable --now xogta-orchestra-agent`.
+
+### When a host is unreachable
+
+A job for a host that is down or cut off waits on the bus and runs when the
+host is back; other hosts' jobs go on. The Master marks an Agent stale when it
+has not heard from it for 90 seconds:
+
+    sh estate.sh api GET /projects/src1/child-airflows/health
+
+A job that was running when its host was cut off or its Agent stopped is ended,
+and starts again once its claim lapses, five minutes after it was taken. A `snapshot` load replaces its
+own partition, so running it twice is safe; for `append`, artio-load recognises
+a batch it has committed.
+
+**A job that ends without evidence stays `RUNNING`.** artio-run writes a bundle
+for a run that failed as well as for one that finished. One that never began a
+run, because its contract was changed by hand and no longer loads, or that was
+killed, leaves none: the Agent starts it five times, five minutes apart, then
+gives it up, and Orchestra does not run the job again while the last run is
+open. The reason is in `results/orchestra/logs` on the host. Close the run with
+
+    echo '{"reason":"..."}' >reason.json
+    sh estate.sh api POST /projects/src1/runs/<run id>/cancel reason.json
+
+### Evidence, checked away from the estate
+
+Every run of a job hands Orchestra an evidence bundle, which the Agent signs.
+Each host makes its own Ed25519 key on its first install. The private half
+stays there, readable by root alone; the Agent is given it once, at start,
+through a pipe, so there is no file for a job to read it from. `install` collects the
+public halves over ssh into `estate-state/<host>/agent.pub.pem` and gives them
+to the Master, which refuses a bundle that does not verify.
+
+To hand one run to somebody else:
+
+    sh estate.sh signed-bundle src1 <run id> >run.signed-bundle.json
+
+They check it with no estate, no network and the host's public key, which must
+reach them by a route other than the file:
+
+    artio-orchestra signed-bundle verify run.signed-bundle.json --public-key agent.pub.pem
 
 ## Verifying an installation
 
