@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/alexbrainman/odbc v0.0.0-20250601004241-49e6b2bc0cf0
+	github.com/alexbrainman/odbc v0.0.0-20261208063826-a1826c3cff41
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/ibmdb/go_ibm_db v0.5.2

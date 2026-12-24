@@ -27,6 +27,20 @@ backends that speak S3. What it found is fixed:
 - The manifest listed files a pattern had excluded. It lists what was sent.
 - A malformed pattern or time filter is refused at start-up.
 
+### artio-extract: ODBC
+Run end to end for the first time, with psqlodbc against Postgres, and in CI
+since. artio-extract reads ODBC results itself now, because the library it used:
+- **rounded DECIMAL and NUMERIC**: `123456789012345678.91` landed as
+  `1.2345678901234568e+17`, with nothing said. Extract again any table read
+  with `-driver odbc` that has values of more than 15 digits;
+- moved a time that falls in the hour the extracting host's clocks skip;
+- gave no column types, so every column landed as text under an empty type.
+  Types are the database's now, and a contract written from an ODBC extract
+  needs its schema regenerated (`artio-run scaffold -from-manifest`).
+
+An ODBC or Db2 connection string's password with a space in it, or in braces
+with a semicolon, was masked only in part in the manifest.
+
 ### Docs
 - The scope and design papers that code has overtaken (tokenising in the
   extract, the artio-run design, packaging, positioning and two checklists)

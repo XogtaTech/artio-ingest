@@ -459,6 +459,9 @@ var (
 	dsnKVSingle = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*'(?:[^'\\]|\\.)*'`)
 	dsnKVDouble = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*"(?:[^"\\]|\\.)*"`)
 	dsnKV       = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*[^;\s]*`)
+	// ODBC and Db2 connection strings: a value runs to the next semicolon,
+	// spaces included, or is a {braced} one that may hold semicolons.
+	dsnKVSemicolon = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token)\s*=\s*(?:\{(?:[^}]|\}\})*\}|[^;]*)`)
 	// The userinfo forms are not matched by a pattern any more; see
 	// maskUserInfo, which has to find the *last* at-sign rather than the
 	// first.
@@ -476,6 +479,11 @@ var (
 // costs a reader nothing while an under-masked one is a password in a file
 // that gets copied around.
 func sanitizeDSN(driver, dsn string) string {
+	switch strings.ToLower(driver) {
+	case "odbc", "db2", "go_ibm_db":
+		out := dsnKVSemicolon.ReplaceAllString(dsn, "$1=***")
+		return maskUserInfo(driver, out, out != dsn)
+	}
 	out := dsnKVSingle.ReplaceAllString(dsn, "$1=***")
 	out = dsnKVDouble.ReplaceAllString(out, "$1=***")
 	out = dsnKV.ReplaceAllString(out, "$1=***")
