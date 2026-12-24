@@ -1,39 +1,40 @@
-# Scope: tokenizing inside the extract (`tokstage`)
+# Scope of August 2026: tokenizing inside the extract (`tokstage`)
 
 Against `Artio Ingest/design/secure-ingestion-design.md` §4.1–4.3, §7, §8.1 and
 `Artio Ingest/design/fips-posture.md` §2.
 
-> This scope was written before the stage existed, and the table below is the
-> state as it was then. `tokstage`, `tokclient` and the FF1 cipher have since
-> been built, in `artio-tokstage/`; where this page and that code differ, the
-> code is the authority. §4 and §5 below say what the code does.
+> **Record, August 2026. The pieces it says were missing have been built.** It
+> was written before the stage existed. `tokstage`, `tokclient` and the FF1
+> cipher are in [artio-tokstage](../../artio-tokstage/README.md);
+> artio-extract applies them to each batch before it writes a file, and stops
+> the run when it cannot. Read that README and the code for what the product
+> does; read this for what was planned.
 
-## Where this actually stands
+## Where this stood in August 2026, before the stage was built
 
 The design splits declaring protection from applying it, and only the declaring
 half was built.
 
-| Piece | Design | State |
+| Piece | Design | State in August 2026 |
 |---|---|---|
 | `tokenization` contract block, validation, downgrade enforcement | Phase 3 | **built** — `artio-run/internal/contract/tokenization.go` |
 | Classification published to the catalog and to UC tags | §6.5 | **built** — `artio.classification.*` properties |
 | UI authoring of columns, modes, tweak scope | Phase 3 | **built** |
 | Vault batch endpoint | Phase 0 | **built** — `tokenizesvc` serves `POST /v1/batch/tokenize` |
-| `tokclient` — windowed batching, idempotency, fail-closed | Phase 0 | **not built** |
-| `tokstage` — the inline stage that transforms values | Phase 1 | **not built**; the name appears nowhere in the platform |
-| FF1 implementation | §4.2, §8.1 | **not built**; `core/fpe` is referenced historically by fips-posture.md §2 and is absent |
+| `tokclient` — windowed batching, idempotency, fail-closed | Phase 0 | not built then; built since (`artio-tokstage/tokclient`) |
+| `tokstage` — the inline stage that transforms values | Phase 1 | not built then; built since (`artio-tokstage/tokstage.go`) |
+| FF1 implementation | §4.2, §8.1 | not built then; built since (`artio-tokstage/fpe`) |
 
-The consequence is live today: a contract declares `ssn: pii:fpe`, the catalog
-advertises `artio.classification.column.ssn = pii:fpe`, and the SSNs are in the
-destination table in the clear. The metadata is what an assessor reads, so this
-is worse than declaring nothing.
+The consequence then: a contract declared `ssn: pii:fpe`, the catalog advertised
+`artio.classification.column.ssn = pii:fpe`, and the SSNs were in the
+destination table in the clear, because nothing applied the declaration. That is
+no longer so.
 
 `artio-run/internal/contract/tokenization.go` opens by describing itself as the
 seam between "the authoring UI, which writes it, and artio-run, which executes
-it." artio-run does not execute it. That sentence should be corrected whatever
-else happens here.
+it." At the time artio-run did not execute it.
 
-## What has to be built
+## What had to be built
 
 ### 1. `tokstage`, a shared module
 
@@ -121,7 +122,7 @@ source system and the object pushed to the cloud are both tokenized. Nothing
 unprotected exists on disk at any point — which is the claim the design makes and
 the one a regulated buyer is actually buying.
 
-## Decisions needed before building
+## Decisions that were needed before building
 
 1. **FF1 implementation**: hand-rolled or a third-party Go library. fips-posture
    §2 says a validated build is a paid deliverable, but the OSS one still has to

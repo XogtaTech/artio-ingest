@@ -38,7 +38,7 @@ These change rarely and are pinned by golden tests on both sides:
 
 | Dependency | Floor | Why this floor |
 |---|---|---|
-| Go | 1.26 (`artio-catalog`, `artio-dq`, `artio-obs`, `artio-tokstage`); 1.26.11 (the commands, `artio-secrets`) | Per-module `go.mod` is authoritative. The commands sit at 1.26.11 because what they require does: `mainframeconv` and `artio-keyring/client` declare it, and so do the pinned versions of this repository's libraries until the pins move. CI builds every module with the newest Go 1.26 release |
+| Go | 1.26; 1.26.3 for `artio-load` and the iceberg-go fork | Per-module `go.mod` is authoritative: its `go` line is the floor, and its `toolchain` line (1.26.12) is what `go` fetches when the one installed is older. CI builds every module with the newest Go 1.26 release |
 | iceberg-go | the fork of v0.8.0 in `third_party/iceberg-go` | Pre-1.0 upstream; the patches and their upstream status are in `third_party/iceberg-go/PATCHES.md`. Call sites are isolated in `artio-load/internal/ice` behind `// SEAM:` markers |
 | gomainframe | v1.5.0 | Strict packed-decimal sign validation landed in v1.0.3; earlier versions decode digit sign nibbles as positive values. v1.3.0 regenerated the Latin-1 national pages from ICU: before it, 0xFF decoded as DEL (U+007F) rather than U+009F in cp273/277/278/280/284/285/297/871 and cp1141-cp1149, and three pairs were swapped (cp278/cp1143 0x71/0xE0, cp285/cp1146 0xA1/0xBC, cp871/cp1149 0x4A/0xC0) |
 | arrow-go | v18 | Shared with iceberg-go's pin; do not bump independently |

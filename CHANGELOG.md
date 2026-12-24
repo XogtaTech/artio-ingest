@@ -23,6 +23,17 @@
   one ask takes longer than 30 seconds: one could wait ten minutes for a pod
   that was gone.
 
+### Docs
+- The scope and design papers that code has overtaken (tokenising in the
+  extract, the artio-run design, packaging, positioning and two checklists)
+  are in `docs/history/`, each saying what has been built since.
+- `docs/LICENSING.md` describes the licences as they are: every part of the
+  platform is public, and the BUSL parts are free in production below 50
+  employees and US$50 million. It still said unlimited production use, and
+  that Custody, Keyring and Orchestra were unpublished.
+- artio-load's `sql` catalog is recorded as run live, with what that run
+  covered (`docs/measurements/2026-12-24-sql-catalog/`).
+
 ## v1.10.6 — 2026-12-24
 
 artio-extract changes and is released as `artio-extract/v1.8.4`. The other
