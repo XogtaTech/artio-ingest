@@ -13,11 +13,25 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/sqlextract"
 )
 
-// openDriver is sql.Open, except that Postgres's timestamptz is read in UTC.
-// pgx returns it in the zone of the machine it runs on, so the same row landed
-// as different text from two hosts.
+// openDriver is sql.Open, except that no driver builds a time in the zone of
+// the machine it runs on.
+//
+// pgx returned Postgres's timestamptz in it, so the same row landed as
+// different text from two hosts. Db2's and Sybase's columns name no zone, and
+// their drivers build the value in time.Local, with no option: it landed with
+// the host's offset on it, and on a day the host's clocks change it was wrong.
+// Sybase's adds the time of day to local midnight, so 10:00 read as 11:00 in
+// spring, which also put a window's bound an hour ahead of the rows. This is a
+// single command, and nothing else in it is written in local time.
 func openDriver(drv, dsn string) (*sql.DB, error) {
-	if drv != "pgx" {
+	switch drv {
+	case "pgx":
+	case "odbc":
+		return openODBC(dsn)
+	case "go_ibm_db", "tds":
+		time.Local = time.UTC
+		return sql.Open(drv, dsn)
+	default:
 		return sql.Open(drv, dsn)
 	}
 	cfg, err := pgx.ParseConfig(dsn)

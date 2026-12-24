@@ -170,17 +170,29 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   clean at-most-once window semantics per run, no tool-side state beyond
   the manifest. COL must be monotonic and non-NULL.
 
+  A column that holds instants is bounded by the instant, whatever zone the
+  host, the session or the value is in. MySQL's `TIMESTAMP` is the exception:
+  the server shows and compares it in the session's zone. Where that zone
+  repeats an hour in autumn, a window never ends inside the hour: rows written
+  in it wait for the first run after it is over.
+
   **Parallel reads** (`-parallel N -partition-column COL`): N workers, each
   on its own connection, each writing `part-NNNNN.parquet` under `-out` (a
   directory in this mode). The split is chosen from what the column looks
   like, or forced with `-split-strategy`: `range` (equal-width bounds, for
   a dense numeric key), `ntile` (percentile bounds, for a skewed one) or
-  `pagination` (row-number windows, for a key that is not numeric at all).
+  `pagination` (row-number windows, for a key that is not numeric at all,
+  such as a time, and that no two rows share).
   Bounds are computed once, up front; no per-partition query carries a
   window function. Rows with a NULL partition key are captured by part 0;
   the last range is inclusive. The manifest records every part's sha256,
   row count, and the exact partition query, plus a combined digest pinning
   the set.
+
+  Windows over a key with repeated or NULL values would lose rows, because
+  each window is a query of its own and orders equal keys as it likes. The
+  read is then done in one part, with a warning, or by `range` when the key
+  is numeric.
 
   Caveat (inherent to parallel JDBC everywhere): N workers are N
   independent transactions, no single consistent snapshot. Extract from
