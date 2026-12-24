@@ -479,13 +479,13 @@ jobs:
       - name: the target's bucket is there, or the install fails
         run: release/estate/test/bucket-ready-test.sh
       # An Agent's database role on the bus, with the tables and the grants of
-      # the artio-orchestra release the platform pins. Bump
-      # ARTIO_ORCHESTRA_VERSION with the platform's pin. Then the same estate
-      # upgraded to the next release: v1.6.7 as merged, its tag once it has one.
+      # an earlier artio-orchestra release, then the same estate upgraded to the
+      # release the platform pins. Bump ARTIO_ORCHESTRA_NEXT with that pin, and
+      # ARTIO_ORCHESTRA_VERSION to the one before it.
       - name: an Agent's role reaches its own host's work and no other's
         env:
           ARTIO_ORCHESTRA_VERSION: v1.6.6
-          ARTIO_ORCHESTRA_NEXT: 88cde3c994b30eb29ba3f17ce3c88ec3e00ea5c3
+          ARTIO_ORCHESTRA_NEXT: v1.6.7
         run: |
           git clone -q --branch "$ARTIO_ORCHESTRA_VERSION" https://github.com/XogtaTech/artio-orchestra "$RUNNER_TEMP/artio-orchestra"
           git -C "$RUNNER_TEMP/artio-orchestra" worktree add -q "$RUNNER_TEMP/orchestra-next" "$ARTIO_ORCHESTRA_NEXT"
@@ -517,7 +517,7 @@ jobs:
           cache: false
       - name: estate reveal pipeline passes the pinned artio-etl validate
         env:
-          ARTIO_ETL_VERSION: v1.7.0
+          ARTIO_ETL_VERSION: v1.7.5
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install "github.com/xogtatech/artio-etl/cmd/artio-etl@$ARTIO_ETL_VERSION"
           release/estate/test/reveal-validate-test.sh "$RUNNER_TEMP/bin/artio-etl"
@@ -552,7 +552,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ARTIO_ETL_TAG: v1.7.4
+      ARTIO_ETL_TAG: v1.7.5
       ARTIO_KEYRING_TAG: v1.6.6
       GOMAINFRAME_TAG: v1.5.0
     steps:
