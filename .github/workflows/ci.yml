@@ -460,7 +460,9 @@ jobs:
           ARTIO_ORCHESTRA_VERSION: v1.6.6
         run: |
           git clone -q --depth 1 --branch "$ARTIO_ORCHESTRA_VERSION" https://github.com/XogtaTech/artio-orchestra "$RUNNER_TEMP/artio-orchestra"
-          release/estate/test/agent-role-test.sh "$RUNNER_TEMP/artio-orchestra"
+          python3 -m venv "$RUNNER_TEMP/orchestra-venv"
+          "$RUNNER_TEMP/orchestra-venv/bin/pip" install -q -c "$RUNNER_TEMP/artio-orchestra/constraints.txt" "$RUNNER_TEMP/artio-orchestra[kafka]"
+          PYTHON="$RUNNER_TEMP/orchestra-venv/bin/python" release/estate/test/agent-role-test.sh "$RUNNER_TEMP/artio-orchestra"
       # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
       # is back: a static timer-driven oneshot, inactive between runs, is not
       # waited on, and a failed unit is not passed.

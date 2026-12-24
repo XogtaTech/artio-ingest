@@ -45,14 +45,14 @@ CREATE POLICY :"name" ON artio_orchestra_bus_leases TO :"agent_role"
 	USING (consumer_group IN (:'group', :'group' || '-control'));
 
 -- Its journal of runs and retries is in a schema of its own, which the default
--- search path finds first. Each table inherits the Master's, so a column a
--- later release adds there appears here too.
+-- search path finds first: a copy of each agent_* table the Master made. Each
+-- inherits the Master's, so a column a later release adds there appears here.
 SELECT format('CREATE SCHEMA IF NOT EXISTS %I', :'agent_role')
 \gexec
 GRANT USAGE ON SCHEMA :"agent_role" TO :"agent_role";
-REVOKE ALL ON agent_executions, agent_managed_results, agent_consumer_retries, agent_workload_tokens FROM :"agent_role";
-SELECT format('CREATE TABLE IF NOT EXISTS %I.%I (LIKE public.%2$I INCLUDING ALL) INHERITS (public.%2$I)', :'agent_role', t)
-FROM unnest(ARRAY['agent_executions', 'agent_managed_results', 'agent_consumer_retries', 'agent_workload_tokens']) AS t
+SELECT format('REVOKE ALL ON public.%I FROM %I', tablename, :'agent_role'),
+	format('CREATE TABLE IF NOT EXISTS %I.%I (LIKE public.%2$I INCLUDING ALL) INHERITS (public.%2$I)', :'agent_role', tablename)
+FROM pg_tables WHERE schemaname = 'public' AND left(tablename, 6) = 'agent_'
 \gexec
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA :"agent_role" TO :"agent_role";
 COMMIT;
