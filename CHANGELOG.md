@@ -10,6 +10,10 @@
   not open its data directory. The umask no longer outlives the key file, and
   installing over a host an earlier installer left that way repairs it. An
   estate on `TRANSPORT=vlan` was not affected.
+- Estate installer: a service an earlier install left crash-looping is started
+  by the next one, instead of being refused by its start limit.
+- Estate installer: the source and target roles install python3 and `time`,
+  which their job scripts use. On a minimal image every job stopped with 127.
 
 ## v1.10.5 — 2026-12-23
 
