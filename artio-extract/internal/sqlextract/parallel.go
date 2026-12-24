@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -103,6 +104,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 			} else {
 				q = Paginate(query, b.OrderBy, b.Offset, b.Fetch, dialectOf(db))
 			}
+			// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- q is the MAX(col) statement built on the line above from the author's -query/-from-table SQL (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
 			rows, err := db.Query(q)
 			if err != nil {
 				setErr(&mu, &firstErr, fmt.Errorf("part %d query: %w", i, err))
@@ -172,35 +174,81 @@ func rangePredicates(col string, lo, hi int64, n int) ([]string, error) {
 	return preds, nil
 }
 
+// BoundKind says how a watermark column's values are compared, and so how a
+// bound on it is written.
+type BoundKind int
+
+const (
+	BoundValue   BoundKind = iota // a number, or a date or time with no zone
+	BoundText                     // text, ordered by its characters
+	BoundInstant                  // a time with a zone
+)
+
+// InstantLayout is how the watermark of a BoundInstant column is recorded: in
+// UTC, the offset spelled out. Versions before v1.8.4 wrote "Z" or the
+// extracting host's own offset, which is how theirs are told apart.
+const InstantLayout = "2006-01-02T15:04:05.999999999+00:00"
+
+// instantTypes are the drivers' names for the types that hold an instant:
+// Postgres, SQL Server, and Oracle's WITH TIME ZONE and WITH LOCAL TIME ZONE.
+var instantTypes = map[string]bool{
+	"TIMESTAMPTZ": true, "DATETIMEOFFSET": true, "TIMESTAMPTZ_DTY": true, "TIMESTAMPLTZ_DTY": true,
+}
+
 // MaxValue returns MAX(col) over the query's result as its exact textual
 // form (valid=false when the result is empty or all-NULL). Used to pin the
 // watermark upper bound BEFORE extraction begins.
 //
-// text reports that the database handed the value back as a string rather
+// BoundText reports that the database handed the value back as a string rather
 // than a time or a number: the column holds text, and a bound on it must be
 // compared as that text. An ISO timestamp kept in a VARCHAR ("…T21:12:00")
 // is ordered by its characters, so rewriting it as a timestamp literal
 // ("… 21:12:00") moves the bound: every row later on the same day sorts
 // after it.
-func MaxValue(db *sql.DB, query, col string) (v string, valid, text bool, err error) {
+func MaxValue(db *sql.DB, query, col string) (v string, valid bool, kind BoundKind, err error) {
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); col is -watermark-column (or the -since manifest's column) after QuoteIdent in runSQL
 	q := fmt.Sprintf("SELECT MAX(%s) FROM (%s) artio_extract_w", col, query) // #nosec G201 -- query is the -query SQL (or SELECT * FROM -from-table) the contract author supplies, run under the author's own DB credentials (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md); col is -watermark-column (or the -since manifest's column) after QuoteIdent in runSQL
 	var raw any
 	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- q is the MAX(col) statement built on the line above from the author's -query/-from-table SQL (ADR-0004, artio-etl docs/adr/0004-deliveries-enforce-within-artios-boundary.md)
-	if err := db.QueryRow(q).Scan(&raw); err != nil {
-		return "", false, false, fmt.Errorf("max(%s): %w", col, err)
+	rows, err := db.Query(q)
+	if err != nil {
+		return "", false, BoundValue, fmt.Errorf("max(%s): %w", col, err)
+	}
+	defer rows.Close()
+	cts, err := rows.ColumnTypes()
+	if err != nil {
+		return "", false, BoundValue, fmt.Errorf("max(%s): %w", col, err)
+	}
+	if len(cts) == 1 && instantTypes[strings.ToUpper(cts[0].DatabaseTypeName())] {
+		kind = BoundInstant
+	}
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return "", false, kind, fmt.Errorf("max(%s): %w", col, err)
+		}
+		return "", false, kind, nil
+	}
+	if err := rows.Scan(&raw); err != nil {
+		return "", false, kind, fmt.Errorf("max(%s): %w", col, err)
+	}
+	// Close reports what a driver learns only at the end of the result.
+	if err := rows.Close(); err != nil {
+		return "", false, kind, fmt.Errorf("max(%s): %w", col, err)
 	}
 	switch x := raw.(type) {
 	case nil:
-		return "", false, false, nil
+		return "", false, kind, nil
 	case string:
-		return x, true, true, nil
+		return x, true, BoundText, nil
 	case []byte:
-		return string(x), true, true, nil
+		return string(x), true, BoundText, nil
 	case time.Time:
+		if kind == BoundInstant {
+			return x.UTC().Format(InstantLayout), true, kind, nil
+		}
 		// What scanning into a string gave before: the same instant, RFC 3339.
-		return x.Format(time.RFC3339Nano), true, false, nil
+		return x.Format(time.RFC3339Nano), true, BoundValue, nil
 	default:
-		return fmt.Sprint(x), true, false, nil
+		return fmt.Sprint(x), true, BoundValue, nil
 	}
 }

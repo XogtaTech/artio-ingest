@@ -19,7 +19,7 @@ import (
 
 // The -bulk tests need a Postgres. They run against the one
 // ARTIO_TEST_PG_DSN names, in a schema of their own that they drop afterwards,
-// and are skipped when it is unset (as in CI):
+// and are skipped when it is unset; CI sets it (the extract-postgres job):
 //
 //	docker run -d --name artio-pg-test -e POSTGRES_PASSWORD=pw -p 127.0.0.1:55432:5432 postgres:17
 //	ARTIO_TEST_PG_DSN='postgres://postgres:pw@127.0.0.1:55432/postgres?sslmode=disable' go test ./cmd/artio-extract -run Bulk
@@ -31,7 +31,7 @@ func bulkTestDB(t *testing.T) (*sql.DB, string) {
 	if dsn == "" {
 		t.Skip(bulkTestDSNEnv + " not set; -bulk needs a live Postgres")
 	}
-	db, err := sql.Open("pgx", dsn)
+	db, err := openDriver("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

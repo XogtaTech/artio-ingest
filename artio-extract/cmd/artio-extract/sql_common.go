@@ -208,7 +208,8 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	// (exclusive); upper bound is this run's MAX, computed BEFORE the
 	// extract so rows arriving mid-run fall into the NEXT window.
 	var lower, upper string
-	var haveLower, haveUpper, asText bool
+	var haveLower, haveUpper bool
+	var kind sqlextract.BoundKind
 	effCol := *wmCol
 	if *since != "" && *sinceColumn != "" {
 		fmt.Fprintln(os.Stderr, "give -since-manifest or -since-watermark-column, not both")
@@ -243,8 +244,8 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		lower, haveLower = pm.Watermark.Value, true
 	}
 	if effCol != "" {
-		v, valid, text, err := sqlextract.MaxValue(db, q, sqlextract.QuoteIdent(drv, effCol))
-		asText = text
+		v, valid, k, err := sqlextract.MaxValue(db, q, sqlextract.QuoteIdent(drv, effCol))
+		kind = k
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "watermark max: %v\n", err)
 			return 1
@@ -259,7 +260,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 	if haveLower || haveUpper {
 		var conds []string
 		if haveLower {
-			lit, err := columnBound(drv, lower, asText)
+			lit, err := watermarkBound(drv, lower, kind)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 2
@@ -267,7 +268,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 			conds = append(conds, fmt.Sprintf("%s > %s", sqlextract.QuoteIdent(drv, effCol), lit))
 		}
 		if haveUpper {
-			lit, err := columnBound(drv, upper, asText)
+			lit, err := watermarkBound(drv, upper, kind)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 2
@@ -731,7 +732,7 @@ func sqlDescribeKeys(driver, dsn, schema, table string) int {
 // bad host is not a rotation, and retrying with an older password would
 // only hide it.
 func openSQL(drv, dsn string) (*sql.DB, error) {
-	db, err := sql.Open(drv, dsn)
+	db, err := openDriver(drv, dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -745,7 +746,7 @@ func openSQL(drv, dsn string) (*sql.DB, error) {
 		}
 		db.Close()
 		fmt.Fprintf(os.Stderr, "artio-extract: authentication failed with the current credential (%v); retrying with the previous version\n", redactErr(err))
-		db, err = sql.Open(drv, prev)
+		db, err = openDriver(drv, prev)
 		if err != nil {
 			return nil, err
 		}

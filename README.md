@@ -21,7 +21,7 @@ the [Artio data platform](https://github.com/xogtatech/artio).
 
 ## Status
 
-The current release is v1.10.5 ([CHANGELOG.md](CHANGELOG.md)), and every push
+The current release is v1.10.6 ([CHANGELOG.md](CHANGELOG.md)), and every push
 to `main` is gated by CI. Two words below mean two different things:
 
 - **Live-tested**: run end to end against real servers or files in a recorded
@@ -48,8 +48,8 @@ builds and tests without them.
 
 ## What it does not do
 
-- **No production deployment yet**, and no prebuilt binaries: the
-  binary channel described in `docs/INSTALL.md` is not published.
+- **No production deployment yet.** Prebuilt binaries are published at
+  downloads.xogtatech.com ([docs/INSTALL.md](docs/INSTALL.md)).
 - **Connectors are sandboxed only on Linux, and signed only if you ask.**
   Installed connectors are refused unless signed by a trusted key when
   `ARTIO_CONNECTORS_TRUSTED_KEYS` is set. Without it nothing is checked
@@ -87,9 +87,6 @@ builds and tests without them.
   integer takes the next signed width, since CDP engines have no unsigned
   types, and UNSIGNED BIGINT lands as DECIMAL(20,0), which artio-load does
   not take as an upsert key.
-- **Postgres `timestamptz` is rendered in the extracting host's time zone.**
-  The instant is right, but the text (and its offset) differs between hosts in
-  different zones; run the extract with `TZ=UTC` for stable output.
 - **A failed extract leaves its partial Parquet file in place.** This is
   deliberate: the manifest is written only on success, and nothing downstream
   loads a file no manifest describes. Load from the manifest, not from the
@@ -269,12 +266,12 @@ way. They read Avro with the XogtaTech fork of hamba/avro
 (`github.com/xogtatech/avro/v2`, artio-decode through mainframeconv and
 avroguard), which has its own module path and is required like any module:
 
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.8.3
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.8.4
     go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.3
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.10.5 ships artio-decode v1.3.3, artio-extract v1.8.3, artio-load v1.6.2,
+v1.10.6 ships artio-decode v1.3.3, artio-extract v1.8.4, artio-load v1.6.2,
 artio-run v1.8.3, artio-ship v1.6.0, artio-secrets v1.6.0, artio-tokstage
 v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1, artio-catalog v1.1.1 and the
 iceberg-go fork `third_party/iceberg-go/v0.8.0-artio.3`. Each release in

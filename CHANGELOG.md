@@ -2,7 +2,31 @@
 
 ## v1.10.6 — unreleased
 
+artio-extract changes and is released as `artio-extract/v1.8.4`; the other
+modules are as at v1.10.5. The estate installer changes too.
+
 ### Fixed
+- **artio-extract: an incremental extract could skip rows, silently.** It
+  happened when the watermark column holds instants (Postgres `timestamptz`,
+  Oracle `TIMESTAMP WITH TIME ZONE`, SQL Server `datetimeoffset`) and the
+  window's bound was sent without its UTC offset. The database read it in its
+  own session's zone: on a host east of that zone, or in SQL Server for values
+  stored with a positive offset, the bound was hours in the future, and a row
+  that arrived before it was never extracted. West of it, rows were extracted
+  late but not lost. With the host, the database and the values all in UTC the
+  bound was right, and so were `timestamp`, `datetime` and text columns.
+  Bounds now name their offset, and the watermark is recorded in UTC
+  (`...+00:00`).
+  **Upgrading** is safe from any earlier watermark: the next window opens at
+  the earlier of the two readings, so nothing is skipped or read twice. It
+  recovers rows skipped since the last run, not before it: where the
+  description above fits a table you load incrementally, compare its row count
+  with the source and re-extract if they differ.
+- artio-extract: Postgres `timestamptz` lands in UTC (`...Z`) from any host.
+  It was rendered in the extracting host's zone, so the same row differed
+  between hosts. On a host that is not in UTC the text changes with this
+  release, and the instant does not; reload a table that uses such a column as
+  a key.
 - Estate installer: with `TRANSPORT=wireguard`, the default, no vault, standby
   or target host installed. The step that writes the tunnel's key left the
   installer's umask at 077, so what the role made afterwards was root-only:
