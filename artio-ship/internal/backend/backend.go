@@ -33,7 +33,13 @@ type CopyResult struct {
 	FilesTransferred int64
 	FinalJobStatus   string
 	Detail           string // the backend's last error message, when it gave one
-	IsDryRun         bool
+
+	// Which files were sent, by their path under the source: AllSent when every
+	// one was, else Sent, which is nil when the backend does not say. A failed
+	// attempt reports the ones it did send.
+	AllSent  bool
+	Sent     []string
+	IsDryRun bool
 }
 
 // Success returns true if the backend exited cleanly.
@@ -64,6 +70,10 @@ type Backend interface {
 		metadata map[string]string,
 		extraEnv []string,
 	) error
+
+	// Verify reads the named files back from dest and returns those whose bytes
+	// are the source's. Nil, nil: this backend cannot say.
+	Verify(source string, dest *provider.DestURL, files []string, extraEnv []string) ([]string, error)
 
 	// Version returns the backend binary version string.
 	Version() (string, error)

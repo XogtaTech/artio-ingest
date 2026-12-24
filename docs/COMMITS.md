@@ -97,8 +97,7 @@ set per repository with `git config user.email`, not globally, so work in
 other checkouts is unaffected. The reason is narrow and practical: an author
 field is metadata nobody looks at until the repository is public and somebody
 greps it, and a personal address published in a commit cannot be withdrawn
-afterwards. `ci/oss-release-gate.sh` checks the configured identity and the
-most recent commit for exactly this.
+afterwards. Check it before the first push of a branch.
 
 `mainframego` carries eight commits from before this — v0.1.0 through v1.0.3,
 already published — under a personal address. They stay. Correcting them means
@@ -121,13 +120,10 @@ Before tagging anything in the open tier:
 
 1. `ci/check.sh` passes, including the fuzz targets at their documented
    durations — 60s each for gomainframe's four.
-2. `ci/oss-release-gate.sh` passes for that repository. A published module with
-   a `replace` directive cannot be built by anyone who runs `go get`.
+2. `go.mod` has no `replace`. A published module with one cannot be built by
+   anyone who runs `go get`.
 3. `CHANGELOG.md` names the version and what changed in it.
-4. For a BUSL repository, `ci/stamp-change-date.sh` has been run and the new
-   Change Date is *in the commit the tag points at*. A Change Date that arrives
-   in a later commit is not the date that version was published under.
-5. After pushing, confirm the proxy agrees:
+4. After pushing, confirm the proxy agrees:
    `go list -m github.com/xogtatech/<module>@<version>`.
 
 **Versions are permanent.** The Go module proxy caches a tag forever and the

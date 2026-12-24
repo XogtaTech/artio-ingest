@@ -53,6 +53,16 @@ artio-extract entries below say when to extract a table again.
 - artio-ship: the manifest listed files a pattern had excluded. It lists
   what was sent.
 - artio-ship: a malformed pattern or time filter is refused at start-up.
+- artio-ship: the `native` backend ignored `--overwrite` and sent every file.
+  It honours it now, as rclone does, so by default it skips an object that is
+  not older than the file and needs permission to read the destination;
+  `--overwrite true` sends everything, with rclone too. `prompt`, which only
+  azcopy can do, and values the flag does not have are refused at start-up:
+  rclone took them all for `true`.
+- artio-ship: `--delete-on-success` deleted a file that was skipped because
+  something was already at the destination, whatever that was. It reads the
+  object back first and keeps the file unless the two are the same. Where
+  azcopy skipped any file, which it does not name, nothing is deleted.
 - Estate installer: upgrading a host that runs Artio Orchestra could report
   "the master pods are not Ready" after a good upgrade, because the wait
   failed when an old pod went away. It asks again until its time is up.
@@ -60,6 +70,8 @@ artio-extract entries below say when to extract a table again.
 ### Added
 - `tests/ship-s3`: artio-ship's `native` and `rclone` backends against a live
   S3 server over TLS, in CI. It found the artio-ship faults above.
+- artio-ship's manifest says of each file whether it was `sent` or `skipped`,
+  and whether a skipped one was read back (`verified`).
 - `artio-extract sql -driver odbc` is tested end to end with unixODBC and
   psqlodbc against Postgres, in CI. MySQL's repeated hour is too.
 
@@ -75,6 +87,10 @@ artio-extract entries below say when to extract a table again.
   covered (`docs/measurements/2026-12-24-sql-catalog/`).
 - README no longer lists commands that were designed and not built: each is
   dropped, or on its module's roadmap.
+
+### Removed
+- `ci/oss-release-gate.sh` and `ci/stamp-change-date.sh`: nothing ran them,
+  and they checked a licensing split and a fixed Change Date that are gone.
 
 ## v1.10.6 — 2026-12-24
 

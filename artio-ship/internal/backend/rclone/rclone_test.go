@@ -18,6 +18,11 @@ func TestHelperProcess(t *testing.T) {
 	case "success":
 		os.Stdout.WriteString(`{"level":"info","msg":"Transferred","stats":{"bytes":2097152,"transfers":2,"errors":0}}` + "\n")
 		os.Exit(0)
+	case "copied":
+		os.Stdout.WriteString(`{"level":"info","msg":"Copied (new)","object":"a b.csv"}` + "\n" +
+			`{"level":"info","msg":"Multi-thread Copied (replaced existing)","object":"sub/big"}` + "\n" +
+			`{"level":"info","msg":"Updated modification time in destination","object":"c"}` + "\n")
+		os.Exit(0)
 	case "failure":
 		os.Stderr.WriteString("rclone: failed\n")
 		os.Exit(1)
@@ -260,5 +265,23 @@ func TestRCloneBackend_FailureDetail(t *testing.T) {
 	r, err := be.Copy("/source", &provider.DestURL{Full: ":s3:b"}, &provider.CopyOptions{}, nil, "j1", t.TempDir())
 	if err != nil || r.Success() || r.Detail != "rclone: failed" {
 		t.Errorf("result %+v, err %v", r, err)
+	}
+}
+
+// The files sent are the ones rclone logs as copied, so its log is on whatever
+// --log-level is.
+func TestRCloneBackend_NamesTheFilesSent(t *testing.T) {
+	var args []string
+	be := gorclone.NewBackendWithFactory("rclone", func(name string, a ...string) *exec.Cmd {
+		args = a
+		return mockFactory("copied")(name, a...)
+	})
+	r, err := be.Copy("/source", &provider.DestURL{Full: ":s3:b"},
+		&provider.CopyOptions{LogLevel: "ERROR", Overwrite: "true"}, nil, "j", t.TempDir())
+	if err != nil || strings.Join(r.Sent, "|") != "a b.csv|sub/big" {
+		t.Errorf("sent %q, err %v", r.Sent, err)
+	}
+	if all := strings.Join(args, " "); !strings.Contains(all, "--log-level=INFO") || !strings.Contains(all, "--ignore-times") {
+		t.Errorf("args %s", all)
 	}
 }
