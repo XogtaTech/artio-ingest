@@ -13,9 +13,11 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,9 @@ func init() {
 type RCloneBackend struct {
 	binPath    string
 	cmdFactory func(string, ...string) *exec.Cmd
+
+	// writeOnly: the store refused to be read, so nothing asks it again.
+	writeOnly bool
 }
 
 // NewBackendWithFactory creates a backend with an injectable command factory (testing).
@@ -63,7 +68,8 @@ func (b *RCloneBackend) Version() (string, error) {
 	return strings.TrimSpace(line), nil
 }
 
-// Copy executes rclone copy with full options.
+// Copy executes rclone copy with full options. Where the store refuses to be
+// read and --overwrite did not ask for that, it is run again without reading.
 func (b *RCloneBackend) Copy(
 	source string,
 	dest *provider.DestURL,
@@ -71,6 +77,30 @@ func (b *RCloneBackend) Copy(
 	extraEnv []string,
 	jobID string,
 	planDir string,
+) (*backend.CopyResult, error) {
+	r, err := b.copy(source, dest, opts, extraEnv)
+	mayOnlyWrite := opts.Overwrite == "true" || !opts.OverwriteGiven
+	if err != nil || r.HTTPStatus != http.StatusForbidden || !mayOnlyWrite || b.writeOnly {
+		return r, err
+	}
+	why, sent := r.Detail, r.Sent
+	b.writeOnly = true
+	r, err = b.copy(source, dest, opts, extraEnv)
+	if err != nil {
+		return r, err
+	}
+	r.Sent = append(sent, r.Sent...)
+	if r.Success() && opts.Overwrite != "true" {
+		r.Warning = backend.UnreadableWarning(why)
+	}
+	return r, nil
+}
+
+func (b *RCloneBackend) copy(
+	source string,
+	dest *provider.DestURL,
+	opts *provider.CopyOptions,
+	extraEnv []string,
 ) (*backend.CopyResult, error) {
 	if opts.DryRun {
 		return &backend.CopyResult{IsDryRun: true}, nil
@@ -134,6 +164,9 @@ func (b *RCloneBackend) CopyFile(
 		"copyto", src, dest.Full,
 		"--no-traverse",
 		"--checksum",
+	}
+	if b.writeOnly {
+		args = append(args, "--no-check-dest")
 	}
 	// --metadata-set (rclone 1.62+) does nothing without --metadata.
 	if len(metadata) > 0 {
@@ -213,7 +246,10 @@ func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOpt
 		// rclone leaves a file alone when the object's recorded size and
 		// checksum match it, and those are the record of what was sent, not of
 		// what is there now.
-		args = append(args, "--ignore-times")
+		args = append(args, "--no-check-dest")
+	}
+	if b.writeOnly && opts.Overwrite != "true" {
+		args = append(args, "--no-check-dest")
 	}
 
 	// Concurrency
@@ -271,6 +307,11 @@ func (b *RCloneBackend) buildEnv(extra []string) []string {
 		env = append(env, "PATH="+p)
 	}
 	env = append(env, backend.HostEnv()...)
+	if b.writeOnly {
+		// Not before an upload, for the bucket or the object, nor after it: the
+		// store still checks the upload against its checksum.
+		env = append(env, "RCLONE_S3_NO_CHECK_BUCKET=true", "RCLONE_S3_NO_HEAD_OBJECT=true", "RCLONE_S3_NO_HEAD=true")
+	}
 	return append(env, extra...)
 }
 
@@ -288,6 +329,9 @@ func zeroEnvSecrets(env []string) {
 		}
 	}
 }
+
+// statusCode is how the AWS SDK, and so rclone's s3 backend, states a refusal.
+var statusCode = regexp.MustCompile(`StatusCode: (\d{3})`)
 
 // rcloneStats parses rclone JSON log output for transfer stats.
 type rcloneStats struct {
@@ -318,6 +362,9 @@ func parseRCloneStats(line string, result *backend.CopyResult) {
 		}
 		if s.Level == "error" || s.Level == "critical" {
 			result.Detail = strings.TrimSpace(s.Msg)
+			if m := statusCode.FindStringSubmatch(s.Msg); m != nil {
+				result.HTTPStatus, _ = strconv.Atoi(m[1])
+			}
 		}
 		return
 	}

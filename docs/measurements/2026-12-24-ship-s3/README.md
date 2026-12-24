@@ -33,6 +33,10 @@ ok   rclone: dry run: nothing sent, no trigger, the source kept
 ok   rclone: a byte changed on the way: refused, exit 3, no trigger
 ok   rclone: a wrong secret: exit 3, the server's reason in the log
 ok   the secret is in no log and no manifest
+ok   native: a write-only credential: 7 sent, one warning, the source deleted
+ok   native: write-only, --overwrite true: sent; false or ifSourceNewer: refused, not retried
+ok   rclone: a write-only credential: 7 sent, one warning, the source deleted
+ok   rclone: write-only, --overwrite true: sent; false or ifSourceNewer: refused, not retried
 ok   native: an object changed on the server: the manifest's SHA-256 shows which
 ok   native: delete, all 7 there already: 6 read back and deleted, the changed one kept
 ok   native: --overwrite true: all 7 sent, the changed object replaced

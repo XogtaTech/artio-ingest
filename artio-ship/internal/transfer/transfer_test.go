@@ -1,12 +1,16 @@
 package transfer_test
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/xogtatech/artio-ingest/artio-ship/internal/transfer"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 )
 
 // ── ABFSS ─────────────────────────────────────────────────────────────────────
@@ -253,5 +257,25 @@ func TestRetryPolicy_ZeroRetries_OneAttempt(t *testing.T) {
 	_ = p.Execute(func(attempt int) error { calls++; return os.ErrInvalid })
 	if calls != 1 {
 		t.Errorf("expected 1 call, got %d", calls)
+	}
+}
+
+// An answer that will not change is not asked for again: six attempts with
+// their waits were five minutes of a wrong credential.
+func TestRetryPolicy_PermanentAnswers(t *testing.T) {
+	for code, want := range map[int]int{401: 1, 403: 1, 404: 1, 405: 1, 501: 1, 0: 3, 400: 3, 408: 3, 429: 3, 500: 3, 503: 3} {
+		for name, err := range map[string]error{
+			"status": &transfer.StatusError{Code: code, Msg: "refused"},
+			"azure":  &azcore.ResponseError{StatusCode: code},
+		} {
+			calls := 0
+			got := transfer.NewRetryPolicy(2, 0).Execute(func(int) error {
+				calls++
+				return fmt.Errorf("upload a: %w", err)
+			})
+			if calls != want || !errors.Is(got, err) {
+				t.Errorf("%s %d: %d attempts, want %d (%v)", name, code, calls, want, got)
+			}
+		}
 	}
 }

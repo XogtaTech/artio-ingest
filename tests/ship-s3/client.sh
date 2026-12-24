@@ -3,6 +3,7 @@
 # case at a time, each read back with rclone under its own configuration.
 #
 #   client.sh first     the transfers, the repeats, the corruption
+#   client.sh writeonly a credential that may only write
 #   client.sh outage    one transfer started while the server is down
 #   client.sh atrest    after run.sh changed a delivered object on the server
 set -eu
@@ -62,6 +63,37 @@ if [ "$1" = outage ]; then
 		# The server is started four seconds in; rclone waits that out itself.
 		[ "$(field "outage-$b" elapsed_seconds)" -ge 2 ] || fail "outage-$b: the server was not down"
 		echo "ok   $b: server down when it started: whole, on attempt $(grep -c 'Transfer attempt' "$OUT/outage-$b.log")"
+	done
+	exit 0
+fi
+
+if [ "$1" = writeonly ]; then
+	(umask 077 && printf '{"s3_access_key_id":"writer","s3_secret_access_key":"%s"}' "$SECRET" >/tmp/writer.json)
+	export CLOUDCOPY_AUTH_FILE=/tmp/writer.json
+	$T/policy https://s3.test landing $T/secret
+	S3="--provider s3compat --endpoint https://s3.test --bucket landing"
+	for b in native rclone; do
+		# An object there already, which the writer cannot see.
+		rclone copyto /tmp/src/notes.tmp "v:landing/writer/$b/small.csv"
+		rm -rf /tmp/gone && cp -a /tmp/src /tmp/gone
+		# shellcheck disable=SC2086 # S3 is three flags
+		ship "writer-$b" $S3 --backend "$b" --source /tmp/gone --dest-path "writer/$b" --delete-on-success
+		verify "writer-$b" "writer/$b" || fail "writer-$b: $(cat /tmp/check)"
+		[ "$(outcomes "writer-$b" sent) $(grep -c 'destination cannot be read' "$OUT/writer-$b.log")" = "7 1" ] ||
+			fail "writer-$b: $(cat "$OUT/writer-$b.log")"
+		[ ! -e /tmp/gone ] || fail "writer-$b left what it sent"
+		echo "ok   $b: a write-only credential: 7 sent, one warning, the source deleted"
+		# shellcheck disable=SC2086
+		ship "writer-true-$b" $S3 --backend "$b" --source /tmp/src --dest-path "writer/$b" --overwrite true
+		verify "writer-true-$b" "writer/$b" || fail "writer-true-$b"
+		for mode in false ifSourceNewer; do
+			# shellcheck disable=SC2086
+			ship "writer-$mode-$b" $S3 --backend "$b" --source /tmp/src --dest-path "writer/$b" --overwrite $mode --delete-on-success
+			[ "$rc $(grep -c 'Transfer attempt' "$OUT/writer-$mode-$b.log")" = "3 1" ] || fail "writer-$mode-$b: exit $rc: $(cat "$OUT/writer-$mode-$b.log")"
+			[ -f /tmp/src/small.csv ] || fail "writer-$mode-$b deleted the source"
+			no_trigger "writer-$mode-$b"
+		done
+		echo "ok   $b: write-only, --overwrite true: sent; false or ifSourceNewer: refused, not retried"
 	done
 	exit 0
 fi

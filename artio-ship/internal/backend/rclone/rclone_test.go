@@ -281,7 +281,7 @@ func TestRCloneBackend_NamesTheFilesSent(t *testing.T) {
 	if err != nil || strings.Join(r.Sent, "|") != "a b.csv|sub/big" {
 		t.Errorf("sent %q, err %v", r.Sent, err)
 	}
-	if all := strings.Join(args, " "); !strings.Contains(all, "--log-level=INFO") || !strings.Contains(all, "--ignore-times") {
+	if all := strings.Join(args, " "); !strings.Contains(all, "--log-level=INFO") || !strings.Contains(all, "--no-check-dest") {
 		t.Errorf("args %s", all)
 	}
 }

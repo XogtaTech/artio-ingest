@@ -55,10 +55,12 @@ artio-extract entries below say when to extract a table again.
 - artio-ship: a malformed pattern or time filter is refused at start-up.
 - artio-ship: the `native` backend ignored `--overwrite` and sent every file.
   It honours it now, as rclone does, so by default it skips an object that is
-  not older than the file and needs permission to read the destination;
-  `--overwrite true` sends everything, with rclone too. `prompt`, which only
-  azcopy can do, and values the flag does not have are refused at start-up:
-  rclone took them all for `true`.
+  not older than the file. A credential that may only write still delivers:
+  every file is sent, with a warning. `--overwrite true` sends everything,
+  with rclone too. `prompt`, which only azcopy can do, and values the flag does
+  not have are refused at start-up: rclone took them all for `true`.
+- artio-ship: a refusal that will not change (HTTP 401, 403, 404, 405, 501) is
+  not retried. A wrong credential took six attempts and five minutes to fail.
 - artio-ship: `--delete-on-success` deleted a file that was skipped because
   something was already at the destination, whatever that was. It reads the
   object back first and keeps the file unless the two are the same. Where

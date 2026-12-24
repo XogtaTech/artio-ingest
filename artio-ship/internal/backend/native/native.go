@@ -126,9 +126,14 @@ func (n *Native) Copy(
 		firstErr error
 		sent     = []string{}
 	)
-	mode := ""
+	var (
+		mode       string
+		given      bool
+		unreadable atomic.Bool // the default mode found the destination cannot be read
+		warning    string
+	)
 	if opts != nil {
-		mode = opts.Overwrite
+		mode, given = opts.Overwrite, opts.OverwriteGiven
 	}
 	ctx := context.Background()
 	for _, f := range files {
@@ -138,7 +143,20 @@ func (n *Native) Copy(
 			defer wg.Done()
 			defer func() { <-sem }()
 			key := joinKey(n.destPath, f.rel)
-			needed, err := needsSending(ctx, up, mode, key, f)
+			needed, err := true, error(nil)
+			if !unreadable.Load() {
+				needed, err = needsSending(ctx, up, mode, key, f)
+			}
+			if err != nil && !given {
+				// Nobody asked for files to be skipped: a credential that may
+				// only write delivers, as it always has.
+				if unreadable.CompareAndSwap(false, true) {
+					mu.Lock()
+					warning = backend.UnreadableWarning(err.Error())
+					mu.Unlock()
+				}
+				needed, err = true, nil
+			}
 			if err == nil && !needed {
 				return
 			}
@@ -163,10 +181,10 @@ func (n *Native) Copy(
 	wg.Wait()
 	if firstErr != nil {
 		return &backend.CopyResult{ExitCode: 1, FilesTransferred: nFiles.Load(),
-			BytesTransferred: nBytes.Load(), FinalJobStatus: "Failed", Sent: sent}, firstErr
+			BytesTransferred: nBytes.Load(), FinalJobStatus: "Failed", Sent: sent, Warning: warning}, firstErr
 	}
 	return &backend.CopyResult{ExitCode: 0, FilesTransferred: nFiles.Load(),
-		BytesTransferred: nBytes.Load(), FinalJobStatus: "Completed", Sent: sent}, nil
+		BytesTransferred: nBytes.Load(), FinalJobStatus: "Completed", Sent: sent, Warning: warning}, nil
 }
 
 // needsSending answers --overwrite for one file. As with rclone, whose uploads
@@ -178,8 +196,8 @@ func needsSending(ctx context.Context, up uploader, mode, key string, f fileEntr
 	}
 	have, err := up.stat(ctx, key)
 	if err != nil {
-		return false, fmt.Errorf("is it already there? (--overwrite=%s needs to read the destination; "+
-			"--overwrite=true only writes): %w", mode, err)
+		return false, fmt.Errorf("--overwrite=%s has to read the destination, and could not (it needs s3:GetObject and "+
+			"s3:ListBucket on S3, Read on Azure; --overwrite=true only writes): %w", mode, err)
 	}
 	if have == nil {
 		return true, nil

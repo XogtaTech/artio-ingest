@@ -52,6 +52,7 @@ type Config struct {
 
 	Recursive           bool
 	Overwrite           string
+	OverwriteGiven      bool // --overwrite was on the command line
 	BlockSizeMB         int
 	Concurrency         string
 	CapMbps             int
@@ -229,6 +230,7 @@ func (c *Config) CopyOptions() *provider.CopyOptions {
 	return &provider.CopyOptions{
 		Recursive:           c.Recursive,
 		Overwrite:           c.Overwrite,
+		OverwriteGiven:      c.OverwriteGiven,
 		BlockSizeMB:         c.BlockSizeMB,
 		Concurrency:         c.Concurrency,
 		CapMbps:             c.CapMbps,

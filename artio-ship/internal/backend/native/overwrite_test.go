@@ -4,8 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-ship/internal/provider"
 )
 
 type fakeStore struct {
@@ -62,6 +69,45 @@ func TestObjectTime(t *testing.T) {
 	} {
 		if got := newObjectInfo(nil, &stored, c.md).modified; !got.Equal(c.want) {
 			t.Errorf("%v: %v, want %v", c.md, got, c.want)
+		}
+	}
+}
+
+// A store that takes uploads and refuses to be read gets every file by
+// default, with one warning; an --overwrite the operator gave is refused, and
+// nothing is sent.
+func TestAWriteOnlyDestination(t *testing.T) {
+	src := t.TempDir()
+	for _, f := range []string{"a", "b", "c"} {
+		if err := os.WriteFile(filepath.Join(src, f), []byte(f), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, refusal := range []int{http.StatusForbidden, http.StatusMethodNotAllowed} {
+		for _, c := range []struct {
+			mode  string
+			given bool
+			puts  int64
+		}{{"ifSourceNewer", false, 3}, {"ifSourceNewer", true, 0}, {"false", true, 0}, {"true", true, 3}} {
+			var puts atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPut {
+					w.WriteHeader(refusal)
+					return
+				}
+				puts.Add(1)
+			}))
+			n := &Native{}
+			n.SetTransferContext(&provider.Credentials{AccessKeyID: []byte("a"), SecretAccessKey: []byte("b"), Endpoint: srv.URL},
+				provider.S3Compat, "landing", "/", "")
+			r, err := n.Copy(src, nil, &provider.CopyOptions{Recursive: true, Overwrite: c.mode, OverwriteGiven: c.given}, nil, "", "")
+			srv.Close()
+			if puts.Load() != c.puts || int64(len(r.Sent)) != c.puts || (err != nil) != (c.puts == 0) {
+				t.Errorf("%d %+v: %d uploads, sent %v, err %v", refusal, c, puts.Load(), r.Sent, err)
+			}
+			if (r.Warning != "") != (c.puts == 3 && !c.given) {
+				t.Errorf("%d %+v: warning %q", refusal, c, r.Warning)
+			}
 		}
 	}
 }

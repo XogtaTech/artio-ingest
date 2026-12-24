@@ -34,6 +34,9 @@ type CopyResult struct {
 	FinalJobStatus   string
 	Detail           string // the backend's last error message, when it gave one
 
+	HTTPStatus int    // of the store's refusal, when the backend gave one
+	Warning    string // for the log, once a run
+
 	// Which files were sent, by their path under the source: AllSent when every
 	// one was, else Sent, which is nil when the backend does not say. A failed
 	// attempt reports the ones it did send.
@@ -80,6 +83,13 @@ type Backend interface {
 
 	// Available returns nil if the binary is on PATH.
 	Available() error
+}
+
+// UnreadableWarning is said once when the default --overwrite cannot see what
+// is at the destination, and every file is sent.
+func UnreadableWarning(why string) string {
+	return "The destination cannot be read, so every file is sent, whether it is already there or not (" + why + "). " +
+		"To skip those already there, let the credential read the destination: s3:GetObject and s3:ListBucket on S3, Read on Azure"
 }
 
 // HostEnv is what an external backend inherits of this host's network set-up:

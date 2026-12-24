@@ -153,6 +153,7 @@ Examples:
 				return err
 			}
 
+			cfg.OverwriteGiven = cmd.Flags().Changed("overwrite")
 			cfg.ResolveBackend()
 			os.Exit(runPipeline(cfg))
 			return nil
@@ -409,6 +410,7 @@ func runPipeline(cfg *config.Config) int {
 	policy := transfer.NewRetryPolicy(cfg.MaxRetries, cfg.RetryDelaySec)
 
 	var copyResult *backend.CopyResult
+	warned := false
 	sent := map[string]bool{} // by any attempt: a retry finds those already there
 	if err := policy.Execute(func(attempt int) error {
 		log.Info("Transfer attempt %d/%d", attempt, cfg.MaxRetries+1)
@@ -418,12 +420,17 @@ func runPipeline(cfg *config.Config) int {
 			for _, f := range r.Sent {
 				sent[f] = true
 			}
+			if r.Warning != "" && !warned {
+				warned = true
+				log.Warn("%s", r.Warning)
+			}
 		}
 		if err != nil {
 			return err
 		}
 		if !r.Success() && !r.IsDryRun {
-			return fmt.Errorf("backend exited with code %d: %s", r.ExitCode, r.Detail)
+			return &transfer.StatusError{Code: r.HTTPStatus,
+				Msg: fmt.Sprintf("backend exited with code %d: %s", r.ExitCode, r.Detail)}
 		}
 		copyResult = r
 		return nil

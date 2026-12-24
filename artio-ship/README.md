@@ -317,7 +317,7 @@ server, that case included; what it covers is in
 | Flag | Default | Description |
 |---|---|---|
 | `--recursive` | `true` | Copy recursively |
-| `--overwrite` | `ifSourceNewer` | `true`: send every file. `false`: leave an object that exists. `ifSourceNewer`: leave one that is not older than the file. `prompt`: azcopy only. A mode the backend cannot honour, or any other value, is refused at start-up. All but `true` need permission to read the destination |
+| `--overwrite` | `ifSourceNewer` | `true`: send every file. `false`: leave an object that exists. `ifSourceNewer`: leave one that is not older than the file. `prompt`: azcopy only. A mode the backend cannot honour, or any other value, is refused at start-up. `false` and `ifSourceNewer` need permission to read the destination (S3: `s3:GetObject` and `s3:ListBucket`; Azure: Read) and fail at once without it. The default does not: with the flag left out and a credential that may only write, every file is sent, with one warning |
 | `--include-pattern` | | Semicolon-separated globs on the file's name: `*.parquet;*.orc` |
 | `--exclude-pattern` | | Semicolon-separated globs, `*.tmp;*.log`; an exclude wins over an include |
 | `--include-after` | | ISO 8601: files modified at this time or later (this host's zone if it names none) |
@@ -335,7 +335,7 @@ server, that case included; what it covers is in
 ### Retry
 | Flag | Default | Description |
 |---|---|---|
-| `--max-retries` | `5` | Retry attempts |
+| `--max-retries` | `5` | Retry attempts. An answer that will not change is not retried: HTTP 401, 403, 404, 405 or 501 |
 | `--retry-delay-sec` | `10` | Initial backoff (doubles each attempt) |
 
 ### Behaviour
