@@ -49,6 +49,20 @@ check "Orchestra is told of it" "$(grep ORCHESTRA_AGENTS estate-state/or/estate.
 estate init >out 2>&1
 check "a second init keeps the password" "$(grep -c '^ORCHESTRA_AGENT_PASS_SRC_1=' estate-state/secrets.env)" 1
 
+# Another tag for the Orchestra images: the hosts that run one are told, and a
+# host's own line wins.
+check "no tag named, none passed" "$(grep -l IMAGE_TAG estate-state/*/estate.conf || true)" ""
+# shellcheck disable=SC1090 # written by estate.sh above
+tag() { (. "./estate-state/$1/estate.conf"; echo "${ARTIO_ORCHESTRA_IMAGE_TAG:-}"); }
+sed '1a\
+ARTIO_ORCHESTRA_IMAGE_TAG=9.9.9
+' estate.inventory >tagged; cp tagged estate.inventory; estate init >out 2>&1 || { cat out; exit 1; }
+check "Orchestra and the Agent's host get the tag at the top" "$(tag or) $(tag src-1)" "9.9.9 9.9.9"
+check "no other host does" "$(tag kr)$(tag cu)$(tag src2)" ""
+sed '/^src-1 /s/$/  ARTIO_ORCHESTRA_IMAGE_TAG=8.8.8/' tagged >estate.inventory; estate init >out 2>&1 || { cat out; exit 1; }
+check "a host's own line wins" "$(tag or) $(tag src-1)" "9.9.9 8.8.8"
+inventory source,agent; estate init >out 2>&1 || { cat out; exit 1; }
+
 # ssh: what was asked goes to a file; the Master has no such job, and what the
 # host would register is what it was told.
 mkdir bin

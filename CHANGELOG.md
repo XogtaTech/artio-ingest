@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.11.0 — unreleased
 
 ### Added
 - Estate installer: `KEY_CUSTODY` names a KMS (HashiCorp Vault Transit, Ranger
@@ -18,6 +18,20 @@
   and started as before.
 - Estate installer: a vault service that cannot get its key is started again for
   as long as it takes; systemd no longer gives up on it.
+
+## v1.10.8 — unreleased
+
+### Fixed
+- Estate installer: `ARTIO_ORCHESTRA_IMAGE_TAG`, another tag for the Orchestra
+  Master and Agent images, had no effect at the top of the inventory, only
+  after a host's private address. It now reaches every host with the
+  `orchestra` or `agent` role, and `docs/ESTATE.md` describes it.
+
+### Documentation
+- `docs/ESTATE.md` says how to upgrade an estate, and to pause scheduled jobs
+  while it is done.
+- `docs/ESTATE.md` says how a job that leaves no evidence ends since Orchestra
+  v1.6.7. It still said that such a run stays `RUNNING` and has to be cancelled.
 
 ## v1.10.7 — 2026-12-24
 
