@@ -1,0 +1,45 @@
+{
+  "manifest_version": "1",
+  "tool": "artio-extract",
+  "tool_version": "dev",
+  "proxy": null,
+  "mode": "sql",
+  "table": "orders",
+  "source": {
+    "driver": "sqlite",
+    "dsn": "orders.db",
+    "query": "SELECT * FROM orders"
+  },
+  "output": {
+    "path": "orders.parquet",
+    "bytes": 652,
+    "sha256": "sha256:1c3cb8476fd86a558c8345af8c82010ba89d72823784ee2e9eb4640fe29f4e84",
+    "rows": 2
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "id",
+        "type": "integer",
+        "nullable": true
+      },
+      {
+        "name": "note",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "updated_at",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "fingerprint": "sha256:553084c43fb70500b5e072b837f96087507f311cbb2e9c9a8962d2e25b749223"
+  },
+  "started_at": "2026-12-23T23:42:59Z",
+  "completed_at": "2026-12-23T23:42:59Z",
+  "chain": {
+    "status": "first",
+    "self_sha256": "sha256:b6f7fa8017bf17350b6633f93a96a9082982af8a65a97920e5b639b17d01d8c9"
+  }
+}

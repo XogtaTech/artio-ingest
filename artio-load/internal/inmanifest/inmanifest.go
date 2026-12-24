@@ -247,7 +247,21 @@ func fileSHA256(path string) (string, int64, error) {
 // disagree on how many rows they found are not the same batch: the source
 // changed underneath, and calling the second a replay of the first would drop
 // rows that only the second saw.
-func (m *Manifest) BatchKey() string {
+//
+// The predecessor is in the key because a caller that names one with
+// -prev-manifest names where the window continues from. artio-run does not:
+// see RunBatchKey.
+func (m *Manifest) BatchKey() string { return m.batchKey(m.Chain.PrevManifestSHA256) }
+
+// RunBatchKey is BatchKey for a manifest artio-run linked to the run before
+// it (-run-chain). That predecessor is history, not the window: it changes
+// with every run that succeeds, so extracting one window again after any of
+// them would name a new batch and load its rows a second time. The key is the
+// one artio-run's manifests had before they were linked, so it also matches
+// what earlier versions committed.
+func (m *Manifest) RunBatchKey() string { return m.batchKey("") }
+
+func (m *Manifest) batchKey(predecessor string) string {
 	if m.Watermark == nil || m.Watermark.Value == "" {
 		return ""
 	}
@@ -258,7 +272,7 @@ func (m *Manifest) BatchKey() string {
 	for _, part := range []string{
 		m.Table,
 		m.Mode,
-		m.Chain.PrevManifestSHA256,
+		predecessor,
 		m.Watermark.Column,
 		m.Watermark.Value,
 		fmt.Sprintf("%d", m.Output.Rows),

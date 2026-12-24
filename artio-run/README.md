@@ -104,9 +104,82 @@ place, or, where symlinks are unavailable, a regular file written and
 renamed. A failure to publish it is reported, never ignored. An unbounded
 read happens only on a verified first run — no `latest` and no run that
 recorded success. A `latest` that cannot be read, names something that is
-not a run, or names a run whose extract manifest has gone stops the run
-rather than reading from the beginning; so does a missing `latest` beside
-runs that succeeded.
+not a run, or names a run whose extract manifest has gone or was altered
+stops a run that would continue from it, rather than reading from the wrong
+place; so does a missing `latest` beside runs that succeeded.
+
+## The manifest chain
+
+Every run that extracts links its extract manifest to the one before it for
+the same contract in the same state directory: the manifest's `chain` holds
+the SHA-256 of the previous manifest's file, the run it belongs to and a
+status. `run.json` repeats it under `chain`, with a break's detail. The
+previous manifest is the one the checkpoint names, the last run that
+succeeded and extracted.
+
+| `status` | Meaning |
+|---|---|
+| `first` | no earlier run in this state directory succeeded with an extract, and no watermark the run read from the destination says otherwise |
+| `linked` | `prev_manifest_sha256` and `prev_run` name the run before, whose manifest was checked against its own hash and against the digest its `run.json` recorded |
+| `break` | there was an earlier run and it could not be linked to; `break_reason` says why |
+
+Check a contract's whole chain with
+
+    artio-extract verify -chain <state>/<contract>
+
+which exits 1 on a manifest that was edited or is missing, a link that does
+not hold, or a recorded break. Past a break, or for part of the history, name
+the manifests: `artio-extract verify -chain <oldest> <next> ...`.
+
+What each case does:
+
+- **A failed run** is linked to the run before it, and the next run links past
+  it. When an incremental run first delivers a batch an earlier run left owed
+  (one of `catalogs_also` had missed it), it links to that batch's manifest,
+  because those rows are now in every destination.
+- **Reruns, backfills and business dates out of order** link in the order the
+  runs happened, not by business date. The link is not part of artio-load's
+  batch key, so a window extracted again is recognised as before.
+- **Runs of one contract at the same time** link to the same earlier run. The
+  chain forks: `verify` notes it and checks both sides, and later runs link on
+  from the run that finished last.
+- **A sharded or parallel extract** writes one manifest that lists every part,
+  and `catalogs_also` loads from that same manifest: one link per run. Kafka
+  and connector sources are linked like the others.
+- **A previous manifest that is missing or altered** is a `break`
+  (`previous_manifest_missing`, `previous_manifest_altered`,
+  `previous_manifest_unverified`), as is a `latest` that is missing or damaged
+  (`checkpoint_unusable`). The run logs a warning, sets
+  `artio_run_last_chain_state{state="break"}` and goes on, as it does when
+  other evidence cannot be delivered: a lost manifest cannot be made again,
+  and the rows are not at fault. The next run links to this one. One case
+  stops the run instead: when no destination records a watermark, the previous
+  manifest decides which rows are read, and a missing or altered one is
+  refused before anything is read.
+- **A state directory that does not outlive its job** (a container without a
+  volume) has nothing to link to. A run that continues from the destination's
+  watermark records the break `no_local_history`; any other records `first`,
+  which speaks for the state directory only. Keep the state directory on a
+  volume to have a chain.
+- **After upgrading** from a version that did not link, the first run links to
+  the last run's manifest. `verify` counts the older ones as unlinked.
+
+Where the chain does not reach:
+
+- Flows with no extract step (`transfer-ingest`, `ingest-only`), and transfer
+  and ingest manifests: `run.json` records their digests, and they are not
+  linked from run to run.
+- The newest manifest, which no later one vouches for yet. Its own `run.json`
+  and `latest` do.
+- The manifest of a failed run whose batch was not replayed, and the side of a
+  fork no later run links to: nothing shows it if that whole run directory is
+  removed.
+- Runs removed from the oldest end, by retention or otherwise: `verify` says
+  where the chain now starts, and cannot say why.
+- Somebody who can rewrite the whole state directory. The chain is hashes, not
+  signatures: every manifest rewritten from one point on, with its `run.json`,
+  verifies. The Artio Orchestra evidence bundle records each manifest's digest
+  too, and is outside the state directory when `-evidence-out` puts it there.
 
 ## History-scoped DQ verdicts
 

@@ -225,6 +225,20 @@ func TestALostCheckpointNeverStartsAFullRead(t *testing.T) {
 				return func() { os.WriteFile(m, good, 0o600) }
 			},
 		},
+		{
+			// Its watermark is where the next read starts.
+			name: "the manifest it names was altered",
+			damage: func(t *testing.T, dir string) func() {
+				target, err := readLatest(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				m := filepath.Join(dir, target, "extract.manifest.json")
+				good, _ := os.ReadFile(m)
+				os.WriteFile(m, append([]byte(" "), good...), 0o600)
+				return func() { os.WriteFile(m, good, 0o600) }
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// A filesystem without symlinks, so the pointer is a file a

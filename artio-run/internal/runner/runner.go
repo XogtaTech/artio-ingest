@@ -137,11 +137,14 @@ type runManifest struct {
 
 	// Environment is which paths this run used. A run that read somewhere
 	// other than what the contract says on its face has to say so.
-	Environment string       `json:"environment,omitempty"`
-	Fingerprint string       `json:"contract_fingerprint"`
-	Steps       []stepRecord `json:"steps"`
-	DQ          []dqResult   `json:"dq,omitempty"`
-	Protection  *protection  `json:"protection,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	Fingerprint string `json:"contract_fingerprint"`
+	// Chain is the link from this run's extract manifest to the one before
+	// it, or why there is none. Absent when the run extracted nothing.
+	Chain      *chainRecord `json:"chain,omitempty"`
+	Steps      []stepRecord `json:"steps"`
+	DQ         []dqResult   `json:"dq,omitempty"`
+	Protection *protection  `json:"protection,omitempty"`
 	// Egress is the destination policy this run was held to and who stated
 	// it, so the evidence says not only what was written in the clear but
 	// that the destination admitted it.
@@ -698,8 +701,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// Finish what the last run started before starting another window. An
 	// incremental extract's lower bound comes from the destinations, and that
 	// answer is only meaningful once they agree.
+	replayed := ""
 	if opts.Incremental {
-		if err := finishPreviousDeliveries(ctx, opts, c, rm, stream,
+		if replayed, err = finishPreviousDeliveries(ctx, opts, c, rm, stream,
 			filepath.Join(opts.StateDir, c.Name)); err != nil {
 			return fail(err)
 		}
@@ -714,6 +718,14 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		if err != nil {
 			return fail(err)
 		}
+		// Link this run's manifest to the one before it, or say why not.
+		link := chainFrom(contractStateDir, replayed, resumesFromDestination(argv))
+		rm.Chain = &link
+		if link.Status == chainBreak {
+			log.WarnContext(ctx, "manifest chain break recorded", "reason", link.Reason,
+				"previous_run", link.PrevRun, "detail", link.Detail)
+		}
+		argv = append(argv, link.argv()...)
 		// The data file the control file's check admitted must still be the
 		// file that was checked, before and after. In between, artio-extract
 		// reads the file artio-run opened and verified, handed over open
@@ -1474,6 +1486,11 @@ func ingestArgvFor(c *contract.Contract, values contract.RunValues, inputManifes
 			common = append(common, "-dq", spec)
 		}
 	}
+	if extracted {
+		// artio-run linked this manifest to the run before it, and that link
+		// is not part of what identifies the batch.
+		common = append(common, "-run-chain")
+	}
 	var argv []string
 	switch c.Destination.Load.Mode {
 	case "append":
@@ -1778,6 +1795,9 @@ func previousRowCount(r contract.Rule, contractStateDir string) (int, *dqResult)
 	if err != nil {
 		return indeterminate("baseline_unreadable", err.Error())
 	}
+	if err := refuseAltered(prevPath); err != nil {
+		return indeterminate("baseline_damaged", err.Error())
+	}
 	b, err := os.ReadFile(prevPath) // #nosec G304 -- prevPath is <contract state>/runs/<ts>/extract.manifest.json from previousExtractManifest; readLatest refuses a latest pointer that is not runs/<ts>
 	if err != nil {
 		return indeterminate("baseline_unreadable", fmt.Sprintf("prior manifest %s cannot be read: %v", prevPath, err))
@@ -1875,6 +1895,13 @@ func sinceArgs(opts Options, c *contract.Contract, runDir string) ([]string, err
 					"would re-read rows the destination already holds; repair the checkpoint and run "+
 					"again", c.Destination.Table, err)
 		}
+		if err := refuseAltered(prev); err != nil {
+			return nil, fmt.Errorf(
+				"cannot tell where %s continues from: no destination records a watermark, and the "+
+					"local checkpoint cannot be used: %w. Its watermark decides which rows are read, "+
+					"so continuing from it could skip rows or read them twice; restore the manifest "+
+					"and run again", c.Destination.Table, err)
+		}
 
 		return []string{"-since-manifest", prev}, nil
 	}
@@ -1940,11 +1967,14 @@ const (
 //
 // A replay that fails leaves the run refusing to go on, because the alternative
 // is stacking a second unfinished window on the first.
+//
+// The run directory of a batch that was replayed is returned: its rows are now
+// in every destination, so its manifest is the one the next is linked to.
 func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Contract,
-	rm *runManifest, stream *liveStream, contractStateDir string) error {
+	rm *runManifest, stream *liveStream, contractStateDir string) (replayedRunDir string, err error) {
 	ready, dir, ok := unfinishedBatch(contractStateDir)
 	if !ok {
-		return nil
+		return "", nil
 	}
 	manifest := ready.InputManifest
 	fmt.Fprintf(os.Stderr, "artio-run: a previous run left deliveries unfinished; re-offering %s "+
@@ -1959,14 +1989,17 @@ func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Con
 		out := filepath.Join(dir, fmt.Sprintf("replay.%d.ingest.manifest.json", i))
 		argv, env, err := ingestArgvFor(c, opts.RunValues, manifest, out, ready.Extracted, catalog, prefix)
 		if err != nil {
-			return fmt.Errorf("%s: %w", step, err)
+			return "", fmt.Errorf("%s: %w", step, err)
 		}
 		if err := execStep(ctx, opts, rm, stream, step, bin(opts, "artio-load"), argv, env); err != nil {
-			return fmt.Errorf("%s: %w", step, err)
+			return "", fmt.Errorf("%s: %w", step, err)
 		}
 	}
 
-	return nil
+	if !ready.Extracted {
+		return "", nil // somebody else's manifest: not a link of this chain
+	}
+	return dir, nil
 }
 
 // readyForDelivery is the marker a run writes once a batch has passed every

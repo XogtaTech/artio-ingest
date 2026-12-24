@@ -43,6 +43,7 @@ type runGauges struct {
 	dq        *metrics.GaugeVec // artio_run_last_dq_checks{verdict}
 	committed *metrics.GaugeVec // artio_run_last_data_committed (1 or 0)
 	stage     *metrics.GaugeVec // artio_run_last_stage_state{stage,state}
+	chain     *metrics.GaugeVec // artio_run_last_chain_state{state}
 }
 
 // The states each stage can be in, so a gauge for every one is written and
@@ -70,6 +71,9 @@ func newRunGauges(reg *metrics.Registry) *runGauges {
 		stage: reg.NewGauge("artio_run_last_stage_state",
 			"The last run's data, checkpoint and evidence states: 1 for the state each is in.",
 			"pipeline", "stage", "state"),
+		chain: reg.NewGauge("artio_run_last_chain_state",
+			"How the last run's extract manifest is linked to the run before: 1 for first, linked or break. "+
+				"All 0 when the run extracted nothing.", "pipeline", "state"),
 		stepSecs: reg.NewGauge("artio_run_last_step_seconds",
 			"How long each step of the last run took.", "pipeline", "step"),
 		stepExit: reg.NewGauge("artio_run_last_step_exit_code",
@@ -104,12 +108,23 @@ func (g *runGauges) record(c *contract.Contract, rm *runManifest, started time.T
 			g.tokenized.With(p).Set(float64(m.Tokenization.ValuesTokenized))
 		}
 	}
+	g.recordChain(p, rm.Chain)
 	for _, v := range []string{VerdictPass, VerdictWarn, VerdictFail, VerdictNotApplicable, VerdictIndeterminate} {
 		g.dq.With(p, v).Set(0)
 	}
 	for _, d := range rm.DQ {
 		gauge := g.dq.With(p, d.Verdict)
 		gauge.Set(gauge.Value() + 1)
+	}
+}
+
+func (g *runGauges) recordChain(pipeline string, link *chainRecord) {
+	for _, st := range []string{chainFirst, chainLinked, chainBreak} {
+		v := 0.0
+		if link != nil && link.Status == st {
+			v = 1
+		}
+		g.chain.With(pipeline, st).Set(v)
 	}
 }
 
@@ -175,6 +190,7 @@ func (g *runGauges) recordDurable(runDir string) error {
 			}
 		}
 	}
+	g.recordChain(p, rm.Chain)
 	for _, v := range []string{VerdictPass, VerdictWarn, VerdictFail, VerdictNotApplicable, VerdictIndeterminate} {
 		g.dq.With(p, v).Set(0)
 	}

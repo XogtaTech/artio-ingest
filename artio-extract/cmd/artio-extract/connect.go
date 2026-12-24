@@ -50,7 +50,7 @@ func runConnect(args []string) int {
 	out := fs.String("out", "", "output Parquet path")
 	label := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
-	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
+	resolveChain := addChainFlags(fs)
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
 	kinds := fs.Bool("kinds", false, "print the connectors this build has as JSON and exit")
 	schemaOnly := fs.Bool("schema-only", false, "print the schema as JSON and exit")
@@ -82,6 +82,11 @@ func runConnect(args []string) int {
 	vaultWindow := addVaultWindowFlag(fs)
 	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
+	link, err := resolveChain()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	applyPipelineFlags()
 
 	// The installed connectors first, so that everything below — the
@@ -304,7 +309,7 @@ func runConnect(args []string) int {
 	m.Output.Bytes, m.Output.SHA256, m.Output.Rows = size, digest, int(res.Rows)
 	dqFailed := recordDQ(m, validate)
 	recordTokenization(m, stage)
-	if err := m.Finalize(*manifestPath, *prev); err != nil {
+	if err := m.Finalize(*manifestPath, link); err != nil {
 		fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 		return 1
 	}

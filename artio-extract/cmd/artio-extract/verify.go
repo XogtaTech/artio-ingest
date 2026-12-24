@@ -1,13 +1,11 @@
 // artio-extract verify: re-checks a manifest's claims — output file digests
 // (single file or every part), the manifest's own self hash, and the chain
-// link to a previous manifest. Chain-of-custody is only as good as the
-// ability to audit it; this is the audit.
+// link to a previous manifest, or with -chain every link of a sequence
+// (verify_chain.go). Chain-of-custody is only as good as the ability to audit
+// it; this is the audit.
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -19,7 +17,18 @@ func runVerify(args []string) int {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
 	mpath := fs.String("manifest", "", "manifest to verify")
 	prev := fs.String("prev-manifest", "", "expected previous manifest (verifies the chain link)")
+	chain := fs.Bool("chain", false,
+		"verify a sequence end to end: the argument is artio-run's state directory for one\n"+
+			"contract (<state>/<contract>), or manifests, oldest first. Checks the manifests\n"+
+			"and their links, not the data files")
 	_ = fs.Parse(args)
+	if *chain {
+		if *mpath != "" || *prev != "" || fs.NArg() == 0 {
+			fmt.Fprintln(os.Stderr, "verify -chain takes a contract's state directory or manifests, oldest first, and no other flag")
+			return 2
+		}
+		return runVerifyChain(fs.Args())
+	}
 	if *mpath == "" {
 		fmt.Fprintln(os.Stderr, "verify requires -manifest")
 		return 2
@@ -40,20 +49,18 @@ func runVerify(args []string) int {
 		}
 	}
 
-	// 1. Self hash: recompute over the canonical bytes with the self hash
-	// cleared, exactly as Finalize produced them.
-	claimed := m.Chain.SelfSHA256
-	m.Chain.SelfSHA256 = ""
-	pre, err := json.MarshalIndent(m, "", "  ")
-	m.Chain.SelfSHA256 = claimed
+	// 1. Self hash, over the document's own bytes (manifest.SelfHash).
+	raw, err := os.ReadFile(*mpath) // #nosec G304 -- the -manifest flag, already read by manifest.Load above; read-only, to hash
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "canonicalize: %v\n", err)
+		fmt.Fprintf(os.Stderr, "load: %v\n", err)
 		return 1
 	}
-	sum := sha256.Sum256(pre)
-	self := "sha256:" + hex.EncodeToString(sum[:])
-	check("manifest self hash", self == claimed,
-		fmt.Sprintf("recomputed %s != recorded %s (manifest edited, or written by a different tool version)", self, claimed))
+	if claimed, self, err := manifest.SelfHash(raw); err != nil {
+		check("manifest self hash", false, err.Error())
+	} else {
+		check("manifest self hash", self == claimed,
+			fmt.Sprintf("recomputed %s != recorded %s (manifest edited)", self, claimed))
+	}
 
 	// 2. Output digests.
 	if len(m.Output.Parts) > 0 {
@@ -88,7 +95,11 @@ func runVerify(args []string) int {
 	// 3. Chain link.
 	if *prev != "" {
 		if m.Chain.PrevManifestSHA256 == "" {
-			check("chain link", false, "manifest records no previous manifest")
+			detail := "manifest records no previous manifest"
+			if m.Chain.Status != "" {
+				detail += " (chain status " + statusText(m) + ")"
+			}
+			check("chain link", false, detail)
 		} else {
 			d, _, err := manifest.FileSHA256(*prev)
 			if err != nil {
@@ -98,6 +109,10 @@ func runVerify(args []string) int {
 					"previous manifest digest does not match the recorded link")
 			}
 		}
+	}
+
+	if m.Chain.Status == manifest.ChainBreak {
+		fmt.Printf("  note  this manifest records a chain %s\n", statusText(m))
 	}
 
 	if failures > 0 {

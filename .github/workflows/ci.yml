@@ -523,6 +523,30 @@ jobs:
           EXPECT_ETL_VERSION: ${{ env.ARTIO_ETL_TAG }}
         run: release/test/package-test.sh
 
+  # The manifest chain through the three tools as they ship (no container):
+  # consecutive runs, a retry, a repeated window, runs at once, and manifests
+  # altered and removed, each with the tables' row counts checked.
+  manifest-chain:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: manifest chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck tests/manifest-chain/run.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: |
+            artio-extract/go.sum
+            artio-load/go.sum
+            artio-run/go.sum
+      - run: tests/manifest-chain/run.sh
+
   # Every go.mod in the repository requires each github.com/xogtatech/...
   # module at one version: ci/one-version.sh fails naming each version and
   # its requirers (the extractor once ran an older mainframeconv than the
@@ -630,7 +654,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, release-channel, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, release-channel, manifest-chain, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

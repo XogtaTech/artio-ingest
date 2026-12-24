@@ -288,9 +288,13 @@ Two names for the batch go into the Iceberg snapshot summary, and a run
 matching either anywhere in the table's history exits 0 with "batch already
 applied", saying which one matched. The first is the SHA-256 of the input
 manifest file, which stops a retried ingest step over the manifest still on
-disk. The second is the **batch key**: the table, load mode, predecessor
+disk. The second is the **batch key**: the table, extract mode, predecessor
 manifest, watermark and row count, hashed — the window the batch covers rather
-than the file that described it.
+than the file that described it. The predecessor counts only when the caller
+of artio-extract named it. artio-run links every manifest to the run before
+it, which is not where the window starts, and says so with `-run-chain`; the
+key then leaves it out, so the same window extracted again after another run
+is still the same batch.
 
 The second exists because the first cannot see the case the guard is for. A run
 that commits and then dies before recording that it did leaves the watermark

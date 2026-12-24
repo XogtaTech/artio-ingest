@@ -718,7 +718,8 @@ Every extract writes a manifest. For this run:
 ```
 
 The copybook is hashed, the 45 GiB input is hashed, every output shard is
-hashed, and the manifest hashes itself into a chain with the run before it.
+hashed, and the manifest hashes itself. This one is a first run; a later run's
+manifest records the digest of the one before it as well.
 `values_tokenized: 200000000` is not a log line that can drift from what
 happened — it is counted at the point the values are enciphered.
 

@@ -211,7 +211,16 @@ type Manifest struct {
 	StartedAt   string `json:"started_at"`
 	CompletedAt string `json:"completed_at"`
 
+	// Chain links this manifest to the one before it. Status, BreakReason,
+	// PrevRun and the expected and found digests are artio-run's: which run it
+	// linked to, or why there is an earlier run and no link (chain.go). They
+	// are absent from a manifest artio-run did not ask for.
 	Chain struct {
+		Status             string `json:"status,omitempty"`
+		BreakReason        string `json:"break_reason,omitempty"`
+		PrevRun            string `json:"prev_run,omitempty"`
+		ExpectedPrevSHA256 string `json:"expected_prev_manifest_sha256,omitempty"`
+		FoundPrevSHA256    string `json:"found_prev_manifest_sha256,omitempty"`
 		PrevManifestSHA256 string `json:"prev_manifest_sha256,omitempty"`
 		SelfSHA256         string `json:"self_sha256"`
 	} `json:"chain"`
@@ -470,18 +479,14 @@ func FileSHA256Async(path string) func() (digest string, size int64, err error) 
 
 // ── Finalize / write ──────────────────────────────────────────────────
 
-// Finalize stamps completion time, links the previous manifest (if any),
-// computes self_sha256 over the canonical bytes with the self hash empty,
-// and writes the manifest to path.
-func (m *Manifest) Finalize(path, prevManifestPath string) error {
+// Finalize stamps completion time, records the link to the previous manifest
+// (if any), computes self_sha256 over the canonical bytes with the self hash
+// empty, and writes the manifest to path.
+func (m *Manifest) Finalize(path string, link Link) error {
 	m.CompletedAt = time.Now().UTC().Format(time.RFC3339)
-	if prevManifestPath != "" {
-		d, _, err := FileSHA256(prevManifestPath)
-		if err != nil {
-			return fmt.Errorf("read prev manifest: %w", err)
-		}
-		m.Chain.PrevManifestSHA256 = d
-	}
+	m.Chain.Status, m.Chain.BreakReason = link.Status, link.Reason
+	m.Chain.PrevRun, m.Chain.PrevManifestSHA256 = link.PrevRun, link.PrevManifestSHA256
+	m.Chain.ExpectedPrevSHA256, m.Chain.FoundPrevSHA256 = link.ExpectedPrevSHA256, link.FoundPrevSHA256
 	m.Chain.SelfSHA256 = ""
 	pre, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

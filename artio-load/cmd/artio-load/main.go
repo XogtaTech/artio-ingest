@@ -169,6 +169,13 @@ type commonFlags struct {
 	// provenance must not decide whether it is checked.
 	dq string
 
+	// runChain says the input manifest's predecessor is the run before it in
+	// artio-run's chain, which is not part of what identifies the batch
+	// (inmanifest.RunBatchKey). A flag rather than something read from the
+	// manifest, so that an artio-load too old to know the difference refuses
+	// the command instead of loading a repeated window twice.
+	runChain bool
+
 	// applySecretMode applies -allow-env-secrets and -require-secret-files:
 	// the Unity token and client secret come from their _FILE form unless the
 	// operator opted in to the environment.
@@ -192,6 +199,9 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	fs.StringVar(&c.businessDate, "business-date", "",
 		"the day this batch is for; recorded on the commit so a consumer can "+
 			"ask the table how far it has got")
+	fs.BoolVar(&c.runChain, "run-chain", false,
+		"set by artio-run: the input manifest's predecessor is the run before it, "+
+			"not the start of the window, and is left out of the batch key")
 	fs.StringVar(&c.ingestManifest, "ingest-manifest", "", "ingest manifest output")
 	fs.StringVar(&c.classification, "classification", "",
 		"classified columns as name=class:mode[,...], published to the catalog")
@@ -527,11 +537,15 @@ func newIngestManifest(mode string, c *commonFlags, m *inmanifest.Manifest) (*in
 	if err != nil {
 		return nil, fmt.Errorf("hash input manifest: %w", err)
 	}
+	batchKey := m.BatchKey()
+	if c.runChain {
+		batchKey = m.RunBatchKey()
+	}
 	return &ingestManifest{
 		Tool: "artio-load", Proxy: runProxy, Mode: mode, TableFormat: c.tableFormat,
 		CatalogProvider: c.catalogProvider, Table: c.table, CatalogURI: c.catalogURI,
 		CatalogTLS:  c.catalogTLS,
-		InputSHA256: inHash, BatchKey: m.BatchKey(), BusinessDate: c.businessDate,
+		InputSHA256: inHash, BatchKey: batchKey, BusinessDate: c.businessDate,
 		WatermarkColumn: watermarkColumn(m), WatermarkValue: watermarkValue(m),
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}, nil

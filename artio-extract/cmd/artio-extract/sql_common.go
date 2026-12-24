@@ -52,7 +52,7 @@ func runSQL(args []string) int {
 	out := fs.String("out", "", "output Parquet path (a directory when -parallel > 1)")
 	label := fs.String("table", "", "table label for the manifest")
 	description := fs.String("description", "", "what this pipeline is for; carried into the manifest for lineage")
-	prev := fs.String("prev-manifest", "", "previous manifest (hash chain)")
+	resolveChain := addChainFlags(fs)
 	manifestPath := fs.String("manifest", "", "manifest output path (default: <out>.manifest.json)")
 	batch := fs.Int("batch", 10000, "rows per Parquet write batch")
 	parallel := fs.Int("parallel", 1, "parallel range-partitioned readers (requires -partition-column)")
@@ -95,6 +95,11 @@ func runSQL(args []string) int {
 	vaultWindow := addVaultWindowFlag(fs)
 	applyPipelineFlags := addPipelineFlags(fs)
 	_ = fs.Parse(args)
+	link, err := resolveChain()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	applyPipelineFlags()
 	*dsn = defaultDSN(*dsn)
 
@@ -330,7 +335,7 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 		m.Output.Mirrors = mirrors
 		recordTokenization(m, stage)
 		dqFailed := recordDQ(m, validate)
-		if err := m.Finalize(*manifestPath, *prev); err != nil {
+		if err := m.Finalize(*manifestPath, link); err != nil {
 			fmt.Fprintf(os.Stderr, "write manifest: %v\n", err)
 			return 1
 		}
