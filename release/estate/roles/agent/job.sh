@@ -9,7 +9,9 @@
 # The contract is validated first, by artio-run in the Agent's container, so
 # what cannot run there is refused here. The job's environment is source.env's
 # (endpoints and the names of files, no secret) and its evidence names the
-# contract by digest. The schedule already registered is kept, but for its
+# contract by digest. A contract that names an extract.watermark_column is an
+# incremental load: each run continues from the last, and the first reads
+# everything. The schedule already registered is kept, but for its
 # time when a cron line (UTC) is given; a first one runs only when asked.
 set -eu
 usage="usage: job.sh <contract name> <who asks> [cron]"
@@ -34,6 +36,10 @@ block = re.search(r"^destination:[ \t]*\n((?:[ \t]+.*\n|\s*\n)*)", text + "\n", 
 table = block and re.search(r"^\s+table:\s*[\"']?([^\"'\s#]+)", block.group(1), re.M)
 if not table:
     sys.exit("error: %s has no destination.table" % contract)
+block = re.search(r"^extract:[ \t]*\n((?:[ \t]+.*\n|\s*\n)*)", text + "\n", re.M)
+watermark = block and re.search(r"^\s+watermark_column:\s*[\"']?([^\"'\s#]+)", block.group(1), re.M)
+if watermark:
+    print("  incremental: each run continues from the last, by " + watermark.group(1), file=sys.stderr)
 env = {}
 for path in ("/etc/xogta/source.env", "/opt/xogta/source/current/etc/artio-production.env"):
     for line in open(path, encoding="utf-8"):
@@ -59,7 +65,8 @@ job = {
         "target_environment_ref": host,
         "execution_mode": "LOCAL_POD",
         "image": "host",
-        "command": [binaries + "/artio-run", "run", contract, "-state", out + "/state", "-bin-dir", binaries],
+        "command": [binaries + "/artio-run", "run", contract, "-state", out + "/state", "-bin-dir", binaries]
+        + (["-incremental"] if watermark else []),
         "env": env,
         "resources": {"max_concurrent": 1},
     },

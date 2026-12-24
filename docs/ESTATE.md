@@ -697,6 +697,12 @@ Run it again after an edit: the job is updated and its schedule kept. `api`
 calls any route of the Master's API
 ([operator quickstart](https://github.com/XogtaTech/artio-orchestra/blob/main/docs/operator-quickstart.md)).
 
+**An incremental load** is a contract that names an `extract.watermark_column`.
+Its job runs `artio-run run -incremental`: the first run reads the whole table,
+and each later one what is past the last run's watermark. `job` says so when it
+registers one. A contract without it reads everything every time, which suits
+`load.mode: snapshot`.
+
 **What a contract finds on the host.** The endpoints and credential files of
 `source.env`, under the same paths. A database source's DSN is
 `dsn_ref: file:/etc/xogta/source-secrets/source-dsn`. With a target in the

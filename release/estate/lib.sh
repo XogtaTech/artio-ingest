@@ -1211,6 +1211,24 @@ until_ready() {
 	done
 }
 
+# bucket_ready <seaweed master> <bucket>: the bucket is there, made now or by an
+# earlier install. "s3.bucket.create" fails for one that exists, so whether it
+# is there is asked of the list, before and after. Through seaweed's own shell
+# rather than an S3 client, so the install needs no second tool and no signed
+# request. The store may still be starting, so it is asked a few times.
+bucket_ready() {
+	_br_said=""
+	for _br_try in 1 2 3 4 5 last; do
+		printf 's3.bucket.list\n' | timeout 60 weed shell -master "$1" 2>/dev/null |
+			awk -v want="$2" '$1 == want { found = 1 } END { exit !found }' && return 0
+		[ "$_br_try" != last ] || break
+		[ "$_br_try" = 1 ] || sleep "${BUCKET_READY_PAUSE:-3}"
+		_br_said=$(printf 's3.bucket.create -name %s\n' "$2" | timeout 60 weed shell -master "$1" 2>&1) || true
+	done
+	warn "$_br_said"
+	return 1
+}
+
 # kube_secret <namespace> <name> [--type=<type>] <key> <value> [<key> <value> ...]
 #
 # Creates or replaces a Secret through k3s kubectl without a value on any

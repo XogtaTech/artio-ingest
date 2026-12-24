@@ -258,7 +258,7 @@ for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/r
 	# which is how a guard against this defect failed to catch this defect.
 	# Comments go first so that prose naming a helper cannot fail a build.
 	called=$(sed 's/#.*//' "$rolefile" |
-		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|install_unit|docker_install|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
+		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|install_unit|docker_install|bucket_ready|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
 		grep -oE '[a-z0-9_]+$' | sort -u)
 	for fn in $called; do
 		skip=no

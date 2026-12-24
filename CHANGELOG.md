@@ -83,6 +83,9 @@ table again.
   failed when an old pod went away. It asks again until its time is up, and no
   one ask takes longer than 30 seconds: one could wait ten minutes for a pod
   that was gone.
+- Estate installer: installing a target again warned that it could not create
+  its bucket, because the bucket was there. A target that really has none now
+  fails its install; it used to report ready.
 
 ### Added
 - Estate installer: role `agent`, for a source host. The estate's one Orchestra
@@ -91,7 +94,8 @@ table again.
   that sees its own host's work only, and signs each run's evidence with a key
   made on that host. `estate.sh job` registers a contract as a job, `api` calls
   the Master, and `signed-bundle` exports a run's evidence to be verified
-  offline. See "Running jobs from Orchestra" in `docs/ESTATE.md`.
+  offline. A contract with an `extract.watermark_column` is registered as an
+  incremental load. See "Running jobs from Orchestra" in `docs/ESTATE.md`.
 - `tests/ship-s3`: artio-ship's `native` and `rclone` backends against a live
   S3 server over TLS, in CI. It found the artio-ship faults above.
 - artio-ship's manifest says of each file whether it was `sent` or `skipped`,

@@ -222,11 +222,9 @@ if [ "$ready" != yes ]; then
 	journalctl -u xogta-seaweedfs -n 25 --no-pager || true
 	fail "the object store never opened its S3 port on $THIS_BIND_IP:$S3_PORT"
 fi
-# Created through seaweed's own shell rather than an S3 client, so the install
-# needs no second tool and no signed request.
-printf 's3.bucket.create -name %s\n' "$BUCKET" |
-	timeout 60 weed shell -master "$THIS_BIND_IP:$MASTER_PORT" >/dev/null 2>&1 ||
-	warn "could not create the bucket; create it with: weed shell -master $THIS_BIND_IP:$MASTER_PORT"
+# Every load goes there, so a target without it is not one.
+bucket_ready "$THIS_BIND_IP:$MASTER_PORT" "$BUCKET" ||
+	fail "the object store has no bucket $BUCKET and did not create it (its answer is above)"
 say "object store on https://$THIS_BIND_IP:$S3_PORT, bucket $BUCKET"
 
 step "catalog"
