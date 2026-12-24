@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.10.7 — unreleased
+
+### Fixed
+- Estate installer: upgrading a host that runs Artio Orchestra could report
+  "the master pods are not Ready" after a good upgrade, because the wait
+  failed when an old pod went away. It asks again until its time is up.
+
 ## v1.10.6 — 2026-12-24
 
 artio-extract changes and is released as `artio-extract/v1.8.4`. The other

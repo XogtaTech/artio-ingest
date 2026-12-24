@@ -446,6 +446,9 @@ jobs:
       # A failover that stopped part-way is finished by running it again.
       - name: an interrupted promote is finished, not refused or reversed
         run: release/estate/test/promote-resume-test.sh
+      # An upgrade's old pod going away is not a failed upgrade.
+      - name: the wait for pods outlives one that goes away
+        run: release/estate/test/until-ready-test.sh
       # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
       # is back: a static timer-driven oneshot, inactive between runs, is not
       # waited on, and a failed unit is not passed.
