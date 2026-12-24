@@ -16,6 +16,10 @@
 #                          synchronous standby (after a forced promote)
 #   sh estate.sh replication custody|keyring
 #                          pg_stat_replication as the vault's primary sees it
+#   sh estate.sh key-custody custody|keyring move|check|forget|back
+#                          move a vault's keys into the estate's KMS, check them
+#                          on the primary and the standby, destroy the old copies
+#                          (see "key custody" below)
 #   sh estate.sh reveal <host> <namespace.table> <label> [both|card|subject|none]
 #                          read a protected Iceberg table back to clear values
 #                          under the estate's reveal grant, and match the run to
@@ -84,6 +88,7 @@ set -eu
 INVENTORY=${INVENTORY:-./estate.inventory}
 STATE=${ESTATE_STATE:-./estate-state}
 DIST=${ESTATE_DIST:-./dist-estate}
+KMS_DIR=${KMS_DIR:-./estate-kms}
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
@@ -353,6 +358,20 @@ write_host_conf() {
 		# custody/setup.sh, "unseal"): local, from a key encrypted to the host,
 		# or manual, by an operator with "sh estate.sh unseal".
 		has_role "$role" custody && printf 'VAULT_UNSEAL=%s\n' "$VAULT_UNSEAL"
+		# The KMS that keeps a vault's keys, if one does ("key custody" below).
+		# key-custody moves them into it; this only says which.
+		if [ "${KEY_CUSTODY:-files}" != files ]; then
+			names="KEY_CUSTODY"
+			has_role "$role" keyring && names="$names KMS_KEY_KEYRING KMS_KEY_KEYRING_RESTRICTED"
+			has_role "$role" custody && names="$names KMS_KEY_CUSTODY_INDEX KMS_KEY_CUSTODY_DEK"
+			if [ "$names" != KEY_CUSTODY ]; then
+				for k in $names; do
+					eval "v=\${$k:-}"
+					[ -n "$v" ] || fail "KEY_CUSTODY=$KEY_CUSTODY needs $k in the inventory"
+					printf '%s=%s\n' "$k" "$v"
+				done
+			fi
+		fi
 		if has_role "$role" standby; then
 			of=$(printf '%s' "$extras" | tr ' ' '\n' | sed -n 's/^STANDBY_OF=//p')
 			[ -n "$of" ] || fail "$name is a standby with no STANDBY_OF=..."
@@ -562,8 +581,31 @@ push_host() {
 	[ -r "$STATE/prometheus.yml" ] && has_role "$roles" orchestra &&
 		scp -q "$STATE/prometheus.yml" "$SSH_USER@$public:/etc/xogta/prometheus.yml"
 	push_reveal "$name" "$roles" "$public"
+	push_kms "$name" "$roles" "$public"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; true"
+}
+
+# push_kms <name> <roles> <public>: each service's KMS identity, to the host that
+# runs it. The custodian's and rotate's are never pushed: "key-custody move" lends
+# them for as long as it runs.
+push_kms() {
+	[ "${KEY_CUSTODY:-files}" != files ] || return 0
+	ids=""
+	has_role "$2" keyring && ids="$ids keyring"
+	has_role "$2" custody && ids="$ids custody-hmac custody-vault"
+	for i in $ids; do
+		[ -s "$KMS_DIR/$i/kms.env" ] || fail "no $KMS_DIR/$i/kms.env: the KMS identity of $i"
+		send_dir "$KMS_DIR/$i" "$3" "/etc/xogta/kms.pushed/$i"
+	done
+}
+
+# send_dir <directory> <public> <remote directory>: its files, over ssh's stdin,
+# readable by root alone until a role gives them to a service.
+send_dir() {
+	tar -C "$1" --exclude='._*' -cf - . | COPYFILE_DISABLE=1 ssh "$SSH_USER@$2" "
+		umask 077 && mkdir -p '$3' && tar -C '$3' --no-same-owner -xf - && chmod 0700 '$3' && find '$3' -type f -exec chmod 0400 {} +" ||
+		fail "could not send $1"
 }
 
 cmd_push() {
@@ -1477,7 +1519,7 @@ bad=""
 have=$(sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /etc/xogta/secrets.env 2>/dev/null | sort -u | paste -sd" " -)
 [ "$have" = "$WANT" ] || bad="$bad secrets.env names [$have], its roles use [$WANT];"
 [ "$(stat -c %a /etc/xogta/secrets.env 2>/dev/null)" = 600 ] || bad="$bad secrets.env is not 0600;"
-for f in /run/xogta/vault-operator.env /run/xogta/vault-handoff.env; do
+for f in /run/xogta/vault-operator.env /run/xogta/vault-handoff.env /run/xogta/kms-custodian /run/xogta/kms-rotate; do
 	[ -e "$f" ] && bad="$bad $f exists;"
 done
 hit=$(grep -rlsE "^(VAULT_ROOT_TOKEN|VAULT_TOKEN|VAULT_UNSEAL_KEY|VAULT_INSTALLER_SECRET_ID|ROTATE_SID|GATEWAY_VAULT_CRED|TOKENIZE_STORE_CRED)=" /etc/xogta | paste -sd" " -)
@@ -1492,6 +1534,11 @@ key=no; [ -e /etc/xogta/reveal/issuer.key ] && key=yes
 [ "$key" = "$ISSUER" ] || bad="$bad the identity issuer signing key is here: $key, should be: $ISSUER;"
 key=no; [ -e /etc/xogta/agent/signing-key.pem ] && key=yes
 [ "$key" = "$AGENT" ] || bad="$bad an Agent signing key is here: $key, should be: $AGENT;"
+for d in /etc/xogta/kms/*/ /etc/xogta/kms.pushed/*/; do
+	[ -d "$d" ] || continue
+	[ -z "$(find "$d" \( -perm /077 -a -type f \) -print -quit)" ] || bad="$bad a KMS identity in $d is open to others;"
+done
+[ ! -e /etc/xogta/keyring-kms.env ] || [ ! -e /etc/xogta/keyring/kek ] || echo "(hex KEKs are still here beside the KMS: estate.sh key-custody keyring forget)"
 if [ -n "$bad" ]; then echo "FAIL$bad"; else echo "ok: [$have]"; fi
 '
 
@@ -1563,6 +1610,10 @@ status_one() {
 			pg_lsclusters -h 2>/dev/null | awk "{printf \"  postgres %s %s %s\n\", \$2, \$3, \$4}"
 		command -v wg >/dev/null 2>&1 && wg show 2>/dev/null |
 			awk "/interface|latest handshake/ {print \"  \" \$0}"
+		for r in keyring custody; do
+			s=/opt/xogta/$r/current/role/key-custody.sh
+			[ ! -r $s ] || sh $s state 2>/dev/null | sed "s/^/  $r /"
+		done
 		[ ! -e /etc/xogta/agent/agent.env ] ||
 			echo "  agent: $(docker inspect -f "{{.State.Status}}, {{.State.Health.Status}}" xogta-orchestra-agent 2>/dev/null || echo "not running")"
 		df -h /srv/pg /srv/xogta 2>/dev/null | awk "NR>1 {printf \"  disk %s %s used of %s\n\", \$6, \$5, \$2}"
@@ -1609,6 +1660,10 @@ cmd_status() { load_inventory; hosts_each status_one; }
 # part-way is finished by running it again: it does not fail back until the
 # DSN files name the new primary, which is the last thing a promote does.
 #
+# The services that hold a key are frozen meanwhile, not stopped, and then read
+# their DSN file again (hold and follow, below): stopped, they would have to be
+# given the key again by whatever keeps it, which may be down as well.
+#
 # The rebuilt side gets a fresh base backup. That is the whole database over
 # the network: minutes for a rehearsal, longer for a vault holding hundreds of
 # millions of keys, and the vault does not mint until it is done, because both
@@ -1637,6 +1692,7 @@ cmd_status() { load_inventory; hosts_each status_one; }
 # shellcheck disable=SC2016 # PROMOTE_SCRIPT runs on the remote host, so its $ expansions must happen there; the single quotes are the point
 PROMOTE_SCRIPT='
 set -eu
+HOLD=${HOLD:-}
 for r in custody keyring standby; do
 	if [ -r /opt/xogta/$r/current/role/lib.sh ]; then . /opt/xogta/$r/current/role/lib.sh; break; fi
 done
@@ -1673,8 +1729,39 @@ pg_down() {
 		[ "$rc" -eq 2 ] || { WHY="something answers on $h:$PORT"; return 1; }
 	done
 }
+# The units that hold a key are held rather than stopped while the database
+# changes hands, when they can follow it (ExecReload, from this release on):
+# frozen, they write nothing and forget nothing. Stopped, they would have to be
+# given their key again, and whatever keeps it may be down.
+holds() { [ "$(systemctl show "$1" -p CanReload --value 2>/dev/null)" = yes ] && systemctl is-active --quiet "$1"; }
+frozen() { [ "$(systemctl show "$1" -p FreezerState --value 2>/dev/null)" = frozen ]; }
+hold() {
+	holds "$1" || return 1
+	frozen "$1" || systemctl freeze "$1" >/dev/null 2>&1 || return 1
+	frozen "$1"
+}
+# follow: a held unit reads its DSN file again before anything else it does, and
+# says so in its journal. The signal waits for it while it is frozen.
+follow() {
+	since=$(date +%s)
+	systemctl kill -s HUP --kill-whom=main "$1" || return 1
+	systemctl thaw "$1" || return 1
+	n=0; until journalctl -u "$1" --since "@$since" -o cat --no-pager | grep -q "SIGHUP: on the database"; do
+		n=$((n + 1)); [ $n -lt 60 ] || { journalctl -u "$1" --since "@$since" -o cat --no-pager | tail -n 5 >&2; return 1; }; sleep 1
+	done
+	echo "followed: $1 is on the new primary, with the keys it held"
+}
 start_units() {
-	systemctl ${START_VERB:-start} $UNITS
+	for u in $HOLD; do if frozen "$u"; then systemctl thaw "$u"; fi; done
+	# A restart (after rejoin) is for the units that hold nothing.
+	if [ "${START_VERB:-start}" = restart ]; then
+		for u in $UNITS; do
+			case " $HOLD " in *" $u "* ) if holds "$u"; then continue; fi ;; esac
+			systemctl restart "$u"
+		done
+	else
+		systemctl start $UNITS
+	fi
 	for p in $READY_PORTS; do
 		wait_http "http://$THIS_BIND_IP:$p/ready" 120 || fail "nothing ready on $THIS_BIND_IP:$p"
 	done
@@ -1691,11 +1778,15 @@ fence )
 	# Neither half reports success it has not checked: the exit status of a
 	# stop is only a hint, what is still running afterwards is the answer.
 	if [ -n "$UNITS" ]; then
-		systemctl stop $UNITS >/dev/null 2>&1 || true
+		stopped="" held=""
 		for u in $UNITS; do
+			case " $HOLD " in *" $u "* ) if hold "$u"; then held="$held $u"; continue; fi ;; esac
+			systemctl stop "$u" >/dev/null 2>&1 || true
 			if systemctl is-active --quiet "$u"; then fail "$u is still active after systemctl stop"; fi
+			stopped="$stopped $u"
 		done
-		echo "stopped: $UNITS"
+		[ -z "$stopped" ] || echo "stopped:$stopped"
+		[ -z "$held" ] || echo "held, with the keys they opened at start:$held"
 	fi
 	if [ -n "$CL" ]; then
 		pg_ctlcluster "$PG_VERSION" "$CL" stop -m fast >/dev/null 2>&1 ||
@@ -1755,6 +1846,9 @@ repoint )
 		chmod --reference="$f" "$f.new"; chown --reference="$f" "$f.new"
 		mv -f "$f.new" "$f"
 	done
+	for u in $HOLD; do
+		if frozen "$u"; then follow "$u" || fail "$u did not follow the database; it says why in its journal"; fi
+	done
 	if [ -n "$READY_PORTS" ]; then
 		start_units
 		echo "repointed: the vault uses $DSN_HOST:$DSN_PORT and is ready"
@@ -1767,6 +1861,17 @@ repoint )
 start )
 	start_units
 	echo "started: $UNITS" ;;
+fingerprint )
+	# What the keys are checked by, read from this side: the vault id and the
+	# first rows each key opens. The same on both sides, or the side that differs
+	# would not open with the keys the other was checked with.
+	q() { su postgres -c "psql -p $PORT -d $DB -qtAc \"$1\""; }
+	case $DB in
+	keyring )
+		q "SELECT md5(string_agg(x, chr(10) ORDER BY x)) FROM (SELECT vault_id::text AS x FROM vault_state UNION ALL (SELECT subject_id || dek_version || md5(dek_ct) FROM subject WHERE dek_ct IS NOT NULL AND shredded_at IS NULL ORDER BY subject_id LIMIT 5) UNION ALL (SELECT subject_id || dek_version || md5(dek_ct) FROM retained_copy ORDER BY subject_id LIMIT 5)) s" ;;
+	* )
+		q "SELECT md5(string_agg(x, chr(10) ORDER BY x)) FROM (SELECT vault_id::text AS x FROM custody_vault UNION ALL SELECT generation::text || md5(check_hmac) FROM index_key_check UNION ALL (SELECT dek_version || md5(token) || md5(pan_ct) FROM vault ORDER BY token LIMIT 5)) s" ;;
+	esac ;;
 dsn )
 	set -- $DSN_FILES
 	sed -n "s#.*@\([^/@]*\)/.*#\1#p" "$1" | head -1 ;;
@@ -1778,7 +1883,7 @@ esac
 # promote_on <public> <env assignments...>: run PROMOTE_SCRIPT on a host.
 promote_on() {
 	h=$1; shift
-	printf '%s' "$PROMOTE_SCRIPT" | ssh -o ConnectTimeout=10 "$SSH_USER@$h" "env $* sh -s"
+	printf '%s' "$PROMOTE_SCRIPT" | ssh -o ConnectTimeout=10 "$SSH_USER@$h" "env $* HOLD='$HOLD' sh -s"
 }
 
 # promote_sides <vault>: sets the two sides and what the vault host runs.
@@ -1787,13 +1892,13 @@ promote_sides() {
 	case $vault in
 		custody )
 			DB=tokenization APPROLE=tok_app REPL_VAR=CUSTODY_REPL_PASS
-			UNITS="xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc"
+			UNITS="xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc" HOLD=xogta-tok-vaultsvc
 			START_UNITS="xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway"
 			DSN_FILES="/etc/xogta/custody/tokenize-dsn /etc/xogta/custody/vaultsvc-dsn"
 			READY_PORTS="9465 9466 9464" ;;
 		keyring )
 			DB=keyring APPROLE=keyvault_app REPL_VAR=KEYRING_REPL_PASS
-			UNITS="xogta-artio-keyringd" START_UNITS=$UNITS
+			UNITS="xogta-artio-keyringd" START_UNITS=$UNITS HOLD=$UNITS
 			DSN_FILES=/etc/xogta/keyring/dsn
 			READY_PORTS=${KEYRING_ADMIN_PORT:-18091} ;;
 		* ) fail "usage: estate.sh promote custody|keyring" ;;
@@ -2004,6 +2109,108 @@ cmd_replication() {
 	fi
 }
 
+# --------------------------------------------------------------- key custody
+#
+# KEY_CUSTODY in the inventory says what keeps the vaults' keys: files, the
+# default (the keyring's KEKs in hex files, custody's keys in its Vault's KV),
+# or a KMS by the name the daemons give it. An estate is installed on files and
+# moved, one vault at a time, new or old:
+#
+#   KEY_CUSTODY=vault-transit
+#   KMS_DIR=./estate-kms                     # the identities; see below
+#   KMS_KEY_KEYRING=transit/keyring-operational
+#   KMS_KEY_KEYRING_RESTRICTED=transit/keyring-restricted
+#   KMS_KEY_CUSTODY_INDEX=transit/custody-index
+#   KMS_KEY_CUSTODY_DEK=transit/custody-dek
+#
+# KMS_DIR has a directory for each identity: keyring, custody-hmac and
+# custody-vault for the services, custodian to wrap, and custody-rotate to read
+# stored cards back once. Each holds kms.env, the KMS's address, CA and
+# credential as VAR=value, and the files those name as @file. A service's goes to
+# its host with push; the other two stay here and are lent for one "move", in
+# the host's memory.
+#
+#   move     wraps the keys on the vault host and restarts it on them. A vault
+#            that does not come up goes back by itself. The old copies stay.
+#   check    asks the running vault what it made of its keys, and the standby
+#            whether it holds the rows and the vault id they were checked by.
+#   forget   check, on both sides, and then destroys the old copies on the host.
+#   back     returns to the old copies while there are any.
+
+# custody_sides <vault>: promote_sides, and which side is which now.
+custody_sides() {
+	promote_sides "$1"
+	pside=$(side_state "$A_PUB" "$A_CL" "$A_PORT") sside=$(side_state "$B_PUB" "$B_CL" "$B_PORT")
+}
+
+# standby_has_the_rows: both sides give the same fingerprint, one of them a
+# standby. A write between the two questions changes one answer, so it asks again.
+standby_has_the_rows() {
+	case $pside/$sside in
+		primary/standby | standby/primary ) ;;
+		* ) warn "$vault: $A_NAME/$A_CL is $pside and $B_NAME/$B_CL is $sside: there is no standby to check"; return 1 ;;
+	esac
+	for _ in 1 2 3 4 5; do
+		one=$(promote_on "$A_PUB" ACT=fingerprint CL="$A_CL" PORT="$A_PORT" DB="$DB") || true
+		two=$(promote_on "$B_PUB" ACT=fingerprint CL="$B_CL" PORT="$B_PORT" DB="$DB") || true
+		if [ -n "$one" ] && [ "$one" = "$two" ]; then
+			say "  standby: the same vault id and the same wrapped rows as the primary"
+			return 0
+		fi
+		sleep 2
+	done
+	warn "$vault: the standby does not hold what the primary's keys were checked by"
+	return 1
+}
+
+on_vault() { # on_vault <command>: the vault host's key-custody.sh
+	ssh "$SSH_USER@$A_PUB" "sh /opt/xogta/$vault/current/role/key-custody.sh $1"
+}
+
+cmd_key_custody() {
+	load_inventory
+	usage="usage: estate.sh key-custody custody|keyring move|check|forget|back"
+	case ${2:-} in move | check | forget | back ) ;; * ) fail "$usage" ;; esac
+	custody_sides "${1:-}"
+	case $2 in
+	move )
+		[ "${KEY_CUSTODY:-files}" != files ] || fail "the inventory has no KEY_CUSTODY; name the KMS first"
+		[ -s "$KMS_DIR/custodian/kms.env" ] || fail "no $KMS_DIR/custodian/kms.env: the identity that may wrap"
+		standby_has_the_rows || fail "$vault: nothing has been moved"
+		audit "key-custody $vault move: to $KEY_CUSTODY"
+		lent="/run/xogta/kms-custodian"
+		send_dir "$KMS_DIR/custodian" "$A_PUB" "$lent"
+		if [ "$vault" = custody ] && [ -s "$KMS_DIR/custody-rotate/kms.env" ]; then
+			send_dir "$KMS_DIR/custody-rotate" "$A_PUB" /run/xogta/kms-rotate
+		fi
+		rc=0; on_vault move </dev/null || rc=$?
+		ssh "$SSH_USER@$A_PUB" "rm -rf /run/xogta/kms-custodian /run/xogta/kms-rotate" </dev/null ||
+			warn "$A_NAME: /run/xogta/kms-custodian could not be removed; remove it, or restart the host"
+		[ "$rc" = 0 ] || fail "$vault: the move did not finish; the vault is on the keys it had"
+		standby_has_the_rows || warn "keep the old copies until \"estate.sh key-custody $vault check\" is clean"
+		say "$vault: moved. When \"estate.sh key-custody $vault check\" is clean: estate.sh key-custody $vault forget" ;;
+	check )
+		on_vault check </dev/null && standby_has_the_rows || fail "$vault: not clean; keep the old copies"
+		say "$vault: clean, on the primary and the standby" ;;
+	forget )
+		on_vault check </dev/null && standby_has_the_rows || fail "$vault: not clean; the old copies stay"
+		audit "key-custody $vault forget: destroying the old copies on $A_NAME"
+		if [ "$vault" = custody ]; then
+			op="$STATE/$A_NAME/vault-operator.env"
+			ids=$(for k in VAULT_INSTALLER_ROLE_ID VAULT_INSTALLER_SECRET_ID; do
+				sed -n "s/^$k='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" "$op" 2>/dev/null
+			done)
+			[ "$(printf '%s\n' "$ids" | grep -c .)" = 2 ] || fail "$op does not hold the installer's AppRole; deleting from the KV needs it (restore it from your secure store)"
+			printf '%s\n' "$ids" | on_vault forget
+		else
+			on_vault forget </dev/null
+		fi || fail "$vault: the old copies were not all destroyed" ;;
+	back )
+		audit "key-custody $vault back"
+		on_vault back </dev/null || fail "$vault: could not go back" ;;
+	esac
+}
+
 case ${1:-} in
 	init )    shift; cmd_init "$@" ;;
 	push )    shift; cmd_push "$@" ;;
@@ -2017,10 +2224,11 @@ case ${1:-} in
 	promote ) shift; cmd_promote "$@" ;;
 	rejoin )  shift; cmd_rejoin "$@" ;;
 	replication ) shift; cmd_replication "$@" ;;
+	key-custody ) shift; cmd_key_custody "$@" ;;
 	reveal )  shift; cmd_reveal "$@" ;;
 	reveal-upstream ) shift; cmd_reveal_upstream "$@" ;;
 	job )     shift; cmd_job "$@" ;;
 	api )     shift; cmd_api "$@" ;;
 	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
-	* ) sed -n '2,52p' "$0"; exit 2 ;;
+	* ) sed -n '2,56p' "$0"; exit 2 ;;
 esac

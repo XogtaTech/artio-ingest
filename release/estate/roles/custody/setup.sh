@@ -363,10 +363,23 @@ step "key material and policies"
 # version of each: a KV version is a key generation, and k2 exists only after a
 # rotation makes it. Asked of the metadata: the installer may create a key
 # but never read one.
-vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
-vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
+# Not when they are in a KMS (key-custody.sh), where the KV may hold none.
+if [ -e /etc/xogta/custody-kms-hmac.env ]; then
+	for k in k_index dek; do
+		ls "$CONF/keys/$k".[0-9]* >/dev/null 2>&1 ||
+			fail "custody's keys are in a KMS, and no wrapped $k is in $CONF/keys. Restore it from backup."
+	done
+	for i in hmac vault; do kms_identity "custody-$i" tok; done
+	# The services do not read this host's Vault, and do not wait for it.
+	unseal_requires=""
+	say "k_index and the DEK are kept in a KMS; the wrapped ones stay as they are"
+else
+	vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
+		vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
+	vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
+		vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
+	unseal_requires="Requires=xogta-vault-unseal.service"
+fi
 
 # The capability split, as policy. This is the part the code cannot do for
 # itself: the two services must be unable to hold each other's key, and here
@@ -482,6 +495,10 @@ else
 	"$BIN/tok-schemagen" -partitions "$PARTITIONS" |
 		su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
 fi
+# The two tables a database from an earlier release lacks; safe to apply again.
+"$BIN/tok-schemagen" -key-custody | 
+	su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null 2>&1 ||
+	fail "could not add the key custody tables to the database"
 if [ ! -f "$STATE/shards/.initialised" ]; then
 	"$BIN/tok-shardinit" -dir "$STATE/shards" -partitions "$PARTITIONS" >/dev/null
 	touch "$STATE/shards/.initialised"
@@ -580,24 +597,31 @@ custody_put vaultsvc-dsn "$DSN"
 write_secret_env /etc/xogta/custody-runtime.env \
 	"TOKENIZE_DSN_FILE=$CONF/tokenize-dsn" "VAULT_DSN_FILE=$CONF/vaultsvc-dsn" \
 	"VAULT_ADDR=https://127.0.0.1:$VAULT_PORT" "VAULT_CACERT=$TLS/ca.pem" \
-	"HMAC_RID=$HMAC_RID" "VAULT_RID=$VAULT_RID"
+	"HMAC_RID=$HMAC_RID" "VAULT_RID=$VAULT_RID" \
+	"HMAC_CUSTODY_ARGS=-vault-addr https://127.0.0.1:$VAULT_PORT -vault-ca-cert $TLS/ca.pem -vault-role-id $HMAC_RID -vault-secret-id-file $CONF/hmac-secret-id" \
+	"VAULT_CUSTODY_ARGS=-vault-addr https://127.0.0.1:$VAULT_PORT -vault-ca-cert $TLS/ca.pem -vault-role-id $VAULT_RID -vault-secret-id-file $CONF/vaultsvc-secret-id"
+# Where the two that hold a key get it from: HMAC_CUSTODY_ARGS and
+# VAULT_CUSTODY_ARGS, this host's Vault above, or a KMS when key-custody.sh has
+# written custody-kms-hmac.env and custody-kms-vault.env, which are read after.
 
 install_unit xogta-tok-hmacsvc.service <<EOF
 [Unit]
 Description=xogtatech custody HMAC service (k_index)
 After=vault.service xogta-vault-unseal.service
-Requires=xogta-vault-unseal.service
+$unseal_requires
+# While whatever opens its key is down it exits, and is started again.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
+EnvironmentFile=-/etc/xogta/custody-kms-hmac.env
+EnvironmentFile=-/etc/xogta/kms/custody-hmac.env
 RuntimeDirectory=tokenization
 RuntimeDirectoryMode=0750
-ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock \\
-  -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
-  -vault-role-id \${HMAC_RID} -vault-secret-id-file $CONF/hmac-secret-id -require-secret-files
+ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock -require-secret-files \$HMAC_CUSTODY_ARGS
 Restart=on-failure
 RestartSec=5s
 AmbientCapabilities=CAP_IPC_LOCK
@@ -618,13 +642,16 @@ install_unit xogta-tok-vaultsvc.service <<EOF
 [Unit]
 Description=xogtatech custody vault service (DEK, sealed card numbers)
 After=postgresql@$PG_VERSION-custody.service xogta-vault-unseal.service
-Requires=xogta-vault-unseal.service
+$unseal_requires
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
+EnvironmentFile=-/etc/xogta/custody-kms-vault.env
+EnvironmentFile=-/etc/xogta/kms/custody-vault.env
 Environment=GOGC=$XOGTA_GOGC
 # Its fetch audit lines are the record of who decrypted what; journald's
 # default rate limit (10,000 lines in 30 s per service) would drop them
@@ -633,8 +660,10 @@ LogRateLimitIntervalSec=0
 ExecStart=$BIN/tok-vaultsvc -addr 127.0.0.1:$VAULTSVC_PORT -admin-addr $THIS_BIND_IP:9465 \\
   -principals $CONF/vault-principals.json \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
-  -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
-  -vault-role-id \${VAULT_RID} -vault-secret-id-file $CONF/vaultsvc-secret-id -require-secret-files
+  -require-secret-files \$VAULT_CUSTODY_ARGS
+# Follow the database its DSN file names, with the DEK it holds: a failover must
+# not need a restart (estate.sh promote).
+ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
 RestartSec=5s
 AmbientCapabilities=CAP_IPC_LOCK

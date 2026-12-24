@@ -508,15 +508,23 @@ standby:
     sh estate.sh promote custody      # or keyring
     sh estate.sh replication custody  # pg_stat_replication on the new primary
 
-It stops the vault's services, fences the old primary, promotes the standby
+It stops the vault's services that hold no key and holds the ones that do,
+`artio-keyringd` and custody's `vaultsvc`, where they are: frozen, so nothing
+writes while the database changes hands. It fences the old primary, promotes the standby
 (which then serves the estate certificate and admits the vault host's
 application role over TLS), rebuilds the old primary as the new synchronous
 standby from a fresh base backup, points the services' DSN files at the new
-primary and waits for them to be ready. Both vaults refuse to mint without a
+primary and waits for them to be ready. The two held services read their DSN file
+again and go on with the keys they opened at start: a failover asks nothing for a
+key, so it works while the KMS that keeps them, or custody's own Vault, is down. Both vaults refuse to mint without a
 synchronous standby, so minting resumes once the rebuild is synchronous.
 Running the same command again fails back. If a promote stops part-way (the
 network goes, or the rebuild fails), the vault stays stopped and the command
 says so; run it again and it finishes that failover before anything else.
+
+A vault installed by v1.10.7 or earlier cannot follow its database. There
+`promote` stops and starts every service, as it did; an install of this release
+changes that.
 
 **Fencing fails closed.** After stopping the services and the old primary's
 cluster, `promote` checks on that host that the services are inactive and the
@@ -553,6 +561,88 @@ a lost vault host is a reinstall of that host against the promoted database
 (the override promotes the standby and stops there).
 The rebuild copies the whole database, and the old primary's data directory
 is kept beside it as `<cluster>.stale-<time>`; budget the disk for both.
+
+## Keys in a KMS
+
+By default the keyring's two KEKs are hex files on its host, and custody's
+`k_index` and DEK are secrets in the HashiCorp Vault on its own. `KEY_CUSTODY`
+names a KMS to keep them in instead: `vault-transit`, `ranger-kms` or `aws-kms`.
+What that protects, and what it does not, is in
+[artio-keyring's ADR 0003](https://github.com/xogtatech/artio-keyring/blob/main/docs/adr/0003-keks-are-wrapped-by-a-kms.md)
+and [artio-custody's ADR 0001](https://github.com/xogtatech/artio-custody/blob/main/docs/adr/0001-keys-wrapped-by-a-kms.md).
+
+An estate is installed on files and then moved, one vault at a time, whether it
+is new or holds data. No row and no token changes.
+
+**1. In the KMS,** make four keys and an identity for each of these. No identity
+gets more than its line.
+
+| `KMS_DIR/` | May | Where it goes |
+|---|---|---|
+| `keyring` | open both keyring keys | the keyring host |
+| `custody-hmac` | open the index key | the custody host |
+| `custody-vault` | open the DEK's key | the custody host |
+| `custodian` | create under all four | nowhere: lent to the host for one `move` |
+| `custody-rotate` (optional) | open both custody keys | nowhere: lent for one `move`, to read stored cards back |
+
+Each is a directory with a `kms.env`, the KMS's address, CA and credential in the
+variables its own clients use, and the files those name, written `@file`:
+
+    # KMS_DIR/keyring/kms.env for Vault Transit
+    VAULT_ADDR=https://vault.bank.example:8200
+    VAULT_CACERT=@ca.pem
+    VAULT_ROLE_ID=6f2c…
+    VAULT_SECRET_ID_FILE=@secret-id
+
+    # and for Ranger KMS
+    RANGER_KMS_URL=https://kms.bank.example:9494/kms
+    RANGER_KMS_CACERT=@ca.pem
+    RANGER_KMS_PRINCIPAL=artio-keyring@BANK.EXAMPLE
+    RANGER_KMS_KEYTAB=@artio-keyring.keytab
+    KRB5_CONFIG=@krb5.conf
+
+A secret id must not be single-use: a service logs in at every start.
+
+**2. In the inventory:**
+
+    KEY_CUSTODY=vault-transit
+    KMS_DIR=./estate-kms
+    KMS_KEY_KEYRING=transit/keyring-operational
+    KMS_KEY_KEYRING_RESTRICTED=transit/keyring-restricted
+    KMS_KEY_CUSTODY_INDEX=transit/custody-index
+    KMS_KEY_CUSTODY_DEK=transit/custody-dek
+
+**3. Install this release, then move:**
+
+    sh estate.sh init && sh estate.sh push && ONLY="kr cu" sh estate.sh install
+    sh estate.sh key-custody keyring move
+    sh estate.sh key-custody keyring check
+    sh estate.sh key-custody keyring forget
+    # and the same three for custody
+
+- `move` wraps the keys on the vault host and restarts it on them. If the vault
+  does not come up it goes back to the keys it had, and says so. The vault does
+  not serve while it restarts.
+- `check` is clean when the running vault has opened stored rows with every key
+  it holds rows for, and the standby has the same vault id and the same wrapped
+  rows. Until it is, keep the old copies.
+- `forget` runs `check` again, on both sides, and only then destroys the hex
+  files, or deletes both keys with every version from custody's Vault. It cannot
+  reach backups, snapshots and images of the host: those still hold the keys.
+  Destroy them, or rotate.
+- `back` returns to the old copies while there are any.
+
+`status` says what keeps each vault's keys. `install` over a moved vault leaves
+its keys where they are. `verify` fails a host where a lent identity was left.
+
+**When the KMS is down** nothing that runs is affected, `promote` and `rejoin`
+included. A vault host that restarts then waits, and comes up by itself when the
+KMS is back. **When its key is lost, so is the vault**: protect it from deletion,
+and back the KMS up as you would the vault. Back up `/etc/xogta/keyring/kms` and
+`/etc/xogta/custody/keys` as well; without the KMS they are worth nothing.
+
+A lost vault host is reinstalled, as before. It needs those wrapped files from
+backup, and the KMS.
 
 ## Reading data back: reveal
 

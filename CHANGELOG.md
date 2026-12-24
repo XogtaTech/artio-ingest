@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Estate installer: `KEY_CUSTODY` names a KMS (HashiCorp Vault Transit, Ranger
+  KMS or AWS KMS) to keep the vaults' keys, and `estate.sh key-custody
+  keyring|custody move|check|forget|back` moves an installed vault into it, checks
+  the keys on the primary and the standby, and destroys the old copies. The
+  default is unchanged. Needs artio-keyring v1.7.0 and artio-custody v1.7.0
+  (docs/ESTATE.md, "Keys in a KMS").
+
+### Changed
+- Estate installer: `promote` and `rejoin` no longer restart the two services
+  that hold a key, `artio-keyringd` and custody's `vaultsvc`. They are frozen while
+  the database changes hands and then follow it, so a failover needs neither a KMS
+  nor custody's Vault to be up. A vault installed by an earlier release is stopped
+  and started as before.
+- Estate installer: a vault service that cannot get its key is started again for
+  as long as it takes; systemd no longer gives up on it.
+
 ## v1.10.7 — 2026-12-24
 
 Five modules change and are released with it: `artio-extract/v1.8.5`,

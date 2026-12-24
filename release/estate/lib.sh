@@ -148,6 +148,55 @@ write_secret_env() {
 	chown root:root "$path"
 }
 
+# ------------------------------------------------- keys kept in a KMS --
+#
+# KEY_CUSTODY in the inventory names a KMS (docs/ESTATE.md, "Keys in a KMS"). A
+# service's identity there is a directory: kms.env, one VAR=value to a line as
+# the KMS's own clients name them, and the files those name, written @file. No
+# value may hold a space. Nothing here knows which KMS it is.
+
+# kms_env <directory>: its variables, with @file made a path.
+kms_env() {
+	[ -s "$1/kms.env" ] || fail "no $1/kms.env: the KMS identity is missing (KMS_DIR in the inventory)"
+	! grep -v '^#' "$1/kms.env" | grep -q '[^#]* ' || fail "$1/kms.env has a space in a line; it is VAR=value, unquoted"
+	sed -e '/^#/d' -e '/^$/d' -e "s#=@#=$1/#" "$1/kms.env"
+}
+
+# kms_identity <name> <user>: what push brought for a service's KMS identity
+# becomes that service's alone, in /etc/xogta/kms/<name>, with <name>.env beside it
+# for its unit. push leaves it aside and does not replace what a running service
+# reads: it would belong to root, and the service's next start would fail.
+kms_identity() {
+	pushed=/etc/xogta/kms.pushed/$1 own=/etc/xogta/kms/$1
+	install -d -m 0755 /etc/xogta/kms
+	if [ -s "$pushed/kms.env" ]; then
+		install -d -m 0500 -o "$2" -g "$2" "$own"
+		for f in "$pushed"/*; do install -m 0400 -o "$2" -g "$2" "$f" "$own/${f##*/}"; done
+	fi
+	[ -s "$own/kms.env" ] || fail "no $own/kms.env: the KMS identity is missing (KMS_DIR in the inventory, then push)"
+	# shellcheck disable=SC2046 # one VAR=value to a word
+	write_secret_env "$own.env" $(kms_env "$own")
+}
+
+# unit_log <unit>: its journal since it last started.
+unit_log() {
+	journalctl -u "$1" --since "$(systemctl show "$1" -p ExecMainStartTimestamp --value)" -o cat --no-pager
+}
+
+# vault_db <dsn file> <query>: asks the database a vault's DSN names, wherever
+# its primary is now. The password goes in the environment, not on a command
+# line.
+vault_db() (
+	dsn=$(cat "$1") rest=${dsn#*://}
+	PGUSER=${rest%%:*} rest=${rest#*:}
+	PGPASSWORD=${rest%%@*} rest=${rest#*@}
+	at=${rest%%/*} rest=${rest#*/}
+	PGHOST=${at%:*} PGPORT=${at##*:} PGDATABASE=${rest%%\?*}
+	PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem
+	export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE PGSSLMODE PGSSLROOTCERT
+	psql -qtAc "$2"
+)
+
 ensure_user() {
 	id -u "$1" >/dev/null 2>&1 && return 0
 	useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$1"

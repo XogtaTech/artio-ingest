@@ -191,7 +191,17 @@ keyring_put() {
 # 1. What a new host does not have yet. The KEKs only on a host that has never
 # had any: an env file without them, or one KEK without the other, means
 # something was lost, and generating would hide it.
-if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
+#
+# A vault whose KEKs are in a KMS (key-custody.sh) has them wrapped in
+# $SECRETS/kms and may have no hex left; none is made.
+KMS_STATE=/etc/xogta/keyring-kms.env
+if [ -e "$KMS_STATE" ]; then
+	[ -s "$SECRETS/kms/kek" ] && [ -s "$SECRETS/kms/kek-restricted" ] ||
+		fail "$KMS_STATE says the KEKs are in a KMS, and a wrapped one is missing from $SECRETS/kms. Restore it from backup."
+	# The identity as this push brought it.
+	kms_identity keyring keyvault
+	say "the KEKs are kept in a KMS; the wrapped ones stay as they are"
+elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
 		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
 	keyring_put kek "$(rand_hex 32)"
@@ -253,8 +263,11 @@ keyringd_once() {
 		set -a
 		# shellcheck disable=SC1090 # $ENVFILE is /etc/xogta/keyring.env, which this script writes above
 		. "$ENVFILE"
+		# shellcheck disable=SC1090 # written by key-custody.sh when the KEKs are in a KMS
+		[ ! -e "$KMS_STATE" ] || { . "$KMS_STATE"; . /etc/xogta/kms/keyring.env; }
 		set +a
-		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files "$@"
+		# shellcheck disable=SC2086 # KEYRING_CUSTODY_ARGS is flags, one to a word, or nothing
+		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files ${KEYRING_CUSTODY_ARGS:-} "$@"
 	)
 }
 keyringd_once -migrate
@@ -282,14 +295,21 @@ install_unit xogta-artio-keyringd.service <<EOF
 [Unit]
 Description=xogtatech keyring key vault
 After=network-online.target postgresql@$PG_VERSION-keyring.service
-Wants=network-online.target
-Requires=postgresql@$PG_VERSION-keyring.service
+# Wants and not Requires: when the database fails over, the cluster on this host
+# is stopped, and that must not stop the daemon, which follows the database.
+Wants=network-online.target postgresql@$PG_VERSION-keyring.service
+# With its KEKs in a KMS that is down, it tries for 45 seconds and exits, and
+# has to be started again for as long as that lasts.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=keyvault
 Group=keyvault
 EnvironmentFile=$ENVFILE
+# KEYRING_CUSTODY_ARGS, the wrapped KEKs and the KMS identity, when there is one.
+EnvironmentFile=-$KMS_STATE
+EnvironmentFile=-/etc/xogta/kms/keyring.env
 Environment=GOGC=$XOGTA_GOGC
 # Its reveal audit lines, one per request, are the record of who opened what;
 # journald's default rate limit would drop them under a bulk reveal.
@@ -299,7 +319,10 @@ ExecStart=$XOGTA_INSTALL_DIR/current/bin/artio-keyringd \\
   -admin-addr $THIS_BIND_IP:$KEYRING_ADMIN_PORT \\
   -index $STATE/resolve.idx \\
   -tls-cert $STATE/tls.crt -tls-key $STATE/tls.key -client-ca $STATE/ca.pem \\
-  -kek-version 1 -require-secret-files${reveal_args:+ $reveal_args}
+  -kek-version 1 -require-secret-files${reveal_args:+ $reveal_args} \$KEYRING_CUSTODY_ARGS
+# Follow the database its DSN file names, with the KEKs it holds: a failover
+# must not need a restart (estate.sh promote).
+ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
 RestartSec=5s
 # artio-keyringd locks its heap so keys cannot reach swap or a core dump. Without

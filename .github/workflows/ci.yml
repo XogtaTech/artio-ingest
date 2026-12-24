@@ -448,7 +448,7 @@ jobs:
           persist-credentials: false
       - name: shellcheck
         run: |
-          shellcheck -S warning release/estate/lib.sh release/estate/estate.sh release/estate/roles/*/setup.sh \
+          shellcheck -S warning release/estate/lib.sh release/estate/estate.sh release/estate/roles/*/setup.sh release/estate/roles/*/key-custody.sh \
             release/estate/roles/agent/start.sh release/estate/roles/agent/job.sh release/estate/roles/orchestra/agent-keys.sh \
             release/estate/roles/source/run.sh release/estate/roles/target/reveal.sh \
             release/estate/package-estate.sh release/estate/rehearse-lxd.sh release/estate/test/*.sh
@@ -468,6 +468,10 @@ jobs:
       # A failover that stopped part-way is finished by running it again.
       - name: an interrupted promote is finished, not refused or reversed
         run: release/estate/test/promote-resume-test.sh
+      # A vault's keys are destroyed only when both sides are clean, and the
+      # identity lent for a move is taken back however it ends.
+      - name: key custody refuses what it must, and gives back what it borrows
+        run: release/estate/test/key-custody-test.sh
       # An upgrade's old pod going away is not a failed upgrade.
       - name: the wait for pods outlives one that goes away
         run: release/estate/test/until-ready-test.sh

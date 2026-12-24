@@ -133,6 +133,7 @@ artio-custody/tokenizesvc:./cmd/tokenize:tok-tokenize
 artio-custody/vaultsvc:./cmd/vaultsvc:tok-vaultsvc
 artio-custody/hmacsvc:./cmd/hmacsvc:tok-hmacsvc
 artio-custody/rotatesvc:./cmd/rotate:tok-rotate
+artio-custody/keycustody:./cmd/tok-keys:tok-keys
 artio-custody/core:./cmd/schemagen:tok-schemagen
 artio-custody/core:./cmd/shardinit:tok-shardinit"
 
@@ -250,7 +251,7 @@ pg_stat_replication pg_stat_wal_receiver pg_read_all_stats pg_is_in_recovery
 pg_prewarm pg_roles pg_authid pg_replication_slots pg_tables pg_class pg_namespace
 tls_cert_file tls_key_file tls_min_version"
 
-for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/roles/*/run.sh; do
+for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/roles/*/run.sh "$here"/release/estate/roles/*/key-custody.sh; do
 	[ -r "$rolefile" ] || continue
 	# Command position is not only the start of a line: the helper that went
 	# missing was reached through "if pg_tls ...", and mem_mb is only ever
@@ -258,7 +259,7 @@ for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/r
 	# which is how a guard against this defect failed to catch this defect.
 	# Comments go first so that prose naming a helper cannot fail a build.
 	called=$(sed 's/#.*//' "$rolefile" |
-		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|install_unit|docker_install|bucket_ready|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
+		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|kms_[a-z0-9_]+|unit_log|vault_db|install_unit|docker_install|bucket_ready|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
 		grep -oE '[a-z0-9_]+$' | sort -u)
 	for fn in $called; do
 		skip=no
