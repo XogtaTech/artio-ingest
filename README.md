@@ -105,11 +105,8 @@ builds and tests without them.
 - **`artio-extract` does not build for AIX**: its pure-Go SQLite driver has
   no AIX port. `artio-decode` and `artio-ship` do, though neither has run on
   AIX.
-- **Designed and not yet built:** `artio-load append -local`, an
-  `-input-manifest` link in `artio-ship`, `-json` output modes,
-  `artio-run run -step` and `provision`, sample-based `validate -source`, a
-  standalone backfill tool, and the artio-decode roadmap (IXF, FastExport/TPT;
-  `artio-decode/ROADMAP.md`).
+- **Db2 IXF and Teradata FastExport/TPT export files are not decoded.** Read
+  the database itself with `artio-extract sql`, Teradata over ODBC.
 
 ## Forked dependencies
 

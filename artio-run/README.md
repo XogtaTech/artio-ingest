@@ -650,3 +650,20 @@ profile in Artio Orchestra before running `artio-run`. The profile pins OCDS ver
 license, extensions, field/codelist mapping artifacts, and publication modes.
 `artio-run` preserves schema and run evidence; it does not claim that an arbitrary
 Parquet extract is an OCDS-conformant release or record package.
+
+## Roadmap
+
+Considered, and not built:
+
+- **`validate -source`**, checking a contract's columns against a sample of
+  the live source. Today `artio-extract sql -schema-only` prints the source's
+  columns and fingerprint, and a run stops on drift before it commits.
+- **`run -step`**, one step of a flow alone. A failed run is safe to run
+  again, and `artio-run evidence retry` and `artio-run archive` finish the two
+  steps that can be left after a commit.
+- **`scaffold` from a source or a load card**; it takes `-from-manifest` only.
+
+Not planned: a `provision` command (`destination.create_if_absent` creates the
+table from the contract), a backfill tool (Artio Orchestra runs backfills, and
+`-business-date` sets the day of one run), and `-json` output modes (`run.json`
+and the manifests are the machine-readable record).

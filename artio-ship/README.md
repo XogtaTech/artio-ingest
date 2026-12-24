@@ -146,8 +146,10 @@ Exit codes: `0` ok, `1` configuration, `2` Vault, `3` transfer, `4` manifest
 upload. A manifest upload failure means the data landed but the trigger did
 not; the log names the local manifest to upload by hand.
 
-There is no `--input-manifest` chain link to a artio-extract manifest yet;
-artio-run carries that link itself.
+artio-ship does not read an artio-extract manifest: `run.json` records the
+digest of the extract's manifest and of this one, which ties the two together.
+An `--input-manifest` flag, to carry that link when artio-ship is run without
+artio-run, is on the roadmap and not built.
 
 ---
 

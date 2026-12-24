@@ -27,6 +27,9 @@ converter was folded into mainframeconv, and artio-decode became
    that would add a heavy dependency here belongs in mainframeconv's own
    command or in artio-extract instead.
 
+4. **Export files other than Db2 UNLOAD:** Db2 IXF and Teradata
+   FastExport/TPT. No date; the decoders belong in gomainframe.
+
 ## Not on this roadmap
 
 Tokenization at ingest, Iceberg/Delta tables and object-store I/O are
