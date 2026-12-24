@@ -1,9 +1,17 @@
 # Changelog
 
-## v1.10.6 — unreleased
+## v1.10.6 — 2026-12-24
 
-artio-extract changes and is released as `artio-extract/v1.8.4`; the other
-modules are as at v1.10.5. The estate installer changes too.
+artio-extract changes and is released as `artio-extract/v1.8.4`. The other
+modules are as at v1.10.5: artio-run `v1.8.3`, artio-load `v1.6.2`,
+artio-decode `v1.3.3`, artio-ship `v1.6.0`, artio-secrets `v1.6.0`,
+artio-tokstage `v1.4.0`, artio-dq `v1.1.3`, artio-obs `v1.3.1`, artio-catalog
+`v1.1.1` and `third_party/iceberg-go/v0.8.0-artio.3`.
+
+The estate installer's fixes come from installing it on eight hosts over three
+machines joined by WireGuard, one of them behind NAT: loads from two machines
+at once, both vaults failed over to another machine and back, an erasure, and
+a standby lost. The release channel builds with Artio Keyring v1.6.6.
 
 ### Fixed
 - **artio-extract: an incremental extract could skip rows, silently.** It
