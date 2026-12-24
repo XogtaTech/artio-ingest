@@ -10,6 +10,12 @@
   not open its data directory. The umask no longer outlives the key file, and
   installing over a host an earlier installer left that way repairs it. An
   estate on `TRANSPORT=vlan` was not affected.
+- Estate installer: a vault whose two machines have different core counts could
+  not get its standby back after `estate.sh promote`. `max_worker_processes`
+  followed the host's cores, and PostgreSQL refuses a standby whose value is
+  below its primary's. It is 256 on every host now (`PG_MAX_WORKER_PROCESSES`).
+  An estate left with one side runs `estate.sh push`, installs the old side's
+  role again and then `estate.sh rejoin`.
 - Estate installer: a service an earlier install left crash-looping is started
   by the next one, instead of being refused by its start limit.
 - Estate installer: the source and target roles install python3 and `time`,

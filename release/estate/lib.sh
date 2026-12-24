@@ -517,7 +517,7 @@ pg_tune() {
 			printf 'vm.nr_hugepages = %s\n' "$pages" >/etc/sysctl.d/60-xogta-pg.conf
 	fi
 	cpus=$(nproc 2>/dev/null || echo 8)
-	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
+	conf="${PG_ETC:-/etc/postgresql}/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
 	mkdir -p "$(dirname "$conf")"
 	chmod 0755 "$(dirname "$conf")"
 	{
@@ -549,7 +549,11 @@ pg_tune() {
 		# primary's, so this one default serves both; override it per host
 		# only in pairs.
 		printf 'max_connections = %s\n' "${PG_MAX_CONNECTIONS:-1000}"
-		printf 'max_worker_processes = %s\n' "$cpus"
+		# The same rule, so not this host's core count: with 4 cores on one
+		# side and 12 on the other, the old primary could not rejoin after a
+		# failover and the vault was left with no standby. A slot costs a few
+		# hundred bytes; max_parallel_workers is what follows the cores.
+		printf 'max_worker_processes = %s\n' "${PG_MAX_WORKER_PROCESSES:-256}"
 		printf 'max_parallel_workers = %s\n' "$((cpus / 2))"
 		printf 'max_parallel_maintenance_workers = 4\n'
 		# An index build or a vacuum on tens of millions of rows should use the

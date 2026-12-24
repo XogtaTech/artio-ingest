@@ -440,6 +440,9 @@ jobs:
       # The tunnel's key file is owner-only and nothing made after it is.
       - name: the WireGuard step leaves the umask alone
         run: release/estate/test/wireguard-umask-test.sh
+      # Either side of a vault's pair may be the primary, on unequal machines.
+      - name: a standby's settings do not follow the host's cores
+        run: release/estate/test/pg-pair-settings-test.sh
       # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
       # is back: a static timer-driven oneshot, inactive between runs, is not
       # waited on, and a failed unit is not passed.
