@@ -439,7 +439,18 @@ wg_configure() {
 		} >"$conf"
 	)
 	chmod 0600 "$conf"
-	systemctl enable --now "wg-quick@$iface" >/dev/null 2>&1 || systemctl restart "wg-quick@$iface"
+	if systemctl is-active --quiet "wg-quick@$iface"; then
+		# Up already: "enable --now" would leave it as it is, and a host added
+		# to the inventory would be in the file and never in the tunnel.
+		# syncconf applies the difference and keeps the sessions there are,
+		# so a vault's replication does not drop for it.
+		wg-quick strip "$conf" >"$conf.strip" && wg syncconf "$iface" "$conf.strip" ||
+			{ rm -f "$conf.strip"; fail "wireguard would not take the new peers ($conf)"; }
+		rm -f "$conf.strip"
+		systemctl enable "wg-quick@$iface" >/dev/null 2>&1 || true
+	else
+		systemctl enable --now "wg-quick@$iface" >/dev/null 2>&1 || systemctl restart "wg-quick@$iface"
+	fi
 	ip -brief addr show "$iface" >/dev/null 2>&1 || fail "wireguard interface $iface did not come up"
 }
 

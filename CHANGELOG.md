@@ -34,6 +34,10 @@ modules are as at v1.10.5. The estate installer changes too.
   not open its data directory. The umask no longer outlives the key file, and
   installing over a host an earlier installer left that way repairs it. An
   estate on `TRANSPORT=vlan` was not affected.
+- Estate installer: a host added to an estate running over WireGuard could
+  not reach it. The other hosts wrote the new peer to their configuration and
+  left the running tunnel as it was. Installing them again now applies it,
+  without dropping the sessions there are.
 - Estate installer: a vault whose two machines have different core counts could
   not get its standby back after `estate.sh promote`. `max_worker_processes`
   followed the host's cores, and PostgreSQL refuses a standby whose value is
