@@ -312,7 +312,7 @@ cmd_reboot() {
 				if [ -z "$pods" ]; then echo "  orchestra: no pods yet"; ok=no
 				elif [ -n "$notready" ]; then echo "  orchestra pods not ready:" $notready; ok=no; fi
 				api=$(sed -n "s/^accept = //p" /etc/xogta/stunnel/artio-orchestra-api.conf)
-				code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 --cacert /etc/xogta/tls/ca.pem "https://$api/health/ready" 2>/dev/null || true)
+				code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 --cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key "https://$api/health/ready" 2>/dev/null || true)
 				[ "$code" = 200 ] || { echo "  orchestra api https://$api/health/ready: ${code:-no answer}"; ok=no; }
 			fi
 			[ $ok = yes ]

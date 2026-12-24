@@ -2,10 +2,26 @@
 
 ## v1.10.7 — unreleased
 
+### Added
+- Estate installer: role `agent`, for a source host. The estate's one Orchestra
+  Master then runs jobs on as many machines as have it. The Agent reaches the
+  Master's bus over TLS with the host's estate certificate and a database role
+  that sees its own host's work only, and signs each run's evidence with a key
+  made on that host. `estate.sh job` registers a contract as a job, `api` calls
+  the Master, and `signed-bundle` exports a run's evidence to be verified
+  offline. See "Running jobs from Orchestra" in `docs/ESTATE.md`.
+
+### Changed
+- Estate installer: in an estate with an Agent, the Orchestra Master's API
+  answers only the orchestra host, because it now decides what other hosts run.
+  Without one it answers the mesh, as before.
+
 ### Fixed
 - Estate installer: upgrading a host that runs Artio Orchestra could report
   "the master pods are not Ready" after a good upgrade, because the wait
-  failed when an old pod went away. It asks again until its time is up.
+  failed when an old pod went away. It asks again until its time is up, and no
+  one ask takes longer than 30 seconds: one could wait ten minutes for a pod
+  that was gone.
 
 ## v1.10.6 — 2026-12-24
 

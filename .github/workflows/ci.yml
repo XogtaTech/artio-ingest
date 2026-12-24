@@ -428,6 +428,7 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck -S warning release/estate/lib.sh release/estate/estate.sh release/estate/roles/*/setup.sh \
+            release/estate/roles/agent/start.sh release/estate/roles/agent/job.sh release/estate/roles/orchestra/agent-keys.sh \
             release/estate/roles/source/run.sh release/estate/roles/target/reveal.sh \
             release/estate/package-estate.sh release/estate/rehearse-lxd.sh release/estate/test/*.sh
       - name: no download piped into a shell; checksum mismatch refused
@@ -449,6 +450,17 @@ jobs:
       # An upgrade's old pod going away is not a failed upgrade.
       - name: the wait for pods outlives one that goes away
         run: release/estate/test/until-ready-test.sh
+      - name: Agents, which host gets what, and how a job is registered
+        run: release/estate/test/agent-estate-test.sh
+      # An Agent's database role on the bus, with the tables and the grants of
+      # the artio-orchestra release the platform pins. Bump
+      # ARTIO_ORCHESTRA_VERSION with the platform's pin.
+      - name: an Agent's role reaches its own host's work and no other's
+        env:
+          ARTIO_ORCHESTRA_VERSION: v1.6.6
+        run: |
+          git clone -q --depth 1 --branch "$ARTIO_ORCHESTRA_VERSION" https://github.com/XogtaTech/artio-orchestra "$RUNNER_TEMP/artio-orchestra"
+          release/estate/test/agent-role-test.sh "$RUNNER_TEMP/artio-orchestra"
       # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
       # is back: a static timer-driven oneshot, inactive between runs, is not
       # waited on, and a failed unit is not passed.
