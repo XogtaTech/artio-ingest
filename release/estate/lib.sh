@@ -160,6 +160,9 @@ install_unit() {
 	cat >"/etc/systemd/system/$name"
 	chmod 0644 "/etc/systemd/system/$name"
 	systemctl daemon-reload
+	# A unit an earlier install left crash-looping has used up its start limit,
+	# and systemd would refuse the restart that follows.
+	systemctl reset-failed "$name" >/dev/null 2>&1 || true
 	systemctl enable "$name" >/dev/null 2>&1 || true
 }
 
