@@ -81,9 +81,9 @@ CGO_ENABLED=0 go build -o artio-ship ./cmd/artio-ship
 
 | Backend | Binaries needed | Notes |
 |---|---|---|
-| `native` | **none**, cloud SDKs compiled in | The only backend on AIX; default there. Azure (SAS/SP) through azblob, S3, s3compat and GCS via HMAC interop through aws-sdk-go-v2. No job-resume (a failed run re-uploads); GCS `service_account` is refused (use rclone or hmac). Honours `--block-size-mb`, a numeric `--concurrency`, `--content-type`, and a single glob in `--include-pattern` / `--exclude-pattern`; other transfer flags are ignored |
+| `native` | **none**, cloud SDKs compiled in | The only backend on AIX; default there. Azure (SAS/SP) through azblob, S3, s3compat and GCS via HMAC interop through aws-sdk-go-v2. No job-resume (a failed run re-uploads); GCS `service_account` is refused (use rclone or hmac). Honours `--block-size-mb`, a numeric `--concurrency`, `--content-type`, `--recursive`, the include and exclude patterns and the time filters; other transfer flags are ignored, `--overwrite` among them: it always sends every file |
 | `azcopy` | azcopy on PATH | Azure only; job resume, tuned throughput. Every transfer flag is passed through |
-| `rclone` | rclone on PATH | All providers. Honours overwrite, concurrency, bandwidth cap, include/exclude, time filters and checksum mode; block size, blob type, tier, content type and permissions are azcopy only |
+| `rclone` | rclone on PATH | All providers. Honours overwrite, concurrency, bandwidth cap, `--recursive`, include/exclude, time filters and checksum mode. It is given the host's CA bundle (`SSL_CERT_FILE`, `SSL_CERT_DIR`) and proxy variables and no other part of its environment; block size, blob type, tier, content type and permissions are azcopy only |
 
 Select with `--backend native|azcopy|rclone`. Default: `native` on AIX,
 `azcopy` for Azure elsewhere, `rclone` otherwise. Azure SAS tokens used
@@ -194,8 +194,8 @@ vault kv put secret/artio-ship/gcs \
   gcs_service_account_json=@/path/to/sa.json
 ```
 
-The JSON is written to a `0600` temp file and passed to rclone as
-`GOOGLE_APPLICATION_CREDENTIALS`; the native backend does not support it.
+The JSON is handed to rclone in its environment, in no file and on no command
+line; the native backend does not support it.
 
 ### S3-compatible (MinIO, Wasabi, Backblaze)
 ```bash
@@ -256,6 +256,15 @@ and a `validation_note` pointing at Content-MD5.
    per-file hashes), a quick full-set check with no re-download
 3. After downloading: compute SHA-256 of each file, compare to `checksum.files[i].sha256`
 
+The manifest lists the files the transfer selected, so with a pattern or a time
+filter it holds those and no others.
+
+Level 3 is what finds an object that changed after it was delivered: the store
+does not report it, and running the transfer again with rclone skips it.
+[tests/ship-s3](../tests/ship-s3/run.sh) runs both backends against a live S3
+server, that case included; what it covers is in
+[docs/measurements/2026-12-24-ship-s3](../docs/measurements/2026-12-24-ship-s3/README.md).
+
 ---
 
 ## All flags
@@ -299,10 +308,10 @@ and a `validation_note` pointing at Content-MD5.
 |---|---|---|
 | `--recursive` | `true` | Copy recursively |
 | `--overwrite` | `ifSourceNewer` | `true` \| `false` \| `ifSourceNewer` \| `prompt` (rclone treats `prompt` as `true`) |
-| `--include-pattern` | | Semicolon-separated globs: `*.parquet;*.orc` |
-| `--exclude-pattern` | | Semicolon-separated globs: `*.tmp;*.log` |
-| `--include-after` | | ISO-8601 modified-after filter |
-| `--include-before` | | ISO-8601 modified-before filter |
+| `--include-pattern` | | Semicolon-separated globs on the file's name: `*.parquet;*.orc` |
+| `--exclude-pattern` | | Semicolon-separated globs, `*.tmp;*.log`; an exclude wins over an include |
+| `--include-after` | | ISO 8601: files modified at this time or later (this host's zone if it names none) |
+| `--include-before` | | ISO 8601: files modified at this time or earlier |
 | `--block-size-mb` | `8` | Upload block or part size 1–100 MiB (azcopy and native) |
 | `--concurrency` | `AUTO` | Parallel transfers |
 | `--cap-mbps` | `0` | Bandwidth cap (0=uncapped) |
@@ -322,9 +331,9 @@ and a `validation_note` pointing at Content-MD5.
 ### Behaviour
 | Flag | Default | Description |
 |---|---|---|
-| `--dry-run` | `false` | Preview without transferring |
+| `--dry-run` | `false` | Write a local manifest with status `DRY_RUN` and stop: nothing is sent, deleted or posted |
 | `--upload-manifest` | `true` | Upload manifest as trigger |
-| `--delete-on-success` | `false` | Delete local source after transfer |
+| `--delete-on-success` | `false` | Delete the files the transfer sent, and the directories that leaves empty. Each is hashed again first; one that changed after its checksum was taken is kept, and the log names it |
 | `--send-webhook` | `false` | POST manifest to webhook |
 | `--webhook-url` | | Webhook endpoint (required with `--send-webhook`): `https`, or `http` (the receiver is the customer's: plain http to another host is warned, and the manifest records the webhook's origin and transport under `webhook`, never the path); user info in the URL is refused |
 | `--log-level` | `INFO` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `NONE` |

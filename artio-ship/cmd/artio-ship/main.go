@@ -376,7 +376,8 @@ func runPipeline(cfg *config.Config) int {
 
 	// 6. Compute source checksums BEFORE transfer
 	log.Info("Computing source checksums...")
-	summary, err := transfer.Compute(cfg.Source)
+	opts := cfg.CopyOptions()
+	summary, err := transfer.Compute(cfg.Source, opts)
 	if err != nil {
 		log.Error("Checksum failed: %v", err)
 		return ExitTransferError
@@ -396,6 +397,9 @@ func runPipeline(cfg *config.Config) int {
 	// 8. Copy with retry
 	startTime := time.Now()
 	providerEnv := prov.Env(creds)
+	if cfg.Region != "" {
+		providerEnv = append(providerEnv, "RCLONE_S3_REGION="+cfg.Region)
+	}
 
 	// SDK-native backend: inject structured credentials + destination
 	// components (external backends get these via env/URL instead).
@@ -403,7 +407,6 @@ func runPipeline(cfg *config.Config) int {
 		tcs.SetTransferContext(creds, cfg.Provider, cfg.Bucket, cfg.NormalisedDestPath(), cfg.Region)
 	}
 	policy := transfer.NewRetryPolicy(cfg.MaxRetries, cfg.RetryDelaySec)
-	opts := cfg.CopyOptions()
 
 	var copyResult *backend.CopyResult
 	if err := policy.Execute(func(attempt int) error {
@@ -414,7 +417,7 @@ func runPipeline(cfg *config.Config) int {
 			return err
 		}
 		if !r.Success() && !r.IsDryRun {
-			return fmt.Errorf("backend exited with code %d", r.ExitCode)
+			return fmt.Errorf("backend exited with code %d: %s", r.ExitCode, r.Detail)
 		}
 		copyResult = r
 		return nil
@@ -429,14 +432,24 @@ func runPipeline(cfg *config.Config) int {
 		copyResult.FilesTransferred, copyResult.BytesTransferred, elapsed)
 
 	// 9. Write manifest locally
+	status := transfer.StatusSuccess
+	if cfg.DryRun {
+		status = transfer.StatusDryRun
+	}
 	writer := transfer.NewWriter(cfg, log)
 	manifestResult, err := writer.Write(
-		transfer.StatusSuccess,
+		status,
 		copyResultToTransfer(copyResult),
 		summary, elapsed)
 	if err != nil {
 		log.Error("Manifest write failed: %v", err)
 		return ExitTransferError
+	}
+
+	// Nothing was sent, so nobody is told it was and nothing is deleted.
+	if cfg.DryRun {
+		log.Info("Dry run: no file, manifest or webhook sent. provider=%s job=%s", cfg.Provider, cfg.JobID)
+		return ExitOK
 	}
 
 	// 10. Upload manifest to cloud storage — TRIGGER SIGNAL
@@ -462,7 +475,11 @@ func runPipeline(cfg *config.Config) int {
 	// 11. Optional: delete source
 	if cfg.DeleteOnSuccess && !transfer.IsRemote(cfg.Source) {
 		log.Warn("Deleting source: %s", cfg.Source)
-		if err := os.RemoveAll(cfg.Source); err != nil {
+		kept, err := transfer.DeleteSource(cfg.Source, summary)
+		for _, f := range kept {
+			log.Warn("Kept %s: it changed after its checksum was taken, so the manifest does not vouch for it. Transfer it again", f)
+		}
+		if err != nil {
 			log.Warn("Delete source failed (non-fatal): %v", err)
 		}
 	}

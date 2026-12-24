@@ -7,6 +7,26 @@
   "the master pods are not Ready" after a good upgrade, because the wait
   failed when an old pod went away. It asks again until its time is up.
 
+### artio-ship
+Run for the first time against a live S3 server (`tests/ship-s3`, in CI), both
+backends that speak S3. What it found is fixed:
+- **`--dry-run` was not one.** It uploaded a manifest that said `SUCCESS`, the
+  signal a downstream job starts on, and with `--delete-on-success` deleted a
+  source it had not sent. It now writes a local `DRY_RUN` manifest and stops.
+- **`--delete-on-success` deleted files it had not sent**: those a pattern had
+  excluded, or that arrived during the transfer. It deletes what it sent,
+  and keeps and names a file that changed after its checksum was taken.
+- The rclone backend, the default for S3 and GCS, could not transfer: it was
+  not told to use the credentials it was handed, and the `aws` and `gcs`
+  remotes named a configuration that does not exist. A GCS service account's
+  key is no longer left in a temporary file.
+- With rclone, `--include-after` and `--include-before` were the wrong way
+  round, an include won over an exclude, `--recursive=false` was ignored, the
+  manifest object carried no `manifest_sha256`, a private CA or a proxy was not
+  passed on, and a failure did not say why.
+- The manifest listed files a pattern had excluded. It lists what was sent.
+- A malformed pattern or time filter is refused at start-up.
+
 ### Docs
 - The scope and design papers that code has overtaken (tokenising in the
   extract, the artio-run design, packaging, positioning and two checklists)
