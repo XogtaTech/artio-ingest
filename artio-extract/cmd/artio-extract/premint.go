@@ -56,7 +56,9 @@ func runPremint(args []string) int {
 	vaultConc := addVaultConcurrencyFlag(fs)
 	keyringConc := addKeyringConcurrencyFlag(fs)
 	vaultWindow := addVaultWindowFlag(fs)
-	_ = fs.Parse(args)
+	if !parseFlags(fs, args) {
+		return 2
+	}
 
 	if *copybookPath == "" || *data == "" || strings.TrimSpace(*tokSpec) == "" {
 		fmt.Fprintln(os.Stderr, "premint requires -copybook, -data and -tokenize")

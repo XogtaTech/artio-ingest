@@ -31,7 +31,9 @@ func runResync(args []string) int {
 		"list what would be pushed, and where, without pushing it")
 	keep := fs.Bool("keep-local", false,
 		"leave the local copies in place after a successful push")
-	_ = fs.Parse(args)
+	if !parseFlags(fs, args) {
+		return 2
+	}
 
 	if *manifestPath == "" {
 		fmt.Fprintln(os.Stderr, "resync requires -manifest")

@@ -113,6 +113,7 @@ Examples:
     --source /data --vault-secret-path secret/data/artio-ship/gcs`,
 		Version:      version,
 		SilenceUsage: true,
+		Args:         cobra.NoArgs, // `--recursive false` turns it on, and leaves "false" here
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Convert string flags to []byte
 			if vaultTokenStr != "" {
@@ -153,6 +154,7 @@ Examples:
 				return err
 			}
 
+			cfg.OverwriteGiven = cmd.Flags().Changed("overwrite")
 			cfg.ResolveBackend()
 			os.Exit(runPipeline(cfg))
 			return nil
@@ -202,7 +204,7 @@ Examples:
 	// ── Transfer ────────────────────────────────────────────────────────────
 	f.BoolVar(&cfg.Recursive, "recursive", cfg.Recursive, "Copy recursively")
 	f.StringVar(&cfg.Overwrite, "overwrite", cfg.Overwrite, "true | false | ifSourceNewer | prompt")
-	f.IntVar(&cfg.BlockSizeMB, "block-size-mb", cfg.BlockSizeMB, "Block size MiB (1-100, azcopy only)")
+	f.IntVar(&cfg.BlockSizeMB, "block-size-mb", cfg.BlockSizeMB, "Block or part size MiB (1-100; azcopy and native)")
 	f.StringVar(&cfg.Concurrency, "concurrency", cfg.Concurrency, "Parallel transfers (AUTO)")
 	f.IntVar(&cfg.CapMbps, "cap-mbps", 0, "Bandwidth cap Mbps (0=uncapped)")
 	f.StringVar(&cfg.BlobType, "blob-type", cfg.BlobType, "Blob type (azcopy/Azure only)")
@@ -409,15 +411,27 @@ func runPipeline(cfg *config.Config) int {
 	policy := transfer.NewRetryPolicy(cfg.MaxRetries, cfg.RetryDelaySec)
 
 	var copyResult *backend.CopyResult
+	warned := false
+	sent := map[string]bool{} // by any attempt: a retry finds those already there
 	if err := policy.Execute(func(attempt int) error {
 		log.Info("Transfer attempt %d/%d", attempt, cfg.MaxRetries+1)
 		r, err := be.Copy(cfg.Source, destURL, opts, providerEnv, cfg.JobID,
 			filepath.Join(cfg.LogDir, "plan_"+cfg.JobID))
+		if r != nil {
+			for _, f := range r.Sent {
+				sent[f] = true
+			}
+			if r.Warning != "" && !warned {
+				warned = true
+				log.Warn("%s", r.Warning)
+			}
+		}
 		if err != nil {
 			return err
 		}
 		if !r.Success() && !r.IsDryRun {
-			return fmt.Errorf("backend exited with code %d: %s", r.ExitCode, r.Detail)
+			return &transfer.StatusError{Code: r.HTTPStatus,
+				Msg: fmt.Sprintf("backend exited with code %d: %s", r.ExitCode, r.Detail)}
 		}
 		copyResult = r
 		return nil
@@ -428,6 +442,10 @@ func runPipeline(cfg *config.Config) int {
 	}
 
 	elapsed := int64(time.Since(startTime).Seconds())
+	recordOutcomes(summary, copyResult, sent)
+	if cfg.DeleteOnSuccess && !cfg.DryRun {
+		verifySkipped(be, cfg.Source, destURL, providerEnv, summary, log)
+	}
 	log.Info("Transfer complete — files=%d bytes=%d elapsed=%ds",
 		copyResult.FilesTransferred, copyResult.BytesTransferred, elapsed)
 
@@ -477,7 +495,7 @@ func runPipeline(cfg *config.Config) int {
 		log.Warn("Deleting source: %s", cfg.Source)
 		kept, err := transfer.DeleteSource(cfg.Source, summary)
 		for _, f := range kept {
-			log.Warn("Kept %s: it changed after its checksum was taken, so the manifest does not vouch for it. Transfer it again", f)
+			log.Warn("Kept %s", f)
 		}
 		if err != nil {
 			log.Warn("Delete source failed (non-fatal): %v", err)
@@ -496,6 +514,52 @@ func runPipeline(cfg *config.Config) int {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+// recordOutcomes writes into each file's entry whether it was sent, and counts
+// what the attempts sent between them.
+func recordOutcomes(summary *transfer.ChecksumSummary, r *backend.CopyResult, sent map[string]bool) {
+	if r.IsDryRun || !r.AllSent && r.Sent == nil {
+		return
+	}
+	r.FilesTransferred, r.BytesTransferred = 0, 0
+	for i := range summary.Files {
+		f := &summary.Files[i]
+		if !r.AllSent && !sent[f.RelativePath] {
+			f.Outcome = transfer.OutcomeSkipped
+			continue
+		}
+		f.Outcome = transfer.OutcomeSent
+		r.FilesTransferred++
+		r.BytesTransferred += f.SizeBytes
+	}
+}
+
+// verifySkipped has the backend read back the files that were not sent, whose
+// source is about to be deleted.
+func verifySkipped(be backend.Backend, source string, dest *provider.DestURL, env []string,
+	summary *transfer.ChecksumSummary, log *logging.Logger) {
+	var names []string
+	at := map[string]*transfer.FileChecksum{}
+	for i := range summary.Files {
+		if f := &summary.Files[i]; f.Outcome == transfer.OutcomeSkipped {
+			names = append(names, f.RelativePath)
+			at[f.RelativePath] = f
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	log.Info("Reading back %d file(s) that were already at the destination, before deleting them here", len(names))
+	same, err := be.Verify(source, dest, names, env)
+	if err != nil {
+		log.Warn("Not every skipped file could be read back: %v", err)
+	}
+	for _, n := range same {
+		if f := at[n]; f != nil {
+			f.Verified = true
+		}
+	}
+}
 
 func writeFailureManifest(cfg *config.Config, log *logging.Logger,
 	summary *transfer.ChecksumSummary) {

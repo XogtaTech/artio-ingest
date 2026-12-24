@@ -52,6 +52,7 @@ type Config struct {
 
 	Recursive           bool
 	Overwrite           string
+	OverwriteGiven      bool // --overwrite was on the command line
 	BlockSizeMB         int
 	Concurrency         string
 	CapMbps             int
@@ -148,6 +149,15 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Sprintf("--include-pattern/--exclude-pattern: %q is not a glob", p))
 		}
 	}
+	switch c.Overwrite {
+	case "true", "false", "ifSourceNewer":
+	case "prompt":
+		if c.Backend != backend.AzCopy {
+			errs = append(errs, fmt.Sprintf("--overwrite=prompt: the %s backend has nobody to ask; use true, false or ifSourceNewer", c.Backend))
+		}
+	default:
+		errs = append(errs, fmt.Sprintf("--overwrite %q: want true, false, ifSourceNewer or prompt", c.Overwrite))
+	}
 	for flag, v := range map[string]string{"--include-after": c.IncludeAfter, "--include-before": c.IncludeBefore} {
 		if v == "" {
 			continue
@@ -220,6 +230,7 @@ func (c *Config) CopyOptions() *provider.CopyOptions {
 	return &provider.CopyOptions{
 		Recursive:           c.Recursive,
 		Overwrite:           c.Overwrite,
+		OverwriteGiven:      c.OverwriteGiven,
 		BlockSizeMB:         c.BlockSizeMB,
 		Concurrency:         c.Concurrency,
 		CapMbps:             c.CapMbps,

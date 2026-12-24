@@ -21,13 +21,28 @@ func runVerify(args []string) int {
 		"verify a sequence end to end: the argument is artio-run's state directory for one\n"+
 			"contract (<state>/<contract>), or manifests, oldest first. Checks the manifests\n"+
 			"and their links, not the data files")
-	_ = fs.Parse(args)
+	// The one command here with arguments of its own, and its flags may come
+	// after them.
+	var paths []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return 2
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		paths, args = append(paths, fs.Arg(0)), fs.Args()[1:]
+	}
+	if !*chain && len(paths) > 0 {
+		fmt.Fprintf(os.Stderr, "verify: unexpected argument %q (name a manifest with -manifest, or a sequence with -chain)\n", paths[0])
+		return 2
+	}
 	if *chain {
-		if *mpath != "" || *prev != "" || fs.NArg() == 0 {
+		if *mpath != "" || *prev != "" || len(paths) == 0 {
 			fmt.Fprintln(os.Stderr, "verify -chain takes a contract's state directory or manifests, oldest first, and no other flag")
 			return 2
 		}
-		return runVerifyChain(fs.Args())
+		return runVerifyChain(paths)
 	}
 	if *mpath == "" {
 		fmt.Fprintln(os.Stderr, "verify requires -manifest")

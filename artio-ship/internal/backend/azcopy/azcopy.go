@@ -213,11 +213,19 @@ func zeroEnvSecrets(env []string) {
 	}
 }
 
+// Verify: azcopy does not name the files it skipped, so there is nothing to
+// ask about.
+func (b *AzCopyBackend) Verify(string, *provider.DestURL, []string, []string) ([]string, error) {
+	return nil, nil
+}
+
 // parseEndOfJob extracts transfer stats from azcopy JSON output.
 type azEndOfJob struct {
-	BytesOverWire      int64  `json:"BytesOverWire"`
-	TransfersCompleted int64  `json:"TransfersCompleted"`
-	FinalJobStatus     string `json:"FinalJobStatus"`
+	// json.Number: azcopy versions differ in whether these are quoted.
+	BytesOverWire      json.Number `json:"BytesOverWire"`
+	TransfersCompleted json.Number `json:"TransfersCompleted"`
+	TransfersSkipped   json.Number `json:"TransfersSkipped"`
+	FinalJobStatus     string      `json:"FinalJobStatus"`
 }
 
 func parseEndOfJob(line string, result *backend.CopyResult) {
@@ -234,7 +242,10 @@ func parseEndOfJob(line string, result *backend.CopyResult) {
 	if err := json.Unmarshal([]byte(outer.MessageContent), &inner); err != nil {
 		return
 	}
-	result.BytesTransferred = inner.BytesOverWire
-	result.FilesTransferred = inner.TransfersCompleted
+	result.BytesTransferred, _ = inner.BytesOverWire.Int64()
+	result.FilesTransferred, _ = inner.TransfersCompleted.Int64()
+	// The summary counts files and does not name them.
+	skipped, err := inner.TransfersSkipped.Int64()
+	result.AllSent = err == nil && skipped == 0
 	result.FinalJobStatus = inner.FinalJobStatus
 }

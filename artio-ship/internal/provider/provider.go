@@ -89,6 +89,7 @@ type DestURL struct {
 type CopyOptions struct {
 	Recursive           bool
 	Overwrite           string
+	OverwriteGiven      bool // by the operator; the default gives way where the destination cannot be read
 	BlockSizeMB         int
 	Concurrency         string
 	CapMbps             int

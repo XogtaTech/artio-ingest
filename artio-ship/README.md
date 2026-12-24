@@ -81,7 +81,7 @@ CGO_ENABLED=0 go build -o artio-ship ./cmd/artio-ship
 
 | Backend | Binaries needed | Notes |
 |---|---|---|
-| `native` | **none**, cloud SDKs compiled in | The only backend on AIX; default there. Azure (SAS/SP) through azblob, S3, s3compat and GCS via HMAC interop through aws-sdk-go-v2. No job-resume (a failed run re-uploads); GCS `service_account` is refused (use rclone or hmac). Honours `--block-size-mb`, a numeric `--concurrency`, `--content-type`, `--recursive`, the include and exclude patterns and the time filters; other transfer flags are ignored, `--overwrite` among them: it always sends every file |
+| `native` | **none**, cloud SDKs compiled in | The only backend on AIX; default there. Azure (SAS/SP) through azblob, S3, s3compat and GCS via HMAC interop through aws-sdk-go-v2. No job-resume (a failed run starts over, and skips what is there already as `--overwrite` says); GCS `service_account` is refused (use rclone or hmac). Honours `--block-size-mb`, a numeric `--concurrency`, `--content-type`, `--recursive`, the include and exclude patterns and the time filters; and `--overwrite`, by the time it records in an object's `mtime` metadata as rclone does, or the store's own when there is none; other transfer flags are ignored |
 | `azcopy` | azcopy on PATH | Azure only; job resume, tuned throughput. Every transfer flag is passed through |
 | `rclone` | rclone on PATH | All providers. Honours overwrite, concurrency, bandwidth cap, `--recursive`, include/exclude, time filters and checksum mode. It is given the host's CA bundle (`SSL_CERT_FILE`, `SSL_CERT_DIR`) and proxy variables and no other part of its environment; block size, blob type, tier, content type and permissions are azcopy only |
 
@@ -259,10 +259,18 @@ and a `validation_note` pointing at Content-MD5.
 3. After downloading: compute SHA-256 of each file, compare to `checksum.files[i].sha256`
 
 The manifest lists the files the transfer selected, so with a pattern or a time
-filter it holds those and no others.
+filter it holds those and no others. Each has an `outcome`: `sent`, or
+`skipped` when `--overwrite` left the object already there. A skipped file's
+`sha256` is still the source's, and the object may hold something else (an
+edited file under `--overwrite false`), unless the entry also says
+`"verified": true`: the object was read back and has the file's bytes. That is
+done for skipped files when `--delete-on-success` is set. `files_transferred`
+counts the sent ones. azcopy does not name the files it skipped, so when it
+skipped any, no `outcome` is recorded.
 
 Level 3 is what finds an object that changed after it was delivered: the store
-does not report it, and running the transfer again with rclone skips it.
+does not report it, and running the transfer again skips it.
+`--overwrite true` replaces it.
 [tests/ship-s3](../tests/ship-s3/run.sh) runs both backends against a live S3
 server, that case included; what it covers is in
 [docs/measurements/2026-12-24-ship-s3](../docs/measurements/2026-12-24-ship-s3/README.md).
@@ -309,7 +317,7 @@ server, that case included; what it covers is in
 | Flag | Default | Description |
 |---|---|---|
 | `--recursive` | `true` | Copy recursively |
-| `--overwrite` | `ifSourceNewer` | `true` \| `false` \| `ifSourceNewer` \| `prompt` (rclone treats `prompt` as `true`) |
+| `--overwrite` | `ifSourceNewer` | `true`: send every file. `false`: leave an object that exists. `ifSourceNewer`: leave one that is not older than the file. `prompt`: azcopy only. A mode the backend cannot honour, or any other value, is refused at start-up. `false` and `ifSourceNewer` need permission to read the destination (S3: `s3:GetObject` and `s3:ListBucket`; Azure: Read) and fail at once without it. The default does not: with the flag left out and a credential that may only write, every file is sent, with one warning |
 | `--include-pattern` | | Semicolon-separated globs on the file's name: `*.parquet;*.orc` |
 | `--exclude-pattern` | | Semicolon-separated globs, `*.tmp;*.log`; an exclude wins over an include |
 | `--include-after` | | ISO 8601: files modified at this time or later (this host's zone if it names none) |
@@ -327,7 +335,7 @@ server, that case included; what it covers is in
 ### Retry
 | Flag | Default | Description |
 |---|---|---|
-| `--max-retries` | `5` | Retry attempts |
+| `--max-retries` | `5` | Retry attempts. An answer that will not change is not retried: HTTP 401, 403, 404, 405 or 501 |
 | `--retry-delay-sec` | `10` | Initial backoff (doubles each attempt) |
 
 ### Behaviour
@@ -335,7 +343,7 @@ server, that case included; what it covers is in
 |---|---|---|
 | `--dry-run` | `false` | Write a local manifest with status `DRY_RUN` and stop: nothing is sent, deleted or posted |
 | `--upload-manifest` | `true` | Upload manifest as trigger |
-| `--delete-on-success` | `false` | Delete the files the transfer sent, and the directories that leaves empty. Each is hashed again first; one that changed after its checksum was taken is kept, and the log names it |
+| `--delete-on-success` | `false` | Delete the files the transfer sent, and the directories that leaves empty. Each is hashed again first, and one that changed after its checksum was taken is kept. A file skipped because it was there already is deleted only once the object has been read back and is the same, which downloads it. The log names each file kept, and why |
 | `--send-webhook` | `false` | POST manifest to webhook |
 | `--webhook-url` | | Webhook endpoint (required with `--send-webhook`): `https`, or `http` (the receiver is the customer's: plain http to another host is warned, and the manifest records the webhook's origin and transport under `webhook`, never the path); user info in the URL is refused |
 | `--log-level` | `INFO` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `NONE` |

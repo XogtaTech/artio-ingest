@@ -22,7 +22,21 @@ type FileChecksum struct {
 	SizeBytes    int64  `json:"size_bytes"`
 	SHA256       string `json:"sha256"`
 	LastModified string `json:"last_modified"`
+
+	// Outcome is what the transfer did with the file: OutcomeSent, or
+	// OutcomeSkipped because --overwrite left the object already there. Empty
+	// when the backend does not say (azcopy, when it skipped any).
+	Outcome string `json:"outcome,omitempty"`
+	// Verified: the file was skipped, and the object was read back and has the
+	// file's bytes. Done before --delete-on-success deletes one.
+	Verified bool `json:"verified,omitempty"`
 }
+
+// Outcomes of one file.
+const (
+	OutcomeSent    = "sent"
+	OutcomeSkipped = "skipped"
+)
 
 // ChecksumSummary is the aggregate result for the source.
 type ChecksumSummary struct {
@@ -177,7 +191,9 @@ func checksumFile(path, base string) (FileChecksum, error) {
 // DeleteSource removes the files a transfer sent, and the directories that
 // leaves empty. A file the transfer did not select, or one that arrived after
 // it began, stays. So does one whose contents are no longer what the manifest
-// records: what was sent may not be what is here now. Those are named in kept.
+// records: what was sent may not be what is here now. And so does one that was
+// not sent, unless the object already there was read back and is the same.
+// Those are named in kept, with the reason.
 func DeleteSource(source string, sent *ChecksumSummary) (kept []string, err error) {
 	info, err := os.Stat(source)
 	if err != nil {
@@ -188,13 +204,21 @@ func DeleteSource(source string, sent *ChecksumSummary) (kept []string, err erro
 		root = filepath.Dir(source)
 	}
 	for _, f := range sent.Files {
+		if f.Outcome != OutcomeSent && !f.Verified {
+			why := "it was not sent, and what is at the destination was not found to be the same"
+			if f.Outcome == "" {
+				why = "the backend did not say whether it was sent"
+			}
+			kept = append(kept, f.RelativePath+": "+why)
+			continue
+		}
 		path := filepath.Join(root, filepath.FromSlash(f.RelativePath))
 		now, err := checksumFile(path, root)
 		if err != nil {
 			return kept, err
 		}
 		if now.SHA256 != f.SHA256 {
-			kept = append(kept, f.RelativePath)
+			kept = append(kept, f.RelativePath+": it changed after its checksum was taken, so the manifest does not vouch for it; transfer it again")
 			continue
 		}
 		if err := os.Remove(path); err != nil {

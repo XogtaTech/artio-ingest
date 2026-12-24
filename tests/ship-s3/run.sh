@@ -29,7 +29,7 @@ cleanup() {
 	if [ "$rc" -ne 0 ]; then docker logs --tail 40 "$P-server" 2>&1 || true; fi
 	if [ -z "${KEEP:-}" ]; then
 		docker rm -f "$P-server" "$P-gcs" "$P-client" >/dev/null 2>&1 || true
-		docker volume rm "$P-data" >/dev/null 2>&1 || true
+		docker volume rm "$P-data" "$P-iam" >/dev/null 2>&1 || true
 		docker network rm "$P-net" >/dev/null 2>&1 || true
 		if [ ${#PULLED[@]} -gt 0 ]; then docker image rm "${PULLED[@]}" >/dev/null 2>&1 || true; fi
 	fi
@@ -56,6 +56,7 @@ arch=$(docker version -f '{{.Server.Arch}}')
 export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
 (cd "$ROOT/artio-ship" && go build -o "$WORK/t/artio-ship" ./cmd/artio-ship)
 go build -o "$WORK/t/corrupt" "$HERE/corrupt.go"
+(cd "$ROOT/artio-ship" && go build -o "$WORK/t/policy" "$HERE/policy.go")
 
 # The server answers to the names AWS and GCS have, as well as its own, so the
 # aws and gcs providers are run exactly as they are in production and reach it
@@ -64,13 +65,14 @@ go build -o "$WORK/t/corrupt" "$HERE/corrupt.go"
 # same objects.
 docker network create --internal "$P-net" >/dev/null
 docker volume create "$P-data" >/dev/null
+docker volume create "$P-iam" >/dev/null
 gateway() { # <name> <bucket domain> <network aliases...>
 	local name=$1 domain=$2 alias aliases=()
 	shift 2
 	for alias in "$@" "$domain" "landing.$domain"; do aliases+=(--network-alias "$alias"); done
-	docker create --name "$name" --network "$P-net" "${aliases[@]}" -v "$P-data:/data" \
+	docker create --name "$name" --network "$P-net" "${aliases[@]}" -v "$P-data:/data" -v "$P-iam:/iam" \
 		--entrypoint sh "$S3_IMAGE" -c "exec versitygw --access artio --secret \"\$(cat /t/secret)\" \
-		 --port :443 --cert /t/s3.pem --key /t/s3.key --virtual-domain $domain posix /data" >/dev/null
+		 --port :443 --iam-dir /iam --cert /t/s3.pem --key /t/s3.key --virtual-domain $domain posix /data" >/dev/null
 	docker cp "$WORK/t" "$name:/t" >/dev/null
 	docker start "$name" >/dev/null
 }
@@ -84,6 +86,12 @@ server=$(docker run --rm "$S3_IMAGE" --version | sed -n 's/^Version *: *//p')
 echo "artio-ship $(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null) against Versity S3 Gateway $server over TLS; $(docker run --rm "$RCLONE_IMAGE" version | sed -n 1p)"
 
 docker exec "$P-client" sh /t/client.sh first
+
+# A user who may only write: the bucket's policy allows s3:PutObject and
+# nothing else.
+docker exec "$P-server" sh -c 'SSL_CERT_FILE=/t/ca.pem versitygw admin --access artio --secret "$(cat /t/secret)" \
+	--endpoint-url https://s3.test create-user --access writer --secret "$(cat /t/secret)" --role user' >/dev/null
+docker exec "$P-client" sh /t/client.sh writeonly
 
 # The checksums a manifest carries are for this: the store's copy changes, and
 # nothing in the store says so.

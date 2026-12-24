@@ -3,6 +3,7 @@
 # case at a time, each read back with rclone under its own configuration.
 #
 #   client.sh first     the transfers, the repeats, the corruption
+#   client.sh writeonly a credential that may only write
 #   client.sh outage    one transfer started while the server is down
 #   client.sh atrest    after run.sh changed a delivered object on the server
 set -eu
@@ -43,6 +44,8 @@ verify() {
 		fail "$1: the trigger does not carry manifest_sha256"
 	[ "$(field "$1" status) $(field "$1" trigger_ready)" = "SUCCESS true" ] || fail "$1: status"
 }
+# outcomes <job> <sent|skipped>: how many files the manifest says that of
+outcomes() { grep -c "\"outcome\": \"$2\"" "$OUT/manifest_$1.json" || true; }
 no_trigger() {
 	if rclone lsf v:landing/_manifests | grep -q "manifest_$1.json"; then fail "$1: a trigger was sent"; fi
 }
@@ -64,11 +67,57 @@ if [ "$1" = outage ]; then
 	exit 0
 fi
 
+if [ "$1" = writeonly ]; then
+	(umask 077 && printf '{"s3_access_key_id":"writer","s3_secret_access_key":"%s"}' "$SECRET" >/tmp/writer.json)
+	export CLOUDCOPY_AUTH_FILE=/tmp/writer.json
+	$T/policy https://s3.test landing $T/secret
+	S3="--provider s3compat --endpoint https://s3.test --bucket landing"
+	for b in native rclone; do
+		# An object there already, which the writer cannot see.
+		rclone copyto /tmp/src/notes.tmp "v:landing/writer/$b/small.csv"
+		rm -rf /tmp/gone && cp -a /tmp/src /tmp/gone
+		# shellcheck disable=SC2086 # S3 is three flags
+		ship "writer-$b" $S3 --backend "$b" --source /tmp/gone --dest-path "writer/$b" --delete-on-success
+		verify "writer-$b" "writer/$b" || fail "writer-$b: $(cat /tmp/check)"
+		[ "$(outcomes "writer-$b" sent) $(grep -c 'destination cannot be read' "$OUT/writer-$b.log")" = "7 1" ] ||
+			fail "writer-$b: $(cat "$OUT/writer-$b.log")"
+		[ ! -e /tmp/gone ] || fail "writer-$b left what it sent"
+		echo "ok   $b: a write-only credential: 7 sent, one warning, the source deleted"
+		# shellcheck disable=SC2086
+		ship "writer-true-$b" $S3 --backend "$b" --source /tmp/src --dest-path "writer/$b" --overwrite true
+		verify "writer-true-$b" "writer/$b" || fail "writer-true-$b"
+		for mode in false ifSourceNewer; do
+			# shellcheck disable=SC2086
+			ship "writer-$mode-$b" $S3 --backend "$b" --source /tmp/src --dest-path "writer/$b" --overwrite $mode --delete-on-success
+			[ "$rc $(grep -c 'Transfer attempt' "$OUT/writer-$mode-$b.log")" = "3 1" ] || fail "writer-$mode-$b: exit $rc: $(cat "$OUT/writer-$mode-$b.log")"
+			[ -f /tmp/src/small.csv ] || fail "writer-$mode-$b deleted the source"
+			no_trigger "writer-$mode-$b"
+		done
+		echo "ok   $b: write-only, --overwrite true: sent; false or ifSourceNewer: refused, not retried"
+	done
+	exit 0
+fi
+
 if [ "$1" = atrest ]; then
+	export CLOUDCOPY_AUTH_FILE=/tmp/s3compat.json
 	for b in native rclone; do
 		if verify "again-$b" "s3compat-access_key-$b"; then fail "$b: a changed object went unseen"; fi
 		grep -q '^small.csv: FAILED' /tmp/check || fail "$b: $(cat /tmp/check)"
 		echo "ok   $b: an object changed on the server: the manifest's SHA-256 shows which"
+		# All but that one are the source's bytes, so all but that one may go.
+		rm -rf /tmp/gone && cp -a /tmp/src /tmp/gone
+		ship "delete-$b" --provider s3compat --endpoint https://s3.test --bucket landing --backend "$b" \
+			--source /tmp/gone --dest-path "s3compat-access_key-$b" --delete-on-success
+		[ "$(cd /tmp/gone && find . -type f)" = ./small.csv ] || fail "delete-$b left: $(cd /tmp/gone && find . -type f)"
+		[ "$(outcomes "delete-$b" skipped) $(grep -c '"verified": true' "$OUT/manifest_delete-$b.json")" = "7 6" ] ||
+			fail "delete-$b: $(cat "$OUT/manifest_delete-$b.json")"
+		echo "ok   $b: delete, all 7 there already: 6 read back and deleted, the changed one kept"
+
+		ship "repair-$b" --provider s3compat --endpoint https://s3.test --bucket landing --backend "$b" \
+			--source /tmp/src --dest-path "s3compat-access_key-$b" --overwrite true
+		verify "repair-$b" "s3compat-access_key-$b" || fail "repair-$b: $(cat /tmp/check)"
+		[ "$(outcomes "repair-$b" sent)" -eq 7 ] || fail "repair-$b: $(outcomes "repair-$b" sent) sent"
+		echo "ok   $b: --overwrite true: all 7 sent, the changed object replaced"
 	done
 	exit 0
 fi
@@ -131,7 +180,33 @@ for b in native rclone; do
 	# shellcheck disable=SC2086 # S3 is three flags
 	ship "again-$b" $S3 --backend "$b" --source /tmp/src --dest-path "s3compat-access_key-$b"
 	verify "again-$b" "s3compat-access_key-$b" || fail "again-$b"
-	echo "ok   $b: the same transfer again: $(field "again-$b" files_transferred) of 7 files sent"
+	[ "$(field "again-$b" files_transferred) $(outcomes "again-$b" skipped)" = "0 7" ] || fail "again-$b: $(cat "$OUT/manifest_again-$b.json")"
+	echo "ok   $b: the same transfer again: none sent, 7 skipped, and the manifest says so"
+
+	# The other backend's uploads carry the same time, so it skips them too.
+	other=rclone; [ $b = native ] || other=native
+	# shellcheck disable=SC2086
+	ship "cross-$b" $S3 --backend "$b" --source /tmp/src --dest-path "s3compat-access_key-$other"
+	[ "$(outcomes "cross-$b" skipped)" -eq 7 ] || fail "cross-$b: $(cat "$OUT/cross-$b.log")"
+	echo "ok   $b: over what $other sent: 7 skipped"
+
+	rm -rf /tmp/edit && mkdir /tmp/edit && echo one >/tmp/edit/a.csv && echo two >/tmp/edit/b.csv
+	# shellcheck disable=SC2086
+	ship "edit1-$b" $S3 --backend "$b" --source /tmp/edit --dest-path "edit/$b"
+	echo newer >/tmp/edit/b.csv && echo three >/tmp/edit/c.csv
+	# shellcheck disable=SC2086
+	ship "edit2-$b" $S3 --backend "$b" --source /tmp/edit --dest-path "edit/$b" --overwrite false
+	[ "$(outcomes "edit2-$b" sent) $(rclone cat "v:landing/edit/$b/b.csv")" = "1 two" ] || fail "edit2-$b: $(cat "$OUT/edit2-$b.log")"
+	echo "ok   $b: --overwrite false: the new file sent, the edited one left"
+	# shellcheck disable=SC2086
+	ship "edit3-$b" $S3 --backend "$b" --source /tmp/edit --dest-path "edit/$b" --overwrite ifSourceNewer
+	verify "edit3-$b" "edit/$b" || fail "edit3-$b: $(cat /tmp/check)"
+	[ "$(outcomes "edit3-$b" sent)" -eq 1 ] || fail "edit3-$b"
+	echo "ok   $b: --overwrite ifSourceNewer: only the edited file sent"
+	# shellcheck disable=SC2086
+	ship "prompt-$b" $S3 --backend "$b" --source /tmp/edit --dest-path "edit/$b" --overwrite prompt
+	[ "$rc" -eq 1 ] || fail "prompt-$b: exit $rc, want 1"
+	echo "ok   $b: --overwrite prompt: refused at start-up"
 
 	# shellcheck disable=SC2086
 	ship "some-$b" $S3 --backend "$b" --source /tmp/src --dest-path "some/$b" \

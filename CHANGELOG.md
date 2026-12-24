@@ -2,9 +2,10 @@
 
 ## v1.10.7 — unreleased
 
-artio-extract and artio-ship change and need releasing with it
-(`artio-extract/v1.8.5`, `artio-ship/v1.6.1`); no other module does. Two
-artio-extract entries below say when to extract a table again.
+Five modules change and need releasing with it: `artio-extract/v1.8.5`,
+`artio-ship/v1.6.1`, `artio-run/v1.8.4`, `artio-load/v1.6.3` and
+`artio-decode/v1.3.4`. Two artio-extract entries below say when to extract a
+table again.
 
 ### Changed
 - Estate installer: in an estate with an Agent, the Orchestra Master's API
@@ -58,6 +59,25 @@ artio-extract entries below say when to extract a table again.
 - artio-ship: the manifest listed files a pattern had excluded. It lists
   what was sent.
 - artio-ship: a malformed pattern or time filter is refused at start-up.
+- artio-ship: the `native` backend ignored `--overwrite` and sent every file.
+  It honours it now, as rclone does, so by default it skips an object that is
+  not older than the file. A credential that may only write still delivers:
+  every file is sent, with a warning. `--overwrite true` sends everything,
+  with rclone too. `prompt`, which only azcopy can do, and values the flag does
+  not have are refused at start-up: rclone took them all for `true`.
+- artio-ship: a refusal that will not change (HTTP 401, 403, 404, 405, 501) is
+  not retried. A wrong credential took six attempts and five minutes to fail.
+- artio-ship: `--delete-on-success` deleted a file that was skipped because
+  something was already at the destination, whatever that was. It reads the
+  object back first and keeps the file unless the two are the same. Where
+  azcopy skipped any file, which it does not name, nothing is deleted.
+- artio-run: `-catalogs-file` after the contract path was ignored by `run`,
+  which read the default catalogs file instead. `status` and `scaffold`
+  dropped every flag after a stray argument. Flags work in any position now.
+- artio-extract, artio-load, artio-decode, artio-ship: an argument that is not
+  a flag is refused by name. Go's flag package stops there, so
+  `-create-if-absent false` turned the flag on and dropped the rest of the
+  line. A flag that is on or off takes `=false`.
 - Estate installer: upgrading a host that runs Artio Orchestra could report
   "the master pods are not Ready" after a good upgrade, because the wait
   failed when an old pod went away. It asks again until its time is up, and no
@@ -74,6 +94,8 @@ artio-extract entries below say when to extract a table again.
   offline. See "Running jobs from Orchestra" in `docs/ESTATE.md`.
 - `tests/ship-s3`: artio-ship's `native` and `rclone` backends against a live
   S3 server over TLS, in CI. It found the artio-ship faults above.
+- artio-ship's manifest says of each file whether it was `sent` or `skipped`,
+  and whether a skipped one was read back (`verified`).
 - `artio-extract sql -driver odbc` is tested end to end with unixODBC and
   psqlodbc against Postgres, in CI. MySQL's repeated hour is too.
 
@@ -89,6 +111,10 @@ artio-extract entries below say when to extract a table again.
   covered (`docs/measurements/2026-12-24-sql-catalog/`).
 - README no longer lists commands that were designed and not built: each is
   dropped, or on its module's roadmap.
+
+### Removed
+- `ci/oss-release-gate.sh` and `ci/stamp-change-date.sh`: nothing ran them,
+  and they checked a licensing split and a fixed Change Date that are gone.
 
 ## v1.10.6 — 2026-12-24
 

@@ -13,8 +13,11 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +36,9 @@ func init() {
 type RCloneBackend struct {
 	binPath    string
 	cmdFactory func(string, ...string) *exec.Cmd
+
+	// writeOnly: the store refused to be read, so nothing asks it again.
+	writeOnly bool
 }
 
 // NewBackendWithFactory creates a backend with an injectable command factory (testing).
@@ -62,7 +68,8 @@ func (b *RCloneBackend) Version() (string, error) {
 	return strings.TrimSpace(line), nil
 }
 
-// Copy executes rclone copy with full options.
+// Copy executes rclone copy with full options. Where the store refuses to be
+// read and --overwrite did not ask for that, it is run again without reading.
 func (b *RCloneBackend) Copy(
 	source string,
 	dest *provider.DestURL,
@@ -70,6 +77,30 @@ func (b *RCloneBackend) Copy(
 	extraEnv []string,
 	jobID string,
 	planDir string,
+) (*backend.CopyResult, error) {
+	r, err := b.copy(source, dest, opts, extraEnv)
+	mayOnlyWrite := opts.Overwrite == "true" || !opts.OverwriteGiven
+	if err != nil || r.HTTPStatus != http.StatusForbidden || !mayOnlyWrite || b.writeOnly {
+		return r, err
+	}
+	why, sent := r.Detail, r.Sent
+	b.writeOnly = true
+	r, err = b.copy(source, dest, opts, extraEnv)
+	if err != nil {
+		return r, err
+	}
+	r.Sent = append(sent, r.Sent...)
+	if r.Success() && opts.Overwrite != "true" {
+		r.Warning = backend.UnreadableWarning(why)
+	}
+	return r, nil
+}
+
+func (b *RCloneBackend) copy(
+	source string,
+	dest *provider.DestURL,
+	opts *provider.CopyOptions,
+	extraEnv []string,
 ) (*backend.CopyResult, error) {
 	if opts.DryRun {
 		return &backend.CopyResult{IsDryRun: true}, nil
@@ -95,7 +126,7 @@ func (b *RCloneBackend) Copy(
 
 	zeroEnvSecrets(cmd.Env)
 
-	result := &backend.CopyResult{}
+	result := &backend.CopyResult{Sent: []string{}}
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -134,6 +165,9 @@ func (b *RCloneBackend) CopyFile(
 		"--no-traverse",
 		"--checksum",
 	}
+	if b.writeOnly {
+		args = append(args, "--no-check-dest")
+	}
 	// --metadata-set (rclone 1.62+) does nothing without --metadata.
 	if len(metadata) > 0 {
 		args = append(args, "--metadata")
@@ -152,6 +186,35 @@ func (b *RCloneBackend) CopyFile(
 	return nil
 }
 
+// Verify compares each file with the object's bytes, which rclone downloads for
+// it: a recorded checksum would only repeat what was once sent.
+func (b *RCloneBackend) Verify(source string, dest *provider.DestURL, files []string, extraEnv []string) ([]string, error) {
+	if st, err := os.Stat(source); err != nil {
+		return nil, err
+	} else if !st.IsDir() {
+		source = filepath.Dir(source)
+	}
+	cmd := b.cmdFactory(b.binPath, "check", source, dest.Full, "--download", "--one-way", "--copy-links",
+		"--files-from-raw=-", "--match=-")
+	cmd.Env = append(cmd.Env, b.buildEnv(extraEnv)...)
+	cmd.Stdin = strings.NewReader(strings.Join(files, "\n") + "\n")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	var match []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if l != "" {
+			match = append(match, l)
+		}
+	}
+	// It also exits 1 when a file differs, which is an answer.
+	if err != nil && len(match) == 0 {
+		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+		return nil, fmt.Errorf("rclone check: %w: %s", err, lines[len(lines)-1])
+	}
+	return match, nil
+}
+
 // buildArgs translates CopyOptions to rclone CLI flags.
 func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOptions) []string {
 	// --copy-links: a link is sent as the file it names, as its checksum in the
@@ -161,13 +224,11 @@ func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOpt
 		args = append(args, "--max-depth=1")
 	}
 
-	// rclone verbosity: -q (quiet), default, -v, -vv
-	switch strings.ToUpper(opts.LogLevel) {
-	case "DEBUG":
+	// INFO at least, whatever --log-level is: rclone's log is read here for the
+	// files it copied, and not shown.
+	if strings.EqualFold(opts.LogLevel, "DEBUG") {
 		args = append(args, "--log-level=DEBUG")
-	case "WARNING", "ERROR":
-		args = append(args, "--log-level=ERROR")
-	default:
+	} else {
 		args = append(args, "--log-level=INFO")
 	}
 
@@ -181,7 +242,14 @@ func (b *RCloneBackend) buildArgs(source, destURL string, opts *provider.CopyOpt
 		args = append(args, "--ignore-existing")
 	case "ifSourceNewer":
 		args = append(args, "--update") // skip if dest is newer
-		// "true" and "prompt" — rclone overwrites by default
+	case "true":
+		// rclone leaves a file alone when the object's recorded size and
+		// checksum match it, and those are the record of what was sent, not of
+		// what is there now.
+		args = append(args, "--no-check-dest")
+	}
+	if b.writeOnly && opts.Overwrite != "true" {
+		args = append(args, "--no-check-dest")
 	}
 
 	// Concurrency
@@ -239,6 +307,11 @@ func (b *RCloneBackend) buildEnv(extra []string) []string {
 		env = append(env, "PATH="+p)
 	}
 	env = append(env, backend.HostEnv()...)
+	if b.writeOnly {
+		// Not before an upload, for the bucket or the object, nor after it: the
+		// store still checks the upload against its checksum.
+		env = append(env, "RCLONE_S3_NO_CHECK_BUCKET=true", "RCLONE_S3_NO_HEAD_OBJECT=true", "RCLONE_S3_NO_HEAD=true")
+	}
 	return append(env, extra...)
 }
 
@@ -257,11 +330,16 @@ func zeroEnvSecrets(env []string) {
 	}
 }
 
+// statusCode is how the AWS SDK, and so rclone's s3 backend, states a refusal.
+var statusCode = regexp.MustCompile(`StatusCode: (\d{3})`)
+
 // rcloneStats parses rclone JSON log output for transfer stats.
 type rcloneStats struct {
 	Level string `json:"level"`
 	Msg   string `json:"msg"`
-	Stats struct {
+	// The file a message is about, by its path under the source.
+	Object string `json:"object"`
+	Stats  struct {
 		Bytes     int64 `json:"bytes"`
 		Transfers int64 `json:"transfers"`
 		Errors    int64 `json:"errors"`
@@ -278,8 +356,15 @@ func parseRCloneStats(line string, result *backend.CopyResult) {
 		return
 	}
 	if !strings.Contains(line, `"stats"`) {
+		// "Copied (new)", "Multi-thread Copied (replaced existing)".
+		if s.Object != "" && strings.Contains(s.Msg, "Copied (") {
+			result.Sent = append(result.Sent, s.Object)
+		}
 		if s.Level == "error" || s.Level == "critical" {
 			result.Detail = strings.TrimSpace(s.Msg)
+			if m := statusCode.FindStringSubmatch(s.Msg); m != nil {
+				result.HTTPStatus, _ = strconv.Atoi(m[1])
+			}
 		}
 		return
 	}

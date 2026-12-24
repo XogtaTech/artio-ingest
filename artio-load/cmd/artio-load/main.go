@@ -657,7 +657,9 @@ func runAppendLike(mode string, args []string) int {
 			" to land them under the destination table's own location")
 	partitionColumn := fs.String("partition-column", "", "snapshot: the column the table is partitioned by")
 	partitionValue := fs.String("partition-value", "", "snapshot: this run's value of the partition column; its partition is replaced")
-	_ = fs.Parse(args)
+	if !parseFlags(fs, args) {
+		return 2
+	}
 	if err := c.validate(); err != nil {
 		fmt.Fprintln(os.Stderr, mode+":", err)
 		return 2
@@ -1037,7 +1039,9 @@ func runUpsert(args []string) int {
 	// refused rather than quietly ignored.
 	objectPrefix := fs.String("object-prefix", "",
 		"only "+ice.TablePrefix+": an upsert writes into the table's own data location")
-	_ = fs.Parse(args)
+	if !parseFlags(fs, args) {
+		return 2
+	}
 	if err := c.validate(); err != nil {
 		fmt.Fprintln(os.Stderr, "upsert:", err)
 		return 2
@@ -1793,7 +1797,9 @@ func watermarkValue(m *inmanifest.Manifest) string {
 func runWatermark(args []string) int {
 	fs := flag.NewFlagSet("watermark", flag.ExitOnError)
 	c := addCommon(fs)
-	_ = fs.Parse(args)
+	if !parseFlags(fs, args) {
+		return 2
+	}
 	if err := c.applySecretMode(); err != nil {
 		fmt.Fprintln(os.Stderr, "watermark:", err)
 		return 2
@@ -1848,4 +1854,19 @@ func runWatermark(args []string) int {
 	fmt.Println(value)
 
 	return 0
+}
+
+// parseFlags parses a subcommand that takes flags and nothing else. Go's flag
+// package stops at the first argument that is not a flag and drops the flags
+// after it, so such an argument is refused by name: `-create-if-absent false` would
+// otherwise turn the flag on and lose the rest of the line.
+func parseFlags(fs *flag.FlagSet, args []string) bool {
+	if err := fs.Parse(args); err != nil {
+		return false
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "%s: unexpected argument %q\n", fs.Name(), fs.Arg(0))
+		return false
+	}
+	return true
 }
