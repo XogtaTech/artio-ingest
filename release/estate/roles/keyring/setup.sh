@@ -341,5 +341,23 @@ else
 	journalctl -u xogta-artio-keyringd.service -n 20 --no-pager || true
 	fail "artio-keyringd did not become ready"
 fi
+# What the operator's CLI needs to reach this vault, by name: artio-keyring
+# reads each credential from the file it is given. Nothing here is a secret,
+# but every file it names is, so only root can use it.
+OPERATOR_ENV=/etc/xogta/keyring-operator.env
+{
+	printf 'ARTIO_KEYRING_URI=https://%s:%s\n' "$THIS_BIND_IP" "$KEYRING_PORT"
+	printf 'ARTIO_KEYRING_CA=%s\nARTIO_KEYRING_CLIENT_CERT=%s\nARTIO_KEYRING_CLIENT_KEY=%s\n' \
+		"$TLS/ca.pem" "$TLS/host.crt" "$TLS/host.key"
+	printf 'ARTIO_KEYRING_API_TOKEN_FILE=%s\n' "$SECRETS/api-token"
+	[ ! -s "$SECRETS/restricted-capability" ] ||
+		printf 'ARTIO_KEYRING_RESTRICTED_CAPABILITY_FILE=%s\n' "$SECRETS/restricted-capability"
+} >"$OPERATOR_ENV"
+chmod 0600 "$OPERATOR_ENV"
+if [ -s "$SECRETS/restricted-capability" ]; then
+	say "operator: set -a; . $OPERATOR_ENV; set +a; artio-keyring status -subject <type:id>"
+else
+	say "erasure, links and rotation are off until $SECRETS/restricted-capability exists (docs/ESTATE.md, \"Erasing a person\")"
+fi
 pg_prewarm_all "$PG_PORT" keyring
 say "done: keyring"

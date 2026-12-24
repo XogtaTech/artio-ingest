@@ -505,7 +505,7 @@ jobs:
     timeout-minutes: 60
     env:
       ARTIO_ETL_TAG: v1.7.4
-      ARTIO_KEYRING_TAG: v1.6.5
+      ARTIO_KEYRING_TAG: v1.6.6
       GOMAINFRAME_TAG: v1.5.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -23,6 +23,10 @@
   its hosts, then `estate.sh promote` again.
 - Estate installer: a service an earlier install left crash-looping is started
   by the next one, instead of being refused by its start limit.
+- Estate installer: the keyring host has `/etc/xogta/keyring-operator.env`,
+  which gives `artio-keyring` the vault's address, CA and certificate. The CLI
+  could not reach an installed vault before (Artio Keyring v1.6.6), and
+  docs/ESTATE.md now says how to turn erasure on and run one.
 - Estate installer: the source and target roles install python3 and `time`,
   which their job scripts use. On a minimal image every job stopped with 127.
 
