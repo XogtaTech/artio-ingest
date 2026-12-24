@@ -11,6 +11,8 @@
 ### Documentation
 - `docs/ESTATE.md` says how to upgrade an estate, and to pause scheduled jobs
   while it is done.
+- `docs/ESTATE.md` says how a job that leaves no evidence ends since Orchestra
+  v1.6.7. It still said that such a run stays `RUNNING` and has to be cancelled.
 
 ## v1.10.7 — 2026-12-24
 

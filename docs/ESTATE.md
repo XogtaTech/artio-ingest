@@ -155,18 +155,21 @@ Change `VERSION` in the inventory, then:
     sh estate.sh status
     sh estate.sh verify
 
-`install` restarts the vaults, the object store, the Master and each Agent in
-turn, and a load that is under way when one of them restarts can fail. Where
-Orchestra runs the loads, pause their schedules first: give each job a date
-that never comes, wait until none is running, and give it its time back
-afterwards.
+`install` upgrades the Master before the Agents, which Orchestra needs; keep
+that order if you go host by host with `ONLY`. It restarts the vaults, the
+object store, the Master and each Agent in turn, and a load that is under way
+when one of them restarts can fail. Where Orchestra runs the loads, pause their
+schedules first: give each job a date that never comes, wait until none is
+running, and give it its time back afterwards.
 
     sh estate.sh job src1 cards.yaml "0 0 30 2 *"     # 30 February: paused
     sh estate.sh api GET /projects/src1/runs          # none may be RUNNING
     sh estate.sh job src1 cards.yaml "0 6 * * 1-5"    # after the upgrade
 
-A time that passes while a job is paused is not made up afterwards; run the
-job once with `api POST /projects/src1/jobs/cards/runs` if you need that load.
+`job` writes the job afresh, so set a `recovery_policy` it had in Orchestra
+again after the last step. A time that passes while a job is paused is not made
+up afterwards; run the job once with `api POST /projects/src1/jobs/cards/runs`
+if you need that load.
 
 ## Which host holds which credential
 
@@ -714,9 +717,10 @@ A job is an artio-run contract on the host that has the data:
 `job` puts the contract in the host's `/etc/xogta/contracts`, where only root
 can change it, has artio-run validate it there, and registers it with the table
 it writes, as a dataset you own until its entry in Orchestra says otherwise.
-Run it again after an edit: the job is updated and its schedule kept. `api`
-calls any route of the Master's API
-([operator quickstart](https://github.com/XogtaTech/artio-orchestra/blob/main/docs/operator-quickstart.md)).
+Run it again after an edit: the job is updated and its schedule kept, but not a
+`recovery_policy` you gave the job in Orchestra, which you set again. `api`
+calls any route of the Master's API ([operator
+quickstart](https://github.com/XogtaTech/artio-orchestra/blob/main/docs/operator-quickstart.md)).
 
 **An incremental load** is a contract that names an `extract.watermark_column`.
 Its job runs `artio-run run -incremental`: the first run reads the whole table,
@@ -806,19 +810,30 @@ and starts again once its claim lapses, five minutes after it was taken. A `snap
 own partition, so running it twice is safe; for `append`, artio-load recognises
 a batch it has committed.
 
-**A job that ends without evidence stays `RUNNING`.** artio-run writes a bundle
-for a run that failed as well as for one that finished. One that never began a
-run, because its contract was changed by hand and no longer loads, or that was
-killed, leaves none: the Agent starts it five times, five minutes apart, then
-gives it up, and Orchestra does not run the job again while the last run is
-open. The reason is in `results/orchestra/logs` on the host. Close the run with
+**A job that ends without evidence is not a success, and is not left open.**
+artio-run writes a bundle for a run that failed as well as for one that
+finished. One that was killed, or that never began because its contract was
+changed by hand and no longer loads, leaves none. Such a run ends by what the
+Agent can tell:
 
-    echo '{"reason":"..."}' >reason.json
-    sh estate.sh api POST /projects/src1/runs/<run id>/cancel reason.json
+| The job | The run | Retried |
+|---|---|---|
+| exited 0, or its `run-state.json` says the data committed | `COMMITTED_PENDING` | never |
+| failed and committed nothing, or never began a run | `FAILED` | once, if the job's `recovery_policy.restart` is on |
+| was killed or timed out, or left no state to read | `FAILED`, with `rows_must_not_be_resent` | never: it may have committed |
+
+The next run of the job is not held up. `run_state.evidence_error` on the run
+says what was wrong, and the job's log is in `results/orchestra/logs` on the
+host. After the last row, look in the destination before you run the job again.
+Evidence the Master refuses ends a run in the same way: a success becomes
+`COMMITTED_PENDING` with its evidence `REJECTED`. Orchestra's
+[governance handoff](https://github.com/XogtaTech/artio-orchestra/blob/main/docs/governance-handoff.md#evidence-that-is-missing-or-refused)
+says how to deliver the evidence later, or to replay it once the cause is fixed.
 
 ### Evidence, checked away from the estate
 
-Every run of a job hands Orchestra an evidence bundle, which the Agent signs.
+A run of a job hands Orchestra an evidence bundle, which the Agent signs; the
+few that end without one are above.
 Each host makes its own Ed25519 key on its first install. The private half
 stays there, readable by root alone; the Agent is given it once, at start,
 through a pipe, so there is no file for a job to read it from. `install` collects the
@@ -854,7 +869,10 @@ served on the mesh only over https: the chart's Service stays ClusterIP, and
 the host's estate certificate, so a client verifies it with
 `--cacert /etc/xogta/tls/ca.pem` like any vault link. The notification worker's
 two channels are https placeholders on the loopback discard port: Orchestra
-refuses a plain-http channel, and nothing in the estate sends a notification.
+refuses a plain-http channel, and nothing the installer registers sends a
+notification. An alert from a job you give a `recovery_policy` is recorded in
+Orchestra (`api GET /projects/src1/notifications`) and stays `PENDING` there:
+no one receives it.
 
 **The source role runs under the production environment.** The source archive
 ships `etc/artio-production.env` (`release/etc/artio-production.env`, the file
