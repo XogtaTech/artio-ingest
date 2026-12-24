@@ -133,6 +133,7 @@ func TestNoDriverReadsTimesInTheHostsZone(t *testing.T) {
 // and as many read twice.
 func TestAParallelReadOfRepeatedTimesLosesNothing(t *testing.T) {
 	db, s := bulkTestDB(t)
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- test-only: s is the artio_bulk_test_<UnixNano> schema bulkTestDB just created
 	if _, err := db.Exec("CREATE TABLE " + s + ".t AS SELECT i AS id, timestamp '2026-01-01' + (i % 7) * interval '1 day' AS day, " +
 		"timestamp '2026-01-01' + i * interval '1 second' AS at, md5(i::text) AS h FROM generate_series(1, 200000) i"); err != nil {
 		t.Fatal(err)

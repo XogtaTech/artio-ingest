@@ -284,7 +284,7 @@ func Analyze(ctx context.Context, db *sql.DB, query, col string, parts int) (Ana
 		if rows, cErr := countOnly(ctx, db, query); cErr == nil {
 			a.TotalRows = rows
 			// Without an answer (a type with no equality) it is not unique.
-			// nosemgrep: go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- as stats above
+			// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query, go.lang.security.audit.sqli.gosql-sqli.gosql-sqli -- query and col as in stats above, the author's own SQL and the QuoteIdent'd column
 			err := db.QueryRowContext(ctx, fmt.Sprintf( // #nosec G201 -- as stats above
 				"SELECT COUNT(DISTINCT %s) FROM (%s) artio_distinct", col, query)).Scan(&a.DistinctCount)
 			a.HasDistinct = err == nil
