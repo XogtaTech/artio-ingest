@@ -46,13 +46,27 @@ CREATE POLICY :"name" ON artio_orchestra_bus_leases TO :"agent_role"
 
 -- Its journal of runs and retries is in a schema of its own, which the default
 -- search path finds first: a copy of each agent_* table the Master made. Each
--- inherits the Master's, so a column a later release adds there appears here.
+-- inherits the Master's, so a column or a check a later release changes there
+-- changes here; an index is not inherited, so one added there is made here.
 SELECT format('CREATE SCHEMA IF NOT EXISTS %I', :'agent_role')
 \gexec
 GRANT USAGE ON SCHEMA :"agent_role" TO :"agent_role";
 SELECT format('REVOKE ALL ON public.%I FROM %I', tablename, :'agent_role'),
-	format('CREATE TABLE IF NOT EXISTS %I.%I (LIKE public.%2$I INCLUDING ALL) INHERITS (public.%2$I)', :'agent_role', tablename)
+	format('CREATE TABLE IF NOT EXISTS %I.%I (LIKE public.%2$I INCLUDING ALL EXCLUDING CONSTRAINTS) INHERITS (public.%2$I)', :'agent_role', tablename)
 FROM pg_tables WHERE schemaname = 'public' AND left(tablename, 6) = 'agent_'
+\gexec
+WITH existing AS (
+	SELECT relnamespace::regnamespace::text AS place, relname, indisunique,
+		substring(pg_get_indexdef(indexrelid) FROM ' USING .*') AS definition
+	FROM pg_index JOIN pg_class ON pg_class.oid = indrelid
+	WHERE left(relname, 6) = 'agent_'
+), missing AS (
+	SELECT relname, indisunique, definition FROM existing WHERE place = 'public'
+	EXCEPT
+	SELECT relname, indisunique, definition FROM existing WHERE place = quote_ident(:'agent_role')
+)
+SELECT format('CREATE %s INDEX ON %I.%I%s', CASE WHEN indisunique THEN 'UNIQUE' END, :'agent_role', relname, definition)
+FROM missing
 \gexec
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA :"agent_role" TO :"agent_role";
 COMMIT;
