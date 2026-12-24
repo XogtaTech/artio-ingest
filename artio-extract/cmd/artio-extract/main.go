@@ -248,7 +248,9 @@ func runUnload(args []string) int {
 	keyringConc := addKeyringConcurrencyFlag(fs)
 	vaultWindow := addVaultWindowFlag(fs)
 	applyPipelineFlags := addPipelineFlags(fs)
-	_ = fs.Parse(args)
+	if !parseFlags(fs, args) {
+		return 2
+	}
 	link, err := resolveChain()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -981,4 +983,19 @@ func parseAdded(spec string) ([]config.AddedColumn, error) {
 		out = append(out, config.AddedColumn{Name: name, Type: typ, Value: value})
 	}
 	return out, nil
+}
+
+// parseFlags parses a subcommand that takes flags and nothing else. Go's flag
+// package stops at the first argument that is not a flag and drops the flags
+// after it, so such an argument is refused by name: `-bulk false` would
+// otherwise turn the flag on and lose the rest of the line.
+func parseFlags(fs *flag.FlagSet, args []string) bool {
+	if err := fs.Parse(args); err != nil {
+		return false
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "%s: unexpected argument %q\n", fs.Name(), fs.Arg(0))
+		return false
+	}
+	return true
 }

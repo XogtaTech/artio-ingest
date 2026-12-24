@@ -11,7 +11,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
-	"strings"
 	"syscall"
 	"time"
 
@@ -94,7 +93,9 @@ func runScaffold(args []string) int {
 	fromManifest := fs.String("from-manifest", "", "artio-extract manifest to scaffold from")
 	name := fs.String("name", "", "contract name (default: manifest table label)")
 	outDir := fs.String("o", "contracts", "output directory")
-	_ = fs.Parse(args)
+	if _, err := parseArgs(fs, args, 0); err != nil {
+		return 2
+	}
 	if *fromManifest == "" {
 		fmt.Fprintln(os.Stderr, "scaffold requires -from-manifest (from-source and from-loadcard: roadmap)")
 		return 2
@@ -144,11 +145,12 @@ func runValidate(args []string) int {
 		"reverse contracts: the connections file the destination is named in, the same one artio-etl reads (default $"+reverse.ConnectionsFileEnv+")")
 	revealToken := fs.String("reveal-token-file", os.Getenv(reverse.EnvTokenFile),
 		"reverse contracts: the workload identity token the vaults are asked with; without one the grants are not checked (default $"+reverse.EnvTokenFile+")")
-	args = reorderFlags(args)
-	_ = fs.Parse(args)
+	rest, err := parseArgs(fs, args, 1)
+	if err != nil {
+		return 2
+	}
 	contract.SetCatalogsFile(*catalogsFile)
 	contract.SetEgress(*egress)
-	rest := fs.Args()
 	if len(rest) < 1 {
 		fmt.Fprintln(os.Stderr, "validate requires a contract path")
 		return 2
@@ -260,26 +262,16 @@ func runRun(args []string) int {
 	revealToken := fs.String("reveal-token-file", os.Getenv(reverse.EnvTokenFile),
 		"reverse contracts: the run's workload identity token (default $"+reverse.EnvTokenFile+"; Artio Orchestra sets it)")
 	applySecretMode := secretenv.AddFlags(fs)
-	_ = fs.Parse(args)
-	contract.SetCatalogsFile(*catalogsFile)
-	rest := fs.Args()
+	rest, err := parseArgs(fs, args, 1)
+	if err != nil {
+		return 2
+	}
 	if len(rest) < 1 {
 		fmt.Fprintln(os.Stderr, "run requires a contract path")
 		return 2
 	}
-	// Go's flag package stops parsing at the first non-flag argument, so the
-	// order this command's own usage line documents — `run <contract.yaml>
-	// -incremental -state <dir>` — would silently discard every flag after the
-	// path: a full extract reported as an incremental one, state written
-	// somewhere nobody asked for. Parse what followed the path as flags too.
 	contractPath := rest[0]
-	if len(rest) > 1 {
-		_ = fs.Parse(rest[1:])
-		if extra := fs.Args(); len(extra) > 0 {
-			fmt.Fprintf(os.Stderr, "run: unexpected argument %q (one contract path only)\n", extra[0])
-			return 2
-		}
-	}
+	contract.SetCatalogsFile(*catalogsFile)
 	if err := applySecretMode(); err != nil {
 		fmt.Fprintln(os.Stderr, "run:", err)
 		return 2
@@ -416,10 +408,10 @@ func runEvidence(args []string) int {
 		"the catalogs file a contract's named catalog is looked up in (default $"+contract.CatalogsFileEnv+")")
 	metricsPush := fs.String("metrics-push", os.Getenv("ARTIO_PUSHGATEWAY"),
 		"Prometheus Pushgateway to push the run's refreshed metrics to (default $ARTIO_PUSHGATEWAY)")
-	if err := fs.Parse(reorderFlags(args[1:])); err != nil {
+	rest, err := parseArgs(fs, args[1:], 1)
+	if err != nil {
 		return 2
 	}
-	rest := fs.Args()
 	if len(rest) != 1 {
 		fmt.Fprintln(os.Stderr, "evidence retry: name one run, by its directory or its run id")
 		return 2
@@ -463,7 +455,9 @@ func runEvidence(args []string) int {
 func runStatus(args []string) int {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
 	stateDir := fs.String("state", "state", "state directory")
-	_ = fs.Parse(args)
+	if _, err := parseArgs(fs, args, 0); err != nil {
+		return 2
+	}
 	entries, err := os.ReadDir(*stateDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "no state at %s\n", *stateDir)
@@ -495,11 +489,12 @@ func cmdArchive(args []string) int {
 	to := fs.String("to", "", "directory to move the ingested files into")
 	catalogsFile := fs.String("catalogs-file", os.Getenv(contract.CatalogsFileEnv),
 		"the catalogs file a contract's named catalog is looked up in, the same one artio-etl reads (default $"+contract.CatalogsFileEnv+")")
-	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
-		fmt.Fprintln(os.Stderr, "usage: artio-run archive <contract.yaml> -state <dir> -to <dir>")
+	rest, err := parseArgs(fs, args, 1)
+	if err != nil {
 		return 2
 	}
-	if err := fs.Parse(args[1:]); err != nil {
+	if len(rest) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: artio-run archive <contract.yaml> -state <dir> -to <dir>")
 		return 2
 	}
 	contract.SetCatalogsFile(*catalogsFile)
@@ -507,7 +502,7 @@ func cmdArchive(args []string) int {
 		fmt.Fprintln(os.Stderr, "archive: -to is required")
 		return 2
 	}
-	c, err := contract.Load(args[0])
+	c, err := contract.Load(rest[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -536,13 +531,28 @@ func firstEnv(names ...string) string {
 	return ""
 }
 
-// reorderFlags lets validate take its flags after the contract path, as run
-// does: Go's flag package stops at the first non-flag argument.
-func reorderFlags(args []string) []string {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return args
+// parseArgs parses a subcommand's flags, before, between and after its want
+// arguments, and refuses any other argument by name. Go's flag package stops at
+// the first argument that is not a flag, so `run <contract.yaml> -incremental`,
+// the order the usage line gives, dropped -incremental and all after it. Use the
+// flags' values only once this has returned.
+func parseArgs(fs *flag.FlagSet, args []string, want int) ([]string, error) {
+	var got []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			return got, nil
+		}
+		if len(got) == want {
+			err := fmt.Errorf("%s: unexpected argument %q", fs.Name(), rest[0])
+			fmt.Fprintln(os.Stderr, err)
+			return nil, err
+		}
+		got, args = append(got, rest[0]), rest[1:]
 	}
-	return append(append([]string{}, args[1:]...), args[0])
 }
 
 func validateReverse(path, catalogsFile, connectionsFile, egress, tokenFile string) int {

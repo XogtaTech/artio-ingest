@@ -27,7 +27,7 @@ func runCatalog(args []string) int {
 	namespace := fs.String("namespace", "", "list the tables in this namespace")
 	tableName := fs.String("table", "", "report this table's columns (namespace.table)")
 	applySecretMode := secretenv.AddFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	if !parseFlags(fs, args) {
 		return 2
 	}
 	if *uri == "" {

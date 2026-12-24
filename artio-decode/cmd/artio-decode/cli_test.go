@@ -149,3 +149,13 @@ var exeSuffix = func() string {
 	}
 	return ""
 }()
+
+// Go's flag package drops every flag after an argument that is not one.
+func TestAStrayArgumentIsRefusedByName(t *testing.T) {
+	bin := buildCLI(t)
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- test-only: runs the binary buildCLI compiled into t.TempDir(), argv form, no shell
+	out, err := exec.Command(bin, "-copybook", "a.cpy", "stray", "-data", "b.dat").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), `unexpected argument "stray"`) {
+		t.Errorf("err %v: %s", err, out)
+	}
+}

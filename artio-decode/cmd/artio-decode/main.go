@@ -112,6 +112,12 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 
 	flag.Parse()
+	// Go's flag package stops at the first argument that is not a flag, and
+	// drops the flags after it.
+	if flag.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "error: unexpected argument %q\n", flag.Arg(0))
+		os.Exit(2)
+	}
 
 	if *showVersion {
 		fmt.Printf("artio-decode %s\n", version)

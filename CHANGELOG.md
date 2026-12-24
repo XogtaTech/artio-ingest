@@ -2,9 +2,10 @@
 
 ## v1.10.7 — unreleased
 
-artio-extract and artio-ship change and need releasing with it
-(`artio-extract/v1.8.5`, `artio-ship/v1.6.1`); no other module does. Two
-artio-extract entries below say when to extract a table again.
+Five modules change and need releasing with it: `artio-extract/v1.8.5`,
+`artio-ship/v1.6.1`, `artio-run/v1.8.4`, `artio-load/v1.6.3` and
+`artio-decode/v1.3.4`. Two artio-extract entries below say when to extract a
+table again.
 
 ### Changed
 - Estate installer: in an estate with an Agent, the Orchestra Master's API
@@ -70,6 +71,13 @@ artio-extract entries below say when to extract a table again.
   something was already at the destination, whatever that was. It reads the
   object back first and keeps the file unless the two are the same. Where
   azcopy skipped any file, which it does not name, nothing is deleted.
+- artio-run: `-catalogs-file` after the contract path was ignored by `run`,
+  which read the default catalogs file instead. `status` and `scaffold`
+  dropped every flag after a stray argument. Flags work in any position now.
+- artio-extract, artio-load, artio-decode, artio-ship: an argument that is not
+  a flag is refused by name. Go's flag package stops there, so
+  `-create-if-absent false` turned the flag on and dropped the rest of the
+  line. A flag that is on or off takes `=false`.
 - Estate installer: upgrading a host that runs Artio Orchestra could report
   "the master pods are not Ready" after a good upgrade, because the wait
   failed when an old pod went away. It asks again until its time is up, and no

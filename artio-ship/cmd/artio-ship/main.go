@@ -113,6 +113,7 @@ Examples:
     --source /data --vault-secret-path secret/data/artio-ship/gcs`,
 		Version:      version,
 		SilenceUsage: true,
+		Args:         cobra.NoArgs, // `--recursive false` turns it on, and leaves "false" here
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Convert string flags to []byte
 			if vaultTokenStr != "" {

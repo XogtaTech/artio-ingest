@@ -81,7 +81,9 @@ func runConnect(args []string) int {
 	keyringConc := addKeyringConcurrencyFlag(fs)
 	vaultWindow := addVaultWindowFlag(fs)
 	applyPipelineFlags := addPipelineFlags(fs)
-	_ = fs.Parse(args)
+	if !parseFlags(fs, args) {
+		return 2
+	}
 	link, err := resolveChain()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
