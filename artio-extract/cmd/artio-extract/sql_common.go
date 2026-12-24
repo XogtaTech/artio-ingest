@@ -250,6 +250,15 @@ driver is an unsupported Go plugin locked to Go 1.14.6). Options:
 			fmt.Fprintf(os.Stderr, "watermark max: %v\n", err)
 			return 1
 		}
+		if valid && haveLower && drv == "mysql" {
+			// Held back from a repeated hour (sqlextract.MaxValue), the bound
+			// can be before the last one: nothing to read yet, and the
+			// watermark stays.
+			last, ok := sqlextract.WallTime(lower)
+			if now, isTime := sqlextract.WallTime(v); ok && isTime && now.Before(last) {
+				v = lower
+			}
+		}
 		if valid {
 			upper, haveUpper = v, true
 		} else if haveLower {

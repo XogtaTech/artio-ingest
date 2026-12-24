@@ -2,44 +2,60 @@
 
 ## v1.10.7 — unreleased
 
+artio-extract and artio-ship change and need releasing with it
+(`artio-extract/v1.8.5`, `artio-ship/v1.6.1`); no other module does. Two
+artio-extract entries below say when to extract a table again.
+
 ### Fixed
+- **artio-extract: a parallel read split on a column that is not numeric (a time, a text key)
+  and has repeated values lost rows and read others twice**, with the total
+  still right: 12,734 of 200,000 in the case that found it. Such a column is
+  read in one part now, with a warning. Extract again any table read with
+  `-parallel` (`extract.parallel`) and such a `partition_column`: the
+  manifest's part queries say `LIMIT`/`OFFSET` or `FETCH NEXT`.
+- artio-extract: an incremental window over a MySQL or MariaDB `TIMESTAMP` could skip rows
+  written in the hour the session's zone repeats in autumn. A window no longer
+  ends in that hour.
+- artio-extract: Db2 and Sybase times no longer pass through the extracting host's zone. They
+  landed with the host's offset, and on a day its clocks change they were
+  wrong: Sybase's by an hour from the change on, which could also skip rows of
+  an incremental window, Db2's in the hour that does not exist. On a host not
+  in UTC the text changes (`...Z`) and the date and time in it do not.
+- **artio-extract: `-driver odbc` landed wrong values.** The library it used
+  rounded DECIMAL and NUMERIC (`123456789012345678.91` landed as
+  `1.2345678901234568e+17`, with nothing said), moved a time that falls in
+  the hour the extracting host's clocks skip, and gave no column types, so
+  every column landed as text under an empty type. artio-extract reads ODBC
+  results itself now. Extract again any table read this way that has values of
+  more than 15 digits, and regenerate the schema of a contract written from an
+  ODBC extract (`artio-run scaffold -from-manifest`).
+- artio-extract: an ODBC or Db2 connection string's password with a space in
+  it, or in braces with a semicolon, was masked only in part in the manifest.
+- **artio-ship: `--dry-run` was not one.** It uploaded a manifest that said `SUCCESS`, the
+  signal a downstream job starts on, and with `--delete-on-success` deleted a
+  source it had not sent. It now writes a local `DRY_RUN` manifest and stops.
+- **artio-ship: `--delete-on-success` deleted files it had not sent**: those a pattern had
+  excluded, or that arrived during the transfer. It deletes what it sent,
+  and keeps and names a file that changed after its checksum was taken.
+- artio-ship: the rclone backend, the default for S3 and GCS, could not transfer: it was
+  not told to use the credentials it was handed, and the `aws` and `gcs`
+  remotes named a configuration that does not exist. A GCS service account's
+  key is no longer left in a temporary file.
+- artio-ship: with rclone, `--include-after` and `--include-before` were the wrong way
+  round, an include won over an exclude, `--recursive=false` was ignored, the
+  manifest object carried no `manifest_sha256`, a private CA or a proxy was not
+  passed on, and a failure did not say why.
+- artio-ship: the manifest listed files a pattern had excluded. It lists what was sent.
+- artio-ship: a malformed pattern or time filter is refused at start-up.
 - Estate installer: upgrading a host that runs Artio Orchestra could report
   "the master pods are not Ready" after a good upgrade, because the wait
   failed when an old pod went away. It asks again until its time is up.
 
-### artio-ship
-Run for the first time against a live S3 server (`tests/ship-s3`, in CI), both
-backends that speak S3. What it found is fixed:
-- **`--dry-run` was not one.** It uploaded a manifest that said `SUCCESS`, the
-  signal a downstream job starts on, and with `--delete-on-success` deleted a
-  source it had not sent. It now writes a local `DRY_RUN` manifest and stops.
-- **`--delete-on-success` deleted files it had not sent**: those a pattern had
-  excluded, or that arrived during the transfer. It deletes what it sent,
-  and keeps and names a file that changed after its checksum was taken.
-- The rclone backend, the default for S3 and GCS, could not transfer: it was
-  not told to use the credentials it was handed, and the `aws` and `gcs`
-  remotes named a configuration that does not exist. A GCS service account's
-  key is no longer left in a temporary file.
-- With rclone, `--include-after` and `--include-before` were the wrong way
-  round, an include won over an exclude, `--recursive=false` was ignored, the
-  manifest object carried no `manifest_sha256`, a private CA or a proxy was not
-  passed on, and a failure did not say why.
-- The manifest listed files a pattern had excluded. It lists what was sent.
-- A malformed pattern or time filter is refused at start-up.
-
-### artio-extract: ODBC
-Run end to end for the first time, with psqlodbc against Postgres, and in CI
-since. artio-extract reads ODBC results itself now, because the library it used:
-- **rounded DECIMAL and NUMERIC**: `123456789012345678.91` landed as
-  `1.2345678901234568e+17`, with nothing said. Extract again any table read
-  with `-driver odbc` that has values of more than 15 digits;
-- moved a time that falls in the hour the extracting host's clocks skip;
-- gave no column types, so every column landed as text under an empty type.
-  Types are the database's now, and a contract written from an ODBC extract
-  needs its schema regenerated (`artio-run scaffold -from-manifest`).
-
-An ODBC or Db2 connection string's password with a space in it, or in braces
-with a semicolon, was masked only in part in the manifest.
+### Added
+- `tests/ship-s3`: artio-ship's `native` and `rclone` backends against a live
+  S3 server over TLS, in CI. It found the artio-ship faults above.
+- `artio-extract sql -driver odbc` is tested end to end with unixODBC and
+  psqlodbc against Postgres, in CI. MySQL's repeated hour is too.
 
 ### Docs
 - The scope and design papers that code has overtaken (tokenising in the
@@ -51,6 +67,8 @@ with a semicolon, was masked only in part in the manifest.
   that Custody, Keyring and Orchestra were unpublished.
 - artio-load's `sql` catalog is recorded as run live, with what that run
   covered (`docs/measurements/2026-12-24-sql-catalog/`).
+- README no longer lists commands that were designed and not built: each is
+  dropped, or on its module's roadmap.
 
 ## v1.10.6 — 2026-12-24
 
