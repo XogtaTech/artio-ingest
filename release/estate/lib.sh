@@ -406,10 +406,13 @@ wg_install() {
 # peers-file holds one "<pubkey> <allowed-ips> <endpoint-or-->" per line.
 wg_configure() {
 	iface=$1 cidr=$2 port=$3 keyfile=$4 peers=$5
-	umask 077
-	conf=/etc/wireguard/$iface.conf
-	mkdir -p /etc/wireguard
-	{
+	conf=${WG_DIR:-/etc/wireguard}/$iface.conf
+	mkdir -p "${WG_DIR:-/etc/wireguard}"
+	# In a subshell, as write_secret_env's: the umask must not outlive the key.
+	# It did, and everything the role made afterwards was root-only.
+	(
+		umask 077
+		{
 		printf '[Interface]\n'
 		printf 'Address = %s\n' "$cidr"
 		printf 'ListenPort = %s\n' "$port"
@@ -419,7 +422,8 @@ wg_configure() {
 			printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n' "$pub" "$allowed"
 			[ "$endpoint" = "-" ] || printf 'Endpoint = %s\nPersistentKeepalive = 25\n' "$endpoint"
 		done <"$peers"
-	} >"$conf"
+		} >"$conf"
+	)
 	chmod 0600 "$conf"
 	systemctl enable --now "wg-quick@$iface" >/dev/null 2>&1 || systemctl restart "wg-quick@$iface"
 	ip -brief addr show "$iface" >/dev/null 2>&1 || fail "wireguard interface $iface did not come up"

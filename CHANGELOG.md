@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.10.6 — unreleased
+
+### Fixed
+- Estate installer: with `TRANSPORT=wireguard`, the default, the target host
+  did not install. The step that writes the tunnel's key left the installer's
+  umask at 077, so `/srv/target` was root-only and the object store could not
+  open its data directory. The umask no longer outlives the key file. An
+  estate on `TRANSPORT=vlan` was not affected.
+
 ## v1.10.5 — 2026-12-23
 
 Each run's extract manifest is linked to the run's before it. The chain was

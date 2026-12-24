@@ -437,6 +437,9 @@ jobs:
       # reveal answers 503 "state".
       - name: custody vault principals carry what a reveal needs
         run: release/estate/test/custody-principals-test.sh
+      # The tunnel's key file is owner-only and nothing made after it is.
+      - name: the WireGuard step leaves the umask alone
+        run: release/estate/test/wireguard-umask-test.sh
       # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
       # is back: a static timer-driven oneshot, inactive between runs, is not
       # waited on, and a failed unit is not passed.
