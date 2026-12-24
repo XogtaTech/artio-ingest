@@ -87,8 +87,9 @@ loads both with the first as primary.
 Artio Custody's batch door is tok-tokenize's https listener, inside its
 test environment's networks. The estate's forwarder (`tok-batch-fwd`) is
 the client of that link: it verifies tok-tokenize's certificate and name
-against the test environment's own CA and serves the door on 127.0.0.1
-only, which is why `env.sh` sets `ARTIO_ALLOW_LOOPBACK_HTTP=1`.
+against the test environment's own CA, presents a client certificate that
+CA signed (tokenize refuses a caller without one), and serves the door on
+127.0.0.1 only, which is why `env.sh` sets `ARTIO_ALLOW_LOOPBACK_HTTP=1`.
 
 Every Artio tool reads a secret `NAME` from the owner-only file `NAME_FILE`
 names and refuses the plain variable unless told `-allow-env-secrets` (or

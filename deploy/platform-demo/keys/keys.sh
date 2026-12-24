@@ -7,8 +7,10 @@
 #   2. Artio Keyring: one customer asks to be erased (GDPR Article 17). Their
 #      key is destroyed, so their names, birth date and address, in every copy
 #      of every table that holds them, can no longer be read: crypto-shredding.
-#      Nothing is searched for and no file is rewritten. The bank removes them
-#      from its core system too, so the next day's load no longer carries them.
+#      Nothing is searched for and no file is rewritten. The same person is
+#      known to a second system by another identifier, linked to the first, and
+#      is erased there with it. The bank removes them from its core system too,
+#      so the next day's load no longer carries them.
 #   3. Artio Keyring: the KEK that wraps every customer's key is rotated, on
 #      the authority of an approved change, and the old KEK retired. A customer
 #      who is still live reads as before; the erased one stays erased.
@@ -16,8 +18,9 @@
 #   ./keys/keys.sh                  ARTIO_DEMO_ERASE=<customer id> picks who is erased (97)
 #
 # run-all.sh runs it after day 1. Each part prints what it did and what it
-# checked; the erasure's attestation lands in evidence/keyring/erasure/, the
-# rotation's approval record in evidence/keyring/rotation/.
+# checked; the link's record lands in evidence/keyring/links/, the erasure's
+# attestation in evidence/keyring/erasure/, the rotation's approval record in
+# evidence/keyring/rotation/.
 set -eu
 cd "$(dirname "$0")/.."
 D=$(pwd)
@@ -26,6 +29,7 @@ ST="$D/.state"
 BIN="${ARTIO_BIN:-$HOME/.artio/bin}"
 WHO=${ARTIO_DEMO_ERASE:-97}
 WITNESS=$((WHO + 1))
+ALIAS="cards:$WHO"   # the same person, as a second system knows them
 case $ARTIO_CORE_DB in postgres) CORE_SVC=src-pg ;; *) CORE_SVC=oracle ;; esac
 
 say() { printf '\n== %s\n' "$*"; }
@@ -88,15 +92,58 @@ for subject, value in (("customer:$WHO", ct[0]), ("customer:$WITNESS", ct[1])):
 PY
 }
 
+# seal_alias <value> <out.json>: a value written under the person's other
+# identifier. expect_person <status> <file>...: every value in the files is
+# answered with that status, whichever of the person's names asks for it.
+seal_alias() {
+  python3 - "$1" "$2" <<PY
+import json, sys, urllib.request
+req = urllib.request.Request("$ARTIO_KEYRING_URI/v1/encrypt", method="POST",
+    data=json.dumps({"dataset": "customer-profile-kyc", "subjects": ["$ALIAS"], "values": [sys.argv[1]]}).encode(),
+    headers={"Authorization": "Bearer " + open("$CLI/api-token").read(), "Content-Type": "application/json"})
+json.dump([[sys.argv[1], json.load(urllib.request.urlopen(req))["values"][0]]], open(sys.argv[2], "w"))
+PY
+}
+expect_person() {
+  python3 - "$@" <<PY
+import json, sys, urllib.request, urllib.error
+want, n = int(sys.argv[1]), 0
+for path in sys.argv[2:]:
+    for plain, ct in json.load(open(path)):
+        for name in ("customer:$WHO", "$ALIAS"):
+            req = urllib.request.Request("$ARTIO_KEYRING_URI/v1/decrypt", method="POST",
+                data=json.dumps({"subjects": [name], "values": [ct]}).encode(),
+                headers={"Authorization": "Bearer " + open("$CLI/api-token").read(),
+                         "x-restricted-capability": open("$CLI/capability").read(), "Content-Type": "application/json"})
+            try:
+                got, out = 200, json.load(urllib.request.urlopen(req))["values"][0]
+            except urllib.error.HTTPError as e:
+                got, out = e.code, ""
+            if got != want or (want == 200 and out != plain):
+                sys.exit(f"keys: {plain} asked for as {name}: {got} {out}, expected {want}")
+            n += 1
+print(f"   {n} reads of the linked person's values, by either name: all {want}")
+PY
+}
+
 say "2. Artio Keyring: customer $WHO asks to be erased (GDPR Article 17)"
 keyring status -subject "customer:$WHO" | sed 's/^/   /'
 seal "$ST/keys-sample.json"
 read_back "$ST/keys-sample.json" "before"
-mkdir -p evidence/keyring/erasure
+mkdir -p evidence/keyring/erasure evidence/keyring/links
+# The person's record in a second system: one value from before the two
+# identifiers were linked, one from after.
+seal_alias "SAMPLE-CARDS-$WHO-BEFORE-LINK" "$ST/keys-alias-1.json"
+keyring link -subject "$ALIAS" -master "customer:$WHO" -authority MDM -reference "MDM-DEMO-$WHO" \
+  -evidence-dir evidence/keyring/links | sed 's/^/   /'
+seal_alias "SAMPLE-CARDS-$WHO-AFTER-LINK" "$ST/keys-alias-2.json"
+expect_person 200 "$ST/keys-alias-1.json" "$ST/keys-alias-2.json"
 keyring erase -subject "customer:$WHO" -reason "GDPR Art. 17 erasure request DSR-DEMO-$WHO (platform demo)" \
   -requested "$(date -u +%Y-%m-%d)" -evidence-dir evidence/keyring/erasure | sed 's/^/   /'
 keyring status -subject "customer:$WHO" | sed 's/^/   /'
 read_back "$ST/keys-sample.json" "after"
+expect_person 410 "$ST/keys-alias-1.json" "$ST/keys-alias-2.json"
+rm -f "$ST/keys-alias-1.json" "$ST/keys-alias-2.json"
 case $ARTIO_CORE_DB in
   postgres) docker exec -i -e PGOPTIONS=-cclient_min_messages=warning artio-src-pg psql -q -v ON_ERROR_STOP=1 -U artio -d sourcedb \
               -c "DELETE FROM kyc.customer_profile WHERE \"CUSTOMER_ID\" = $WHO" ;;

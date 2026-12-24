@@ -584,15 +584,24 @@ keyring_secrets() {
 # plain http, which artio-extract reaches under ARTIO_ALLOW_LOOPBACK_HTTP=1
 # (env.sh). The certificate names tok-tokenize, not 127.0.0.1, so a
 # forwarder that only relayed the bytes would leave nothing able to verify it.
-BATCH_FWD_ARGS="tcp-listen:8081,fork,reuseaddr openssl:tok-tokenize:8081,cafile=/etc/tok-ca/ca.pem,verify=1"
+# From Artio Custody v1.6.5 tokenize answers only a caller with a certificate
+# its CA signed; the test environment makes the forwarder's (tok-client-batch).
+# An environment an older Custody made has no such volume and asks for none.
 up_batch_fwd() {
-  # One made by an older estate relays the bytes without TLS: made again.
+  BATCH_FWD_ARGS="tcp-listen:8081,fork,reuseaddr openssl:tok-tokenize:8081,cafile=/etc/tok-ca/ca.pem,verify=1"
+  BATCH_FWD_MOUNT=""
+  if docker volume inspect tok-client-batch >/dev/null 2>&1; then
+    BATCH_FWD_ARGS="$BATCH_FWD_ARGS,cert=/etc/tok-client/client.pem,key=/etc/tok-client/client.key"
+    BATCH_FWD_MOUNT="-v tok-client-batch:/etc/tok-client:ro"
+  fi
+  # One made by an older estate relays the bytes without TLS, or presents no
+  # certificate: made again.
   if exists tok-batch-fwd && [ "$(docker inspect -f '{{join .Args " "}}' tok-batch-fwd)" != "$BATCH_FWD_ARGS" ]; then
     docker rm -f tok-batch-fwd >/dev/null
   fi
   if ! exists tok-batch-fwd; then
-    # shellcheck disable=SC2086 # BATCH_FWD_ARGS is socat's two addresses, one word each
-    docker run -d --name tok-batch-fwd --network tok-app -v tok-ca:/etc/tok-ca:ro \
+    # shellcheck disable=SC2086 # BATCH_FWD_ARGS is socat's two addresses, one word each; BATCH_FWD_MOUNT a flag and its value, or nothing
+    docker run -d --name tok-batch-fwd --network tok-app -v tok-ca:/etc/tok-ca:ro $BATCH_FWD_MOUNT \
       -p "127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT:8081" alpine/socat $BATCH_FWD_ARGS >/dev/null
   else start_if tok-batch-fwd; fi
 }
