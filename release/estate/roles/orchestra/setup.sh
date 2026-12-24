@@ -208,7 +208,7 @@ kc_secret() { kube_secret "$ARTIO_ORCHESTRA_NS" "$@"; }
 # and then crash-loops (the notification worker refusing its channels did)
 # left the role saying ready.
 pods_ready() {
-	kc wait --for=condition=Ready pod -l "app.kubernetes.io/instance=$1" --timeout="${2}s" >/dev/null
+	until_ready "$2" kc wait --for=condition=Ready pod -l "app.kubernetes.io/instance=$1" >/dev/null
 }
 # restarts <release>: the containers' restart count, summed.
 restarts() {

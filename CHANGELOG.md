@@ -2,6 +2,11 @@
 
 ## v1.10.7 — unreleased
 
+### Fixed
+- Estate installer: upgrading a host that runs Artio Orchestra could report
+  "the master pods are not Ready" after a good upgrade, because the wait
+  failed when an old pod went away. It asks again until its time is up.
+
 ### Docs
 - The scope and design papers that code has overtaken (tokenising in the
   extract, the artio-run design, packaging, positioning and two checklists)

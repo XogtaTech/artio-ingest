@@ -1166,6 +1166,20 @@ units_ready() {
 	return "$_ur_ok"
 }
 
+# until_ready <seconds> <command...>: run the command until it succeeds or the
+# time is up, passing it the time left as --timeout. "kubectl wait" lists the
+# pods once and fails when one of them is gone, which an upgrade's old pod is
+# a moment later, so it is asked again rather than believed.
+until_ready() {
+	_ur_end=$(($(date +%s) + $1)); shift
+	while :; do
+		_ur_left=$((_ur_end - $(date +%s)))
+		[ "$_ur_left" -gt 0 ] || return 1
+		"$@" --timeout="${_ur_left}s" && return 0
+		sleep "${UNTIL_READY_PAUSE:-3}"
+	done
+}
+
 # kube_secret <namespace> <name> [--type=<type>] <key> <value> [<key> <value> ...]
 #
 # Creates or replaces a Secret through k3s kubectl without a value on any
