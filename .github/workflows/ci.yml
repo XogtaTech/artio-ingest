@@ -443,6 +443,9 @@ jobs:
       # Either side of a vault's pair may be the primary, on unequal machines.
       - name: a standby's settings do not follow the host's cores
         run: release/estate/test/pg-pair-settings-test.sh
+      # A failover that stopped part-way is finished by running it again.
+      - name: an interrupted promote is finished, not refused or reversed
+        run: release/estate/test/promote-resume-test.sh
       # rehearse-lxd.sh reboot asks units_ready (lib.sh) until a restarted host
       # is back: a static timer-driven oneshot, inactive between runs, is not
       # waited on, and a failed unit is not passed.

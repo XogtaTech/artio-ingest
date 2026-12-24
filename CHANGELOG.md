@@ -14,8 +14,13 @@
   not get its standby back after `estate.sh promote`. `max_worker_processes`
   followed the host's cores, and PostgreSQL refuses a standby whose value is
   below its primary's. It is 256 on every host now (`PG_MAX_WORKER_PROCESSES`).
-  An estate left with one side runs `estate.sh push`, installs the old side's
-  role again and then `estate.sh rejoin`.
+- Estate installer: a failover that stopped part-way, because the rebuild
+  failed or the network went, could not be finished: `promote` and `rejoin`
+  both refused and the vault stayed stopped. Interrupted a step later, running
+  `promote` again failed back to the half-built side. `promote` run again now
+  finishes the failover first. To recover a vault stopped by the item above,
+  `push` this release, run `install.sh --role <role> ... --skip-setup` on both
+  its hosts, then `estate.sh promote` again.
 - Estate installer: a service an earlier install left crash-looping is started
   by the next one, instead of being refused by its start limit.
 - Estate installer: the source and target roles install python3 and `time`,

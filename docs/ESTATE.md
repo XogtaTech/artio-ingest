@@ -512,7 +512,9 @@ application role over TLS), rebuilds the old primary as the new synchronous
 standby from a fresh base backup, points the services' DSN files at the new
 primary and waits for them to be ready. Both vaults refuse to mint without a
 synchronous standby, so minting resumes once the rebuild is synchronous.
-Running the same command again fails back.
+Running the same command again fails back. If a promote stops part-way (the
+network goes, or the rebuild fails), the vault stays stopped and the command
+says so; run it again and it finishes that failover before anything else.
 
 **Fencing fails closed.** After stopping the services and the old primary's
 cluster, `promote` checks on that host that the services are inactive and the
