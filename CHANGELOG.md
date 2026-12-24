@@ -1,8 +1,8 @@
 # Changelog
 
-## v1.10.7 — unreleased
+## v1.10.7 — 2026-12-24
 
-Five modules change and need releasing with it: `artio-extract/v1.8.5`,
+Five modules change and are released with it: `artio-extract/v1.8.5`,
 `artio-ship/v1.6.1`, `artio-run/v1.8.4`, `artio-load/v1.6.3` and
 `artio-decode/v1.3.4`. Two artio-extract entries below say when to extract a
 table again.

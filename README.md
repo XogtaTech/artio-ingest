@@ -21,7 +21,7 @@ the [Artio data platform](https://github.com/xogtatech/artio).
 
 ## Status
 
-The current release is v1.10.6 ([CHANGELOG.md](CHANGELOG.md)), and every push
+The current release is v1.10.7 ([CHANGELOG.md](CHANGELOG.md)), and every push
 to `main` is gated by CI. Two words below mean two different things:
 
 - **Live-tested**: run end to end against real servers or files in a recorded
@@ -264,13 +264,13 @@ way. They read Avro with the XogtaTech fork of hamba/avro
 (`github.com/xogtatech/avro/v2`, artio-decode through mainframeconv and
 avroguard), which has its own module path and is required like any module:
 
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.8.4
-    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.3
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.8.5
+    go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.4
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.10.6 ships artio-decode v1.3.3, artio-extract v1.8.4, artio-load v1.6.2,
-artio-run v1.8.3, artio-ship v1.6.0, artio-secrets v1.6.0, artio-tokstage
+v1.10.7 ships artio-decode v1.3.4, artio-extract v1.8.5, artio-load v1.6.3,
+artio-run v1.8.4, artio-ship v1.6.1, artio-secrets v1.6.0, artio-tokstage
 v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1, artio-catalog v1.1.1 and the
 iceberg-go fork `third_party/iceberg-go/v0.8.0-artio.3`. Each release in
 [CHANGELOG.md](CHANGELOG.md) lists the module versions it ships, and those
