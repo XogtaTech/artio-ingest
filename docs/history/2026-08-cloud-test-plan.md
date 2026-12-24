@@ -56,7 +56,7 @@ process, and resident memory during an upsert on a large partition.
 
 The third is the one to run even though it will not flatter us — the merge holds
 a whole data file in memory today, and a measured number turns that from an
-unmentioned weakness into a prioritised fix. See `positioning.md`.
+unmentioned weakness into a prioritised fix. See `2026-08-positioning.md`.
 
 ### T1 — Databricks / Unity Catalog (highest value)
 
@@ -276,7 +276,7 @@ without one.
 | **BigQuery** | Storage: 10 GB/month free. Queries: 1 TB/month free. This test fits inside both. | **$0** |
 | | GCS storage, <1 GB | **<$1** |
 | **Cross-cloud egress** | Avoided by keeping each test inside one cloud | **$0** |
-| **Spark comparison** | A small Databricks job cluster or serverless job, run alongside T1 to benchmark direct-ingest against Spark on the same tables. See positioning.md — this converts three arguments into three numbers. | **$10–15** |
+| **Spark comparison** | A small Databricks job cluster or serverless job, run alongside T1 to benchmark direct-ingest against Spark on the same tables. See 2026-08-positioning.md — this converts three arguments into three numbers. | **$10–15** |
 | | | **$28–41 total** |
 
 Add contingency for a second day of Databricks and Snowflake if a test needs
