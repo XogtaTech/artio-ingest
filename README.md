@@ -36,7 +36,7 @@ to `main` is gated by CI. Two words below mean two different things:
 | `artio-extract` | `unload` (mainframe files), `sql` (Postgres, MySQL/MariaDB, SQL Server, Oracle, Sybase, SQLite in pure Go; DB2 with `-tags db2sql`; any ODBC source with `-tags odbcsql`), `files` (CSV, JSONL, Avro, Parquet), `kafka`, `connect` (any [artio-connect](https://github.com/xogtatech/artio-connect) connector); column data quality and protection in the stream; watermark deltas; manifests | Live-tested over 13 source kinds in the scale matrix (`deploy/scale/artifacts/SCALE-REPORT.md`) and 16 in the platform demo, including SAP HANA and MongoDB through connectors. ODBC: early access |
 | `artio-tokstage` | The protection modes: `vault-token` (Artio Custody's batch client, `tokclient`), `encrypt` (per-subject keys from Artio Keyring), FF1 `fpe` (NIST-vector tested), `pseudonymize`, `mask` | Live-tested: ten million rows, cold and warm, against a real Custody and Keyring (`deploy/blogstack/RESULTS.md`) |
 | `artio-ship` | Transfer to S3, GCS and Azure: azcopy, rclone or a native SDK backend | Early access: unit-tested and cross-compiled for every target (AIX included) in CI, with no recorded live transfer in the committed evidence. The platform demo's cloud runs wrote to S3, GCS and ADLS with the extract's own object-store output (`-out s3://…`, `-mirror`) instead |
-| `artio-load` | Iceberg `append` (no re-encoding: field ids stamped as files stream out), `snapshot`, copy-on-write `upsert`; catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; gated schema evolution; replay guard | Live-tested against local REST catalogs, Glue and BigLake (platform demo, `evidence/cloud/`), and Polaris on Azure and Unity Catalog (findings 67-75 in `deploy/platform-demo/README.md`). Snowflake read the tables it committed, and the Delta adapter appended into Unity Catalog, in the August 2026 cloud tests (`docs/history/2026-08-cloud-test-plan.md`, `docs/articles/push-not-pull.md`). The `hive` catalog commits in CI against Apache Hive 3.1.3's metastore and Cloudera's Hive 3.1.3000 build, read back by Spark 3.5.4 and 3.5.8, Hive 3.1.3 and Impala 4.4.1 and 4.5.0 (see Supported platforms). The `sql` catalog: no recorded live commit |
+| `artio-load` | Iceberg `append` (no re-encoding: field ids stamped as files stream out), `snapshot`, copy-on-write `upsert`; catalogs `rest`, `polaris`, `unity`, `glue`, `biglake`, `sql`, `hive`; gated schema evolution; replay guard | Live-tested against local REST catalogs, Glue and BigLake (platform demo, `evidence/cloud/`), and Polaris on Azure and Unity Catalog (findings 67-75 in `deploy/platform-demo/README.md`). Snowflake read the tables it committed, and the Delta adapter appended into Unity Catalog, in the August 2026 cloud tests (`docs/history/2026-08-cloud-test-plan.md`, `docs/articles/push-not-pull.md`). The `hive` catalog commits in CI against Apache Hive 3.1.3's metastore and Cloudera's Hive 3.1.3000 build, read back by Spark 3.5.4 and 3.5.8, Hive 3.1.3 and Impala 4.4.1 and 4.5.0 (see Supported platforms). The `sql` catalog, over SQLite with SeaweedFS over TLS as the store, took one append to each of seven tables of 200,000 rows on 24 December 2026, each read back through the catalog as its snapshot and record count (`docs/measurements/2026-12-24-sql-catalog/`) |
 | `artio-run` | Single-run contracts: `scaffold`, `validate`, `run`, `status`, `archive`; capability-gated validation, drift and DQ checks before commit, governance bundles, OpenLineage, metrics and a trace per run | Live-tested: every run in the scale matrix and the platform demo |
 | `artio-dq`, `artio-secrets`, `artio-obs`, `artio-catalog` | Libraries: data quality, credential references (`env:`, `file:`, `vault:`, `awssm:`, `azkv:`) with rotation, observability, catalog properties | Exercised through the commands above; `vault:` end to end in `deploy/vault/` |
 | `artio-ingest-api`, `artio-ingest-ui` | Contract authoring: read a schema, propose classes, draft and publish contracts; LDAP or OIDC sign-in | Early access (dev-phase, meant to bind to loopback). Used for every contract in the platform demo |
@@ -253,7 +253,8 @@ dialled.
 
 ## Install
 
-Go 1.26.11 or later (`go` fetches it if an older 1.26 is installed).
+Go 1.26, and 1.26.3 or later for artio-load (`go` fetches the toolchain a
+module names if the one installed is older).
 artio-run, artio-load and artio-ship install on their own from their module
 paths, with no checkout to make:
 
@@ -316,9 +317,10 @@ ci/check-estate.sh   # every Artio repository beside this one, each with its own
 modules, and the toolchain `go.mod` names if the local Go is older); for an
 air-gapped run, fill the module cache first and run it with `GOPROXY=off`.
 
-There are 16 Go modules: the 11 under `artio-*` and 5 test tools under
-`deploy/` (the platform demo and four blogstack benchmarks). GitHub CI
-(`.github/workflows/ci.yml`) runs the 11 on every push (`go mod verify`,
+There are 16 Go modules: ten under `artio-*`, the iceberg-go fork in
+`third_party/`, and 5 test tools under `deploy/` (the platform demo and four
+blogstack benchmarks). GitHub CI
+(`.github/workflows/ci.yml`) runs the ten on every push (`go mod verify`,
 gofmt, vet, govulncheck, race-detected tests, AIX and other cross-compiles for
 `artio-ship`), plus the contract secret scan, `artio-ingest-api`'s pytest
 suite and `artio-ingest-ui`'s build. `ci/check.sh` covers all 16. The nightly
@@ -356,7 +358,6 @@ Not deployment manifests: the rigs that produced the evidence the docs cite.
   the dependency floors.
 - [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md):
   operating it, and who may change what.
-- [docs/packaging.md](docs/packaging.md): why Custody and Keyring are separate.
 - [docs/design-decisions.md](docs/design-decisions.md) and [docs/adr/](docs/adr/).
 - [docs/adr/0004-the-reverse-path.md](docs/adr/0004-the-reverse-path.md): reading
   protected data back in the clear. Engines prove a workload identity, the

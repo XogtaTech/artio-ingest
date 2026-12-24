@@ -2,12 +2,12 @@
 
 Raw extraction to Parquet with chain-of-custody manifests. Part of the
 xogtatech data tooling family: mainframeconv (github.com/xogtatech/mainframeconv,
-Apache-2.0, v1.1.1) supplies the Parquet sink,
+Apache-2.0) supplies the Parquet sink,
 artio-dq the column rules and artio-tokstage the in-stream protection.
 
 Mainframe parsing and decoding use
-[`github.com/xogtatech/gomainframe`](https://github.com/XogtaTech/gomainframe)
-v1.0.3, published under Apache-2.0.
+[`github.com/xogtatech/gomainframe`](https://github.com/XogtaTech/gomainframe),
+published under Apache-2.0. `go.mod` has the version of each.
 
 No transformations. Any processing happens on the source side; artio-extract
 moves data and proves what it moved. The only things it does to a value on
