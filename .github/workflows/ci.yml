@@ -570,6 +570,7 @@ jobs:
     env:
       TZ: Asia/Kolkata
       ARTIO_TEST_PG_DSN: postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable
+      ARTIO_TEST_ODBC_DSN: Driver={PostgreSQL Unicode};Server=127.0.0.1;Port=55432;Database=postgres;UID=postgres;PWD=test;BoolsAsChar=0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -591,6 +592,15 @@ jobs:
         run: |
           set -euo pipefail
           go test ./cmd/artio-extract -count=1 -v -run 'Bulk|WindowsLeaveNoGapAcrossZones/pgx|TimestamptzText' | tee out.txt
+          ! grep -E -- '--- SKIP|no tests to run' out.txt
+      - name: the ODBC build, through psqlodbc
+        working-directory: artio-extract
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unixodbc-dev odbc-postgresql
+          go vet -tags odbcsql ./internal/odbcread ./cmd/artio-extract
+          go test -tags odbcsql ./cmd/artio-extract -count=1 -v -run ODBC | tee out.txt
           ! grep -E -- '--- SKIP|no tests to run' out.txt
 
   # Every go.mod in the repository requires each github.com/xogtatech/...

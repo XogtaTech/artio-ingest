@@ -50,6 +50,30 @@ explicit `-L` above is what actually resolves the library.
 Unlike DB2, no post-link step is needed: Homebrew's `libodbc.2.dylib` records an
 absolute install name, so the binary resolves it with no environment set.
 
+### What is tested, and what an ODBC driver decides
+
+Tested with unixODBC and psqlodbc 13.02 against PostgreSQL 17, in CI and in
+[docs/measurements/2026-12-24-odbc](measurements/2026-12-24-odbc/README.md).
+Another database's driver is yours to prove first: extract a table whose values
+you know, and compare.
+
+- DECIMAL and NUMERIC land as the exact text the driver gives, and dates and
+  times as text with no zone (`2026-03-08 02:30:00.5`), because ODBC describes
+  none.
+- **A column that does hold instants** (Postgres `timestamptz`) arrives in the
+  database session's zone with nothing to say so. Make that zone UTC, in the
+  connection string (psqlodbc: `ConnSettings=SET TimeZone=UTC`) or for the
+  account, or cast the column in the query. In a zone with daylight saving, the
+  repeated hour in autumn makes such a column unsafe as a watermark.
+- A type ODBC has no name for lands as text. A TINYINT lands as SMALLINT, as
+  ODBC does not say whether it is signed. psqlodbc gives a boolean as `0`/`1`
+  text unless the connection string has `BoolsAsChar=0`.
+- psqlodbc reads a whole result into memory unless told otherwise: for a large
+  table add `UseDeclareFetch=1;Fetch=10000`.
+- `-sample`, and a parallel read of a non-numeric column, use `LIMIT`; on a
+  database without it they fail and say so. The extract itself, incremental
+  windows and a parallel read of a numeric column are plain SQL.
+
 A driver manager is not a driver. `unixodbc` provides the ODBC API; the
 database's own ODBC driver still has to be installed and registered in
 `odbcinst.ini` for a DSN to connect.
@@ -90,7 +114,7 @@ which is exactly where that decision belongs.
 
 ## What CI covers
 
-`.github/workflows/ci.yml` builds and tests the untagged, pure-Go path only. No
-CI runner has the IBM CLI driver, and adding it would mean accepting IBM's
-licence in the workflow. The tagged variants are verified on a host that has the
-drivers, which is also the only place their runtime linkage can be proven.
+`.github/workflows/ci.yml` builds and tests the untagged, pure-Go path and the
+`odbcsql` one, with psqlodbc. It does not build `db2sql`: no CI runner has the
+IBM CLI driver, and adding it would mean accepting IBM's licence in the
+workflow. That variant is verified on a host that has the driver.

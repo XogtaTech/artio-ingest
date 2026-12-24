@@ -17,6 +17,9 @@ import (
 // pgx returns it in the zone of the machine it runs on, so the same row landed
 // as different text from two hosts.
 func openDriver(drv, dsn string) (*sql.DB, error) {
+	if drv == "odbc" {
+		return openODBC(dsn)
+	}
 	if drv != "pgx" {
 		return sql.Open(drv, dsn)
 	}

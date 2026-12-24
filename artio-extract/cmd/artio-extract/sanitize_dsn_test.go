@@ -14,6 +14,10 @@ func TestSanitizeDSNMasksEveryShapeWeAreGiven(t *testing.T) {
 		{"libpq keyword/value", "postgres", "host=db user=artio password=hunter2 dbname=finance"},
 		{"ODBC", "odbc", "DRIVER={SQL Server};SERVER=db;UID=artio;PWD=hunter2;DATABASE=finance"},
 
+		{"ODBC, braced with a semicolon", "odbc", "SERVER=db;UID=artio;PWD={hunter2;w0rd}}x};DATABASE=finance"},
+		{"ODBC, a space in the value", "odbc", "SERVER=db;UID=artio;PWD=my hunter2;DATABASE=finance"},
+		{"Db2, a space in the value", "db2", "HOSTNAME=db;UID=artio;PWD=my hunter2;DATABASE=finance"},
+
 		// The two the old sanitiser missed.
 		{"native MySQL, no scheme", "mysql", "artio:hunter2@tcp(db.internal:3306)/finance?parseTime=true"},
 		{"native MySQL over a socket", "mysql", "artio:hunter2@unix(/tmp/mysql.sock)/finance"},
@@ -47,6 +51,8 @@ func TestSanitizeDSNKeepsWhatIdentifiesTheSource(t *testing.T) {
 			[]string{"artio", "tcp(db.internal:3306)", "finance", "parseTime=true"}},
 		{"postgres", "host=db user=artio password=hunter2 dbname=finance",
 			[]string{"host=db", "user=artio", "dbname=finance"}},
+		{"odbc", "Driver={PostgreSQL Unicode};Server=db;UID=artio;PWD={a;b};Database=finance",
+			[]string{"Driver={PostgreSQL Unicode}", "Server=db", "UID=artio", "Database=finance"}},
 	} {
 		got := sanitizeDSN(c.driver, c.dsn)
 		for _, want := range c.keep {
