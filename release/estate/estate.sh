@@ -22,6 +22,12 @@
 #                          the vaults' audit (see "reveal" below)
 #   sh estate.sh reveal-upstream <batch> <concurrency>
 #                          the custody gateway's fetches per reveal request
+#   sh estate.sh job <host> <contract.yaml> ["<cron, UTC>"]
+#                          register a contract as a job of the Agent on a host
+#   sh estate.sh api <method> <path> [json file]
+#                          call the Orchestra Master's API (see "agents" below)
+#   sh estate.sh signed-bundle <host> <run id>
+#                          one run's signed evidence bundle, on stdout
 #
 # Any of these takes ONLY="name name" to act on some hosts and not others:
 #
@@ -43,7 +49,7 @@
 #   kr-sb   standby,orchestra   203.0.113.12  10.0.0.12  STANDBY_OF=keyring
 #   cu      custody         203.0.113.13  10.0.0.13
 #   cu-sb   standby         203.0.113.14  10.0.0.14  STANDBY_OF=custody
-#   src1    source          203.0.113.15  10.0.0.15  SOURCE_KIND=ebcdic
+#   src1    source,agent    203.0.113.15  10.0.0.15  SOURCE_KIND=ebcdic
 #   src2    source          203.0.113.16  10.0.0.16  SOURCE_KIND=postgres
 #   src3    source          203.0.113.17  10.0.0.17  SOURCE_KIND=kafka
 #   src4    source          203.0.113.19  10.0.0.19  SOURCE_KIND=db2
@@ -51,7 +57,8 @@
 #   "
 #
 # A host may carry more than one role — "standby,orchestra" above — and each is
-# installed in turn, into its own directory.
+# installed in turn, into its own directory. "agent" goes with source: it has
+# the estate's Orchestra run that host's jobs.
 #
 # Several source hosts are the point of allowing more than one: a vault that is
 # fast for one caller and slow for five is a vault nobody has measured. Source
@@ -100,7 +107,7 @@ hosts_lines() {
 # used. source may repeat, each with its SOURCE_KIND; standby repeats once per
 # vault, each with its own STANDBY_OF.
 check_inventory() {
-	hosts_lines | awk -v db2_license="${DB2_LICENSE:-}" '
+	hosts_lines | awk -v db2_license="${DB2_LICENSE:-}" -v orchestra="$(role_addr orchestra)" '
 		{
 			if (NF < 4) { printf "host %s: need name, role, public and private address\n", $1; bad = 1 }
 			if (seen_name[$1]++) { printf "host name %s appears twice\n", $1; bad = 1 }
@@ -108,11 +115,18 @@ check_inventory() {
 			n = split($2, r, ",")
 			for (i = 1; i <= n; i++) {
 				role = r[i]
-				if (role !~ /^(keyring|custody|standby|source|target|orchestra)$/) {
+				if (role !~ /^(keyring|custody|standby|source|target|orchestra|agent)$/) {
 					printf "host %s: unknown role %s\n", $1, role; bad = 1
 				}
 				if (role ~ /^(keyring|custody|target|orchestra)$/ && count[role]++) {
 					printf "role %s appears on more than one host (%s); it is looked up by role, so only the first would be used\n", role, $1; bad = 1
+				}
+				if (role == "agent") {
+					if (("," $2 ",") !~ /,source,/) { printf "agent %s: an Agent runs a source host\047s jobs; give the host the source role too\n", $1; bad = 1 }
+					if (orchestra == "") { printf "agent %s: no host has the orchestra role, and an Agent takes its work from there\n", $1; bad = 1 }
+					# Its name is its project on the bus, part of a topic and of
+					# a database role.
+					if ($1 !~ /^[a-z0-9][a-z0-9-]*$/) { printf "agent %s: the host name must be lower-case letters, digits and hyphens\n", $1; bad = 1 }
 				}
 				if (role == "source") {
 					kind = ""
@@ -212,10 +226,14 @@ standby_addr_of() {
 	hosts_lines | awk -v want="STANDBY_OF=$1" \
 		'$2 ~ /(^|,)standby(,|$)/ { for (i = 5; i <= NF; i++) if ($i == want) { print $4; exit } }'
 }
+# The names of the hosts with the agent role, on one line.
+agent_names() { hosts_lines | awk '$2 ~ /(^|,)agent(,|$)/ { print $1 }' | paste -sd' ' -; }
+# agent_pass_name <host>: the secrets.env name of an Agent's password on the bus.
+agent_pass_name() { printf 'ORCHESTRA_AGENT_PASS_%s' "$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')"; }
 has_role() { case ",$1," in *",$2,"* ) return 0 ;; esac; return 1; }
 primary_addr_of() { role_addr "$1"; }
 
-# role_secret_names <roles> <extras>: the secrets.env names a host with these
+# role_secret_names <host> <roles> <extras>: the secrets.env names a host with these
 # roles is given, one per line, sorted. This is the whole of what each role's
 # setup.sh reads from secrets.env:
 #
@@ -225,16 +243,18 @@ primary_addr_of() { role_addr "$1"; }
 #   source     the keyring token and the gateway credential it presents, and
 #              the object store's keys when the estate has a target
 #   target     the object store's keys it serves
-#   orchestra  the registry pull credentials, when the inventory gives them
+#   orchestra  the registry pull credentials, when the inventory gives them,
+#              and the password of each Agent's role on the bus
+#   agent      its own password on the bus
 #
 # push writes each host a secrets.env of exactly these, and verify checks it.
 role_secret_names() {
-	for r in $(printf '%s' "$1" | tr ',' ' '); do
+	for r in $(printf '%s' "$2" | tr ',' ' '); do
 		case $r in
 			keyring ) printf '%s\n' ARTIO_KEYRING_API_TOKEN KEYRING_REPL_PASS ;;
 			custody ) printf '%s\n' CUSTODY_SOURCE_CREDENTIAL CUSTODY_REPL_PASS ;;
 			standby )
-				case " $2 " in
+				case " $3 " in
 					*" STANDBY_OF=keyring "* ) echo KEYRING_REPL_PASS ;;
 					*" STANDBY_OF=custody "* ) echo CUSTODY_REPL_PASS ;;
 				esac ;;
@@ -246,7 +266,9 @@ role_secret_names() {
 				# Only those secrets.env actually has: the pull secret is optional.
 				for k in GHCR_USERNAME GHCR_TOKEN; do
 					grep -q "^$k=" "$STATE/secrets.env" 2>/dev/null && echo "$k"
-				done ;;
+				done
+				for k in $(agent_names); do agent_pass_name "$k"; echo; done ;;
+			agent ) agent_pass_name "$1"; echo ;;
 		esac
 	done | sort -u
 }
@@ -256,7 +278,7 @@ role_secret_names() {
 # whose roles change gets the new set on its next push.
 write_host_secrets() {
 	name=$1 role=$2 public=$3 private=$4 extras=$5
-	names=$(role_secret_names "$role" "$extras")
+	names=$(role_secret_names "$name" "$role" "$extras")
 	{
 		printf '# Written by estate.sh for %s (%s): only what its roles read.\n' "$name" "$role"
 		for k in $names; do
@@ -316,7 +338,7 @@ write_host_conf() {
 	d="$STATE/$name"
 	{
 		printf '# Written by estate.sh for %s (%s) of the %s estate.\n' "$name" "$role" "$ESTATE_NAME"
-		printf 'ESTATE_NAME=%s\nTHIS_ROLE=%s\nTHIS_BIND_IP=%s\n' "$ESTATE_NAME" "$role" "$private"
+		printf 'ESTATE_NAME=%s\nTHIS_NAME=%s\nTHIS_ROLE=%s\nTHIS_BIND_IP=%s\n' "$ESTATE_NAME" "$name" "$role" "$private"
 		printf 'TRANSPORT=%s\nPRIVATE_CIDR=%s\nMESH_PORT=%s\n' "$TRANSPORT" "$PRIVATE_CIDR" "$MESH_PORT"
 		[ "$TRANSPORT" = wireguard ] && printf 'MESH_IF=%s\nMESH_PREFIX=%s\n' "${MESH_IF:-wg0}" "${MESH_PREFIX:-24}"
 		# Where the other services are. A source host needs both vaults; a
@@ -369,6 +391,7 @@ write_host_conf() {
 		# the pinned upstream releases (roles/orchestra/setup.sh): each URL
 		# or version comes with the sha256 the download must match.
 		if has_role "$role" orchestra; then
+			printf "ORCHESTRA_AGENTS='%s'\n" "$(agent_names)"
 			for k in K3S_BINARY_URL K3S_BINARY_SHA256 K3S_INSTALL_SCRIPT_URL K3S_INSTALL_SCRIPT_SHA256 \
 				HELM_URL HELM_SHA256 PROMETHEUS_VERSION PROMETHEUS_SHA256; do
 				eval "v=\${$k:-}"
@@ -440,6 +463,11 @@ cmd_init() {
 		chmod 600 "$STATE/secrets.env"
 		say "issued the vault credentials and replication passwords"
 	fi
+	# An Agent can join an estate that has its credentials already.
+	for a in $(agent_names); do
+		k=$(agent_pass_name "$a")
+		grep -q "^$k=" "$STATE/secrets.env" || printf '%s=%s\n' "$k" "$(openssl rand -hex 24)" >>"$STATE/secrets.env"
+	done
 
 	step "workload identity and reveal grants"
 	reveal_init
@@ -685,11 +713,141 @@ cmd_install() {
 		done
 		wait
 	}
+
+	# An Agent reads what the source role on its host wrote, and connects to
+	# the Master, so it comes after both.
+	if [ -n "$(agent_names)" ]; then
+		step "agents"
+		install_lines | awk '$2 ~ /(^|,)agent(,|$)/' | {
+			while read -r name roles public private extras; do
+				[ -n "${name:-}" ] || continue
+				install_one "$name" agent "$public" </dev/null &
+			done
+			wait
+		}
+	fi
 	rm -f "$STATE/.install.pids"
 	failed=$(install_failed)
 	rm -f "$STATE"/.install-rc.*
+	if [ -z "$failed" ] && [ -n "$(install_lines | awk '$2 ~ /(^|,)(agent|orchestra)(,|$)/')" ]; then register_agents; fi
 	[ -z "$failed" ] || fail "install failed on:$failed (host.role; see the output above)"
 	say "every role installed"
+}
+
+# -------------------------------------------------------------------- agents
+#
+# An Agent runs its source host's jobs for the one Master. Each is a project
+# of its own in Orchestra, an environment and an Agent, all three under the
+# host's name: the bus names what a host may read by its project, so one host
+# never sees another's jobs.
+#
+# With Agents in the estate, whoever can call the Master's API decides what
+# runs on the source hosts, so the API answers the orchestra host alone. "api"
+# makes a call from there: the operator's ssh key is what lets them.
+
+role_public() { hosts_lines | awk -v want="$1" '{ n = split($2, r, ","); for (i = 1; i <= n; i++) if (r[i] == want) { print $3; exit } }'; }
+agent_public() { hosts_lines | awk -v want="$1" '$1 == want && $2 ~ /(^|,)agent(,|$)/ { print $3 }'; }
+
+# orchestra_api <method> <path> [json]: the answer on stdout; not 2xx is a
+# failure, with the answer still printed. The body goes over ssh's stdin.
+orchestra_api() {
+	case $2 in
+		*[!A-Za-z0-9/_.?=\&%:-]* | [!/]* ) fail "api: '$2' is not a path" ;;
+	esac
+	oa_project=$(printf '%s' "$2" | sed -n 's|^/projects/\([^/?]*\).*|\1|p')
+	# shellcheck disable=SC2029 # every value is expanded here on purpose, into the command for the operator's own orchestra host
+	printf '%s' "${3:-}" | ssh -o ConnectTimeout=10 "$SSH_USER@$(role_public orchestra)" "curl -sS --fail-with-body --max-time 60 -X '$1' \
+		--cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key \
+		-H 'X-Artio-Orchestra-Project-ID: $oa_project' -H 'X-Artio-Orchestra-Operator-ID: $(operator_id)' \
+		-H 'X-Artio-Orchestra-Operator-Roles: ${ARTIO_ORCHESTRA_ADMIN_ROLE:-artio-orchestra-admins}' \
+		-H 'Content-Type: application/json' ${3:+--data-binary @-} \
+		'https://$(role_addr orchestra):${ARTIO_ORCHESTRA_API_TLS_PORT:-30443}$2'"
+}
+# Who the Master's audit log and a job's evidence name: OPERATOR, or this login.
+operator_id() { printf '%s' "${OPERATOR:-$(id -un)}" | tr -cd 'A-Za-z0-9@._-'; }
+
+# register_agents: collect the public key each Agent's host made, give them to
+# the Master to verify evidence with, and register each host as a place jobs
+# run. The keys come over ssh from the hosts themselves and are kept here
+# ($STATE/<host>/agent.pub.pem): that copy is the one to check an exported
+# bundle with. A host that is down keeps the key collected before.
+register_agents() {
+	[ -n "$(agent_names)" ] || return 0
+	step "agents and the Master"
+	ra_orch="$SSH_USER@$(role_public orchestra)"
+	set --
+	for a in $(agent_names); do
+		pub="$STATE/$a/agent.pub.pem"
+		if ssh -o ConnectTimeout=10 "$SSH_USER@$(agent_public "$a")" "cat /etc/xogta/agent/signing-key.pub.pem" >"$pub.new" 2>/dev/null </dev/null &&
+			openssl pkey -pubin -in "$pub.new" -noout 2>/dev/null; then
+			[ ! -s "$pub" ] || cmp -s "$pub" "$pub.new" || warn "$a signs with a new key; the last is kept as $pub.old"
+			[ ! -s "$pub" ] || cmp -s "$pub" "$pub.new" || mv -f "$pub" "$pub.old"
+			mv -f "$pub.new" "$pub"
+		else
+			rm -f "$pub.new"
+			if [ ! -s "$pub" ]; then warn "$a has no signing key yet; install its agent role, then run install again"; continue; fi
+			warn "$a cannot be asked for its public key; using the one collected before"
+		fi
+		set -- "$@" "$a"
+	done
+	[ $# -gt 0 ] || return 0
+	for a in "$@"; do printf 'agent %s\n' "$a"; cat "$STATE/$a/agent.pub.pem"; done |
+		ssh "$ra_orch" 'd=/etc/xogta/agent-keys; rm -rf "$d"; install -d -m 0755 "$d"
+			awk -v d="$d" "\$1 == \"agent\" { f = d \"/\" \$2 \".pem\"; next } { print >f }"
+			sh /opt/xogta/orchestra/current/role/agent-keys.sh' || fail "the Master did not take the Agents' keys"
+	for a in "$@"; do
+		if orchestra_api GET "/projects/$a/environments/$a" >/dev/null 2>&1; then continue; fi
+		orchestra_api POST "/projects/$a/environments" "$(printf '{"environment_id":"%s","name":"Source host %s","kind":"K8S_CLUSTER","region":"%s","runtime_identity_ref":"spiffe://%s/source/%s","serving_agents":["%s"]}' \
+			"$a" "$a" "$ESTATE_NAME" "$ESTATE_NAME" "$a" "$a")" >/dev/null || fail "could not register $a with the Master"
+		say "registered $a: jobs in project $a run on that host"
+	done
+}
+
+cmd_api() {
+	[ $# -ge 2 ] || fail "usage: sh estate.sh api <method> <path> [json file]"
+	load_inventory
+	if [ $# -gt 2 ]; then ca_body=$(cat "$3") || fail "cannot read $3"; fi
+	orchestra_api "$1" "$2" "${ca_body:-}"
+	echo
+}
+
+# cmd_job <host> <contract.yaml> [cron]: put the contract on the host, where
+# only root can change it, and register the job that runs it. Run again after
+# editing the contract; the job is updated and its schedule kept.
+cmd_job() {
+	{ [ $# -ge 2 ] && [ $# -le 3 ]; } || fail 'usage: sh estate.sh job <host> <contract.yaml> ["<cron, UTC>"]'
+	load_inventory
+	cj_pub=$(agent_public "$1")
+	[ -n "$cj_pub" ] || fail "$1 is not a host with the agent role"
+	[ -r "$2" ] || fail "cannot read $2"
+	case ${3:-} in *[!A-Za-z0-9\ ,*/-]* ) fail "'$3' is not a cron line" ;; esac
+	cj_name=$(sed -n "s/^name:[ \"']*\([a-z0-9][a-z0-9._-]*\)[ \"']*\$/\1/p" "$2" | sed -n 1p)
+	[ -n "$cj_name" ] || fail "$2 has no name: of lower-case letters, digits, dots, hyphens and underscores"
+	cj_path=/projects/$1/jobs/$cj_name
+	cj_now=$(orchestra_api GET "$cj_path/registration") || fail "the Master did not say what it has registered as $cj_name"
+	ssh "$SSH_USER@$cj_pub" "cat >'/etc/xogta/contracts/$cj_name.yaml'" <"$2" || fail "$1: could not put $2 on the host"
+	cj_new=$(printf '%s' "$cj_now" | ssh "$SSH_USER@$cj_pub" "sh /opt/xogta/agent/current/role/job.sh '$cj_name' '$(operator_id)' '${3:-}'") ||
+		fail "$1 cannot run $2 (see above); nothing was registered"
+	cj_set=$(printf '%s\n' "$cj_new" | sed -n 1p)
+	cj_id=$(printf '%s' "$cj_set" | sed -n 's/^{"dataset_id": "\([^"]*\)".*/\1/p')
+	if ! orchestra_api GET "/projects/$1/datasets/$cj_id" >/dev/null 2>&1; then
+		cj_said=$(orchestra_api POST "/projects/$1/datasets" "$cj_set") || fail "the Master refused the dataset $cj_id: $cj_said"
+		say "dataset $cj_id registered, owned by $(operator_id)"
+	fi
+	cj_said=$(orchestra_api PUT "$cj_path/registration" "$(printf '%s\n' "$cj_new" | sed 1d)") || fail "the Master refused the job: $cj_said"
+	say "job $cj_name registered for $1. Run it now with:  sh estate.sh api POST $cj_path/runs"
+}
+
+# cmd_signed_bundle <host> <run id>: artio-orchestra's own export, run where
+# the Master's database is. Check the file offline with
+#   artio-orchestra signed-bundle verify <file> --public-key $STATE/<host>/agent.pub.pem
+cmd_signed_bundle() {
+	[ $# -eq 2 ] || fail "usage: sh estate.sh signed-bundle <host> <run id> > run.signed-bundle.json"
+	load_inventory
+	case $1$2 in *[!A-Za-z0-9._:-]* ) fail "signed-bundle: '$1' or '$2' is not a host or a run id" ;; esac
+	# shellcheck disable=SC2029 # the host and the run id, checked above, are expanded here on purpose
+	ssh "$SSH_USER@$(role_public orchestra)" "k3s kubectl -n ${ARTIO_ORCHESTRA_NS:-artio-orchestra} exec deploy/artio-orchestra-master-outcome-consumer -- \
+		artio-orchestra signed-bundle export --project-id '$1' --run-id '$2'" </dev/null
 }
 
 # ------------------------------------------------------------------- harvest
@@ -1332,18 +1490,22 @@ case $UNSEAL in
 esac
 key=no; [ -e /etc/xogta/reveal/issuer.key ] && key=yes
 [ "$key" = "$ISSUER" ] || bad="$bad the identity issuer signing key is here: $key, should be: $ISSUER;"
+key=no; [ -e /etc/xogta/agent/signing-key.pem ] && key=yes
+[ "$key" = "$AGENT" ] || bad="$bad an Agent signing key is here: $key, should be: $AGENT;"
 if [ -n "$bad" ]; then echo "FAIL$bad"; else echo "ok: [$have]"; fi
 '
 
 verify_host() {
 	name=$1 roles=$2 public=$3 private=$4 extras=$5
-	want=$(role_secret_names "$roles" "$extras" | paste -sd' ' -)
+	want=$(role_secret_names "$name" "$roles" "$extras" | paste -sd' ' -)
 	unseal=none
 	if has_role "$roles" custody; then unseal=$VAULT_UNSEAL; fi
 	issuer=no
 	if reveal_enabled && has_role "$roles" orchestra; then issuer=yes; fi
+	agent=no
+	if has_role "$roles" agent; then agent=yes; fi
 	out=$(printf '%s' "$VERIFY_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
-		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal ISSUER=$issuer sh -s" 2>&1) || out="FAIL unreachable: $out"
+		"$SSH_USER@$public" "WANT='$want' UNSEAL=$unseal ISSUER=$issuer AGENT=$agent sh -s" 2>&1) || out="FAIL unreachable: $out"
 	printf '  %-8s %-18s %s\n' "$name" "$roles" "$out"
 	case $out in *FAIL*) echo "$name" >>"$STATE/.verify-failed" ;; esac
 	true
@@ -1401,6 +1563,8 @@ status_one() {
 			pg_lsclusters -h 2>/dev/null | awk "{printf \"  postgres %s %s %s\n\", \$2, \$3, \$4}"
 		command -v wg >/dev/null 2>&1 && wg show 2>/dev/null |
 			awk "/interface|latest handshake/ {print \"  \" \$0}"
+		[ ! -e /etc/xogta/agent/agent.env ] ||
+			echo "  agent: $(docker inspect -f "{{.State.Status}}, {{.State.Health.Status}}" xogta-orchestra-agent 2>/dev/null || echo "not running")"
 		df -h /srv/pg /srv/xogta 2>/dev/null | awk "NR>1 {printf \"  disk %s %s used of %s\n\", \$6, \$5, \$2}"
 		true
 	' 2>/dev/null || say "  unreachable"
@@ -1423,7 +1587,7 @@ orchestra_status() {
 			awk '{ r = 0; why = \"\"; for (i = 4; i <= NF; i++) { split(\$i, c, \",\"); r += c[1]; if (c[2] != \"\") why = c[2] }
 			       bad = (\$3 != \"True\" && \$2 != \"Succeeded\") || why != \"\"
 			       printf \"  pod %s %s ready=%s restarts=%d%s%s\\n\", \$1, \$2, \$3, r, (why != \"\" ? \" \" why : \"\"), (bad ? \"  <- NOT HEALTHY\" : \"\") }'
-		code=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --cacert /etc/xogta/tls/ca.pem https://$2:$port/health/ready 2>/dev/null || true)
+		code=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key https://$2:$port/health/ready 2>/dev/null || true)
 		echo \"  orchestra api https://$2:$port/health/ready: \${code:-no answer}\"
 	" 2>/dev/null || say "  orchestra: unreachable"
 }
@@ -1855,5 +2019,8 @@ case ${1:-} in
 	replication ) shift; cmd_replication "$@" ;;
 	reveal )  shift; cmd_reveal "$@" ;;
 	reveal-upstream ) shift; cmd_reveal_upstream "$@" ;;
-	* ) sed -n '2,46p' "$0"; exit 2 ;;
+	job )     shift; cmd_job "$@" ;;
+	api )     shift; cmd_api "$@" ;;
+	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
+	* ) sed -n '2,52p' "$0"; exit 2 ;;
 esac

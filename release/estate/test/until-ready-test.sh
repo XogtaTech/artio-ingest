@@ -15,6 +15,11 @@ never() { sleep 1; return 1; }
 until_ready 30 gone_once wait || { echo "FAIL a pod that went away failed the wait"; exit 1; }
 [ "$n" = 2 ] || { echo "FAIL asked $n times, want 2"; exit 1; }
 echo "ok   a pod that goes away is not a failure"
+# The gone pod it was still waiting for: that ask must end long before the
+# time is up, or there is none left to ask again.
+asked() { t=${2#--timeout=}; t=${t%s}; [ "$t" -le 30 ]; }
+until_ready 600 asked wait || { echo "FAIL one ask was given all the time there is"; exit 1; }
+echo "ok   one ask does not take all the time"
 if until_ready 2 never wait; then echo "FAIL never ready, reported ready"; exit 1; fi
 echo "ok   pods that never become ready still fail"
 grep -q 'until_ready "$2" kc wait' "$HERE/../roles/orchestra/setup.sh" || { echo "FAIL the orchestra role does not use it"; exit 1; }

@@ -105,7 +105,7 @@ main() {
 	done
 
 	case $role in
-		keyring | custody | source | orchestra | standby | target ) ;;
+		keyring | custody | source | orchestra | standby | target | agent ) ;;
 		"" ) usage >&2; fail "--role is required" ;;
 		* ) fail "unknown role '$role'" ;;
 	esac

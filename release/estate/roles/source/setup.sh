@@ -424,27 +424,7 @@ EOF
 		# and the firewall step below admits nothing new.
 		DB2_IMAGE=${DB2_IMAGE:-icr.io/db2_community/db2:12.1.6.0}
 		DB2_DATA=$WORK/db2
-		if ! command -v docker >/dev/null 2>&1; then
-			pkg_install docker.io
-			# A Docker installed here for Db2 stays out of the firewall:
-			# without these it adds iptables chains and a bridge that the
-			# estate's nftables table neither needs nor expects.
-			install -d -m 0755 /etc/docker
-			[ -s /etc/docker/daemon.json ] ||
-				printf '{\n  "iptables": false,\n  "ip6tables": false,\n  "bridge": "none"\n}\n' >/etc/docker/daemon.json
-			systemctl restart docker
-		fi
-		# Behind a proxy, the daemon pulls through it too: it does not read the
-		# environment this script runs in. Without one, nothing is written.
-		if [ -n "${https_proxy:-${HTTPS_PROXY:-}}" ]; then
-			install -d -m 0755 /etc/systemd/system/docker.service.d
-			cat >/etc/systemd/system/docker.service.d/xogta-proxy.conf <<PROXY
-[Service]
-Environment="HTTP_PROXY=${http_proxy:-${HTTP_PROXY:-}}" "HTTPS_PROXY=${https_proxy:-${HTTPS_PROXY:-}}" "NO_PROXY=${no_proxy:-${NO_PROXY:-}}"
-PROXY
-			systemctl daemon-reload
-			systemctl restart docker
-		fi
+		docker_install
 		# The image: DB2_IMAGE_TAR (a docker save of it, for a host with no
 		# route to icr.io), or a pull, retried. About 1.6 GB compressed.
 		if ! docker image inspect "$DB2_IMAGE" >/dev/null 2>&1; then
